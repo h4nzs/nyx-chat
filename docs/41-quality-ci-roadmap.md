@@ -54,7 +54,7 @@ mengukurnya kembali.
 | Tes Go KT | 58 | `cd server/kt-query && ./build.sh test` |
 | Aturan alert | 49 | `grep -c '^\s*- alert:' ops/prometheus/alerts.yml` |
 | Required contexts `main` | 15 | `gh api repos/h4nzs/nyx-chat/branches/main/protection` |
-| Manifest E2E | chromium 18 / chrome 22 `mustPass`, `minTotal` 32 | `web/e2e/required-tests.json` |
+| Manifest E2E | chromium 18 / chrome 30 `mustPass`, `minTotal` 32 | `web/e2e/required-tests.json` |
 | Suite inti PR | 18 tes di 15 spec (`web/e2e/core-specs.json`), 2 shard paralel | `pnpm --filter nyx-web run test:e2e:core` |
 | Durasi job E2E | 19,5 m (`chromium`) / 17,2 m (`chrome`) pada run `43692225973` sebelum sharding; batas 40/45 m | halaman run Actions |
 | Alert Dependabot terbuka | 4 (1 medium / 3 low, semuanya `rustls`; bump 0.23.46 menutupnya setelah push) — 26 Nov 2026 | `gh api .../dependabot/alerts?state=open` |
@@ -239,11 +239,14 @@ suite lengkap `chrome` dijalankan oleh **`e2e-stack`** (semua layanan via Docker
 Compose), sedangkan `e2e-chrome` tinggal subset yang benar-benar butuh Chrome
 penuh + sidecar/coturn (`web/e2e/wt-specs.json`) dengan gate mode inti.
 
-Cakupan `mustPass` (per 28 November 2026): auth (register/login/wrong password),
+Cakupan `mustPass` (per 29 November 2026): auth (register/login/wrong password),
 profile, security, settings, recovery, deviceLinking, group lifecycle, group era,
 group faults, backup/restore, **panic wipe**, gerbang versi klien (2 tes), dan
 error boundary chunk gagal — **18 tes di chromium** — plus transport (2), chat,
-dan burner destroyed-after-reload di chrome (**22 tes**).
+burner destroyed-after-reload, call (coturn), ktLive, ohttp, privacyPassSync,
+pqV2 (3), dan spqr di chrome (**30 tes**). Yang tetap di luar `mustPass` chrome
+hanya `pqBenchThrottle` (opt-in) dan foto burner (butuh R2); keduanya benar-benar
+skip dengan alasan tertulis di run `46240877571` (30 lulus, 2 skip).
 Angka di paragraf ini pernah tertinggal (10/13) saat
 `groupEra`/`groupFaults` masuk; sejak 2026-11-24 `web/e2e/required-tests.snapshot.json`
 mengunci himpunan `file::title` dan gate mensyaratkan `minTotal` sama dengan
@@ -251,8 +254,9 @@ jumlah entri snapshot. Tes baru/berubah tidak bisa lolos tanpa memperbarui
 snapshot (`pnpm --filter nyx-web run test:e2e:snapshot`, dijalankan dari `web/`),
 dan perubahannya terlihat di review. Skip
 hanya sah bila labelnya cocok dengan `allowedSkipReasons`; alasan baru berarti PR
-yang mengubah manifest. (`call.spec.ts` sengaja **tidak** ada di `mustPass`:
-butuh coturn, dan di luar job `e2e-chrome` ia skip dengan alasan tertulis.)
+yang mengubah manifest. (`call.spec.ts` sekarang ada di `mustPass` **chrome**
+karena `e2e-stack` selalu menyalakan coturn; di `chromium` ia tetap di luar
+`mustPass` dan skip dengan alasan tertulis.)
 
 **Tren flake (sejak 28 November 2026).** `web/scripts/e2e-flake-summary.mjs`
 (`pnpm --filter nyx-web run test:e2e:flake-summary`) membaca report JSON dan

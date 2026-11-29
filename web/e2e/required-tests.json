@@ -183,6 +183,38 @@
         {
           "file": "errorBoundary.spec.ts",
           "title": "chunk halaman gagal diunduh \u2192 layar pemulihan, bukan halaman putih"
+        },
+        {
+          "file": "call.spec.ts",
+          "title": "Panggilan (relay coturn nyata) \u203a kredensial coturn dari server benar-benar merelay media"
+        },
+        {
+          "file": "ktLive.spec.ts",
+          "title": "KT live (ABI 2) \u203a config ABI 2, head, anchor, dan bukti publik dapat diambil"
+        },
+        {
+          "file": "ohttp.spec.ts",
+          "title": "OHTTP \u2014 pencarian lewat relay \u2192 gateway \u203a pencarian memakai amplop OHTTP, bukan request langsung"
+        },
+        {
+          "file": "pqV2.spec.ts",
+          "title": "PQ v2 (X3DH/grup/burner) \u2014 gerbang VITE_PQ_V2 \u203a 1:1 memakai X3DH v2 di wire dan peer bisa membacanya"
+        },
+        {
+          "file": "pqV2.spec.ts",
+          "title": "PQ v2 (X3DH/grup/burner) \u2014 gerbang VITE_PQ_V2 \u203a grup memakai tanda tangan ML-DSA (sigV=2 + senderKeyId)"
+        },
+        {
+          "file": "pqV2.spec.ts",
+          "title": "PQ v2 (X3DH/grup/burner) \u2014 gerbang VITE_PQ_V2 \u203a burner init PQ-only tanpa kunci X25519"
+        },
+        {
+          "file": "privacyPassSync.spec.ts",
+          "title": "Group sync anonim (Privacy Pass) \u203a PP_SYNC_REQUIRED menolak sync tanpa bukti dan menerima token sekali pakai tanpa cookie"
+        },
+        {
+          "file": "spqr.spec.ts",
+          "title": "Ratchet v2 (braid SPQR) \u203a semua pesan v2 dan kedua sisi bisa membacanya"
         }
       ],
       "allowedSkipReasons": [

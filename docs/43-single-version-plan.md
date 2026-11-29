@@ -398,7 +398,7 @@ dan gate `required-tests.json` dengan `minTotal: 26`.
 
 > **Per 2026-11-28:** 30 berkas spec (PWA config sendiri), `minTotal` 32 karena
 > `pwa.spec.ts` dan config terpisah di-ignore suite utama; `mustPass` 18
-> (chromium) / 22 (chrome), termasuk panic wipe, burner destroyed-after-reload,
+> (chromium) / 30 (chrome), termasuk panic wipe, burner destroyed-after-reload,
 > gerbang versi klien, dan error boundary chunk gagal. PR kini menjalankan
 > **suite inti** (`web/e2e/core-specs.json`, 18 tes) sebagai dua shard paralel,
 > bukan seluruh suite. Per 2026-11-27: 28 berkas spec, `minTotal` 29, `mustPass`
@@ -424,7 +424,8 @@ pun tes baru.
 
 `mustPass` hanya memuat **12 tes (chromium)** dan **15 tes (chrome)** dari 26 saat
 diukur; per 2026-11-24 menjadi 14/17 dari 27, per 2026-11-27 menjadi 15/19 dari
-29, dan per 2026-11-28 menjadi 18/22 dari 32.
+29, per 2026-11-28 menjadi 18/22, dan per 2026-11-29 menjadi **18/30 dari 32**
+(chrome hanya menyisakan `pqBenchThrottle` opt-in dan foto burner R2).
 `minTotal` menjaga *jumlah* dan `mustPass` menjaga identitas, tetapi hanya untuk
 tes yang terdaftar. Konsekuensi yang perlu disadari: tes di luar `mustPass` boleh
 berubah menjadi skip dengan alasan yang sudah diizinkan — atau diganti tes lain
@@ -1072,10 +1073,18 @@ ZipPIR 2026 mencapai >2 GB/s tanpa hint klien
 Direktori NYX jauh lebih kecil dari 1 GB (100 ribu pengguna × ~200 B ≈ 20 MB),
 sehingga hint SimplePIR akan kecil — tetapi tetap ada unduhan awal dan
 preprocessing. XOR-PIR dua server tetap pilihan benar karena tidak menyimpan hint
-apa pun di klien dan sudah terbukti 2,5 ms p50 (§6.7). Aksi: tambahkan
-`scripts/bench/pir-variants.mjs` yang mengukur SimplePIR/ZipPIR pada ukuran
-direktori NYX **sebelum** mempertimbangkan penggantian, dan jangan mengganti
-selama `PIR_ENABLED` default mati.
+apa pun di klien dan sudah terbukti 2,5 ms p50 (§6.7).
+
+**Status 2026-11-29 — `scripts/bench/pir-variants.mjs` sengaja belum dibuat.**
+Tidak ada implementasi SimplePIR/ZipPIR di repo maupun dependensi yang di-vendor;
+skrip yang "membandingkan" tanpa implementasi hanya akan mencetak angka model,
+bukan pengukuran, dan itu lebih buruk daripada tidak ada skrip. Syarat agar
+skrip itu layak ditulis: (a) `PIR_ENABLED` menyala di satu deployment dengan
+bukti round-trip (§43.15.4), (b) satu implementasi pembanding di-vendor dan
+di-audit seperti vendor Signal lain, (c) direktori jauh di atas ukuran sekarang
+(100 ribu pengguna × ~200 B ≈ 20 MB). Sampai itu XOR-PIR tetap dan tidak ada
+penggantian; `scripts/bench/pir-query.mjs` tetap menjadi gate performa jalur
+produksi.
 
 ### 43.12.7 Domain produksi
 
