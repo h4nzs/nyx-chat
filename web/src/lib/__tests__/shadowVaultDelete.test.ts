@@ -12,10 +12,6 @@ const keyStore = {
   clear: async () => { kvRows.clear() },
 }
 
-vi.mock('@lib/storage/sqliteMessages', () => ({
-  openSqliteKeyStore: async () => keyStore,
-}))
-
 const fakeMessages = new Map<string, { id: string; conversationId: string }>()
 const fakeConversations = new Map<string, { id: string }>()
 
