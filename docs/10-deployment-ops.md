@@ -307,7 +307,7 @@ tidak ada port KT yang boleh publik.
 ## 10.7 Secrets policy
 
 - `.env` files are gitignored; `.env.example` (root) and `server/.env.example` are the templates — setiap var di §10.6 punya komentarnya di sana.
-- GitHub Actions secrets: `VPS_HOST/PORT/USER/PASSWORD`, `VITE_API_URL`, `VITE_TRANSPORT_URL`, `VITE_TURNSTILE_SITE_KEY` (di-assert saat deploy), `VITE_APP_SECRET`, `VITE_VAPID_PUBLIC_KEY`, `INDEXNOW_API_KEY`, `CI_DATABASE_URL` (optional). `VITE_TRANSPORT_CERT_HASH` **bukan** secret deploy — ia di-parse dari banner sidecar hanya di job `e2e-chrome` dan untuk dev lokal.
+- GitHub Actions secrets: `VPS_HOST/PORT/USER/SSH_KEY`, `VITE_API_URL`, `VITE_TRANSPORT_URL`, `VITE_TURNSTILE_SITE_KEY` (di-assert saat deploy), `VITE_APP_SECRET`, `VITE_VAPID_PUBLIC_KEY`, `INDEXNOW_API_KEY`, `CI_DATABASE_URL` (optional). **`VPS_SSH_KEY`** = private key OpenSSH utuh (header/footer ikut) yang public key-nya ada di `/root/.ssh/authorized_keys`; `VPS_PASSWORD` sudah **tidak** dibaca sejak 2026-11-29 (docs/43 §43.15.2 #9), jadi pasang secret itu sebelum deploy berikutnya atau langkah scp/ssh gagal. `VITE_TRANSPORT_CERT_HASH` **bukan** secret deploy — ia di-parse dari banner sidecar hanya di job `e2e-chrome` dan untuk dev lokal.
 - Do not commit: DB passwords (VPS: `/root/.nyx_db_pass`), VAPID private keys, R2 secret keys, sidecar private keys (`*.der`).
 - Kunci yang **wajib** ada hanya di `.env` produksi (bukan di DB, bukan di backup): `NYX_AT_REST_PEPPER` dan config YAML `nyx-kt-v2` (kunci ML-DSA `signing-key`/`prefix-key`/`opening-key` log KT). Bocornya pepper = identifier at-rest bisa dibalik; bocornya kunci log KT = log bisa ditulis oleh pihak lain.
 
@@ -504,6 +504,14 @@ loopback) karena `METRICS_PORT` 9464 milik worker API; deploy menulis
 `/etc/prometheus/file_sd/nyx-relay.json`. Kalau `WSS_GATEWAY=api`, histogram
 `nyx_wss_ingress_seconds` tetap keluar dari `nyx-api` dan target relay hanya
 menyajikan seri nol.
+
+Alarmnya `NyxRelayDown` (`up{job="nyx-relay"} == 0`, 10 menit, grup
+`nyx-relay` di `ops/prometheus/alerts.yml`). Ia sengaja tidak membedakan
+`WSS_GATEWAY`: dengan `api` relay memang menganggur, tetapi proses yang mati
+tetap kehilangan visibilitas — dan saat `relay`, matinya berarti klien yang
+mundur dari WebTransport tidak punya jalur WSS sama sekali. Drill-nya punya tiga
+kasus (`ops/prometheus/tests.yml`): menyala saat `up == 0`, diam saat hidup, dan
+diam di host yang tidak menulis `nyx-relay.json`.
 
 **Why the design is already replica-safe** (relay proses terpisah maupun gateway in-API)
 
@@ -759,7 +767,7 @@ proses hidup):
 ```bash
 curl -s 127.0.0.1:9090/-/ready                       # "Prometheus Server is Ready."
 curl -s 127.0.0.1:9090/api/v1/targets | grep -o '"health":"[a-z]*"' | sort | uniq -c
-curl -s 127.0.0.1:9090/api/v1/rules   | grep -o '"name":"nyx[^"]*"' | wc -l   # 39 aturan
+curl -s 127.0.0.1:9090/api/v1/rules   | grep -o '"name":"nyx[^"]*"' | wc -l   # 50 aturan
 # Jumlah target nyx-api = jumlah worker pm2 (-i max); 0 bila METRICS_PORT=0.
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count(up{job="nyx-api"})'
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=up{job="nyx-kt-auditor-v2"}'

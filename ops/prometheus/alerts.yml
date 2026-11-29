@@ -521,6 +521,28 @@ groups:
           description: "Sesi WebTransport pernah ada, lalu habis, sementara jalur WSS terus menerima trafik — dan prosesnya sendiri masih hidup. Keunggulan jalur cepat hilang tanpa satu pun error: klien sudah mundur ke WSS. Turun ke WSS bukan kegagalan (itu desainnya), jadi yang perlu dicari sebabnya: apakah handshake mulai gagal (lihat `nyx_transport_connections_total{result}`), auth menolak (panel auth gagal), atau WT tidak lagi terjangkau dari jaringan klien — dan perlu diingat CSP/`VITE_TRANSPORT_URL` memengaruhi ini."
 
   # ==========================================================================
+  # Proses relay WSS terpisah (`nyx-relay`, docs/10 §10.10.0).
+  #
+  # Hanya ada seri `up` bila file_sd `nyx-relay.json` dibuat (deploy menulisnya
+  # saat /etc/prometheus ada), jadi host yang tidak menjalankan relay tidak
+  # memunculkan alarm palsu. `up == 0` sengaja TIDAK dibedakan menurut
+  # `WSS_GATEWAY`: tanpa flag itu relay memang menganggur (gateway ada di API),
+  # dan alarm yang menyala untuk proses yang sehat akan diabaikan orang — lebih
+  # baik satu alarm "proses ini mati" yang jelas daripada alarm pintar yang
+  # salah. Yang berbeda hanya arti operasionalnya, dan itu ditulis di deskripsi.
+  # ==========================================================================
+  - name: nyx-relay
+    rules:
+      - alert: NyxRelayDown
+        expr: up{job="nyx-relay"} == 0
+        for: 10m
+        labels:
+          severity: high
+        annotations:
+          summary: "Relay WSS (nyx-relay) tidak bisa di-scrape (proses mati?)"
+          description: "Prometheus gagal scrape proses relay selama 10 menit. Bila `WSS_GATEWAY=relay`, klien yang jatuh dari WebTransport ke WSS tidak punya jalur lagi (nginx /socket.io menunjuk port mati) — periksa `pm2 describe nyx-relay`, log pm2, RELAY_PORT, dan RELAY_METRICS_PORT (default 127.0.0.1:9466). Bila `WSS_GATEWAY=api`, gateway tetap dilayani API dan ini hanya kehilangan visibilitas."
+
+  # ==========================================================================
   # Proses LOG Key Transparency (`nyx-kt-query-v2`, ML-DSA, pemilik LevelDB).
   #
   # Pembedaan yang wajib dipahami: grup `nyx-kt-auditor-v2` mengukur "apakah riwayat

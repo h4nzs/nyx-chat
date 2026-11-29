@@ -156,7 +156,11 @@ jobs:
           zip -r ../nyx-deploy.zip .
 
       # --- PHASE 5: SHIP TO VPS ---
-      # TODO(OPS): Migrasi ke SSH key (secrets.VPS_SSH_KEY) — password auth rentan brute-force.
+      # [audit F-14/§43.15.2 #9] Kunci SSH, bukan password: password auth di
+      # port 22 adalah target brute-force dan tidak bisa dirotasi per mesin tanpa
+      # mengganti secret global. `VPS_SSH_KEY` = private key OpenSSH utuh
+      # (termasuk header/footer) milik pasangan yang public key-nya ada di
+      # /root/.ssh/authorized_keys VPS; `VPS_PASSWORD` sudah tidak dibaca.
       - name: 🚀 Upload to VPS via SCP
         # [audit F-15] Dulu `@master`: kode yang memegang kunci SSH bisa berubah
         # tanpa perubahan di repo. Di-pin ke SHA v1.0.0.
@@ -165,7 +169,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           port: ${{ secrets.VPS_PORT }}
           username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
           source: "nyx-deploy.zip"
           target: "/root/"
 
@@ -176,7 +180,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           port: ${{ secrets.VPS_PORT }}
           username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
           script: |
             set -e  # Exit on error
             echo "🚧 Starting Deployment (Barbaric Direct Overwrite Mode)..."

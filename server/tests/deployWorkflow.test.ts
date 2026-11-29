@@ -54,6 +54,19 @@ test('deploy: action pemegang kunci SSH tidak memakai ref bergerak', () => {
   assert.match(deploy, /appleboy\/scp-action@[0-9a-f]{40}/);
 });
 
+test('deploy: memakai kunci SSH, bukan password', () => {
+  // [docs/43 §43.15.2 #9] Password auth ke VPS adalah target brute-force dan
+  // hanya bisa diganti dengan mengganti secret global. Dua langkah yang memegang
+  // akses VPS (scp + ssh) harus sama-sama memakai kunci, kalau tidak salah satu
+  // diam-diam masih membawa password.
+  assert.doesNotMatch(deploy, /password:\s*\$\{\{\s*secrets\.VPS_PASSWORD/, 'deploy masih mengirim password VPS');
+  assert.equal(
+    (deploy.match(/key:\s*\$\{\{\s*secrets\.VPS_SSH_KEY/g) || []).length,
+    2,
+    'scp dan ssh harus sama-sama memakai secrets.VPS_SSH_KEY'
+  );
+});
+
 test('deploy: permission token minimum', () => {
   assert.match(deploy, /^permissions:\n  contents: read$/m, 'job deploy tidak butuh izin tulis GITHUB');
 });

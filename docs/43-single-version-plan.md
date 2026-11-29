@@ -314,8 +314,10 @@ dinyalakan malam ini:
   `gatewayParity.test.ts` sekarang kosong). `WSS_GATEWAY=relay` melepas gateway
   dari `index.ts` (default `api` untuk self-host/dev/E2E); pm2 `nyx-relay` + nginx
   `/socket.io` → 4001 adalah cutover-nya, metrik ingress pindah ke exporter
-  `:9466`. Urutan + rollback: `docs/10` §10.10.0. **Belum**: host relay fisik
-  kedua, alert khusus `up{job="nyx-relay"}`, dan uji dua host nyata.
+  `:9466`. Urutan + rollback: `docs/10` §10.10.0. Alert `NyxRelayDown`
+  (`up{job="nyx-relay"}`, 10 menit, tiga kasus drill: menyala, hidup, dan host
+  tanpa relay) sudah ada. **Belum**: host relay fisik kedua dan uji dua host
+  nyata.
 - **Redis antar-host plaintext.** Sidecar Rust memakai `redis` tanpa TLS; WG yang
   mengenkripsi link, dan `requirepass`/ACL + nftables per-peer yang membatasi
   siapa boleh connect. Klien Node juga memakai `redis://` biasa.
@@ -1159,7 +1161,7 @@ Kalimat basi "akun baru tidak bisa dicari sampai 04:15" sudah dikoreksi 2026-11-
 | 6 | Story tidak punya E2E | UI aktif (`ChatList.tsx:555` → `StoryTray` → `CreateStoryModal`/`StoryViewer`), server punya blocklist + rate limit + expiry 24 jam; **tidak ada spec E2E** dan tidak ada tes distribusi kunci story | ✅ selesai 2026-11-23: `web/e2e/story.spec.ts` memposting lewat UI, membuktikan `STORY_KEY` sampai dan terdekripsi di penerima, ciphertext tersaring di klien tanpa kunci, blocklist 403 `STORY_BLOCKED`, dan expiry (baris dimajukan lewat `psql`) → daftar kosong + 410 | P1 |
 | 7 | Antrean offline tanpa E2E | `offlineQueueDb` dipakai `store/message.ts` (tulis saat putus, retry ≤5, drop + `FAILED`); tidak ada spec yang memuat ulang halaman saat offline | ✅ selesai 2026-11-23: `web/e2e/offlineQueue.spec.ts` mengetik lewat composer saat transport putus, membaca baris `offlineQueue` langsung dari SQLite, membuktikan drain reconnect tepat satu kali, dan reload tidak mengirim ulang. Composer kini mengizinkan teks offline; lampiran/voice, edit pesan, dan burner tetap butuh koneksi | P1 |
 | 8 | TODO di fork KT | `packages/keytrans-v2/src/proto/wire.proto:115` (`signature = 5; TODO`) dan `src/log.rs:432` (`PathMismatch maybe?`) | ✅ selesai 2026-11-24: `NOTICE` §2 mencatat kedua TODO sebagai perilaku upstream yang dibawa apa adanya; jangan "memperbaiki" tanpa pindah pin | P2 |
-| 9 | TODO deploy | `.github/workflows/deploy.yml:159` masih password SSH | pindah ke `secrets.VPS_SSH_KEY`; satu perubahan terkontrol, bukan saat deploy tergesa | P2 |
+| 9 | SSH deploy pakai password | `.github/workflows/deploy.yml` mengirim `secrets.VPS_PASSWORD` di langkah scp dan ssh | ✅ selesai 2026-11-29: kedua langkah memakai `secrets.VPS_SSH_KEY`, `VPS_PASSWORD` tidak dibaca lagi, dan `server/tests/deployWorkflow.test.ts` gagal bila password kembali. Secret harus dipasang sebelum deploy berikutnya | P2 |
 | 10 | Klaim PIR 04:15 basi | lihat §43.15.1 | ✅ selesai 2026-11-24: `AGENTS.md`, `docs/10` §10.19, dan `docs/42` §42.8 sudah menyebut rebuild dirty tiap 3 menit; 04:15 tetap jaring pengaman penuh | P1 |
 | 11 | a11y baru 3 halaman | `web/e2e/a11y.spec.ts` (login, register, settings) | ✅ selesai 2026-11-24: tes keempat memindai chat, privacy status, dan modal story dalam satu registrasi (rate limit menahan registrasi ketiga berturut-turut). Temuan diperbaiki di UI: nama tombol lonceng notifikasi, kontras empty-state chat + tombol Refresh privacy, dan sr-only pada tombol story sendiri (label-content-name-mismatch) | P2 |
 
@@ -1171,8 +1173,10 @@ Kalimat basi "akun baru tidak bisa dicari sampai 04:15" sudah dikoreksi 2026-11-
 > **Status 2026-11-23:** #5 selesai 2026-11-17 di `0ddaa0a0` — residual
 > `tenant|externalIdSealed|/api/engine|embed_at|EmbedChat` di kode, skema,
 > locale, dan marketing sudah nol (§43.17.4). #4 (rute kredensial zombie)
-> selesai 2026-11-23. **Status 2026-11-24:** #6–#8, #10, dan #11 selesai;
-> tinggal #9 (kunci SSH deploy) yang menunggu secret `VPS_SSH_KEY`.
+> selesai 2026-11-23. **Status 2026-11-24:** #6–#8, #10, dan #11 selesai.
+> **Status 2026-11-29:** #9 selesai — deploy memakai kunci SSH, bukan password
+> (secret `VPS_SSH_KEY` harus ada sebelum deploy berikutnya). Seluruh temuan
+> §43.15.2 kini tertutup.
 
 ### 43.15.3 Yang diperiksa dan **tidak** bermasalah
 

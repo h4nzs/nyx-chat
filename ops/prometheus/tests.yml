@@ -680,6 +680,51 @@ tests:
         exp_alerts: []
 
   # ==========================================================================
+  # nyx-relay — proses relay WSS terpisah (docs/10 §10.10.0)
+  # ==========================================================================
+
+  - name: 'NyxRelayDown: menyala saat proses relay tidak bisa di-scrape'
+    interval: 30s
+    input_series:
+      - series: 'up{job="nyx-relay"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NyxRelayDown
+        exp_alerts:
+          - exp_labels:
+              severity: high
+              job: nyx-relay
+              alertname: NyxRelayDown
+            exp_annotations:
+              summary: 'Relay WSS (nyx-relay) tidak bisa di-scrape (proses mati?)'
+              description: 'Prometheus gagal scrape proses relay selama 10 menit. Bila `WSS_GATEWAY=relay`, klien yang jatuh dari WebTransport ke WSS tidak punya jalur lagi (nginx /socket.io menunjuk port mati) — periksa `pm2 describe nyx-relay`, log pm2, RELAY_PORT, dan RELAY_METRICS_PORT (default 127.0.0.1:9466). Bila `WSS_GATEWAY=api`, gateway tetap dilayani API dan ini hanya kehilangan visibilitas.'
+
+  - name: 'NyxRelayDown: tidak menyala saat relay hidup'
+    interval: 30s
+    input_series:
+      - series: 'up{job="nyx-relay"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NyxRelayDown
+        exp_alerts: []
+
+  # Host yang tidak menjalankan relay (nginx → API) tidak menulis file_sd
+  # `nyx-relay.json`, jadi serinya tidak ada sama sekali. Itu bukan kegagalan dan
+  # tidak boleh menyala — beda dengan `NyxMetricsSourceSilent` yang memang
+  # menangani seri yang hilang untuk peran wajib.
+  - name: 'NyxRelayDown: tidak menyala saat relay tidak di-scrape di host ini'
+    interval: 30s
+    input_series:
+      - series: 'up{job="nyx-api"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NyxRelayDown
+        exp_alerts: []
+
+  # ==========================================================================
   # nyx-kt-auditor-v2 — auditor pihak ketiga log KT (mode 3)
   #
   # Kasus di sini sengaja memisahkan empat kegagalan yang berbeda artinya:
