@@ -45,7 +45,17 @@ test.describe('PIR dua server (docs/42 WP8)', () => {
     // Env PIR_* diwarisi dari `playwright.pir.config.ts`.
     execFileSync('pnpm', ['--filter', 'nyx-server', 'exec', 'tsx', 'scripts/pir-snapshot.ts'], {
       cwd: ROOT,
-      env: process.env,
+      // [BUG 2026-11-29] Script ini membaca `DATABASE_URL` (dotenv server),
+      // sedangkan stack E2E memakai DB terpisah lewat `NYX_E2E_DATABASE_URL`.
+      // Tanpa pemetaan ini snapshot dibangun dari DB dev yang kosong →
+      // "snapshot kosong; minimal satu user dengan oprfIndex" walau API baru
+      // saja mendaftarkan user ber-oprfIndex ke DB uji.
+      env: {
+        ...process.env,
+        ...(process.env.NYX_E2E_DATABASE_URL
+          ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL }
+          : {}),
+      },
       stdio: 'pipe',
       timeout: 120_000,
     });
