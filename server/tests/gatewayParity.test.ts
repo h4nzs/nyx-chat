@@ -111,36 +111,21 @@ test('setiap event gateway WSS punya case di handleKeySync (tidak ada event basi
   assert.deepEqual(missing, [], 'event diteruskan gateway tapi tak ditangani handler');
 });
 
-test('setiap case handleKeySync bisa dicapai dari WSS ATAU di-dokumentasikan sebagai gap WT-only', () => {
-  // Gap yang DIKETAHUI dan aman: event ini hanya dikirim client via jalur fixed
-  // (bukan derived KEY_SYNC) atau belum dipakai client WSS sama sekali.
-  //  - message:ack_delivered  → jalur fixed ACK (gateway socket.on terpisah).
-  //  - message:deleted        → WT-only; unsend di WSS lewat message:unsend.
-  //
-  // `migration:*` dulu tercatat di sini, lalu diteruskan gateway; sejak alur
-  // transfer QR dihapus (2026-10-29) event-nya tidak ada lagi di kedua sisi.
-  // Daftar ini tetap berarti: apa pun yang tercantum = BENAR-BENAR belum ada
-  // rutenya. Event yang tercantum tapi sudah hilang dari handler memerahkan
-  // test terakhir di blok ini.
-  const KNOWN_WT_ONLY = new Set([
-    'message:ack_delivered',
-    'message:deleted',
-  ]);
-
+test('setiap case handleKeySync bisa dicapai dari WSS (tidak ada gap WT-only)', () => {
+  // [PARITY 2026-11-29] Dulu ada daftar KNOWN_WT_ONLY (`message:ack_delivered`,
+  // `message:deleted`). Dua-duanya kini punya rute: ACK lewat jalur tetap
+  // `message:ack_delivered`, dan `message:deleted` masuk WSS_KEYS_SYNC_EVENTS.
+  // Kontraknya sekarang lebih keras — daftar gap kosong, jadi case baru di
+  // handleKeySync langsung memerahkan test ini sampai WSS juga bisa mencapainya.
   const handled = new Set(extractHandledKeySyncEvents(handlersSource));
-  const wssEvents = new Set<string>(WSS_KEYS_SYNC_EVENTS);
+  const wssEvents = new Set<string>([...WSS_FIXED_EVENTS, ...WSS_KEYS_SYNC_EVENTS]);
   const gaps = handled.size > 0 ? [...handled].filter((e) => !wssEvents.has(e)) : [];
 
-  const unexpected = gaps.filter((e) => !KNOWN_WT_ONLY.has(e));
   assert.deepEqual(
-    unexpected,
+    gaps,
     [],
-    `case handleKeySync baru tanpa rute WSS & tanpa entri KNOWN_WT_ONLY: ${unexpected.join(', ')}`
+    `case handleKeySync tanpa rute WSS (klien fallback kehilangan event ini): ${gaps.join(', ')}`
   );
-  // Gap yang tercantum harus benar-benar masih ada (jika suatu saat case-nya
-  // hilang dari handler, daftar KNOWN_WT_ONLY ikut dibersihkan).
-  const stale = [...KNOWN_WT_ONLY].filter((e) => !handled.has(e));
-  assert.deepEqual(stale, [], 'KNOWN_WT_ONLY berisi case yang sudah tidak ada di handler');
 });
 
 // ============================================================================

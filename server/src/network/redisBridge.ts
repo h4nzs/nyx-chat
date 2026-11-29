@@ -57,6 +57,26 @@ export const realtimeCtx: RealtimeContext = {
   pubClient,
 };
 
+/**
+ * [docs/10 §10.10] Koneksi Redis minimum untuk proses **relay WSS terpisah**.
+ *
+ * Relay hanya butuh `redisClient` (rate limit + gerbang perangkat) dan
+ * `pubClient` (publish `nyx:downstream`). `initializeRedisBridge()` sengaja
+ * TIDAK dipanggil di sana: fungsi itu juga berlangganan `nyx:upstream:*`, dan
+ * dua proses yang memproses upstream menerjemahkan satu pesan klien menjadi
+ * dua publish/push. Gateway sendiri (realtime/gateway.ts) menduplikasi
+ * `redisClient` untuk berlangganan `nyx:downstream`, jadi `subClient` global
+ * tidak diperlukan di relay.
+ */
+export async function connectRelayPublishClient(): Promise<void> {
+  // node-redis melempar 'error' sebagai event; tanpa listener, satu gangguan
+  // Redis mematikan proses relay alih-alih reconnect.
+  if (pubClient.listenerCount('error') === 0) {
+    pubClient.on('error', (err) => console.error('❌ Redis publish client error (relay):', err));
+  }
+  if (!pubClient.isOpen) await pubClient.connect();
+}
+
 export async function initializeRedisBridge() {
   await Promise.all([pubClient.connect(), subClient.connect()]);
   console.log('🌐 Redis Bridge initialized and connected.');

@@ -144,12 +144,12 @@ let downstreamSubRef: typeof redisClient | null = null;
 
 /**
  * Daftar otoritatif event KEY_SYNC yang diteruskan gateway WSS ke
- * handleKeySync. [PARITY] `handleKeySync` (realtimeHandlers.ts) menangani
- * superset dari daftar ini (mis. event batch `messages:mark_*`, `message:deleted`
- * yang datang dari jalur WT) — gap yang sengaja
- * didokumentasikan di gatewayParity.test.ts. Client WSS mengirim event-event itu
- * melalui jalur tetap lain (ACK di atas), jadi daftar ini adalah "event tambahan
- * yang hilang di WSS" SEBELUM parity fix — uji regresinya agar tidak menyusut.
+ * handleKeySync. [PARITY 2026-11-29] Daftar ini sekarang **menutup seluruh**
+ * case `handleKeySync` (realtimeHandlers.ts), termasuk batch `messages:mark_*`
+ * dan `message:deleted` yang dulu hanya bisa datang dari jalur WT. Tidak ada
+ * lagi event yang bisa dikirim lewat WT tetapi jatuh ke pintu kosong di WSS;
+ * `gatewayParity.test.ts` gagal bila daftar ini menyusut atau handler punya
+ * case baru tanpa rute WSS.
  *
  * Diekspor agar test bisa membandingkan dengan daftar case `handleKeySync`
  * tanpa perlu mem-parsing source atau mem-bangun server socket.io sungguhan.
@@ -166,6 +166,11 @@ export const WSS_KEYS_SYNC_EVENTS = [
   'messages:mark_read',
   'messages:mark_delivered',
   'message:unsend',
+  // [PARITY 2026-11-29] Dulu satu-satunya case handleKeySync yang tidak punya
+  // rute WSS (`KNOWN_WT_ONLY`). Klien WSS meng-unsend lewat `message:unsend`,
+  // tetapi WT juga menerima `message:deleted` lewat KEY_SYNC; tanpa entri ini
+  // klien mana pun yang mengirim nama itu di mode WSS jatuh ke pintu kosong.
+  'message:deleted',
   'message:view_once_opened',
   'metadata:updated',
   'push:subscribe',

@@ -18,14 +18,20 @@
  * Prometheus men-scrape semua port lewat file_sd yang dibuat deploy; alert
  * mengagregasi counter/histogram. Dulu hanya worker 0 yang membuka port,
  * sehingga angka trafik di alert hanya mewakili 1/N proses.
+ *
+ * [docs/10 §10.10] Proses relay WSS (`realtime/relay.ts`) punya metrik ingress
+ * sendiri, jadi ia memanggil exporter dengan env `RELAY_METRICS_PORT`
+ * (default 9466) — bukan env API — supaya dua proses di host yang sama tidak
+ * berebut port 9464. `startMetricsServer({ env })` ada untuk itu; pemanggil
+ * lama tanpa argumen tetap memakai `process.env`.
  */
 import { createServer, type Server } from 'node:http';
 import { renderMetricsText } from './metrics.js';
 
 let metricsServer: Server | null = null;
 
-export function metricsHost(): string {
-  return process.env.METRICS_HOST || '127.0.0.1';
+export function metricsHost(env: NodeJS.ProcessEnv = process.env): string {
+  return env.METRICS_HOST || '127.0.0.1';
 }
 
 export function metricsPort(env: NodeJS.ProcessEnv = process.env): number {
@@ -63,14 +69,15 @@ export function metricsPortFor(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 /** Mulai exporter. Return `null` bila dimatikan (METRICS_PORT=0). */
-export function startMetricsServer(): Server | null {
-  const port = metricsPortFor();
+export function startMetricsServer(options: { env?: NodeJS.ProcessEnv } = {}): Server | null {
+  const env = options.env ?? process.env;
+  const port = metricsPortFor(env);
   if (port === 0) {
     console.log('[Metrics] Exporter dimatikan (METRICS_PORT=0).');
     return null;
   }
 
-  const host = metricsHost();
+  const host = metricsHost(env);
   metricsServer = createServer((req, res) => {
     if (req.method !== 'GET' || (req.url || '').split('?')[0] !== '/metrics') {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

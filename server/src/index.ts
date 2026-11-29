@@ -10,6 +10,10 @@ async function main() {
   const { default: app } = await import('./app.js')
   const { initializeRedisBridge } = await import('./network/redisBridge.js')
   const { attachWssGateway } = await import('./realtime/gateway.js')
+  // [docs/10 §10.10] `WSS_GATEWAY=relay` = fallback socket.io dilayani proses
+  // `nyx-relay` sendiri (src/realtime/relay.ts). Default `api` menjaga
+  // deployment satu-proses (self-host/dev/E2E) yang tidak punya proses relay.
+  const { attachWssInApi } = await import('./realtime/relay.js')
   const { startMessageSweeper } = await import('./jobs/messageSweeper.js')
   const { startSystemSweeper } = await import('./jobs/systemSweeper.js')
   // [docs/10 §10.13] Unggah harian arsip snapshot log KT dari dir milik
@@ -62,7 +66,11 @@ async function main() {
   const httpServer = createServer(app)
 
   await initializeRedisBridge()
-  attachWssGateway(httpServer)
+  if (attachWssInApi()) {
+    attachWssGateway(httpServer)
+  } else {
+    console.log('🔀 WSS_GATEWAY=relay — gateway socket.io dilayani proses nyx-relay.')
+  }
   startMessageSweeper()
   startSystemSweeper()
   startKtSnapshotUploader()

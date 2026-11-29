@@ -186,7 +186,7 @@ jobs:
                 npm install -g pnpm@11.4.0
             fi
             
-            pm2 stop nyx-api nyx-sidecar || true
+            pm2 stop nyx-api nyx-sidecar nyx-relay || true
 
             
             # 2. Siapkan direktori utama (Jika belum ada)
@@ -332,7 +332,7 @@ jobs:
             # langkah 4 menyalin `$TARGET_DIR/.env` ke `server/.env`.
 
             # Hapus proses lama biar memori PM2 benar-benar bersih
-            pm2 delete nyx-api nyx-sidecar || true
+            pm2 delete nyx-api nyx-sidecar nyx-relay || true
             
             echo "🚀 Starting Node.js API..."
             NODE_ENV=production pm2 start $TARGET_DIR/server/dist/index.js \
@@ -340,6 +340,21 @@ jobs:
               -i max \
               --node-args="--max-old-space-size=1024" \
               --cwd $TARGET_DIR/server
+
+            # [docs/10 §10.10] Relay WSS proses terpisah. Selalu dijalankan
+            # (idempoten, satu proses kecil) supaya cutover hanya perlu
+            # WSS_GATEWAY=relay + nginx /socket.io → :RELAY_PORT, lalu rollback
+            # cukup menghapus flag itu tanpa deploy ulang. Default `api`
+            # membuat proses ini tidak melayani klien sampai nginx diarahkan.
+            if [ -f "$TARGET_DIR/server/dist/realtime/relay.js" ]; then
+              echo "🔌 Starting WSS relay process..."
+              NODE_ENV=production pm2 start $TARGET_DIR/server/dist/realtime/relay.js \
+                --name "nyx-relay" \
+                --node-args="--max-old-space-size=512" \
+                --cwd $TARGET_DIR/server
+            else
+              echo "⚠️  dist/realtime/relay.js tidak ada — relay WSS tidak dijalankan."
+            fi
 
             echo "🦀 Starting Rust WebTransport Sidecar..."
             chmod +x $TARGET_DIR/server/transport-sidecar/target/release/transport-sidecar
@@ -356,6 +371,13 @@ jobs:
               node "$TARGET_DIR/scripts/metrics-targets.mjs" \
                 --base "${METRICS_BASE:-9464}" \
                 --out /etc/prometheus/file_sd/nyx-api.json
+              # [docs/10 §10.10] Exporter relay juga loopback; satu target
+              # (relay bukan pm2 cluster). 0 = dimatikan → daftar kosong.
+              RELAY_METRICS=$(grep -E '^RELAY_METRICS_PORT=' "$TARGET_DIR/server/.env" | tail -n1 | cut -d= -f2- | tr -d '"' || true)
+              node "$TARGET_DIR/scripts/metrics-targets.mjs" \
+                --base "${RELAY_METRICS:-9466}" \
+                --workers 1 \
+                --out /etc/prometheus/file_sd/nyx-relay.json
             else
               echo "ℹ️  /etc/prometheus tidak ada — target metrics tidak dibuat."
             fi

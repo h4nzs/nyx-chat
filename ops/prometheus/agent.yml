@@ -14,7 +14,9 @@
 # Setiap job memakai file_sd sendiri. File yang tidak ada berarti host ini tidak
 # menjalankan layanan tersebut (bukan `up == 0`), jadi agent di `pir-a` tidak
 # pernah memunculkan alarm "sidecar mati" palsu. Buat hanya file yang relevan:
-#   core      : nyx-api.json (dibuat scripts/metrics-targets.mjs), node, postgres, redis
+#   core      : nyx-api.json + nyx-relay.json (dibuat scripts/metrics-targets.mjs),
+#               node, postgres, redis
+#   relay     : nyx-relay.json, node (host relay WSS terpisah, docs/10 §10.10.0)
 #   edge      : nyx-sidecar.json, node
 #   kt        : nyx-kt-query-v2.json, node
 #   pir-a     : node
@@ -46,6 +48,13 @@ scrape_configs:
   - job_name: nyx-api
     file_sd_configs:
       - files: [/etc/prometheus/file_sd/nyx-api.json]
+        refresh_interval: 30s
+
+  # [docs/10 §10.10.0] Proses relay WSS terpisah. Saat WSS_GATEWAY=relay,
+  # histogram `nyx_wss_ingress_seconds` keluar dari sini, bukan nyx-api.
+  - job_name: nyx-relay
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/nyx-relay.json]
         refresh_interval: 30s
 
   - job_name: nyx-sidecar

@@ -342,7 +342,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
 
     if (this.socket) return; // sudah terkoneksi / sedang menyambung
 
-    const origin = this.resolveApiOrigin();
+    const origin = this.resolveWssOrigin();
     // Transports dapat dikunci via env (mis. VITE_WSS_TRANSPORTS=websocket)
     // saat berjalan di belakang LB tanpa sticky-session: koneksi websocket
     // murni adalah satu stream TCP yang bisa dirutekan ke replika mana pun,
@@ -778,6 +778,17 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       console.info(`[Transport] Percobaan WebTransport ke-${this.wtFailCount} gagal, mencoba ulang...`);
       void this.connectWt(this.lastConnectParams.url, this.lastConnectParams.token, this.lastConnectParams.certificateHash);
     }
+  }
+
+  /**
+   * [docs/10 §10.10] Origin fallback WSS. `VITE_WSS_URL` untuk deployment yang
+   * memisahkan relay socket.io ke host/port sendiri (proses `nyx-relay`);
+   * kosong = origin API seperti sebelumnya, karena nginx boleh mem-proxy
+   * `/socket.io` ke relay sehingga klien tidak perlu tahu bedanya.
+   */
+  private resolveWssOrigin(): string {
+    const relay = String(import.meta.env.VITE_WSS_URL ?? '').trim().replace(/\/$/, '');
+    return relay || this.resolveApiOrigin();
   }
 
   private resolveApiOrigin(): string {
