@@ -513,9 +513,10 @@ jobs:
     # berjalan paralel dengan shard inti, bukan setelahnya. Sejak 2026-11-29
     # job ini juga menjalankan smoke Firefox + WebKit pada BUILD PRODUKSI
     # (`playwright.browsers.config.ts`: `vite build` + `vite preview`, bukan dev
-    # server) — engine non-Chromium tidak dipakai untuk suite penuh karena
-    # WebTransport tidak ada di sana dan WebKit menolak worker ESM Vite dev di
-    # bawah COEP. Nama job sengaja tidak berubah: ia context branch protection.
+    # server) — engine non-Chromium tidak dipakai untuk suite penuh: Firefox
+    # headless tidak menyediakan WebTransport/QUIC, dan WebKit menolak worker
+    # ESM Vite dev di bawah COEP (karena itu config engine memakai build
+    # produksi). Nama job sengaja tidak berubah: ia context branch protection.
     name: E2E extras (OPFS, PQ v2, OHTTP, alert scrape)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -608,17 +609,22 @@ jobs:
       # [docs/41 §7.1] Smoke engine non-Chromium: registrasi + settings pada
       # artefak produksi. Dijalankan SEBELUM step drill di bawah karena stack
       # webServer-nya memakai port 4000/5173 yang sama dengan API drill.
-      - name: Install Playwright Firefox + WebKit
+      # Firefox saja: Playwright WebKit Linux gagal membuat VFS OPFS
+      # (`sqlite3mc_vfs_create('opfs')`, rc 12) sehingga registrasi tidak pernah
+      # selesai — nightly `browsers` merah karena alasan yang sama sejak
+      # 2026-11-26. WebKit tetap dicoba di nightly; jangan tambahkan skip di
+      # spec (itu akan menyembunyikan keterbatasan Safari asli juga).
+      - name: Install Playwright Firefox
         working-directory: web
-        run: pnpm exec playwright install --with-deps firefox webkit
-      - name: Smoke Firefox + WebKit (build produksi)
+        run: pnpm exec playwright install --with-deps firefox
+      - name: Smoke Firefox (build produksi)
         working-directory: web
         env:
           CI: 'true'
           DEBUG: 'pw:webserver,pw:browser'
         run: >-
           pnpm exec playwright test --config=playwright.browsers.config.ts
-          --project=firefox --project=webkit
+          --project=firefox
       # [docs/30 WS-G(2)] Lapis "scrape nyata" dari drill alert: exporter hidup di
       # 127.0.0.1:9464 milik proses ini sendiri (Postgres/Redis sudah siap di job
       # ini). Menolak nama metrik yang terkirim tapi tidak dideklarasikan —

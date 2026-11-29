@@ -410,7 +410,7 @@ dan gate `required-tests.json` dengan `minTotal: 26`.
 |---|---|---|---|
 | `chromium` (PR) | 30 | 32 | suite inti 15 berkas/18 tes, 2 shard (`test:e2e:core`); lengkap `test:e2e:full` |
 | `chrome` (PR, WebTransport) | 30 | 32 | job `e2e-stack` (suite lengkap, semua layanan); job `e2e-chrome` menjalankan subset `e2e/wt-specs.json` (sidecar + coturn) dengan gate mode inti |
-| `firefox` / `webkit` | 1 tiap engine | 4 | nightly job `browsers` (auth + settings + a11y) |
+| `firefox` / `webkit` | 1 tiap engine | 4 | job `e2e-extras` sejak 2026-11-29 (**Firefox saja**, auth + settings, build produksi) + nightly job `browsers` (Firefox + WebKit + a11y; WebKit merah karena OPFS) |
 | `a11y` | 1 | 4 | `playwright.a11y.config.ts` (tanpa reset DB) |
 | `pwa` | 1 | 1 | `playwright.pwa.config.ts` + nightly job `pwa` (build produksi) |
 | `ohttp` | 2 | 2 | `playwright.ohttp.config.ts` (OHTTP hybrid + gate sync Privacy Pass) |
@@ -511,13 +511,20 @@ Perbaikan (Fase G, kecil dan langsung):
   `flake-summary.json`/`.md` (lulus/flaky/gagal/skip per project + judul tes
   flaky) dan job `e2e` meng-upload-nya dengan `if: always()`. `quarantine.json`
   tetap kosong: flake terlihat sebagai tren, bukan disembunyikan.
-- **Naikkan Firefox/WebKit ke PR** setelah 7 hari hijau (sudah dijadwalkan 20
-  November 2026). **Status 28 November 2026: tetap di nightly.** Playwright
-  WebKit Linux di mesin ini masih gagal start (`libicu74`/`libflite1` tidak
-  tersedia tanpa sudo), jadi menaikkannya ke PR akan menambah skip beralasan,
-  bukan bukti. WebKit kini punya `WebTransport` (Safari 26.4), jadi
-  `transport.spec` bisa ikut di WebKit **setelah** runner-nya benar-benar bisa
-  menjalankannya.
+- ✅ **Firefox di PR** (2026-11-29): smoke `auth` + `settings` pada build
+  produksi berjalan di job `e2e-extras` (4/4 lulus pada run `46240877571`).
+  **WebKit belum bisa:** Playwright WebKit Linux gagal membuat VFS OPFS
+  (`sqlite3mc_vfs_create('opfs')`, rc 12) sehingga registrasi tidak pernah
+  selesai — nightly `browsers` merah karena alasan yang sama sejak
+  2026-11-26, jadi ini bukan regresi CI. Jangan menambahkan skip di spec;
+  perbaiki runner/OPFS-nya dulu. **Juga belum:** `transport.spec` di WebKit
+  (butuh sidecar yang sama), dan itu tetap bukan `mustPass` sampai ada run
+  nyata yang hijau.
+- ✅ **Komposisi job E2E** (2026-11-29): suite lengkap `chrome` kini milik
+  `e2e-stack` (semua layanan; ia context wajib), `e2e-chrome` tinggal subset
+  `web/e2e/wt-specs.json` dengan gate `--core --core-specs`, dan shard inti
+  chromium tetap jadi sinyal cepat PR. Rencana awal "penuh hanya di nightly"
+  tidak berlaku lagi untuk `chrome`.
 
 ---
 
