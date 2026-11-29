@@ -26,16 +26,13 @@ const persistentTest = base.extend<{ context: BrowserContext }>({
       ignoreHTTPSErrors: testInfo.project.use.ignoreHTTPSErrors,
       viewport: testInfo.project.use.viewport,
     });
-    // Fixture bawaan Playwright yang mengurus trace, jadi di sini harus manual:
-    // tanpa trace, kegagalan WebKit di CI tidak bisa didiagnosis.
-    await context.tracing.start({ screenshots: true, snapshots: true });
+    // Trace TIDAK dimulai di sini: Playwright Test sudah memulainya sendiri
+    // untuk opsi `trace: 'retain-on-failure'` (job nightly gagal dengan
+    // `tracing.start: Tracing has been already started`). Screenshot kegagalan
+    // juga tetap diurus runner.
     try {
       await use(context);
     } finally {
-      const failed = testInfo.status !== testInfo.expectedStatus;
-      await context.tracing
-        .stop(failed ? { path: testInfo.outputPath('trace.zip') } : undefined)
-        .catch(() => {});
       await context.close().catch(() => {});
       rmSync(userDataDir, { recursive: true, force: true });
     }
