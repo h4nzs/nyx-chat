@@ -25,7 +25,11 @@ test.describe('Aplikasi di bawah COOP/COEP', () => {
     });
 
     await page.goto('/login');
-    await expect.poll(() => page.evaluate(() => crossOriginIsolated)).toBe(true);
+    // `page.evaluate` sekali jalan bisa mati dengan "Execution context was
+    // destroyed" kalau aplikasi masih menavigasi setelah `load` (bootstrap sesi
+    // → redirect). `waitForFunction` mengulang di konteks baru, jadi asersi
+    // isolasi tetap ketat tanpa bergantung pada timing navigasi.
+    await page.waitForFunction(() => crossOriginIsolated, null, { timeout: 30_000 });
 
     await registerUser(page, 'OPFS Smoke', `opfs_${Date.now()}`);
     await expect(page).toHaveURL(/\/chat/, { timeout: 60_000 });
