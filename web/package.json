@@ -54,7 +54,6 @@
     "@simplewebauthn/browser": "^13.3.0",
     "browser-image-compression": "^2.0.2",
     "clsx": "^2.1.1",
-    "dexie": "^4.4.6",
     "dompurify": "^3.4.17",
     "emoji-picker-react": "^4.22.2",
     "eventemitter3": "^5.0.4",

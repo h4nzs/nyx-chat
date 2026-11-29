@@ -1,14 +1,11 @@
 /**
- * [docs/35 §35.11 residual] Runner "jalur nyata": pipeline worker + IndexedDB.
+ * [docs/35 §35.11 residual] Runner "jalur nyata": pipeline worker.
  *
  * Crypto worker di-stub — Vite `?worker` tidak bisa dijalankan di jsdom — jadi
  * yang diuji di sini adalah pembukuan harness (persentil, batas concurrency,
- * round-trip cocok) dan IndexedDB sungguhan lewat `fake-indexeddb` + Dexie
- * nyata: baris ditulis, dibaca kembali, lalu database bench dihapus.
+ * round-trip cocok). Tidak ada bagian storage: sejak Dexie dilepas, aplikasi
+ * menulis SQLite lewat worker dan itu diuji suite storage, bukan di sini.
  */
-import 'fake-indexeddb/auto';
-
-import Dexie from 'dexie';
 import { describe, expect, it, vi } from 'vitest';
 
 const inflight = { current: 0, peak: 0 };
@@ -31,27 +28,12 @@ vi.mock('@lib/crypto-worker-proxy', () => ({
 }));
 
 import {
-  IDB_BENCH_DB,
-  IDB_RATCHET_STATE_BYTES,
   PIPELINE_CONCURRENCY,
   PIPELINE_COVER_BYTES,
   PIPELINE_MESSAGE_BYTES,
-  runIndexedDbBench,
   runRealPathBench,
   runWorkerPipelineBench,
 } from '../devicePipelineBench';
-
-async function benchDbRowCount(): Promise<number> {
-  const db = new Dexie(IDB_BENCH_DB);
-  db.version(1).stores({ messageKeys: 'messageId', ratchetSessions: 'conversationId' });
-  await db.open();
-  try {
-    return await db.table('messageKeys').count();
-  } finally {
-    db.close();
-    await Dexie.delete(IDB_BENCH_DB);
-  }
-}
 
 describe('runWorkerPipelineBench', () => {
   it('mengukur seal+open untuk 256 B dan payload traffic-cover 8 KB', async () => {
@@ -94,31 +76,15 @@ describe('runWorkerPipelineBench', () => {
   });
 });
 
-describe('runIndexedDbBench', () => {
-  it('menulis, membaca, dan menghapus baris lalu membuang database bench', async () => {
-    const result = await runIndexedDbBench({ messages: 5 });
-
-    expect(result.messages).toBe(5);
-    expect(result.stateBytes).toBe(IDB_RATCHET_STATE_BYTES);
-    for (const timing of [result.write, result.read, result.ratchetWrite, result.delete]) {
-      expect(timing.p50Ms).toBeGreaterThanOrEqual(0);
-      expect(timing.p95Ms).toBeGreaterThanOrEqual(timing.p50Ms);
-    }
-
-    // `databases()` tidak ada di semua browser; kalau tersedia hasilnya harus
-    // true, dan apa pun hasilnya barisnya harus benar-benar hilang.
-    expect(result.deleted).not.toBe(false);
-    expect(await benchDbRowCount()).toBe(0);
-  });
-});
-
 describe('runRealPathBench', () => {
-  it('menggabungkan pipeline dan IndexedDB dalam satu laporan', async () => {
-    const { pipeline, indexedDb } = await runRealPathBench({ messages: 3 });
+  it('menjalankan pipeline worker untuk ukuran pesan nyata', async () => {
+    const pipeline = await runRealPathBench({ messages: 3 });
 
     expect(pipeline.messages).toBe(3);
     expect(pipeline.runs).toHaveLength(2);
-    expect(indexedDb.messages).toBe(3);
-    expect(await benchDbRowCount()).toBe(0);
+    expect(pipeline.runs.map((run) => run.payloadBytes)).toEqual([
+      PIPELINE_MESSAGE_BYTES,
+      PIPELINE_COVER_BYTES,
+    ]);
   });
 });

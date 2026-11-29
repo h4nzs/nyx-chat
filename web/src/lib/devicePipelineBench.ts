@@ -6,35 +6,26 @@
  * [docs/35 §35.11 residual] Pengukuran yang LEBIH DEKAT ke jalur nyata,
  * dipakai halaman `/bench/pq` di perangkat pengguna.
  *
- * Dua biaya yang diukur:
+ * Yang diukur: **pipeline worker** — seal/open XChaCha20-Poly1305 lewat crypto
+ * worker yang sama dengan aplikasi (`crypto-worker-proxy`), beberapa permintaan
+ * in-flight sekaligus (default 4). Setiap angka adalah round-trip penuh
+ * `postMessage` → op worker → balasan, jadi termasuk antrean worker; itu
+ * yang benar-benar ditunggu UI saat mengirim/membaca pesan.
+ * Dua ukuran payload:
+ *   - 256 B  : isi pesan biasa (kontrol; round-trip worker mendominasi)
+ *   - 8152 B : plaintext SETELAH padding traffic-cover 8 KB
+ *              (`8192 - 24 nonce - 16 MAC`, lihat `crypto.worker.ts`
+ *              `PADDING_BLOCK_SIZE`), yaitu ukuran yang dibayar tiap pesan.
  *
- * 1. **Pipeline worker** — seal/open XChaCha20-Poly1305 lewat crypto worker
- *    yang sama dengan aplikasi (`crypto-worker-proxy`), beberapa permintaan
- *    in-flight sekaligus (default 4). Setiap angka adalah round-trip penuh
- *    `postMessage` → op worker → balasan, jadi termasuk antrean worker; itu
- *    yang benar-benar ditunggu UI saat mengirim/membaca pesan.
- *    Dua ukuran payload:
- *      - 256 B  : isi pesan biasa (kontrol; round-trip worker mendominasi)
- *      - 8152 B : plaintext SETELAH padding traffic-cover 8 KB
- *                 (`8192 - 24 nonce - 16 MAC`, lihat `crypto.worker.ts`
- *                 `PADDING_BLOCK_SIZE`), yaitu ukuran yang dibayar tiap pesan.
- *
- * 2. **IndexedDB** — biaya baris yang sungguh ditulis aplikasi:
- *    `messageKeys` (`{ messageId, key: Uint8Array(32) }`, satu put per pesan
- *    lewat `storeMessageKey`) dan state ratchet (~2 KB, ditimpa tiap langkah
- *    kirim/terima). Ditulis ke database TERPISAH `nyx-device-bench` yang
- *    dihapus lagi di akhir — tidak menyentuh data akun.
+ * Tidak ada lagi bagian IndexedDB: setelah Dexie dilepas (docs/43 §43.11.6 B3)
+ * aplikasi tidak menulis IndexedDB untuk pesan/kunci, jadi mengukur baris
+ * Dexie hanya akan melaporkan biaya backend yang tidak dipakai. Biaya baris
+ * SQLite diukur oleh suite storage (worker sungguhan), bukan halaman publik.
  *
  * Batasan yang ditampilkan apa adanya:
  * - Tidak mengukur `kdfChain`/langkah ratchet, serialisasi header, atau
- *   jaringan; yang diukur adalah AEAD + round-trip worker + biaya IndexedDB.
- * - State ratchet di sini adalah buffer sintetis 2 KB, bukan state sesi nyata
- *   (tidak ada sesi/akun yang dibuka di halaman publik ini).
- * - Angka IndexedDB bergantung pada implementasi browser; di perangkat nyata
- *   inilah yang menentukan apakah UI tersendat saat menyimpan.
+ *   jaringan; yang diukur adalah AEAD + round-trip worker.
  */
-
-import Dexie, { type Table } from 'dexie';
 
 import { workerXChaChaOpen, workerXChaChaSeal } from './crypto-worker-proxy';
 
@@ -43,9 +34,6 @@ export const PIPELINE_CONCURRENCY = 4;
 export const PIPELINE_MESSAGE_BYTES = 256;
 /** Plaintext setelah padding traffic-cover 8 KB: 8192 - 24 (nonce) - 16 (MAC). */
 export const PIPELINE_COVER_BYTES = 8192 - 24 - 16;
-
-export const IDB_BENCH_DB = 'nyx-device-bench';
-export const IDB_RATCHET_STATE_BYTES = 2048;
 
 export interface BenchTiming {
   meanMs: number;
@@ -69,37 +57,6 @@ export interface PipelineBenchResult {
   /** Seal+open per detik (semua ukuran payload). */
   operationsPerSecond: number;
 }
-
-export interface IndexedDbBenchResult {
-  messages: number;
-  stateBytes: number;
-  write: BenchTiming;
-  read: BenchTiming;
-  ratchetWrite: BenchTiming;
-  delete: BenchTiming;
-  totalMs: number;
-  /**
-   * true = sudah dicek hilang, false = masih ada, null = browser tidak bisa
-   * mengecek (`indexedDB.databases()` tidak tersedia). Penghapusan tetap
-   * dijalankan apa pun hasilnya.
-   */
-  deleted: boolean | null;
-}
-
-interface BenchMessageKeyRow {
-  messageId: string;
-  key: Uint8Array;
-}
-
-interface BenchRatchetRow {
-  conversationId: string;
-  state: Uint8Array;
-}
-
-type BenchDb = Dexie & {
-  messageKeys: Table<BenchMessageKeyRow, string>;
-  ratchetSessions: Table<BenchRatchetRow, string>;
-};
 
 const nowMs = (): number =>
   typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -223,97 +180,9 @@ export async function runWorkerPipelineBench(
   };
 }
 
-function openBenchDb(): BenchDb {
-  const db = new Dexie(IDB_BENCH_DB) as BenchDb;
-  db.version(1).stores({
-    messageKeys: 'messageId',
-    ratchetSessions: 'conversationId',
-  });
-  return db;
-}
-
-async function benchDbExists(): Promise<boolean | null> {
-  if (typeof indexedDB === 'undefined') return null;
-  if (typeof indexedDB.databases !== 'function') return null;
-  return (await indexedDB.databases()).some((entry) => entry.name === IDB_BENCH_DB);
-}
-
-export async function runIndexedDbBench(
+/** Runner lengkap untuk halaman: pipeline worker. */
+export async function runRealPathBench(
   input: { messages?: number } = {}
-): Promise<IndexedDbBenchResult> {
-  if (typeof indexedDB === 'undefined') {
-    throw new Error('IndexedDB tidak tersedia di browser ini');
-  }
-  const messages = Math.max(1, Math.floor(input.messages ?? 12));
-  const key = seededBytes(32, 0xc2b2ae35);
-  const state = seededBytes(IDB_RATCHET_STATE_BYTES, 0x165667b1);
-  const db = openBenchDb();
-  const startedAt = nowMs();
-  let measured: Omit<IndexedDbBenchResult, 'deleted'> | null = null;
-
-  try {
-    // Bentuk baris disalin dari penulisnya: `storeMessageKey` menulis
-    // { messageId, key } satu baris per pesan (keychainDb.ts).
-    const writeTimes: number[] = [];
-    for (let i = 0; i < messages; i += 1) {
-      const started = nowMs();
-      await db.messageKeys.put({ messageId: `bench-${i}`, key });
-      writeTimes.push(nowMs() - started);
-    }
-
-    // `getMessageKey` membaca satu baris per pesan.
-    const readTimes: number[] = [];
-    for (let i = 0; i < messages; i += 1) {
-      const started = nowMs();
-      const row = await db.messageKeys.get(`bench-${i}`);
-      readTimes.push(nowMs() - started);
-      if (!row) throw new Error('indexeddb bench: baris yang baru ditulis tidak terbaca');
-    }
-
-    // State ratchet ditimpa pada kunci yang sama tiap langkah ratchet, jadi
-    // yang diukur adalah biaya update 2 KB — bukan insert baris baru.
-    const ratchetTimes: number[] = [];
-    for (let i = 0; i < messages; i += 1) {
-      const nextState = state.slice();
-      nextState[0] = i & 0xff;
-      const started = nowMs();
-      await db.ratchetSessions.put({ conversationId: 'bench', state: nextState });
-      ratchetTimes.push(nowMs() - started);
-    }
-
-    const deleteTimes: number[] = [];
-    for (let i = 0; i < messages; i += 1) {
-      const started = nowMs();
-      await db.messageKeys.delete(`bench-${i}`);
-      deleteTimes.push(nowMs() - started);
-    }
-
-    measured = {
-      messages,
-      stateBytes: state.length,
-      write: summarize(writeTimes),
-      read: summarize(readTimes),
-      ratchetWrite: summarize(ratchetTimes),
-      delete: summarize(deleteTimes),
-      totalMs: round3(nowMs() - startedAt),
-    };
-  } finally {
-    db.close();
-    await Dexie.delete(IDB_BENCH_DB);
-  }
-
-  if (!measured) throw new Error('indexeddb bench: pengukuran tidak selesai');
-  const stillExists = await benchDbExists();
-  return { ...measured, deleted: stillExists === null ? null : !stillExists };
-}
-
-/** Runner lengkap untuk halaman: pipeline worker lalu IndexedDB. */
-export async function runRealPathBench(input: { messages?: number } = {}): Promise<{
-  pipeline: PipelineBenchResult;
-  indexedDb: IndexedDbBenchResult;
-}> {
-  const messages = Math.max(1, Math.floor(input.messages ?? 12));
-  const pipeline = await runWorkerPipelineBench({ messages });
-  const indexedDb = await runIndexedDbBench({ messages });
-  return { pipeline, indexedDb };
+): Promise<PipelineBenchResult> {
+  return runWorkerPipelineBench({ messages: Math.max(1, Math.floor(input.messages ?? 12)) });
 }
