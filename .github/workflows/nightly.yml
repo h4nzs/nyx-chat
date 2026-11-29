@@ -277,6 +277,12 @@ jobs:
         working-directory: web
         env:
           CI: 'true'
+          # Playwright Test selalu memakai konteks in-memory, dan WebKit menolak
+          # `createSyncAccessHandle` di sana → VFS `opfs` tidak terdaftar
+          # (`sqlite3mc_vfs_create` rc 12) → registrasi mati. Profil di disk
+          # berfungsi, jadi spec WebKit memakai fixture `context` persisten
+          # (`e2e/helpers/engine.ts`). Firefox/Chromium tetap fixture bawaan.
+          NYX_PERSISTENT_CONTEXT: '1'
         run: pnpm exec playwright test --config=playwright.browsers.config.ts --project=webkit
       - name: Aksesibilitas (axe, halaman tanpa sesi)
         working-directory: web

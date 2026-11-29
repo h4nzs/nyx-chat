@@ -609,11 +609,12 @@ jobs:
       # [docs/41 §7.1] Smoke engine non-Chromium: registrasi + settings pada
       # artefak produksi. Dijalankan SEBELUM step drill di bawah karena stack
       # webServer-nya memakai port 4000/5173 yang sama dengan API drill.
-      # Firefox saja: Playwright WebKit Linux gagal membuat VFS OPFS
-      # (`sqlite3mc_vfs_create('opfs')`, rc 12) sehingga registrasi tidak pernah
-      # selesai — nightly `browsers` merah karena alasan yang sama sejak
-      # 2026-11-26. WebKit tetap dicoba di nightly; jangan tambahkan skip di
-      # spec (itu akan menyembunyikan keterbatasan Safari asli juga).
+      # Firefox saja: Playwright WebKit Linux membuat konteks in-memory dan di
+      # sana `createSyncAccessHandle` gagal (`sqlite3mc_vfs_create('opfs')`,
+      # rc 12) sehingga registrasi tidak pernah selesai. WebKit karena itu
+      # diuji di nightly dengan profil persisten (`e2e/helpers/engine.ts`,
+      # `NYX_PERSISTENT_CONTEXT=1`); jangan tambahkan skip di spec (itu akan
+      # menyembunyikan keterbatasan Safari asli juga).
       - name: Install Playwright Firefox
         working-directory: web
         run: pnpm exec playwright install --with-deps firefox

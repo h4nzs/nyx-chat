@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './helpers/engine';
 // [docs/30 WS-G(7)] Rantai onboarding tinggal di satu tempat
 // (`helpers/registration.ts`) — sebelumnya disalin di sini dan mulai menyimpang.
 import { registerUser } from './helpers/registration';

@@ -1,4 +1,5 @@
-import { test, expect, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './helpers/engine';
 import { dismissOnboardingTour, registerUserViaBiometric as registerUser } from './helpers/registration';
 
 
