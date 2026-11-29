@@ -54,6 +54,16 @@ scrape_configs:
           - /etc/prometheus/file_sd/nyx-api.json
         refresh_interval: 30s
 
+  # [docs/10 §10.10.0] Proses relay WSS terpisah (`nyx-relay`). File_sd ini
+  # hanya ada bila relay dijalankan di host ini (deploy menulisnya); host yang
+  # meneruskan /socket.io ke API tidak punya seri ini, jadi alarm
+  # `NyxRelayDown` tidak menyala palsu.
+  - job_name: nyx-relay
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/file_sd/nyx-relay.json
+        refresh_interval: 30s
+
   # Sidecar WebTransport (Rust). Exporter `/metrics` di loopback
   # (TRANSPORT_METRICS_ADDR, default 127.0.0.1:9465) — ditambahkan 2026-10-17
   # bersama modul `server/transport-sidecar/src/metrics.rs`.
