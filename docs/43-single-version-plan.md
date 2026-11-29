@@ -306,9 +306,16 @@ kompromi yang ditulis di atas, bukan "topologi produksi yang benar".
 Ini yang membuat topologi di atas **rencana + unit**, bukan sesuatu yang bisa
 dinyalakan malam ini:
 
-- **Gateway WSS masih di proses API** (`server/src/realtime/gateway.ts`). Sampai
-  dipisah, host relay WSS tersendiri belum ada. Memisahkannya adalah pekerjaan
-  kode (proses + Redis + auth), bukan pekerjaan infra.
+- ✅ **Gateway WSS kini bisa dipisah dari proses API** (2026-11-29):
+  `server/src/realtime/relay.ts` menyajikan hanya `/socket.io` di `RELAY_PORT`
+  (default 4001, loopback) dan memanggil `attachWssGateway()` yang sama — tabel
+  event tidak disalin, jadi fallback WSS tetap event-identik dengan jalur WT
+  (`relayGateway.test.ts` menolak daftar event lokal; daftar gap WT-only di
+  `gatewayParity.test.ts` sekarang kosong). `WSS_GATEWAY=relay` melepas gateway
+  dari `index.ts` (default `api` untuk self-host/dev/E2E); pm2 `nyx-relay` + nginx
+  `/socket.io` → 4001 adalah cutover-nya, metrik ingress pindah ke exporter
+  `:9466`. Urutan + rollback: `docs/10` §10.10.0. **Belum**: host relay fisik
+  kedua, alert khusus `up{job="nyx-relay"}`, dan uji dua host nyata.
 - **Redis antar-host plaintext.** Sidecar Rust memakai `redis` tanpa TLS; WG yang
   mengenkripsi link, dan `requirepass`/ACL + nftables per-peer yang membatasi
   siapa boleh connect. Klien Node juga memakai `redis://` biasa.
@@ -869,8 +876,10 @@ pun). Tes `shadowVaultOrderIndex` mengunci invarian baru: hasil migrasi `2`
 (pesan + percakapan), baris kontak Dexie dibiarkan apa adanya sebagai penjaga
 bahwa migrasi tidak boleh menulis Dexie lagi, dan putaran kedua `0`.
 
-**B3 selesai 2026-11-22 (P6/P7):** `db.ts` dihapus dan Dexie hanya tersisa di
-benchmark `devicePipelineBench` (memang mengukur IndexedDB). Sisa: (a) `VACUUM INTO`
+**B3 selesai 2026-11-22 (P6/P7):** `db.ts` dihapus. Sisa terakhir — benchmark
+`devicePipelineBench` yang masih mengukur IndexedDB/Dexie — dicabut 2026-11-29
+(bagian storage-nya mengukur backend yang tidak lagi ditulis aplikasi), lalu
+dependensi `dexie` dihapus. Sisa: (a) `VACUUM INTO`
 tidak portabel di worker WASM, jadi backup tetap lewat dump SQL.
 
 **P3 — header OPFS selalu aktif di dev (2026-11-21).** B3 mencabut jalur
@@ -919,8 +928,9 @@ tidak lagi membaca/menulis Dexie: baca/tulis/hapus pesan langsung ke
 Tes jalur pesan memakai `__tests__/helpers/memoryMessageModule.ts` sebagai
 pengganti seam, `dexieMigration.test.ts` diganti
 `storage/__tests__/schema.test.ts` (invarian skema SQLite), dan `db.ts` +
-`testFallback.ts` dihapus. Dexie yang tersisa hanya benchmark
-`devicePipelineBench` (memang mengukur IndexedDB).
+`testFallback.ts` dihapus. Dexie sempat tersisa hanya di benchmark
+`devicePipelineBench`; bagian itu ikut dicabut 2026-11-29 (lihat catatan B3 di
+atas).
 
 **P7 — sisa Dexie dan arsip lama (2026-11-22).** Oracle kontrak
 `storage/dexieStores.ts` dihapus; `storesContract.test.ts` kini menjalankan
@@ -931,8 +941,9 @@ kontrak hanya terhadap SQLite. Helper mati `needsDexieRead`/`isSqliteBackupTable
 perangkat pra-SQLite; keduanya dicabut di P8 setelah drill ikut pindah ke SQLite.
 Restore `liveBackupStore` menolak arsip tanpa `sqliteMeta`/baris SQLite
 (`assertRestorableBackupTables`): arsip dari klien pra-SQLite sebelumnya
-"berhasil" tanpa memulihkan apa pun. `dexie` tetap dependency hanya untuk
-benchmark IndexedDB yang dimuat lazy di `/bench/pq`.
+"berhasil" tanpa memulihkan apa pun. `dexie` masih dependency untuk benchmark
+IndexedDB yang dimuat lazy di `/bench/pq` — sampai benchmark itu dicabut
+2026-11-29 bersama dependensinya.
 
 **P8 — drill klien memakai jalur produksi (2026-11-23).**
 `web/scripts/client-restore-drill.ts` tidak lagi memalsukan tabel Dexie: perangkat
@@ -1256,10 +1267,15 @@ wajib, bukan opsional.
 > `conversationId`/`messageId` (deep link `pushToken`), header `X-Edge-Relay`/
 > `X-Sec-Protocol`/`X-Powered-By` hanya tinggal komentar, log gateway memakai
 > `identityTag`, kompresi dikecualikan untuk `/api`, dan `TURN_URLS` menaruh
-> `turns:` lebih dulu. **T8 tetap terbuka**: PIR/OHTTP masih default mati
-> (§43.15.1). Prasyarat kodenya sudah diukur: `oprf:readiness` memblokir
-> aktivasi selama ada akun tanpa `oprfIndex` atau gate OPRF mati; sisanya
-> konfigurasi operator.
+> `turns:` lebih dulu. **T8 tetap terbuka di repo** (default mati, §43.15.1),
+> tetapi round-trip-nya sudah dibuktikan lokal 2026-11-29 dengan urutan gate
+> apa adanya: `oprf:readiness --require-ready` gagal pada DB kosong, lalu
+> `test:e2e:pir` (dua sidecar XOR-PIR sungguhan, shard dari DB, pencarian OPRF
+> tanpa `/api/users/search`) lulus dan `test:e2e:ohttp` (amplop
+> `message/ohttp-req`, pin hybrid X-Wing, tanpa fallback P-256) lulus; setelah
+> registrasi readiness `total=2 usable=2 missing=0`. Aktivasi tetap tindakan
+> operator (kunci + relay + `OHTTP_RELAY_EXTERNAL=1`); bukti dan perintahnya
+> di `docs/10` §10.18–§10.19.
 
 ### 43.16.3 Timestamp presisi yang belum dikasar
 

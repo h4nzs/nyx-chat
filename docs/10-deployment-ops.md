@@ -172,7 +172,7 @@ Pemulihan tidak hanya per-PR: **`drills.yml`** berjalan terjadwal (Senin 04:00 U
 ```bash
 ssh -i <key> root@<VPS>
 
-pm2 list                                # nyx-api (cluster), nyx-sidecar (fork)
+pm2 list                                # nyx-api (cluster), nyx-sidecar (fork), nyx-relay (fork, §10.10.0)
 pm2 logs nyx-api --lines 100 --nostream # API logs
 pm2 restart nyx-api                     # restart after .env change
 systemctl status postgresql redis-server
@@ -258,6 +258,9 @@ ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10
 | `MIN_CLIENT_VERSION` | [R2] Versi klien minimum (mis. `3.0.0`). Klien dengan versi lebih kecil ditolak `426 CLIENT_TOO_OLD` + pesan "perbarui aplikasi" — bukan kehilangan kunci grup secara senyap. Kosong = gerbang mati; klien **tanpa** header versi selalu lolos kecuali `CLIENT_VERSION_REQUIRE_MUTATIONS=1` (§10.14) |
 | `CLIENT_VERSION_REQUIRE_MUTATIONS` | [D1] `1` = **mutasi** (non-GET/HEAD/OPTIONS) tanpa header versi yang bisa dibaca ditolak `426 CLIENT_VERSION_REQUIRED`; baca tetap fail-open. Kosong = perilaku lama (fail-open). Nyatakan hanya saat cutover — lihat §10.14 |
 | `METRICS_HOST` / `METRICS_PORT` | Exporter metrik loopback (default `127.0.0.1:9464`; `0` = mati) — §10.12 |
+| `WSS_GATEWAY` | `api` (default) = gateway socket.io menempel di proses API; `relay` = hanya proses `nyx-relay` yang melayaninya. Ubah SETELAH nginx meneruskan `/socket.io` ke `RELAY_PORT` — §10.10.0 |
+| `RELAY_PORT` / `RELAY_HOST` | Alamat relay WSS (default `4001` / `127.0.0.1`). Port tidak sah menolak boot; host kosong jatuh ke loopback |
+| `RELAY_METRICS_PORT` | Exporter metrik relay (default `9466`; `0` = mati). Saat `WSS_GATEWAY=relay`, `nyx_wss_ingress_seconds` keluar dari sini — §10.10.0 |
 | `ABUSE_REGISTRATION_GUARD` | `on` \| `shadow` \| `off`. `on` = guard burst registrasi (per IP ter-HMAC, per instalasi, per ASN) **menahan**; `shadow` = evaluasi penuh tapi tidak menahan siapa pun (mengukur false-positive NAT lewat `nyx_registration_guard_observed_total`); default `off` (no-op). `docs/30` §30.12 |
 | `ABUSE_REQUIRE_ATTESTATION` | `on` = SEMUA akun baru wajib attestation perangkat keras. Heuristik burst sybil per-ASN tetap meminta attestation walau ini `off` |
 | `ABUSE_ATTESTATION_FORMATS` / `ABUSE_ATTESTATION_BLOCKED_AAGUIDS` / `ABUSE_ATTESTATION_ROOTS` | Kebijakan attestation: format yang diterima, AAGUID yang diblokir, fingerprint root yang dipercaya |
@@ -297,6 +300,7 @@ tidak ada port KT yang boleh publik.
 | `VITE_VAPID_PUBLIC_KEY` | Kunci publik Web Push |
 | `VITE_APP_SECRET` | Secret aplikasi klien (diambil dari secrets CI saat build) |
 | `VITE_WSS_TRANSPORTS` | Transports socket.io untuk fallback WSS (mis. `websocket` di belakang LB tanpa sticky) — §10.10 |
+| `VITE_WSS_URL` | Origin relay WSS bila klien tidak lewat nginx `/socket.io`; kosong = origin API — §10.10.0 |
 | `VITE_SPQR_FORCE_V1` / `VITE_SPQR_FORCE_V2` | Kill switch operator jalur ratchet v2 / override uji-E2E (`docs/33` §33.10) |
 | `INDEXNOW_API_KEY` | Ping IndexNow setelah build |
 
@@ -454,9 +458,54 @@ Implications:
 ## 10.10 Realtime horizontal scaling (added 2026-08-24)
 
 The WSS fallback gateway (`server/src/realtime/gateway.ts`) was designed so a single
-Node process today can become N replicas later without protocol changes:
+Node process today can become N replicas later without protocol changes.
 
-**Why the design is already replica-safe**
+### 10.10.0 Proses relay WSS terpisah (2026-11-29)
+
+Gateway socket.io tidak harus menempel pada proses API. `server/src/realtime/relay.ts`
+menjalankan **hanya** `/socket.io` di port sendiri (`RELAY_PORT`, default `4001`,
+bind `127.0.0.1`), sehingga host relay pada topologi `docs/43` §43.6 tidak perlu
+membawa permukaan REST (upload, preview, admin, KT/PIR).
+
+Kontraknya — yang membuat pemisahan ini tidak mengubah perilaku klien:
+
+- **Satu gateway, bukan salinan.** Relay memanggil `attachWssGateway()` yang sama.
+  Tabel inbound (`wssInboundTable()`) dan pemetaan downstream (`wssDownstreamRoute()`)
+  tetap satu sumber, jadi event WSS tidak bisa "hilang, kurang, atau berbeda" dari
+  jalur WT yang memakai `realtimeHandlers` yang sama. `server/tests/relayGateway.test.ts`
+  menolak daftar event lokal di relay; `gatewayParity.test.ts` menolak case
+  `handleKeySync` yang tidak punya rute WSS (daftar gap kini kosong).
+- **Tanpa langganan upstream ganda.** Relay tidak memanggil
+  `initializeRedisBridge()`; ia hanya butuh `redisClient` + klien publish
+  (`connectRelayPublishClient()`). Dua proses yang berlangganan `nyx:upstream:*`
+  akan memproses satu pesan klien WT dua kali.
+- **Outbound tetap broadcast-and-filter.** Relay berlangganan `nyx:downstream`
+  sendiri dan hanya mengirim ke socket yang dipegangnya — tidak ada socket.io
+  Redis adapter, tidak ada pengiriman ganda ke satu socket.
+
+Cutover (default tetap satu proses, jadi deploy tanpa langkah ini tidak berubah):
+
+```bash
+# 1. jalankan relay (deploy.yml sudah melakukannya sebagai pm2 `nyx-relay`)
+pm2 start server/dist/realtime/relay.js --name nyx-relay --cwd server
+# 2. arahkan nginx ke relay (blok yang sama seperti sebelumnya)
+#    location /socket.io/ { proxy_pass http://127.0.0.1:4001; ... }
+# 3. baru lepas gateway dari API
+#    server/.env: WSS_GATEWAY=relay
+pm2 restart nyx-api --update-env
+```
+
+Rollback: hapus `WSS_GATEWAY=relay` (API memasang gateway lagi) lalu kembalikan
+nginx ke port API — tanpa deploy ulang. Klien yang memakai `VITE_WSS_URL`
+langsung ke relay tidak perlu nginx; klien lain tetap memakai origin API.
+
+Metrik relay memakai exporter sendiri (`RELAY_METRICS_PORT`, default `9466`,
+loopback) karena `METRICS_PORT` 9464 milik worker API; deploy menulis
+`/etc/prometheus/file_sd/nyx-relay.json`. Kalau `WSS_GATEWAY=api`, histogram
+`nyx_wss_ingress_seconds` tetap keluar dari `nyx-api` dan target relay hanya
+menyajikan seri nol.
+
+**Why the design is already replica-safe** (relay proses terpisah maupun gateway in-API)
 
 | Concern | Mechanism | Multi-instance status |
 |---|---|---|
@@ -816,7 +865,7 @@ aturan menutup jendela itu dengan dua histogram dari dua proses berbeda:
 | Jalur | Metrik | Titik awal → titik akhir |
 |---|---|---|
 | WebTransport | `nyx_transport_ingress_seconds` (sidecar :9465) | frame klien utuh diterima → diteruskan ke Redis (`nyx:upstream`) |
-| WSS | `nyx_wss_ingress_seconds` (nyx-api :9464) | event socket.io diterima → handler selesai (validasi + rate limit + perangkat + publish) |
+| WSS | `nyx_wss_ingress_seconds` (nyx-api :9464, atau relay :9466 bila `WSS_GATEWAY=relay` — §10.10.0) | event socket.io diterima → handler selesai (validasi + rate limit + perangkat + publish) |
 
 Cakupan keduanya **tidak identik, dan itu disengaja**: pekerjaan yang di jalur WSS
 ada di dalam span-nya (rate limit, pemeriksaan perangkat) justru terjadi di proses
@@ -1517,6 +1566,15 @@ log/state aplikasi. Di tier 5-host relay pindah ke `edge` dan API tetap di
 juga menambah pola waktu koneksi sebagai sinyal bagi operator `edge`, jadi
 jangan menaruh relay di host yang menyimpan log akses API.
 
+**Bukti round-trip lokal (2026-11-29).** `pnpm --filter nyx-web run test:e2e:ohttp`
+menyalakan API + gateway/relay OHTTP sungguhan dengan kunci P-256 dan X-Wing
+segar, lalu spec membuktikan: `/api/ohttp/config` tersedia, request pencarian
+benar-benar dikirim sebagai amplop (`content-type: message/ohttp-req`) lewat
+relay, tidak ada request langsung ke API untuk pencarian, klien memakai pin
+hybrid X-Wing setelah pemakaian pertama, dan tidak jatuh ke P-256. Hasil run:
+`1 passed (1.8m)`. Ini bukti lokal di DB uji, bukan produksi — aktivasi VPS tetap
+butuh kunci relay/gateway nyata dan `OHTTP_RELAY_EXTERNAL=1`.
+
 ## 10.19 PIR dua server (`nyx-pir@a`/`nyx-pir@b`) — ditulis ulang 2026-11-09
 
 > **Kontrak: `xor-pir-v1`, dua server + sharding (docs/42).** Endpoint `/params`
@@ -1637,6 +1695,33 @@ eksplisit: `PIR_DESYNC` (ringkasan/manifest A-B tidak sepakat), `PIR_TAMPERED`
 (panjang jawaban ≠ manifest), `PIR_MANIFEST_INVALID` (tanda tangan), `PIR_ROLLBACK`
 (epoch mundur), `PIR_UNAVAILABLE` (satu server mati). Tidak ada satu pun yang
 jatuh ke `/api/users/search`.
+
+**Bukti round-trip lokal (2026-11-29), urutan gate dijalankan apa adanya.**
+(1) `oprf:readiness --require-ready` pada DB kosong **gagal** (exit 1: "snapshot
+PIR menolak indeks kosong") — gerbang tidak bisa dilewati dengan DB kosong.
+(2) `pnpm --filter nyx-web run test:e2e:pir` menyalakan dua sidecar Rust
+(`pir-service` role a/b), mendaftarkan dua akun lewat UI dengan
+`PIR_OPRF_ENABLED=1`, membangun shard dari DB lewat `pir-snapshot.ts`, lalu
+mencari satu akun lewat XOR-PIR; spec juga memastikan tidak ada request ke
+`/api/users/search`. Hasil: `1 passed (2.2m)`. (3) Setelah itu
+`oprf:readiness --require-ready` lulus: `total=2 usable=2 missing=0`.
+Catatan harness: bila stack memakai `NYX_E2E_DATABASE_URL`, spec meneruskan
+nilai itu sebagai `DATABASE_URL` ke subprocess snapshot — sebelumnya subprocess
+membaca `server/.env` (DB dev) dan gagal "snapshot kosong" walau akun uji sudah
+ber-oprfIndex.
+
+**Uji UI di dev lokal (2026-11-29).** Setelah sidecar permanen (`nyx-pir@a/b` +
+`nyx-ohttp-relay`) dan kunci persisten di `~/nyx-selfhost/pir/keys`, pencarian
+dari UI nyata (daftar akun baru → kolom pencarian → hasil tampil) berhasil:
+`nyx_pir_query_total{result="ok"} 12` tanpa error, `nyx_ohttp_client_tag_total
+{status="tagged"} 36`, **tanpa** satu pun request langsung ke
+`/api/users/search` maupun `/api/pir/*` (manifest dan query seluruhnya di dalam
+amplop `message/ohttp-req`). Dua jebakan yang ditemukan saat menyiapkan ini:
+(1) **kunci manifest kedua role harus sama** — klien membandingkan `keyId`, jadi
+dua pasangan ML-DSA berbeda = `PIR_DESYNC` walau `dbRoot` identik (lihat
+`scripts/pir-e2e-keys.ts`); (2) rebuild terjadwal saat query berjalan bisa
+membuat epoch A/B berbeda sesaat — jalankan `pir:snapshot` sebelum menguji, atau
+ulangi pencarian (klien fail-closed, bukan hasil salah).
 
 **Rollback.** Hapus `PIR_ENABLED` (router hilang, 404) dan `PIR_OPRF_ENABLED`
 (search kembali ke `usernameHash` legacy), lalu restart API. Sidecar boleh

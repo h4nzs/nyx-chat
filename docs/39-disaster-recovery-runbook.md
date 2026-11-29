@@ -138,7 +138,7 @@ atas driver `node:sqlite` (`web/scripts/lib/nodeSqliteDriver.ts`, database
 `assertRestorableBackupTables` yang sama dengan produksi. Adapter
 `readTablesFromDexie`/`writeTablesToDexie` dihapus dari `backupRestore.ts`.
 Cakupan ikut naik ke **23 tabel** karena `sqliteMeta`/`sqliteKv`/`sqliteMessages`
-sekarang berisi; `dexie` tinggal dipakai benchmark `devicePipelineBench`.
+sekarang berisi; dependensi `dexie` sudah tidak ada di aplikasi.
 Diuji ulang 2026-11-23: `bash scripts/client-restore-drill.sh` exit 0.
 
 Baris klien **tidak dikarang**: bentuk tiap tabel disalin dari penulisnya di
