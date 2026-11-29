@@ -261,8 +261,10 @@ jobs:
         working-directory: web
         run: pnpm exec playwright install --with-deps firefox webkit
       # Smoke = alur yang paling sering rusak di engine lain (registrasi, login,
-      # settings). WebTransport memang tidak diuji di sini; itu tetap milik
-      # `e2e-chrome` yang punya sidecar.
+      # settings) plus jalur fallback WebTransport → WSS: WebKit/Firefox tidak
+      # punya `WebTransport`, jadi engine inilah yang benar-benar menjalankan
+      # `drainWtQueueToWss()` (docs/43 §43.12.2). WebTransport nyata tetap milik
+      # `e2e-chrome` yang menyalakan sidecar.
       - name: Install Playwright Chromium untuk a11y
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium

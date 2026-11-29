@@ -17,7 +17,11 @@ const serverEnv: Record<string, string> = {
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /(auth|settings)\.spec\.ts/,
+  // `transportFallback` sengaja ada di sini: WebKit/Firefox tidak punya
+  // `WebTransport`, jadi engine inilah yang benar-benar menjalankan jalur
+  // fallback WT → WSS (docs/43 §43.12.2). `transport.spec` (WT nyata) tetap
+  // milik `e2e-chrome` yang menyalakan sidecar.
+  testMatch: /(auth|settings|transportFallback)\.spec\.ts/,
   workers: 1,
   globalSetup: './e2e/global.setup.ts',
   reporter: [['list']],
@@ -59,6 +63,12 @@ export default defineConfig({
         VITE_API_URL: '/api',
         VITE_PIR_ENABLED: '0',
         VITE_OHTTP_ENABLED: '0',
+        // Endpoint WT yang sengaja mati. Smoke ini membuktikan **fallback**, jadi
+        // klien harus mencoba WT dan gagal — bukan melewatinya karena URL kosong
+        // (`transportClient.connect()` punya dua jalur berbeda untuk itu, dan
+        // hanya jalur gagal yang menjalankan `drainWtQueueToWss()`).
+        // `transportFallback.spec.ts` yang mengasersi hasilnya.
+        VITE_TRANSPORT_URL: 'https://127.0.0.1:33333',
       },
     },
   ],

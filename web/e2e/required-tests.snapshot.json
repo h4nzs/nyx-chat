@@ -34,7 +34,8 @@
       "spqr.spec.ts::Ratchet v2 (braid SPQR) › semua pesan v2 dan kedua sisi bisa membacanya",
       "story.spec.ts::Story › posting, penerima kunci, tanpa kunci, blokir, expiry",
       "transport.spec.ts::Real-time Transport (WebTransport) › kirim pesan → terima di peer (latency end-to-end)",
-      "transport.spec.ts::Real-time Transport (WebTransport) › unsend: pengirim menghapus → pesan hilang di kedua sisi"
+      "transport.spec.ts::Real-time Transport (WebTransport) › unsend: pengirim menghapus → pesan hilang di kedua sisi",
+      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT gagal → WSS, pesan tetap sampai"
     ],
     "chrome": [
       "auth.spec.ts::Authentication & Onboarding › Fail login with incorrect password",
@@ -68,7 +69,8 @@
       "spqr.spec.ts::Ratchet v2 (braid SPQR) › semua pesan v2 dan kedua sisi bisa membacanya",
       "story.spec.ts::Story › posting, penerima kunci, tanpa kunci, blokir, expiry",
       "transport.spec.ts::Real-time Transport (WebTransport) › kirim pesan → terima di peer (latency end-to-end)",
-      "transport.spec.ts::Real-time Transport (WebTransport) › unsend: pengirim menghapus → pesan hilang di kedua sisi"
+      "transport.spec.ts::Real-time Transport (WebTransport) › unsend: pengirim menghapus → pesan hilang di kedua sisi",
+      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT gagal → WSS, pesan tetap sampai"
     ]
   }
 }

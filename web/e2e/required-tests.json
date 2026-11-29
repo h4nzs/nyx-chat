@@ -3,7 +3,7 @@
   "note": "Manifest tes wajib E2E (docs/41 \u00a76.5). Dibaca oleh web/e2e/verify-required-tests.mjs dari report JSON Playwright. Aturannya: `minTotal` = jumlah tes yang harus terkumpul untuk project itu; `mustPass` = tes yang wajib ada DAN benar-benar dijalankan (skip selalu pelanggaran); `allowedSkipReasons` = substring/regex alasan skip yang boleh (skip tanpa alasan atau dengan alasan baru = pelanggaran, jadi skip baru harus lewat PR yang mengubah berkas ini).",
   "projects": {
     "chromium": {
-      "minTotal": 32,
+      "minTotal": 33,
       "mustPass": [
         {
           "file": "story.spec.ts",
@@ -80,6 +80,7 @@
       ],
       "allowedSkipReasons": [
         "WebTransport tidak tersedia di environment ini",
+        "WebTransport aktif — jalur fallback tidak dapat dipicu di environment ini",
         "WebTransport/uplink sidecar tidak tersedia",
         "TURN self-host",
         "Object storage",
@@ -94,7 +95,7 @@
       ]
     },
     "chrome": {
-      "minTotal": 32,
+      "minTotal": 33,
       "mustPass": [
         {
           "file": "story.spec.ts",
@@ -219,6 +220,7 @@
       ],
       "allowedSkipReasons": [
         "WebTransport/uplink sidecar tidak tersedia",
+        "WebTransport aktif — jalur fallback tidak dapat dipicu di environment ini",
         "TURN self-host",
         "Object storage",
         "opt-in: jalankan",

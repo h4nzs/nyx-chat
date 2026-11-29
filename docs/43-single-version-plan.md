@@ -514,13 +514,25 @@ Perbaikan (Fase G, kecil dan langsung):
   tetap kosong: flake terlihat sebagai tren, bukan disembunyikan.
 - ✅ **Firefox di PR** (2026-11-29): smoke `auth` + `settings` pada build
   produksi berjalan di job `e2e-extras` (4/4 lulus pada run `46240877571`).
-  **WebKit belum bisa:** Playwright WebKit Linux gagal membuat VFS OPFS
-  (`sqlite3mc_vfs_create('opfs')`, rc 12) sehingga registrasi tidak pernah
-  selesai — nightly `browsers` merah karena alasan yang sama sejak
-  2026-11-26, jadi ini bukan regresi CI. Jangan menambahkan skip di spec;
-  perbaiki runner/OPFS-nya dulu. **Juga belum:** `transport.spec` di WebKit
-  (butuh sidecar yang sama), dan itu tetap bukan `mustPass` sampai ada run
-  nyata yang hijau.
+- **WebKit** (diperbarui 2026-11-29): konteks in-memory Playwright WebKit Linux
+  gagal membuat VFS OPFS (`sqlite3mc_vfs_create('opfs')`, rc 12) karena
+  `createSyncAccessHandle` di dalam worker melempar `UnknownError`. Profil di
+  disk memperbaikinya: `web/e2e/helpers/engine.ts` memakai
+  `webkit.launchPersistentContext` saat `NYX_PERSISTENT_CONTEXT=1` (nightly),
+  dan nightly `46276244195` menjalankan WebKit **2 lulus + 2 skip beralasan**
+  (registrasi 44,7 dtk dan login-gagal 5,6 dtk lulus; login sukses dan emergency
+  eject masih `SQLite worker timeout setelah 30000ms` — dugaan handle OPFS
+  eksklusif antar tab, dicatat sebagai risiko Safari terbuka di docs/41 §7.1,
+  bukan disembunyikan). Catatan lama "jangan menambahkan skip di spec" tidak
+  berlaku lagi sejak `de49a787`: skip hanya untuk project `webkit`, dengan alasan
+  tertulis, dan jalur yang sama tetap diuji di Firefox/Chromium.
+- **WebTransport di engine non-Chromium** (probe 2026-11-29): Playwright WebKit
+  26.6 **dan** Firefox 155 tidak menyediakan `WebTransport` sama sekali
+  (`typeof WebTransport === 'undefined'`), jadi `transport.spec` di kedua engine
+  selalu skip dan "uji webkit terhadap sidecar yang sama" (§43.12.2) tidak bisa
+  dibuktikan lewat Playwright — yang bisa dibuktikan di sana hanya jalur fallback
+  WSS (`transportFallback.spec.ts`). WT nyata tetap milik project `chrome`
+  (`e2e-chrome`, sidecar hidup).
 - ✅ **Komposisi job E2E** (2026-11-29): suite lengkap `chrome` kini milik
   `e2e-stack` (semua layanan; ia context wajib), `e2e-chrome` tinggal subset
   `web/e2e/wt-specs.json` dengan gate `--core --core-specs`, dan shard inti
@@ -988,18 +1000,31 @@ kontrol negatif (phrase salah, 1 byte rusak) ditolak tanpa menulis baris.
 Safari 26.4 (24 Maret 2026) mengaktifkan `WebTransport` secara default, dan MDN
 menandainya **Baseline 2026** ([WebKit](https://webkit.org/blog/17862/webkit-features-for-safari-26-4),
 [MDN](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport)). Konsekuensi
-untuk NYX: sidecar Rust bukan lagi jalur "Chromium saja"; spec `transport`
-boleh menjadi `mustPass` di WebKit **ketika** Playwright WebKit Linux mendukung
-(di mesin ini belum — sudah tercatat di §43.10.3). Yang perlu diperbaiki:
-`WEBTRANSPORT` gagal harus jatuh ke WSS **tanpa kehilangan pesan** (outbox tetap
-`offlineQueue`), dan capability negotiation tetap satu sumber
-(`SERVER_CAPABILITIES`).
+untuk NYX: sidecar Rust bukan lagi jalur "Chromium saja". Tiga properti yang
+harus dijaga, dan statusnya per 2026-11-29:
+
+- **WT gagal → WSS tanpa kehilangan pesan**: ✅ dikunci dua lapis. Unit
+  `web/src/lib/__tests__/transportQueueSwitch.test.ts` membuktikan `connectWss()`
+  memindahkan antrean WT (`drainWtQueueToWss()`) **sebelum** guard dan membuang
+  `START_HANDSHAKE` (WT-only); E2E `web/e2e/transportFallback.spec.ts` (config
+  `playwright.browsers.config.ts`, `VITE_TRANSPORT_URL` diarahkan ke endpoint
+  mati sehingga jalur gagal benar-benar dieksekusi) membuktikan log fallback
+  muncul, dua pesan sampai ke peer, dan mode `wss` tetap dipakai untuk pesan
+  kedua.
+- **Capability negotiation satu sumber**: `SERVER_CAPABILITIES` di
+  `packages/shared` dibaca kedua relay (HELLO sidecar WT dan jawaban
+  `handshake.auth.capabilities` gateway socket.io); tidak ada daftar kedua.
+- **Uji `chrome` dan `webkit` terhadap sidecar yang sama**: ❌ belum mungkin
+  lewat Playwright. Probe 2026-11-29 membuktikan Playwright WebKit 26.6 **dan**
+  Firefox 155 tidak menyediakan `WebTransport` (`typeof WebTransport ===
+  'undefined'`), jadi `transport.spec` selalu skip di sana dan yang bisa
+  dibuktikan hanya fallback WSS. Uji engine nyata (Safari) butuh browser di luar
+  Playwright — belum ada, dan `transport` karenanya bukan `mustPass` di WebKit.
 
 Catatan implementasi: Safari memakai wire format WebTransport yang lebih tua di
 beberapa versi dan pernah gagal sebelum `ready` terhadap server non-standar
 ([laporan interop](https://github.com/WilliamSmithEdward/embedio-neo/issues/525));
-uji `chrome` dan `webkit` terhadap sidecar yang sama sebelum menganggap WT
-universal.
+karena itu uji engine nyata tetap syarat sebelum menganggap WT universal.
 
 ### 43.12.3 MLS: tunda, jangan campur
 
