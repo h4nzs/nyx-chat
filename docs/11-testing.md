@@ -281,9 +281,14 @@ Tiga pemeriksaan per project:
   bukan hilang di log.
 
 Job `e2e` memeriksa project `chromium` (spec WebTransport/coturn/R2 boleh skip
-dengan alasan tertulis); job `e2e-chrome` memeriksa `chrome` dan **mewajibkan**
-transport + chat benar-benar jalan — di situlah skip senyap pernah membuat suite
-tampak hijau (`docs/11` §11.5: probe `WebTransport` di `about:blank`).
+dengan alasan tertulis). Job `e2e-stack` memeriksa **suite lengkap** project
+`chrome` dan mewajibkan transport + chat benar-benar jalan — di situlah skip
+senyap pernah membuat suite tampak hijau (`docs/11` §11.5: probe `WebTransport`
+di `about:blank`). Job `e2e-chrome` menjalankan subset yang butuh Chrome penuh
+(`e2e/wt-specs.json`: transport, chat, call, regression, spqr, pqV2) dan
+memeriksanya dengan gate yang sama dalam mode inti (`--core --core-specs
+e2e/wt-specs.json`), jadi spec yang hilang dari run tetap gagal walau suite
+lengkapnya bukan lagi milik job itu.
 
 Kedua project mewajibkan alur inti akun untuk selalu dijalankan: auth (login,
 registrasi, login gagal), profile, security (sesi aktif), settings (emergency
@@ -307,10 +312,11 @@ skip di project tersebut.
 | Job | Browser | Transport |
 |---|---|---|
 | `e2e-shards` | Playwright chromium (headless shell), matrix 2 shard | **suite inti** per shard (`playwright.core.config.ts`, `--shard=n/2`), DB sendiri per shard (`NYX_E2E_DATABASE_URL`); report blob di-upload |
-| `e2e-extras` | Playwright chromium | step yang butuh stack lain: SQLite OPFS (dua tab), app di bawah COOP/COEP, PQ v2, OHTTP, dan **drill alert terhadap exporter nyata** (`scripts/drill-alerts.sh`, metrik dari API yang baru dinyalakan) |
+| `e2e-extras` | Playwright chromium + Firefox + WebKit | step yang butuh stack lain: SQLite OPFS (dua tab), app di bawah COOP/COEP, PQ v2, OHTTP, smoke Firefox/WebKit pada **build produksi** (`playwright.browsers.config.ts`, dijalankan sebelum step drill karena global setup-nya me-reset DB), dan **drill alert terhadap exporter nyata** (`scripts/drill-alerts.sh`, metrik dari API yang baru dinyalakan) |
 | `e2e` | — (penggabung) | nama job ini context wajib: menggabungkan blob shard (`playwright merge-reports`), menjalankan `e2e/verify-required-tests.mjs --project chromium --core` pada report gabungan, dan meng-upload ringkasan flake (`scripts/e2e-flake-summary.mjs`) |
+| `e2e-stack` | Google Chrome via apt | **pemilik suite lengkap `chrome`** (32 tes): Docker Compose menyalakan nginx + Vite dev, API, sidecar WebTransport, OHTTP, dua PIR, KT v2 + auditor, Postgres/Redis, coturn; `scripts/sim/e2e.sh` menjalankan `--project=chrome` lalu gate `--project chrome` |
 | `unit` | — | `pnpm run test` lalu `test:coverage` di web (v8) dan server (Node native); lantai per-glob di §11.1d. Pada PR: `scripts/check-changed-lines.mjs` melaporkan baris baru yang belum teruji (non-blocking) |
-| `e2e-chrome` | Google Chrome via apt (`channel: 'chrome'`) | `cargo test` (protokol murni + fuzz 20k) → **sidecar built + running**, cert hash parsed from its banner → transport + chat specs run fully; **coturn diinstal + dijalankan** (`TURN_URLS`/`TURN_STATIC_AUTH_SECRET` di env job) → `call.spec` run fully |
+| `e2e-chrome` | Google Chrome via apt (`channel: 'chrome'`) | subset WebTransport (`e2e/wt-specs.json`, 6 berkas): `cargo test` (protokol murni + fuzz 20k) → **sidecar built + running**, cert hash parsed from its banner → transport/chat/regression/spqr/pqV2 run fully; **coturn diinstal + dijalankan** (`TURN_URLS`/`TURN_STATIC_AUTH_SECRET` di env job) → `call.spec` run fully; gate subset `--core --core-specs e2e/wt-specs.json` |
 | `alerts` | — | `promtool check config`/`check rules`/`test rules` atas 49 aturan (`SKIP_LIVE=1`) |
 | `drills` (**terjadwal**, `.github/workflows/drills.yml`) | — | Senin 04:00 UTC + `workflow_dispatch`: ketiga drill dalam satu tempat — promtool (`SKIP_LIVE=1`), pemulihan KT v2 11 langkah, dan **restore klien** (`.nyxbak` di atas dump Postgres nyata: seed → `pg_dump` → klaster `initdb` sementara → `pg_restore` → store SQLite produksi via driver `node:sqlite`). Alasan dijadwalkan: kemampuan memulihkan bergantung pada skrip/kunci/konfigurasi yang berubah tanpa PR yang menyebutnya, dan `client-restore` tidak pernah jalan per-PR |
 | `nightly` (**terjadwal**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke build produksi), Chromium (a11y) | 02:00 UTC harian: fuzz web 1 jam (`fuzz:parsers:hour`), fuzz framing sidecar 1 jam (`NYX_FUZZ_SECONDS=3600`), k6 100 VU di stack ephemeral (Postgres+Redis service; **menulis pesan**), smoke `auth`+`settings` di Firefox/WebKit lewat `playwright.browsers.config.ts` (`vite build` + `vite preview`; menghindari bug COEP Worker ESM dev WebKit), `a11y.spec.ts`, dan contract test HTTP (`httpContract.test.ts`) |

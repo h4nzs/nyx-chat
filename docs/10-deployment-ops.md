@@ -149,7 +149,8 @@ On PR and push to `main`:
 | `dr-oracle` | [WS-G(6)] `tools/dr-oracle` (Go, implementasi kedua tanpa libsodium): vet/test + gate drift vektor ter-commit + test NYX↔oracle & interop dua arah |
 | `audit` | `pnpm audit --prod` |
 | `e2e` | Postgres+Redis services, `prisma db push` (consent env), Playwright chromium — transport specs auto-skip; setelah suite, `nyx-api` dinyalakan dan drill alert dijalankan terhadap exporter nyata (`METRICS_URL`) |
-| `e2e-chrome` | Full Chrome via apt + Rust sidecar built & started; cert hash parsed into `VITE_TRANSPORT_CERT_HASH`; **coturn installed & started** (loopback relay, `allow-loopback-peers` only in CI) with `TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in the job env; runs `--project=chrome` (WebTransport + real TURN relay active) |
+| `e2e-chrome` | Full Chrome via apt + Rust sidecar built & started; cert hash parsed into `VITE_TRANSPORT_CERT_HASH`; **coturn installed & started** (loopback relay, `allow-loopback-peers` only in CI) with `TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in the job env; runs only the WebTransport/TURN subset (`e2e/wt-specs.json`) with gate `--core --core-specs e2e/wt-specs.json` |
+| `e2e-stack` | Full Chrome via apt + `bash scripts/sim/e2e.sh`: Docker Compose brings up nginx/Vite, API, WebTransport sidecar, OHTTP relay, two PIR sidecars, KT v2 + auditor, Postgres/Redis and coturn. **Owner of the full `chrome` suite** (32 tests) and its `--project chrome` gate since 2026-11-29 |
 
 Pemulihan tidak hanya per-PR: **`drills.yml`** berjalan terjadwal (Senin 04:00 UTC) + `workflow_dispatch` dan menjalankan tiga drill sekaligus — alert promtool (`SKIP_LIVE=1`), pemulihan KT v2 11 langkah, dan restore klien (`.nyxbak` di atas dump Postgres sementara). Ini satu-satunya jalur otomatis untuk `client-restore`; rincian prosedur di `docs/39` §39.4b/§39.5.
 

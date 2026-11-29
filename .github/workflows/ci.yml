@@ -510,10 +510,15 @@ jobs:
 
   e2e-extras:
     # Step yang butuh stack sendiri (OPFS, PQ v2, OHTTP, scrape alert) tetap
-    # berjalan paralel dengan shard inti, bukan setelahnya.
+    # berjalan paralel dengan shard inti, bukan setelahnya. Sejak 2026-11-29
+    # job ini juga menjalankan smoke Firefox + WebKit pada BUILD PRODUKSI
+    # (`playwright.browsers.config.ts`: `vite build` + `vite preview`, bukan dev
+    # server) — engine non-Chromium tidak dipakai untuk suite penuh karena
+    # WebTransport tidak ada di sana dan WebKit menolak worker ESM Vite dev di
+    # bawah COEP. Nama job sengaja tidak berubah: ia context branch protection.
     name: E2E extras (OPFS, PQ v2, OHTTP, alert scrape)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18
@@ -586,7 +591,7 @@ jobs:
         env:
           # Job ini tidak menjalankan sidecar Rust; paksa WSS seperti step E2E
           # utama. Tes burner PQ-only butuh WebTransport nyata dan dijalankan
-          # di job `e2e-chrome` (sidecar hidup), bukan di sini.
+          # di job `e2e-chrome` / `e2e-stack` (sidecar hidup), bukan di sini.
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
         run: pnpm exec playwright test --project=chromium e2e/pqV2.spec.ts
@@ -600,6 +605,20 @@ jobs:
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
         run: pnpm exec playwright test --config playwright.ohttp.config.ts --project=chromium
+      # [docs/41 §7.1] Smoke engine non-Chromium: registrasi + settings pada
+      # artefak produksi. Dijalankan SEBELUM step drill di bawah karena stack
+      # webServer-nya memakai port 4000/5173 yang sama dengan API drill.
+      - name: Install Playwright Firefox + WebKit
+        working-directory: web
+        run: pnpm exec playwright install --with-deps firefox webkit
+      - name: Smoke Firefox + WebKit (build produksi)
+        working-directory: web
+        env:
+          CI: 'true'
+          DEBUG: 'pw:webserver,pw:browser'
+        run: >-
+          pnpm exec playwright test --config=playwright.browsers.config.ts
+          --project=firefox --project=webkit
       # [docs/30 WS-G(2)] Lapis "scrape nyata" dari drill alert: exporter hidup di
       # 127.0.0.1:9464 milik proses ini sendiri (Postgres/Redis sudah siap di job
       # ini). Menolak nama metrik yang terkirim tapi tidak dideklarasikan —
@@ -691,9 +710,15 @@ jobs:
           retention-days: 7
 
   e2e-chrome:
+    # [docs/43 §43.10.3 · 2026-11-29] Job ini BUKAN lagi pemilik suite lengkap:
+    # suite penuh chrome berjalan di `e2e-stack` (semua layanan hidup). Yang
+    # tersisa di sini hanya spec yang tidak bisa dibuktikan di stack dev:
+    # sibling WebTransport (transport/chat/regression/spqr/pqV2) dan relay
+    # coturn nyata (call). Daftar spec-nya satu sumber di `e2e/wt-specs.json`,
+    # dipakai baik oleh perintah run maupun gate di bawah.
     name: E2E (Chrome penuh — WebTransport/QUIC aktif)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:18
@@ -806,26 +831,28 @@ jobs:
           echo "VITE_TRANSPORT_CERT_HASH=$CERT_HASH" >> "$GITHUB_ENV"
           echo "VITE_TRANSPORT_URL=http://127.0.0.1:33333" >> "$GITHUB_ENV"
           cat /tmp/sidecar.log
-      - name: Run E2E full (chat + transport + call specs aktif)
+      - name: Run E2E WebTransport (transport/chat/burner + call nyata)
         working-directory: web
         env:
           # [DEBUG 2026-11-04] Lihat catatan di job `e2e`.
           DEBUG: 'pw:webserver,pw:browser'
-        run: pnpm exec playwright test --project=chrome
-      # [docs/41 §6.5] Di job inilah skip senyap paling berbahaya: transport
-      # dan chat WAJIB jalan (lihat `mustPass` project `chrome`), jadi sidecar
-      # yang tidak benar-benar terpakai tidak bisa lagi lolos sebagai hijau.
-      - name: Gate tes wajib E2E (plan §6.5, chrome)
+        # Daftar spec dibaca dari sumber yang sama dengan gate. `test -n`
+        # mencegah kegagalan baca JSON berubah diam-diam menjadi "jalankan
+        # seluruh suite" (Playwright tanpa argumen = semua spec).
+        run: |
+          SPECS=$(node -p "require('./e2e/wt-specs.json').specs.map((s) => 'e2e/' + s).join(' ')")
+          test -n "$SPECS"
+          pnpm exec playwright test --project=chrome $SPECS
+      # [docs/41 §6.5] Gate ini memeriksa subset yang benar-benar dijalankan:
+      # `--core` + `--core-specs` memfilter snapshot project `chrome` ke berkas
+      # di `wt-specs.json`. Tanpa ini, spec yang hilang dari run atau sidecar
+      # yang tidak dipakai kembali lolos sebagai hijau. Suite lengkap + gate
+      # penuh `--project chrome` ada di job `e2e-stack`.
+      - name: Gate tes wajib E2E (subset WebTransport)
         working-directory: web
         run: |
           node e2e/verify-required-tests.mjs --self-test
-          node e2e/verify-required-tests.mjs --project chrome
-
-      - name: Run E2E PQ v2 burner (WebTransport nyata)
-        working-directory: web
-        env:
-          DEBUG: 'pw:webserver,pw:browser'
-        run: pnpm exec playwright test --project=chrome e2e/pqV2.spec.ts -g "burner init PQ-only"
+          node e2e/verify-required-tests.mjs --project chrome --core --core-specs e2e/wt-specs.json
 
       # [DEBUG 2026-11-04] Kegagalan di job ini paling sering berbentuk "tes
       # timeout" tanpa sebab: sidecar tidak listen, cert hash salah, atau coturn
@@ -854,8 +881,9 @@ jobs:
           retention-days: 7
 
   e2e-stack:
-    # [deploy/sim] Suite yang sama dengan job `e2e-chrome`, tetapi aplikasi
-    # dijalankan seperti deployment: Vite dev di belakang nginx, API, sidecar
+    # [deploy/sim] Pemilik SATU-SATUNYA run suite lengkap chrome (32 tes) sejak
+    # 2026-11-29: `e2e-chrome` tinggal subset WebTransport, job ini tidak.
+    # Aplikasi dijalankan seperti deployment: Vite dev di belakang nginx, API, sidecar
     # WebTransport, relay OHTTP terpisah, dua sidecar PIR, KT v2 + auditor,
     # Postgres/Redis, dan coturn — semuanya lewat Docker Compose. Ini menutup
     # celah "E2E hijau padahal layanan privasi tidak pernah hidup bersamaan".

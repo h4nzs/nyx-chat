@@ -409,7 +409,7 @@ dan gate `required-tests.json` dengan `minTotal: 26`.
 | Proyek / config | Berkas | Tes | Dijalankan |
 |---|---|---|---|
 | `chromium` (PR) | 30 | 32 | suite inti 15 berkas/18 tes, 2 shard (`test:e2e:core`); lengkap `test:e2e:full` |
-| `chrome` (PR, WebTransport) | 30 | 32 | job `e2e-chrome`, sidecar Rust + coturn (suite lengkap) |
+| `chrome` (PR, WebTransport) | 30 | 32 | job `e2e-stack` (suite lengkap, semua layanan); job `e2e-chrome` menjalankan subset `e2e/wt-specs.json` (sidecar + coturn) dengan gate mode inti |
 | `firefox` / `webkit` | 1 tiap engine | 4 | nightly job `browsers` (auth + settings + a11y) |
 | `a11y` | 1 | 4 | `playwright.a11y.config.ts` (tanpa reset DB) |
 | `pwa` | 1 | 1 | `playwright.pwa.config.ts` + nightly job `pwa` (build produksi) |

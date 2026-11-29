@@ -232,9 +232,12 @@ DB masing-masing (`ci_db_shard1/2` lewat `NYX_E2E_DATABASE_URL`), report blob
 kedua shard digabung `playwright merge-reports`, lalu job bernama
 `E2E (Playwright, Chromium)` (nama context wajib, sengaja tidak berubah)
 menjalankan gate pada report gabungan. Step yang butuh stack lain (OPFS, PQ v2,
-OHTTP, scrape alert) pindah ke job `e2e-extras` yang berjalan paralel. Suite
-lengkap tetap tersedia: `pnpm --filter nyx-web run test:e2e:full`, dan
-`e2e-chrome` tetap menjalankan seluruh suite di Chrome.
+OHTTP, scrape alert) pindah ke job `e2e-extras` yang berjalan paralel; job itu
+juga menjalankan smoke Firefox + WebKit pada build produksi. Suite lengkap tetap
+tersedia: `pnpm --filter nyx-web run test:e2e:full`. Sejak **29 November 2026**
+suite lengkap `chrome` dijalankan oleh **`e2e-stack`** (semua layanan via Docker
+Compose), sedangkan `e2e-chrome` tinggal subset yang benar-benar butuh Chrome
+penuh + sidecar/coturn (`web/e2e/wt-specs.json`) dengan gate mode inti.
 
 Cakupan `mustPass` (per 28 November 2026): auth (register/login/wrong password),
 profile, security, settings, recovery, deviceLinking, group lifecycle, group era,
@@ -459,7 +462,7 @@ tetap merah dengan pesan yang jujur. Detail: `docs/25` §25.5.
   tidak pernah dibatalkan.
 - `timeout-minutes`: build 15, wasm 20, unit 20, pir-sidecar 20, sidecar 20,
   lint 5, alerts 5, dr-oracle 15, kt-recovery-v2 20, audit 5, e2e 40,
-  e2e-chrome 45.
+  e2e-extras 45, e2e-chrome 35, e2e-stack 90.
 - **Anggaran 40 menit `e2e` nyaris jebol (15 November 2026)** karena
   `dismissOnboardingTour` menunggu Quick Tour 45 dtk di setiap registrasi,
   padahal tour itu **tidak pernah** dirender tepat setelah registrasi:
