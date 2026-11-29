@@ -4,6 +4,7 @@ import {
   decideTransportMode,
   OUTGOING_OPCODE_MAP,
   MVP_OUTGOING_OPCODES,
+  resolveRelayOrigin,
 } from '../transportMode';
 
 describe('decideTransportMode', () => {
@@ -32,6 +33,32 @@ describe('decideTransportMode', () => {
     const res = decideTransportMode({ currentMode: 'wt', wtFailCount: 3, wtMaxFails: 4 });
     expect(res.mode).toBe('wt');
     expect(res.shouldRetryWt).toBe(true);
+  });
+});
+
+describe('resolveRelayOrigin', () => {
+  const origin = 'http://localhost:5173';
+
+  it('URL relatif memakai origin halaman, termasuk build produksi', () => {
+    expect(resolveRelayOrigin('/api', false, origin)).toBe(origin);
+    expect(resolveRelayOrigin('/api/', false, origin)).toBe(origin);
+  });
+
+  it('URL absolut memakai host itu tanpa akhiran /api', () => {
+    expect(resolveRelayOrigin('https://api.example.com/api', false, origin)).toBe(
+      'https://api.example.com',
+    );
+    expect(resolveRelayOrigin('https://api.example.com', false, origin)).toBe(
+      'https://api.example.com',
+    );
+  });
+
+  it('dev tanpa env memakai origin halaman', () => {
+    expect(resolveRelayOrigin(undefined, true, origin)).toBe(origin);
+  });
+
+  it('build produksi tanpa env memakai fallback resmi', () => {
+    expect(resolveRelayOrigin(undefined, false, origin)).toBe('https://api.nyx-app.my.id');
   });
 });
 

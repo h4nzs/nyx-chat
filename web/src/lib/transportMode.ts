@@ -33,6 +33,28 @@ export function decideTransportMode(input: ModeDecisionInput): ModeDecisionResul
   return { mode: 'wt', shouldSwitchToWss: false, shouldRetryWt: true };
 }
 
+/**
+ * Origin socket.io dari `VITE_API_URL`.
+ *
+ * URL relatif (`/api`) berarti REST dan relay sama-sama same-origin — termasuk
+ * di build produksi self-host. Sebelumnya build non-DEV dengan `/api` jatuh ke
+ * fallback `https://api.nyx-app.my.id`, sehingga relay self-host menembak host
+ * resmi (terlihat di smoke engine: `wss://api.nyx-app.my.id` dari preview
+ * lokal). Fallback produksi hanya untuk build yang benar-benar tidak mengisi env.
+ */
+export function resolveRelayOrigin(
+  apiUrl: string | undefined,
+  dev: boolean,
+  windowOrigin: string | undefined,
+): string {
+  const envUrl = (apiUrl ?? '').trim();
+  if (envUrl.startsWith('/') && windowOrigin) return windowOrigin;
+  const cleaned = envUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
+  if (cleaned) return cleaned;
+  if (dev && windowOrigin) return windowOrigin;
+  return 'https://api.nyx-app.my.id';
+}
+
 export type OutgoingMapping =
   | { kind: 'fixed'; event: string }
   | { kind: 'derived' } // KEY_SYNC: nama event diambil dari payload.event

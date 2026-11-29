@@ -10,7 +10,7 @@ import {
   TransportOpCode,
 } from '@nyx/shared';
 import type { MainToTransportWorker, TransportWorkerToMain, BinaryPayload } from '@nyx/shared';
-import { decideTransportMode, OUTGOING_OPCODE_MAP } from './transportMode';
+import { decideTransportMode, OUTGOING_OPCODE_MAP, resolveRelayOrigin } from './transportMode';
 import { classifyKickPayload } from './forceLogout';
 import { advertisedCapabilities } from './spqrNegotiation';
 import { advertisedPqCapabilities } from './pqCapability';
@@ -792,14 +792,11 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
   }
 
   private resolveApiOrigin(): string {
-    const envUrl = (import.meta.env.VITE_API_URL as string | undefined) || '';
-    const cleaned = envUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    if (cleaned) return cleaned;
-    // Dev/E2E tanpa VITE_API_URL: socket.io harus menuju origin yang sama
-    // dengan REST (relatif /api), bukan produksi. Fallback produksi tetap
-    // dipakai untuk build non-DEV yang lupa mengisi env.
-    if (import.meta.env.DEV && typeof window !== 'undefined') return window.location.origin;
-    return 'https://api.nyx-app.my.id';
+    return resolveRelayOrigin(
+      import.meta.env.VITE_API_URL as string | undefined,
+      import.meta.env.DEV,
+      typeof window !== 'undefined' ? window.location.origin : undefined,
+    );
   }
 
   private drainWtQueueToWss(): void {
