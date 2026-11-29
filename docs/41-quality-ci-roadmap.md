@@ -380,6 +380,23 @@ Interop `cmd/kt-client` tetap menjadi item terpisah sesuai keputusan §41.7(a).
   **26 November 2026**: harness pindah ke build produksi + `vite preview`
   (`playwright.browsers.config.ts`) karena bug COEP Worker ESM WebKit; hitungan
   7 hari dimulai ulang dari nightly pertama yang hijau dengan harness ini.
+  **29 November 2026** — WebKit kembali diuji dengan **profil persisten**
+  (`web/e2e/helpers/engine.ts`, `NYX_PERSISTENT_CONTEXT=1` di step nightly):
+  Playwright Test selalu memakai konteks in-memory, dan di situ WebKit menolak
+  `createSyncAccessHandle` (`UnknownError: … unknown transient reason`) sehingga
+  VFS `opfs` tidak pernah terdaftar (`sqlite3mc_vfs_create('opfs')` rc 12) dan
+  registrasi mati. Probe di image Playwright resmi membuktikan profil di disk
+  membuat OPFS berfungsi di page **dan** worker. Hasil nightly `46270008347`
+  (head `bdad0aed`): WebKit **2/4** — `Register with Proof of Work` (44,7 dtk)
+  dan `Fail login with incorrect password` (5,6 dtk) lulus; `Login with correct
+  password` dan `Emergency eject` masih gagal karena **`SQLite worker timeout
+  setelah 30000ms`** (permintaan SQLite pertama setelah login/beberapa navigasi
+  tidak pernah dijawab worker, tes lalu mati di batas 240 dtk). Dugaan terkuat:
+  handle OPFS eksklusif dipegang halaman/tab sebelumnya — WebKit tidak berbagi
+  sync access handle antar tab. **Terbuka**, dicatat sebagai risiko Safari, bukan
+  ditutup: kedua tes itu di-`test.skip` **hanya untuk project `webkit`** dengan
+  alasan tertulis di spec, sehingga nightly tetap memberi sinyal untuk jalur
+  registrasi/login-gagal alih-alih merah seluruhnya.
 - **§7.2** Contract test HTTP — **selesai sebagai tes opt-in**:
   `server/tests/httpContract.test.ts` (7 tes) dijalankan job `http-contract`
   nightly. Env diset sebelum `import app`; Redis disambungkan **sebelum** import
