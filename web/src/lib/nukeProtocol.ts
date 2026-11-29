@@ -53,20 +53,6 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
     // 0. Close active connections to release the file lock
     await closeDatabaseConnection().catch(() => {});
 
-    // 0.1 Kosongkan lalu tutup vault IDB bootstrap SEBELUM `deleteDatabase`.
-    // `deleteDatabase` terblokir selama ada koneksi terbuka, dan `onblocked`
-    // hanya me-reload halaman — boot halaman baru membuka vault lagi, jadi
-    // penghapusan bisa tertahan dan vault lama (panic hash, installation id,
-    // kunci ter-seal) selamat. `clear()` menjamin isinya hilang lebih dulu,
-    // `closeKeyVault()` membuat penghapusan DB benar-benar berjalan.
-    try {
-      const { keyVault, closeKeyVault } = await import('./storage/idbKv');
-      await keyVault.clear();
-      await closeKeyVault();
-    } catch (_e) {
-      // Vault belum pernah dibuka / IDB tidak tersedia — tidak ada yang perlu ditutup.
-    }
-
     // 0.5 Revoke all in-memory blob: URLs (decrypted media cache)
     try {
       const { clearBlobCache } = await import('@utils/blobCache');
@@ -97,7 +83,33 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
       await wipeOPFS();
     } catch (_e) {}
 
-    // 1. Obliterate all known IndexedDB Vaults
+    // 0.7 Kosongkan lalu tutup vault IDB bootstrap, BARU SETELAH pembersihan
+    // yang memakai SQLite (0.55/0.56) selesai.
+    //
+    // Dua kegagalan yang dicegah di sini, keduanya nyata di CI:
+    // - `clearSpqrStates()`/`clearKtGossip()` membuka SQLite, dan kunci SQLite
+    //   dibaca dari vault ini; menutup vault lebih awal membuat keduanya gagal
+    //   sekaligus MEMBUKA KEMBALI koneksi vault (`opening` di-memoize), yang
+    //   lalu memblokir `deleteDatabase('nyx-key-vault')`.
+    // - `deleteDatabase` yang terblokir hanya memicu `onblocked`; kalau handler
+    //   itu me-reload halaman sebelum langkah 1b, `localStorage` (berisi
+    //   `nyx_installation_id` cadangan) dan vault lama selamat — persis
+    //   kegagalan `installation id tidak berubah` di `panic.spec.ts`.
+    //
+    // `clear()` menjamin isi vault (panic hash, installation id, kunci ter-seal)
+    // hilang lebih dulu, `closeKeyVault()` membuat penghapusan DB benar-benar
+    // berjalan tanpa menunggu navigasi.
+    try {
+      const { keyVault, closeKeyVault } = await import('./storage/idbKv');
+      await keyVault.clear();
+      await closeKeyVault();
+    } catch (_e) {
+      // Vault belum pernah dibuka / IDB tidak tersedia — tidak ada yang perlu ditutup.
+    }
+
+    // 1. Kumpulkan nama IndexedDB yang dikenal. Penghapusannya di langkah 3,
+    // setelah identitas lokal dibersihkan — daftar ini masih perlu membaca
+    // `localStorage['user']`, jadi tidak boleh setelah langkah 2.
     const databases = ['nyx_offline_queue', 'nyx_shadow_vault', 'NyxUnifiedDB', 'nyx_keychain', 'NyxDB'];
     
     // Get correct keychain DB name from local storage if available
@@ -119,28 +131,22 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
         } catch (_e) {}
     }
 
-    // Deduplicate and delete
-    const uniqueDbs = Array.from(new Set(databases));
-    for (const dbName of uniqueDbs) {
-      console.log(`[Nuke] Deleting DB: ${dbName}`);
-      const req = indexedDB.deleteDatabase(dbName);
-      req.onblocked = () => {
-          console.warn(`[Nuke] Database ${dbName} is blocked. Force-reloading page.`);
-          window.location.reload();
-      };
-    }
-
-    // 2. Wipe Bio Vault (WebAuthn PRF Storage) — semua credential (map v2 + legacy)
+    // 2. Wipe identitas lokal SEBELUM `deleteDatabase`. Penghapusan DB bisa
+    // terblokir koneksi lain (worker, tab lain) dan baru selesai setelah halaman
+    // ini pergi; kalau `localStorage` (berisi `nyx_installation_id` cadangan)
+    // baru dihapus sesudahnya, reload apa pun di tengah jalan menghidupkan
+    // kembali sesi lama — persis kegagalan `installation id tidak berubah`.
+    // 2a. Bio Vault (WebAuthn PRF Storage) — semua credential (map v2 + legacy)
     import('./biometricUnlock').then(m => m.clearAllBioVaults()).catch(() => {
       localStorage.removeItem('nyx_bio_vault_v2');
       localStorage.removeItem('nyx_bio_vault');
     });
 
-    // 3. Wipe Local & Session Storage completely
+    // 2b. Local & Session Storage completely
     localStorage.clear();
     sessionStorage.clear();
 
-    // 3.5 Wipe cookies (access/refresh token & CSRF) — semua domain & path yang relevan
+    // 2c. Cookies (access/refresh token & CSRF) — semua domain & path yang relevan
     try {
       const cookieNames = document.cookie.split(';').map(c => c.split('=')[0]?.trim()).filter(Boolean);
       for (const name of cookieNames) {
@@ -150,6 +156,19 @@ export const executeLocalWipe = async (redirectUrl: string = '/') => {
         }
       }
     } catch (_e) {}
+
+    // 3. Deduplicate and delete. `onblocked` TIDAK me-reload halaman: reload di
+    // tengah wipe membatalkan sisa langkah (SW, cache, redirect) dan dulu
+    // membuat identitas lama hidup lagi. Penghapusan yang tertahan selesai
+    // sendiri saat `location.replace` di akhir menutup halaman ini.
+    const uniqueDbs = Array.from(new Set(databases));
+    for (const dbName of uniqueDbs) {
+      console.log(`[Nuke] Deleting DB: ${dbName}`);
+      const req = indexedDB.deleteDatabase(dbName);
+      req.onblocked = () => {
+          console.warn(`[Nuke] Database ${dbName} masih dipakai; penghapusan selesai saat halaman ditutup.`);
+      };
+    }
 
     // 4. Unregister all Service Workers (removes PWA traces and caches)
     // [BUG 2026-11-12] Di build dev tidak ada SW yang terdaftar (registrasi
