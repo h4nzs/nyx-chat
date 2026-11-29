@@ -37,6 +37,7 @@ Prinsip yang tidak berubah:
 | §9.1 branch protection | ✅ aktif | 15 required contexts (13 job `ci.yml`, termasuk `E2E stack`, + 2 CodeQL) |
 | §9.2 Dependabot lockfile | ✅ selesai | `.github/workflows/dependabot-lockfile.yml` |
 | §9.4 CI hygiene | ✅ selesai | `concurrency` + `timeout-minutes` 13 job + artifact saat gagal |
+| §10.1 / Fase F — topologi multi-host | ✅ dokumen + unit + sim (belum ada host kedua) | `docs/43` §43.6: kelas data, 10 aturan co-location, tier 4/5/8–9-host; `docs/10` §10.1 tier 5-host + §10.1.1 interkoneksi WireGuard/firewall/Redis auth + §10.1.2 agent remote-write. Unit baru: `ops/systemd/nyx-prometheus-agent.service` + `ops/prometheus/agent.yml`/`central.yml`, plus sisi host ops `nyx-prometheus-central`/`nyx-alertmanager`/`nyx-ntfy-relay`/`nyx-grafana` (+ `ops/grafana/ops-host/`; langkah pasang di `ops/systemd/README.md`); alert `NyxMetricsSourceSilent` menutup kasus host bisu (agent mati tidak menghasilkan `up == 0`). `deploy/sim`: label `nyx.host`, auditor tanpa `ktdata`, volume PIR A/B terpisah, profil `SIM_SPLIT_ORIGIN=1`, asersi `smoke.sh`. Config WG + nftables per host dibangkitkan `scripts/mesh/gen.sh` dari `scripts/mesh/{hosts,links}.tsv` (diuji: 5 host, `nft -c` di namespace jaringan, mode NAT memperingatkan link masuk). Drill 49 aturan lulus. **Belum diverifikasi**: stack dua host nyata, WireGuard mesh berjalan, remote-write lintas mesin, jalur `--keys` (mesin dev tanpa `wg`) |
 
 ## 41.2 Baseline terukur (5 November 2026)
 
@@ -45,16 +46,17 @@ mengukurnya kembali.
 
 | Item | Nilai | Cara ukur |
 |---|---|---|
-| Job `ci.yml` | 13 | `python3 -c "import yaml;print(len(yaml.safe_load(open('.github/workflows/ci.yml'))['jobs']))"` |
+| Job `ci.yml` | 15 | `python3 -c "import yaml;print(len(yaml.safe_load(open('.github/workflows/ci.yml'))['jobs']))"` |
 | Workflow total | 12 | `ls .github/workflows/` |
-| Spec E2E | 28 | `ls web/e2e/*.spec.ts | wc -l` |
+| Spec E2E | 30 | `ls web/e2e/*.spec.ts | wc -l` |
 | Berkas tes web | 153 | `find web/src -name '*.test.ts*' | wc -l` |
 | Berkas tes server | 102 (13 Nov 2026) | daftar eksplisit `server/package.json` |
 | Tes Go KT | 58 | `cd server/kt-query && ./build.sh test` |
-| Aturan alert | 44 | `grep -c '^\s*- alert:' ops/prometheus/alerts.yml` |
+| Aturan alert | 49 | `grep -c '^\s*- alert:' ops/prometheus/alerts.yml` |
 | Required contexts `main` | 15 | `gh api repos/h4nzs/nyx-chat/branches/main/protection` |
-| Manifest E2E | chromium 15 / chrome 19 `mustPass`, `minTotal` 29 | `web/e2e/required-tests.json` |
-| Durasi job E2E | 19,5 m (`chromium`) / 17,2 m (`chrome`) pada run `43692225973`, batas 40/45 m | halaman run Actions |
+| Manifest E2E | chromium 18 / chrome 22 `mustPass`, `minTotal` 32 | `web/e2e/required-tests.json` |
+| Suite inti PR | 18 tes di 15 spec (`web/e2e/core-specs.json`), 2 shard paralel | `pnpm --filter nyx-web run test:e2e:core` |
+| Durasi job E2E | 19,5 m (`chromium`) / 17,2 m (`chrome`) pada run `43692225973` sebelum sharding; batas 40/45 m | halaman run Actions |
 | Alert Dependabot terbuka | 4 (1 medium / 3 low, semuanya `rustls`; bump 0.23.46 menutupnya setelah push) — 26 Nov 2026 | `gh api .../dependabot/alerts?state=open` |
 
 ## 41.3 Phase 0 — hijaukan main (terbukti hijau di CI)
@@ -214,16 +216,31 @@ terbukti hijau di CI: run `43700149030` (head `5e470d43`) 12/12 job sukses,
 `web/e2e/required-tests.json` (`minTotal`, `mustPass`, `allowedSkipReasons`) +
 `web/e2e/verify-required-tests.mjs` membaca report JSON Playwright. Gagal bila:
 entri cocok dengan 0 tes, tes `mustPass` di-skip, atau skip tanpa alasan yang
-terdaftar. `--self-test` menjalankan 16 skenario sintetis (8 gate: lulus, skip
+terdaftar. `--self-test` menjalankan 18 skenario sintetis (8 gate: lulus, skip
 beralasan, tes wajib di-skip, skip tanpa alasan, alasan tak diizinkan, tes
 hilang, jumlah menyusut; 4 karantina: sah, kedaluwarsa, tes hilang, masih
-berjalan; 4 snapshot: cocok, tes hilang, tes baru, `minTotal` tidak sinkron)
-dan ikut jalan di CI.
+berjalan; 6 snapshot: cocok, tes hilang, tes baru, `minTotal` tidak sinkron, dan
+dua kasus mode inti) dan ikut jalan di CI.
 
-Cakupan `mustPass` (per 27 November 2026): auth (register/login/wrong password),
+**Sejak 28 November 2026 PR menjalankan suite inti, bukan seluruh suite.**
+`web/e2e/core-specs.json` adalah satu-satunya daftar spec inti (18 tes, 15
+berkas: semua `mustPass` chromium + `clientVersion` + `errorBoundary`);
+`playwright.core.config.ts` membacanya, dan gate `--core` membaca berkas yang
+sama sehingga `minTotal` diganti jumlah tes inti di snapshot dan `mustPass`
+disaring ke berkas inti. CI menjalankannya sebagai **dua shard paralel** dengan
+DB masing-masing (`ci_db_shard1/2` lewat `NYX_E2E_DATABASE_URL`), report blob
+kedua shard digabung `playwright merge-reports`, lalu job bernama
+`E2E (Playwright, Chromium)` (nama context wajib, sengaja tidak berubah)
+menjalankan gate pada report gabungan. Step yang butuh stack lain (OPFS, PQ v2,
+OHTTP, scrape alert) pindah ke job `e2e-extras` yang berjalan paralel. Suite
+lengkap tetap tersedia: `pnpm --filter nyx-web run test:e2e:full`, dan
+`e2e-chrome` tetap menjalankan seluruh suite di Chrome.
+
+Cakupan `mustPass` (per 28 November 2026): auth (register/login/wrong password),
 profile, security, settings, recovery, deviceLinking, group lifecycle, group era,
-group faults, backup/restore, **panic wipe** — **15 tes di chromium** — plus
-transport (2), chat, dan burner destroyed-after-reload di chrome (**19 tes**).
+group faults, backup/restore, **panic wipe**, gerbang versi klien (2 tes), dan
+error boundary chunk gagal — **18 tes di chromium** — plus transport (2), chat,
+dan burner destroyed-after-reload di chrome (**22 tes**).
 Angka di paragraf ini pernah tertinggal (10/13) saat
 `groupEra`/`groupFaults` masuk; sejak 2026-11-24 `web/e2e/required-tests.snapshot.json`
 mengunci himpunan `file::title` dan gate mensyaratkan `minTotal` sama dengan
@@ -233,6 +250,16 @@ dan perubahannya terlihat di review. Skip
 hanya sah bila labelnya cocok dengan `allowedSkipReasons`; alasan baru berarti PR
 yang mengubah manifest. (`call.spec.ts` sengaja **tidak** ada di `mustPass`:
 butuh coturn, dan di luar job `e2e-chrome` ia skip dengan alasan tertulis.)
+
+**Tren flake (sejak 28 November 2026).** `web/scripts/e2e-flake-summary.mjs`
+(`pnpm --filter nyx-web run test:e2e:flake-summary`) membaca report JSON dan
+menulis `flake-summary.json` + `flake-summary.md` berisi hitungan lulus / flaky
+(lulus setelah retry) / gagal / skip per project beserta judul tes flaky. Job
+`e2e` meng-upload keduanya sebagai artifact `e2e-core-report` dengan
+`if: always()`, jadi ringkasannya tetap ada walau gate merah. Ringkasan ini
+**tidak** menyembunyikan flake: tes `mustPass` yang flaky tetap menggagalkan
+gate, dan `quarantine.json` tetap kosong sampai ada entri ber-owner/tanggal yang
+benar-benar dibutuhkan.
 
 ### 6.6 MinIO / jalur sukses R2 — jalur nyata sudah dijalankan
 

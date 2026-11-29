@@ -1,0 +1,26 @@
+# [deploy/sim] Override profil SPLIT-ORIGIN (`SIM_SPLIT_ORIGIN=1`).
+#
+# `scripts/sim/up.sh` menambahkan file ini ke `docker compose -f …` dan
+# `scripts/sim/smoke.sh` memakainya saat variabel yang sama diset. Tanpa
+# variabel itu stack tetap same-origin seperti sebelumnya (dan E2E tetap
+# memakai localhost:8080).
+#
+# Yang diuji profil ini (docs/10 §10.20): API absolut di origin lain, CORS,
+# cookie lintas subdomain, dan relay socket.io ke origin API. `COOKIE_DOMAIN`
+# sengaja `localhost` tanpa titik: `Domain=.localhost` ditolak browser, dan
+# kode `normalizeCookieDomain()` memang membiarkannya apa adanya.
+services:
+  server:
+    environment:
+      APP_URL: http://app.localhost:8080
+      CORS_ORIGIN: http://app.localhost:8080
+      COOKIE_DOMAIN: localhost
+  web:
+    environment:
+      VITE_API_URL: http://api.localhost:8081/api
+  edge:
+    volumes:
+      - ./deploy/sim/nginx.split.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/sim/nginx-api-proxy.inc:/etc/nginx/nyx-api-proxy.inc:ro
+    ports:
+      - "8081:8081"

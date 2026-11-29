@@ -2,24 +2,136 @@
 
 ## 10.1 Topology (prod)
 
-| Component | Where | Notes |
+Topologi produksi mengikuti **tier 5-host** `docs/43` §43.6.4. Kolom `Host`
+memakai nama/alamat WG mesh `10.44.0.0/24`; deployment satu host (VPS sekarang)
+tetap sah, tetapi itu setara tier 4-host dengan semua kompromi yang ditulis di
+§43.6.3 — bukan "topologi produksi yang benar".
+
+| Component | Host (tier 5) | Where | Notes |
+|---|---|---|---|
+| Web app | `core` `10.44.0.1` | `https://app.nyx-app.my.id` | Static build in `/var/www/nyx-web` (nginx) |
+| API | `core` `10.44.0.1` | `https://api.nyx-app.my.id` → `localhost:4000` | pm2 `nyx-api` (cluster); gateway WSS masih di proses yang sama (`server/src/realtime/gateway.ts`) |
+| Marketing | `core` `10.44.0.1` | `https://nyx-app.my.id` | `/var/www/nyx-marketing` |
+| DB | `core` `10.44.0.1` | `127.0.0.1:5432/nyx_app` (user `nyx`) | Local PostgreSQL 18 (versi prod dari dump — `docs/28` §28.7); wajib satu host dengan API |
+| Redis | `core` `10.44.0.1` | `127.0.0.1:6379` (atau `10.44.0.1:6379` dari `edge`) | pub/sub bridge + caches; klien Rust tanpa TLS → WG + `requirepass` (§10.1.1) |
+| WebTransport | `edge` `10.44.0.2` | `https://rt.nyx-app.my.id:33333` | pm2 `nyx-sidecar` (Rust, satu fork) atau unit systemd; lihat §10.1.1 untuk Redis lintas-host |
+| Relay OHTTP | `edge` `10.44.0.2` | `127.0.0.1:4100` (proses terpisah) | unit `nyx-ohttp-relay` dikirim `deploy.yml` pada deployment satu host; di tier 5-host operator memasangnya di `edge`, dan gateway API ada di `10.44.0.1:4000` lewat WG (§10.1.1, §10.18) |
+| TURN (WebRTC) | `edge` `10.44.0.2` | coturn `:3478/udp+tcp`, `:5349/tls` + rentang relay | **primer** untuk kredensial `/api/keys/turn`; Cloudflare TURN hanya cadangan; prosesnya systemd = owner ops (§10.9) |
+| Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP baca), `:8088` (gRPC tulis), `:8087` (gRPC auditor) — loopback saja bila satu host | binary Go `nyx-kt-query-v2` + LevelDB miliknya — **satu-satunya** pemilik log KT sejak v1 pensiun (`docs/38`); binary + unit systemd dikirim `deploy.yml` (config + kunci log tetap owner ops, §10.15) |
+| Sidecar PIR A/B | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` di alamat WG masing-masing | binary `server/pir-sidecar`; **tidak** ikut `deploy.yml` — owner ops memasang unit `nyx-pir@.service` (§10.19); dua host terpisah adalah syarat privasi XOR-PIR |
+| Storage | (eksternal) | Cloudflare R2 | Encrypted blobs + arsip snapshot KT v2 (`kt-snapshots/`); kredensial hanya di proses server |
+| Observability | `pir-b-ops` `10.44.0.5` + agent di tiap host | NYX `127.0.0.1:9464`, sidecar `:9465`, log KT v2 `:9468`, auditor KT v2 `:9469`; Prometheus pusat `:9090` (remote-write receiver, loopback + izin WG agent); Alertmanager `:9093` + relay ntfy `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`; Grafana | exporter tetap loopback **per host**; agent me-remote-write ke `pir-b-ops` lewat WG (§10.1.2). Konfigurasi di-commit di `ops/`; pemasangan manual |
+
+`deploy.yml` mengurus **web, marketing, `nyx-api`, `nyx-sidecar`, binary + unit systemd log/auditor KT v2, dan unit `nyx-ohttp-relay`** pada satu target VPS (relay di-restart hanya bila unitnya `enabled`); di tier 5-host hanya `core` yang dijangkau pipeline, sedangkan `edge`/`kt`/`pir-*` dipasang operator. Yang **tidak pernah** dikirim otomatis (owner ops, sinkron manual): `ops/nginx/nyx.conf` (§10.9), config + kunci log KT (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; confignya dibangkitkan `scripts/mesh/gen.sh`), dan `.env` (hanya disalin lokal di VPS).
+
+Host dev/staging saat ini: Debian 13, 4 core / 8GB RAM / 4GB swap. **Spesifikasi host bukan batasan desain**: angka di §10.11 adalah default satu host gabungan (tier 4), bukan plafon. Prinsip `docs/26` §26.9 tetap: kapasitas dipakai untuk fitur privasi, bukan bloat.
+
+### 10.1.1 Interkoneksi privat (WireGuard + firewall per host)
+
+Tidak ada layanan internal yang boleh mendengar di internet. Satu-satunya link
+antar-host adalah **WireGuard** `wg0` (mesh `10.44.0.0/24`, satu `/32` per host,
+`ListenPort=51820/udp` hanya menerima alamat publik peer). Di atas link itu,
+tetap berlaku autentikasi aplikasi: Redis `requirepass`, token internal OHTTP,
+dan token admin PIR. Port publik per host hanya yang tercantum di §10.1; sisanya
+default-deny.
+
+| Link | Protokol / port | Enkripsi | Izin firewall |
+|---|---|---|---|
+| klien → `core` | HTTPS/WSS 443 (tunnel) | TLS | publik |
+| klien → `edge` | QUIC 33333/udp, TURN 3478 tcp+udp, 5349/tcp, rentang relay | DTLS/TLS | publik (hanya di `edge`) |
+| `edge` → `core` | Redis 6379, gateway OHTTP `:4000/api/ohttp/gateway`, rate-limit/presence | WG (Redis plaintext di dalamnya) | `wg0` dari `10.44.0.2` saja |
+| `core` → `kt` | HTTP `:8089` (baca), gRPC `:8088` (tulis) | WG | `wg0` dari `10.44.0.1` |
+| `pir-b-ops` (auditor) → `kt` | gRPC `:8087` (`SetAuditorHead`), HTTP `:8089` (`Audit`/`TreeSize`) | WG | `wg0` dari `10.44.0.5` |
+| `core` → `pir-a`/`pir-b` | HTTP `:9470`/`:9471` (`/query`, `/admin/rebuild`) | WG + token admin | `wg0` dari `10.44.0.1` |
+| agent → `pir-b-ops` | remote-write `:9090/api/v1/write` | WG | `wg0` dari `10.44.0.1`–`.4` |
+
+Hal yang mudah salah:
+
+- **Redis.** `requirepass` dari `/etc/nyx/redis.pass` (0600), `REDIS_URL=redis://:<pass>@10.44.0.1:6379` di `nyx-api` dan sidecar. `redis-server` tetap bind `127.0.0.1` + `10.44.0.1` (jangan `0.0.0.0`), dan nftables hanya mengizinkan `6379` dari alamat WG `edge`. Klien Rust memang tidak memakai TLS; WG adalah lapisan enkripsinya, jadi jangan pernah menaruh Redis di link publik "sementara".
+- **Gateway OHTTP.** Di `edge`, set `OHTTP_GATEWAY_TARGET=http://10.44.0.1:4000/api/ohttp/gateway` **dan** `OHTTP_GATEWAY_TRUSTED_HOSTS=10.44.0.1`. Tanpa pasangan itu relay menolak start (target non-loopback) atau gagal meneruskan tag klien. API `core` harus mendengar di alamat WG (`HOST=10.44.0.1`, **bukan** `0.0.0.0`) atau relay diarahkan ke nginx yang mem-proxy ke loopback; jangan membuka `:4000` ke internet. Relay tetap tidak boleh berada di `core`.
+- **KT.** `KT_QUERY_URL=http://10.44.0.3:8089`, `KT_V2_SERVER_URL=http://10.44.0.3:8088` di `.env` `core`; `NYX_KT_V2_AUDITOR_ADDR=10.44.0.3:8087` dan `NYX_KT_V2_QUERY_URL=http://10.44.0.3:8089` di unit auditor. LevelDB tetap dimiliki satu proses; WG tidak mengubah aturan flock. Tambahkan `10.44.0.3` ke `ReadWritePaths`? Tidak — path itu lokal; yang berubah hanya alamat listener.
+- **PIR.** `PIR_SERVERS='[{"id":"a","url":"http://10.44.0.4:9470"},{"id":"b","url":"http://10.44.0.5:9471"}]'` dan `PIR_ALLOW_INSECURE_HTTP=1` **hanya** bila semua URL adalah alamat WG. Flag itu kasar (mengizinkan host apa pun yang lolos parse), jadi yang menjaganya adalah firewall + aturan "hanya alamat WG". Sidecar PIR bind ke alamat WG (`PIR_BIND=10.44.0.4:9470`, `PIR_ALLOW_NON_LOOPBACK_BIND=1`) dan tidak pernah ke `0.0.0.0`.
+- **Cookie/CORS saat origin dipecah.** REST relatif di `app.*`, relay di `api.*`: `CORS_ORIGIN` harus memuat origin app, `COOKIE_DOMAIN` harus domain induk (`.nyx-app.my.id`), dan socket tetap mengirim `handshake.auth.token` sebagai jalur kedua (insiden 2026-10-25, §10.20).
+
+Config per host dibangkitkan **`scripts/mesh/gen.sh`** dari dua berkas data:
+`scripts/mesh/hosts.tsv` (alamat WG, IP publik atau `-` = di belakang NAT,
+`ListenPort`, port publik TCP/UDP) dan `scripts/mesh/links.tsv` (tabel link di
+atas: sumber, tujuan, protokol, port). Keluarannya
+`build/mesh/<host>/{wg0.conf,nyx.nft}` — `AllowedIPs` `/32` untuk setiap peer,
+aturan input `drop` dengan handshake WG dibatasi `ip saddr` alamat publik peer,
+lalu aturan link hanya di host tujuan. `--keys` membuat kunci privat (`wg
+genkey`, 0600) + `pubkeys.txt` untuk didistribusikan; tanpa itu kuncinya
+placeholder yang sengaja tidak bisa dipakai. Skrip **tidak** memasang apa pun dan
+menolak inventaris tak konsisten (alamat/host ganda, port tidak sah, link ke host
+tak dikenal); host tanpa IP publik hanya bisa mendial, dan link yang tujuannya
+host seperti itu diperingatkan. Pemakaian + batasan: `scripts/mesh/README.md`.
+
+Contoh nftables minimum di `core` (bentuk yang dibangkitkan skrip, sisanya
+default deny):
+
+```nft
+table inet nyx {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    ct state established,related accept
+    iif lo accept
+    # Skrip membatasi saddr ke alamat publik peer; tanpa itu 51820 terbuka:
+    udp dport 51820 accept
+    tcp dport { 22, 443 } accept           # SSH admin + nginx/tunnel
+    ip saddr 10.44.0.2 tcp dport { 6379, 4000 } accept       # edge saja
+  }
+}
+```
+
+Di `pir-b-ops`, ganti baris izin WG `edge` dengan `ip saddr { 10.44.0.1,
+10.44.0.2, 10.44.0.3, 10.44.0.4 } tcp dport 9090 accept` (remote-write receiver)
+dan `ip saddr 10.44.0.1 tcp dport 9471 accept` untuk PIR B (auditor hanya
+koneksi keluar ke KT, tidak listen).
+Firewall host lain mengikuti tabel di atas; **jangan** menyalin izin `core` ke
+`edge` (edge tidak butuh 6379 terbuka ke siapa pun kecuali keluar).
+
+### 10.1.2 Observability multi-host (agent + remote-write)
+
+Exporter NYX sengaja loopback-only (§10.12), jadi Prometheus pusat tidak bisa
+men-scrape host lain. Yang dipakai: **satu Prometheus agent per host** yang hanya
+men-scrape loopback host itu dan me-remote-write ke Prometheus pusat di
+`pir-b-ops`.
+
+| Host | Agent men-scrape | Job |
 |---|---|---|
-| Web app | `https://app.nyx-app.my.id` | Static build in `/var/www/nyx-web` (nginx) |
-| API | `https://api.nyx-app.my.id` → `localhost:4000` | pm2 `nyx-api` (cluster) |
-| WebTransport | `https://rt.nyx-app.my.id:33333` | pm2 `nyx-sidecar` (Rust, satu fork) |
-| Marketing | `https://nyx-app.my.id` | `/var/www/nyx-marketing` |
-| Key Transparency | `127.0.0.1:8089` (HTTP baca), `127.0.0.1:8088` (gRPC tulis), `127.0.0.1:8087` (gRPC auditor) | binary Go `nyx-kt-query-v2` + LevelDB miliknya — **satu-satunya** pemilik log KT sejak v1 pensiun (`docs/38`); binary + unit systemd dikirim `deploy.yml` (config + kunci log tetap owner ops, §10.15) |
-| Relay OHTTP | `127.0.0.1:4100` (proses terpisah) | unit `nyx-ohttp-relay` dikirim `deploy.yml` dan di-restart hanya bila `enabled`; klien memakai `/api/ohttp/relay` di origin API → nginx (§10.18) |
-| Sidecar PIR | `127.0.0.1:9470` (loopback) | binary `server/pir-sidecar`; **tidak** ikut `deploy.yml` (belum ada unit produksi) — jalankan manual bila `PIR_ENABLED=1` (§10.19) |
-| DB | `127.0.0.1:5432/nyx_app` (user `nyx`) | Local PostgreSQL 18 on the VPS (versi prod terkonfirmasi dari dump — `docs/28` §28.7) |
-| Redis | `127.0.0.1:6379` | pub/sub bridge + caches |
-| Storage | Cloudflare R2 | Encrypted blobs + arsip snapshot KT v2 (`kt-snapshots/`) |
-| TURN (WebRTC) | coturn `:3478/udp+tcp`, `:5349/tls` + rentang relay | **primer** untuk kredensial `/api/keys/turn`; Cloudflare TURN hanya cadangan; prosesnya systemd = owner ops (§10.9) |
-| Observability | NYX `127.0.0.1:9464`, sidecar `:9465`, log KT v2 `:9468`, auditor KT v2 `:9469`; Prometheus (default `:9090`); Alertmanager `:9093` + relay ntfy `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`; Grafana | semuanya loopback; konfigurasinya di-commit di `ops/`; pemasangan manual (§10.12) |
+| `core` | API (`9464`, semua worker pm2), node `9100`, postgres `9187`, redis `9121` | `nyx-api` (file_sd), `node`, `postgres`, `redis` |
+| `edge` | sidecar WT `9465`, node `9100` | `nyx-sidecar`, `node` |
+| `kt` | log KT `9468`, node `9100` | `nyx-kt-query-v2`, `node` |
+| `pir-a` | node `9100` | `node` |
+| `pir-b-ops` | auditor `9469`, node `9100` | `nyx-kt-auditor-v2`, `node` |
 
-`deploy.yml` mengurus **web, marketing, `nyx-api`, `nyx-sidecar`, binary + unit systemd log/auditor KT v2, dan unit `nyx-ohttp-relay`** (relay di-restart hanya bila unitnya `enabled`). Yang **tidak pernah** dikirim otomatis (owner ops, sinkron manual): `ops/nginx/nyx.conf` (§10.9), config + kunci log KT (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), dan `.env` (hanya disalin lokal di VPS).
-
-Host dev/staging saat ini: Debian 13, 4 core / 8GB RAM / 4GB swap. **Spesifikasi host bukan batasan desain**: produksi dipecah satu host per peran (`docs/43` §43.6 — API+Postgres, relay WSS, sidecar WT, OHTTP relay, PIR A/B, log KT, auditor KT, Prometheus), jadi angka di §10.11 adalah default satu-host, bukan plafon. Prinsip `docs/26` §26.9 tetap: kapasitas dipakai untuk fitur privasi, bukan bloat.
+- Unit: `ops/systemd/nyx-prometheus-agent.service` (tanpa `EnvironmentFile`;
+  agent tidak butuh rahasia). Config agent: `ops/prometheus/agent.yml` (satu
+  `file_sd` per job, mis.
+  `/etc/prometheus/file_sd/nyx-sidecar.json`; file yang tidak dibuat berarti
+  host itu tidak menjalankan layanan tersebut — host tanpa layanan tidak boleh
+  memunculkan `up == 0` palsu). Setiap entri **wajib** berlabel
+  `"labels":{"host":"edge"}`: mode agent menolak `external_labels`, jadi label
+  itulah yang membedakan `node`/`postgres`/`redis` antar-host.
+- Pusat: `ops/prometheus/prometheus.yml` tetap dipakai untuk deployment satu
+  host; di multi-host pakai `ops/prometheus/central.yml` (**tanpa**
+  `scrape_configs`, hanya receiver) dengan `--web.enable-remote-write-receiver`.
+  Aturan alert + `promtool test rules` tetap di pusat. Menyalin target loopback
+  ke pusat akan membuat seri host ops ganda (agent + pusat).
+- **Host ops punya unit sendiri** di `ops/systemd/`:
+  `nyx-prometheus-central` (config `central.yml`, storage `/var/lib/prometheus`),
+  `nyx-alertmanager` (`:9093`), `nyx-ntfy-relay` (`:9095`, topik ntfy di
+  `/etc/nyx/alertmanager/ntfy-relay.env` 0600), dan `nyx-grafana` (`:3001`,
+  provisioning dari `ops/grafana/ops-host/`). Urutan pasang + perintah verifikasi
+  ada di `ops/systemd/README.md`; semuanya loopback dan tidak masuk zip deploy.
+- **Alarm host bisu.** `up{job="nyx-api"} == 0` hanya menyala bila agent masih
+  hidup dan scrape gagal. Bila seluruh host mati, tidak ada sampel sama sekali;
+  karena itu aturan `NyxMetricsSourceSilent` memakai `absent_over_time(...)` per
+  job (lihat `alerts.yml`). Tanpa aturan itu, agent multi-host justru lebih buta
+  daripada scrape langsung.
+- Jangan membuka `9464`–`9469`, `9090`, `9093`, atau `3001` ke WG publik; UI
+  Grafana/Prometheus diakses lewat tunnel/SSH, dan remote-write hanya menerima
+  alamat WG agent.
 
 > ℹ️ The pre-upgrade sizing notes ("low-memory Postgres", replica caps, `password.ts` Argon2 "sweet spot") were written for the 1 GB box — treat them as historical context, not current constraints.
 
@@ -118,9 +230,9 @@ ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10
 
 | Var | Purpose |
 |---|---|
-| `HOST` | Interface bind, default `127.0.0.1` (`server/src/index.ts`) — cloudflared satu host; jangan buka tanpa alasan |
+| `HOST` | Interface bind, default `127.0.0.1` (`server/src/index.ts`) — tunnel satu host. Di tier 5-host, relay OHTTP di `edge` membutuhkan `HOST=10.44.0.1` (alamat WG), bukan `0.0.0.0`; jangan buka tanpa alasan |
 | `APP_URL` | Origin publik API (dipakai pada tautan/redirect) |
-| `REDIS_URL` | `redis://127.0.0.1:6379` — bridge pub/sub, rate limit, presence |
+| `REDIS_URL` | `redis://127.0.0.1:6379` — bridge pub/sub, rate limit, presence. Lintas-host: `redis://:<pass>@10.44.0.1:6379` lewat WG + `requirepass` (§10.1.1) |
 | `CHAT_SECRET` | Rahasia umum (masih dipakai beberapa fitur) — **fallback** kunci `/api/admin/cleanup` |
 | `ADMIN_CLEANUP_SECRET` | [R6] Rahasia KHUSUS `/api/admin/cleanup` (endpoint destruktif). Sangat disarankan terpisah dari `CHAT_SECRET`; kosong → `CHAT_SECRET` + peringatan boot |
 | `ADMIN_CLEANUP_IP_ALLOWLIST` | [R6] CSV IP yang boleh memicu `/api/admin/cleanup`. Kosong = tanpa batasan IP. Diperiksa **sebelum** kunci |
@@ -292,7 +404,9 @@ IP (`103.169.207.156`). The mitigation is to make that knowledge worthless:
    ufw enable && ufw status verbose
    ```
    cloudflared egress (:7844 outbound) is unaffected. Port Prometheus/exporter dan
-   `nyx-kt-query-v2` **tidak** pernah dibuka: semuanya loopback (§10.12, §10.15).
+   `nyx-kt-query-v2` **tidak** pernah dibuka ke internet: exporter tetap loopback
+   (§10.12); di tier 5-host listener KT berpindah ke alamat WG `10.44.0.3` dan
+   hanya diizinkan dari peer WG yang relevan (§10.1.1, §10.15).
 3. ~~Front `rt.` with Tunnel/Spectrum~~ — not feasible today (no CF WebTransport
    proxying); revisit if Cloudflare ships it or budget allows Spectrum.
 
@@ -377,10 +491,11 @@ Node process today can become N replicas later without protocol changes:
 
 ## 10.11 Default tuning satu host (bukan batasan)
 
-Nilai di bawah adalah default untuk **satu host gabungan** (dev/staging). Di
-produksi tiap peran punya host sendiri (`docs/43` §43.6), jadi persentase RAM di
-sini dihitung ulang per host — bukan angka yang diwarisi seluruh sistem. Owner
-ops di VPS; `deploy.yml` tidak mengelola sysctl/Postgres/Redis.
+Nilai di bawah adalah default untuk **satu host gabungan** (dev/staging, setara
+tier 4-host). Di tier 5-host (`docs/43` §43.6.4) setiap peran punya host sendiri,
+jadi persentase RAM di sini dihitung ulang per host — bukan angka yang diwarisi
+seluruh sistem. Owner ops di VPS; `deploy.yml` tidak mengelola
+sysctl/Postgres/Redis.
 
 **Sysctl / kernel**
 
@@ -550,7 +665,13 @@ dari kenyataan luar** (mis. daftar objek R2, `…_remote_latest_timestamp_second
 
 **Pemasangan (ops di VPS).** Prometheus + Grafana + exporter node/postgres/redis
 di host yang sama (`nyx-api` :9464, sidecar :9465, log KT v2 :9468, auditor KT
-v2 :9469 — semuanya **loopback**). Alertmanager juga di-commit, tetapi **tanpa
+v2 :9469 — semuanya **loopback**). Teks ini adalah pemasangan **satu host**; di
+tier 5-host target dipisah per host dan Prometheus pusat menerima remote-write
+dari agent (lihat §10.1.2 + `ops/systemd/nyx-prometheus-agent.service`, lalu
+unit host ops `nyx-prometheus-central` / `nyx-alertmanager` / `nyx-ntfy-relay` /
+`nyx-grafana` — langkahnya di `ops/systemd/README.md`).
+
+Alertmanager juga di-commit, tetapi **tanpa
 rahasia**: `ops/alertmanager/alertmanager.yml` hanya menunjuk relay loopback,
 dan topik ntfy hidup di EnvironmentFile 0600 di VPS (§10.12 sub-bagian
 notifikasi).
@@ -1388,11 +1509,13 @@ service `server`.
 **Rollback.** Hapus `OHTTP_RELAY_EXTERNAL` (API memasang `/relay` lagi), hentikan
 unit, kembalikan `VITE_OHTTP_RELAY_URL`. Tidak ada state.
 
-**Batas jujur.** Kedua proses tetap di host yang sama bila dijalankan begitu;
-operator host masih bisa mengorelasikan lewat jaringan/waktu. Yang hilang adalah
-korelasi di log/state aplikasi. Pemisahan fisik = jalankan relay di host lain
-dan ubah `OHTTP_GATEWAY_TARGET` (butuh perubahan kode karena validasi loopback
-saat ini sengaja ketat).
+**Batas jujur.** Bila relay dan API dijalankan di satu host, operator host masih
+bisa mengorelasikan lewat jaringan/waktu; yang hilang hanya korelasi di
+log/state aplikasi. Di tier 5-host relay pindah ke `edge` dan API tetap di
+`core`: set `OHTTP_GATEWAY_TARGET` + `OHTTP_GATEWAY_TRUSTED_HOSTS=10.44.0.1`
+(§10.1.1) — validasinya sudah ada, tidak perlu perubahan kode. Pemisahan fisik
+juga menambah pola waktu koneksi sebagai sinyal bagi operator `edge`, jadi
+jangan menaruh relay di host yang menyimpan log akses API.
 
 ## 10.19 PIR dua server (`nyx-pir@a`/`nyx-pir@b`) — ditulis ulang 2026-11-09
 

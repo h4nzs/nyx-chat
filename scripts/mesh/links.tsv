@@ -1,0 +1,19 @@
+# NYX — matriks link antar-host di atas wg0 (docs/10 §10.1.1)
+#
+# Kolom (TAB):
+#   src     host yang MENDIAL (dialah yang butuh izin keluar; tidak perlu aturan)
+#   dst     host yang LISTEN — skrip membangkitkan aturan input di host ini
+#   proto   tcp | udp | tcp,udp
+#   ports   daftar port/kisaran, mis. `8088,8089` atau `49152-65535`
+#   catatan komentar, ditulis di berkas nftables
+#
+# Aturan dihasilkan hanya di sisi `dst` dengan `ip saddr` = alamat WG `src`,
+# jadi arah tabel ini adalah kontrak firewall, bukan preferensi.
+edge		core		tcp	6379,4000		Redis (requirepass) + gateway OHTTP /api/ohttp/gateway
+core		kt		tcp	8088,8089		KT v2 tulis (gRPC) + baca (HTTP)
+pir-b-ops	kt		tcp	8087,8089		auditor KT: SetAuditorHead (gRPC) + Audit/TreeSize (HTTP)
+core		pir-a		tcp	9470			PIR A /query + /admin/rebuild
+core		pir-b-ops	tcp	9090,9471		remote-write Prometheus pusat + PIR B /query + /admin/rebuild
+edge		pir-b-ops	tcp	9090			agent Prometheus edge
+kt		pir-b-ops	tcp	9090			agent Prometheus kt
+pir-a		pir-b-ops	tcp	9090			agent Prometheus pir-a

@@ -47,6 +47,15 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 300 * 1000,
       env: {
+        // Vite menurunkan `import.meta.env.PROD` dari `NODE_ENV`, jadi job
+        // nightly yang men-set `NODE_ENV=test` membuat `vite build` menghasilkan
+        // bundle NON-produksi (PROD=false) — smoke "build produksi" jadi tidak
+        // menguji artefak produksi sama sekali. Paksa production di sini; env
+        // job tetap `test` untuk API (`pnpm --filter nyx-server dev`).
+        NODE_ENV: 'production',
+        // Build produksi menolak boot tanpa secret (lihat `main.tsx`). Nilai
+        // tetap khusus E2E, sama seperti `SIM_APP_SECRET` di stack simulasi.
+        VITE_APP_SECRET: 'nyx-e2e-app-secret-not-for-prod',
         VITE_API_URL: '/api',
         VITE_PIR_ENABLED: '0',
         VITE_OHTTP_ENABLED: '0',

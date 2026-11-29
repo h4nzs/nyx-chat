@@ -888,3 +888,32 @@ groups:
         annotations:
           summary: "Shard PIR tidak dibangun ulang lebih dari 30 menit"
           description: "Rebuild harian 04:15 dan rebuild perubahan tiap 3 menit sama-sama tidak berhasil. Periksa log `[PIR]` (kunci job, Redis penanda, PIR_ADMIN_TOKEN) dan jalankan `pnpm --filter nyx-server run pir:snapshot` secara manual. Selama basi, akun baru tidak muncul di pencarian PIR."
+
+  # ==========================================================================
+  # Observability multi-host (docs/43 §43.6.4, docs/10 §10.1.2).
+  #
+  # `up{job=...} == 0` hanya menyala bila AGENT masih hidup tetapi scrape gagal.
+  # Bila host mati, agent ikut mati dan tidak ada sampel sama sekali — tidak ada
+  # `up == 0`, tidak ada alarm, dan justru host yang paling perlu diperiksa yang
+  # hilang dari pandangan. `absent_over_time` per job menutup lubang itu; tiap
+  # cabang mengembalikan seri berlabel `job` miliknya sendiri, jadi alert-nya
+  # menunjuk layanan yang benar (bukan "semua metrik hilang").
+  #
+  # Empat job ini adalah proses yang wajib ada di setiap tier: API (core),
+  # sidecar WT (edge), log KT (kt), auditor KT (pir-b-ops). PIR sendiri belum
+  # punya exporter, jadi kegagalan PIR tetap terlihat lewat
+  # `nyx_pir_query_total{result="unavailable"}` di proses API.
+  - name: nyx-observability
+    rules:
+      - alert: NyxMetricsSourceSilent
+        expr: |
+          absent_over_time(up{job="nyx-api"}[10m])
+          or absent_over_time(up{job="nyx-sidecar"}[10m])
+          or absent_over_time(up{job="nyx-kt-query-v2"}[10m])
+          or absent_over_time(up{job="nyx-kt-auditor-v2"}[10m])
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Metrik {{ $labels.job }} tidak pernah sampai ke Prometheus pusat"
+          description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."

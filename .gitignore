@@ -116,6 +116,9 @@ deploy/selfhost/**/*.pem
 # [DEBUG 2026-11-04] Reporter HTML Playwright kini selalu aktif (bukti kegagalan);
 # laporan dihasilkan tiap run dan tidak boleh masuk repo.
 playwright-report/
+# [docs/43 §43.10.3] Blob report shard (`playwright.core.config.ts`) — artefak CI,
+# digabung `playwright merge-reports`; jangan masuk repo.
+blob-report/
 
 # [docs/41] Output graphify lokal (bisa puluhan MB) — bukan artefak repo.
 graphify-out/

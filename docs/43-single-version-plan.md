@@ -216,19 +216,111 @@ konservasi. Di era tanpa data user, urutannya dibalik:
 
 ## 43.6 Infra multi-host
 
-Satu peran per host, batas kepercayaan eksplisit:
+Fase F. Tujuannya bukan menambah CPU, melainkan memastikan **tidak ada satu host
+pun yang bisa menjawab dua pertanyaan sekaligus**: "siapa ini?" dan "apa yang ia
+kirim/baca?". Satu peran per host adalah cara termudah membuktikannya, tetapi
+biaya 10 host tidak selalu sepadan. Karena itu batasnya dinyatakan sebagai kelas
+data + aturan co-location, lalu tiga tier yang menaati aturan itu sebanyak yang
+anggarannya masih bisa dijelaskan.
 
-| Host | Peran | Data sensitif yang terlihat |
-|---|---|---|
-| A | API + Postgres | metadata percakapan terenkripsi, blind index |
-| B | relay WSS (socket.io gateway) | routing, tanpa isi pesan |
-| C | sidecar WebTransport | frame terenkripsi, tanpa identitas |
-| D | OHTTP relay | envelope buta, tanpa identitas |
-| E, F | PIR server A dan B | shard, saling jujur-sedikit |
-| G | KT log | komitmen kunci, tanpa isi |
-| H | KT auditor | salinan log, kunci auditor sendiri |
-| I | Prometheus/Alertmanager, Grafana | metrik event-only dan observability |
-| J | Coturn | Coturn call service |
+### 43.6.1 Kelas data
+
+| Kelas | Isi | Proses | Kalau host-nya bocor |
+|---|---|---|---|
+| **I — identitas + ciphertext** | token sesi, id perangkat, metadata percakapan, ciphertext, blind index | nginx, API, gateway WSS, Postgres, Redis | operator bisa menghubungkan akun dengan pola komunikasi (bukan isi pesan) |
+| **II — isi ter-seal** | bundle/attachment terenkripsi, arsip snapshot KT | Cloudflare R2 (di luar host NYX) | isi pesan, hanya bila kunci klien ikut bocor |
+| **III — buta** | frame terenkripsi, amplop OHTTP, shard PIR, komitmen KT | sidecar WebTransport, coturn, relay OHTTP, PIR A/B, log KT, auditor KT | operator melihat pola jaringan/indeks, bukan isi |
+| **IV — event-only** | counter/gauge tanpa identitas | Prometheus, Alertmanager, Grafana | pola operasional, bukan identitas |
+
+### 43.6.2 Aturan co-location
+
+Aturan ini yang harus dipertahankan saat memilih tier; nama host hanya
+konsekuensinya.
+
+1. **Kelas I hanya di `core`.** Postgres dan Redis wajib satu host dengan API:
+   keduanya dipanggil per request lewat loopback plaintext, dan klien Redis di
+   sidecar Rust tidak punya TLS (`redis` crate, fitur `tokio-comp` saja).
+2. **Gateway WSS tetap di proses API** sampai ia dipisah di kode
+   (`server/src/realtime/gateway.ts`). Host "relay WSS" yang terpisah belum ada
+   artinya hari ini.
+3. **Relay OHTTP tidak boleh di `core`.** Relay melihat IP klien; API melihat isi
+   request. Menggabungkan keduanya mengembalikan korelasi yang justru ingin
+   dihapus relay.
+4. **Sidecar WT, coturn, dan relay OHTTP boleh satu host `edge`.** Ketiganya buta
+   isi; `edge` tidak menyimpan DB, sesi login, atau state KT.
+5. **PIR A dan PIR B di host berbeda.** XOR-PIR hanya privat selama kedua server
+   tidak berkolusi; satu host = satu operator yang bisa membaca indeks.
+6. **Auditor KT tidak di host log KT.** Auditor di host yang sama membuktikan
+   konsistensi riwayat, bukan independensi (`docs/34` §34.6).
+7. **Log KT satu proses** (flock LevelDB) — systemd, bukan pm2, dan tidak pernah
+   dua instance.
+8. **Metrik tidak di `core`.** Exporter tetap loopback; Prometheus pusat + Grafana
+   di host ops, dan setiap host menjalankan **agent** yang me-remote-write ke sana
+   (§10.1.2).
+9. **Semua link antar-host lewat WireGuard.** Tidak ada port internal (Redis, KT,
+   PIR, gateway OHTTP, remote-write) yang dibuka ke internet; firewall host
+   default-deny dan hanya mengizinkan peer WG yang relevan.
+10. **Parser UDP publik tidak di host DB/API.** QUIC/TURN menghadap internet;
+    jangan menaruhnya di host yang memegang Postgres atau kunci log.
+
+### 43.6.3 Tiga tier
+
+| Tier | Host | Isi | Kompromi yang harus diterima | Perkiraan biaya |
+|---|---|---|---|---|
+| **4 host** (hemat) | `core`, `edge`, `kt`, `pir` | core: nginx+web+API+PG+Redis; edge: WT+coturn+OHTTP; kt: log KT+auditor+Prometheus; pir: PIR A+B | auditor = host log (aturan 6 dilanggar); PIR A/B satu host (aturan 5 dilanggar); ops menumpang di host KT | $40–60/bln |
+| **5 host** (rekomendasi) | `core`, `edge`, `kt`, `pir-a`, `pir-b-ops` | core: nginx+web+API+PG+Redis; edge: WT+coturn+OHTTP; kt: log KT+snapshot; pir-a: PIR A; pir-b-ops: PIR B+auditor KT+Prometheus/Grafana/Alertmanager | PIR B dan auditor berbagi host (keduanya kelas III, tidak saling melihat state); ops menumpang di host PIR B | $50–75/bln |
+| **8–9 host** (isolasi maksimum) | `core`, `edge-wt`, `edge-ohttp`, `kt`, `auditor`, `pir-a`, `pir-b`, `ops` (+1 setelah gateway WSS dipisah) | tiap peran satu host; coturn ikut `edge-wt`, relay OHTTP sendirian | biaya dan jumlah host yang harus di-patch; belum ada manfaat keamanan tambahan sampai gateway WSS berdiri sendiri | $100–140/bln |
+
+Angka biaya memakai satuan 2 vCPU / 4 GB ≈ $10–15/bulan; itu bukan harga
+provider tertentu. Yang menentukan tier bukan RAM, melainkan berapa pelanggaran
+aturan §43.6.2 yang masih bisa diterima dan ditulis.
+
+### 43.6.4 Tier 5-host (rekomendasi, dipakai `docs/10`)
+
+Alamat WG adalah rencana mesh `10.44.0.0/24` (satu `/32` per host); port publik
+hanya yang tercantum.
+
+| Host | WG | Isi | Port publik | Data yang terlihat |
+|---|---|---|---|---|
+| `core` | `10.44.0.1` | nginx (web + marketing), API + gateway WSS, Postgres, Redis | 443/tcp (lewat tunnel/nginx) | kelas I |
+| `edge` | `10.44.0.2` | sidecar WebTransport, coturn, relay OHTTP | 33333/udp, 3478 tcp+udp, 5349/tcp, rentang relay TURN | kelas III |
+| `kt` | `10.44.0.3` | log KT v2 (`nyx-kt-query-v2`) + snapshot harian | tidak ada | kelas III (komitmen) |
+| `pir-a` | `10.44.0.4` | sidecar PIR A | tidak ada | kelas III (shard A) |
+| `pir-b-ops` | `10.44.0.5` | sidecar PIR B, auditor KT, Prometheus pusat + Alertmanager + Grafana | tidak ada (UI ops lewat tunnel/SSH) | kelas III + kelas IV |
+
+`deploy.yml` tetap membangun dan mengurus `core` (web, marketing, `nyx-api`);
+binary `nyx-sidecar` juga ikut dibangun, tetapi di tier 5-host ia dipasang
+operator di `edge`. Unit KT/relay/agent **dan observability host ops**
+(`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`, `nyx-grafana`)
+disiapkan operator dari `ops/systemd/` (`README.md` di sana memuat urutan
+pasang).
+`docs/10` §10.1.1 memuat tabel link dan firewall-nya. Config WireGuard +
+nftables per host dibangkitkan `scripts/mesh/gen.sh` dari `scripts/mesh/hosts.tsv`
+(alamat/IP publik/port publik) dan `scripts/mesh/links.tsv` (tabel link) —
+keluaran di `build/mesh/<host>/`, pemasangannya tetap manual. Deployment satu host
+(selfhost/VPS sekarang) tetap sah — ia setara tier **4-host** dengan semua
+kompromi yang ditulis di atas, bukan "topologi produksi yang benar".
+
+### 43.6.5 Batas yang belum bisa dipenuhi kode hari ini
+
+Ini yang membuat topologi di atas **rencana + unit**, bukan sesuatu yang bisa
+dinyalakan malam ini:
+
+- **Gateway WSS masih di proses API** (`server/src/realtime/gateway.ts`). Sampai
+  dipisah, host relay WSS tersendiri belum ada. Memisahkannya adalah pekerjaan
+  kode (proses + Redis + auth), bukan pekerjaan infra.
+- **Redis antar-host plaintext.** Sidecar Rust memakai `redis` tanpa TLS; WG yang
+  mengenkripsi link, dan `requirepass`/ACL + nftables per-peer yang membatasi
+  siapa boleh connect. Klien Node juga memakai `redis://` biasa.
+- **KT HTTP/gRPC plaintext** (`:8089` baca, `:8088` tulis, `:8087` auditor). Aman
+  hanya di loopback atau di atas WG.
+- **PIR plaintext** dan flag `PIR_ALLOW_INSECURE_HTTP=1`. Flag itu kasar (mengizinkan
+  host apa pun); di produksi ia hanya boleh menyala bila semua `PIR_SERVERS`
+  menunjuk alamat WG.
+- **Exporter metrik loopback-only.** Multi-host karena itu butuh Prometheus agent
+  per host + remote-write ke host ops (§10.1.2), bukan scrape langsung.
+- **Relay OHTTP → gateway API** melewati WG; `OHTTP_GATEWAY_TARGET` non-loopback
+  mengharuskan host itu ada di `OHTTP_GATEWAY_TRUSTED_HOSTS`.
 
 `docs/10` berhenti membahas `vm.swappiness`, `shared_buffers`, atau jumlah core;
 yang dibahas adalah batas kepercayaan antar-host, port loopback per exporter, dan
@@ -295,18 +387,20 @@ Diukur 16 November 2026 dari repo (bukan dari ingatan): **21 berkas spec, 30 `te
 26 tes di suite utama** (a11y dan PIR punya config sendiri), 4 config Playwright,
 dan gate `required-tests.json` dengan `minTotal: 26`.
 
-> **Per 2026-11-27:** 28 berkas spec (PWA config sendiri), `minTotal` 29 karena
-> `pwa.spec.ts` dan config terpisah di-ignore suite utama; `mustPass` 15
-> (chromium) / 19 (chrome), termasuk panic wipe dan burner destroyed-after-reload.
-> Per 2026-11-24: 25 berkas spec, 34 `test()`, `minTotal` 27 dengan `mustPass`
-> 14/17. Angka di tabel bawah adalah potret 16 November; angka hidup ada di
+> **Per 2026-11-28:** 30 berkas spec (PWA config sendiri), `minTotal` 32 karena
+> `pwa.spec.ts` dan config terpisah di-ignore suite utama; `mustPass` 18
+> (chromium) / 22 (chrome), termasuk panic wipe, burner destroyed-after-reload,
+> gerbang versi klien, dan error boundary chunk gagal. PR kini menjalankan
+> **suite inti** (`web/e2e/core-specs.json`, 18 tes) sebagai dua shard paralel,
+> bukan seluruh suite. Per 2026-11-27: 28 berkas spec, `minTotal` 29, `mustPass`
+> 15/19. Angka di tabel bawah adalah potret 16 November; angka hidup ada di
 > `docs/41` §6.5. Himpunan judul tes dikunci
-> `web/e2e/required-tests.snapshot.json` (29/29 per project).
+> `web/e2e/required-tests.snapshot.json` (32/32 per project).
 
 | Proyek / config | Berkas | Tes | Dijalankan |
 |---|---|---|---|
-| `chromium` (PR) | 28 | 29 | `pnpm exec playwright test --project=chromium` |
-| `chrome` (PR, WebTransport) | 28 | 29 | job `e2e-chrome`, sidecar Rust + coturn |
+| `chromium` (PR) | 30 | 32 | suite inti 15 berkas/18 tes, 2 shard (`test:e2e:core`); lengkap `test:e2e:full` |
+| `chrome` (PR, WebTransport) | 30 | 32 | job `e2e-chrome`, sidecar Rust + coturn (suite lengkap) |
 | `firefox` / `webkit` | 1 tiap engine | 4 | nightly job `browsers` (auth + settings + a11y) |
 | `a11y` | 1 | 4 | `playwright.a11y.config.ts` (tanpa reset DB) |
 | `pwa` | 1 | 1 | `playwright.pwa.config.ts` + nightly job `pwa` (build produksi) |
@@ -320,8 +414,8 @@ pun tes baru.
 ### 43.10.1 Celah gate yang paling berbahaya
 
 `mustPass` hanya memuat **12 tes (chromium)** dan **15 tes (chrome)** dari 26 saat
-diukur; per 2026-11-24 menjadi 14/17 dari 27, dan per 2026-11-27 menjadi 15/19
-dari 29.
+diukur; per 2026-11-24 menjadi 14/17 dari 27, per 2026-11-27 menjadi 15/19 dari
+29, dan per 2026-11-28 menjadi 18/22 dari 32.
 `minTotal` menjaga *jumlah* dan `mustPass` menjaga identitas, tetapi hanya untuk
 tes yang terdaftar. Konsekuensi yang perlu disadari: tes di luar `mustPass` boleh
 berubah menjadi skip dengan alasan yang sudah diizinkan — atau diganti tes lain
@@ -374,15 +468,23 @@ Perbaikan (Fase G, kecil dan langsung):
 | Story, link history | ✅ Story: `story.spec.ts` (2026-11-23); link history diuji di `deviceLinking.spec.ts` hanya saat R2 tersedia | regresi senyap; CI tanpa R2 tidak menjalankan jalur arsip sukses | P1 |
 | Burner regression | ✅ `regression.spec.ts` — tes "destroyed after reload" lulus di Chrome+sidecar dan masuk `mustPass` chrome; tes foto tetap skip tanpa R2 | regresi senyap bila tes destroyed tidak dijalankan | **P0** |
 | Push notification | `usePushNotifications`, `pushSupport` | sudah ada unit test gerbang; jalur nyata butuh HTTPS + izin | P2 |
-| Client version gate | `ClientVersionRequiredPage` | ✅ unit test halaman + kontrak header/426 ada; E2E browser belum | P1 |
-| Error boundary / chunk gagal | `web/src/components/ErrorBoundary.tsx` | ✅ unit test render/catch/fallback ada; E2E chunk gagal belum | P1 |
+| Client version gate | `ClientVersionRequiredPage` | ✅ `clientVersion.spec.ts` (2026-11-28): 426 `CLIENT_TOO_OLD` dari request login menampilkan layar penuh tanpa tombol lanjut; 426 `CLIENT_VERSION_REQUIRED` bisa ditutup dan form tetap hidup. Server tidak perlu benar-benar menolak — yang diuji sambungan `api.ts` → store → overlay | P1 |
+| Error boundary / chunk gagal | `web/src/components/ErrorBoundary.tsx` | ✅ `errorBoundary.spec.ts` (2026-11-28): modul lazy halaman diblokir di level jaringan (bukan error yang disuntikkan lewat hook), layar pemulihan tampil dan URL tidak berubah | P1 |
 
 ### 43.10.3 Rencana suite (Fase G)
 
-- **Pecah dua label**: `test:e2e:core` (spec mustPass + storage/panic/offline) untuk
-  PR, `test:e2e:full` untuk nightly. Suite inti ditargetkan **≤ 12 menit** dengan
-  `--shard=2` (dua worker tetap `workers: 1` per shard, DB terpisah per shard
-  lewat `NYX_E2E_DATABASE_URL`).
+- ✅ **Pecah dua label** (2026-11-28): `test:e2e:core` (15 berkas/18 tes di
+  `web/e2e/core-specs.json`, semua `mustPass` chromium + panic/offline/story)
+  untuk PR, `test:e2e:full` untuk suite lengkap. CI menjalankan core sebagai
+  **dua shard paralel** (`--shard=1/2` dan `2/2`, `workers: 1` per shard) dengan
+  DB masing-masing (`ci_db_shard1/2` lewat `NYX_E2E_DATABASE_URL`); report blob
+  digabung `playwright merge-reports`, lalu gate dijalankan pada report gabungan
+  dengan `--core`. Step stack lain (OPFS, PQ v2, OHTTP, scrape alert) pindah ke
+  job `e2e-extras` yang berjalan paralel. Job bernama
+  `E2E (Playwright, Chromium)` tetap ada karena itu context wajib branch
+  protection — ia kini yang menggabungkan report dan menjalankan gate.
+  `storage.spec.ts` tetap di config/step sendiri (stack tanpa API), bukan di
+  suite inti.
 - **Fixture lewat API**, bukan UI: registrasi UI memakan 20–40 dtk per spec dan
   modal chain-nya sumber flake. Spec yang tidak menguji onboarding memakai helper
   yang membuat akun via `POST /api/auth/register` lalu menyuntikkan kunci hasil
@@ -391,15 +493,22 @@ Perbaikan (Fase G, kecil dan langsung):
   `opfsApp.spec.ts`) dan ✅ `offlineQueue.spec.ts` (antrean offline,
   2026-11-23); ✅ a11y diperluas ke chat/privacy/modal story (2026-11-24),
   subhalaman Settings keys/sessions, dan alur grup create → info → Add
-  Participant (2026-11-26). ✅ quota, PWA produksi, dan `panic.spec.ts` sudah ada.
-  **Belum ada**: `i18n.spec.ts`, `clientVersion.spec.ts`.
-- **Metrik flake**: report JSON sudah memuat `status: flaky/expected`; simpan
-  ringkasannya sebagai artifact dan tampilkan tren di `docs/41`. `quarantine.json`
-  tetap kosong sampai ada data, bukan sebagai tempat menyembunyikan tes.
+  Participant (2026-11-26). ✅ quota, PWA produksi, `panic.spec.ts`,
+  `clientVersion.spec.ts` (2026-11-28), dan `errorBoundary.spec.ts` (chunk gagal,
+  2026-11-28) sudah ada. **`i18n.spec.ts` diputuskan tidak dibuat**: paritas key
+  di 4 bahasa sudah dikunci `web/src/lib/__tests__/i18nLocaleParity.test.ts`, dan
+  terjemahan tetap manual — E2E bahasa hanya akan menguji teks yang sama.
+- ✅ **Metrik flake** (2026-11-28): `web/scripts/e2e-flake-summary.mjs` menulis
+  `flake-summary.json`/`.md` (lulus/flaky/gagal/skip per project + judul tes
+  flaky) dan job `e2e` meng-upload-nya dengan `if: always()`. `quarantine.json`
+  tetap kosong: flake terlihat sebagai tren, bukan disembunyikan.
 - **Naikkan Firefox/WebKit ke PR** setelah 7 hari hijau (sudah dijadwalkan 20
-  November 2026); WebKit kini punya `WebTransport` (Safari 26.4), jadi
-  `transport.spec` bisa ikut di WebKit **setelah** Playwright WebKit Linux
-  benar-benar mendukungnya — di mesin ini masih belum, jadi tetap skip beralasan.
+  November 2026). **Status 28 November 2026: tetap di nightly.** Playwright
+  WebKit Linux di mesin ini masih gagal start (`libicu74`/`libflite1` tidak
+  tersedia tanpa sudo), jadi menaikkannya ke PR akan menambah skip beralasan,
+  bukan bukti. WebKit kini punya `WebTransport` (Safari 26.4), jadi
+  `transport.spec` bisa ikut di WebKit **setelah** runner-nya benar-benar bisa
+  menjalankannya.
 
 ---
 

@@ -1,0 +1,19 @@
+# NYX — inventaris host mesh WireGuard (docs/10 §10.1.1, docs/43 §43.6.4)
+#
+# Kolom (TAB, satu baris per host):
+#   host         nama peran; dipakai sebagai nama direktori keluaran
+#   wg_addr      /32 di mesh 10.44.0.0/24
+#   public_ip    IP publik host, atau `-` bila host di belakang NAT
+#                (host NAT hanya bisa *mendial*, tidak bisa didial)
+#   wg_port      ListenPort WireGuard (51820/udp; satu port untuk semua host)
+#   public_tcp   port TCP yang boleh dari internet, `-` bila tidak ada
+#   public_udp   port UDP yang boleh dari internet, `-` bila tidak ada
+#   keterangan   bebas, ikut ditulis sebagai komentar di config
+#
+# Alamat di bawah adalah TEST-NET-3 (RFC 5737) — ganti dengan IP publik nyata
+# sebelum dipasang. Jangan pernah menaruh kunci privat di berkas ini.
+core		10.44.0.1	203.0.113.10	51820	22,443			-				nginx + web + API + gateway WSS + Postgres + Redis
+edge		10.44.0.2	203.0.113.11	51820	22,443,3478,5349	33333,3478,49152-65535	sidecar WebTransport + coturn + relay OHTTP
+kt		10.44.0.3	203.0.113.12	51820	22			-				log KT v2 + snapshot harian
+pir-a		10.44.0.4	203.0.113.13	51820	22			-				sidecar PIR A (:9470)
+pir-b-ops	10.44.0.5	203.0.113.14	51820	22			-				sidecar PIR B (:9471) + auditor KT + Prometheus/Alertmanager/Grafana

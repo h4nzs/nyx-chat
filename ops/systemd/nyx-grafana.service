@@ -1,0 +1,72 @@
+# NYX — Grafana di host ops (loopback :3001, datasource + dashboard dari berkas).
+#
+# Dashboard `nyx-overview.json` memetakan infrastruktur (ukuran log KT, irama
+# tanda tangan auditor, disk/RAM per host), jadi listener WAJIB loopback: akses
+# lewat tunnel/SSH, tidak pernah dibuka ke WG atau internet (`ops/grafana/ops-host/grafana.ini`
+# sudah mengunci `http_addr = 127.0.0.1`).
+#
+# Datasource/dashboard diprovisikan dari berkas, bukan klik-klik di UI. Berkas
+# khusus host ops ada di `ops/grafana/ops-host/` karena path sistem berbeda dari
+# pemasangan selfhost (`@NYX_STATE@`), sedangkan
+# `ops/grafana/provisioning/datasources/prometheus.yml` dipakai apa adanya.
+#
+# Pemasangan (host ops, sekali) — paket/deb Grafana atau tarball di
+# /usr/share/grafana:
+#   install -d -m 755 /etc/grafana/provisioning/datasources \
+#                      /etc/grafana/provisioning/dashboards /var/lib/grafana/dashboards \
+#                      /etc/nyx/grafana
+#   install -m 644 ops/grafana/provisioning/datasources/prometheus.yml \
+#                  /etc/grafana/provisioning/datasources/
+#   install -m 644 ops/grafana/ops-host/dashboards.yml \
+#                  /etc/grafana/provisioning/dashboards/
+#   install -m 644 ops/grafana/dashboards/nyx-overview.json /var/lib/grafana/dashboards/
+#   install -m 644 ops/grafana/ops-host/grafana.ini /etc/grafana/grafana.ini
+#   install -m 600 /dev/null /etc/nyx/grafana/grafana.env   # lalu isi 2 variabel:
+#   #   GF_SECURITY_ADMIN_PASSWORD=$(openssl rand -base64 24)
+#   #   GF_SECURITY_SECRET_KEY=$(openssl rand -base64 32)
+#   install -m 644 ops/systemd/nyx-grafana.service /etc/systemd/system/
+#   systemctl disable --now grafana-server 2>/dev/null || true   # unit paket, bentrok port
+#   systemctl daemon-reload && systemctl enable --now nyx-grafana
+#
+# Unit ini `Conflicts=grafana-server.service`: unit bawaan paket Grafana memakai
+# /var/lib/grafana dan port yang sama, dan dua proses Grafana pada satu database
+# saling menimpa. Pakai salah satu — kalau memilih unit paket, cukup tambahkan
+# `grafana.ini` yang sama dan jangan `enable` unit ini.
+#
+# Password admin + secret key cookie sesi hanya di EnvironmentFile 0600; berkas
+# config yang di-commit tidak memuat rahasia.
+
+[Unit]
+Description=NYX Grafana (dashboard observability loopback :3001)
+Documentation=file:///etc/grafana/grafana.ini
+Documentation=file:///root/nyx-app/docs/10-deployment-ops.md
+After=network-online.target nyx-prometheus-central.service
+Wants=network-online.target nyx-prometheus-central.service
+Conflicts=grafana-server.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/nyx/grafana/grafana.env
+ExecStart=/usr/share/grafana/bin/grafana server \
+  --homepath=/usr/share/grafana \
+  --config=/etc/grafana/grafana.ini
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+
+DynamicUser=yes
+StateDirectory=grafana
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

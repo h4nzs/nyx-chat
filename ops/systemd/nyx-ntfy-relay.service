@@ -1,0 +1,59 @@
+# NYX — Relay Alertmanager → ntfy di host ops (loopback :9095).
+#
+# Alertmanager tidak punya receiver ntfy (`ntfy_configs` tidak dikenal di 0.34.1)
+# dan payload `webhook_configs` bukan bentuk pesan ntfy, jadi
+# `ops/alertmanager/alertmanager.yml` menunjuk relay ini. Tanpa relay, alert
+# berhenti di UI Alertmanager dan tidak pernah sampai ke operator.
+#
+# Topik ntfy adalah rahasia kanal (siapa pun yang tahu nama topik bisa MEMBACA
+# notifikasi) dan hidup di `/etc/nyx/alertmanager/ntfy-relay.env` (0600), bukan
+# di config Alertmanager. Template: `ops/alertmanager/ntfy-relay.env.example`.
+#
+# Pemasangan (host ops, sekali) — butuh Node.js:
+#   install -d -m 755 /opt/nyx/ops/alertmanager /etc/nyx/alertmanager
+#   install -m 644 ops/alertmanager/ntfy-relay.mjs /opt/nyx/ops/alertmanager/
+#   install -m 600 ops/alertmanager/ntfy-relay.env.example \
+#                  /etc/nyx/alertmanager/ntfy-relay.env    # lalu isi NTFY_TOPIC
+#   node /opt/nyx/ops/alertmanager/ntfy-relay.mjs --self-test
+#   install -m 644 ops/systemd/nyx-ntfy-relay.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now nyx-ntfy-relay
+#
+# Kode relay sengaja TIDAK disalin ke /etc: satu-satunya salinan yang hidup di
+# host ops adalah hasil `install` dari repo, jadi pembaruan = salin ulang berkas
+# itu + `systemctl restart nyx-ntfy-relay`.
+#
+# `EnvironmentFile` tanpa awalan `-`: topik yang hilang harus menggagalkan unit
+# (relay berhenti dengan kode 2), bukan menjalankannya tanpa kanal — notifikasi
+# yang hilang senyap lebih buruk daripada relay yang mati dan terlihat.
+
+[Unit]
+Description=NYX relay Alertmanager → ntfy (loopback :9095)
+Documentation=file:///opt/nyx/ops/alertmanager/ntfy-relay.mjs
+Documentation=file:///root/nyx-app/docs/10-deployment-ops.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/nyx/ops/alertmanager
+EnvironmentFile=/etc/nyx/alertmanager/ntfy-relay.env
+ExecStart=/usr/bin/node /opt/nyx/ops/alertmanager/ntfy-relay.mjs
+Restart=always
+RestartSec=10
+
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

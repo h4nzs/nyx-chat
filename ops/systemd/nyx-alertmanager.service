@@ -1,0 +1,60 @@
+# NYX — Alertmanager di host ops (loopback :9093 → relay ntfy :9095).
+#
+# Tanpa unit ini Prometheus pusat tetap mengevaluasi seluruh aturan
+# `ops/prometheus/alerts.yml`, tetapi hasilnya hanya terlihat di UI `/alerts` —
+# tidak ada yang diberi tahu. Alertmanager yang menambahkan grouping, dedup,
+# inhibit, dan silence di depan relay ntfy.
+#
+# Config-nya `ops/alertmanager/alertmanager.yml` dan **bebas rahasia** (receiver
+# menunjuk relay loopback; topik ntfy hidup di EnvironmentFile relay). Karena
+# itu berkas ini boleh disalin apa adanya dari repo.
+#
+# Pemasangan (host ops, sekali):
+#   install -d -m 755 /etc/alertmanager
+#   install -m 644 ops/alertmanager/alertmanager.yml /etc/alertmanager/
+#   amtool check-config /etc/alertmanager/alertmanager.yml   # WAJIB
+#   install -m 644 ops/systemd/nyx-alertmanager.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now nyx-alertmanager
+#
+# `--cluster.listen-address=` (kosong) mematikan gossip HA: satu instance, dan
+# port 9094 tidak pernah dibuka. Jangan diisi kecuali benar-benar ada dua
+# instance — port itu pernah bentrok dengan relay ntfy (docs/10 §10.12).
+
+[Unit]
+Description=NYX Alertmanager (loopback :9093 → relay ntfy)
+Documentation=file:///etc/alertmanager/alertmanager.yml
+Documentation=file:///root/nyx-app/ops/alertmanager/ntfy-relay.mjs
+After=network-online.target nyx-ntfy-relay.service
+Wants=network-online.target nyx-ntfy-relay.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/alertmanager \
+  --config.file=/etc/alertmanager/alertmanager.yml \
+  --storage.path=/var/lib/alertmanager \
+  --web.listen-address=127.0.0.1:9093 \
+  --cluster.listen-address=
+# SIGHUP = reload config tanpa memutus state alert (systemctl reload).
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+
+DynamicUser=yes
+StateDirectory=alertmanager
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

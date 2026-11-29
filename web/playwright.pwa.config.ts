@@ -28,6 +28,12 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 300 * 1000,
       env: {
+        // Build ini benar-benar produksi (`import.meta.env.PROD`), dan
+        // `main.tsx` menolak boot tanpa `VITE_APP_SECRET` di mode itu. Nilai
+        // tetap khusus E2E — sama seperti `SIM_APP_SECRET` di stack simulasi;
+        // secret produksi hanya ada di secrets CI saat deploy.
+        NODE_ENV: 'production',
+        VITE_APP_SECRET: 'nyx-e2e-app-secret-not-for-prod',
         VITE_API_URL: '/api',
         VITE_PIR_ENABLED: '0',
         VITE_OHTTP_ENABLED: '0',

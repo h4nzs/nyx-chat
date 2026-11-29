@@ -54,6 +54,7 @@
     "src",
     "e2e",
     "playwright.config.ts",
+    "playwright.core.config.ts",
     "playwright.ohttp.config.ts",
     "playwright.storage.config.ts"
   ],

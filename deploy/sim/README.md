@@ -15,6 +15,37 @@ bash scripts/sim/e2e.sh       # Playwright penuh terhadap stack
 
 Aplikasi: <http://localhost:8080> (API same-origin di `/api`).
 
+Profil split-origin (meniru `app.*` / `api.*` produksi, docs/10 §10.20):
+
+```bash
+SIM_SPLIT_ORIGIN=1 bash scripts/sim/up.sh   # app.localhost:8080, api.localhost:8081
+SIM_SPLIT_ORIGIN=1 bash scripts/sim/smoke.sh
+```
+
+Di profil itu origin aplikasi **tidak** melayani `/api` (404); API absolut,
+CORS, `COOKIE_DOMAIN=localhost`, dan socket.io ke origin API ikut diuji. Suite
+E2E tetap same-origin (`localhost:8080`) karena global setup-nya memakai port
+itu.
+
+## Host-group (mirip tier 5-host)
+
+Setiap service diberi label `nyx.host` yang menyatakan host perannya di
+`docs/43` §43.6.4. `smoke.sh` memeriksa label itu, jadi batas "auditor bukan di
+host log" dan "PIR A ≠ PIR B" tidak bisa hilang diam-diam saat compose diubah.
+
+| `nyx.host` | Service |
+|---|---|
+| `core` | postgres, redis, migrate, server (API + WSS), web, edge (nginx) |
+| `edge` | sidecar WebTransport, ohttp-relay, coturn |
+| `kt` | kt-init, kt-query (log KT + snapshot) |
+| `pir-a` | pir-a |
+| `pir-b-ops` | pir-b, kt-auditor |
+
+Semua tetap satu mesin Docker; label + asersi yang membuat pemisahannya nyata
+untuk keperluan uji. Yang benar-benar dipisah di stack ini: auditor tidak
+me-mount `ktdata` (hanya `ktauditor-key` + state), dan PIR A/B memakai volume
+shard masing-masing.
+
 ## Yang dibuat `up.sh`
 
 | Artefak | Lokasi | Catatan |
@@ -33,6 +64,7 @@ memakai cache layer.
 | Port | Layanan | Eksposur |
 |---|---|---|
 | 8080/tcp | nginx: web + `/api` + `/socket.io` + `/uploads` + `/api/ohttp/relay` | host |
+| 8081/tcp | nginx API-only (profil `SIM_SPLIT_ORIGIN=1`): `/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay` | host (hanya profil split) |
 | 33333/udp | sidecar WebTransport | host |
 | 3478/udp + 49160–49200/udp | coturn | host (`network_mode: host`) |
 | 55432/tcp, 56379/tcp | Postgres/Redis | **hanya** override E2E, loopback |
@@ -46,6 +78,9 @@ Postgres, Redis, PIR, KT, dan relay tidak pernah dipublikasikan ke host pada
 - `edge` — web, API, relay, sidecar, coturn.
 - `appnet` (internal) — API ↔ relay ↔ PIR ↔ KT.
 - `data` (internal) — Postgres/Redis; hanya API dan sidecar.
+- `split` (profil `SIM_SPLIT_ORIGIN=1`) — nginx mengekspos dua server blok:
+  `app.localhost:8080` (web saja, `/api` 404) dan `api.localhost:8081`
+  (`/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay`).
 - `e2e-publish` (bridge, non-internal) — **hanya** saat override E2E; dipakai
   Postgres/Redis. Docker tidak mempublikasikan port container yang hanya
   terhubung ke network `internal: true`, jadi tanpa network ini
@@ -80,8 +115,14 @@ Postgres, Redis, PIR, KT, dan relay tidak pernah dipublikasikan ke host pada
   jalankan `docker compose exec server pnpm exec tsx scripts/pir-snapshot.ts`.
 - **Tidak ada R2, push notification, Turnstile, pembayaran.** Jalur itu
   membutuhkan kredensial pihak ketiga; layanannya tetap boot dengan peringatan.
-- **Satu host.** KT auditor berjalan di host yang sama; itu membuktikan
-  konsistensi riwayat, bukan independensi organisasi.
+- **Satu mesin, lima label host.** KT auditor dan PIR B berbagi label
+  `pir-b-ops`; PIR A terpisah. Itu membuktikan batas volume/mount dan jaringan,
+  bukan independensi organisasi — operator yang sama tetap memegang semua host.
+- **Split-origin manual, bukan gate CI.** Profil `SIM_SPLIT_ORIGIN=1` menguji
+  CORS/cookie/absolute API URL dengan Chromium; ia tidak dijalankan suite E2E
+  (yang butuh one-origin untuk `global.setup.ts`). `*.localhost` dipetakan
+  Chromium, bukan semua resolver sistem — curl di `smoke.sh` memakai header
+  `Host` agar tidak bergantung pada DNS.
 
 ## E2E
 

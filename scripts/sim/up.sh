@@ -24,6 +24,15 @@ COMPOSE=(docker compose -f "$ROOT/docker-compose.yml")
 if [[ "${SIM_E2E_PORTS:-0}" == "1" ]]; then
   COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.e2e.yml")
 fi
+# Profil split-origin (app.localhost:8080 / api.localhost:8081), meniru
+# deployment yang memisahkan aplikasi dan API (docs/10 §10.20). Default tetap
+# same-origin supaya `scripts/sim/e2e.sh` tidak berubah.
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.split.yml")
+  HEALTH_URL="http://localhost:8081/health"
+else
+  HEALTH_URL="http://localhost:8080/health"
+fi
 
 rand_hex() { openssl rand -hex "${1:-32}"; }
 rand_url() { openssl rand -base64 48 | tr -d '\n=+/' | cut -c1-48; }
@@ -139,7 +148,13 @@ fi
 
 # --- Sertifikat WebTransport (self-signed, dibuat sidecar) ------------------
 echo "🏗️  Build sidecar transport + PIR + KT..."
-"${COMPOSE[@]}" build sidecar pir-a pir-b kt-query
+"${COMPOSE[@]}" build sidecar pir-a pir-b kt-init kt-query
+
+# Volume `ktauditorkey` baru muncul saat auditor berhenti me-mount `ktdata`.
+# Jalankan bootstrap sekali di sini supaya stack lama ikut mendapat salinan kunci
+# tanpa `--force-recreate` manual; perintahnya idempoten (config tidak ditimpa).
+echo "🔑 Menyiapkan salinan kunci auditor (volume terpisah)..."
+"${COMPOSE[@]}" run --rm --no-deps kt-init
 
 echo "🚀 Menyalakan Postgres, Redis, dan sidecar untuk membuat sertifikat..."
 "${COMPOSE[@]}" up -d postgres redis sidecar
@@ -167,14 +182,14 @@ echo "🚀 Menyalakan seluruh stack..."
 
 echo -n "⏳ Menunggu API siap"
 for _ in $(seq 1 120); do
-  if curl -fsS http://localhost:8080/health >/dev/null 2>&1; then
+  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
     echo " ✅"
     break
   fi
   echo -n "."
   sleep 2
 done
-if ! curl -fsS http://localhost:8080/health >/dev/null 2>&1; then
+if ! curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
   echo ""
   echo "❌ API belum siap. Log terakhir:" >&2
   "${COMPOSE[@]}" logs --tail=40 server migrate >&2 || true
@@ -183,8 +198,14 @@ fi
 
 echo ""
 echo "✅ Stack simulasi hidup:"
-echo "   app        http://localhost:8080"
-echo "   API        http://localhost:8080/api"
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  echo "   app        http://app.localhost:8080  (Vite dev; tanpa /api)"
+  echo "   API        http://api.localhost:8081/api"
+  echo "   mode       SPLIT-ORIGIN (mirip app.* / api.* produksi)"
+else
+  echo "   app        http://localhost:8080"
+  echo "   API        http://localhost:8080/api"
+fi
 echo "   WebTransport UDP 33333 (pin $CERT_HASH)"
 echo "   PIR client $([[ "${SIM_PIR_CLIENT:-1}" == "1" ]] && echo 'AKTIF (index menyusul ≤3 menit)' || echo 'mati')"
 echo ""

@@ -1,0 +1,66 @@
+# NYX — Prometheus **pusat** di host ops (multi-host, docs/43 §43.6.4 · docs/10 §10.1.2).
+#
+# Bedanya dengan `nyx-prometheus-agent.service`: unit ini TIDAK men-scrape apa
+# pun. Semua seri datang lewat remote-write dari agent di tiap host, dan di sini
+# aturan `alerts.yml` dievaluasi + Alertmanager diberi tahu. Config-nya
+# `ops/prometheus/central.yml` (sengaja tanpa `scrape_configs`; menyalin target
+# loopback ke sini membuat seri host ops ganda — agent + pusat).
+#
+# `--web.enable-remote-write-receiver` adalah izin yang diberikan lewat flag,
+# bukan config: tanpa itu semua remote-write dari agent ditolak 404 dan pusat
+# terlihat "hidup" tetapi kosong.
+#
+# Pemasangan (host ops, sekali):
+#   install -d -m 755 /etc/prometheus
+#   install -m 644 ops/prometheus/central.yml /etc/prometheus/
+#   install -m 644 ops/prometheus/alerts.yml  /etc/prometheus/
+#   promtool check config /etc/prometheus/central.yml
+#   install -m 644 ops/systemd/nyx-prometheus-central.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now nyx-prometheus-central
+#
+# Data disimpan di /var/lib/prometheus (DynamicUser + StateDirectory), jadi
+# tidak ada direktori yang perlu dibuat manual. Retensi 15d/2GB disamakan dengan
+# pemasangan satu host; host ops 5-host menampung 5 agent, jadi naikkan bila
+# series churn-nya menabrak batas itu (alert `NyxPrometheusStorageFull` ada di
+# alerts.yml bila batasnya terlewati).
+
+[Unit]
+Description=NYX Prometheus pusat (remote-write receiver dari agent tiap host)
+Documentation=file:///etc/prometheus/central.yml
+Documentation=file:///root/nyx-app/docs/10-deployment-ops.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/prometheus \
+  --config.file=/etc/prometheus/central.yml \
+  --storage.tsdb.path=/var/lib/prometheus \
+  --web.enable-remote-write-receiver \
+  --web.listen-address=127.0.0.1:9090 \
+  --storage.tsdb.retention.time=15d \
+  --storage.tsdb.retention.size=2GB
+# SIGHUP = reload config + rules tanpa memutus seri (systemctl reload).
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+
+DynamicUser=yes
+StateDirectory=prometheus
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

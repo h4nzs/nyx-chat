@@ -1,0 +1,24 @@
+# Provider dashboard untuk pemasangan **sistem** di host ops (path /var/lib/grafana).
+#
+# Padanan `ops/grafana/provisioning/dashboards/nyx.yml`, yang memakai placeholder
+# `@NYX_STATE@` untuk pemasangan selfhost. Isinya sengaja sama; yang berbeda
+# hanya `options.path`. Jangan menyalin keduanya ke satu host — dua provider
+# untuk direktori yang sama membuat Grafana memuat dashboard dua kali (uid sama,
+# satu menimpa yang lain) dan melaporkan error untuk path yang tidak ada.
+#
+# Sumber kebenaran tetap repo: `ops/grafana/dashboards/nyx-overview.json`.
+# Perbarui salinan di host dengan `install -m 644 ops/grafana/dashboards/nyx-overview.json
+# /var/lib/grafana/dashboards/`; Grafana memuat ulang tiap 60 detik.
+apiVersion: 1
+
+providers:
+  - name: nyx
+    orgId: 1
+    folder: NYX
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

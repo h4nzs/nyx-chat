@@ -412,10 +412,108 @@ jobs:
       - name: Pin action (tidak ada ref bergerak)
         run: node scripts/check-actions-pins.mjs
 
-  e2e:
-    name: E2E (Playwright, Chromium)
+  e2e-shards:
+    # [docs/43 §43.10.3] Suite inti dipecah dua shard; tiap shard punya DB
+    # sendiri (`ci_db_shard1/2`) sehingga reset global satu shard tidak
+    # menghapus akun shard lain. Hasilnya digabung job `e2e` di bawah.
+    name: E2E core shard (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-jwt-secret-not-for-prod
+      CSRF_SECRET: ci-csrf-secret
+      CHAT_SECRET: ci-chat-secret
+      TURNSTILE_SECRET_KEY: ''
+      CORS_ORIGIN: http://localhost:5173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - name: Install dependencies (lockfile enforced)
+        run: pnpm install --frozen-lockfile --reporter=append-only
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+      # DB per shard: service hanya membuat `ci_db`; shard memakai DB sendiri
+      # agar dua job yang berjalan bersamaan tidak saling menghapus data uji.
+      - name: Buat DB shard
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -h 127.0.0.1 -U ci -d ci_db -v ON_ERROR_STOP=1 \
+            -c 'CREATE DATABASE ci_db_shard${{ matrix.shard }}'
+      - name: Prisma generate + db push (DB shard)
+        working-directory: server
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_db_shard${{ matrix.shard }}
+          PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION: 'consent for CI ephemeral database schema push'
+        run: |
+          pnpm exec prisma generate
+          pnpm exec prisma db push
+      - name: Build shared package
+        run: pnpm --filter @nyx/shared run build
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run E2E core (shard ${{ matrix.shard }}/2)
+        working-directory: web
+        env:
+          # Sama seperti suite lama: Chromium runner punya WebTransport tanpa
+          # sidecar, jadi paksa WSS agar yang diuji logika aplikasi.
+          VITE_FORCE_WSS: '1'
+          DEBUG: 'pw:webserver,pw:browser'
+          NYX_E2E_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_db_shard${{ matrix.shard }}
+          NYX_E2E_BLOB_DIR: blob-report
+        run: pnpm exec playwright test --config playwright.core.config.ts --project=chromium --shard=${{ matrix.shard }}/2
+      # Blob report adalah format yang bisa digabung (`playwright merge-reports`);
+      # job `e2e` menggabungkan kedua shard lalu menjalankan gate tes wajib.
+      - name: Upload blob report shard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-blob-${{ matrix.shard }}
+          path: web/blob-report
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload artifact Playwright saat gagal
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shard-${{ matrix.shard }}-artifacts
+          path: |
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-extras:
+    # Step yang butuh stack sendiri (OPFS, PQ v2, OHTTP, scrape alert) tetap
+    # berjalan paralel dengan shard inti, bukan setelahnya.
+    name: E2E extras (OPFS, PQ v2, OHTTP, alert scrape)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18
@@ -462,30 +560,6 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
-      - name: Run E2E (spec transport auto-skip bila WebTransport tidak tersedia)
-        working-directory: web
-        env:
-          # Chromium di runner kini mengekspos WebTransport walau job ini tidak
-          # menjalankan sidecar Rust. Paksa fallback WSS agar suite menguji
-          # logika aplikasi, bukan menunggu QUIC yang tidak punya uplink.
-          VITE_FORCE_WSS: '1'
-          # [DEBUG 2026-11-04] Log webserver Playwright (startup Vite/API) dan
-          # navigasi browser dicetak ke log job; tanpa ini kegagalan "aplikasi
-          # tidak render" tidak punya jejak sama sekali. (`pw:api` sengaja tidak
-          # dipakai: volumenya bisa puluhan MB per suite.)
-          DEBUG: 'pw:webserver,pw:browser'
-        run: pnpm exec playwright test --project=chromium
-      # [docs/41 §6.5] Suite hijau bisa berarti "tesnya tidak jalan":
-      # exit code Playwright tidak membedakan 4 skip yang sah dari suite yang
-      # seluruh tesnya ter-skip. Gate ini membaca report JSON (jumlah tes tidak
-      # menyusut, tes wajib benar-benar dijalankan, setiap skip beralasan dan
-      # alasannya sudah diizinkan manifest). `--self-test` membuktikan gate-nya
-      # sendiri bisa gagal, bukan selalu hijau.
-      - name: Gate tes wajib E2E (plan §6.5, chromium)
-        working-directory: web
-        run: |
-          node e2e/verify-required-tests.mjs --self-test
-          node e2e/verify-required-tests.mjs --project chromium
       # [docs/43 §43.11.3] Stack terpisah: Vite + COOP/COEP + flag SQLite, tanpa
       # API/Postgres. Dua tab berbagi OPFS membuktikan jalur B2 nyata, bukan
       # fallback Dexie.
@@ -549,16 +623,70 @@ jobs:
           tail -n 200 /tmp/nyx-api.live.log 2>/dev/null || echo '(tidak ada log API)'
           echo '--- port TCP yang listen ---'
           ss -ltnp 2>/dev/null || true
-      # Kegagalan E2E tanpa artifact memaksa orang menebak dari log 25 menit
-      # (dulu: apakah relay menolak, UI kosong, atau selector berubah?).
       - name: Upload artifact Playwright saat gagal
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-chromium-artifacts
+          name: e2e-extras-artifacts
           path: |
             web/test-results/
             web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e:
+    # [docs/43 §43.10.3] Nama job ini SENGAJA tidak berubah: ia context wajib
+    # branch protection. Pekerjaannya kini menggabungkan report shard inti,
+    # menjalankan gate tes wajib, dan menyimpan ringkasan flake.
+    name: E2E (Playwright, Chromium)
+    needs: [e2e-shards, e2e-extras]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - name: Install dependencies (lockfile enforced)
+        run: pnpm install --frozen-lockfile --reporter=append-only
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+      - name: Unduh blob report semua shard
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-blob-*
+          merge-multiple: true
+          path: web/blob-report
+      - name: Gabungkan report shard
+        working-directory: web
+        run: |
+          mkdir -p playwright-report
+          pnpm exec playwright merge-reports --reporter=json ./blob-report > playwright-report/results.json
+      # [docs/41 §6.5] Suite hijau bisa berarti "tesnya tidak jalan". Gate ini
+      # membaca report gabungan: jumlah tes inti tidak menyusut, tes wajib
+      # benar-benar dijalankan, dan setiap skip beralasan serta diizinkan.
+      # `--self-test` membuktikan gate-nya sendiri bisa gagal.
+      - name: Gate tes wajib E2E (suite inti, report gabungan)
+        working-directory: web
+        run: |
+          node e2e/verify-required-tests.mjs --self-test
+          node e2e/verify-required-tests.mjs --project chromium --core
+      # [docs/43 §43.10.3] Ringkasan flake disimpan sebagai artifact supaya
+      # trennya bisa dibaca tanpa menggali report 20 menit.
+      - name: Ringkasan flake
+        if: always()
+        working-directory: web
+        run: node scripts/e2e-flake-summary.mjs --report playwright-report/results.json
+      - name: Upload report & ringkasan flake
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-core-report
+          path: |
+            web/playwright-report/
+            web/test-results/
           if-no-files-found: ignore
           retention-days: 7
 

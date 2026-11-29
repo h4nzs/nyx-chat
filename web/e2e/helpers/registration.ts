@@ -191,6 +191,23 @@ async function walkOnboarding(
 ): Promise<string> {
   let phrase = '';
   await page.goto('/register');
+  // [nightly WebKit] VFS `opfs` SQLite hanya dipasang bila `SharedArrayBuffer`
+  // (COOP/COEP) dan `navigator.storage.getDirectory()` tersedia; kalau tidak,
+  // `sqlite3mc_vfs_create('opfs')` gagal `rc 12` dan onboarding menggantung di
+  // langkah Trust. Catat kapabilitas engine supaya kegagalan berikutnya bisa
+  // dibaca langsung dari log, bukan ditebak.
+  console.log(
+    '[engine]',
+    await page.evaluate(() =>
+      JSON.stringify({
+        userAgent: navigator.userAgent,
+        crossOriginIsolated,
+        sharedArrayBuffer: typeof SharedArrayBuffer,
+        opfs: typeof navigator.storage?.getDirectory,
+        serviceWorker: 'serviceWorker' in navigator,
+      })
+    )
+  );
   // Tunggu form benar-benar siap (i18n/hydration + skrip Turnstile) sebelum
   // mengisi. Tombol tetap "Checking Security…" selama widget Turnstile belum
   // memberi token; skrip itu datang dari challenges.cloudflare.com, jadi

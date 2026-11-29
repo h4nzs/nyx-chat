@@ -38,6 +38,9 @@
 //   --manifest <path>   manifest (default: e2e/required-tests.json)
 //   --quarantine <path> daftar karantina flake (default: e2e/quarantine.json)
 //   --snapshot <path>   snapshot judul tes (default: e2e/required-tests.snapshot.json)
+//   --core              periksa hanya berkas suite inti (default: e2e/core-specs.json),
+//                        dipakai untuk report gabungan shard inti
+//   --core-specs <path> daftar spec inti (default: e2e/core-specs.json)
 //   --self-test         buktikan gate ini bisa gagal, dengan report sintetis
 //
 // Keluar 0 bila lolos, 1 bila ada pelanggaran, 2 bila argumen/berkas salah.
@@ -106,11 +109,20 @@ function reasonAllowed(reason, patterns) {
   });
 }
 
-/** Fungsi murni: (report, manifest, project) → daftar pelanggaran. */
-export function evaluate(report, manifest, project, snapshot = null) {
+/**
+ * Fungsi murni: (report, manifest, project, snapshot, coreFiles) → daftar pelanggaran.
+ *
+ * `coreFiles` ([docs/43 §43.10.3]) membatasi pemeriksaan ke berkas suite inti:
+ * report hasil shard inti memang hanya memuat sebagian suite, jadi `minTotal`
+ * diganti jumlah tes inti di snapshot dan `mustPass` disaring ke berkas inti.
+ * Tanpa penyaringan, gate akan menuduh tes non-inti "hilang" di setiap PR.
+ */
+export function evaluate(report, manifest, project, snapshot = null, coreFiles = null) {
   const config = manifest.projects?.[project];
   if (!config) return [`manifest tidak punya project "${project}"`];
 
+  const core = Array.isArray(coreFiles) ? new Set(coreFiles) : null;
+  const inCore = (file) => !core || core.has(file);
   const all = flattenTests(report);
   const tests = all.filter((t) => t.projectName === project);
   const violations = [];
@@ -121,8 +133,10 @@ export function evaluate(report, manifest, project, snapshot = null) {
   if (snapshot && !Array.isArray(snapshotExpected)) {
     violations.push(`snapshot tidak memuat project "${project}"`);
   } else if (Array.isArray(snapshotExpected)) {
-    const expectedKeys = [...new Set(snapshotExpected)].sort();
-    const actualKeys = [...new Set(tests.map((t) => `${t.file}::${t.title}`))].sort();
+    const expectedKeys = [...new Set(snapshotExpected.filter((key) => inCore(key.split('::')[0])))].sort();
+    const actualKeys = [...new Set(tests.map((t) => `${t.file}::${t.title}`))]
+      .filter((key) => inCore(key.split('::')[0]))
+      .sort();
     for (const key of expectedKeys) {
       if (!actualKeys.includes(key)) {
         violations.push(`tes hilang dari suite (tercatat di snapshot): ${key}`);
@@ -135,7 +149,9 @@ export function evaluate(report, manifest, project, snapshot = null) {
         );
       }
     }
-    if ((config.minTotal ?? 0) !== expectedKeys.length) {
+    // Pada mode inti tidak ada `minTotal` sendiri: jumlah yang diharapkan
+    // adalah jumlah tes inti di snapshot (dihitung di bawah).
+    if (!core && (config.minTotal ?? 0) !== expectedKeys.length) {
       violations.push(
         `minTotal ${config.minTotal ?? 0} tidak sama dengan jumlah tes di snapshot (${expectedKeys.length}); ` +
           'perbarui manifest bersama snapshot'
@@ -144,15 +160,18 @@ export function evaluate(report, manifest, project, snapshot = null) {
   }
 
   // 1. Jumlah tes tidak boleh menyusut.
-  if (tests.length < (config.minTotal ?? 0)) {
+  const expectedTotal = core
+    ? (snapshotExpected ?? []).filter((key) => inCore(key.split('::')[0])).length
+    : (config.minTotal ?? 0);
+  if (tests.length < expectedTotal) {
     violations.push(
-      `hanya ${tests.length} tes terkumpul untuk project "${project}", manifest menuntut minimal ${config.minTotal} ` +
+      `hanya ${tests.length} tes terkumpul untuk project "${project}", minimal ${expectedTotal} ` +
         '(spec hilang, testIgnore baru, atau config mempersempit suite?)'
     );
   }
 
   // 2. Tes wajib harus ada dan dijalankan.
-  for (const required of config.mustPass ?? []) {
+  for (const required of (config.mustPass ?? []).filter((r) => inCore(r.file))) {
     const match = tests.find((t) => t.file === required.file && t.title === required.title);
     if (!match) {
       violations.push(`tes wajib hilang dari suite: ${required.file} › ${required.title}`);
@@ -168,7 +187,7 @@ export function evaluate(report, manifest, project, snapshot = null) {
 
   // 3. Setiap skip harus beralasan DAN alasannya sudah diizinkan manifest.
   const allowedReasons = config.allowedSkipReasons ?? [];
-  for (const test of tests) {
+  for (const test of tests.filter((t) => inCore(t.file))) {
     if (test.status !== 'skipped') continue;
     if (!test.skipReason) {
       violations.push(`skip tanpa alasan tertulis: ${test.file} › ${test.title}`);
@@ -392,6 +411,45 @@ function selfTest() {
       manifest: { projects: { demo: { minTotal: 3, mustPass: [], allowedSkipReasons: [] } } },
       expectFail: true,
     },
+    // [docs/43 §43.10.3] Mode inti: snapshot tetap yang penuh, tetapi report
+    // shard hanya memuat spec inti. Tes non-inti yang tidak ada di report BUKAN
+    // pelanggaran; tes inti yang hilang tetap pelanggaran.
+    {
+      name: 'mode inti: hanya tes inti di report, lolos',
+      report: makeReport([{ file: 'inti.spec.ts', title: 'inti' }]),
+      snapshot: {
+        projects: { demo: ['inti.spec.ts::inti', 'lain.spec.ts::lain'] },
+      },
+      manifest: {
+        projects: {
+          demo: {
+            minTotal: 2,
+            mustPass: [{ file: 'inti.spec.ts', title: 'inti' }],
+            allowedSkipReasons: [],
+          },
+        },
+      },
+      coreFiles: ['inti.spec.ts'],
+      expectFail: false,
+    },
+    {
+      name: 'mode inti: tes inti hilang dari report',
+      report: makeReport([{ file: 'lain.spec.ts', title: 'lain' }]),
+      snapshot: {
+        projects: { demo: ['inti.spec.ts::inti', 'lain.spec.ts::lain'] },
+      },
+      manifest: {
+        projects: {
+          demo: {
+            minTotal: 2,
+            mustPass: [{ file: 'inti.spec.ts', title: 'inti' }],
+            allowedSkipReasons: [],
+          },
+        },
+      },
+      coreFiles: ['inti.spec.ts'],
+      expectFail: true,
+    },
   ];
 
   let failed = 0;
@@ -473,7 +531,8 @@ function selfTest() {
       testCase.report,
       testCase.manifest ?? snapshotManifest,
       'demo',
-      testCase.snapshot
+      testCase.snapshot,
+      testCase.coreFiles ?? null
     );
     const got = violations.length > 0;
     const ok = got === testCase.expectFail;
@@ -528,8 +587,24 @@ if (!isCli) {
     process.exit(2);
   }
 
+  // [docs/43 §43.10.3] Report gabungan shard inti hanya memuat spec inti.
+  let coreFiles = null;
+  if (process.argv.includes('--core')) {
+    const corePath = path.resolve(arg('core-specs', 'e2e/core-specs.json'));
+    try {
+      coreFiles = JSON.parse(readFileSync(corePath, 'utf8')).specs;
+    } catch (error) {
+      console.error(`verify-required-tests: gagal membaca daftar spec inti ${corePath} — ${error.message}`);
+      process.exit(2);
+    }
+    if (!Array.isArray(coreFiles) || coreFiles.length === 0) {
+      console.error(`verify-required-tests: daftar spec inti ${corePath} kosong atau bukan array`);
+      process.exit(2);
+    }
+  }
+
   summarize(report, project);
-  let violations = evaluate(report, manifest, project, snapshot);
+  let violations = evaluate(report, manifest, project, snapshot, coreFiles);
 
   // [docs/41 §7.4] Karantina dijalankan pada report yang sama: entri yang
   // kedaluwarsa/menunjuk tes hilang/masih dijalankan menggagalkan job.
@@ -547,11 +622,14 @@ if (!isCli) {
   if (violations.length > 0) {
     for (const violation of violations) console.error(`✗ ${violation}`);
     console.error(
-      `✗ gate tes wajib E2E (${project}): ${violations.length} pelanggaran — ` +
+      `✗ gate tes wajib E2E (${project}${coreFiles ? ' — suite inti' : ''}): ${violations.length} pelanggaran — ` +
         'suite hijau tidak boleh berarti "tesnya tidak jalan". Perbaiki penyebabnya atau, kalau skip-nya sah, ' +
         'tambahkan alasannya ke e2e/required-tests.json di PR yang sama.'
     );
     process.exit(1);
   }
-  console.log(`✓ gate tes wajib E2E (${project}): semua tes wajib dijalankan, semua skip beralasan dan diizinkan`);
+  console.log(
+    `✓ gate tes wajib E2E (${project}${coreFiles ? ' — suite inti' : ''}): ` +
+      'semua tes wajib dijalankan, semua skip beralasan dan diizinkan'
+  );
 }

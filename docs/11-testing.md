@@ -263,6 +263,10 @@ cd web
 pnpm exec playwright test --project=chromium   # menulis playwright-report/results.json
 node e2e/verify-required-tests.mjs --project chromium
 node e2e/verify-required-tests.mjs --self-test  # buktikan gate ini bisa gagal
+
+# Suite inti PR (15 berkas/18 tes) — daftar satu sumber di e2e/core-specs.json
+pnpm run test:e2e:core
+node e2e/verify-required-tests.mjs --project chromium --core
 ```
 
 Tiga pemeriksaan per project:
@@ -287,11 +291,12 @@ eject), recovery v2 (frasa pemulihan + tanda tangan ML-DSA), dan deviceLinking
 (tautan QR). Spec-spec itu tidak butuh WebTransport/coturn/R2, jadi skip di
 salah satunya berarti lingkungannya rusak — bukan alasan yang sah.
 
-`--self-test` menjalankan 12 skenario sintetis (8 gate: lulus; skip beralasan;
+`--self-test` menjalankan 18 skenario sintetis (8 gate: lulus; skip beralasan;
 tes wajib di-skip; skip tanpa alasan; alasan belum diizinkan; tes hilang; jumlah
 menyusut — plus 4 karantina: entri sah; kedaluwarsa; tes tidak ada; tes masih
-dijalankan) dan ikut jalan di CI. Tanpa itu, gate hijau tidak membedakan gate
-yang bekerja dari gate yang tidak memeriksa apa pun.
+dijalankan; 6 snapshot: cocok, tes hilang, tes baru, `minTotal` tidak sinkron,
+dan dua kasus mode inti) dan ikut jalan di CI. Tanpa itu, gate hijau tidak
+membedakan gate yang bekerja dari gate yang tidak memeriksa apa pun.
 
 Menambah spec baru tidak menuntut perubahan manifest (`minTotal` hanya menjaga
 suite tidak menyusut); masukkan ke `mustPass` bila spec itu tidak boleh pernah
@@ -301,10 +306,12 @@ skip di project tersebut.
 
 | Job | Browser | Transport |
 |---|---|---|
-| `e2e` | Playwright chromium (headless shell) | transport specs skipped; diakhiri **drill alert terhadap exporter nyata** (`scripts/drill-alerts.sh`, metrik dari API yang baru dinyalakan); report JSON diperiksa `e2e/verify-required-tests.mjs` (manifest `docs/41` §6.5) |
+| `e2e-shards` | Playwright chromium (headless shell), matrix 2 shard | **suite inti** per shard (`playwright.core.config.ts`, `--shard=n/2`), DB sendiri per shard (`NYX_E2E_DATABASE_URL`); report blob di-upload |
+| `e2e-extras` | Playwright chromium | step yang butuh stack lain: SQLite OPFS (dua tab), app di bawah COOP/COEP, PQ v2, OHTTP, dan **drill alert terhadap exporter nyata** (`scripts/drill-alerts.sh`, metrik dari API yang baru dinyalakan) |
+| `e2e` | — (penggabung) | nama job ini context wajib: menggabungkan blob shard (`playwright merge-reports`), menjalankan `e2e/verify-required-tests.mjs --project chromium --core` pada report gabungan, dan meng-upload ringkasan flake (`scripts/e2e-flake-summary.mjs`) |
 | `unit` | — | `pnpm run test` lalu `test:coverage` di web (v8) dan server (Node native); lantai per-glob di §11.1d. Pada PR: `scripts/check-changed-lines.mjs` melaporkan baris baru yang belum teruji (non-blocking) |
 | `e2e-chrome` | Google Chrome via apt (`channel: 'chrome'`) | `cargo test` (protokol murni + fuzz 20k) → **sidecar built + running**, cert hash parsed from its banner → transport + chat specs run fully; **coturn diinstal + dijalankan** (`TURN_URLS`/`TURN_STATIC_AUTH_SECRET` di env job) → `call.spec` run fully |
-| `alerts` | — | `promtool check config`/`check rules`/`test rules` atas 44 aturan (`SKIP_LIVE=1`) |
+| `alerts` | — | `promtool check config`/`check rules`/`test rules` atas 49 aturan (`SKIP_LIVE=1`) |
 | `drills` (**terjadwal**, `.github/workflows/drills.yml`) | — | Senin 04:00 UTC + `workflow_dispatch`: ketiga drill dalam satu tempat — promtool (`SKIP_LIVE=1`), pemulihan KT v2 11 langkah, dan **restore klien** (`.nyxbak` di atas dump Postgres nyata: seed → `pg_dump` → klaster `initdb` sementara → `pg_restore` → store SQLite produksi via driver `node:sqlite`). Alasan dijadwalkan: kemampuan memulihkan bergantung pada skrip/kunci/konfigurasi yang berubah tanpa PR yang menyebutnya, dan `client-restore` tidak pernah jalan per-PR |
 | `nightly` (**terjadwal**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke build produksi), Chromium (a11y) | 02:00 UTC harian: fuzz web 1 jam (`fuzz:parsers:hour`), fuzz framing sidecar 1 jam (`NYX_FUZZ_SECONDS=3600`), k6 100 VU di stack ephemeral (Postgres+Redis service; **menulis pesan**), smoke `auth`+`settings` di Firefox/WebKit lewat `playwright.browsers.config.ts` (`vite build` + `vite preview`; menghindari bug COEP Worker ESM dev WebKit), `a11y.spec.ts`, dan contract test HTTP (`httpContract.test.ts`) |
 | `dr-oracle` | — | oracle Go: `build`/`vet`/`test` + gate drift vektor (`go run . -check`) + `x3dhOracleVectors.test.ts` + `x3dhOracleInterop.test.ts` |

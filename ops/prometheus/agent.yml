@@ -1,0 +1,79 @@
+# Copyright (c) 2026 [han]. All rights reserved.
+# This file is part of NYX, licensed under the AGPL-3.0.
+# For commercial licensing, contact [admin@nyx-app.my.id].
+#
+# [docs/43 §43.6.4 · docs/10 §10.1.2] Prometheus **agent** untuk satu host
+# multi-host. Exporter NYX sengaja loopback-only, jadi agent ini hanya
+# men-scrape loopback host-nya sendiri lalu me-remote-write ke Prometheus pusat
+# di `pir-b-ops` (10.44.0.5). Tidak ada port metrik yang dibuka ke WG/internet.
+#
+# Pemasangan: ops/systemd/nyx-prometheus-agent.service + README di direktori itu.
+# Ganti alamat remote_write bila host ops memakai alamat WG lain; jangan memakai
+# nama DNS publik — link ini harus lewat wg0.
+#
+# Setiap job memakai file_sd sendiri. File yang tidak ada berarti host ini tidak
+# menjalankan layanan tersebut (bukan `up == 0`), jadi agent di `pir-a` tidak
+# pernah memunculkan alarm "sidecar mati" palsu. Buat hanya file yang relevan:
+#   core      : nyx-api.json (dibuat scripts/metrics-targets.mjs), node, postgres, redis
+#   edge      : nyx-sidecar.json, node
+#   kt        : nyx-kt-query-v2.json, node
+#   pir-a     : node
+#   pir-b-ops : nyx-kt-auditor-v2.json, node
+#
+# Format file:
+#   [{"targets":["127.0.0.1:9465"],"labels":{"host":"edge"}}]
+#
+# Label `host` WAJIB ada di setiap entri file_sd. Mode agent Prometheus tidak
+# menerima `external_labels`, jadi label ini yang membedakan seri `node`,
+# `postgres`, dan `redis` antar-host; tanpa itu seri dengan job+instance sama
+# akan saling menimpa di pusat.
+
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+
+remote_write:
+  - url: http://10.44.0.5:9090/api/v1/write
+    queue_config:
+      max_samples_per_send: 2000
+      capacity: 10000
+    # Jangan menambahkan write_relabel yang menyalin header/query ke label:
+    # aturan privasi metrik (docs/10 §10.12) berlaku sama di jalur remote-write.
+    # Label `host` ikut apa adanya dari file_sd target — remote-write tidak
+    # menimpanya, jadi tidak perlu relabel.
+
+scrape_configs:
+  - job_name: nyx-api
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/nyx-api.json]
+        refresh_interval: 30s
+
+  - job_name: nyx-sidecar
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/nyx-sidecar.json]
+        refresh_interval: 30s
+
+  - job_name: nyx-kt-query-v2
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/nyx-kt-query-v2.json]
+        refresh_interval: 30s
+
+  - job_name: nyx-kt-auditor-v2
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/nyx-kt-auditor-v2.json]
+        refresh_interval: 30s
+
+  - job_name: node
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/node.json]
+        refresh_interval: 30s
+
+  - job_name: postgres
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/postgres.json]
+        refresh_interval: 30s
+
+  - job_name: redis
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/redis.json]
+        refresh_interval: 30s

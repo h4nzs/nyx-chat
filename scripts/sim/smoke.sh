@@ -11,6 +11,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 COMPOSE=(docker compose -f "$ROOT/docker-compose.yml")
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.split.yml")
+fi
 
 pass=0
 fail=0
@@ -18,8 +21,30 @@ ok() { printf '  ✅ %s\n' "$1"; pass=$((pass + 1)); }
 bad() { printf '  ❌ %s\n' "$1"; fail=$((fail + 1)); }
 
 echo "— Entry point (nginx → API) —"
-if curl -fsS http://localhost:8080/health >/dev/null; then ok "/health"; else bad "/health"; fi
-if curl -fsS http://localhost:8080/ >/dev/null; then ok "web /"; else bad "web /"; fi
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  # Split-origin: aplikasi dan API di origin berbeda (app.localhost:8080 vs
+  # api.localhost:8081). Header Host dipakai supaya tidak bergantung pada
+  # resolusi `*.localhost` di host (curl tidak selalu memetakannya).
+  if curl -fsS -H 'Host: app.localhost' http://127.0.0.1:8080/ >/dev/null; then
+    ok "app.localhost:8080 /";
+  else
+    bad "app.localhost:8080 /";
+  fi
+  if curl -fsS -H 'Host: api.localhost' http://127.0.0.1:8081/health >/dev/null; then
+    ok "api.localhost:8081 /health";
+  else
+    bad "api.localhost:8081 /health";
+  fi
+  code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: app.localhost' http://127.0.0.1:8080/api/health)"
+  if [[ "$code" == "404" ]]; then
+    ok "app origin tidak melayani /api (404)"
+  else
+    bad "app origin /api/health → $code (harus 404 di mode split)"
+  fi
+else
+  if curl -fsS http://localhost:8080/health >/dev/null; then ok "/health"; else bad "/health"; fi
+  if curl -fsS http://localhost:8080/ >/dev/null; then ok "web /"; else bad "web /"; fi
+fi
 
 echo "— WebTransport —"
 if "${COMPOSE[@]}" exec -T sidecar test -s /certs/transport_cert.der; then
@@ -30,7 +55,11 @@ fi
 if ss -lun 2>/dev/null | grep -q ':33333'; then ok "UDP 33333 listen"; else bad "UDP 33333 tidak listen"; fi
 
 echo "— OHTTP (relay proses terpisah) —"
-code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/ohttp/config)"
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: api.localhost' http://127.0.0.1:8081/api/ohttp/config)"
+else
+  code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/ohttp/config)"
+fi
 [[ "$code" == "200" ]] && ok "/api/ohttp/config → 200" || bad "/api/ohttp/config → $code"
 
 echo "— PIR (dua sidecar) —"
@@ -41,7 +70,11 @@ for role in a b; do
     bad "pir-$role /health"
   fi
 done
-code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/pir/a/manifest)"
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: api.localhost' http://127.0.0.1:8081/api/pir/a/manifest)"
+else
+  code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/pir/a/manifest)"
+fi
 # 200 = ringkasan manifest; 401 = rute ter-mount dan gerbang sesi aktif (curl
 # tanpa sesi); 404 = sidecar hidup tetapi index belum dibangun (job 3 menit).
 [[ "$code" == "200" || "$code" == "401" || "$code" == "404" ]] && ok "/api/pir/a/manifest → $code" || bad "/api/pir/a/manifest → $code"
@@ -60,6 +93,54 @@ fi
 
 echo "— TURN (coturn, host network) —"
 if ss -lun 2>/dev/null | grep -q ':3478'; then ok "UDP 3478 listen"; else bad "UDP 3478 tidak listen"; fi
+
+echo "— Host-group (tier 5-host, docs/43 §43.6.4) —"
+expect_host() {
+  local svc="$1" want="$2" cid got
+  cid="$("${COMPOSE[@]}" ps -q "$svc" | head -1)"
+  if [[ -z "$cid" ]]; then
+    bad "$svc tidak berjalan (label ${want} tidak diperiksa)"
+    return
+  fi
+  got="$(docker inspect -f '{{ index .Config.Labels "nyx.host" }}' "$cid")"
+  if [[ "$got" == "$want" ]]; then
+    ok "$svc → nyx.host=$want"
+  else
+    bad "$svc → nyx.host=${got:-<kosong>} (harus $want)"
+  fi
+}
+for svc in postgres redis server web edge; do expect_host "$svc" core; done
+for svc in ohttp-relay sidecar coturn; do expect_host "$svc" edge; done
+expect_host kt-query kt
+expect_host pir-a pir-a
+for svc in pir-b kt-auditor; do expect_host "$svc" pir-b-ops; done
+
+# Auditor hanya boleh menerima kunci auditor, bukan direktori log. Kalau mount
+# `ktdata` kembali muncul, auditor bisa membaca signing key/config log dan
+# "pihak ketiga independen" kembali menjadi klaim.
+if "${COMPOSE[@]}" exec -T kt-auditor test -e /kt/tree/tree.db >/dev/null 2>&1; then
+  bad "kt-auditor bisa melihat /kt/tree (mount ktdata bocor)"
+else
+  ok "kt-auditor tidak me-mount ktdata"
+fi
+if "${COMPOSE[@]}" exec -T kt-auditor test -s /kt-auditor-key/auditor.key >/dev/null 2>&1; then
+  ok "kt-auditor punya kunci auditor sendiri"
+else
+  bad "kt-auditor tidak menemukan /kt-auditor-key/auditor.key"
+fi
+
+# Dua server PIR tidak boleh berbagi volume shard; produksi mengisi tiap sidecar
+# lewat POST /admin/rebuild, bukan filesystem bersama (docs/42).
+if "${COMPOSE[@]}" exec -T pir-a test ! -e /shards/b >/dev/null 2>&1; then
+  ok "pir-a tidak melihat shard B"
+else
+  bad "pir-a bisa melihat shard B (volume PIR dibagi)"
+fi
+if "${COMPOSE[@]}" exec -T pir-b test ! -e /shards/a >/dev/null 2>&1; then
+  ok "pir-b tidak melihat shard A"
+else
+  bad "pir-b bisa melihat shard A (volume PIR dibagi)"
+fi
 
 echo "— Isolasi jaringan —"
 if "${COMPOSE[@]}" exec -T web getent hosts postgres >/dev/null 2>&1 \

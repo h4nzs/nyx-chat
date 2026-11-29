@@ -1880,3 +1880,74 @@ tests:
       - eval_time: 40m
         alertname: NyxPirRebuildStale
         exp_alerts: []
+
+  # ==========================================================================
+  # Observability multi-host (docs/10 §10.1.2)
+  # ==========================================================================
+
+  # Tiga job yang tidak punya sampel sama sekali = tiga host/peran bisu. Ini
+  # kasus yang TIDAK tertangkap `up == 0`, karena seri `up`-nya memang tidak ada.
+  - name: 'NyxMetricsSourceSilent: menyala per job saat agent/host tidak mengirim apa pun'
+    interval: 30s
+    input_series:
+      - series: 'up{job="nyx-api"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NyxMetricsSourceSilent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: nyx-sidecar
+              alertname: NyxMetricsSourceSilent
+            exp_annotations:
+              summary: 'Metrik nyx-sidecar tidak pernah sampai ke Prometheus pusat'
+              description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."
+          - exp_labels:
+              severity: critical
+              job: nyx-kt-query-v2
+              alertname: NyxMetricsSourceSilent
+            exp_annotations:
+              summary: 'Metrik nyx-kt-query-v2 tidak pernah sampai ke Prometheus pusat'
+              description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."
+          - exp_labels:
+              severity: critical
+              job: nyx-kt-auditor-v2
+              alertname: NyxMetricsSourceSilent
+            exp_annotations:
+              summary: 'Metrik nyx-kt-auditor-v2 tidak pernah sampai ke Prometheus pusat'
+              description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."
+
+  - name: 'NyxMetricsSourceSilent: tidak menyala saat keempat agent mengirim'
+    interval: 30s
+    input_series:
+      - series: 'up{job="nyx-api"}'
+        values: '1x40'
+      - series: 'up{job="nyx-sidecar"}'
+        values: '1x40'
+      - series: 'up{job="nyx-kt-query-v2"}'
+        values: '1x40'
+      - series: 'up{job="nyx-kt-auditor-v2"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NyxMetricsSourceSilent
+        exp_alerts: []
+
+  # Exporter mati tetapi agent hidup: seri `up` tetap ada (nilai 0), jadi tugas
+  # alarm ini bukan menyalakannya — `NyxMetricsExporterDown` yang menangani.
+  - name: 'NyxMetricsSourceSilent: tidak menyala saat exporter mati tetapi agent hidup'
+    interval: 30s
+    input_series:
+      - series: 'up{job="nyx-api"}'
+        values: '0x40'
+      - series: 'up{job="nyx-sidecar"}'
+        values: '1x40'
+      - series: 'up{job="nyx-kt-query-v2"}'
+        values: '1x40'
+      - series: 'up{job="nyx-kt-auditor-v2"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NyxMetricsSourceSilent
+        exp_alerts: []

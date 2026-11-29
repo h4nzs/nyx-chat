@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "note": "Spec yang membentuk suite inti E2E (`pnpm --filter nyx-web run test:e2e:core`). Semua tes di berkas ini harus ada di `mustPass` project chromium (dijaga gate `--core`), jadi menambah berkas berarti menambah tes wajib. Spec yang butuh infra opsional (R2, TURN, relay OHTTP/PIR, WebTransport) TIDAK masuk sini.",
+  "specs": [
+    "auth.spec.ts",
+    "clientVersion.spec.ts",
+    "errorBoundary.spec.ts",
+    "profile.spec.ts",
+    "security.spec.ts",
+    "settings.spec.ts",
+    "recovery.spec.ts",
+    "deviceLinking.spec.ts",
+    "groupLifecycle.spec.ts",
+    "groupEra.spec.ts",
+    "groupFaults.spec.ts",
+    "backupRestore.spec.ts",
+    "panic.spec.ts",
+    "story.spec.ts",
+    "offlineQueue.spec.ts"
+  ]
+}

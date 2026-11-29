@@ -10,8 +10,111 @@ systemd. Repo ini mengirim unit-nya, jadi pembaruan binary tidak lagi manual.
 | `nyx-kt-auditor-v2.service` | Unit systemd untuk **auditor v2** (ML-DSA, mode 3) |
 | `nyx-kt-auditor-v2.env.example` | Template `EnvironmentFile` auditor v2 |
 | `nyx-kt-query-v2` / `nyx-kt-auditor-v2` / `nyx-kt-v2-init` (binary) | Binary v2 + alat bootstrap; dibangun CI dan dikirim `deploy.yml` |
+| `nyx-prometheus-agent.service` | Unit **agent** Prometheus per host multi-host: scrape loopback host itu → remote-write ke Prometheus pusat di `pir-b-ops` lewat WireGuard; label `host` datang dari file_sd target (docs/10 §10.1.2) |
+| `nyx-prometheus-central.service` | Unit **Prometheus pusat** di `pir-b-ops`: receiver remote-write + evaluasi `alerts.yml`, loopback `:9090` (`ops/prometheus/central.yml`) |
+| `nyx-alertmanager.service` | Unit Alertmanager di `pir-b-ops`, loopback `:9093`, config bebas rahasia `ops/alertmanager/alertmanager.yml` |
+| `nyx-ntfy-relay.service` | Unit relay Alertmanager → ntfy di `pir-b-ops`, loopback `:9095`; topik di `/etc/nyx/alertmanager/ntfy-relay.env` (0600) |
+| `nyx-grafana.service` | Unit Grafana di `pir-b-ops`, loopback `:3001`, datasource + dashboard diprovisikan dari `ops/grafana/` |
 | `user/nyx-ohttp-relay.service` | Unit **user** (`systemctl --user`) untuk selfhost `~/nyx-selfhost`: relay OHTTP proses terpisah (docs/10 §10.18) |
 | `user/nyx-pir@.service` | Unit **user** templat untuk selfhost: dua sidecar PIR (`nyx-pir@a` :9470, `nyx-pir@b` :9471; `PIR_ROLE=%i`, docs/10 §10.19, docs/42 §42.8) |
+
+`nyx-api` dan `nyx-sidecar` **tetap di pm2** (dikelola `deploy.yml`); jangan
+membuat unit systemd untuk keduanya. Yang pindah ke systemd hanya proses yang
+punya lifecycle sendiri atau tidak boleh ikut `pm2 restart`: log/auditor KT,
+relay OHTTP, sidecar PIR, dan agent metrik.
+
+Peta unit ke tier 5-host (`docs/43` §43.6.4):
+
+| Host | Unit / proses |
+|---|---|
+| `core` | pm2 `nyx-api` + nginx; agent Prometheus |
+| `edge` | pm2 atau systemd `nyx-sidecar`, `nyx-ohttp-relay`, coturn; agent Prometheus |
+| `kt` | `nyx-kt-query-v2`; agent Prometheus |
+| `pir-a` | `nyx-pir@a`; agent Prometheus |
+| `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, Prometheus pusat + Alertmanager + Grafana; agent Prometheus |
+
+### Host ops (`pir-b-ops`): Prometheus pusat, Alertmanager, Grafana
+
+Empat unit sistem di direktori ini menutup tumpukan observability host ops.
+Agent per host (di atas) tetap yang men-scrape; unit di bawah hanya menerima
+remote-write, mengevaluasi aturan, mengirim notifikasi, dan menampilkan
+dashboard. Semua listener **loopback** — `9090`, `9093`, `9095`, `3001` dibuka
+lewat tunnel/SSH, tidak pernah lewat nftables (`docs/10` §10.1.1 hanya
+mengizinkan `9090` dari alamat WG agent).
+
+| Unit | Config (dari repo, jangan diedit di server) | Data/state |
+|---|---|---|
+| `nyx-prometheus-central` | `ops/prometheus/central.yml` + `alerts.yml` → `/etc/prometheus/` | `/var/lib/prometheus` (`StateDirectory`) |
+| `nyx-alertmanager` | `ops/alertmanager/alertmanager.yml` → `/etc/alertmanager/` | `/var/lib/alertmanager` |
+| `nyx-ntfy-relay` | `ops/alertmanager/ntfy-relay.mjs` → `/opt/nyx/ops/alertmanager/`; topik di `/etc/nyx/alertmanager/ntfy-relay.env` (0600) | — |
+| `nyx-grafana` | `ops/grafana/ops-host/grafana.ini` → `/etc/grafana/`; datasource `ops/grafana/provisioning/datasources/prometheus.yml`; provider `ops/grafana/ops-host/dashboards.yml`; dashboard `ops/grafana/dashboards/nyx-overview.json` | `/var/lib/grafana` |
+
+Urutan pasang (sekali per host; butuh `prometheus`, `alertmanager`, Node.js, dan
+Grafana di `/usr/share/grafana`):
+
+```bash
+# 1. Config — cek dulu, baru salin
+promtool check config ops/prometheus/central.yml
+promtool test rules ops/prometheus/tests.yml
+amtool check-config ops/alertmanager/alertmanager.yml
+install -d -m 755 /etc/prometheus /etc/alertmanager /etc/nyx/alertmanager
+install -m 644 ops/prometheus/central.yml ops/prometheus/alerts.yml /etc/prometheus/
+install -m 644 ops/alertmanager/alertmanager.yml /etc/alertmanager/
+
+# 2. Grafana: provisioning + rahasia (0600)
+install -d -m 755 /etc/grafana/provisioning/datasources \
+                   /etc/grafana/provisioning/dashboards \
+                   /var/lib/grafana/dashboards /etc/nyx/grafana
+install -m 644 ops/grafana/provisioning/datasources/prometheus.yml \
+               /etc/grafana/provisioning/datasources/
+install -m 644 ops/grafana/ops-host/dashboards.yml /etc/grafana/provisioning/dashboards/
+install -m 644 ops/grafana/dashboards/nyx-overview.json /var/lib/grafana/dashboards/
+install -m 644 ops/grafana/ops-host/grafana.ini /etc/grafana/grafana.ini
+install -m 600 /dev/null /etc/nyx/grafana/grafana.env
+printf 'GF_SECURITY_ADMIN_PASSWORD=%s\nGF_SECURITY_SECRET_KEY=%s\n' \
+  "$(openssl rand -base64 24)" "$(openssl rand -base64 32)" > /etc/nyx/grafana/grafana.env
+chmod 600 /etc/nyx/grafana/grafana.env
+
+# 3. Relay ntfy: kode + topik
+install -d -m 755 /opt/nyx/ops/alertmanager
+install -m 644 ops/alertmanager/ntfy-relay.mjs /opt/nyx/ops/alertmanager/
+install -m 600 ops/alertmanager/ntfy-relay.env.example \
+               /etc/nyx/alertmanager/ntfy-relay.env   # isi NTFY_TOPIC
+node /opt/nyx/ops/alertmanager/ntfy-relay.mjs --self-test
+
+# 4. Unit
+install -m 644 ops/systemd/nyx-prometheus-central.service \
+               ops/systemd/nyx-alertmanager.service \
+               ops/systemd/nyx-ntfy-relay.service \
+               ops/systemd/nyx-grafana.service /etc/systemd/system/
+systemctl disable --now grafana-server 2>/dev/null || true   # unit paket, bentrok port
+systemctl daemon-reload
+systemctl enable --now nyx-prometheus-central nyx-alertmanager nyx-ntfy-relay nyx-grafana
+```
+
+Verifikasi (yang dibuktikan: seri benar-benar **masuk** dari agent, bukan hanya
+proses hidup):
+
+```bash
+curl -s 127.0.0.1:9090/-/ready                        # "Prometheus Server is Ready."
+curl -s 127.0.0.1:9090/api/v1/alertmanagers           # activeAlertmanagers tidak kosong
+# Lima host harus muncul sebagai lima nilai `host` berbeda. Kalau kurang, agent
+# di host itu belum jalan / remote_write-nya ditolak (404 = receiver belum aktif).
+curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count by (host) (up{job="node"})'
+curl -s 127.0.0.1:9090/api/v1/rules | grep -o '"name":"nyx[^"]*"' | wc -l   # jumlah aturan
+curl -s 127.0.0.1:9093/-/ready                        # "Alertmanager is Ready."
+curl -s 127.0.0.1:9095/                                # relay hidup (bukan 502)
+curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" 127.0.0.1:3001/api/health
+curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" \
+  127.0.0.1:3001/api/datasources/uid/prometheus/health   # "Successfully queried…"
+```
+
+Batasan yang jujur: **alamat WG agent belum diizinkan siapa pun selain daftar
+di `docs/10` §10.1.2** — menambah host berarti memperbarui nftables host ops
+dan `agent.yml` (alamat `10.44.0.5:9090`). Semua unit di atas belum pernah
+dijalankan di host ops nyata (tidak ada host kedua di mesin pengembangan); yang
+sudah diperiksa hanya sintaks unit (`systemd-analyze verify`), config
+Prometheus, dan YAML provisioning.
 
 > **Log KT v1 sudah pensiun (2026-10-28).** Unit `nyx-kt-query.service` dan
 > `nyx-kt-auditor.service` dihapus dari repo bersama penulis v1 (`docs/38`).
@@ -163,5 +266,12 @@ yang salah tempat. Status: `curl -fsS http://127.0.0.1:4100/healthz`.
   tetapi belum pernah dijalankan (`docs/39` §39.5c).
 - Auditor di mesin/operator lain: protokolnya sama, tetapi pemasangan kedua belum
   dijalankan (`docs/34` §34.6).
-- coturn dan tumpukan observability (`ops/prometheus`, `ops/grafana`) tetap owner ops
-  (§10.12); keduanya belum punya unit di direktori ini.
+- **Prometheus pusat + Alertmanager + Grafana** sudah punya unit di direktori ini
+  (`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`,
+  `nyx-grafana`), tetapi pemasangannya tetap manual dan belum pernah dijalankan
+  di host ops nyata (§10.12). Coturn juga masih owner ops.
+- WireGuard/nftables: config per host dibangkitkan
+  `scripts/mesh/gen.sh` (inventaris `scripts/mesh/hosts.tsv` + link
+  `scripts/mesh/links.tsv`, keluaran `build/mesh/<host>/`), tetapi tetap
+  dipasang manual oleh owner ops — tidak ada unit systemd dan tidak ada yang
+  memaksakan alamat mesh `10.44.0.0/24` saat boot.
