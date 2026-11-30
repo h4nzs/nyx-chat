@@ -73,7 +73,9 @@ test.describe('Panic password', () => {
     await page.locator('a[href="/chat"]').first().click();
     await expect(page).toHaveURL(/\/chat/, { timeout: 30000 });
     await page.getByRole('button', { name: /log ?out/i }).first().click();
-    const dialog = page.locator('[role="dialog"]').last();
+    // Modal sekarang `<dialog>` native (`ui/ModalBase`), yang tidak membawa
+    // `role="dialog"` eksplisit — selector lama tidak menemukan apa pun.
+    const dialog = page.locator('dialog[open]').last();
     const confirm = dialog.getByRole('button', { name: /confirm/i }).first();
     await expect(confirm).toBeVisible({ timeout: 15000 });
     await confirm.click({ force: true });

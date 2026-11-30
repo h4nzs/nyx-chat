@@ -344,7 +344,8 @@ test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
 
     // Host membuka burner dari sidebar (state DR hidup di RAM) dan membaca pesan guest.
     await page.bringToFront();
-    const burnerRow = page.locator('div.cursor-pointer').filter({ hasText: 'pq-ping' }).first();
+    // Baris sidebar kini `<button>` (audit a11y), bukan `div.cursor-pointer`.
+    const burnerRow = page.locator('button').filter({ hasText: 'pq-ping' }).first();
     await expect(burnerRow).toBeVisible({ timeout: 30000 });
     await burnerRow.click();
     await expect(page).toHaveURL(new RegExp(roomId));

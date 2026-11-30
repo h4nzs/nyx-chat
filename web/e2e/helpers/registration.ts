@@ -303,7 +303,9 @@ export async function registerUserViaBiometric(page: Page, displayName: string, 
   // 2. Bypass recovery modal (acknowledge + tutup).
   await page.getByRole('button', { name: /Acknowledge/i }).waitFor({ state: 'visible', timeout: 20000 });
   await page.getByRole('button', { name: /Acknowledge/i }).click();
-  const closeRecoveryBtn = page.locator('button[aria-label="Close"], button:has-text("×")').first();
+  // Tombol tutup modal memakai ikon (`FiX`) dengan label `actions.close_modal`
+  // dari `ModalBase`; tidak ada lagi `aria-label="Close"` literal atau teks `×`.
+  const closeRecoveryBtn = page.getByRole('button', { name: /close modal/i }).first();
   await expect(closeRecoveryBtn).toBeVisible({ timeout: 5000 });
   await closeRecoveryBtn.click();
 

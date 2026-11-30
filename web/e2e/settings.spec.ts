@@ -68,7 +68,7 @@ test.describe('Settings & Emergency Eject', () => {
     // Scoped ke dialog teratas + `force`: modal bisa ter-animasi (framer-motion)
     // dan tombolnya berada di footer yang, saat modal tinggi, sempat ter-anggap
     // "intercepted" oleh content well-nya sendiri.
-    const dialog = page.locator('[role="dialog"]').last();
+    const dialog = page.locator('dialog[open]').last();
     const confirmBtn = dialog.getByRole('button', { name: /confirm/i }).first();
     await expect(confirmBtn).toBeVisible({ timeout: 10000 });
     await confirmBtn.click({ force: true });

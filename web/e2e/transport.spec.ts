@@ -145,7 +145,9 @@ test.describe('Real-time Transport (WebTransport)', () => {
     await test.step('pengirim menghapus lewat UI (menu konteks → Delete → Confirm)', async () => {
       await page.bringToFront();
       await inChat(page).locator(`text=${testMessage}`).first().click({ button: 'right', timeout: 15000 });
-      const deleteItem = page.getByRole('button', { name: 'Delete', exact: true }).last();
+      // Item menu konteks dirender sebagai `<button role="menuitem">` (audit
+      // a11y), jadi peran aksesibelnya `menuitem`, bukan `button`.
+      const deleteItem = page.getByRole('menuitem', { name: 'Delete', exact: true }).last();
       await expect(deleteItem).toBeVisible({ timeout: 10000 });
       await deleteItem.click({ timeout: 15000 });
       const confirmButton = page.getByRole('button', { name: 'Confirm', exact: true }).last();

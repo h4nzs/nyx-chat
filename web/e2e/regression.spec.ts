@@ -104,7 +104,8 @@ async function sendBurnerMessage(page: Page, text: string): Promise<void> {
  * (pesan awal guest sudah menginisialisasi DR host via `burner:receive`).
  */
 async function openBurnerChatOnHost(page: Page, roomId: string): Promise<void> {
-  const burnerRow = page.locator('div.cursor-pointer').filter({ hasText: 'ping' }).first();
+  // Baris sidebar kini `<button>` (audit a11y), bukan `div.cursor-pointer`.
+  const burnerRow = page.locator('button').filter({ hasText: 'ping' }).first();
   await expect(burnerRow).toBeVisible({ timeout: 30000 });
   await burnerRow.click();
 
