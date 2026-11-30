@@ -276,8 +276,8 @@ function assertOnlyBackupFormatError(target: string, fn: () => void): void {
     fn();
   } catch (error) {
     if (error instanceof BackupFormatError) return;
-    throw Object.assign(
-      new Error(`[${target}] melempar ${(error as Error)?.name ?? typeof error}: ${(error as Error)?.message ?? ''}`),
+    throw new Error(
+      `[${target}] melempar ${(error as Error)?.name ?? typeof error}: ${(error as Error)?.message ?? ''}`,
       { cause: error }
     );
   }

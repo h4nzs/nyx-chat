@@ -272,7 +272,7 @@ export default function Register() {
                 </div>
                 <div>
                   <h3 className="font-bold text-text-primary text-sm">{t('auth:buttons.biometric_verify', 'Instant Biometric')}</h3>
-                  <p className="text-[10px] text-text-secondary mt-1">{t('auth:subtitles.biometric_short', 'Verify using your device fingerprint or face.')}</p>
+                  <p className="text-[11px] text-text-secondary mt-1">{t('auth:subtitles.biometric_short', 'Verify using your device fingerprint or face.')}</p>
                 </div>
               </button>
             )}
@@ -288,7 +288,7 @@ export default function Register() {
               </div>
               <div>
                 <h3 className="font-bold text-text-primary text-sm">{t('auth:buttons.pow_verify', 'Proof of Trust')}</h3>
-                <p className="text-[10px] text-text-secondary mt-1">
+                <p className="text-[11px] text-text-secondary mt-1">
                   {miningStatus === 'idle' ? t('auth:subtitles.pow_desc', 'Verify by solving a cryptographic challenge.') :
                    miningStatus === 'mining' ? t('auth:status.mining', 'Mining...') : t('auth:status.verifying', 'Verifying...')}
                 </p>
@@ -313,7 +313,7 @@ export default function Register() {
   return (
     <div className="min-h-dvh flex flex-col md:flex-row bg-bg-main relative">
       <LanguageSwitcher />
-      <SEO title="Register" description="Create a new anonymous, end-to-end encrypted account on NYX. No tracking, no ads." canonicalUrl="/register" />
+      <SEO title={t('auth:seo.register_title')} description={t('auth:seo.register_desc')} canonicalUrl="/register" />
       {/* Left Panel - Concrete Security Panel */}
       <div className="w-full md:w-2/5 bg-bg-surface p-8 flex flex-col justify-center shadow-2xl z-10">
         <div className="max-w-md w-full mx-auto">
@@ -359,7 +359,7 @@ export default function Register() {
 
           <div className="text-center mt-6">
             <p className="text-text-secondary text-sm">
-              {t('auth:links.has_account')} <Link to="/login" className="font-semibold text-teal-500 hover:underline">{t('auth:buttons.login')}</Link>
+              {t('auth:links.has_account')} <Link to="/login" className="font-semibold text-teal-800 hover:underline dark:text-teal-400">{t('auth:buttons.login')}</Link>
             </p>
           </div>
         </div>

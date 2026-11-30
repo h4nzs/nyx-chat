@@ -87,7 +87,7 @@ const ensureGroupSessionIfNeeded = async (conversationId: string): Promise<boole
     }
   } catch (e: unknown) {
     console.error("Failed to ensure group session.", e);
-    toast.error(`Failed to establish secure session: ${(e instanceof Error ? e.message : 'Unknown error')}`);
+    toast.error(i18n.t('errors:failed_to_establish_secure_session', { error: e instanceof Error ? e.message : i18n.t('common:errors.unknown') }));
     return false;
   }
   

@@ -248,7 +248,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       </div>
       <div className="flex-1 min-w-0">
         <p className="font-medium text-sm truncate">{message.fileName || label}</p>
-        <p className="text-[10px] opacity-60 uppercase font-bold tracking-tight">
+        <p className="text-[11px] opacity-60 uppercase font-bold tracking-tight">
             {message.fileSize ? formatBytes(message.fileSize) : t('common:defaults.unknown', 'Unknown')}
         </p>
       </div>
@@ -309,7 +309,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             <Page pageNumber={1} width={300} renderTextLayer={false} renderAnnotationLayer={false} />
           </Document>
           {numPages && numPages > 1 && (
-            <div className="p-2 text-center text-[10px] text-text-secondary uppercase font-bold tracking-widest bg-black/5 dark:bg-white/5">
+            <div className="p-2 text-center text-[11px] text-text-secondary uppercase font-bold tracking-widest bg-black/5 dark:bg-white/5">
               {numPages} {t('chat:media.pages', 'pages')}
             </div>
           )}
@@ -323,7 +323,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       <div className={containerClass}>
         {renderHeader(<FiImage size={18} />, "text-blue-500", t('chat:media.image_placeholder', 'Image'))}
         <div className="mt-1 border rounded overflow-hidden max-h-64">
-          <img 
+          <img loading="lazy" decoding="async"
             src={decryptedUrl} 
             alt={message.fileName || t('chat:media.image_alt', 'Image attachment')} 
             className="w-full h-auto object-contain max-h-64"
@@ -393,7 +393,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       </div>
       <div className="flex-1 min-w-0">
         <p className="font-medium text-sm truncate">{message.fileName || t('chat:media.file_placeholder', 'File')}</p>
-        <p className="text-[10px] opacity-60 uppercase font-bold tracking-tight">
+        <p className="text-[11px] opacity-60 uppercase font-bold tracking-tight">
           {message.fileSize ? formatBytes(message.fileSize) : t('common:defaults.unknown', 'Unknown')}
         </p>
       </div>

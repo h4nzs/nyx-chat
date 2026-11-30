@@ -5,6 +5,7 @@ import 'react-advanced-cropper/dist/themes/compact.css';
 import { FiX, FiRotateCw } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
+import FullScreenDialog from './ui/FullScreenDialog';
 
 export default function AttachmentCropperModal({ 
   file, url, onClose, onSave 
@@ -45,7 +46,11 @@ export default function AttachmentCropperModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95 backdrop-blur-xl md:p-4 overscroll-none">
+    <FullScreenDialog
+      label={t('modals:editor.crop', 'Crop image')}
+      onClose={onClose}
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95 backdrop-blur-xl md:p-4 overscroll-none"
+    >
       <div className="relative w-full h-full md:max-w-5xl md:h-[90vh] flex flex-col bg-bg-main md:rounded-3xl overflow-hidden shadow-[0_30px_100px_rgba(0,0,0,0.8)] border border-text-secondary/10">
         {/* Dynamic Image Area */}
         <div className="flex-1 w-full bg-black relative flex items-center justify-center overflow-hidden">
@@ -100,6 +105,6 @@ export default function AttachmentCropperModal({
           </button>
         </div>
       </div>
-    </div>
+    </FullScreenDialog>
   );
 }

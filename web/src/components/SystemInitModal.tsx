@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { FiCheckCircle, FiXCircle, FiLoader, FiShield, FiBell, FiCamera } from 'react-icons/fi';
+import ModalBase from './ui/ModalBase';
 import { useAuthStore } from '@store/auth';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -83,21 +83,9 @@ export default function SystemInitModal() {
   };
 
   return (
-    <AnimatePresence>
-      <motion.div 
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
-      >
-        <motion.div 
-          initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }}
-          className="bg-bg-surface border border-text-secondary/10 rounded-2xl p-8 max-w-md w-full shadow-2xl relative overflow-hidden"
-        >
-          {/* Hacker-y background lines */}
-          <div className="absolute top-0 left-0 w-full h-1 bg-[repeating-linear-gradient(90deg,transparent,transparent_10px,#4f46e5_10px,#4f46e5_20px)] opacity-50"></div>
-          
-          <div className="flex items-center gap-3 mb-6 text-accent">
+    <ModalBase isOpen onClose={close} title={t('system_init.title')}>
+          <div className="flex items-center justify-center mb-6 text-accent">
              <FiShield size={28} />
-             <h2 className="text-2xl font-black uppercase tracking-widest">{t('system_init.title')}</h2>
           </div>
 
           <p className="text-text-secondary text-sm mb-8 leading-relaxed">
@@ -137,8 +125,6 @@ export default function SystemInitModal() {
               {t('system_init.skip')}
             </button>
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+    </ModalBase>
   );
 }

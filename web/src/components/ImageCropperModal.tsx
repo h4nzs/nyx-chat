@@ -4,6 +4,7 @@ import { FiCheck, FiX, FiRotateCw } from 'react-icons/fi';
 import { getCroppedImg } from '../utils/canvasUtils';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
+import FullScreenDialog from './ui/FullScreenDialog';
 
 type Area = {
   x: number;
@@ -43,7 +44,11 @@ export default function ImageCropperModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-sm p-4">
+    <FullScreenDialog
+      label={t('modals:editor.crop', 'Crop image')}
+      onClose={onClose}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-sm p-4"
+    >
       <div className="relative w-full max-w-lg h-[75vh] flex flex-col bg-bg-main rounded-2xl overflow-hidden shadow-2xl border border-text-secondary/10">
         <div className="relative flex-1 bg-black">
           <Cropper
@@ -104,6 +109,6 @@ export default function ImageCropperModal({
           </div>
         </div>
       </div>
-    </div>
+    </FullScreenDialog>
   );
 }

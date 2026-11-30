@@ -63,10 +63,21 @@ const UserProfile = memo(function UserProfile() {
   return (
     <>
       <div className="flex items-center justify-between px-6 py-6 bg-bg-main z-10">
-        <div className="flex items-center gap-3 overflow-hidden cursor-pointer group" onClick={() => setShowShareModal(true)}>
+        <div
+          className="flex items-center gap-3 overflow-hidden cursor-pointer group rounded-xl focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          role="button"
+          tabIndex={0}
+          onClick={() => setShowShareModal(true)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setShowShareModal(true);
+            }
+          }}
+        >
           <div className="relative flex-shrink-0">
             {profile.avatarUrl ? (
-              <img 
+              <img width="40" height="40" loading="lazy" decoding="async"
                 src={toAbsoluteUrl(profile.avatarUrl)} 
                 alt={t('common:defaults.avatar', 'Avatar')} 
                 className="w-10 h-10 rounded-full object-cover shadow-neu-flat dark:shadow-neu-flat-dark border-2 border-bg-main group-hover:border-accent transition-colors" 
@@ -78,7 +89,7 @@ const UserProfile = memo(function UserProfile() {
           </div>
           <div className="min-w-0">
             <p className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors">{profile.name}</p>
-            {user.isVerified && <span className="text-[10px] text-accent font-bold tracking-wider">{t('modals:user_info.verified', 'VERIFIED')}</span>}
+            {user.isVerified && <span className="text-[11px] text-accent font-bold tracking-wider">{t('modals:user_info.verified', 'VERIFIED')}</span>}
           </div>
         </div>
 
@@ -136,7 +147,7 @@ const SearchResultItem = ({ user, onSelect }: { user: User, onSelect: (user: Use
       "
     >
       {profile.avatarUrl ? (
-        <img src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar', 'Avatar')} className="w-10 h-10 rounded-full bg-secondary object-cover" />
+        <img width="40" height="40" loading="lazy" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar', 'Avatar')} className="w-10 h-10 rounded-full bg-secondary object-cover" />
       ) : (
         <DefaultAvatar name={displayName} id={user.id} className="w-10 h-10 shadow-sm" />
       )}
@@ -304,7 +315,7 @@ const ConversationItem = memo(function ConversationItem({
               className="block"
             >
               {avatarSrc ? (
-                <img
+                <img width="48" height="48" loading="lazy" decoding="async"
                   src={avatarSrc}
                   alt={t('common:defaults.avatar', 'Avatar')}
                   className={clsx(
@@ -347,13 +358,13 @@ const ConversationItem = memo(function ConversationItem({
                   {title}
                 </p>
                 {peerUser?.id === 'nyx_system_id' && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-accent/20 text-accent border border-accent/30 leading-none flex-shrink-0">
+                  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-accent/20 text-accent border border-accent/30 leading-none flex-shrink-0">
                     ADMIN
                   </span>
                 )}
               </div>
               {conversation.lastMessage && (
-                <p className="text-[10px] font-medium text-text-secondary flex-shrink-0 opacity-80">
+                <p className="text-[11px] font-medium text-text-secondary flex-shrink-0 opacity-80">
                   {formatConversationTime(conversation.lastMessage.sentAt ? new Date(conversation.lastMessage.sentAt).toISOString() : conversation.lastMessage.createdAt)}
                 </p>
               )}
@@ -370,7 +381,7 @@ const ConversationItem = memo(function ConversationItem({
               {isUnread && (
                 <span className="
                   flex items-center justify-center min-w-[1.25rem] h-5 px-1.5
-                  bg-accent text-white text-[10px] font-bold 
+                  bg-accent text-white text-[11px] font-bold
                   rounded-full shadow-sm
                 ">
                   {conversation.unreadCount}

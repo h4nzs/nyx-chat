@@ -116,8 +116,12 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
       )}
     >
       <div className="flex flex-col gap-4">
+        <label htmlFor="create-group-name" className="sr-only">{t('modals:edit_group.group_name')}</label>
         <input
+          id="create-group-name"
+          name="groupName"
           type="text"
+          autoComplete="off"
           placeholder={t('modals:edit_group.group_name')}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -151,10 +155,15 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="relative">
+          <label htmlFor="create-group-search" className="sr-only">{t('modals:add_participant.search_placeholder')}</label>
           <input
-            type="text"
+            id="create-group-search"
+            name="participantSearch"
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
             placeholder={t('modals:add_participant.search_placeholder')}
             className="w-full input-neumorphic"
           />
@@ -177,7 +186,7 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
                   >
                     <div className="relative">
                       {user.avatarUrl ? (
-                        <img
+                        <img width="40" height="40" loading="lazy" decoding="async"
                           src={toAbsoluteUrl(user.avatarUrl)}
                           className={`w-10 h-10 rounded-full object-cover transition-all ${isSelected ? 'grayscale-0' : 'grayscale opacity-80'}`}
                           alt={user.name}

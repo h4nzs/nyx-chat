@@ -1057,9 +1057,8 @@ export async function ensureAndRatchetSession(conversationId: string): Promise<v
     // Pertahankan status/kode server (mis. 403 `SESSION_KEY_NOT_PARTICIPANT`)
     // supaya pemanggil bisa membedakan "belum punya bukti peserta" dari bug lokal.
     const status = (error as { status?: number }).status;
-    const wrapped = new Error('Could not establish a secure session locally.');
-    (wrapped as Error & { status?: number; cause?: unknown }).status = status;
-    (wrapped as Error & { cause?: unknown }).cause = error;
+    const wrapped = new Error('Could not establish a secure session locally.', { cause: error });
+    (wrapped as Error & { status?: number }).status = status;
     throw wrapped;
   }
 }

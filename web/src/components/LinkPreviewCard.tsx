@@ -91,7 +91,7 @@ const LinkPreviewCard = ({ preview }: LinkPreviewProps) => {
            {isLoading ? (
               <span className="animate-pulse w-6 h-6 rounded-full border-2 border-accent border-t-transparent" />
            ) : proxiedImage ? (
-              <img src={proxiedImage} alt={preview.title} className="w-full h-full object-cover" />
+              <img loading="lazy" decoding="async" src={proxiedImage} alt={preview.title} className="w-full h-full object-cover" />
            ) : null}
         </div>
       )}

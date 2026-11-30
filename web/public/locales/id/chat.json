@@ -116,7 +116,8 @@
     "security_info": "Terenkripsi E2E via Protokol Signal",
     "message_id_toast": "ID Pesan: {{id}}",
     "message_retracted": "Sebuah pesan telah ditarik oleh pengirim.",
-    "edited": "(diedit)"
+    "edited": "(diedit)",
+    "sent_silently": "Terkirim Senyap"
   },
   "media": {
     "decrypting": "Mendekripsi...",
@@ -197,6 +198,14 @@
     "view_profile": "Lihat Profil Lengkap"
   },
   "burner": {
+    "burner_destroyed": "Sesi Burner Dihancurkan",
+    "burner_destroy": "Hancurkan Sesi Burner",
+    "scroll_to_bottom": "Gulir ke bawah",
+    "failed_title": "Sesi Burner Gagal",
+    "establishing": "Membangun Sesi Burner Aman-Kuantum...",
+    "session_title": "Sesi Burner",
+    "session_meta": "Hanya RAM • Terenkripsi PQ-DR",
+    "uploading": "Mengunggah lampiran terenkripsi...",
     "init_failed": "Gagal menginisialisasi sesi tamu. Silakan coba lagi.",
     "upload_failed": "Gagal mengunggah file",
     "session_live": "Sesi aktif. Pesan bersifat efemeral.",
@@ -204,5 +213,6 @@
     "send_failed": "Pesan gagal dikirim. Coba lagi.",
     "offline": "Tidak bisa terhubung ke server. Periksa koneksi Anda.",
     "session_terminated": "Sesi ini sudah dihancurkan oleh host."
-  }
+  },
+  "skip_to_content": "Lewati ke konten"
 }

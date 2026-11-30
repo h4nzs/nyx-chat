@@ -174,11 +174,17 @@ export default function RestorePage() {
           <div className="space-y-6">
             {!isVerifyMode && (
               <div className="form-control">
-                <label className="label mb-2 block">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.identifier')}</span>
+                <label className="label mb-2 block" htmlFor="restore-identifier">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.identifier')}</span>
                 </label>
                 <input
+                  id="restore-identifier"
+                  name="username"
                   type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   className="w-full p-4 rounded-xl bg-bg-main text-text-primary font-mono text-sm shadow-neumorphic-concave focus:outline-none focus:ring-1 focus:ring-accent/50"
@@ -189,10 +195,14 @@ export default function RestorePage() {
             )}
 
             <div className="form-control">
-              <label className="label mb-2 block">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.phrase')}</span>
+              <label className="label mb-2 block" htmlFor="restore-phrase">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.phrase')}</span>
               </label>
               <textarea
+                id="restore-phrase"
+                name="recovery-phrase"
+                autoComplete="off"
+                spellCheck={false}
                 value={phrase}
                 onChange={(e) => setPhrase(e.target.value)}
                 className="w-full h-24 p-4 rounded-xl resize-none bg-bg-main text-text-primary font-mono text-sm shadow-neumorphic-concave focus:outline-none focus:ring-1 focus:ring-accent/50"
@@ -202,12 +212,15 @@ export default function RestorePage() {
             </div>
 
             <div className="form-control">
-              <label className="label mb-2 block">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-text-secondary">
+              <label className="label mb-2 block" htmlFor="restore-password">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary">
                   {isVerifyMode ? t('auth:restore.verify.labels.password') : t('auth:restore.labels.new_password')}
                 </span>
               </label>
               <input
+                id="restore-password"
+                name={isVerifyMode ? 'current-password' : 'new-password'}
+                autoComplete={isVerifyMode ? 'current-password' : 'new-password'}
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -216,7 +229,7 @@ export default function RestorePage() {
                 required
               />
               {isVerifyMode && (
-                <p className="text-[9px] text-text-secondary mt-2 leading-relaxed opacity-70 italic">
+                <p className="text-[11px] text-text-secondary mt-2 leading-relaxed opacity-70 italic">
                   * {t('auth:subtitles.login_desc')}
                 </p>
               )}

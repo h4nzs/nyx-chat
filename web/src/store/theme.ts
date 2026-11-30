@@ -18,10 +18,17 @@ const ThemeSchema = z.object({
   accent: z.enum(['blue', 'green', 'purple', 'orange', 'red']).optional(),
 }).passthrough();
 
+const prefersLight =
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  !window.matchMedia('(prefers-color-scheme: dark)').matches;
+
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set) => ({
-      theme: 'dark',
+      // Ikuti preferensi OS pada kunjungan pertama; pilihan manual tetap
+      // tersimpan lewat persist dan menang atas nilai awal ini.
+      theme: prefersLight ? 'light' : 'dark',
       accent: 'purple', // Default accent color
       toggleTheme: () =>
         set((state) => ({

@@ -1,5 +1,5 @@
-import { FiX, FiCopy, FiCheck, FiZap } from 'react-icons/fi';
-import { motion, AnimatePresence } from 'framer-motion';
+import { FiCopy, FiCheck, FiZap } from 'react-icons/fi';
+import ModalBase from './ui/ModalBase';
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
@@ -74,34 +74,11 @@ export default function CreateBurnerModal({ onClose }: Props) {
   };
 
   return (
-    <AnimatePresence>
-      <motion.div 
-        initial={{ opacity: 0 }} 
-        animate={{ opacity: 1 }} 
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-        onClick={onClose}
-      >
-        <motion.div 
-          initial={{ scale: 0.95, y: 20 }} 
-          animate={{ scale: 1, y: 0 }}
-          exit={{ scale: 0.95, y: 20 }}
-          onClick={(e) => e.stopPropagation()}
-          className="bg-bg-surface border border-text-secondary/10 rounded-2xl p-6 max-w-sm w-full shadow-2xl relative"
-        >
-          <button 
-            onClick={onClose}
-            aria-label={t('common:actions.close_modal', 'Close modal')}
-            className="absolute top-4 right-4 p-2 text-text-secondary hover:text-text-primary bg-black/5 dark:bg-white/5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
-          >
-            <FiX size={20} />
-          </button>
-
-          <div className="text-center mb-6 mt-2">
+    <ModalBase isOpen onClose={onClose} title={t('modals:burner.title')}>
+          <div className="text-center mb-6">
             <div className="mx-auto w-12 h-12 rounded-full bg-accent/20 text-accent flex items-center justify-center mb-4">
               <FiZap size={24} />
             </div>
-            <h2 className="text-xl font-black uppercase tracking-widest text-text-primary">{t('modals:burner.title')}</h2>
             <p className="text-xs text-text-secondary mt-2 font-mono leading-relaxed">
               {t('modals:burner.subtitle')}
             </p>
@@ -132,8 +109,6 @@ export default function CreateBurnerModal({ onClose }: Props) {
             {copied ? <FiCheck className="text-white" /> : <FiCopy />}
             {copied ? t('common:actions.copied') : t('modals:burner.copy_secure_link')}
           </button>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+    </ModalBase>
   );
 }

@@ -79,7 +79,7 @@ export default function ConnectionStatusBanner() {
                   bg-black/20 hover:bg-black/30 
                   border border-black/10
                   transition-all active:scale-95
-                  text-[10px] font-bold font-mono uppercase tracking-wide
+                  text-[11px] font-bold font-mono uppercase tracking-wide
                 "
               >
                 <FiZap size={12} className="text-yellow-300 animate-pulse" />

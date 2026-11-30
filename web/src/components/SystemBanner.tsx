@@ -2,10 +2,12 @@ import React, { useCallback } from 'react';
 import { useSystemStore } from '../store/systemStore';
 import { FiAlertTriangle, FiInfo, FiAlertCircle, FiX, FiExternalLink } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 
 export const SystemBanner: React.FC = () => {
   const { banner, setBanner } = useSystemStore();
   const navigate = useNavigate();
+  const { t } = useTranslation('common');
 
   const handleDismiss = useCallback(() => {
     if (banner.alertType) {
@@ -54,7 +56,7 @@ export const SystemBanner: React.FC = () => {
         <button
           onClick={handleDismiss}
           className="ml-1 p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-          aria-label="Dismiss"
+          aria-label={t('actions.dismiss')}
         >
           <FiX className="w-3.5 h-3.5" />
         </button>

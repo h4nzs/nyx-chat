@@ -54,8 +54,10 @@ export default function ReportBugModal({ onClose }: Props) {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-text-primary mb-1">{t('modals:report.summary_label')}</label>
+          <label htmlFor="bug-summary" className="block text-sm font-medium text-text-primary mb-1">{t('modals:report.summary_label')}</label>
           <input
+            id="bug-summary"
+            name="summary"
             type="text"
             className="w-full p-2 rounded-lg bg-bg-main border border-border focus:ring-2 focus:ring-accent outline-none transition-all"
             placeholder={t('modals:report.summary_placeholder')}
@@ -67,8 +69,10 @@ export default function ReportBugModal({ onClose }: Props) {
         </div>
         
         <div>
-          <label className="block text-sm font-medium text-text-primary mb-1">{t('modals:report.details_label')}</label>
+          <label htmlFor="bug-details" className="block text-sm font-medium text-text-primary mb-1">{t('modals:report.details_label')}</label>
           <textarea
+            id="bug-details"
+            name="details"
             className="w-full p-2 rounded-lg bg-bg-main border border-border focus:ring-2 focus:ring-accent outline-none transition-all min-h-[120px] resize-none"
             placeholder={t('modals:report.details_placeholder')}
             value={description}

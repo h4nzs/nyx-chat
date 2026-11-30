@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import FullScreenDialog from './ui/FullScreenDialog';
 import type { Message } from '@store/conversation';
 import { decryptFile } from '@utils/crypto';
 import { useKeychainStore } from '@store/keychain';
@@ -50,18 +50,6 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
     }
     onClose();
   }, [message.conversationId, message.id, message.isViewOnce, message.isViewed, onClose]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'unset';
-    };
-  }, [handleClose]);
 
   useEffect(() => {
     let objectUrl: string | null = null;
@@ -178,7 +166,9 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
   const isAudio = message.fileType?.startsWith('audio/');
 
   const content = (
-    <div
+    <FullScreenDialog
+      label={t('media.lightbox_view', 'Lightbox view')}
+      onClose={handleClose}
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95 backdrop-blur-xl animate-fade-in p-4 md:p-8"
       onClick={handleClose}
     >
@@ -221,7 +211,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
                 <p className="text-xs text-text-secondary uppercase tracking-widest font-mono">{t('media.view_once_audio')}</p>
              </div>
           ) : (
-            <img 
+            <img loading="lazy" decoding="async"
               src={decryptedUrl} 
               alt={message.fileName || t('media.lightbox_view')} 
               className={`object-contain max-w-full max-h-[90vh] select-none shadow-2xl rounded-lg ${message.fileType === 'image/svg+xml' ? 'bg-black/5 dark:bg-white/5 p-4' : ''}`} 
@@ -230,8 +220,8 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           )
         )}
       </div>
-    </div>
+    </FullScreenDialog>
   );
 
-  return createPortal(content, document.body);
+  return content;
 }

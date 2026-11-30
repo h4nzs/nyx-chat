@@ -285,7 +285,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
 
         {linkUrl && (
           <div className="rounded-xl bg-bg-main border border-text-secondary/10 p-3">
-            <p className="text-[10px] uppercase tracking-widest text-text-secondary mb-1">
+            <p className="text-[11px] uppercase tracking-widest text-text-secondary mb-1">
               {t('settings:sessions_page.link_manual_label')}
             </p>
             <code className="block break-all text-xs text-text-primary select-all">{linkUrl}</code>
@@ -366,7 +366,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
 
                 {needsSas && (
                   <div className="rounded-lg bg-bg-main border border-text-secondary/10 p-3 space-y-2">
-                    <p className="text-[10px] uppercase tracking-widest text-text-secondary">
+                    <p className="text-[11px] uppercase tracking-widest text-text-secondary">
                       {t('settings:sessions_page.link_sas_label')}
                     </p>
                     <p

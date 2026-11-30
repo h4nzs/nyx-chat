@@ -116,7 +116,8 @@
     "security_info": "End-to-End Encrypted via Signal Protocol",
     "message_id_toast": "Message ID: {{id}}",
     "message_retracted": "A message has been retracted by the sender.",
-    "edited": "(edited)"
+    "edited": "(edited)",
+    "sent_silently": "Sent Silently"
   },
   "media": {
     "decrypting": "Decrypting...",
@@ -197,6 +198,14 @@
     "view_profile": "View Full Profile"
   },
   "burner": {
+    "burner_destroyed": "Burner Session Destroyed",
+    "burner_destroy": "Destroy Burner Session",
+    "scroll_to_bottom": "Scroll to bottom",
+    "failed_title": "Burner Session Failed",
+    "establishing": "Establishing Quantum-Secure Burner Session...",
+    "session_title": "Burner Session",
+    "session_meta": "RAM-Only • PQ-DR Encrypted",
+    "uploading": "Uploading encrypted attachment...",
     "init_failed": "Failed to initialize guest session. Please try again.",
     "upload_failed": "Failed to upload file",
     "session_live": "Session is live. Messages are ephemeral.",
@@ -204,5 +213,6 @@
     "send_failed": "Message could not be sent. Try again.",
     "offline": "Cannot reach the server. Check your connection.",
     "session_terminated": "This session has been destroyed by the host."
-  }
+  },
+  "skip_to_content": "Skip to content"
 }

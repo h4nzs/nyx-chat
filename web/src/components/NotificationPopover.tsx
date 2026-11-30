@@ -33,7 +33,7 @@ const NotificationItem = ({ notification }: { notification: { message: string, t
       </div>
       <div>
         <p className="text-sm font-medium text-text-primary">{notification.message}</p>
-        <p className="text-[10px] font-mono text-text-secondary mt-1 opacity-60">{timeAgo(notification.timestamp)}</p>
+        <p className="text-[11px] font-mono text-text-secondary mt-1 opacity-60">{timeAgo(notification.timestamp)}</p>
       </div>
     </div>
   );
@@ -62,7 +62,7 @@ const NotificationPopover = () => {
       <div className="p-4 flex justify-between items-center bg-bg-main shadow-neu-pressed dark:shadow-neu-pressed-dark mb-2">
         <h3 className="font-black text-xs uppercase tracking-widest text-text-primary">{t('notifications.title')}</h3>
         {notifications.length > 0 && (
-          <button onClick={clearNotifications} className="text-[10px] font-mono text-accent hover:underline">
+          <button onClick={clearNotifications} className="text-[11px] font-mono text-accent hover:underline">
             {t('notifications.purge')}
           </button>
         )}

@@ -51,20 +51,27 @@ export default function BanUserModal({ isOpen, onClose, targetUserId, onSuccess 
     <ModalBase isOpen={isOpen} onClose={onClose} title={t('modals:ban.title')}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-bold uppercase text-text-secondary">{t('modals:ban.id_label')}</label>
+          <label htmlFor="ban-user-id" className="text-xs font-bold uppercase text-text-secondary">{t('modals:ban.id_label')}</label>
           <input
+            id="ban-user-id"
+            name="userId"
             type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
-            placeholder="User ID..."
+            placeholder={t('modals:ban.id_placeholder')}
             className="w-full p-3 rounded-xl bg-bg-main text-text-primary border border-text-secondary/10 outline-none focus:border-red-500/50 font-mono"
             disabled={!!targetUserId} // Lock if ID passed via props
           />
         </div>
         
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-bold uppercase text-text-secondary">{t('modals:ban.reason_label')}</label>
+          <label htmlFor="ban-reason" className="text-xs font-bold uppercase text-text-secondary">{t('modals:ban.reason_label')}</label>
           <textarea
+            id="ban-reason"
+            name="reason"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder={t('modals:ban.reason_placeholder')}

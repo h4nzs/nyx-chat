@@ -215,5 +215,12 @@
     "kt_keys": "{{count}} clave(s) de contacto verificada(s)",
     "kt_tree_size": "tamaño del árbol {{size}}",
     "kt_last_verified": "última verificación {{when}}"
+  },
+  "pro": {
+    "subscription": "Suscripción",
+    "pro_desc": "Desbloquea límites máximos de mensajes, grupos y archivos sin perder el anonimato total.",
+    "status": "Estado",
+    "active_pro": "PRO activo",
+    "free_tier": "Plan gratuito"
   }
 }

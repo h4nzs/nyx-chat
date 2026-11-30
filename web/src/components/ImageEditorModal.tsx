@@ -3,6 +3,7 @@ import { ReactSketchCanvas, ReactSketchCanvasRef } from 'react-sketch-canvas';
 import { FiCornerUpLeft, FiCornerUpRight, FiCheck, FiX } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
+import FullScreenDialog from './ui/FullScreenDialog';
 
 const COLORS = ['#FFFFFF', '#000000', '#FF3B30', '#10B981', '#007AFF', '#F59E0B'];
 
@@ -98,7 +99,11 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
   if (!imageUrl) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center overscroll-none">
+    <FullScreenDialog
+      label={t('modals:editor.draw', 'Edit image')}
+      onClose={onCancel}
+      className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center overscroll-none"
+    >
       {/* HEADER: Dynamic Top Bar */}
       <div className="flex items-center justify-between p-4 bg-gradient-to-b from-black/80 to-transparent z-20 absolute top-0 left-0 right-0 pointer-events-auto pt-safe">
         <button 
@@ -185,6 +190,6 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
           <FiCheck size={18} strokeWidth={4} /> {isProcessing ? t('common:actions.saving') : t('common:actions.done')}
         </button>
       </div>
-    </div>
+    </FullScreenDialog>
   );
 }

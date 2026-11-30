@@ -105,7 +105,7 @@ const IdentityChangeBanner = ({
         {peerId && (
           <button
             onClick={() => useModalStore.getState().openProfileModal(peerId)}
-            className="flex-shrink-0 px-3 py-1.5 rounded-lg bg-red-500 text-white text-[10px] font-bold uppercase tracking-wider active:scale-95 transition-all"
+            className="flex-shrink-0 px-3 py-1.5 rounded-lg bg-red-500 text-white text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all"
           >
             {t('banners.identity_changed_action')}
           </button>
@@ -194,7 +194,7 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
   const handleDestroyBurner = async () => {
     const { useBurnerStore } = await import('@store/burner');
     useBurnerStore.getState().destroyBurnerSession(conversation.id);
-    import('react-hot-toast').then(m => m.default.success("Burner Session Destroyed"));
+    import('react-hot-toast').then(m => m.default.success(t('chat:burner.burner_destroyed')));
     useConversationStore.getState().openConversation(null);
   };
 
@@ -231,7 +231,7 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
           <div className="relative">
              <div className="w-10 h-10 rounded-full shadow-neu-pressed dark:shadow-neu-pressed-dark border-2 border-bg-main p-0.5">
                 {avatarUrl ? (
-                  <img
+                  <img width="40" height="40" loading="lazy" decoding="async"
                     src={toAbsoluteUrl(avatarUrl)}
                     alt={t('common:defaults.avatar', 'Avatar')}
                     className={clsx("w-full h-full rounded-full object-cover", cloakClass)}
@@ -264,7 +264,7 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
         {isBurner && (
           <button
             onClick={handleDestroyBurner}
-            aria-label="Destroy Burner Session"
+            aria-label={t('chat:burner.burner_destroy')}
             className="flex items-center justify-center px-3 h-9 rounded-full bg-red-500/10 text-red-500 hover:bg-red-500/20 active:bg-red-500/30 transition-all duration-200 border border-red-500/20 text-xs font-bold uppercase tracking-wider"
           >
             Destroy
@@ -655,7 +655,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce [animation-delay:-0.15s]"></span>
                           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce"></span>
                         </div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">{t('header.typing')}</span>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">{t('header.typing')}</span>
                       </div>
                     </motion.div>
                   )}
@@ -670,7 +670,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                       exit={{ opacity: 0, scale: 0.8 }}
                       onClick={scrollToBottom}
                       className="absolute bottom-4 right-6 z-20 p-3 rounded-full bg-bg-surface/80 backdrop-blur-md border border-text-secondary/10 shadow-neumorphic-convex text-text-primary hover:text-accent transition-colors"
-                      aria-label="Scroll to bottom"
+                      aria-label={t('chat:burner.scroll_to_bottom')}
                     >
                       <FiChevronDown size={20} />
                     </motion.button>

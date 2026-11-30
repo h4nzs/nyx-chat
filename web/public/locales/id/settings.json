@@ -215,5 +215,12 @@
     "kt_keys": "{{count}} kunci kontak terverifikasi",
     "kt_tree_size": "tree size {{size}}",
     "kt_last_verified": "terakhir {{when}}"
+  },
+  "pro": {
+    "subscription": "Langganan",
+    "pro_desc": "Buka batas maksimal pesan, grup, dan unggahan berkas tanpa mengorbankan anonimitas.",
+    "status": "Status",
+    "active_pro": "PRO Aktif",
+    "free_tier": "Tier Gratis"
   }
 }

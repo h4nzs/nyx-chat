@@ -76,11 +76,11 @@ const MediaGallery = ({ conversationId }: { conversationId: ConversationId }) =>
           className="aspect-square bg-bg-surface rounded-lg shadow-neumorphic-convex flex items-center justify-center overflow-hidden group transition-all active:shadow-neumorphic-pressed relative"
         >
           {item.type === 'IMAGE' ? (
-            <img src={toAbsoluteUrl(item.content)} alt={item.fileName || t('media.shared_media')} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300" />
+            <img loading="lazy" decoding="async" src={toAbsoluteUrl(item.content)} alt={item.fileName || t('media.shared_media')} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300" />
           ) : (
             <div className="flex flex-col items-center gap-2 text-center p-2">
               <MediaIcon type={item.type} />
-              {item.fileName && <span className="text-[10px] text-text-secondary truncate w-full px-1">{item.fileName}</span>}
+              {item.fileName && <span className="text-[11px] text-text-secondary truncate w-full px-1">{item.fileName}</span>}
             </div>
           )}
           {/* Type Badge */}

@@ -204,8 +204,8 @@ export default function LazyImage({
     if (decryptionStatus === 'waiting_for_key') {
       return (
         <div className={`${baseClasses} bg-yellow-500/20 text-yellow-600 dark:text-yellow-400`}>
-          <FiRefreshCw className="mb-1 text-xl animate-spin-slow" />
-          <span className="text-[10px] font-medium">Waiting for key...</span>
+          <FiRefreshCw className="mb-1 text-xl animate-spin motion-reduce:animate-none" />
+          <span className="text-[11px] font-medium">{t('media.waiting_key')}</span>
         </div>
       );
     }
@@ -220,7 +220,7 @@ export default function LazyImage({
             }}
         >
           <FiAlertTriangle className="mb-1 text-xl" />
-          <span className="text-[10px] font-medium">{t('messages.failed_retry', 'Failed. Click to retry.')}</span>
+          <span className="text-[11px] font-medium">{t('messages.failed_retry', 'Failed. Click to retry.')}</span>
         </div>
       );
     }
@@ -232,10 +232,10 @@ export default function LazyImage({
       {renderOverlay()}
       {imageUrl ? (
         <>
-          <img
+          <img loading="lazy" decoding="async"
             ref={imgRef}
             src={imageUrl}
-            alt={alt || "Message attachment"}
+            alt={alt || t('media.image_alt')}
             className={`w-full h-full transition-opacity duration-300 ${decryptionStatus === 'succeeded' ? 'opacity-100' : 'opacity-0'} ${message.fileType === 'image/svg+xml' ? 'object-contain bg-black/5 dark:bg-white/5 p-2' : 'object-cover'}`}
             {...props}
           />

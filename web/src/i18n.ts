@@ -34,4 +34,13 @@ i18n
     partialBundledLanguages: true,
   });
 
+const applyDocumentLanguage = (language: string) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = language;
+  }
+};
+
+i18n.on('languageChanged', applyDocumentLanguage);
+applyDocumentLanguage(i18n.language || 'en');
+
 export default i18n;

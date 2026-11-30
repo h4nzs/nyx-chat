@@ -20,7 +20,7 @@ const DEFAULT_STORY_DURATION_MS = 5000;
 const TICK_RATE_MS = 50;
 
 export default function StoryViewer({ userId, onClose, onReply }: { userId: UserId; onClose: () => void, onReply?: (text: string) => void }) {
-  const { t } = useTranslation(['chat']);
+  const { t } = useTranslation(['chat', 'common']);
   const stories = useStoryStore(state => state.stories[userId] || []);
   const [currentIndex, setCurrentIndex] = useState(0);
   
@@ -272,22 +272,22 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
       <div className="absolute top-6 left-0 right-0 px-4 flex justify-between items-center z-20 bg-gradient-to-b from-black/60 to-transparent pb-4 pt-2 pointer-events-auto">
         <div className="flex items-center gap-2">
           {profile.avatarUrl ? (
-            <img src={toAbsoluteUrl(profile.avatarUrl)} alt="avatar" className="w-8 h-8 rounded-full border border-black/10 dark:border-white/10 object-cover" />
+            <img width="32" height="32" loading="lazy" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar')} className="w-8 h-8 rounded-full border border-black/10 dark:border-white/10 object-cover" />
           ) : (
             <DefaultAvatar name={profile.name} id={targetUser?.id} className="w-8 h-8 border border-black/10 dark:border-white/10" />
           )}
           <div>
             <p className="text-white text-sm font-bold shadow-sm drop-shadow-md">{profile.name}</p>
-            <p className="text-white/80 text-[10px] font-medium drop-shadow-md">{new Date(currentStory.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+            <p className="text-white/80 text-[11px] font-medium drop-shadow-md">{new Date(currentStory.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
           </div>
         </div>
         <div className="flex items-center gap-4">
           {isMe && (
-            <button onClick={handleDelete} className="p-2 text-white/80 hover:text-red-500 transition-colors drop-shadow-md">
+            <button type="button" onClick={handleDelete} aria-label={t('common:actions.delete', 'Delete')} className="p-2 text-white/80 hover:text-red-500 transition-colors drop-shadow-md">
               <FiTrash2 size={20} />
             </button>
           )}
-          <button onClick={onClose} className="p-2 text-white/80 hover:text-white transition-colors drop-shadow-md">
+          <button type="button" onClick={onClose} aria-label={t('common:actions.close', 'Close')} className="p-2 text-white/80 hover:text-white transition-colors drop-shadow-md">
             <FiX size={24} />
           </button>
         </div>
@@ -296,8 +296,18 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
       {/* Main Content Area */}
       <div className="flex-1 relative flex items-center justify-center bg-stone-900 overflow-hidden">
         {/* Navigation Overlays */}
-        <div className="absolute inset-y-0 left-0 w-1/3 z-10 cursor-pointer" onClick={(e) => { e.stopPropagation(); handlePrev(); }} />
-        <div className="absolute inset-y-0 right-0 w-1/3 z-10 cursor-pointer" onClick={(e) => { e.stopPropagation(); handleNext(); }} />
+        <button
+          type="button"
+          aria-label={t('common:actions.previous', 'Previous')}
+          className="absolute inset-y-0 left-0 z-10 w-1/3 cursor-pointer focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          onClick={(e) => { e.stopPropagation(); handlePrev(); }}
+        />
+        <button
+          type="button"
+          aria-label={t('common:actions.next', 'Next')}
+          className="absolute inset-y-0 right-0 z-10 w-1/3 cursor-pointer focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          onClick={(e) => { e.stopPropagation(); handleNext(); }}
+        />
 
         {currentStory.decryptedData ? (
           <>
@@ -322,7 +332,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
                     }}
                  />
               ) : (
-                 <img src={mediaBlobUrl} alt="Story" className="w-full h-full object-contain" />
+                 <img loading="lazy" decoding="async" src={mediaBlobUrl} alt={t('common:defaults.story')} className="w-full h-full object-contain" />
               )
             ) : currentStory.decryptedData.mediaUrl ? (
               // Loading state while decrypting

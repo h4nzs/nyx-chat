@@ -59,10 +59,16 @@ export default function SearchMessages({ conversationId }: SearchMessagesProps) 
 
       {isOpen && (
         <div className="absolute top-12 right-0 w-72 rounded-lg bg-bg-surface shadow-neumorphic-convex z-50">
-          <form onSubmit={(e) => e.preventDefault()} className="p-2 border-b border-border">
+          <form onSubmit={(e) => e.preventDefault()} className="p-2 border-b border-border" role="search">
+            <label htmlFor="message-search" className="sr-only">{t('search.placeholder')}</label>
             <input
+              id="message-search"
+              name="messageSearch"
               ref={inputRef}
-              type="text"
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="search"
               value={searchQuery}
               onChange={handleSearchChange}
               placeholder={t('search.placeholder')}

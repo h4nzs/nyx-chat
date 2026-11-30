@@ -37,7 +37,9 @@
     "logout": "Logout",
     "more_reactions": "More Reactions",
     "close_modal": "Close modal",
-    "saved": "Saved"
+    "saved": "Saved",
+    "more_actions": "More actions",
+    "dismiss": "Dismiss"
   },
   "action": {
     "abort": "ABORT",
@@ -82,7 +84,8 @@
     "group_unknown": "Unknown Group",
     "unknown_user": "Unknown User",
     "conversation": "Conversation",
-    "preview": "Preview"
+    "preview": "Preview",
+    "story": "Story"
   },
   "status": {
     "connection_lost": "CONNECTION_LOST // SYSTEM_OFFLINE",
@@ -211,5 +214,40 @@
   "link_history_restored": "History from your previous device was restored ({{count}} items).",
   "preparing_history_sync_for_your_linked_d": "Preparing history sync for your linked devices...",
   "receiving_history_sync_from_your_other_d": "Receiving history sync from your other device...",
-  "storage_pruned": "Storage is full: removed {{count}} old messages from this device."
+  "storage_pruned": "Storage is full: removed {{count}} old messages from this device.",
+  "page_titles": {
+    "chat": "Chat",
+    "settings": "Settings",
+    "profile": "Profile",
+    "connect": "Connect",
+    "link": "Link device",
+    "restore": "Restore account",
+    "burner": "Burner session",
+    "privacy": "Privacy"
+  },
+  "pq_bench": {
+    "disabled_title": "PQ device bench disabled",
+    "disabled_desc": "This build was compiled without the benchmark flag. Use one of these commands, then open /bench/pq.",
+    "title": "PQ device benchmark",
+    "desc": "Measures ML-DSA-65/X-Wing and the crypto-worker seal/open pipeline (4 in flight) in this browser. p95 is the score; run it while the app is idle. Keep the screen on and the device unplugged if you want battery context.",
+    "battery": "Battery:",
+    "battery_charging": "charging",
+    "battery_on": "on battery",
+    "battery_unavailable": "unavailable in this browser",
+    "iterations": "Iterations",
+    "running": "Running…",
+    "run": "Run benchmark",
+    "copied": "Copied",
+    "copy_json": "Copy JSON",
+    "operation": "Operation",
+    "mean": "mean",
+    "p50": "p50",
+    "p95": "p95",
+    "budget": "budget",
+    "worker_pipeline": "Worker pipeline (seal/open)",
+    "messages": "messages",
+    "in_flight": "in flight",
+    "total": "total",
+    "ops_per_second": "op/s"
+  }
 }

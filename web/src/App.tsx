@@ -2,10 +2,10 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
+import { useEffect, useState, useCallback, useRef, Suspense, lazy } from 'react';
 import { Toaster, useToasterStore, toast } from 'react-hot-toast';
 import { FiLogOut, FiSettings } from 'react-icons/fi';
-import { motion } from 'framer-motion';
+import { MotionConfig, motion } from 'framer-motion';
 
 // Lazy Loaded Pages (DIBERSIHKAN: LandingPage, HelpPage, PrivacyPage dihapus)
 const Login = lazy(() => import('./pages/Login'));
@@ -200,6 +200,51 @@ const AppContent = () => {
   })));
   const navigate = useNavigate();
   const location = useLocation();
+  const previousPathRef = useRef(location.pathname);
+
+  // Judul tab mengikuti rute aktif, dan ikut berubah saat bahasa diganti.
+  useEffect(() => {
+    const applyTitle = () => {
+      const path = location.pathname;
+      if (path.startsWith('/login') || path.startsWith('/register')) return; // SEO pages own their title
+      const routes: Array<[string, string]> = [
+        ['/settings', 'settings'],
+        ['/profile', 'profile'],
+        ['/connect', 'connect'],
+        ['/link', 'link'],
+        ['/restore', 'restore'],
+        ['/burner', 'burner'],
+        ['/privacy', 'privacy'],
+        ['/chat', 'chat'],
+      ];
+      const match = routes.find(([prefix]) => path.startsWith(prefix));
+      document.title = match
+        ? `${i18n.t(`common:page_titles.${match[1]}`)} · NYX`
+        : 'NYX';
+    };
+    applyTitle();
+    i18n.on('languageChanged', applyTitle);
+    return () => i18n.off('languageChanged', applyTitle);
+  }, [location.pathname]);
+
+  // Focus management antar-route: pindahkan fokus ke konten utama setelah
+  // navigasi SPA, bukan membiarkan fokus tertinggal di link sidebar.
+  useEffect(() => {
+    const previousPath = previousPathRef.current;
+    previousPathRef.current = location.pathname;
+    if (previousPath === location.pathname) return;
+    if (location.pathname.startsWith('/login') || location.pathname.startsWith('/register')) return;
+
+    const frame = requestAnimationFrame(() => {
+      const target =
+        document.getElementById('main-content') ??
+        document.querySelector<HTMLElement>('main h1, main [data-page-heading], h1');
+      if (!target) return;
+      target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location.pathname]);
 
   // --- Kondisi render modal global (on-demand chunk loading) ---
   const { isConfirmOpen, isProfileModalOpen, isPasswordPromptOpen, isChatInfoModalOpen } = useModalStore(useShallow(s => ({
@@ -616,6 +661,9 @@ const AppContent = () => {
     root.classList.remove('light', 'dark');
     root.classList.add(theme);
     root.dataset.accent = accent;
+    root.style.colorScheme = theme;
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColor) themeColor.content = theme === 'dark' ? '#0f172a' : '#f0f2f5';
   }, [theme, accent]);
 
   // 4. Visibility Change Handler
@@ -686,6 +734,7 @@ const AppContent = () => {
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <>
       {/* Gerbang versi klien lebih dulu: bila server sekaligus tak terjangkau,
           layar server-down (dirender sesudahnya, z sama) yang tampil di atas. */}
@@ -703,7 +752,7 @@ const AppContent = () => {
             background: 'var(--bg-surface)',
             color: 'var(--text-primary)',
             border: '1px solid var(--border)',
-            boxShadow: 'var(--shadow-convex)',
+            boxShadow: 'var(--shadow-neu-flat)',
           },
           success: {
             duration: 3000,
@@ -810,6 +859,7 @@ const AppContent = () => {
         </Suspense>
       </ErrorBoundary>
     </>
+    </MotionConfig>
   );
 };
 

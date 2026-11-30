@@ -215,5 +215,12 @@
     "kt_keys": "{{count}} chave(s) de contato verificada(s)",
     "kt_tree_size": "tamanho da árvore {{size}}",
     "kt_last_verified": "última verificação {{when}}"
+  },
+  "pro": {
+    "subscription": "Assinatura",
+    "pro_desc": "Libere limites máximos de mensagens, grupos e uploads sem abrir mão do anonimato total.",
+    "status": "Status",
+    "active_pro": "PRO ativo",
+    "free_tier": "Plano gratuito"
   }
 }

@@ -281,7 +281,8 @@
     "id_label": "ID del usuario objetivo",
     "reason_label": "Motivo del baneo",
     "reason_placeholder": "Razón de la suspensión (visible para el usuario)...",
-    "execute": "EJECUTAR BANEO"
+    "execute": "EJECUTAR BANEO",
+    "id_placeholder": "ID de usuario..."
   },
   "share": {
     "title": "Tu identidad",

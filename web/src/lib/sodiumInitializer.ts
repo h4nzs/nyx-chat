@@ -49,7 +49,10 @@ export async function getSodium(): Promise<typeof sodium> {
     return sodium;
   } catch (error) {
     console.error('Failed to initialize libsodium:', error);
-    throw new Error('Libsodium failed to initialize: ' + (error instanceof Error ? error.message : 'Unknown error'));
+    throw new Error(
+      'Libsodium failed to initialize: ' + (error instanceof Error ? error.message : 'Unknown error'),
+      { cause: error }
+    );
   }
 }
 

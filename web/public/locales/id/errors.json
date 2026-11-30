@@ -77,5 +77,10 @@
   "api_too_large": "File itu terlalu besar. Coba yang lebih kecil.",
   "api_unknown": "Ada yang gagal. Silakan coba lagi.",
   "sandbox_banner_message": "Akun belum diverifikasi: batas untuk chat baru, unggahan, atau pesan sudah tercapai. Verifikasi akun untuk membukanya.",
-  "sandbox_banner_action": "Verifikasi akun"
+  "sandbox_banner_action": "Verifikasi akun",
+  "failed_to_establish_secure_session": "Gagal membangun sesi aman: {{error}}",
+  "handshake_failed": "Handshake gagal: {{error}}",
+  "waiting_for_guest": "Menunggu tamu terhubung terlebih dahulu.",
+  "failed_to_send_burner_message": "Gagal mengirim pesan burner",
+  "auto_unlock_failed": "Buka otomatis gagal. Silakan buka secara manual dengan kata sandi atau frasa pemulihan Anda."
 }

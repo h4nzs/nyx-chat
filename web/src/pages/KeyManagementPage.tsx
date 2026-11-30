@@ -211,8 +211,8 @@ export default function KeyManagementPage() {
               <div className="flex items-start gap-4 mb-4">
                  <FiAlertTriangle className="text-red-500 mt-1" size={20} />
                  <div>
-                   <h3 className="font-bold text-red-600 dark:text-red-400">{t('settings:keys_page.rotation_title')}</h3>
-                   <p className="text-xs text-red-600 dark:text-red-400 mt-1">{t('settings:keys_page.rotation_desc')}</p>
+                   <h3 className="font-bold text-red-700 dark:text-red-400">{t('settings:keys_page.rotation_title')}</h3>
+                   <p className="text-xs text-red-700 dark:text-red-400 mt-1">{t('settings:keys_page.rotation_desc')}</p>
                  </div>
               </div>
               
@@ -221,10 +221,10 @@ export default function KeyManagementPage() {
                 disabled={isProcessing} 
                 className="
                   w-full py-3 rounded-xl font-bold uppercase tracking-wider text-sm
-                  bg-bg-main text-red-500
+                  bg-bg-main text-red-700 dark:text-red-400
                   shadow-neu-flat-light dark:shadow-neu-flat-dark
                   active:shadow-neu-pressed-light dark:active:shadow-neu-pressed-dark
-                  hover:bg-red-500 hover:text-white transition-all
+                  hover:bg-red-700 hover:text-white transition-all
                 "
               >
                 {isProcessing ? <Spinner size="sm" /> : t('settings:keys_page.rotate_btn')}

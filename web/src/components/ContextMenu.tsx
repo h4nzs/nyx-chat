@@ -45,6 +45,16 @@ export default function ContextMenu() {
     }
   }, [isOpen, x, y, options, reactions]);
 
+  // Fokuskan item pertama saat menu dibuka, supaya keyboard user tidak
+  // tertinggal di elemen pemicu (yang bisa saja sudah hilang dari DOM).
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
   // Click outside to close
   useEffect(() => {
     if (!isOpen) return;
@@ -72,6 +82,25 @@ export default function ContextMenu() {
       {isOpen && (
         <motion.div
           ref={menuRef}
+          role="menu"
+          tabIndex={-1}
+          aria-label={t('common:actions.more_actions', 'More actions')}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              closeMenu();
+              return;
+            }
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+            if (items.length === 0) return;
+            event.preventDefault();
+            const current = items.indexOf(document.activeElement as HTMLElement);
+            const next = event.key === 'ArrowDown'
+              ? (current + 1 + items.length) % items.length
+              : (current - 1 + items.length) % items.length;
+            items[next]?.focus();
+          }}
           initial={{ opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
           animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
           exit={{ opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
@@ -93,6 +122,9 @@ export default function ContextMenu() {
             >
                <div className="flex items-center p-2 border-b border-text-secondary/10 bg-secondary/30">
                   <button 
+                     type="button"
+                     role="menuitem"
+                     aria-label={t('common:actions.back', 'Back')}
                      onClick={() => setShowAllEmojis(false)}
                      className="p-2 rounded-full hover:bg-black/10 dark:hover:bg-black/10 dark:bg-white/10 text-text-secondary transition-colors"
                   >
@@ -127,6 +159,8 @@ export default function ContextMenu() {
                   {reactions.map((reaction) => (
                     <button
                       key={reaction.emoji}
+                      type="button"
+                      role="menuitem"
                       onClick={() => {
                         reaction.onClick();
                         closeMenu();
@@ -139,6 +173,8 @@ export default function ContextMenu() {
                   
                   {/* EXPAND BUTTON */}
                   <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => setShowAllEmojis(true)}
                     className="p-2.5 rounded-full hover:bg-black/10 dark:hover:bg-black/10 dark:bg-white/10 hover:scale-110 active:scale-95 transition-all text-text-secondary shadow-neumorphic-convex-sm flex items-center justify-center ml-1 bg-black/5 dark:bg-white/5"
                     title={t('common:actions.more_reactions', 'More Reactions')}
@@ -154,6 +190,8 @@ export default function ContextMenu() {
                 {options.map((option) => (
                   <button
                     key={option.label}
+                    type="button"
+                    role="menuitem"
                     onClick={() => {
                       option.onClick();
                       closeMenu();

@@ -165,7 +165,7 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                   <button onClick={() => onImageClick?.(message)} className="block w-full min-w-[200px] sm:min-w-[250px] relative">
                     <LazyImage 
                       message={message} 
-                      alt={message.fileName || 'Image attachment'} 
+                      alt={message.fileName || t('media.image_alt')}
                       className="rounded-lg max-h-[350px] w-full object-cover cursor-pointer hover:opacity-95" 
                     />
                   </button>
@@ -233,15 +233,15 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
         "text-text-secondary/80": !isOwn && (!isImage || message.content || message.isViewOnce)
       })}>
         {message.isViewOnce && <FiEye size={12} className="opacity-70" />}
-        {message.isSilent && <FiVolumeX size={12} className="opacity-60 text-text-secondary" title="Sent Silently" />}
+        {message.isSilent && <FiVolumeX size={12} className="opacity-60 text-text-secondary" title={t('messages.sent_silently')} />}
         {timeLeft && (
-          <span className="flex items-center gap-1 text-[9px] font-bold text-red-500 bg-red-500/10 px-1 rounded mr-1">
+          <span className="flex items-center gap-1 text-[11px] font-bold text-red-500 bg-red-500/10 px-1 rounded mr-1">
             <FiClock size={10} /> {timeLeft}
           </span>
         )}
-        <span className="text-[10px] font-medium tracking-wide opacity-90">{/* [docs/28 Tier 2 — B2] utamakan waktu presisi dari ciphertext (sentAt). */}
+        <span className="text-[11px] font-medium tracking-wide opacity-90">{/* [docs/28 Tier 2 — B2] utamakan waktu presisi dari ciphertext (sentAt). */}
         {formatTime(message.sentAt ? new Date(message.sentAt).toISOString() : message.createdAt)}</span>
-        {message.isEdited && <span className="opacity-70 italic text-[10px]">{t('messages.edited', '(edited)')}</span>}
+        {message.isEdited && <span className="opacity-70 italic text-[11px]">{t('messages.edited', '(edited)')}</span>}
       </div>
     </div>
   );

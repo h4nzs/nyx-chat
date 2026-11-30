@@ -37,7 +37,9 @@
     "logout": "Sair",
     "more_reactions": "Mais reações",
     "close_modal": "Fechar modal",
-    "saved": "Salvo"
+    "saved": "Salvo",
+    "more_actions": "Mais ações",
+    "dismiss": "Dispensar"
   },
   "maintenance": {
     "title": "Sistema em Manutenção",
@@ -96,7 +98,8 @@
     "group_unknown": "Grupo Desconhecido",
     "unknown_user": "Usuário Desconhecido",
     "conversation": "Conversa",
-    "preview": "Pré-visualização"
+    "preview": "Pré-visualização",
+    "story": "Story"
   },
   "status": {
     "connection_lost": "CONEXÃO_PERDIDA // SISTEMA_OFFLINE",
@@ -211,5 +214,40 @@
   "contact_trust_verified": "Verificado",
   "contact_trust_known": "Conhecido",
   "contact_trust_stranger": "Desconhecido",
-  "storage_pruned": "O armazenamento está cheio: {{count}} mensagens antigas foram removidas deste dispositivo."
+  "storage_pruned": "O armazenamento está cheio: {{count}} mensagens antigas foram removidas deste dispositivo.",
+  "page_titles": {
+    "chat": "Conversa",
+    "settings": "Configurações",
+    "profile": "Perfil",
+    "connect": "Conectar",
+    "link": "Vincular dispositivo",
+    "restore": "Restaurar conta",
+    "burner": "Sessão Burner",
+    "privacy": "Privacidade"
+  },
+  "pq_bench": {
+    "disabled_title": "Bench de dispositivo PQ desativado",
+    "disabled_desc": "Esta compilação foi criada sem a flag de benchmark. Use um destes comandos e abra /bench/pq.",
+    "title": "Benchmark de dispositivo PQ",
+    "desc": "Mede ML-DSA-65/X-Wing e o pipeline seal/open do crypto worker (4 em voo) neste navegador. A pontuação é p95; execute com o app ocioso. Mantenha a tela ligada e o dispositivo desconectado se quiser contexto de bateria.",
+    "battery": "Bateria:",
+    "battery_charging": "carregando",
+    "battery_on": "na bateria",
+    "battery_unavailable": "indisponível neste navegador",
+    "iterations": "Iterações",
+    "running": "Executando…",
+    "run": "Executar benchmark",
+    "copied": "Copiado",
+    "copy_json": "Copiar JSON",
+    "operation": "Operação",
+    "mean": "média",
+    "p50": "p50",
+    "p95": "p95",
+    "budget": "orçamento",
+    "worker_pipeline": "Pipeline do worker (seal/open)",
+    "messages": "mensagens",
+    "in_flight": "em voo",
+    "total": "total",
+    "ops_per_second": "op/s"
+  }
 }

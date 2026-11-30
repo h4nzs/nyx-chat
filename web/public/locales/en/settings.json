@@ -215,5 +215,12 @@
     "kt_keys": "{{count}} contact key(s) verified",
     "kt_tree_size": "tree size {{size}}",
     "kt_last_verified": "last verified {{when}}"
+  },
+  "pro": {
+    "subscription": "Subscription",
+    "pro_desc": "Unlock maximum messaging, group, and file upload limits while preserving total anonymity.",
+    "status": "Status",
+    "active_pro": "Active PRO",
+    "free_tier": "Free Tier"
   }
 }

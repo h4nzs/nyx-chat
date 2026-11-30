@@ -69,8 +69,9 @@
   /* Background Images */
   --background-image-aurora-gradient: linear-gradient(to right, hsl(var(--grad-start)), hsl(var(--grad-end)));
 
-  /* Fonts */
-  --font-sans: 'Inter', sans-serif;
+  /* Fonts — system stack: no third-party font request, no missing Inter. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* Animations & Keyframes */
   --animate-fade-in: fadeIn 0.3s ease-out;
@@ -130,6 +131,7 @@
 @layer base {
   /* New Professional Color Palette (Dark Mode Default) */
   :root {
+    color-scheme: dark;
     --bg-main: 0 0% 10%;          /* Neutral Dark Gray */
     --bg-surface: 0 0% 13%;    /* Slightly Lighter Gray */
     --border: 0 0% 20%;       /* Brighter Gray for borders */
@@ -159,13 +161,14 @@
   }
 
   .light {
+    color-scheme: light;
     --bg-main: 220 16% 90%;      /* Slate 200 - Softer Gray */
     --bg-surface: 220 16% 90%;    /* Slate 200 - Same as main for soft UI */
     --border: 215 20% 65%;       /* Slate 400 - Much darker for contrast */
     --ring: 217 91% 60%;         /* Blue 500 */
 
     --text-primary: 222 47% 11%;   /* Slate 900 */
-    --text-secondary: 215 25% 45%; /* Slate 500 - Darker for contrast (was 50%) */
+    --text-secondary: 215 25% 40%; /* Darker than Slate 500: 4.96:1 on the light gray surface */
 
     --primary: 222 47% 11%;
     --primary-foreground: 210 40% 98%;
@@ -246,23 +249,30 @@
   }
 
   body {
-    font-family: 'Inter', sans-serif;
+    font-family: var(--font-sans);
   }
 
-  /* Custom Scrollbar */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  /* Standard scrollbar first; legacy WebKit styling only as a fallback. */
+  html {
+    scrollbar-color: hsl(var(--border)) transparent;
+    scrollbar-width: thin;
   }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: hsl(var(--border));
-    border-radius: 3px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--ring));
+
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: hsl(var(--border));
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: hsl(var(--ring));
+    }
   }
 
   /* Touch Target Improvements for PWA */
@@ -332,9 +342,18 @@
   box-shadow: 3px 3px 6px hsl(var(--shadow-dark)), -3px -3px 6px hsl(var(--shadow-light));
 }
 
+@utility font-display {
+  font-family: var(--font-display);
+}
+
 @utility pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -343,4 +362,102 @@
 }
 @utility mb-safe {
   margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Native modal: browser handles focus containment, inert background and top layer. */
+dialog.nyx-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+}
+
+/* Also applies to any future native dialog, not just .nyx-modal. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.nyx-modal:not([open]) {
+  display: none;
+}
+
+/* Full-viewport overlays keep their own layout classes; reset only the UA
+   dialog geometry. The closed selector must not be overridden by display
+   utilities on the same element. */
+:where(dialog.nyx-overlay) {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+}
+
+dialog.nyx-overlay:not([open]) {
+  display: none !important;
+}
+
+dialog.nyx-overlay::backdrop {
+  background: transparent;
+}
+
+dialog.nyx-modal::backdrop {
+  background: rgb(0 0 0 / 0.6);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.nyx-modal[open] {
+  animation: nyx-dialog-in 180ms ease-out;
+}
+
+@keyframes nyx-spin {
+  to { transform: rotate(1turn); }
+}
+
+.nyx-spinner {
+  animation: nyx-spin 1s linear infinite;
+}
+
+@keyframes nyx-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  /* Disable looping/entry motion; keep colour transitions and the final state. */
+  .animate-spin,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-ping,
+  .animate-in,
+  .animate-fade-in,
+  .animate-shake {
+    animation: none !important;
+  }
+
+  /* Keep a slow visual cue instead of freezing a loading indicator. */
+  .nyx-spinner {
+    animation-duration: 4s;
+  }
+
+  dialog.nyx-modal[open] {
+    animation: none;
+  }
 }

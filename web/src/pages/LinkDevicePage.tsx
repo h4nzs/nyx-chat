@@ -241,6 +241,7 @@ export default function LinkDevicePage() {
             </label>
             <input
               id="link-manual"
+              name="linkUrl"
               type="url"
               inputMode="url"
               autoComplete="off"
@@ -268,6 +269,7 @@ export default function LinkDevicePage() {
             </label>
             <input
               id="link-password"
+              name="current-password"
               type="password"
               autoComplete="current-password"
               value={password}
@@ -284,8 +286,9 @@ export default function LinkDevicePage() {
             </label>
             <input
               id="link-password-confirm"
+              name="confirm-current-password"
               type="password"
-              autoComplete="new-password"
+              autoComplete="current-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={busy}
@@ -315,7 +318,7 @@ export default function LinkDevicePage() {
 
         {sasCode && busy && (
           <div className="mt-5 rounded-xl bg-bg-main border border-text-secondary/10 p-3">
-            <p className="text-[10px] uppercase tracking-widest text-text-secondary">
+            <p className="text-[11px] uppercase tracking-widest text-text-secondary">
               {t('auth:link.sas_label')}
             </p>
             <p

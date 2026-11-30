@@ -51,7 +51,6 @@
     "no_users": "Nenhum usuário encontrado.",
     "no_contacts": "Ainda não há contatos. Inicie uma conversa primeiro.",
     "already_member": "Já é membro",
-    "already_member": "Já é membro",
     "add_selected": "Adicionar Selecionados",
     "adding": "Adicionando...",
     "cancel": "Cancelar",
@@ -282,7 +281,8 @@
     "id_label": "ID do Usuário Alvo",
     "reason_label": "Motivo do Banimento",
     "reason_placeholder": "Motivo da suspensão (visível para o usuário)...",
-    "execute": "EXECUTAR BANIMENTO"
+    "execute": "EXECUTAR BANIMENTO",
+    "id_placeholder": "ID do usuário..."
   },
   "share": {
     "title": "Sua Identidade",

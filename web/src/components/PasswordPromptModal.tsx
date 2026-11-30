@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from 'react-i18next';
 import { IoFingerPrint } from "react-icons/io5";
 import toast from 'react-hot-toast';
+import ModalBase from './ui/ModalBase';
 
 export default function PasswordPromptModal() {
   const { t } = useTranslation(['modals', 'common', 'auth']);
@@ -28,17 +29,6 @@ export default function PasswordPromptModal() {
     setPassword('');
     hidePasswordPrompt();
   };
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isPasswordPromptOpen) {
-        handleCancel();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPasswordPromptOpen]);
 
   if (!isPasswordPromptOpen) {
     return null;
@@ -114,21 +104,13 @@ export default function PasswordPromptModal() {
 
 
   return (
-    <div 
-      className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50"
-      onClick={handleCancel}
-    >
-      <div 
-        className="bg-bg-surface rounded-2xl p-8 w-full max-w-md mx-4 border border-text-secondary/10"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalBase isOpen onClose={handleCancel} title={t('modals:password_prompt.title')}>
         <div className="flex flex-col items-center text-center mb-8">
           <div className="w-16 h-16 rounded-full bg-bg-main border-2 border-orange-500 flex items-center justify-center mb-4">
             <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-orange-500" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
             </svg>
           </div>
-          <h2 className="text-2xl font-bold text-text-primary mb-2">{t('modals:password_prompt.title')}</h2>
           <p className="text-text-secondary text-sm">{t('modals:password_prompt.desc')}</p>
         </div>
 
@@ -140,7 +122,13 @@ export default function PasswordPromptModal() {
           )}
           
           <div className="relative">
+            <label htmlFor="vault-password" className="sr-only">
+              {t('modals:password_prompt.placeholder')}
+            </label>
             <input
+              id="vault-password"
+              name="current-password"
+              autoComplete="current-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -207,7 +195,6 @@ export default function PasswordPromptModal() {
             <span>{t('modals:password_prompt.status_locked')}</span>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalBase>
   );
 }

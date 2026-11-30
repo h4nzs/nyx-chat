@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { FiEye, FiEyeOff } from 'react-icons/fi'
 import Alert from './Alert'
 import { Spinner } from './Spinner';
 import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText';
@@ -19,6 +20,8 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
   const [name, setE] = useState('')
   const [err, setErr] = useState<string>('')
   const [isLoading, setIsLoading] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const formId = useId()
   const [isFocused, setIsFocused] = useState({
     emailOrUsername: false,
     password: false,
@@ -63,8 +66,14 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
       {isRegister ? (
         <>
           <div className="relative">
+            <label htmlFor={`${formId}-name`} className="sr-only">{t('auth:fields.display_name')}</label>
             <input
-              aria-label={t('auth:fields.display_name')}
+              id={`${formId}-name`}
+              name="name"
+              type="text"
+              autoComplete="name"
+              enterKeyHint="next"
+              required
               className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
                 isFocused.name 
                   ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
@@ -81,8 +90,17 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
           </div>
 
           <div className="relative">
+            <label htmlFor={`${formId}-username`} className="sr-only">{t('auth:fields.username_id')}</label>
             <input
-              aria-label={t('auth:fields.username_id')}
+              id={`${formId}-username`}
+              name="username"
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="next"
+              required
               className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
                 isFocused.username 
                   ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
@@ -100,8 +118,17 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
         </>
       ) : (
         <div className="relative">
+          <label htmlFor={`${formId}-username`} className="sr-only">{t('auth:fields.username')}</label>
           <input
-            aria-label={t('auth:fields.username')}
+            id={`${formId}-username`}
+            name="username"
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
+            required
             className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
               isFocused.emailOrUsername 
                 ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
@@ -118,28 +145,42 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
       )}
 
       <div className="relative">
+        <label htmlFor={`${formId}-password`} className="sr-only">{t('auth:fields.password')}</label>
         <input
-          aria-label={t('auth:fields.password')}
+          id={`${formId}-password`}
+          name={isRegister ? 'new-password' : 'current-password'}
+          autoComplete={isRegister ? 'new-password' : 'current-password'}
+          enterKeyHint={isRegister ? 'done' : 'go'}
           minLength={8}
-          className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
+          required
+          className={`w-full px-4 py-3 pr-12 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
             isFocused.password 
               ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
               : 'shadow-neu-flat dark:shadow-neu-flat-dark'
           }`}
           placeholder={t('auth:fields.password')}
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           value={password}
           onChange={(e) => setB(e.target.value)}
           disabled={isLoading}
           onFocus={() => setIsFocused({...isFocused, password: true})}
           onBlur={() => setIsFocused({...isFocused, password: false})}
         />
-        <div className="absolute right-3 top-1/2 transform -translate-y-1/2 w-2 h-2 rounded-full bg-transparent transition-colors duration-300"></div>
+        <button
+          type="button"
+          onClick={() => setShowPassword((visible) => !visible)}
+          aria-label={showPassword ? t('auth:fields.hide_password') : t('auth:fields.show_password')}
+          aria-pressed={showPassword}
+          tabIndex={0}
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-text-secondary transition-colors hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {showPassword ? <FiEyeOff size={18} /> : <FiEye size={18} />}
+        </button>
       </div>
 
       <button
         type="submit"
-        className={`w-full py-3 rounded-lg font-bold uppercase tracking-wider text-white transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-bg-surface focus:ring-accent bg-accent shadow-neu-flat dark:shadow-neu-flat-dark hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0 active:shadow-neu-pressed dark:active:shadow-neu-pressed-dark ${
+        className={`w-full py-3 rounded-lg font-bold uppercase tracking-wider text-slate-950 dark:text-white transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-bg-surface focus:ring-accent bg-accent shadow-neu-flat dark:shadow-neu-flat-dark hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0 active:shadow-neu-pressed dark:active:shadow-neu-pressed-dark ${
           isButtonDisabled ? 'opacity-50 cursor-not-allowed' : ''
         }`}
         aria-label={buttonText}

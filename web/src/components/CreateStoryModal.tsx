@@ -33,7 +33,7 @@ const ContactItem = ({ contact, isSelected, onToggle }: { contact: { id: string;
     <label className="flex items-center justify-between p-2 rounded-xl hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 cursor-pointer transition-colors group">
       <div className="flex items-center gap-3">
         {avatarUrl ? (
-          <img src={avatarUrl} alt="" className="w-9 h-9 rounded-full border border-text-secondary/10 group-hover:border-accent/50 transition-colors object-cover" />
+          <img width="36" height="36" loading="lazy" decoding="async" src={avatarUrl} alt="" className="w-9 h-9 rounded-full border border-text-secondary/10 group-hover:border-accent/50 transition-colors object-cover" />
         ) : (
           <DefaultAvatar name={name} id={contact.id} className="w-9 h-9 border border-text-secondary/10 group-hover:border-accent/50 transition-colors" />
         )}
@@ -149,7 +149,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
                {file?.type.startsWith('video/') ? (
                  <video src={safePreviewUrl} className="w-full h-full object-contain" controls />
                ) : (
-                 <img src={safePreviewUrl} alt={t('common:defaults.preview', 'Preview')} className="w-full h-full object-contain" />
+                 <img loading="lazy" decoding="async" src={safePreviewUrl} alt={t('common:defaults.preview', 'Preview')} className="w-full h-full object-contain" />
                )}
                
                <div className="absolute top-2 right-2 flex items-center gap-2 opacity-100 transition-opacity">

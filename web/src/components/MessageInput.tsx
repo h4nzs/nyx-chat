@@ -50,7 +50,7 @@ const EditPreview = () => {
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} className="px-4 pb-2">
       <div className="relative flex items-center justify-between bg-bg-main rounded-t-xl p-3 border-b border-accent/20 shadow-neumorphic-concave">
         <div className="flex flex-col border-l-2 border-accent pl-3">
-          <span className="text-[10px] font-mono uppercase tracking-widest text-accent flex items-center gap-1"><FiEdit2 size={10}/> {t('input.editing')}</span>
+          <span className="text-[11px] font-mono uppercase tracking-widest text-accent flex items-center gap-1"><FiEdit2 size={10}/> {t('input.editing')}</span>
           <span className="text-xs text-text-secondary truncate max-w-[200px]">{editingMessage.content}</span>
         </div>
         <button onClick={() => setEditingMessage(null)} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors"><FiX size={14} /></button>
@@ -89,7 +89,7 @@ const ReplyPreview = () => {
     >
       <div className="relative flex items-center justify-between bg-bg-main rounded-t-xl p-3 border-b border-accent/20 shadow-neumorphic-concave">
         <div className="flex flex-col border-l-2 border-accent pl-3">
-          <span className="text-[10px] font-mono uppercase tracking-widest text-accent">{t('input.replying_to', { name: authorName })}</span>
+          <span className="text-[11px] font-mono uppercase tracking-widest text-accent">{t('input.replying_to', { name: authorName })}</span>
           <span className="text-xs text-text-secondary truncate max-w-[200px]">{contentPreview}</span>
         </div>
         <button onClick={() => setReplyingTo(null)} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors">
@@ -106,10 +106,14 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
   // ✅ SUPER OPTIMIZATION: Uncontrolled Input
   // Hapus `const [text, setText] = useState('')`! Kita gunakan `inputRef` untuk 
   // mengakses DOM secara langsung agar komponen tidak di-render ulang setiap kali mengetik.
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   
   // State ini HANYA digunakan untuk mengubah tampilan tombol (Mic ke Send).
   const [hasTextUI, setHasTextUI] = useState(false); 
+
+  useEffect(() => {
+    if (!hasTextUI && inputRef.current) inputRef.current.style.height = '';
+  }, [hasTextUI]);
 
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showTimerMenu, setShowTimerMenu] = useState(false);
@@ -288,7 +292,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
 
   // --- Handlers ---
 
-  const handleTextChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleTextChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
     
     // Hanya perbarui UI state jika berubah dari kosong ke ada teks (atau sebaliknya)
@@ -507,7 +511,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
                             <div key={staged.id} className="relative w-20 h-20 flex-shrink-0 rounded-xl shadow-neumorphic-concave overflow-hidden border border-text-secondary/10 group bg-bg-main">
                                 {isImage && url ? (
                                     <>
-                                      <img src={url} alt="preview" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
+                                      <img loading="lazy" decoding="async" src={url} alt={t('common:defaults.preview')} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
                                       <div className="absolute top-1 left-1 flex items-center gap-1 z-10">
                                           <button type="button" onClick={(e) => { e.preventDefault(); setPaintTarget({ id: staged.id, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiEdit3 size={12} /></button>
                                           <button type="button" onClick={(e) => { e.preventDefault(); setCropTarget({ id: staged.id, url, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiCrop size={12} /></button>
@@ -538,7 +542,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
 
       {showTimerMenu && (
         <div ref={timerMenuRef} className="absolute bottom-full left-10 mb-2 z-50 bg-bg-surface border border-text-secondary/10 rounded-xl shadow-xl overflow-hidden min-w-[120px]">
-          <div className="p-2 text-[10px] uppercase font-bold text-text-secondary border-b border-text-secondary/10">{t('chat:input.auto_delete', 'Auto-Delete')}</div>
+          <div className="p-2 text-[11px] uppercase font-bold text-text-secondary border-b border-text-secondary/10">{t('chat:input.auto_delete', 'Auto-Delete')}</div>
           {DURATIONS.map((opt) => (
             <button key={opt.label} onClick={() => { setExpiresIn(opt.value); setShowTimerMenu(false); setShowPlusMenu(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 transition-colors flex items-center justify-between", expiresIn === opt.value ? "text-orange-500 font-bold" : "text-text-primary")}>
               {opt.label}
@@ -592,13 +596,29 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
 
           <div className="flex-1 relative group">
             {/* ✅ UNCONTROLLED INPUT: Hapus `value={text}`! */}
-            <input
+            <label htmlFor="message-composer" className="sr-only">{t('chat:input.message_text')}</label>
+            <textarea
+              id="message-composer"
               ref={inputRef}
-              type="text"
+              rows={1}
               onChange={handleTextChange}
+              onInput={(event) => {
+                const el = event.currentTarget;
+                el.style.height = 'auto';
+                el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey) return;
+                event.preventDefault();
+                // Safari can deliver the confirming Enter after compositionend
+                // with isComposing already false; keyCode 229 closes that gap.
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                event.currentTarget.form?.requestSubmit();
+              }}
               disabled={isTextDisabled}
+              enterKeyHint="send"
               placeholder={getPlaceholderText()}
-              className="w-full bg-transparent border-none outline-none text-text-primary placeholder:text-text-secondary/50 h-10 px-2 font-medium"
+              className="w-full max-h-32 min-h-10 resize-none overflow-y-auto bg-transparent border-none outline-none text-text-primary placeholder:text-text-secondary/50 px-2 py-2 font-medium"
             />
           </div>
 

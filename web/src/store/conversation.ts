@@ -1474,7 +1474,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
                 c.id === conversationId ? { ...c, handshakeStatus: 'failed' } : c
             )
         }));
-        toast.error(`Handshake failed: ${e instanceof Error ? e.message : String(e)}`);
+        toast.error(i18n.t('errors:handshake_failed', { error: e instanceof Error ? e.message : String(e) }));
         throw e;
     }
   },

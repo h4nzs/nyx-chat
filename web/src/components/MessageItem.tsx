@@ -195,7 +195,7 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
           {isDesyncError && (
               <button 
                   onClick={() => useMessageStore.getState().repairSecureSession(message.conversationId, isGroup)}
-                  className="text-[10px] text-blue-500 hover:text-blue-400 font-bold bg-blue-500/10 hover:bg-blue-500/20 px-3 py-1.5 rounded-lg transition-colors uppercase tracking-wide"
+                  className="text-[11px] text-blue-500 hover:text-blue-400 font-bold bg-blue-500/10 hover:bg-blue-500/20 px-3 py-1.5 rounded-lg transition-colors uppercase tracking-wide"
               >
                   {t('chat:messages.repair_session')}
               </button>
@@ -368,7 +368,7 @@ if (socket?.connected) {
             <div className="w-8 flex-shrink-0 mb-1 self-end">
               {isLastInSequence && (
                 profile.avatarUrl ? (
-                  <img 
+                  <img width="32" height="32" loading="lazy" decoding="async"
                     src={toAbsoluteUrl(profile.avatarUrl)} 
                     alt={t('common:defaults.avatar', 'Avatar')} 
                     className="w-8 h-8 rounded-full bg-secondary object-cover shadow-sm cursor-pointer hover:scale-105 transition-transform pointer-events-auto" 
@@ -382,7 +382,7 @@ if (socket?.connected) {
           
           <div className={clsx("flex flex-col max-w-[85%] sm:max-w-[70%]", mine ? "items-end" : "items-start")}>
             {!mine && isGroup && profile.name && isFirstInSequence && (
-              <p className="text-[10px] font-bold mb-1 ml-1 user-color-name cursor-pointer hover:underline uppercase tracking-wide pointer-events-auto" style={{ '--user-color': getUserColor(message.senderId) } as React.CSSProperties}>
+              <p className="text-[11px] font-bold mb-1 ml-1 user-color-name cursor-pointer hover:underline uppercase tracking-wide pointer-events-auto" style={{ '--user-color': getUserColor(message.senderId) } as React.CSSProperties}>
                 {profile.name || t('common:defaults.user')}
               </p>
             )}

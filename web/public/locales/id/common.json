@@ -37,7 +37,9 @@
     "logout": "Keluar",
     "more_reactions": "Reaksi Lainnya",
     "close_modal": "Tutup modal",
-    "saved": "Tersimpan"
+    "saved": "Tersimpan",
+    "more_actions": "Tindakan lainnya",
+    "dismiss": "Tutup"
   },
   "action": {
     "abort": "BATALKAN",
@@ -82,7 +84,8 @@
     "group_unknown": "Grup Tidak Dikenal",
     "unknown_user": "Pengguna Tidak Dikenal",
     "conversation": "Percakapan",
-    "preview": "Pratinjau"
+    "preview": "Pratinjau",
+    "story": "Cerita"
   },
   "status": {
     "connection_lost": "KONEKSI_TERPUTUS // SISTEM_OFFLINE",
@@ -211,5 +214,40 @@
   "link_history_restored": "Riwayat dari perangkat sebelumnya dipulihkan ({{count}} item).",
   "preparing_history_sync_for_your_linked_d": "Menyiapkan sinkronisasi riwayat untuk perangkat terhubungmu...",
   "receiving_history_sync_from_your_other_d": "Menerima sinkronisasi riwayat dari perangkat lainmu...",
-  "storage_pruned": "Penyimpanan penuh: {{count}} pesan lama dihapus dari perangkat ini."
+  "storage_pruned": "Penyimpanan penuh: {{count}} pesan lama dihapus dari perangkat ini.",
+  "page_titles": {
+    "chat": "Obrolan",
+    "settings": "Pengaturan",
+    "profile": "Profil",
+    "connect": "Terhubung",
+    "link": "Tautkan perangkat",
+    "restore": "Pulihkan akun",
+    "burner": "Sesi burner",
+    "privacy": "Privasi"
+  },
+  "pq_bench": {
+    "disabled_title": "Bench perangkat PQ dinonaktifkan",
+    "disabled_desc": "Build ini dikompilasi tanpa flag benchmark. Gunakan salah satu perintah berikut, lalu buka /bench/pq.",
+    "title": "Benchmark perangkat PQ",
+    "desc": "Mengukur ML-DSA-65/X-Wing dan pipeline seal/open crypto worker (4 in-flight) di browser ini. Skor utama p95; jalankan saat aplikasi idle. Biarkan layar menyala dan perangkat tidak dicas jika ingin konteks baterai.",
+    "battery": "Baterai:",
+    "battery_charging": "sedang dicas",
+    "battery_on": "memakai baterai",
+    "battery_unavailable": "tidak tersedia di browser ini",
+    "iterations": "Iterasi",
+    "running": "Menjalankan…",
+    "run": "Jalankan benchmark",
+    "copied": "Disalin",
+    "copy_json": "Salin JSON",
+    "operation": "Operasi",
+    "mean": "rata-rata",
+    "p50": "p50",
+    "p95": "p95",
+    "budget": "anggaran",
+    "worker_pipeline": "Pipeline worker (seal/open)",
+    "messages": "pesan",
+    "in_flight": "in-flight",
+    "total": "total",
+    "ops_per_second": "op/dtk"
+  }
 }

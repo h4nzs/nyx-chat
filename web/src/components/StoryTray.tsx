@@ -60,7 +60,7 @@ const UserStoryRing = memo(function UserStoryRing({ userId, onClick }: { userId:
       )}>
         <div className="w-full h-full rounded-full border-2 border-bg-main overflow-hidden bg-bg-main">
           {profile.avatarUrl ? (
-            <img 
+            <img width="56" height="56" loading="lazy" decoding="async"
               src={toAbsoluteUrl(profile.avatarUrl)} 
               alt={profile.name || t('common:defaults.user')} 
               className="w-full h-full object-cover" 
@@ -70,7 +70,7 @@ const UserStoryRing = memo(function UserStoryRing({ userId, onClick }: { userId:
           )}
         </div>
       </div>
-      <span className="text-[10px] font-medium text-text-secondary truncate w-full text-center">
+      <span className="text-[11px] font-medium text-text-secondary truncate w-full text-center">
         {profile.name?.split(' ')[0] || t('common:defaults.user')}
       </span>
     </button>
@@ -147,7 +147,7 @@ export default function StoryTray() {
               )}>
                  <div className="w-full h-full rounded-full border-2 border-bg-main overflow-hidden bg-bg-main relative">
                   {myProfile.avatarUrl ? (
-                    <img 
+                    <img width="56" height="56" loading="lazy" decoding="async"
                       src={toAbsoluteUrl(myProfile.avatarUrl)} 
                       alt={t('chat:stories.your_story')} 
                       className={clsx("w-full h-full object-cover transition-all", myStories.length === 0 && "opacity-80")} 
@@ -171,7 +171,7 @@ export default function StoryTray() {
               <FiPlus size={12} strokeWidth={3} />
             </button>
 
-            <span className="text-[10px] font-medium text-text-primary truncate w-full text-center">
+            <span className="text-[11px] font-medium text-text-primary truncate w-full text-center">
               {t('chat:stories.your_story')}
             </span>
           </div>

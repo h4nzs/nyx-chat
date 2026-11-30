@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { FiX, FiCamera } from 'react-icons/fi';
-import { motion, AnimatePresence } from 'framer-motion';
+import { FiCamera } from 'react-icons/fi';
+import ModalBase from './ui/ModalBase';
 import { useTranslation } from 'react-i18next';
 // Type-only import: tidak ikut ke bundle (html5-qrcode di-load lazy di runtime)
 import type { Html5Qrcode } from 'html5-qrcode';
@@ -65,33 +65,11 @@ export default function ScanQRModal({ onClose, onScanSuccess }: Props) {
   }, [onScanSuccess, t]);
 
   return (
-    <AnimatePresence>
-      <motion.div 
-        initial={{ opacity: 0 }} 
-        animate={{ opacity: 1 }} 
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
-        onClick={onClose}
-      >
-        <motion.div 
-          initial={{ scale: 0.95, y: 20 }} 
-          animate={{ scale: 1, y: 0 }}
-          exit={{ scale: 0.95, y: 20 }}
-          onClick={(e) => e.stopPropagation()}
-          className="bg-bg-surface border border-text-secondary/10 rounded-3xl p-6 max-w-sm w-full shadow-2xl relative overflow-hidden"
-        >
-          <button 
-            onClick={onClose}
-            className="absolute top-4 right-4 z-10 p-2 text-white/50 hover:text-white bg-black/40 rounded-full transition-colors"
-          >
-            <FiX size={20} />
-          </button>
-
+    <ModalBase isOpen onClose={onClose} title={t('scan.title')}>
           <div className="text-center mb-6">
             <div className="w-12 h-12 rounded-full bg-accent/20 text-accent flex items-center justify-center mx-auto mb-3">
               <FiCamera size={24} />
             </div>
-            <h2 className="text-xl font-black uppercase tracking-widest text-text-primary">{t('scan.title')}</h2>
             <p className="text-xs text-text-secondary mt-1 font-mono">{t('scan.desc')}</p>
           </div>
 
@@ -106,10 +84,8 @@ export default function ScanQRModal({ onClose, onScanSuccess }: Props) {
           </div>
           
           <div className="mt-6 text-center">
-            <p className="text-[10px] text-text-secondary uppercase tracking-widest">{t('scan.awaiting')}</p>
+            <p className="text-[11px] text-text-secondary uppercase tracking-widest">{t('scan.awaiting')}</p>
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+    </ModalBase>
   );
 }

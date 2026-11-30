@@ -683,7 +683,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const state = session?.drState;
 
       if (!state) {
-        toast.error("Waiting for guest to connect first.");
+        toast.error(i18n.t('errors:waiting_for_guest'));
         return;
       }
       
@@ -732,7 +732,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         get().updateMessage(conversationId, `temp_${actualTempId}`, { status: 'SENT' });
       } catch (e) {
         console.error('Burner encrypt failed:', e);
-        toast.error("Failed to send burner message");
+        toast.error(i18n.t('errors:failed_to_send_burner_message'));
         get().updateMessage(conversationId, `temp_${actualTempId}`, { error: true });
       }
         return;

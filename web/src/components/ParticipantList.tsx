@@ -206,7 +206,7 @@ const ParticipantItem = ({ p, conversationId, amIAdmin, myRole, handleProfileCli
     <li className="flex items-center justify-between p-2 rounded-lg hover:bg-secondary">
       <button onClick={() => handleProfileClick(p)} className="flex items-center gap-3 text-left min-w-0">
         {profile.avatarUrl ? (
-          <img
+          <img width="40" height="40" loading="lazy" decoding="async"
             src={toAbsoluteUrl(profile.avatarUrl)}
             alt={profile.name || t('common:defaults.user')}
             className="w-10 h-10 rounded-full object-cover bg-bg-primary flex-shrink-0"

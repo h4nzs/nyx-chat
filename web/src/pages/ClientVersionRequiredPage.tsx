@@ -90,6 +90,7 @@ export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({
 
         <button
           type="button"
+          autoFocus
           onClick={reload}
           className="group flex items-center justify-center w-full py-3 px-4 rounded-xl bg-bg-surface text-accent font-semibold transition-all"
           style={{ boxShadow: 'var(--shadow-neu-flat)' }}

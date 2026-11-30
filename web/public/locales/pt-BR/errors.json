@@ -77,5 +77,10 @@
   "api_too_large": "Esse arquivo é grande demais. Tente um menor.",
   "api_unknown": "Algo deu errado. Tente de novo.",
   "sandbox_banner_message": "Conta não verificada: você atingiu o limite de chats novos, envios ou mensagens. Verifique sua conta para liberar.",
-  "sandbox_banner_action": "Verificar conta"
+  "sandbox_banner_action": "Verificar conta",
+  "failed_to_establish_secure_session": "Falha ao estabelecer sessão segura: {{error}}",
+  "handshake_failed": "Falha no handshake: {{error}}",
+  "waiting_for_guest": "Aguarde o convidado se conectar primeiro.",
+  "failed_to_send_burner_message": "Falha ao enviar mensagem burner",
+  "auto_unlock_failed": "O desbloqueio automático falhou. Desbloqueie manualmente com sua senha ou frase de recuperação."
 }

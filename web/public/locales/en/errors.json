@@ -77,5 +77,10 @@
   "api_too_large": "That file is too large. Try a smaller one.",
   "api_unknown": "Something went wrong. Please try again.",
   "sandbox_banner_message": "Unverified account: you've reached the limit for new chats, uploads or messages. Verify your account to lift it.",
-  "sandbox_banner_action": "Verify account"
+  "sandbox_banner_action": "Verify account",
+  "failed_to_establish_secure_session": "Failed to establish secure session: {{error}}",
+  "handshake_failed": "Handshake failed: {{error}}",
+  "waiting_for_guest": "Waiting for guest to connect first.",
+  "failed_to_send_burner_message": "Failed to send burner message",
+  "auto_unlock_failed": "Auto-unlock failed. Please unlock manually with your password or recovery phrase."
 }

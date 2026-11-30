@@ -84,10 +84,27 @@ export default function Chat() {
   }, [user?.hasCompletedOnboarding, user, isBootstrapping]);
 
   const handleCloseTour = useCallback(() => setIsTourOpen(false), []);
-  const isDesktopLayout = window.innerWidth >= 1024 || (window.innerWidth >= 768 && isLandscape);
+  const [isDesktopLayout, setIsDesktopLayout] = useState(
+    () => window.innerWidth >= 1024 || (window.innerWidth >= 768 && isLandscape)
+  );
+
+  useEffect(() => {
+    const updateLayout = () => {
+      setIsDesktopLayout(window.innerWidth >= 1024 || (window.innerWidth >= 768 && isLandscape));
+    };
+    updateLayout();
+    window.addEventListener('resize', updateLayout);
+    return () => window.removeEventListener('resize', updateLayout);
+  }, [isLandscape]);
 
   return (
     <div className="h-full w-full flex bg-bg-main text-text-primary font-sans overflow-hidden">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:rounded-lg focus:bg-bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-text-primary focus:shadow-neu-flat"
+      >
+        {t('skip_to_content')}
+      </a>
       <ConnectionStatusBanner />
       
       {/* Mobile Sidebar Overlay */}
@@ -132,7 +149,7 @@ export default function Chat() {
       )}
 
       {/* Main Terminal Area */}
-      <main className="flex-1 flex flex-col h-full min-w-0 bg-bg-main relative z-10">
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col h-full min-w-0 bg-bg-main relative z-10">
         {activeId && activeConversation ? (
           <ChatWindow key={activeId} id={activeId} onMenuClick={toggleSidebar} />
         ) : (

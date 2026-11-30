@@ -281,7 +281,8 @@
     "id_label": "Target User ID",
     "reason_label": "Ban Reason",
     "reason_placeholder": "Reason for suspension (visible to user)...",
-    "execute": "EXECUTE BAN"
+    "execute": "EXECUTE BAN",
+    "id_placeholder": "User ID..."
   },
   "share": {
     "title": "Your Identity",

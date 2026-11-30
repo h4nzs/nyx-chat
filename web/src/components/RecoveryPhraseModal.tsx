@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { FiShield, FiEye, FiEyeOff, FiClipboard } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { Trans } from 'react-i18next';
+import ModalBase from './ui/ModalBase';
 
 interface RecoveryPhraseModalProps {
   phrase: string;
@@ -73,14 +73,13 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
         <div className="p-4 rounded-full bg-bg-main shadow-neumorphic-convex text-accent mb-4">
            <FiShield size={32} />
         </div>
-        <h2 className="text-xl font-black uppercase tracking-wide text-text-primary">{t('modals:recovery.title')}</h2>
         <p className="text-xs text-text-secondary mt-2 leading-relaxed font-mono whitespace-pre-line">
           {t('modals:recovery.subtitle')}
         </p>
       </div>
       
       <div className="bg-bg-main p-4 rounded-xl shadow-neumorphic-concave border-l-4 border-red-500 mb-8">
-        <div className="flex items-center gap-2 mb-1 text-red-500 font-bold uppercase text-[10px] tracking-widest">
+        <div className="flex items-center gap-2 mb-1 text-red-500 font-bold uppercase text-[11px] tracking-widest">
            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
            {t('modals:recovery.warning_title')}
         </div>
@@ -118,7 +117,7 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
           )}
           {words.map((word, index) => (
             <div key={index} className="flex items-center gap-2 p-2 rounded bg-black/5 dark:bg-white/5 border border-text-secondary/10">
-               <span className="text-[10px] text-text-secondary font-mono w-4 select-none">{index + 1}.</span>
+               <span className="text-[11px] text-text-secondary font-mono w-4 select-none">{index + 1}.</span>
                <span data-testid="recovery-phrase-word" className="text-sm font-bold text-gray-900 dark:text-gray-100 tracking-wide select-all">{word}</span>
             </div>
           ))}
@@ -231,18 +230,10 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
   );
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-4">
-      <div className="bg-bg-surface p-8 rounded-3xl shadow-neumorphic-convex w-full max-w-md relative border border-text-secondary/10">
-        <button 
-          onClick={onClose} 
-          className="absolute top-4 right-4 p-2 rounded-full text-text-secondary shadow-neumorphic-convex active:shadow-neumorphic-pressed hover:text-red-500 transition-all"
-        >
-          &times;
-        </button>
+    <ModalBase isOpen onClose={onClose} title={t('modals:recovery.title')}>
         {step === 1 && renderStep1()}
         {step === 2 && renderStep2()}
         {step === 3 && renderStep3()}
-      </div>
-    </div>
+    </ModalBase>
   );
 }

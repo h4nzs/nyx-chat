@@ -8,6 +8,7 @@ import { toAbsoluteUrl } from '../utils/url';
 import toast from 'react-hot-toast';
 import type { UserId } from '@nyx/shared';
 import { useTranslation } from 'react-i18next';
+import FullScreenDialog from './ui/FullScreenDialog';
 
 const RemoteStream = ({ userId, stream, isVideo, profile }: { userId: UserId, stream?: MediaStream, isVideo: boolean, profile: Record<string, unknown> }) => {
   const { t } = useTranslation(['common']);
@@ -44,7 +45,7 @@ const RemoteStream = ({ userId, stream, isVideo, profile }: { userId: UserId, st
            <audio ref={audioRef} autoPlay />
            <div className="relative">
               {avatarUrl ? (
-                <img src={toAbsoluteUrl(avatarUrl)} alt={name} className="w-20 h-20 rounded-full object-cover mb-2 border-2 border-accent/30 shadow-lg" />
+                <img width="80" height="80" loading="lazy" decoding="async" src={toAbsoluteUrl(avatarUrl)} alt={name} className="w-20 h-20 rounded-full object-cover mb-2 border-2 border-accent/30 shadow-lg" />
               ) : (
                 <DefaultAvatar name={name} id={userId} className="w-20 h-20 mb-2 border-2 border-accent/30 shadow-lg text-2xl" />
               )}
@@ -55,7 +56,7 @@ const RemoteStream = ({ userId, stream, isVideo, profile }: { userId: UserId, st
            <span className="text-xs font-bold text-white/70 uppercase tracking-widest">{name}</span>
         </div>
       )}
-      <div className="absolute bottom-3 left-3 px-2 py-1 bg-black/60 backdrop-blur-md rounded-lg text-[9px] text-white/90 font-black uppercase tracking-tighter border border-text-secondary/10">
+      <div className="absolute bottom-3 left-3 px-2 py-1 bg-black/60 backdrop-blur-md rounded-lg text-[11px] text-white/90 font-black uppercase tracking-tighter border border-text-secondary/10">
         {name}
       </div>
     </div>
@@ -302,6 +303,7 @@ export default function CallOverlay() {
   return (
     <AnimatePresence>
       {callState === 'ringing' && isReceivingCall && (
+        <FullScreenDialog label={profileName} className="fixed inset-0 z-[9999] overflow-visible">
         <motion.div 
           initial={{ opacity: 0 }} 
           animate={{ opacity: 1 }} 
@@ -316,7 +318,7 @@ export default function CallOverlay() {
             <div className="relative mb-6">
               <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-accent/50">
                 {profileAvatar ? (
-                  <img src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
+                  <img loading="lazy" decoding="async" src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
                 ) : (
                   <DefaultAvatar name={profileName} id={mainRemoteUser.id} className="w-full h-full text-3xl" />
                 )}
@@ -347,9 +349,17 @@ export default function CallOverlay() {
             </div>
           </motion.div>
         </motion.div>
+        </FullScreenDialog>
       )}
 
       {(callState === 'calling' || callState === 'connected') && (
+        <FullScreenDialog
+          modal={!isMinimized}
+          label={profileName}
+          className={isMinimized
+            ? 'fixed bottom-20 right-4 h-40 w-28 overflow-visible bg-transparent z-[9999] sm:h-72 sm:w-48'
+            : 'fixed inset-0 overflow-visible bg-transparent z-[9999]'}
+        >
         <motion.div 
           initial={{ opacity: 0 }} 
           // Animate x and y back to 0 when full-screen to prevent off-center maximization
@@ -393,7 +403,7 @@ export default function CallOverlay() {
           )}
 
           {callState === 'connected' && !isMinimized && (
-            <div className={`absolute top-6 right-20 px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-tighter flex items-center gap-2 shadow-lg backdrop-blur-md transition-colors ${networkQuality === 'Poor' ? 'bg-red-500/80' : networkQuality === 'Fair' ? 'bg-yellow-500/80' : 'bg-green-500/80'} text-white z-50`}>
+            <div className={`absolute top-6 right-20 px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-tighter flex items-center gap-2 shadow-lg backdrop-blur-md transition-colors ${networkQuality === 'Poor' ? 'bg-red-500/80' : networkQuality === 'Fair' ? 'bg-yellow-500/80' : 'bg-green-500/80'} text-white z-50`}>
               <FiWifi /> {networkQuality}
             </div>
           )}
@@ -403,7 +413,7 @@ export default function CallOverlay() {
                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10">
                   <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-accent animate-pulse shadow-2xl mb-6">
                     {profileAvatar ? (
-                      <img src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
+                      <img loading="lazy" decoding="async" src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
                     ) : (
                       <DefaultAvatar name={profileName} id={mainRemoteUser.id} className="w-full h-full" />
                     )}
@@ -521,6 +531,7 @@ export default function CallOverlay() {
             </div>
           )}
         </motion.div>
+        </FullScreenDialog>
       )}
     </AnimatePresence>
   );

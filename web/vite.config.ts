@@ -122,17 +122,13 @@ export default defineConfig(({ mode }) => {
             '**/*.html',
             '**/*.ico',
             '**/*.png',
-            '**/*.svg',
             '**/*.mjs',
             // [docs/33 §33.10] Modul WASM jalur v2 (`spqr-*.wasm`, 506 KiB) dan
             // verifier KT (`keytrans-*.wasm`) ikut di-precache supaya keduanya
             // tersedia offline sejak install, bukan mengandalkan cache HTTP
             // yang bisa di-revalidate. Biaya: install PWA bertambah ±0,8 MB.
             '**/*.wasm',
-            '**/*.json',
-            '**/*.woff',
-            '**/*.woff2',
-            '**/*.ttf'
+            '**/*.json'
           ],
         },
         manifest: {
@@ -323,7 +319,7 @@ export default defineConfig(({ mode }) => {
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/SetupTests.ts',
-    exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**', '**/.cache/**'],
     // [docs/41 §6.1] Coverage = alat diagnosis, bukan target kosong.
     // Angka global dibiarkan 0 sampai baseline stabil; modul berisiko dikunci
     // per-glob supaya "global naik" tidak menutupi modul kritis yang tak diuji.

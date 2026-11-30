@@ -497,17 +497,11 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         // leaving them stuck at the recovery modal with zero signal.
         const reason = result.reason ?? 'unknown';
         console.warn(`[tryAutoUnlock] Auto-unlock failed (decrypt): ${reason}`);
-        toast.error(
-          'Auto-unlock failed. Please unlock manually with your password or recovery phrase.',
-          { id: 'auto-unlock-failed' }
-        );
+        toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' });
         return false;
       } catch (e) {
         console.warn('[tryAutoUnlock] Error during auto-unlock:', e);
-        toast.error(
-          'Auto-unlock failed. Please unlock manually with your password or recovery phrase.',
-          { id: 'auto-unlock-failed' }
-        );
+        toast.error(i18n.t('errors:auto_unlock_failed'), { id: 'auto-unlock-failed' });
         return false;
       } finally {
         set({ isInitializingCrypto: false });

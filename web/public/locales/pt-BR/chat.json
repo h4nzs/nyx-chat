@@ -116,7 +116,8 @@
     "security_info": "Criptografado de ponta a ponta via Protocolo Signal",
     "message_id_toast": "ID da Mensagem: {{id}}",
     "message_retracted": "Uma mensagem foi retratada pelo remetente.",
-    "edited": "(editado)"
+    "edited": "(editado)",
+    "sent_silently": "Enviado em silêncio"
   },
   "media": {
     "decrypting": "Descriptografando...",
@@ -197,6 +198,14 @@
     "view_profile": "Ver Perfil Completo"
   },
   "burner": {
+    "burner_destroyed": "Sessão Burner destruída",
+    "burner_destroy": "Destruir sessão Burner",
+    "scroll_to_bottom": "Rolar para o fim",
+    "failed_title": "Falha na Sessão Burner",
+    "establishing": "Estabelecendo Sessão Burner Segura Quântica...",
+    "session_title": "Sessão Burner",
+    "session_meta": "Somente RAM • Criptografado PQ-DR",
+    "uploading": "Enviando anexo criptografado...",
     "init_failed": "Falha ao inicializar a sessão de convidado. Tente novamente.",
     "upload_failed": "Falha ao enviar o arquivo",
     "session_live": "Sessão ativa. As mensagens são efêmeras.",
@@ -204,5 +213,6 @@
     "send_failed": "Falha ao enviar a mensagem. Tente novamente.",
     "offline": "Não foi possível conectar ao servidor. Verifique sua conexão.",
     "session_terminated": "Esta sessão foi destruída pelo host."
-  }
+  },
+  "skip_to_content": "Pular para o conteúdo"
 }

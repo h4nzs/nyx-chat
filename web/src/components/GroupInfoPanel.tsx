@@ -448,7 +448,7 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
                   <div className="bg-bg-surface rounded-xl shadow-neumorphic-convex p-6 text-center relative">
                     <div className="relative w-24 h-24 mx-auto mb-4">
                       {avatarSrc ? (
-                        <img
+                        <img width="96" height="96" loading="lazy" decoding="async"
                           src={avatarSrc}
                           alt={title}
                           className="w-full h-full rounded-full object-cover bg-bg-primary"

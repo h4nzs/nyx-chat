@@ -37,7 +37,9 @@
     "logout": "Cerrar sesión",
     "more_reactions": "Más reacciones",
     "close_modal": "Cerrar modal",
-    "saved": "Guardado"
+    "saved": "Guardado",
+    "more_actions": "Más acciones",
+    "dismiss": "Descartar"
   },
   "maintenance": {
     "title": "Sistema en Mantenimiento",
@@ -96,7 +98,8 @@
     "group_unknown": "Grupo Desconocido",
     "unknown_user": "Usuario Desconocido",
     "conversation": "Conversación",
-    "preview": "Vista previa"
+    "preview": "Vista previa",
+    "story": "Historia"
   },
   "status": {
     "connection_lost": "CONEXIÓN_PERDIDA // SISTEMA_OFFLINE",
@@ -211,5 +214,40 @@
   "contact_trust_verified": "Verificado",
   "contact_trust_known": "Conocido",
   "contact_trust_stranger": "Desconocido",
-  "storage_pruned": "El almacenamiento está lleno: se eliminaron {{count}} mensajes antiguos de este dispositivo."
+  "storage_pruned": "El almacenamiento está lleno: se eliminaron {{count}} mensajes antiguos de este dispositivo.",
+  "page_titles": {
+    "chat": "Chat",
+    "settings": "Ajustes",
+    "profile": "Perfil",
+    "connect": "Conectar",
+    "link": "Vincular dispositivo",
+    "restore": "Restaurar cuenta",
+    "burner": "Sesión Burner",
+    "privacy": "Privacidad"
+  },
+  "pq_bench": {
+    "disabled_title": "Bench de dispositivo PQ desactivado",
+    "disabled_desc": "Esta compilación se creó sin la bandera de benchmark. Usa uno de estos comandos y abre /bench/pq.",
+    "title": "Benchmark de dispositivo PQ",
+    "desc": "Mide ML-DSA-65/X-Wing y el pipeline seal/open del crypto worker (4 en vuelo) en este navegador. La puntuación es p95; ejecútalo con la app inactiva. Mantén la pantalla encendida y el dispositivo desenchufado si quieres contexto de batería.",
+    "battery": "Batería:",
+    "battery_charging": "cargando",
+    "battery_on": "con batería",
+    "battery_unavailable": "no disponible en este navegador",
+    "iterations": "Iteraciones",
+    "running": "Ejecutando…",
+    "run": "Ejecutar benchmark",
+    "copied": "Copiado",
+    "copy_json": "Copiar JSON",
+    "operation": "Operación",
+    "mean": "media",
+    "p50": "p50",
+    "p95": "p95",
+    "budget": "presupuesto",
+    "worker_pipeline": "Pipeline del worker (seal/open)",
+    "messages": "mensajes",
+    "in_flight": "en vuelo",
+    "total": "total",
+    "ops_per_second": "op/s"
+  }
 }

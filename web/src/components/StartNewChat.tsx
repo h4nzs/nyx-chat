@@ -28,7 +28,7 @@ function SearchResultItem({ u, loadingId, onStarted }: { u: SearchUser, loadingI
       className={`w-full text-left p-3 rounded-lg transition flex items-center hover:bg-primary/50 disabled:opacity-50`}
     >
       {profile.avatarUrl ? (
-        <img src={toAbsoluteUrl(profile.avatarUrl)} alt={profile.name} className="w-10 h-10 rounded-full bg-bg-surface mr-3" />
+        <img width="40" height="40" loading="lazy" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={profile.name} className="w-10 h-10 rounded-full bg-bg-surface mr-3" />
       ) : (
         <DefaultAvatar name={profile.name} id={u.id} className="w-10 h-10 mr-3 bg-bg-surface" />
       )}

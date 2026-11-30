@@ -30,7 +30,7 @@ export const AnimatedTabs = ({ tabs, activeTab, onTabChange }: AnimatedTabsProps
               transition={{ type: 'tween', ease: 'easeInOut', duration: 0.4 }}
             />
           )}
-          <span className={`relative z-10 transition-colors ${activeTab === tab.id ? 'text-white' : 'text-text-secondary'}`}>
+          <span className={`relative z-10 transition-colors ${activeTab === tab.id ? 'text-slate-950 dark:text-white' : 'text-text-secondary'}`}>
             {tab.label}
           </span>
         </button>

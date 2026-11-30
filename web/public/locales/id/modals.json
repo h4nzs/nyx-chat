@@ -281,7 +281,8 @@
     "id_label": "ID Pengguna Target",
     "reason_label": "Alasan Larangan",
     "reason_placeholder": "Alasan penangguhan (terlihat oleh pengguna)...",
-    "execute": "EKSEKUSI LARANGAN"
+    "execute": "EKSEKUSI LARANGAN",
+    "id_placeholder": "ID pengguna..."
   },
   "share": {
     "title": "Identitas Anda",

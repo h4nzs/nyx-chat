@@ -62,8 +62,10 @@ async function scan(page: import('@playwright/test').Page, label: string, includ
 
 test.describe('Aksesibilitas (axe)', () => {
   test('halaman login tidak punya pelanggaran serious/critical', async ({ page }) => {
+    test.setTimeout(90000);
     await page.goto('/login');
-    await expect(page.locator('form')).toBeVisible({ timeout: 30000 });
+    // Vite dev server cold-start + chunk login bisa >30 dtk pada mesin ini.
+    await expect(page.locator('form')).toBeVisible({ timeout: 70000 });
     // Form terlihat ≠ animasi transisi selesai: `color-contrast` pada elemen
     // yang masih fade-in sempat terbaca gagal (flaky sekali di run lokal).
     await page.waitForTimeout(500);
@@ -119,6 +121,52 @@ test.describe('Aksesibilitas (axe)', () => {
     await expect(page.locator('h1').first()).toBeVisible({ timeout: 60000 });
     await page.waitForTimeout(500);
     await scan(page, 'settings-sessions');
+
+    // Modal restore memakai <dialog> native (ModalBase): label, fokus awal,
+    // dan Escape sekarang ditangani browser. Pindai juga isinya, bukan hanya
+    // halaman di belakang overlay.
+    await page.goBack();
+    await expect(page.getByTestId('settings-export-backup')).toBeVisible({ timeout: 60000 });
+    await page.getByTestId('settings-restore-backup').click();
+    const restoreDialog = page.getByRole('dialog');
+    await expect(restoreDialog).toBeVisible({ timeout: 30000 });
+    await page.waitForTimeout(500);
+    await scan(page, 'settings-restore-modal', 'dialog[open]');
+    await page.keyboard.press('Escape');
+    await expect(restoreDialog).toHaveCount(0, { timeout: 10000 });
+
+    // PasswordPrompt jarang muncul di alur normal (hanya saat vault tidak punya
+    // auto-unlock key), jadi buka lewat store yang sama dengan produksi lalu
+    // pindai dialog native-nya. Ini menguji permukaan, bukan alur kripto.
+    await page.evaluate(async () => {
+      // @ts-ignore — path absolut Vite dev server (runtime-only)
+      const { useModalStore } = await import('/src/store/modal.ts');
+      useModalStore.getState().showPasswordPrompt(() => {});
+    });
+    const passwordDialog = page.getByRole('dialog');
+    await expect(passwordDialog).toBeVisible({ timeout: 30000 });
+    await page.waitForTimeout(500);
+    await scan(page, 'password-prompt', 'dialog[open]');
+    await page.keyboard.press('Escape');
+    await expect(passwordDialog).toHaveCount(0, { timeout: 10000 });
+
+    // Cropper avatar: input file tersembunyi tetapi tetap bisa diisi lewat
+    // Playwright. Dialog native menangani Escape/fokus; axe memeriksa kontrol
+    // zoom, rotate, cancel, dan save di dalamnya.
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'a11y-avatar.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64'
+      ),
+    });
+    const cropDialog = page.getByRole('dialog');
+    await expect(cropDialog).toBeVisible({ timeout: 30000 });
+    await page.waitForTimeout(800);
+    await scan(page, 'avatar-cropper', 'dialog[open]');
+    await page.keyboard.press('Escape');
+    await expect(cropDialog).toHaveCount(0, { timeout: 10000 });
   });
 
   // [docs/43 §43.15.2 #11] Tiga permukaan ber-sesi dipindai dalam SATU tes:
@@ -133,6 +181,23 @@ test.describe('Aksesibilitas (axe)', () => {
     await expect(page.getByText('Your Story', { exact: true }).last()).toBeVisible({ timeout: 60000 });
     await page.waitForTimeout(500);
     await scan(page, 'chat');
+
+    // ContextMenu dibuka lewat store yang dipakai klik kanan/tahan; fokus awal,
+    // Escape, dan arrow keys sudah diuji unit, di sini axe memeriksa menunya.
+    await page.evaluate(async () => {
+      // @ts-ignore — path absolut Vite dev server (runtime-only)
+      const { useContextMenuStore } = await import('/src/store/contextMenu.ts');
+      useContextMenuStore.getState().openMenu(
+        new MouseEvent('contextmenu', { clientX: 240, clientY: 240 }),
+        [{ label: 'A11y action', onClick: () => {} }]
+      );
+    });
+    const contextMenu = page.getByRole('menu');
+    await expect(contextMenu).toBeVisible({ timeout: 30000 });
+    await page.waitForTimeout(300);
+    await scan(page, 'context-menu', '[role="menu"]');
+    await page.keyboard.press('Escape');
+    await expect(contextMenu).toHaveCount(0, { timeout: 10000 });
 
     // Privacy status lewat pintu masuk aslinya (Settings → ActionButton);
     // goto langsung bisa mendarat di shell "Loading" tepat setelah registrasi.
@@ -206,6 +271,6 @@ test.describe('Aksesibilitas (axe)', () => {
     await expect(addDialog).toBeVisible({ timeout: 30000 });
     await expect(addDialog.getByRole('button', { name: new RegExp(candidateName, 'i') }).first()).toBeVisible({ timeout: 30000 });
     await page.waitForTimeout(500);
-    await scan(page, 'group-add-participant', '[role="dialog"]');
+    await scan(page, 'group-add-participant', 'dialog[open]');
   });
 });

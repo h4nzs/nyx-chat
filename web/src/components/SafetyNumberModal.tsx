@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import QRCodeRaw from 'react-qr-code';
-import { FiShield, FiX, FiCheck } from 'react-icons/fi';
+import { FiShield, FiCheck } from 'react-icons/fi';
 import { Spinner } from './Spinner';
+import ModalBase from './ui/ModalBase';
 import { useTranslation } from 'react-i18next';
 
 const QRCode = (
@@ -41,27 +42,12 @@ export default function SafetyNumberModal({
   const formattedNumber = safetyNumber.replace(/(\d{5})/g, '$1 ').trim();
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div 
-        className="
-          bg-bg-surface rounded-3xl p-8 w-full max-w-md relative 
-          shadow-neumorphic-convex border border-text-secondary/10
-        " 
-        onClick={e => e.stopPropagation()}
-      >
-        <button 
-          onClick={onClose} 
-          className="absolute top-4 right-4 p-2 rounded-full text-text-secondary shadow-neumorphic-convex active:shadow-neumorphic-pressed hover:text-red-500 transition-all"
-        >
-          <FiX size={20} />
-        </button>
-        
+    <ModalBase isOpen onClose={onClose} title={t('safety.title')}>
         <div className="flex flex-col items-center text-center">
           <div className="p-4 rounded-full bg-bg-main shadow-neumorphic-convex text-accent mb-4">
              <FiShield size={32} />
           </div>
           
-          <h2 className="text-xl font-black uppercase tracking-wide text-text-primary">{t('safety.title')}</h2>
           <p className="text-xs text-text-secondary mt-2 mb-6 font-mono max-w-xs">
             {t('safety.desc')} <span className="font-bold text-text-primary">{userName}</span>.
           </p>
@@ -81,7 +67,7 @@ export default function SafetyNumberModal({
               </div>
               
               <div className="w-full mt-6 mb-6">
-                 <label className="text-[10px] font-bold uppercase tracking-widest text-text-secondary mb-2 block text-left pl-2">{t('safety.hash_label')}</label>
+                 <label className="text-[11px] font-bold uppercase tracking-widest text-text-secondary mb-2 block text-left pl-2">{t('safety.hash_label')}</label>
                  <div className="
                    font-mono text-lg tracking-widest text-accent text-center
                    p-4 bg-bg-main rounded-xl shadow-neumorphic-concave
@@ -129,7 +115,6 @@ export default function SafetyNumberModal({
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </ModalBase>
   );
 }

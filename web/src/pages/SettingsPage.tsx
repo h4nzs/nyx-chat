@@ -493,9 +493,9 @@ export default function SettingsPage() {
                     bg-bg-main p-2
                   ">
                     {previewUrl ? (
-                      <img
+                      <img width="160" height="160" loading="lazy" decoding="async"
                         src={previewUrl}
-                        alt="ID"
+                        alt={t('common:defaults.avatar')}
                         className="w-full h-full rounded-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500"
                       />
                     ) : (
@@ -526,9 +526,9 @@ export default function SettingsPage() {
                   {/* ID (Read Only) */}
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
-                       <label className="text-[10px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.anonymous_id')}</label>
+                       <label className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.anonymous_id')}</label>
                        {user.isVerified ? (
-                         <span className="text-[10px] bg-emerald-500/10 text-emerald-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1">
+                         <span className="text-[11px] bg-emerald-500/10 text-emerald-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1">
                            <FiShield size={10} /> {t('settings:identity.verified')}
                          </span>
                        ) : (
@@ -546,7 +546,7 @@ export default function SettingsPage() {
                          <button 
                            type="button"
                            onClick={() => setShowUpgradeModal(true)}
-                           className="text-[10px] bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 hover:bg-yellow-500/20 transition-colors"
+                           className="text-[11px] bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 hover:bg-yellow-500/20 transition-colors"
                          >
                            <FiLock size={10} /> {t('settings:identity.sandboxed')}
                          </button>
@@ -557,16 +557,19 @@ export default function SettingsPage() {
                       <FiLock className="ml-auto text-text-secondary opacity-50" size={12} />
                     </div>
                     {!user.isVerified && (
-                        <p className="text-[10px] text-text-secondary pl-2">
+                        <p className="text-[11px] text-text-secondary pl-2">
                            {t('settings:identity.limited_access')}
                         </p>
                     )}
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.display_name')}</label>
+                    <label htmlFor="settings-display-name" className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.display_name')}</label>
                     <input
+                      id="settings-display-name"
+                      name="name"
                       type="text"
+                      autoComplete="name"
                       aria-label={t('settings:identity.display_name')}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
@@ -579,8 +582,10 @@ export default function SettingsPage() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.bio')}</label>
+                    <label htmlFor="settings-bio" className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.bio')}</label>
                     <textarea
+                      id="settings-bio"
+                      name="bio"
                       aria-label={t('settings:identity.bio')}
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
@@ -642,7 +647,7 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="mt-6 flex items-center justify-between">
-                <span className="text-[10px] uppercase font-bold tracking-widest text-text-secondary/50">{t('settings:power.status')}</span>
+                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary/50">{t('settings:power.status')}</span>
                 <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent shadow-neu-icon">
                    <FiHeart className="fill-current" />
                 </div>
@@ -669,17 +674,17 @@ export default function SettingsPage() {
               <div>
                 <div className="flex items-center gap-2 mb-2 text-yellow-500">
                   <FiZap size={24} />
-                  <span className="font-black tracking-widest uppercase text-xs">Subscription</span>
+                  <span className="font-black tracking-widest uppercase text-xs">{t('settings:pro.subscription')}</span>
                 </div>
                 <h3 className="text-2xl font-bold leading-tight mb-2">NYX PRO</h3>
                 <p className="text-xs text-text-secondary font-mono leading-relaxed">
-                  Unlock maximum messaging, group, and file upload limits while preserving total anonymity.
+                  {t('settings:pro.pro_desc')}
                 </p>
               </div>
               <div className="mt-6 flex items-center justify-between">
-                <span className="text-[10px] uppercase font-bold tracking-widest text-text-secondary/50">Status</span>
-                <div className={`px-3 py-1 rounded font-bold uppercase tracking-wider text-[10px] flex items-center gap-1 ${user?.subscriptionTier === 'SUBSCRIBER' ? 'bg-yellow-500/10 text-yellow-800 dark:text-yellow-300' : 'bg-black/5 dark:bg-white/5 text-text-secondary'}`}>
-                  {user?.subscriptionTier === 'SUBSCRIBER' ? 'Active PRO' : 'Free Tier'}
+                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary/50">{t('settings:pro.status')}</span>
+                <div className={`px-3 py-1 rounded font-bold uppercase tracking-wider text-[11px] flex items-center gap-1 ${user?.subscriptionTier === 'SUBSCRIBER' ? 'bg-yellow-500/10 text-yellow-800 dark:text-yellow-300' : 'bg-black/5 dark:bg-white/5 text-text-secondary'}`}>
+                  {user?.subscriptionTier === 'SUBSCRIBER' ? t('settings:pro.active_pro') : t('settings:pro.free_tier')}
                 </div>
               </div>
             </div>
@@ -699,7 +704,7 @@ export default function SettingsPage() {
               />
               
               <div className="space-y-3 pt-2">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-text-secondary pl-1">{t('settings:visual.accent_emitter')}</span>
+                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-1">{t('settings:visual.accent_emitter')}</span>
                 <div className="grid grid-cols-4 gap-4 p-2 rounded-2xl shadow-neu-pressed-light dark:shadow-neu-pressed-dark bg-bg-main">
                   {ACCENT_COLORS.map((color) => (
                     <button
@@ -726,7 +731,7 @@ export default function SettingsPage() {
 
               {/* Language Switcher */}
               <div className="space-y-3 pt-4 border-t border-text-secondary/10 mt-4">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-text-secondary pl-1">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-1">
                   {t('settings:visual.language', 'Language')}
                 </span>
                 <div className="relative">
@@ -798,7 +803,7 @@ export default function SettingsPage() {
                 </p>
                 <div
                   className={clsx(
-                    'flex items-center gap-2 px-3 text-[10px] font-bold uppercase tracking-wider',
+                    'flex items-center gap-2 px-3 text-[11px] font-bold uppercase tracking-wider',
                     coverTrafficMaster ? 'text-emerald-500' : 'text-text-secondary/60'
                   )}
                 >
@@ -830,7 +835,7 @@ export default function SettingsPage() {
                       <div className="font-bold text-sm">
                           {hasBioVault ? t('settings:privacy.biometric_active') : (user.isVerified ? t('settings:privacy.biometric_enable') : t('settings:privacy.biometric_enable'))}
                       </div>
-                      <div className="text-[10px] text-text-secondary">{t('auth:buttons.verify_identity')}</div>
+                      <div className="text-[11px] text-text-secondary">{t('auth:buttons.verify_identity')}</div>
                     </div>
                   </div>
                   <div className={`w-2 h-2 rounded-full shadow-[0_0_5px] ${hasBioVault ? 'bg-green-500 shadow-green-500' : 'bg-gray-500 shadow-transparent'}`}></div>
@@ -843,12 +848,17 @@ export default function SettingsPage() {
                 <h4 className="text-sm font-bold text-text-primary flex items-center gap-2">
                   <FiShield className="text-red-500" /> {t('settings:privacy.panic_password')}
                 </h4>
-                <p className="text-xs text-text-secondary mt-1">
+                <p id="panic-password-desc" className="text-xs text-text-secondary mt-1">
                   {t('settings:privacy.panic_desc')}
                 </p>
               </div>
               <div className="flex gap-2">
+                 <label htmlFor="panic-password" className="sr-only">{t('settings:privacy.panic_password')}</label>
                  <input 
+                   id="panic-password"
+                   name="panic-password"
+                   autoComplete="new-password"
+                   aria-describedby="panic-password-desc"
                    type="password" 
                    value={panicPass} 
                    onChange={e => setPanicPass(e.target.value)} 
@@ -1118,10 +1128,13 @@ export default function SettingsPage() {
             </div>
 
             <div className="space-y-2">
-                <label className="text-[10px] font-bold uppercase tracking-widest text-text-secondary pl-2">
+                <label htmlFor="delete-account-password" className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">
                     {t('settings:modals.confirm_password')}
                 </label>
                 <input
+                    id="delete-account-password"
+                    name="current-password"
+                    autoComplete="current-password"
                     type="password"
                     value={deletePassword}
                     onChange={(e) => setDeletePassword(e.target.value)}

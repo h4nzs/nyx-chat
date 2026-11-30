@@ -36,6 +36,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   PQ_BENCH_BUDGET,
   formatPqBenchmark,
@@ -121,6 +122,7 @@ function timingRow(key: string, label: string, timing: BenchTiming) {
 }
 
 export default function PqDeviceBenchPage() {
+  const { t } = useTranslation('common');
   const [iterations, setIterations] = useState(5);
   const [report, setReport] = useState<DeviceReport | null>(null);
   const [running, setRunning] = useState(false);
@@ -173,13 +175,9 @@ export default function PqDeviceBenchPage() {
     return (
       <div className="min-h-dvh w-full flex items-center justify-center bg-bg-main p-6">
         <div className="max-w-md w-full bg-bg-surface rounded-xl border border-text-secondary/10 p-6 space-y-3">
-          <h1 className="text-lg font-bold text-text-primary">PQ device bench disabled</h1>
-          <p className="text-sm text-text-secondary font-mono">
-            This build was compiled without <code>VITE_PQ_BENCH=1</code>. Run the dev server
-            (<code>pnpm --filter nyx-web dev --host</code>) or build with
-            <code> pnpm --filter nyx-web run build:pq-bench</code>, then open
-            <code> /bench/pq</code>.
-          </p>
+          <h1 className="text-lg font-bold text-text-primary">{t('pq_bench.disabled_title')}</h1>
+          <p className="text-sm text-text-secondary font-mono">{t('pq_bench.disabled_desc')}</p>
+          <pre className="text-xs text-text-secondary whitespace-pre-wrap break-words bg-bg-main rounded-lg p-3 border border-text-secondary/10">{`pnpm --filter nyx-web dev --host\npnpm --filter nyx-web run build:pq-bench\n/bench/pq`}</pre>
         </div>
       </div>
     );
@@ -192,22 +190,20 @@ export default function PqDeviceBenchPage() {
       <div className="max-w-3xl mx-auto space-y-4">
         <div className="bg-bg-surface rounded-xl border border-text-secondary/10 p-5 space-y-2">
           <h1 className="text-lg font-bold text-text-primary uppercase tracking-wider">
-            PQ device benchmark
+            {t('pq_bench.title')}
           </h1>
           <p className="text-sm text-text-secondary leading-relaxed">
-            Measures ML-DSA-65/X-Wing and the crypto-worker seal/open pipeline (4 in flight) in
-            this browser. p95 is the score; run it while the app is idle. Keep the screen on and
-            the device unplugged if you want battery context.
+            {t('pq_bench.desc')}
           </p>
           <p className="text-xs text-text-secondary/80 font-mono">
-            Battery: {batteryNow ? `${formatPercent(batteryNow.level)} (${batteryNow.charging ? 'charging' : 'on battery'})` : 'unavailable in this browser'}
+            {t('pq_bench.battery')} {batteryNow ? `${formatPercent(batteryNow.level)} (${batteryNow.charging ? t('pq_bench.battery_charging') : t('pq_bench.battery_on')})` : t('pq_bench.battery_unavailable')}
           </p>
         </div>
 
         <div className="bg-bg-surface rounded-xl border border-text-secondary/10 p-5 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <label htmlFor="pq-iterations" className="text-sm text-text-secondary font-mono">
-              Iterations
+              {t('pq_bench.iterations')}
             </label>
             <select
               id="pq-iterations"
@@ -228,7 +224,7 @@ export default function PqDeviceBenchPage() {
               disabled={running}
               className="px-4 py-2 rounded-lg bg-accent text-bg-main text-sm font-bold uppercase tracking-wider disabled:opacity-50"
             >
-              {running ? 'Running…' : 'Run benchmark'}
+              {running ? t('pq_bench.running') : t('pq_bench.run')}
             </button>
             {report && (
               <button
@@ -243,7 +239,7 @@ export default function PqDeviceBenchPage() {
                 }}
                 className="px-4 py-2 rounded-lg border border-text-secondary/20 text-text-primary text-sm font-mono"
               >
-                {copied ? 'Copied' : 'Copy JSON'}
+                {copied ? t('pq_bench.copied') : t('pq_bench.copy_json')}
               </button>
             )}
           </div>
@@ -259,11 +255,11 @@ export default function PqDeviceBenchPage() {
               <table className="w-full text-sm font-mono">
                 <thead>
                   <tr className="text-left text-text-secondary">
-                    <th className="py-1">Operation</th>
-                    <th className="py-1 text-right">mean</th>
-                    <th className="py-1 text-right">p50</th>
-                    <th className="py-1 text-right">p95</th>
-                    <th className="py-1 text-right">budget</th>
+                    <th className="py-1">{t('pq_bench.operation')}</th>
+                    <th className="py-1 text-right">{t('pq_bench.mean')}</th>
+                    <th className="py-1 text-right">{t('pq_bench.p50')}</th>
+                    <th className="py-1 text-right">{t('pq_bench.p95')}</th>
+                    <th className="py-1 text-right">{t('pq_bench.budget')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -295,20 +291,20 @@ export default function PqDeviceBenchPage() {
 
               <div className="space-y-2">
                 <h2 className="text-sm font-bold text-text-primary uppercase tracking-wider">
-                  Worker pipeline (seal/open)
+                  {t('pq_bench.worker_pipeline')}
                 </h2>
                 <p className="text-xs text-text-secondary font-mono">
-                  {report.pipeline.messages} pesan · {report.pipeline.concurrency} in-flight · total{' '}
+                  {report.pipeline.messages} {t('pq_bench.messages')} · {report.pipeline.concurrency} {t('pq_bench.in_flight')} · {t('pq_bench.total')}{' '}
                   {report.pipeline.totalMs.toFixed(0)} ms ·{' '}
-                  {report.pipeline.operationsPerSecond.toFixed(1)} op/s
+                  {report.pipeline.operationsPerSecond.toFixed(1)} {t('pq_bench.ops_per_second')}
                 </p>
                 <table className="w-full text-sm font-mono">
                   <thead>
                     <tr className="text-left text-text-secondary">
-                      <th className="py-1">Operation</th>
-                      <th className="py-1 text-right">mean</th>
-                      <th className="py-1 text-right">p50</th>
-                      <th className="py-1 text-right">p95</th>
+                      <th className="py-1">{t('pq_bench.operation')}</th>
+                      <th className="py-1 text-right">{t('pq_bench.mean')}</th>
+                      <th className="py-1 text-right">{t('pq_bench.p50')}</th>
+                      <th className="py-1 text-right">{t('pq_bench.p95')}</th>
                     </tr>
                   </thead>
                   <tbody>

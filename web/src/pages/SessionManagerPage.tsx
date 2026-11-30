@@ -62,11 +62,11 @@ const SessionBlade = ({ session, onLogout, isCurrent }: { session: Session, onLo
           <div className="flex items-center gap-2">
             <h3 className="font-bold text-text-primary uppercase tracking-wide text-sm">{label}</h3>
             {isCurrent && (
-               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-green-700 text-white shadow-sm">{t('settings:sessions_page.current')}</span>
+               <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-green-700 text-white shadow-sm">{t('settings:sessions_page.current')}</span>
             )}
           </div>
           
-          <div className="font-mono text-xs text-text-secondary mt-1 space-y-0.5 opacity-80">
+          <div className="font-mono text-xs text-text-secondary mt-1 space-y-0.5">
             <p>{t('settings:sessions_page.ip')} <span className="text-text-primary">{session.ipAddress}</span></p>
             <p>{t('settings:sessions_page.last_ping')} {new Date(session.lastUsedAt).toLocaleString()}</p>
           </div>
@@ -201,7 +201,7 @@ export default function SessionManagerPage() {
           </Link>
           <div className="flex flex-col items-end">
              <h1 className="text-xl font-black uppercase tracking-widest text-text-primary">{t('settings:sessions_page.title')}</h1>
-             <p className="text-[10px] font-mono text-text-secondary uppercase">{t('settings:sessions_page.subtitle')}</p>
+             <p className="text-[11px] font-mono text-text-secondary uppercase">{t('settings:sessions_page.subtitle')}</p>
           </div>
       </div>
 
@@ -213,7 +213,7 @@ export default function SessionManagerPage() {
           <FiLink size={18} />
           {t('settings:sessions_page.link_button')}
         </button>
-        <p className="mt-2 text-center text-[10px] font-mono uppercase tracking-widest text-text-secondary/70">
+        <p className="mt-2 text-center text-[11px] font-mono uppercase tracking-widest text-text-secondary">
           {t('settings:sessions_page.link_button_hint')}
         </p>
 

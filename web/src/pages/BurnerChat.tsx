@@ -204,7 +204,7 @@ export default function BurnerChat() {
     return (
       <div className="flex h-full w-full items-center justify-center p-4">
         <div className="bg-red-500/10 text-red-500 p-4 rounded-xl border border-red-500/20 max-w-md text-center">
-          <h2 className="text-xl font-bold mb-2">Burner Session Failed</h2>
+          <h2 className="text-xl font-bold mb-2">{t('chat:burner.failed_title')}</h2>
           <p>{error}</p>
         </div>
       </div>
@@ -216,7 +216,7 @@ export default function BurnerChat() {
       <div className="flex h-full w-full items-center justify-center">
         <div className="animate-pulse flex flex-col items-center">
           <div className="w-12 h-12 border-4 border-accent border-t-transparent rounded-full animate-spin mb-4"></div>
-          <p className="text-text-secondary">Establishing Quantum-Secure Burner Session...</p>
+          <p className="text-text-secondary">{t('chat:burner.establishing')}</p>
         </div>
       </div>
     );
@@ -228,9 +228,9 @@ export default function BurnerChat() {
         <div>
           <h1 className="text-lg font-bold text-text-primary flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-            Burner Session
+            {t('chat:burner.session_title')}
           </h1>
-          <p className="text-xs text-text-secondary">RAM-Only &bull; PQ-DR Encrypted</p>
+          <p className="text-xs text-text-secondary">{t('chat:burner.session_meta')}</p>
         </div>
       </header>
 
@@ -301,7 +301,7 @@ export default function BurnerChat() {
 
       <footer className="p-2 pb-safe md:p-4 bg-bg-surface/50 border-t border-border">
         {isUploading && (
-           <div className="text-xs text-accent mb-2 px-2 animate-pulse">Uploading encrypted attachment...</div>
+           <div className="text-xs text-accent mb-2 px-2 animate-pulse motion-reduce:animate-none">{t('chat:burner.uploading')}</div>
         )}
         <form onSubmit={handleSend} className="flex gap-2 items-center bg-bg-main border border-border rounded-full pr-2 pl-1 py-1">
           <button
@@ -318,8 +318,13 @@ export default function BurnerChat() {
             className="hidden" 
           />
           
+          <label htmlFor="burner-message-input" className="sr-only">{t('chat:burner.placeholder')}</label>
           <input
+            id="burner-message-input"
+            name="burnerMessage"
             type="text"
+            autoComplete="off"
+            enterKeyHint="send"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={t('chat:burner.placeholder')}

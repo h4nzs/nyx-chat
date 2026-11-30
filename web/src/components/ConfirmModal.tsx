@@ -24,6 +24,8 @@ const ConfirmModal = () => {
       footer={(
         <>
           <button
+            type="button"
+            autoFocus
             onClick={() => {
               onCancel?.();
               hideConfirm();

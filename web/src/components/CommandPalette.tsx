@@ -15,6 +15,7 @@ export default function CommandPalette() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeItemRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const filteredCommands = useMemo(() => {
     if (!searchQuery) return commands;
@@ -78,6 +79,26 @@ export default function CommandPalette() {
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm"
           />
           <motion.div
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('cmd_palette.title')}
+            onKeyDown={(event) => {
+              if (event.key !== 'Tab') return;
+              const focusable = Array.from(
+                panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []
+              );
+              if (focusable.length === 0) return;
+              const first = focusable[0];
+              const last = focusable[focusable.length - 1];
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last?.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first?.focus();
+              }
+            }}
             initial={{ opacity: 0, scale: 0.95, y: -20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
@@ -93,7 +114,7 @@ export default function CommandPalette() {
               <div className="flex items-center justify-between px-4 py-2 bg-accent/10 border-b border-accent/20">
                 <div className="flex items-center gap-2 text-accent">
                   <FiTerminal size={14} />
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider">{t('cmd_palette.title')}</span>
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider">{t('cmd_palette.title')}</span>
                 </div>
                 <div className="flex gap-1.5">
                   <div className="w-2.5 h-2.5 rounded-full bg-red-500/50"></div>
@@ -108,6 +129,7 @@ export default function CommandPalette() {
                 <input
                   ref={inputRef}
                   type="text"
+                  aria-label={t('cmd_palette.placeholder')}
                   placeholder={t('cmd_palette.placeholder')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -138,7 +160,7 @@ export default function CommandPalette() {
                     >
                       <span className="opacity-50">{cmd.icon || <FiTerminal />}</span>
                       <span className="flex-1 uppercase tracking-tight">{cmd.name}</span>
-                      {index === selectedIndex && <span className="text-[10px] animate-pulse">{t('cmd_palette.running')}</span>}
+                      {index === selectedIndex && <span className="text-[11px] animate-pulse">{t('cmd_palette.running')}</span>}
                     </button>
                   ))
                 ) : (
@@ -149,7 +171,7 @@ export default function CommandPalette() {
               </div>
               
               {/* Footer */}
-              <div className="px-4 py-1.5 bg-accent/5 border-t border-accent/10 flex justify-between text-[10px] font-mono text-accent/50 uppercase">
+              <div className="px-4 py-1.5 bg-accent/5 border-t border-accent/10 flex justify-between text-[11px] font-mono text-accent/50 uppercase">
                  <span>v2.4.0-stable</span>
                  <span>{t('cmd_palette.ready')}</span>
               </div>

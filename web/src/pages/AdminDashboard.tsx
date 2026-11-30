@@ -112,27 +112,27 @@ export default function AdminDashboard() {
           {/* Grid Statistik */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
             <div className="bg-bg-surface p-6 rounded-xl border border-text-secondary/10 shadow-lg">
-              <h3 className="text-xs font-bold opacity-50 mb-2 tracking-wider">VPS RAM USAGE</h3>
+              <h3 className="text-xs font-bold opacity-50 mb-2 tracking-wider">{t('vps_ram')}</h3>
               <p className="text-xl font-bold">{metrics?.vps.ramUsage}</p>
-              <p className="text-xs text-text-secondary mt-2">Uptime: {metrics?.vps.uptime}</p>
+              <p className="text-xs text-text-secondary mt-2">{t('uptime')} {metrics?.vps.uptime}</p>
             </div>
             <div className="bg-bg-surface p-6 rounded-xl border border-text-secondary/10 shadow-lg">
-              <h3 className="text-xs font-bold opacity-50 mb-2 tracking-wider">ACTIVE DATABASE</h3>
+              <h3 className="text-xs font-bold opacity-50 mb-2 tracking-wider">{t('active_db')}</h3>
               <div className="flex justify-between items-end">
                  <div>
                     <p className="text-2xl font-bold">{metrics?.db.totalUsers}</p>
-                    <p className="text-xs text-text-secondary">Users</p>
+                    <p className="text-xs text-text-secondary">{t('users')}</p>
                  </div>
                  <div className="text-right">
                     <p className="text-xl font-bold text-accent">{metrics?.db.totalMessages}</p>
-                    <p className="text-xs text-text-secondary">Messages</p>
+                    <p className="text-xs text-text-secondary">{t('messages')}</p>
                  </div>
               </div>
             </div>
             <div className="bg-bg-surface p-6 rounded-xl border border-text-secondary/10 shadow-lg">
-              <h3 className="text-xs font-bold opacity-50 mb-2 tracking-wider">R2 STORAGE</h3>
+              <h3 className="text-xs font-bold opacity-50 mb-2 tracking-wider">{t('storage')}</h3>
               <p className="text-2xl font-bold text-blue-400">{metrics?.storage.totalSizeMB}</p>
-              <p className="text-xs text-text-secondary mt-2">{metrics?.storage.totalFiles} Files</p>
+              <p className="text-xs text-text-secondary mt-2">{metrics?.storage.totalFiles} {t('files')}</p>
             </div>
           </div>
 
@@ -181,7 +181,7 @@ export default function AdminDashboard() {
                           <div className="text-xs text-text-secondary">
                             <span className="opacity-60">{t('reason', 'Reason:')}</span> <span className="font-mono text-text-secondary">{bannedUser.banReason}</span>
                           </div>
-                          <div className="text-[10px] text-text-secondary mt-1 opacity-50">
+                          <div className="text-[11px] text-text-secondary mt-1 opacity-50">
                             {t('banned', 'Banned:')} {new Date(bannedUser.bannedAt).toLocaleString()}
                           </div>
                         </div>

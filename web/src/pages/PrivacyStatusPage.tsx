@@ -20,9 +20,9 @@ import {
  */
 
 const STATE_STYLE: Record<PrivacyEvidence, string> = {
-  active: 'text-green-500 border-green-500/40 bg-green-500/10',
-  configured: 'text-amber-500 border-amber-500/40 bg-amber-500/10',
-  off: 'text-red-400 border-red-400/40 bg-red-400/10',
+  active: 'text-green-800 dark:text-green-400 border-green-500/40 bg-green-500/10',
+  configured: 'text-amber-800 dark:text-amber-400 border-amber-500/40 bg-amber-500/10',
+  off: 'text-red-700 dark:text-red-400 border-red-400/40 bg-red-400/10',
   unknown: 'text-text-secondary border-white/10 bg-bg-main',
 };
 

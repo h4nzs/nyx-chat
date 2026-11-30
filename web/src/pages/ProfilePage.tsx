@@ -149,9 +149,9 @@ export default function ProfilePage() {
               <div className="relative mx-auto w-40 h-40 mb-4">
                 <div className="w-full h-full rounded-full p-2 bg-bg-main shadow-neu-pressed dark:shadow-neu-pressed-dark">
                   {profile.avatarUrl ? (
-                    <img 
+                    <img width="160" height="160" loading="lazy" decoding="async"
                       src={toAbsoluteUrl(profile.avatarUrl)}
-                      alt={profile.name || "Profile"} 
+                      alt={profile.name || t('common:page_titles.profile')}
                       className="w-full h-full rounded-full object-cover"
                     />
                   ) : (
@@ -166,7 +166,7 @@ export default function ProfilePage() {
 
               <h2 className="text-xl font-black text-text-primary uppercase tracking-tight">{profile.name}</h2>
               {profileUser.isVerified && (
-                <div className="mt-2 inline-block px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] font-bold tracking-widest uppercase">
+                <div className="mt-2 inline-block px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[11px] font-bold tracking-widest uppercase">
                   {t('common:profile.verified_operator')}
                 </div>
               )}
@@ -202,9 +202,12 @@ export default function ProfilePage() {
               
               <div className="space-y-6">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold uppercase text-text-secondary ml-1">{t('settings:identity.display_name')}</label>
+                  <label htmlFor="profile-display-name" className="text-xs font-bold uppercase text-text-secondary ml-1">{t('settings:identity.display_name')}</label>
                   <input
+                    id="profile-display-name"
+                    name="name"
                     type="text"
+                    autoComplete="name"
                     value={name}
                     disabled={!isEditing}
                     onChange={(e) => setName(e.target.value)}
@@ -213,8 +216,10 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold uppercase text-text-secondary ml-1">{t('settings:identity.bio')}</label>
+                  <label htmlFor="profile-bio" className="text-xs font-bold uppercase text-text-secondary ml-1">{t('settings:identity.bio')}</label>
                   <textarea
+                    id="profile-bio"
+                    name="bio"
                     value={bio}
                     disabled={!isEditing}
                     onChange={(e) => setBio(e.target.value)}
@@ -233,7 +238,7 @@ export default function ProfilePage() {
               <h3 className="text-xs font-black uppercase tracking-widest text-text-secondary mb-4">
                 {t('settings:profile_page.public_key')}
               </h3>
-              <div className="font-mono text-[10px] leading-relaxed text-text-secondary break-all bg-black/5 dark:bg-black/20 p-4 rounded-lg border border-black/5 dark:border-white/5 shadow-neu-pressed dark:shadow-neu-pressed-dark">
+              <div className="font-mono text-[11px] leading-relaxed text-text-secondary break-all bg-black/5 dark:bg-black/20 p-4 rounded-lg border border-black/5 dark:border-white/5 shadow-neu-pressed dark:shadow-neu-pressed-dark">
                 {profileUser.publicKey || t('common:profile.key_not_generated')}
               </div>
               {isMe && (

@@ -133,7 +133,7 @@ export function ContactRow({
     >
       <div className="relative">
         {avatarUrl ? (
-          <img
+          <img width="40" height="40" loading="lazy" decoding="async"
             src={toAbsoluteUrl(avatarUrl)}
             className={`w-10 h-10 rounded-full object-cover transition-all ${isSelected ? 'grayscale-0' : 'grayscale opacity-80'}`}
             alt={name}
@@ -167,10 +167,10 @@ export function ContactRow({
       </div>
       <span
         title={contact.trust === 'verified' ? t('common:contact_trust_verified') : t('common:contact_trust_known')}
-        className={`flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full shrink-0 ${
+        className={`flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide px-2 py-1 rounded-full shrink-0 ${
           contact.trust === 'verified'
             ? 'text-green-600 bg-green-500/10 dark:text-green-400'
-            : 'text-text-secondary bg-black/5 dark:bg-white/5'
+            : 'text-text-primary bg-black/5 dark:bg-white/5'
         }`}
       >
         {contact.trust === 'verified' ? (
