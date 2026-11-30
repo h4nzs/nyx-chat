@@ -526,7 +526,7 @@ export default function SettingsPage() {
                   {/* ID (Read Only) */}
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
-                       <label className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.anonymous_id')}</label>
+                       <p className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.anonymous_id')}</p>
                        {user.isVerified ? (
                          <span className="text-[11px] bg-emerald-500/10 text-emerald-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1">
                            <FiShield size={10} /> {t('settings:identity.verified')}
@@ -647,7 +647,7 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="mt-6 flex items-center justify-between">
-                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary/50">{t('settings:power.status')}</span>
+                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary">{t('settings:power.status')}</span>
                 <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent shadow-neu-icon">
                    <FiHeart className="fill-current" />
                 </div>
@@ -682,7 +682,7 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="mt-6 flex items-center justify-between">
-                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary/50">{t('settings:pro.status')}</span>
+                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary">{t('settings:pro.status')}</span>
                 <div className={`px-3 py-1 rounded font-bold uppercase tracking-wider text-[11px] flex items-center gap-1 ${user?.subscriptionTier === 'SUBSCRIBER' ? 'bg-yellow-500/10 text-yellow-800 dark:text-yellow-300' : 'bg-black/5 dark:bg-white/5 text-text-secondary'}`}>
                   {user?.subscriptionTier === 'SUBSCRIBER' ? t('settings:pro.active_pro') : t('settings:pro.free_tier')}
                 </div>
@@ -804,7 +804,7 @@ export default function SettingsPage() {
                 <div
                   className={clsx(
                     'flex items-center gap-2 px-3 text-[11px] font-bold uppercase tracking-wider',
-                    coverTrafficMaster ? 'text-emerald-500' : 'text-text-secondary/60'
+                    coverTrafficMaster ? 'text-emerald-500' : 'text-text-secondary'
                   )}
                 >
                   <span
@@ -1010,9 +1010,9 @@ export default function SettingsPage() {
                 )}
                 </div>             
              <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
-                <ActionButton label={t('settings:support.help_center')} icon={FiHelpCircle} onClick={() => window.open('https://nyx-app.my.id/help', '_blank')} />
+                <ActionButton label={t('settings:support.help_center')} icon={FiHelpCircle} onClick={() => window.open('https://nyx-app.my.id/help', '_blank', 'noopener,noreferrer')} />
                 <ActionButton label={t('settings:support.report_bug')} icon={FiFlag} onClick={() => setShowReportModal(true)} />
-                <ActionButton label={t('settings:support.legal')} icon={FiShield} onClick={() => window.open('https://nyx-app.my.id/privacy', '_blank')} />
+                <ActionButton label={t('settings:support.legal')} icon={FiShield} onClick={() => window.open('https://nyx-app.my.id/privacy', '_blank', 'noopener,noreferrer')} />
              </div>
           </ControlModule>
         </div>

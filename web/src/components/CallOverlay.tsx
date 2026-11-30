@@ -45,7 +45,7 @@ const RemoteStream = ({ userId, stream, isVideo, profile }: { userId: UserId, st
            <audio ref={audioRef} autoPlay />
            <div className="relative">
               {avatarUrl ? (
-                <img width="80" height="80" loading="lazy" decoding="async" src={toAbsoluteUrl(avatarUrl)} alt={name} className="w-20 h-20 rounded-full object-cover mb-2 border-2 border-accent/30 shadow-lg" />
+                <img width="80" height="80" loading="eager" decoding="async" src={toAbsoluteUrl(avatarUrl)} alt={name} className="w-20 h-20 rounded-full object-cover mb-2 border-2 border-accent/30 shadow-lg" />
               ) : (
                 <DefaultAvatar name={name} id={userId} className="w-20 h-20 mb-2 border-2 border-accent/30 shadow-lg text-2xl" />
               )}
@@ -318,7 +318,7 @@ export default function CallOverlay() {
             <div className="relative mb-6">
               <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-accent/50">
                 {profileAvatar ? (
-                  <img loading="lazy" decoding="async" src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
+                  <img width="96" height="96" loading="eager" decoding="async" src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
                 ) : (
                   <DefaultAvatar name={profileName} id={mainRemoteUser.id} className="w-full h-full text-3xl" />
                 )}
@@ -327,7 +327,7 @@ export default function CallOverlay() {
             </div>
             
             <h3 className="text-xl font-bold text-text-primary mb-1 tracking-tight">{profileName}</h3>
-            <p className="text-text-secondary mb-8 text-sm uppercase font-black tracking-widest opacity-60">
+            <p className="text-text-secondary mb-8 text-sm uppercase font-black tracking-widest">
               {isVideoCall ? t('chat:calls.incoming_video') : t('chat:calls.incoming_voice')}
             </p>
 
@@ -413,7 +413,7 @@ export default function CallOverlay() {
                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10">
                   <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-accent animate-pulse shadow-2xl mb-6">
                     {profileAvatar ? (
-                      <img loading="lazy" decoding="async" src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
+                      <img width="128" height="128" loading="eager" decoding="async" src={profileAvatar} alt={profileName} className="w-full h-full object-cover" />
                     ) : (
                       <DefaultAvatar name={profileName} id={mainRemoteUser.id} className="w-full h-full" />
                     )}

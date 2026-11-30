@@ -190,7 +190,7 @@ export default function UserInfoModal() {
           </div>
 
           <div className="w-full text-left">
-             <label className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2 mb-1 block">{t('common:profile.bio_data')}</label>
+             <p className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2 mb-1 block">{t('common:profile.bio_data')}</p>
              <div className="
                w-full p-4 rounded-xl min-h-[80px]
                bg-bg-main text-text-primary text-sm font-medium
@@ -205,7 +205,7 @@ export default function UserInfoModal() {
             <div className="flex items-center justify-between p-4 rounded-xl bg-bg-main shadow-neu-pressed dark:shadow-neu-pressed-dark border border-text-secondary/10">
               <div className="flex flex-col gap-0.5">
                 <span className="font-bold text-sm uppercase tracking-wider text-text-primary">{t('modals:user_info.pq_status')}</span>
-                <span className="text-[11px] text-text-secondary opacity-60">{t('modals:user_info.pq_desc')}</span>
+                <span className="text-[11px] text-text-secondary">{t('modals:user_info.pq_desc')}</span>
               </div>
               <div className="p-2 rounded-full bg-green-500/20 text-green-500">
                 <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>

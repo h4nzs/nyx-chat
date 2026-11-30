@@ -195,7 +195,7 @@ export default function PqDeviceBenchPage() {
           <p className="text-sm text-text-secondary leading-relaxed">
             {t('pq_bench.desc')}
           </p>
-          <p className="text-xs text-text-secondary/80 font-mono">
+          <p className="text-xs text-text-secondary font-mono">
             {t('pq_bench.battery')} {batteryNow ? `${formatPercent(batteryNow.level)} (${batteryNow.charging ? t('pq_bench.battery_charging') : t('pq_bench.battery_on')})` : t('pq_bench.battery_unavailable')}
           </p>
         </div>

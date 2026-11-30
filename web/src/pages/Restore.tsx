@@ -229,7 +229,7 @@ export default function RestorePage() {
                 required
               />
               {isVerifyMode && (
-                <p className="text-[11px] text-text-secondary mt-2 leading-relaxed opacity-70 italic">
+                <p className="text-[11px] text-text-secondary mt-2 leading-relaxed italic">
                   * {t('auth:subtitles.login_desc')}
                 </p>
               )}

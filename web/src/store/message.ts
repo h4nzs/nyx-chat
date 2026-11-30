@@ -2450,15 +2450,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
 
       const previousLock = incomingMessageLocks.get(conversationId) || Promise.resolve();
-      let release: () => void;
-      const currentLock = new Promise<void>(resolve => { release = resolve; });
+      const { promise: currentLock, resolve: release } = Promise.withResolvers<void>();
       incomingMessageLocks.set(conversationId, currentLock);
 
       try {
           await previousLock;
           return await get().doAddIncomingMessage(conversationId, message);
       } finally {
-          release!();
+          release();
           if (incomingMessageLocks.get(conversationId) === currentLock) {
               incomingMessageLocks.delete(conversationId);
           }

@@ -3,8 +3,8 @@ import { useCommandPaletteStore, Command } from '@store/commandPalette';
 import { useShallow } from 'zustand/react/shallow';
 import { FiSearch, FiTerminal, FiChevronRight } from 'react-icons/fi';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useGlobalEscape } from '../hooks/useGlobalEscape';
 import { useTranslation } from 'react-i18next';
+import FullScreenDialog from './ui/FullScreenDialog';
 
 export default function CommandPalette() {
   const { t } = useTranslation(['common']);
@@ -39,8 +39,6 @@ export default function CommandPalette() {
     activeItemRef.current?.scrollIntoView({ block: 'nearest' });
   }, [selectedIndex]);
 
-  useGlobalEscape(() => { if (isOpen) close(); });
-
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen || filteredCommands.length === 0) return;
@@ -70,40 +68,21 @@ export default function CommandPalette() {
   return (
     <AnimatePresence>
       {isOpen && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={close}
-            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm"
-          />
+        <FullScreenDialog
+          label={t('cmd_palette.title')}
+          onClose={close}
+          // Klik di luar panel menutup palette, seperti overlay lama; klik pada
+          // isi dialog punya target berbeda sehingga tidak ikut menutup.
+          onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 backdrop-blur-sm"
+        >
           <motion.div
             ref={panelRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('cmd_palette.title')}
-            onKeyDown={(event) => {
-              if (event.key !== 'Tab') return;
-              const focusable = Array.from(
-                panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []
-              );
-              if (focusable.length === 0) return;
-              const first = focusable[0];
-              const last = focusable[focusable.length - 1];
-              if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last?.focus();
-              } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first?.focus();
-              }
-            }}
             initial={{ opacity: 0, scale: 0.95, y: -20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
             transition={{ type: "spring", bounce: 0, duration: 0.3 }}
-            className="fixed top-[15vh] left-1/2 -translate-x-1/2 z-50 w-full max-w-xl px-4"
+            className="mt-[15vh] w-full max-w-xl px-4"
           >
             <div className="
               relative overflow-hidden rounded-lg
@@ -177,7 +156,7 @@ export default function CommandPalette() {
               </div>
             </div>
           </motion.div>
-        </>
+        </FullScreenDialog>
       )}
     </AnimatePresence>
   );

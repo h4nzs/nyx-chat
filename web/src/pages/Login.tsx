@@ -366,7 +366,7 @@ export default function Login() {
                     </div>
                     <div className="text-left">
                         <p className="font-bold text-sm">{t('auth:buttons.restore_phrase')}</p>
-                        <p className="text-[11px] text-text-secondary uppercase tracking-tight opacity-60">{t('auth:recovery_options.identity_only')}</p>
+                        <p className="text-[11px] text-text-secondary uppercase tracking-tight">{t('auth:recovery_options.identity_only')}</p>
                     </div>
                 </div>
                 <FiLock size={16} className="text-text-secondary opacity-20 group-hover:opacity-100" />
@@ -385,7 +385,7 @@ export default function Login() {
                     </div>
                     <div className="text-left">
                         <p className="font-bold text-sm">{t('auth:link.entry_title')}</p>
-                        <p className="text-[11px] text-text-secondary uppercase tracking-tight opacity-60">{t('auth:link.entry_desc')}</p>
+                        <p className="text-[11px] text-text-secondary uppercase tracking-tight">{t('auth:link.entry_desc')}</p>
                     </div>
                 </div>
                 <FiCpu size={16} className="text-text-secondary opacity-20 group-hover:opacity-100" />
@@ -406,7 +406,7 @@ export default function Login() {
                     </div>
                     <div className="text-left">
                         <p className="font-bold text-sm">{t('settings:data.restore_backup')}</p>
-                        <p className="text-[11px] text-text-secondary uppercase tracking-tight opacity-60">{t('auth:recovery_options.from_backup_file')}</p>
+                        <p className="text-[11px] text-text-secondary uppercase tracking-tight">{t('auth:recovery_options.from_backup_file')}</p>
                     </div>
                 </div>
                 <FiShield size={16} className="text-text-secondary opacity-20 group-hover:opacity-100" />

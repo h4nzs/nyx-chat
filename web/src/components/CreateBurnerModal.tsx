@@ -94,7 +94,7 @@ export default function CreateBurnerModal({ onClose }: Props) {
               <span className="text-sm font-mono text-red-500">{error}</span>
             ) : (
               <div className="w-full relative">
-                 <div className="text-xs font-mono text-text-secondary break-all truncate overflow-hidden whitespace-nowrap opacity-60 px-2">
+                 <div className="text-xs font-mono text-text-secondary break-all truncate overflow-hidden whitespace-nowrap px-2">
                     {link}
                  </div>
               </div>

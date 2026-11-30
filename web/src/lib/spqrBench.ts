@@ -75,7 +75,7 @@ function peakHeap(): number {
 
 function summarize(samples: number[]): SpqrStepTiming {
   if (samples.length === 0) return { meanMs: 0, p50Ms: 0, p95Ms: 0 };
-  const sorted = [...samples].sort((a, b) => a - b);
+  const sorted = samples.toSorted((a, b) => a - b);
   const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
   const at = (fraction: number) => {
     const index = Math.min(sorted.length - 1, Math.floor(fraction * sorted.length));

@@ -86,7 +86,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             </button>
           </div>
 
-          <div className="absolute bottom-8 text-[11px] text-text-secondary/30 font-mono uppercase tracking-[0.3em]">
+          <div className="absolute bottom-8 text-[11px] text-text-secondary font-mono uppercase tracking-[0.3em]">
             {t('error_boundary.footer')}
           </div>
         </div>

@@ -149,7 +149,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
                {file?.type.startsWith('video/') ? (
                  <video src={safePreviewUrl} className="w-full h-full object-contain" controls />
                ) : (
-                 <img loading="lazy" decoding="async" src={safePreviewUrl} alt={t('common:defaults.preview', 'Preview')} className="w-full h-full object-contain" />
+                 <img width="400" height="192" loading="lazy" decoding="async" src={safePreviewUrl} alt={t('common:defaults.preview', 'Preview')} className="w-full h-full object-contain" />
                )}
                
                <div className="absolute top-2 right-2 flex items-center gap-2 opacity-100 transition-opacity">

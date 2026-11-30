@@ -136,7 +136,7 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
             {message.isViewOnce ? (
               <div className="p-3 bg-black/20 rounded-xl flex items-center justify-center min-w-[160px] my-1 mx-2 border border-text-secondary/10">
                 {message.isViewed ? (
-                  <div className="flex items-center gap-2 text-text-secondary/50 italic select-none">
+                  <div className="flex items-center gap-2 text-text-secondary italic select-none">
                     <FiEyeOff size={18} />
                     <span className="text-sm font-medium">{t('messages.opened', 'Opened')}</span>
                   </div>
@@ -230,7 +230,7 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
         "absolute bottom-2 right-2 bg-black/40 backdrop-blur-sm px-1.5 py-0.5 rounded text-white shadow-sm": isImage && !message.content && !message.isViewOnce,
         "justify-end": !isImage || message.content || message.isViewOnce,
         "text-white/80": isOwn && (!isImage || message.content || message.isViewOnce),
-        "text-text-secondary/80": !isOwn && (!isImage || message.content || message.isViewOnce)
+        "text-text-secondary": !isOwn && (!isImage || message.content || message.isViewOnce)
       })}>
         {message.isViewOnce && <FiEye size={12} className="opacity-70" />}
         {message.isSilent && <FiVolumeX size={12} className="opacity-60 text-text-secondary" title={t('messages.sent_silently')} />}

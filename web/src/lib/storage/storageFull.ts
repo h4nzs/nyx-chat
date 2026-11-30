@@ -42,7 +42,7 @@ export function selectOldestMessages(
   keepNewest = STORAGE_PRUNE_KEEP_NEWEST,
 ): MessageRow[] {
   if (count <= 0) return [];
-  const sorted = [...rows].sort((left, right) => {
+  const sorted = rows.toSorted((left, right) => {
     const byTime = timestampOf(left) - timestampOf(right);
     if (byTime !== 0) return byTime;
     return left.id.localeCompare(right.id);

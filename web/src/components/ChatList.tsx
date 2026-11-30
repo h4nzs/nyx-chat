@@ -77,7 +77,7 @@ const UserProfile = memo(function UserProfile() {
         >
           <div className="relative flex-shrink-0">
             {profile.avatarUrl ? (
-              <img width="40" height="40" loading="lazy" decoding="async"
+              <img width="40" height="40" loading="eager" decoding="async"
                 src={toAbsoluteUrl(profile.avatarUrl)} 
                 alt={t('common:defaults.avatar', 'Avatar')} 
                 className="w-10 h-10 rounded-full object-cover shadow-neu-flat dark:shadow-neu-flat-dark border-2 border-bg-main group-hover:border-accent transition-colors" 
@@ -147,7 +147,7 @@ const SearchResultItem = ({ user, onSelect }: { user: User, onSelect: (user: Use
       "
     >
       {profile.avatarUrl ? (
-        <img width="40" height="40" loading="lazy" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar', 'Avatar')} className="w-10 h-10 rounded-full bg-secondary object-cover" />
+        <img width="40" height="40" loading="eager" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar', 'Avatar')} className="w-10 h-10 rounded-full bg-secondary object-cover" />
       ) : (
         <DefaultAvatar name={displayName} id={user.id} className="w-10 h-10 shadow-sm" />
       )}
@@ -364,7 +364,7 @@ const ConversationItem = memo(function ConversationItem({
                 )}
               </div>
               {conversation.lastMessage && (
-                <p className="text-[11px] font-medium text-text-secondary flex-shrink-0 opacity-80">
+                <p className="text-[11px] font-medium text-text-secondary flex-shrink-0">
                   {formatConversationTime(conversation.lastMessage.sentAt ? new Date(conversation.lastMessage.sentAt).toISOString() : conversation.lastMessage.createdAt)}
                 </p>
               )}
@@ -373,7 +373,7 @@ const ConversationItem = memo(function ConversationItem({
             <div className="flex justify-between items-center">
               <div className={clsx(
                 "text-xs truncate max-w-[85%]",
-                isUnread ? 'font-bold text-text-primary' : 'text-text-secondary opacity-80',
+                isUnread ? 'font-bold text-text-primary' : 'text-text-secondary',
                 cloakClass
               )}>
                 {previewText}
@@ -519,7 +519,7 @@ export default function ChatList() {
               bg-bg-main text-text-primary font-medium
               shadow-neu-pressed dark:shadow-neu-pressed-dark
               focus:ring-2 focus:ring-accent/50 outline-none
-              transition-all placeholder:text-text-secondary/50
+              transition-all placeholder:text-text-secondary
             "
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

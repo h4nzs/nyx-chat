@@ -65,7 +65,7 @@ function markUnreadCounted(messageId: string): void {
 }
 
 const sortConversations = (list: Conversation[], currentUserId: string | undefined) =>
-  [...list].sort((a, b) => {
+  list.toSorted((a, b) => {
     // First, sort by pinned status (pinned conversations first)
     const aIsPinned = a.participants.some(p => p.id === currentUserId && p.isPinned);
     const bIsPinned = b.participants.some(p => p.id === currentUserId && p.isPinned);

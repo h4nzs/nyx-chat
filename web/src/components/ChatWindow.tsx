@@ -231,7 +231,7 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
           <div className="relative">
              <div className="w-10 h-10 rounded-full shadow-neu-pressed dark:shadow-neu-pressed-dark border-2 border-bg-main p-0.5">
                 {avatarUrl ? (
-                  <img width="40" height="40" loading="lazy" decoding="async"
+                  <img width="40" height="40" loading="eager" decoding="async"
                     src={toAbsoluteUrl(avatarUrl)}
                     alt={t('common:defaults.avatar', 'Avatar')}
                     className={clsx("w-full h-full rounded-full object-cover", cloakClass)}
@@ -252,7 +252,7 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
               <p className={clsx("font-bold text-text-primary text-sm group-hover:text-accent transition-colors", cloakClass)}>{title}</p>
               {isConvVerified && <FiShield className="text-accent w-3 h-3" />}
             </div>
-            <p className="text-xs text-text-secondary opacity-70">
+            <p className="text-xs text-text-secondary">
               {getStatus()}
             </p>
           </div>

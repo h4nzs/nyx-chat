@@ -42,6 +42,10 @@ function throttle<Args extends unknown[]>(func: (...args: Args) => void, limit: 
   };
 }
 
+// `field-sizing: content` is Baseline since 2026; keep the scrollHeight
+// fallback for older browsers instead of shipping a second auto-grow layout.
+const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
+
 const EditPreview = () => {
   const { t } = useTranslation('chat');
   const { editingMessage, setEditingMessage } = useMessageInputStore(useShallow(s => ({ editingMessage: s.editingMessage, setEditingMessage: s.setEditingMessage })));
@@ -511,7 +515,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
                             <div key={staged.id} className="relative w-20 h-20 flex-shrink-0 rounded-xl shadow-neumorphic-concave overflow-hidden border border-text-secondary/10 group bg-bg-main">
                                 {isImage && url ? (
                                     <>
-                                      <img loading="lazy" decoding="async" src={url} alt={t('common:defaults.preview')} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
+                                      <img width="80" height="80" loading="lazy" decoding="async" src={url} alt={t('common:defaults.preview')} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
                                       <div className="absolute top-1 left-1 flex items-center gap-1 z-10">
                                           <button type="button" onClick={(e) => { e.preventDefault(); setPaintTarget({ id: staged.id, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiEdit3 size={12} /></button>
                                           <button type="button" onClick={(e) => { e.preventDefault(); setCropTarget({ id: staged.id, url, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiCrop size={12} /></button>
@@ -602,7 +606,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
               ref={inputRef}
               rows={1}
               onChange={handleTextChange}
-              onInput={(event) => {
+              onInput={supportsFieldSizing ? undefined : (event) => {
                 const el = event.currentTarget;
                 el.style.height = 'auto';
                 el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
@@ -618,7 +622,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
               disabled={isTextDisabled}
               enterKeyHint="send"
               placeholder={getPlaceholderText()}
-              className="w-full max-h-32 min-h-10 resize-none overflow-y-auto bg-transparent border-none outline-none text-text-primary placeholder:text-text-secondary/50 px-2 py-2 font-medium"
+              className="w-full h-auto max-h-32 min-h-10 resize-none overflow-y-auto bg-transparent border-none outline-none text-text-primary placeholder:text-text-secondary px-2 py-2 font-medium [field-sizing:content]"
             />
           </div>
 

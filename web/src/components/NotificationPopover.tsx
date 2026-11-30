@@ -33,7 +33,7 @@ const NotificationItem = ({ notification }: { notification: { message: string, t
       </div>
       <div>
         <p className="text-sm font-medium text-text-primary">{notification.message}</p>
-        <p className="text-[11px] font-mono text-text-secondary mt-1 opacity-60">{timeAgo(notification.timestamp)}</p>
+        <p className="text-[11px] font-mono text-text-secondary mt-1">{timeAgo(notification.timestamp)}</p>
       </div>
     </div>
   );
@@ -69,7 +69,7 @@ const NotificationPopover = () => {
       </div>
       <div className="max-h-96 overflow-y-auto p-2 space-y-2">
         {notifications.length === 0 ? (
-          <p className="p-4 text-center text-xs font-mono text-text-secondary opacity-60">{t('notifications.empty')}</p>
+          <p className="p-4 text-center text-xs font-mono text-text-secondary">{t('notifications.empty')}</p>
         ) : (
           notifications.map(notif => <NotificationItem key={notif.id} notification={notif} />)
         )}

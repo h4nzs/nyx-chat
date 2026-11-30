@@ -194,7 +194,7 @@ async function defaultParticipant(
   ]);
   const conversations = useConversationStore.getState().conversations;
   // Percakapan 1:1 lebih dulu: username peer 1:1 paling mungkin dibutuhkan.
-  const sorted = [...conversations].sort((a, b) => Number(b.isGroup ?? false) - Number(a.isGroup ?? false));
+  const sorted = conversations.toSorted((a, b) => Number(b.isGroup ?? false) - Number(a.isGroup ?? false));
   for (const conversation of sorted) {
     const participant = conversation.participants?.find((p) => getParticipantUserId(p) === userId);
     if (participant) {

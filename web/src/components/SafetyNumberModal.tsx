@@ -67,7 +67,7 @@ export default function SafetyNumberModal({
               </div>
               
               <div className="w-full mt-6 mb-6">
-                 <label className="text-[11px] font-bold uppercase tracking-widest text-text-secondary mb-2 block text-left pl-2">{t('safety.hash_label')}</label>
+                 <p className="text-[11px] font-bold uppercase tracking-widest text-text-secondary mb-2 block text-left pl-2">{t('safety.hash_label')}</p>
                  <div className="
                    font-mono text-lg tracking-widest text-accent text-center
                    p-4 bg-bg-main rounded-xl shadow-neumorphic-concave

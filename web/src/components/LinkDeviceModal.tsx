@@ -303,7 +303,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
             />
             <span>
               {t('settings:sessions_page.link_include_history', { count: historyCount ?? 0 })}
-              <span className="block text-[11px] leading-relaxed text-text-secondary/80 mt-1">
+              <span className="block text-[11px] leading-relaxed text-text-secondary mt-1">
                 {!historyCount
                   ? t('settings:sessions_page.link_history_empty')
                   : t('settings:sessions_page.link_history_hint')}
@@ -325,7 +325,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
             {t('settings:sessions_page.link_pending_title')}
           </h3>
           {pending.length === 0 ? (
-            <p className="text-xs text-text-secondary/70">
+            <p className="text-xs text-text-secondary">
               {t('settings:sessions_page.link_pending_empty')}
             </p>
           ) : (
@@ -375,7 +375,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
                     >
                       {item.sas ? formatLinkSas(item.sas) : '—— ——'}
                     </p>
-                    <p className="text-[11px] leading-relaxed text-text-secondary/80">
+                    <p className="text-[11px] leading-relaxed text-text-secondary">
                       {item.sas
                         ? t('settings:sessions_page.link_sas_hint')
                         : t('settings:sessions_page.link_sas_unavailable')}
@@ -401,7 +401,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
           )}
         </div>
 
-        <p className="text-[11px] leading-relaxed text-text-secondary/80 flex items-start gap-2">
+        <p className="text-[11px] leading-relaxed text-text-secondary flex items-start gap-2">
           <FiShield size={14} className="mt-0.5 shrink-0" />
           {t('settings:sessions_page.link_single_device_note')}
         </p>

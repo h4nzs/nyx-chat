@@ -165,7 +165,7 @@ export default function AdminDashboard() {
                 
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
                   {bannedUsers.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center h-full text-text-secondary opacity-50">
+                    <div className="flex flex-col items-center justify-center h-full text-text-secondary">
                       <FiUnlock size={32} className="mb-2" />
                       <p>{t('no_active_suspensions', 'No active suspensions')}</p>
                     </div>
@@ -181,7 +181,7 @@ export default function AdminDashboard() {
                           <div className="text-xs text-text-secondary">
                             <span className="opacity-60">{t('reason', 'Reason:')}</span> <span className="font-mono text-text-secondary">{bannedUser.banReason}</span>
                           </div>
-                          <div className="text-[11px] text-text-secondary mt-1 opacity-50">
+                          <div className="text-[11px] text-text-secondary mt-1">
                             {t('banned', 'Banned:')} {new Date(bannedUser.bannedAt).toLocaleString()}
                           </div>
                         </div>

@@ -262,7 +262,7 @@ export default function SessionManagerPage() {
             )})}
             
             {sessions.length === 0 && (
-               <div className="p-8 text-center text-text-secondary opacity-50">
+               <div className="p-8 text-center text-text-secondary">
                   <FiServer size={48} className="mx-auto mb-4" />
                   <p>{t('settings:sessions_page.no_nodes')}</p>
                </div>

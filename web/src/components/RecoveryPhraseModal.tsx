@@ -126,7 +126,7 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
         {/* Mask Layer */}
         {!showPhrase && (
           <div className="absolute inset-0 flex flex-col items-center justify-center z-10 bg-bg-main/95 backdrop-blur-sm rounded-2xl transition-all">
-            <FiShield size={48} className="text-text-secondary/20 mb-4" />
+            <FiShield size={48} className="text-text-secondary mb-4" />
             <button 
               onClick={() => setShowPhrase(true)}
               data-testid="recovery-reveal"
@@ -186,7 +186,7 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
         min-h-[100px] mb-6 font-mono text-sm text-center flex flex-wrap gap-2 justify-center items-center
         border border-text-secondary/10
       ">
-        {selectedIndices.length === 0 && <span className="text-text-secondary/40">{t('modals:recovery.select_words')}</span>}
+        {selectedIndices.length === 0 && <span className="text-text-secondary">{t('modals:recovery.select_words')}</span>}
         {selectedIndices.map((origIdx) => (
            <span key={origIdx} className="px-2 py-1 rounded bg-accent/20 text-accent border border-accent/30">{words[origIdx]}</span>
         ))}

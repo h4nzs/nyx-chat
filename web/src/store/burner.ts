@@ -181,15 +181,14 @@ const roomLocks: Record<string, Promise<void>> = {};
 
 async function withRoomLock<T>(roomId: string, task: () => Promise<T>): Promise<T> {
   const previous = roomLocks[roomId] || Promise.resolve();
-  let release: () => void;
-  const next = new Promise<void>(resolve => { release = resolve; });
+  const { promise: next, resolve: release } = Promise.withResolvers<void>();
   roomLocks[roomId] = previous.then(() => next);
   
   try {
     await previous;
     return await task();
   } finally {
-    release!();
+    release();
   }
 }
 
