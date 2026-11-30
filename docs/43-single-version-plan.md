@@ -362,7 +362,8 @@ prosedur fail-closed saat satu host mati.
 | **E** | kripto: HPKE hybrid X-Wing (**selesai 2026-11-27**, §43.12.4), pengganti Blind RSA (**selesai 2026-11-27**, §43.4.1) | unit + E2E sync anonim (**selesai 2026-11-27**: `web/e2e/privacyPassSync.spec.ts`, stack `test:e2e:ohttp`) |
 | **F** | infra: `docs/10` multi-host, unit systemd per peran, contoh topologi | drill, `scripts/drill-alerts.sh` |
 
-Setiap fase berakhir dengan `pnpm -r run build`, unit test, oxlint, dan CI 13/13.
+Setiap fase berakhir dengan `pnpm -r run build`, unit test, oxlint, dan CI hijau
+(16/16 check pada run `46276243239`, 2026-11-29).
 Fase B dan C menyentuh jalur kripto yang dipakai E2E kritis, jadi masing-masing
 butuh dua putaran E2E penuh sebelum dinyatakan selesai.
 
@@ -396,22 +397,22 @@ Diukur 16 November 2026 dari repo (bukan dari ingatan): **21 berkas spec, 30 `te
 26 tes di suite utama** (a11y dan PIR punya config sendiri), 4 config Playwright,
 dan gate `required-tests.json` dengan `minTotal: 26`.
 
-> **Per 2026-11-28:** 30 berkas spec (PWA config sendiri), `minTotal` 32 karena
-> `pwa.spec.ts` dan config terpisah di-ignore suite utama; `mustPass` 18
-> (chromium) / 30 (chrome), termasuk panic wipe, burner destroyed-after-reload,
-> gerbang versi klien, dan error boundary chunk gagal. PR kini menjalankan
-> **suite inti** (`web/e2e/core-specs.json`, 18 tes) sebagai dua shard paralel,
-> bukan seluruh suite. Per 2026-11-27: 28 berkas spec, `minTotal` 29, `mustPass`
-> 15/19. Angka di tabel bawah adalah potret 16 November; angka hidup ada di
-> `docs/41` §6.5. Himpunan judul tes dikunci
-> `web/e2e/required-tests.snapshot.json` (32/32 per project).
+> **Per 2026-11-30:** 32 berkas spec (PWA/a11y/PIR/storage punya config sendiri),
+> `minTotal` **33** karena `pwa.spec.ts` dan config terpisah di-ignore suite
+> utama; `mustPass` 18 (chromium) / 30 (chrome), termasuk panic wipe, burner
+> destroyed-after-reload, gerbang versi klien, dan error boundary chunk gagal.
+> PR menjalankan **suite inti** (`web/e2e/core-specs.json`, 18 tes di 15 berkas)
+> sebagai dua shard paralel, bukan seluruh suite. Per 2026-11-27: 28 berkas
+> spec, `minTotal` 29, `mustPass` 15/19. Angka di tabel bawah adalah potret
+> 16 November; angka hidup ada di `docs/41` §6.5. Himpunan judul tes dikunci
+> `web/e2e/required-tests.snapshot.json` (33/33 per project).
 
 | Proyek / config | Berkas | Tes | Dijalankan |
 |---|---|---|---|
-| `chromium` (PR) | 30 | 32 | suite inti 15 berkas/18 tes, 2 shard (`test:e2e:core`); lengkap `test:e2e:full` |
-| `chrome` (PR, WebTransport) | 30 | 32 | job `e2e-stack` (suite lengkap, semua layanan); job `e2e-chrome` menjalankan subset `e2e/wt-specs.json` (sidecar + coturn) dengan gate mode inti |
-| `firefox` / `webkit` | 1 tiap engine | 4 | job `e2e-extras` sejak 2026-11-29 (**Firefox saja**, auth + settings, build produksi) + nightly job `browsers` (Firefox + WebKit + a11y; WebKit merah karena OPFS) |
-| `a11y` | 1 | 4 | `playwright.a11y.config.ts` (tanpa reset DB) |
+| `chromium` (PR) | 32 | 33 | suite inti 15 berkas/18 tes, 2 shard (`test:e2e:core`); lengkap `test:e2e:full` |
+| `chrome` (PR, WebTransport) | 32 | 33 | job `e2e-stack` (suite lengkap, semua layanan); job `e2e-chrome` menjalankan subset `e2e/wt-specs.json` (sidecar + coturn) dengan gate mode inti |
+| `firefox` / `webkit` | 3 tiap engine | 5 | job `e2e-extras` sejak 2026-11-29 (**Firefox saja**, auth + settings + fallback WT→WSS, build produksi) + nightly job `browsers` (Firefox + WebKit + a11y). WebKit: 2 lulus + 2 skip beralasan pada run `46276244195`; `transportFallback` belum pernah jalan di CI karena commit-nya belum di-push |
+| `a11y` | 1 | 5 | `playwright.a11y.config.ts` (tanpa reset DB) |
 | `pwa` | 1 | 1 | `playwright.pwa.config.ts` + nightly job `pwa` (build produksi) |
 | `ohttp` | 2 | 2 | `playwright.ohttp.config.ts` (OHTTP hybrid + gate sync Privacy Pass) |
 | `pir` | 1 | 1 | `playwright.pir.config.ts`, job `pir-e2e` di `drills.yml` |
@@ -424,7 +425,7 @@ pun tes baru.
 
 `mustPass` hanya memuat **12 tes (chromium)** dan **15 tes (chrome)** dari 26 saat
 diukur; per 2026-11-24 menjadi 14/17 dari 27, per 2026-11-27 menjadi 15/19 dari
-29, per 2026-11-28 menjadi 18/22, dan per 2026-11-29 menjadi **18/30 dari 32**
+29, per 2026-11-28 menjadi 18/22, dan per 2026-11-30 menjadi **18/30 dari 33**
 (chrome hanya menyisakan `pqBenchThrottle` opt-in dan foto burner R2).
 `minTotal` menjaga *jumlah* dan `mustPass` menjaga identitas, tetapi hanya untuk
 tes yang terdaftar. Konsekuensi yang perlu disadari: tes di luar `mustPass` boleh
@@ -433,8 +434,8 @@ yang judulnya tidak diperiksa — tanpa gate gagal. Di chromium itu mencakup
 `chat`/`transport`/`regression` (memang butuh WebTransport; chromium headless
 tidak punya), `spqr`/`pqV2`/`ohttp`/`call`/`ktLive` (infra opsional), dan
 `pqBenchThrottle` (opt-in `NYX_PQ_THROTTLE=1`). Semuanya punya alasan skip sah,
-jadi bukan pelanggaran — tetapi artinya **lapisan yang dijamin gate hanya 12 dari
-26 tes** (kini 14 dari 27).
+jadi bukan pelanggaran — tetapi artinya **lapisan yang dijamin gate 18 dari 33
+tes** di chromium (chrome: 30 dari 33).
 
 Dua akibat konkret dari membaca spec-nya:
 
@@ -514,16 +515,20 @@ Perbaikan (Fase G, kecil dan langsung):
   tetap kosong: flake terlihat sebagai tren, bukan disembunyikan.
 - ✅ **Firefox di PR** (2026-11-29): smoke `auth` + `settings` pada build
   produksi berjalan di job `e2e-extras` (4/4 lulus pada run `46240877571`).
-- **WebKit** (diperbarui 2026-11-29): konteks in-memory Playwright WebKit Linux
+  Sejak `1e6cb578` config juga memuat `transportFallback` (5 tes), tetapi hasil
+  5 tes itu belum ada di CI karena commit-nya belum di-push.
+- **WebKit** (diperbarui 2026-11-30): konteks in-memory Playwright WebKit Linux
   gagal membuat VFS OPFS (`sqlite3mc_vfs_create('opfs')`, rc 12) karena
   `createSyncAccessHandle` di dalam worker melempar `UnknownError`. Profil di
   disk memperbaikinya: `web/e2e/helpers/engine.ts` memakai
   `webkit.launchPersistentContext` saat `NYX_PERSISTENT_CONTEXT=1` (nightly),
-  dan nightly `46276244195` menjalankan WebKit **2 lulus + 2 skip beralasan**
-  (registrasi 44,7 dtk dan login-gagal 5,6 dtk lulus; login sukses dan emergency
-  eject masih `SQLite worker timeout setelah 30000ms` — dugaan handle OPFS
-  eksklusif antar tab, dicatat sebagai risiko Safari terbuka di docs/41 §7.1,
-  bukan disembunyikan). Catatan lama "jangan menambahkan skip di spec" tidak
+  dan nightly `46276244195` (4 tes: auth + settings) menjalankan WebKit **2
+  lulus + 2 skip beralasan** (registrasi 44,7 dtk dan login-gagal 5,6 dtk lulus;
+  login sukses dan emergency eject masih `SQLite worker timeout setelah 30000ms`
+  — dugaan handle OPFS eksklusif antar tab, dicatat sebagai risiko Safari
+  terbuka di docs/41 §7.1, bukan disembunyikan). Setelah `1e6cb578` (belum
+  di-push) config memuat 5 tes termasuk `transportFallback`; nightly berikutnya
+  yang akan menentukan hasilnya. Catatan lama "jangan menambahkan skip di spec" tidak
   berlaku lagi sejak `de49a787`: skip hanya untuk project `webkit`, dengan alasan
   tertulis, dan jalur yang sama tetap diuji di Firefox/Chromium.
 - **WebTransport di engine non-Chromium** (probe 2026-11-29): Playwright WebKit
@@ -1128,7 +1133,7 @@ dinyalakan lagi: `deploy.yml` (manual) → cek `/health` API → `/api/system/st
   `SERVER_CAPABILITIES`, KT fail-closed, LevelDB single-writer).
 - Format wire SPQR v2, header grup v4, dan envelope `base64url(nonce||ct)` sampai
   fase penggantinya benar-benar selesai dan diuji lintas implementasi.
-- Gate CI 13/13 dan branch protection 15 context; fase baru menambah job, bukan
+- Gate CI 16/16 dan branch protection 15 context; fase baru menambah job, bukan
   mengganti nama job yang sudah required.
 
 ## 43.14 Ukuran keberhasilan
