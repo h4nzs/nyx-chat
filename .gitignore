@@ -125,3 +125,13 @@ graphify-out/
 
 # Rahasia + kunci + cert hash stack simulasi (dibuat scripts/sim/up.sh).
 .sim/
+
+# Skill pihak ketiga di-install lokal oleh tooling agen (bukan kode produk).
+# `ponytail*` tetap dilacak: aturannya mengikat sesi dan dirujuk AGENTS.md.
+.agents/skills/modern-web-guidance/
+.agents/skills/security-audit/
+skills-lock.json
+
+# Probe scratch WebKit (2026-11-28) — bukan tes produk; menyebabkannya masuk
+# gate required-tests (snapshot 33 vs 34 tes) dan memerahkan `E2E stack`.
+web/e2e/webkitPersistent.spec.ts
