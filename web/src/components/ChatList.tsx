@@ -147,7 +147,7 @@ const SearchResultItem = ({ user, onSelect }: { user: User, onSelect: (user: Use
       "
     >
       {profile.avatarUrl ? (
-        <img width="40" height="40" loading="eager" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar', 'Avatar')} className="w-10 h-10 rounded-full bg-secondary object-cover" />
+        <img width="40" height="40" loading="lazy" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar', 'Avatar')} className="w-10 h-10 rounded-full bg-secondary object-cover" />
       ) : (
         <DefaultAvatar name={displayName} id={user.id} className="w-10 h-10 shadow-sm" />
       )}
@@ -297,23 +297,15 @@ const ConversationItem = memo(function ConversationItem({
         leftAction={{ icon: <FiMaximize2 size={24} />, color: isPinnedByMe ? 'bg-blue-500' : 'bg-green-500', onAction: () => onTogglePin(conversation.id) }}
         rightAction={canDeleteGroup ? { icon: <FiTrash2 size={24} />, color: 'bg-red-500', onAction: () => onMenuSelect(conversation.isGroup ? 'deleteGroup' : 'deleteChat') } : undefined}
       >
-        <div 
-          onContextMenu={handleContextMenu}
-          className="w-full text-left p-3 pr-4 flex items-center gap-4 cursor-pointer rounded-xl bg-bg-main" 
-          onClick={onClick}
-        >
-          {/* Avatar */}
-          <div className="relative flex-shrink-0">
-            <button 
-              onClick={(e) => {
-                if (peerUser) {
-                  e.stopPropagation();
-                  onUserClick(peerUser.id);
-                }
-              }}
-              disabled={!peerUser}
-              className="block"
-            >
+        <div className="relative">
+          <button
+            type="button"
+            onContextMenu={handleContextMenu}
+            className="w-full text-left p-3 pr-4 flex items-center gap-4 cursor-pointer rounded-xl bg-bg-main"
+            onClick={onClick}
+          >
+            {/* Avatar */}
+            <span className="relative flex-shrink-0">
               {avatarSrc ? (
                 <img width="48" height="48" loading="lazy" decoding="async"
                   src={avatarSrc}
@@ -335,14 +327,13 @@ const ConversationItem = memo(function ConversationItem({
                   )}
                 />
               )}
-            </button>
-            {peerUser && (
-              <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-bg-surface ${isOnline ? 'bg-green-500' : 'bg-gray-400'}`} />
-            )}
-          </div>
+              {peerUser && (
+                <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-bg-surface ${isOnline ? 'bg-green-500' : 'bg-gray-400'}`} />
+              )}
+            </span>
 
-          {/* Info */}
-          <div className="flex-1 min-w-0 pointer-events-none">
+            {/* Info */}
+            <span className="flex-1 min-w-0 pointer-events-none">
             <div className="flex justify-between items-center mb-0.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 {isPinnedByMe && (
@@ -388,7 +379,20 @@ const ConversationItem = memo(function ConversationItem({
                 </span>
               )}
             </div>
-          </div>
+            </span>
+          </button>
+          {/* Aksi avatar dipisah sebagai sibling: <button> tidak boleh berisi
+              <button> lain. Overlay 48×48 ini hanya menangkap klik avatar,
+              sementara sisa baris tetap membuka percakapan. */}
+          {peerUser && (
+            <button
+              type="button"
+              onClick={() => onUserClick(peerUser.id)}
+              onContextMenu={handleContextMenu}
+              aria-label={t('chat:actions.view_profile', 'View Profile')}
+              className="absolute left-3 top-1/2 h-12 w-12 -translate-y-1/2 rounded-full"
+            />
+          )}
         </div>
       </SwipeableItem>
     </motion.div>

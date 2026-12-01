@@ -29,19 +29,12 @@ const ROTATED_TOAST = /Encryption keys rotated successfully/i;
 const ROTATE_FAILED_TOAST = /Key rotation failed/i;
 
 async function openGroup(page: import('@playwright/test').Page, groupName: string) {
-  const inList = page.locator(`text=${groupName}`).first();
-  await expect(inList).toBeVisible({ timeout: 120000 });
-  // Nama grup di sidebar adalah <p> di dalam baris yang menangani klik; hit-test
-  // Playwright jatuh ke div induk itu ("intercepts pointer events"), jadi klik
-  // teksnya dipaksa — event tetap sampai ke handler baris lewat bubbling.
-  // Quick Tour kini dirender `ModalBase` berbasis `<dialog>` native
-  // (`showModal()`), jadi lapisannya benar-benar memblokir hit-test halaman.
-  // `addLocatorHandler` di `dismissOnboardingTour` hanya menolong aksi biasa;
-  // klik `force` di bawah berjalan tanpa cek actionability sehingga tour tidak
-  // pernah ditutup dan grup tidak terbuka (CI run 46387130636: "found
-  // getByRole('dialog') … intercepting action"). Tutup eksplisit di sini.
+  // Baris percakapan kini <button> native; klik biasa memakai actionability
+  // check sehingga `addLocatorHandler` bisa menutup Quick Tour lebih dulu.
+  const row = page.getByRole('button').filter({ hasText: groupName }).first();
+  await expect(row).toBeVisible({ timeout: 120000 });
   await dismissOnboardingTour(page);
-  await inList.click({ force: true });
+  await row.click();
   await expect(page.locator('main').getByText(groupName).first()).toBeVisible({ timeout: 30000 });
 }
 

@@ -35,17 +35,12 @@ const ROTATED_TOAST = /Encryption keys rotated successfully/i;
  * percakapan berisi token acak yang tidak diketahui spec.
  */
 async function openGroup(page: import('@playwright/test').Page, groupName: string) {
-  const inList = page.locator(`text=${groupName}`).first();
-  await expect(inList).toBeVisible({ timeout: 120000 });
-  // Nama grup di sidebar adalah <p> di dalam baris yang menangani klik; hit-test
-  // Playwright jatuh ke div induk itu ("intercepts pointer events"), jadi klik
-  // teksnya dipaksa — event tetap sampai ke handler baris lewat bubbling.
-  // Klik `force` melewati `addLocatorHandler`, jadi Quick Tour (sejak audit a11y
-  // berupa `<dialog>` native `showModal()`) tidak pernah ditutup dan menutupi
-  // sidebar: CI run 46567767507 gagal dengan "found getByRole('dialog') …
-  // intercepting action". Tutup eksplisit sebelum klik.
+  // Baris percakapan kini <button> native, jadi klik teks di dalamnya tidak
+  // perlu `force` dan Quick Tour ditangani `addLocatorHandler` seperti aksi lain.
+  const row = page.getByRole('button').filter({ hasText: groupName }).first();
+  await expect(row).toBeVisible({ timeout: 120000 });
   await dismissOnboardingTour(page);
-  await inList.click({ force: true });
+  await row.click();
   // Header memuat nama grup; kalau klik pertama hanya menyorot, klik sekali lagi.
   const header = page.locator('main').getByText(groupName).first();
   await expect(header).toBeVisible({ timeout: 30000 });

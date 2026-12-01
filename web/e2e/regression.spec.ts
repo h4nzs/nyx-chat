@@ -107,9 +107,8 @@ async function sendBurnerMessage(page: Page, text: string): Promise<void> {
  * (pesan awal guest sudah menginisialisasi DR host via `burner:receive`).
  */
 async function openBurnerChatOnHost(page: Page, roomId: string): Promise<void> {
-  // Baris sidebar = `<div class="… cursor-pointer …">` di `ChatList.tsx`
-  // (`ConversationItem`), bukan `<button>`.
-  const burnerRow = page.locator('div.cursor-pointer').filter({ hasText: 'ping' }).first();
+  // Baris sidebar kini `<button>` native di `ChatList.tsx` (`ConversationItem`).
+  const burnerRow = page.getByRole('button').filter({ hasText: 'ping' }).first();
   await expect(burnerRow).toBeVisible({ timeout: 30000 });
   await burnerRow.click();
 
@@ -211,7 +210,7 @@ test.describe('Regression: burner flows', () => {
     // — jadi tunggu barisnya benar-benar hilang dulu (sekaligus asersi bahwa
     // destroy memang membersihkan UI tanpa reload).
     await expect(
-      page.locator('div.cursor-pointer').filter({ hasText: /No messages yet|ping/ })
+      page.getByRole('button').filter({ hasText: /No messages yet|ping/ })
     ).toHaveCount(0, { timeout: 20000 });
 
     // Barrier di lapis PERSISTENSI — bukan UI.

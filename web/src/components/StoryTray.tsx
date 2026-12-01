@@ -60,7 +60,7 @@ const UserStoryRing = memo(function UserStoryRing({ userId, onClick }: { userId:
       )}>
         <div className="w-full h-full rounded-full border-2 border-bg-main overflow-hidden bg-bg-main">
           {profile.avatarUrl ? (
-            <img width="56" height="56" loading="eager" decoding="async"
+            <img width="56" height="56" loading="lazy" decoding="async"
               src={toAbsoluteUrl(profile.avatarUrl)} 
               alt={profile.name || t('common:defaults.user')} 
               className="w-full h-full object-cover" 
@@ -147,7 +147,7 @@ export default function StoryTray() {
               )}>
                  <div className="w-full h-full rounded-full border-2 border-bg-main overflow-hidden bg-bg-main relative">
                   {myProfile.avatarUrl ? (
-                    <img width="56" height="56" loading="eager" decoding="async"
+                    <img width="56" height="56" loading="lazy" decoding="async"
                       src={toAbsoluteUrl(myProfile.avatarUrl)} 
                       alt={t('chat:stories.your_story')} 
                       className={clsx("w-full h-full object-cover transition-all", myStories.length === 0 && "opacity-80")} 
