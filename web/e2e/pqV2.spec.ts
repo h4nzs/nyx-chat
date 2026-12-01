@@ -197,7 +197,12 @@ async function sendBurnerMessage(page: Page, text: string): Promise<void> {
     .first();
   await expect(input).toBeVisible({ timeout: 30000 });
   await expect(input).toBeEnabled({ timeout: 30000 });
-  await input.fill(text);
+  // `fill()` tidak dipakai: pada composer guest yang dikontrol React, nilai
+  // hasil fill langsung kembali kosong tanpa event `input` (terukur di probe
+  // lokal: `inputValue()` = '' tepat setelah fill, `onChange` tak pernah jalan,
+  // lalu Enter mengirim string kosong → tak ada pesan). Keystroke asli memicu
+  // `onChange` per karakter dan nilainya bertahan, jadi ketik seperti pengguna.
+  await input.pressSequentially(text, { delay: 10 });
   await input.press('Enter');
 }
 
@@ -344,8 +349,9 @@ test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
 
     // Host membuka burner dari sidebar (state DR hidup di RAM) dan membaca pesan guest.
     await page.bringToFront();
-    // Baris sidebar kini `<button>` (audit a11y), bukan `div.cursor-pointer`.
-    const burnerRow = page.locator('button').filter({ hasText: 'pq-ping' }).first();
+    // Baris sidebar = `<div class="… cursor-pointer …">` di `ChatList.tsx`
+    // (`ConversationItem`), bukan `<button>`.
+    const burnerRow = page.locator('div.cursor-pointer').filter({ hasText: 'pq-ping' }).first();
     await expect(burnerRow).toBeVisible({ timeout: 30000 });
     await burnerRow.click();
     await expect(page).toHaveURL(new RegExp(roomId));

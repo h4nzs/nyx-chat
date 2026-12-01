@@ -39,6 +39,16 @@ export default function SystemInitModal() {
       return;
     }
 
+    // Tautan burner (`/drop`) membuka identitas guest yang ephemeral: izin
+    // notifikasi/kamera tidak berlaku, dan karena `ModalBase` kini `<dialog>`
+    // native (`showModal()`), dialog ini membuat seluruh halaman inert —
+    // composer guest tidak bisa difokuskan sehingga pesan tamu tidak pernah
+    // terkirim. Jangan pernah menutupi percakapan burner.
+    if (location.pathname.startsWith('/drop') || user.role === 'GUEST' || user.id.startsWith('guest_')) {
+      setIsVisible(false);
+      return;
+    }
+
     const hasInit = localStorage.getItem('nyx_sys_init');
     if (!hasInit) setIsVisible(true);
   }, [user, location]);

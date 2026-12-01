@@ -89,7 +89,10 @@ async function sendBurnerMessage(page: Page, text: string): Promise<void> {
   ).first();
   await expect(input).toBeVisible({ timeout: 30000 });
   await expect(input).toBeEnabled({ timeout: 30000 });
-  await input.fill(text);
+  // Sama seperti `pqV2.spec`: `fill()` tidak memicu `onChange` di composer
+  // burner yang dikontrol React (nilai dikosongkan lagi sebelum event `input`),
+  // sedangkan keystroke asli berhasil. Ketik per karakter, bukan fill.
+  await input.pressSequentially(text, { delay: 10 });
   await input.press('Enter');
 }
 
@@ -104,8 +107,9 @@ async function sendBurnerMessage(page: Page, text: string): Promise<void> {
  * (pesan awal guest sudah menginisialisasi DR host via `burner:receive`).
  */
 async function openBurnerChatOnHost(page: Page, roomId: string): Promise<void> {
-  // Baris sidebar kini `<button>` (audit a11y), bukan `div.cursor-pointer`.
-  const burnerRow = page.locator('button').filter({ hasText: 'ping' }).first();
+  // Baris sidebar = `<div class="… cursor-pointer …">` di `ChatList.tsx`
+  // (`ConversationItem`), bukan `<button>`.
+  const burnerRow = page.locator('div.cursor-pointer').filter({ hasText: 'ping' }).first();
   await expect(burnerRow).toBeVisible({ timeout: 30000 });
   await burnerRow.click();
 

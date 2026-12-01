@@ -28,6 +28,15 @@ const UsernameLinkPage = lazy(() => import('./pages/UsernameLinkPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const BurnerChat = lazy(() => import('./pages/BurnerChat'));
 
+/**
+ * Rute halaman burner guest. Link invite dibuat sebagai `/drop/#<payload>`
+ * (`store/burner.ts`), jadi `location.pathname` sampai sebagai `/drop/` —
+ * perbandingan `=== '/drop'` membuat guest dianggap bukan halaman burner:
+ * bootstrap akun ikut jalan (membersihkan cookie `at` + `user` milik guest)
+ * dan `disconnectSocket()` memutus uplink burner. Normalisasi dulu.
+ */
+const isDropRoute = (pathname: string) => pathname.replace(/\/+$/, '') === '/drop';
+
 // Components — modal global di-LAZY (hanya diunduh & dimount saat dibutuhkan).
 // Sebelumnya eager import membengkakkan main bundle (CallOverlay, CommandPalette, dll).
 import ProtectedRoute from './components/ProtectedRoute';
@@ -406,7 +415,7 @@ const AppContent = () => {
       // bootstrap MEMBERSIHKAN cookie `at` + `user` yang baru diterbitkan.
       // Akibatnya uplink burner turun, identitas guest berganti, dan balasan host
       // (`burner:reply` hanya di-relay ke anggota room) tidak pernah sampai.
-      if (window.location.pathname === '/drop') {
+      if (isDropRoute(window.location.pathname)) {
         useAuthStore.setState({ isBootstrapping: false });
         return;
       }
@@ -456,7 +465,7 @@ const AppContent = () => {
     } else {
       // Don't disconnect if on Burner Chat drop route (guest needs it)
       // or if on a device flow route that requires the socket for migration
-      if (location.pathname !== '/drop' && !isDeviceFlow(location.pathname)) {
+      if (!isDropRoute(location.pathname) && !isDeviceFlow(location.pathname)) {
          disconnectSocket();
       }
     }
