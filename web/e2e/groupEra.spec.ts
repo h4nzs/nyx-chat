@@ -25,7 +25,7 @@
 // Jalankan terhadap stack dev hidup (API + Vite), contoh:
 //   NYX_E2E_SKIP_RESET=1 npx playwright test e2e/groupEra.spec.ts --project=chromium
 import { test, expect, Browser } from '@playwright/test';
-import { registerUser, sendChatMessage } from './helpers/registration';
+import { dismissOnboardingTour, registerUser, sendChatMessage } from './helpers/registration';
 
 const ROTATE_BUTTON = /Rotate Encryption Keys Now/i;
 const ROTATED_TOAST = /Encryption keys rotated successfully/i;
@@ -40,6 +40,11 @@ async function openGroup(page: import('@playwright/test').Page, groupName: strin
   // Nama grup di sidebar adalah <p> di dalam baris yang menangani klik; hit-test
   // Playwright jatuh ke div induk itu ("intercepts pointer events"), jadi klik
   // teksnya dipaksa — event tetap sampai ke handler baris lewat bubbling.
+  // Klik `force` melewati `addLocatorHandler`, jadi Quick Tour (sejak audit a11y
+  // berupa `<dialog>` native `showModal()`) tidak pernah ditutup dan menutupi
+  // sidebar: CI run 46567767507 gagal dengan "found getByRole('dialog') …
+  // intercepting action". Tutup eksplisit sebelum klik.
+  await dismissOnboardingTour(page);
   await inList.click({ force: true });
   // Header memuat nama grup; kalau klik pertama hanya menyorot, klik sekali lagi.
   const header = page.locator('main').getByText(groupName).first();
