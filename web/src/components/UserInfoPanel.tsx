@@ -73,8 +73,10 @@ function DirectCoverTrafficCard({
           </p>
         </div>
         <button
+          type="button"
           role="switch"
           aria-checked={isOn}
+          aria-label={t('modals:user_info.cover.title')}
           disabled={!masterEnabled || blockedNoHistory}
           onClick={handleToggle}
           className={clsx(

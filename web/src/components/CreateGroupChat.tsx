@@ -106,10 +106,10 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
       title={t('modals:group_info.create_title')}
       footer={(
         <>
-          <button onClick={onClose} disabled={loading} className="px-4 py-2 rounded-lg bg-bg-surface text-text-primary shadow-neumorphic-convex active:shadow-neumorphic-pressed transition-all">
+          <button type="button" onClick={onClose} disabled={loading} className="px-4 py-2 rounded-lg bg-bg-surface text-text-primary shadow-neumorphic-convex active:shadow-neumorphic-pressed transition-all">
             {t('common:actions.cancel')}
           </button>
-          <button onClick={handleCreateGroup} disabled={loading || !title.trim() || selectedUsers.length === 0} className="px-4 py-2 rounded-lg bg-accent text-white shadow-neumorphic-convex active:shadow-neumorphic-pressed transition-all">
+          <button type="button" onClick={handleCreateGroup} disabled={loading || !title.trim() || selectedUsers.length === 0} className="px-4 py-2 rounded-lg bg-accent text-white shadow-neumorphic-convex active:shadow-neumorphic-pressed transition-all">
             {loading ? t('common:actions.creating') : t('common:actions.create_group')}
           </button>
         </>
@@ -175,11 +175,12 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
               {userList.map(user => {
                 const isSelected = selectedUsers.some(u => u.id === user.id);
                 return (
-                  <div 
+                  <button
                     key={user.id}
+                    type="button"
                     onClick={() => handleSelectUser(user)}
                     className={`
-                      relative flex items-center gap-4 p-3 rounded-xl cursor-pointer transition-all duration-300
+                      relative flex w-full text-left items-center gap-4 p-3 rounded-xl cursor-pointer transition-all duration-300
                       border border-transparent
                       bg-bg-main shadow-[5px_5px_10px_rgba(0,0,0,0.1),-5px_-5px_10px_rgba(255,255,255,0.8)] dark:shadow-[4px_4px_8px_rgba(0,0,0,0.4),-4px_-4px_8px_rgba(255,255,255,0.03)] hover:-translate-y-0.5
                     `}
@@ -208,7 +209,7 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
                       </h4>
                       <p className="text-xs text-text-secondary font-mono">@{user.username}</p>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -219,7 +220,7 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
           {selectedUsers.map(user => (
             <div key={user.id} className="flex items-center bg-accent text-accent-foreground rounded-full px-3 py-1 text-sm font-medium">
               <span>{user.name}</span>
-              <button onClick={() => handleRemoveUser(user.id)} className="ml-2 text-accent-foreground/70 hover:text-accent-foreground font-bold">
+              <button type="button" onClick={() => handleRemoveUser(user.id)} className="ml-2 text-accent-foreground/70 hover:text-accent-foreground font-bold">
                 &times;
               </button>
             </div>

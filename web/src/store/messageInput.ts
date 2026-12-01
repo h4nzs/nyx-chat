@@ -18,7 +18,7 @@ import { useAuthStore } from "./auth";
 import { useMessageStore } from "./message";
 import { useConversationStore } from "./conversation";
 import type { Message } from "./conversation";
-import { compressImage } from "@lib/fileUtils";
+import { prepareMediaForUpload } from "@lib/mediaUpload";
 import useDynamicIslandStore, { UploadActivity } from "./dynamicIsland";
 
 export type StagedFile = {
@@ -198,10 +198,16 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     set({ replyingTo: null, isViewOnce: false, isHD: false });
 
     try {
-      let fileToProcess = file;
-      if (file.type.startsWith('image/')) {
-        updateActivity(activityId, { progress: 10, fileName: `Compressing ${file.name}...` });
-        try { fileToProcess = await compressImage(file, isHD); } catch (_e) {}
+      // [PRIVACY 2026-12-01] Gambar SELALU di-re-encode (EXIF/GPS hilang),
+      // termasuk file kecil dan mode HD. Kegagalan sanitasi menggagalkan
+      // unggahan — tidak ada fallback diam-diam ke file asli.
+      updateActivity(activityId, { progress: 10, fileName: `Preparing ${file.name}...` });
+      const prepared = await prepareMediaForUpload(file, { isHD });
+      const fileToProcess = prepared.file;
+      if (prepared.warning) {
+        toast.error(i18n.t(
+          prepared.warning === 'video' ? 'chat:metadata_notice.video' : 'chat:metadata_notice.document',
+        ), { duration: 7000 });
       }
 
       updateActivity(activityId, { progress: 25, fileName: `Encrypting ${file.name}...` });
@@ -227,8 +233,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       const presignedRes = await api<{ uploadUrl: string, publicUrl: string, key: string, keyToken?: string }>(endpoint, {
           method: 'POST',
           body: JSON.stringify({
-              fileName: file.name,
-              fileType: 'application/octet-stream', 
+              fileType: 'application/octet-stream',
               folder: 'attachments',
               fileSize: encryptedBlob.size,
               fileRetention
@@ -285,8 +290,11 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       console.error("Upload error:", error);
       // `SANDBOX_UPLOAD_RESTRICTION` adalah keadaan akun, bukan gangguan upload.
       reportSandboxLimit(error);
+      const sanitizeFailed = error instanceof Error && error.name === 'MediaSanitizationError';
       const errorMsg = formatApiError(error, apiErrorTranslator((key, opts) => i18n.t(key, opts as Record<string, unknown> | undefined)));
-      toast.error(i18n.t('errors:file_upload_failed', 'File upload failed: {{error}}', { error: errorMsg }));
+      toast.error(sanitizeFailed
+        ? i18n.t('errors:image_sanitization_failed', 'This image could not be cleaned before sending. Try a different image.')
+        : i18n.t('errors:file_upload_failed', 'File upload failed: {{error}}', { error: errorMsg }));
       removeActivity(activityId);
       // FIX 4: Use consistent temp_ prefix
       if (!isGuestBurner) {
@@ -369,7 +377,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       const presignedRes = await api<{ uploadUrl: string, publicUrl: string, key: string, keyToken?: string }>(endpoint, {
           method: 'POST',
           body: JSON.stringify({
-              fileName: "voice-message.webm",
               fileType: "application/octet-stream",
               folder: 'attachments',
               fileSize: encryptedBlob.size,

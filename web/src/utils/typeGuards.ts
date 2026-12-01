@@ -199,6 +199,8 @@ export interface DecryptedGroupMetadata {
   title?: string;
   description?: string;
   avatarUrl?: string;
+  avatarKey?: string;
+  avatarType?: string;
   participants?: string[];
   authSecret?: string;
 }
@@ -210,6 +212,8 @@ export function isDecryptedGroupMetadata(data: unknown): data is DecryptedGroupM
   if (d.title !== undefined && typeof d.title !== 'string') return false;
   if (d.description !== undefined && typeof d.description !== 'string') return false;
   if (d.avatarUrl !== undefined && typeof d.avatarUrl !== 'string') return false;
+  if (d.avatarKey !== undefined && typeof d.avatarKey !== 'string') return false;
+  if (d.avatarType !== undefined && typeof d.avatarType !== 'string') return false;
   if (d.authSecret !== undefined && typeof d.authSecret !== 'string') return false;
   if (d.participants !== undefined) {
     if (!Array.isArray(d.participants)) return false;

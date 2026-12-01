@@ -154,7 +154,7 @@ ada handler yang menulis/membaca `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/presigned` | R2 presigned upload URL (`uploadLimiter`). `fileSize` (byte) **wajib**: angka itu dipakai sebagai `ContentLength` yang ikut ditandatangani (`X-Amz-SignedHeaders`), jadi R2 menolak body yang lebih besar/kecil — batas 5 MB avatar/grup, 100/500 MB lampiran (FREE/SUBSCRIBER) |
+| POST | `/presigned` | R2 presigned upload URL (`uploadLimiter`). Body: `fileType: application/octet-stream`, `folder`, `fileSize` (byte) — **`fileName` tidak dipakai/diminta**. `fileSize` **wajib**: angka itu dipakai sebagai `ContentLength` yang ikut ditandatangani (`X-Amz-SignedHeaders`), jadi R2 menolak body yang lebih besar/kecil — batas 5 MB avatar/grup, 100/500 MB lampiran (FREE/SUBSCRIBER) |
 | POST | `/burner-presigned` | Presigned upload untuk guest burner (tanpa akun); batas 50 MB, `fileSize` juga dikunci di tanda tangan |
 
 ## backup — `/api/backup`

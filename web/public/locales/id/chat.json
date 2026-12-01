@@ -126,6 +126,9 @@
     "retry": "Coba lagi?",
     "pdf_failed": "Gagal memuat PDF",
     "download_x": "Unduh {{type}}",
+    "download": "Unduh",
+    "play_voice": "Putar pesan suara",
+    "pause_voice": "Jeda pesan suara",
     "browser_unsupported": "Browser Anda tidak mendukung elemen {{type}}.",
     "no_media": "Tidak ada media terdekripsi ditemukan di riwayat lokal.",
     "shared_media": "Media dibagikan",
@@ -213,6 +216,10 @@
     "send_failed": "Pesan gagal dikirim. Coba lagi.",
     "offline": "Tidak bisa terhubung ke server. Periksa koneksi Anda.",
     "session_terminated": "Sesi ini sudah dihancurkan oleh host."
+  },
+  "metadata_notice": {
+    "video": "Video dikirim apa adanya: metadata kontainer (perangkat, GPS, waktu pembuatan) tidak dihapus.",
+    "document": "Dokumen dikirim apa adanya: metadata PDF/Office (penulis, perangkat, waktu) tidak dijamin terhapus."
   },
   "skip_to_content": "Lewati ke konten"
 }

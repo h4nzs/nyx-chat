@@ -6,6 +6,7 @@ import clsx from 'clsx';
 
 import { useChatList } from '@hooks/useChatList';
 import { useUserProfile } from '@hooks/useUserProfile';
+import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar';
 import { useModalStore } from '@store/modal';
 import { useCommandPaletteStore } from '@store/commandPalette';
 import { useAuthStore } from '@store/auth';
@@ -63,17 +64,10 @@ const UserProfile = memo(function UserProfile() {
   return (
     <>
       <div className="flex items-center justify-between px-6 py-6 bg-bg-main z-10">
-        <div
-          className="flex items-center gap-3 overflow-hidden cursor-pointer group rounded-xl focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-          role="button"
-          tabIndex={0}
+        <button
+          type="button"
+          className="flex text-left items-center gap-3 overflow-hidden cursor-pointer group rounded-xl focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
           onClick={() => setShowShareModal(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              setShowShareModal(true);
-            }
-          }}
         >
           <div className="relative flex-shrink-0">
             {profile.avatarUrl ? (
@@ -91,13 +85,15 @@ const UserProfile = memo(function UserProfile() {
             <p className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors">{profile.name}</p>
             {user.isVerified && <span className="text-[11px] text-accent font-bold tracking-wider">{t('modals:user_info.verified', 'VERIFIED')}</span>}
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-1 flex-shrink-0">
           <NotificationBell />
           {/* PRIVACY CLOAK BUTTON */}
           <button
+            type="button"
             onClick={() => setPrivacyCloak(!privacyCloak)}
+            aria-pressed={privacyCloak}
             className={clsx(
               "p-2.5 rounded-xl transition-all shadow-neumorphic-concave focus:outline-none",
               privacyCloak ? "text-accent bg-black/5 dark:bg-white/5" : "text-text-secondary hover:text-accent hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5"
@@ -217,8 +213,13 @@ const ConversationItem = memo(function ConversationItem({
   
   const cloakClass = privacyCloak ? "blur-[6px] opacity-70 group-hover:blur-none group-hover:opacity-100 group-active:blur-none group-active:opacity-100 transition-all duration-300 select-none" : "";
 
-  const avatarSrc = conversation.isGroup 
-    ? (conversation.decryptedMetadata?.avatarUrl ? `${toAbsoluteUrl(conversation.decryptedMetadata.avatarUrl)}?t=${conversation.lastUpdated}` : undefined)
+  const groupAvatarUrl = useDecryptedAvatar(
+    conversation.isGroup ? conversation.decryptedMetadata?.avatarUrl : undefined,
+    conversation.isGroup ? conversation.decryptedMetadata?.avatarKey : undefined,
+    conversation.isGroup ? conversation.decryptedMetadata?.avatarType : undefined,
+  );
+  const avatarSrc = conversation.isGroup
+    ? groupAvatarUrl
     : (peerProfile.avatarUrl ? toAbsoluteUrl(peerProfile.avatarUrl) : undefined);
 
   const formatConversationTime = useCallback((timestamp: string) => {

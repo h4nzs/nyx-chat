@@ -49,8 +49,9 @@ export default function SearchMessages({ conversationId }: SearchMessagesProps) 
 
   return (
     <div className="relative">
-      <button 
-        onClick={() => setIsOpen(!isOpen)} 
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
         aria-label={isOpen ? t('search.close') : t('search.label')}
         className="p-2 rounded-full text-text-secondary hover:text-text-primary shadow-neumorphic-convex active:shadow-neumorphic-pressed transition-all"
       >
@@ -84,14 +85,15 @@ export default function SearchMessages({ conversationId }: SearchMessagesProps) 
             
             {searchResults.length > 0 ? (
               searchResults.map((msg) => (
-                <div
+                <button
                   key={msg.id}
+                  type="button"
                   onClick={() => handleResultClick(asMessageId(msg.id))}
-                  className="p-3 hover:bg-secondary cursor-pointer border-b border-border last:border-b-0"
+                  className="w-full p-3 text-left hover:bg-secondary cursor-pointer border-b border-border last:border-b-0"
                 >
                   <p className="text-sm text-text-primary truncate">{msg.content}</p>
                   <p className="text-xs text-text-secondary mt-1">{new Date(msg.sentAt ?? msg.createdAt).toLocaleString()}</p>
-                </div>
+                </button>
               ))
             ) : (
               searchQuery && !isSearching && <p className="p-4 text-sm text-text-secondary text-center">{t('search.no_results_simple')}</p>

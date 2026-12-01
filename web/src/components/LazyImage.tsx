@@ -212,7 +212,8 @@ export default function LazyImage({
 
     if (decryptionStatus === 'failed') {
       return (
-        <div 
+        <button
+            type="button"
             className={`${baseClasses} bg-red-500/10 text-red-500 cursor-pointer`}
             onClick={() => {
                 hasDecryptedSuccessfully.current = false; // Buka kunci
@@ -221,7 +222,7 @@ export default function LazyImage({
         >
           <FiAlertTriangle className="mb-1 text-xl" />
           <span className="text-[11px] font-medium">{t('messages.failed_retry', 'Failed. Click to retry.')}</span>
-        </div>
+        </button>
       );
     }
     return null;
@@ -243,9 +244,9 @@ export default function LazyImage({
              <a
                 href={imageUrl}
                 download={message.fileName || 'image'}
+                aria-label={t('media.download')}
                 className="absolute top-2 right-2 p-1.5 bg-black/40 hover:bg-black/60 text-white/80 hover:text-white rounded-full backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all z-20 active:scale-95"
                 onClick={(e) => e.stopPropagation()}
-                title={t('media.download', 'Download')}
              >
                 <FiDownload size={16} />
              </a>

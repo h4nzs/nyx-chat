@@ -126,6 +126,9 @@
     "retry": "Tentar de novo?",
     "pdf_failed": "Falha ao carregar o PDF",
     "download_x": "Baixar {{type}}",
+    "download": "Baixar",
+    "play_voice": "Reproduzir mensagem de voz",
+    "pause_voice": "Pausar mensagem de voz",
     "browser_unsupported": "Seu navegador não suporta o elemento {{type}}.",
     "no_media": "Nenhuma mídia descriptografada encontrada no histórico local.",
     "shared_media": "Mídia compartilhada",
@@ -213,6 +216,10 @@
     "send_failed": "Falha ao enviar a mensagem. Tente novamente.",
     "offline": "Não foi possível conectar ao servidor. Verifique sua conexão.",
     "session_terminated": "Esta sessão foi destruída pelo host."
+  },
+  "metadata_notice": {
+    "video": "O vídeo é enviado como está: os metadados do contêiner (dispositivo, GPS, data de criação) não são removidos.",
+    "document": "Documentos são enviados como estão: não há garantia de remoção de metadados de PDF/Office (autor, dispositivo, datas)."
   },
   "skip_to_content": "Pular para o conteúdo"
 }

@@ -99,10 +99,11 @@ export default function AdminDashboard() {
         <h1 className="text-2xl text-accent tracking-widest font-bold">
           NYX MISSION CONTROL
         </h1>
-        <button 
-          onClick={loadAllData} 
+        <button
+          type="button"
+          onClick={loadAllData}
+          aria-label={t('refresh_data')}
           className="p-2 hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 rounded-full text-text-secondary transition-colors"
-          title={t('refresh_data')}
         >
           <FiRefreshCw size={20} />
         </button>

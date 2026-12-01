@@ -15,6 +15,13 @@ export interface ContextMenuState {
   options: ContextMenuOption[];
   reactions?: { emoji: string; onClick: () => void }[];
   closeMenu: () => void;
+  /** Buka menu dari koordinat viewport, untuk pemicu keyboard non-pointer. */
+  openMenuAt: (
+    x: number,
+    y: number,
+    options: ContextMenuOption[],
+    reactions?: { emoji: string; onClick: () => void }[]
+  ) => void;
   openMenu: (
     e: React.MouseEvent | React.TouchEvent | MouseEvent | TouchEvent,
     options: ContextMenuOption[],
@@ -22,13 +29,16 @@ export interface ContextMenuState {
   ) => void;
 }
 
-export const useContextMenuStore = create<ContextMenuState>((set) => ({
+export const useContextMenuStore = create<ContextMenuState>((set, get) => ({
   isOpen: false,
   x: 0,
   y: 0,
   options: [],
   reactions: undefined,
   closeMenu: () => set({ isOpen: false }),
+  openMenuAt: (x, y, options, reactions) => {
+    set({ isOpen: true, x, y, options, reactions });
+  },
   openMenu: (e, options, reactions) => {
     e.preventDefault();
     let clientX = 0;
@@ -45,12 +55,6 @@ export const useContextMenuStore = create<ContextMenuState>((set) => ({
       }
     }
 
-    set({
-      isOpen: true,
-      x: clientX,
-      y: clientY,
-      options,
-      reactions,
-    });
+    get().openMenuAt(clientX, clientY, options, reactions);
   },
 }));

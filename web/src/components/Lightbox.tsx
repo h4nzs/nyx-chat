@@ -179,12 +179,14 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
             download={message.fileName || 'download'}
             className="text-white/80 hover:text-white transition-all p-2 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-black/10 dark:bg-white/10 rounded-full active:scale-95"
             onClick={(e) => e.stopPropagation()}
-            title={t('media.download', 'Download')}
+            aria-label={t('media.download')}
           >
             <FiDownload size={24} />
           </a>
         )}
         <button
+          type="button"
+          aria-label={t('common:actions.close')}
           className="text-white/80 hover:text-white transition-all p-2 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-black/10 dark:bg-white/10 rounded-full active:scale-95"
           onClick={handleClose}
         >

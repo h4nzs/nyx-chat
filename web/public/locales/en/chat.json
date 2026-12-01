@@ -126,6 +126,9 @@
     "retry": "Retry?",
     "pdf_failed": "Failed to load PDF",
     "download_x": "Download {{type}}",
+    "download": "Download",
+    "play_voice": "Play voice message",
+    "pause_voice": "Pause voice message",
     "browser_unsupported": "Your browser does not support the {{type}} element.",
     "no_media": "No decrypted media found in local history.",
     "shared_media": "Shared media",
@@ -213,6 +216,10 @@
     "send_failed": "Message could not be sent. Try again.",
     "offline": "Cannot reach the server. Check your connection.",
     "session_terminated": "This session has been destroyed by the host."
+  },
+  "metadata_notice": {
+    "video": "Video is sent as-is: container metadata (device, GPS, creation time) is not removed.",
+    "document": "Documents are sent as-is: PDF/Office metadata (author, device, timestamps) is not guaranteed to be removed."
   },
   "skip_to_content": "Skip to content"
 }

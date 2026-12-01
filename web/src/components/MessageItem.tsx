@@ -8,7 +8,7 @@ import { toAbsoluteUrl } from "@utils/url";
 import { useModalStore } from '@store/modal';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
-import { FiRefreshCw, FiShield, FiCopy, FiTrash2, FiCornerUpLeft, FiClock, FiInfo, FiEdit2, FiCheckSquare, FiCheck, FiPaperclip, FiLock, FiAlertTriangle } from 'react-icons/fi';
+import { FiRefreshCw, FiShield, FiCopy, FiTrash2, FiCornerUpLeft, FiClock, FiInfo, FiEdit2, FiCheckSquare, FiCheck, FiPaperclip, FiLock, FiAlertTriangle, FiMoreHorizontal } from 'react-icons/fi';
 import { getUserColor } from '@utils/color';
 import { FaCheck, FaCheckDouble } from 'react-icons/fa';
 import { useMessageStore } from '@store/message';
@@ -36,7 +36,7 @@ const MessageStatusIcon = ({ message, participants, isGroup }: { message: Messag
   
   if (message.status === 'FAILED' || message.error) {
     return (
-      <button onClick={() => retrySendMessage(message)} title={t('messages.failed_retry')}>
+      <button type="button" onClick={() => retrySendMessage(message)} aria-label={t('messages.failed_retry')}>
         <FiRefreshCw className="text-red-500 cursor-pointer" size={14} />
       </button>
     );
@@ -124,7 +124,19 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
     senderId === meId || (!!senderId && !!meId && resolvePseudonymToUserId(message.conversationId, senderId) === meId);
   const mine = mineCheck(message.senderId);
   const ref = useRef<HTMLDivElement>(null);
+  const selectionRef = useRef<HTMLButtonElement>(null);
+  const actionsButtonRef = useRef<HTMLButtonElement>(null);
   const openMenu = useContextMenuStore(s => s.openMenu);
+  const openMenuAt = useContextMenuStore(s => s.openMenuAt);
+
+  // Saat selection dimulai dari menu, pindahkan fokus ke checkbox pesan ini.
+  const wasSelectedRef = useRef(isSelected);
+  useEffect(() => {
+    if (isSelectionMode && isSelected && !wasSelectedRef.current) {
+      selectionRef.current?.focus();
+    }
+    wasSelectedRef.current = isSelected;
+  }, [isSelectionMode, isSelected]);
 
   useEffect(() => {
     if (!ref.current || mine) return;
@@ -254,11 +266,21 @@ if (socket?.connected) {
     });
   };
 
+  const toggleSelection = () => {
+    const wasSelected = isSelected;
+    toggleMessageSelection(message.id);
+    // Kalau ini pilihan terakhir yang dilepas, pulihkan fokus ke pemicu menu
+    // setelah checkbox (yang ikut unmount) hilang dari DOM.
+    if (wasSelected && selectedMessageIds.length === 1) {
+      setTimeout(() => actionsButtonRef.current?.focus(), 0);
+    }
+  };
+
   const handleClick = (e: React.MouseEvent) => {
     if (isSelectionMode) {
         e.preventDefault();
         e.stopPropagation();
-        toggleMessageSelection(message.id);
+        toggleSelection();
     }
   };
 
@@ -310,10 +332,7 @@ if (socket?.connected) {
     }
   };
 
-  const handleContextMenu = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
-    if (isSelectionMode) return;
-    
+  const buildMessageMenu = () => {
     // BLACK OPS: Temporarily store this specific message's reaction handler globally
     // so the expanded EmojiPicker in ContextMenu can access it.
     (window as { currentReactionHandler?: (emoji: string) => void }).currentReactionHandler = reactToMessage;
@@ -321,30 +340,50 @@ if (socket?.connected) {
     // Limit edit window to 5 minutes (300,000 ms)
     // [docs/28 Tier 2 — B2] pakai waktu presisi (sentAt) bila ada.
     const isWithinEditWindow = (Date.now() - new Date(message.sentAt ?? message.createdAt).getTime()) < 5 * 60 * 1000;
-    
-    const isEditable = mine && 
-                       !message.optimistic && 
-                       !message.fileUrl && 
-                       message.type !== 'SYSTEM' && 
-                       !message.content?.startsWith('{') && 
+
+    const isEditable = mine &&
+                       !message.optimistic &&
+                       !message.fileUrl &&
+                       message.type !== 'SYSTEM' &&
+                       !message.content?.startsWith('{') &&
                        !message.content?.startsWith('[') &&
                        isWithinEditWindow;
 
-    openMenu(e, [
+    const options = [
       { label: t('chat:actions.reply'), icon: <FiCornerUpLeft />, onClick: () => setReplyingTo(message) },
-      { label: t('chat:actions.select'), icon: <FiCheckSquare />, onClick: () => toggleMessageSelection(message.id) },
+      { label: t('chat:actions.select'), icon: <FiCheckSquare />, onClick: toggleSelection },
       ...(isEditable ? [{ label: t('chat:actions.edit'), icon: <FiEdit2 />, onClick: () => setEditingMessage(message) }] : []),
       { label: t('chat:actions.copy_text'), icon: <FiCopy />, onClick: () => navigator.clipboard.writeText(message.content || '') },
       { label: t('chat:actions.security_info'), icon: <FiShield />, onClick: () => toast(t('chat:messages.security_info')) },
       { label: t('chat:actions.copy_id'), icon: <FiInfo />, onClick: () => navigator.clipboard.writeText(message.id) },
       ...(mine && !message.optimistic ? [{ label: t('chat:actions.delete'), icon: <FiTrash2 />, destructive: true, onClick: handleDelete }] : [])
-    ], [
+    ];
+
+    const reactions = [
       { emoji: '👍', onClick: () => reactToMessage('👍') },
       { emoji: '❤️', onClick: () => reactToMessage('❤️') },
       { emoji: '😂', onClick: () => reactToMessage('😂') },
       { emoji: '😮', onClick: () => reactToMessage('😮') },
       { emoji: '😢', onClick: () => reactToMessage('😢') },
-    ]);
+    ];
+
+    return { options, reactions };
+  };
+
+  const handleContextMenu = (e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault();
+    if (isSelectionMode) return;
+    const { options, reactions } = buildMessageMenu();
+    openMenu(e, options, reactions);
+  };
+
+  const handleActionsClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (isSelectionMode) return;
+    const { options, reactions } = buildMessageMenu();
+    const rect = e.currentTarget.getBoundingClientRect();
+    openMenuAt(rect.left, rect.bottom + 8, options, reactions);
   };
 
   return (
@@ -355,13 +394,25 @@ if (socket?.connected) {
       >
         <div onContextMenu={handleContextMenu} onClick={handleClick} className={`flex items-end gap-2 w-full select-none ${mine ? 'flex-row-reverse justify-start' : 'flex-row justify-start'}`}>
           {isSelectionMode && (
-              <div className="flex items-center justify-center px-2 cursor-pointer z-10 transition-all">
-                <div className={clsx(
-                    "w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors shadow-sm", 
+              <div className="flex items-center justify-center px-2 z-10 transition-all">
+                <button
+                  ref={selectionRef}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isSelected}
+                  aria-label={`${t('chat:actions.select')}${profile.name ? ` — ${profile.name}` : ''}`}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    toggleSelection();
+                  }}
+                  className={clsx(
+                    "w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors shadow-sm focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg-main",
                     isSelected ? "bg-accent border-accent" : "border-text-secondary/50 bg-black/20"
-                )}>
-                    {isSelected && <FiCheck size={14} className="text-white" />}
-                </div>
+                  )}
+                >
+                  {isSelected && <FiCheck size={14} className="text-white" />}
+                </button>
               </div>
           )}
           {!mine && (
@@ -387,7 +438,7 @@ if (socket?.connected) {
               </p>
             )}
             
-            <div className="pointer-events-auto w-full flex items-end gap-1">
+            <div className="pointer-events-auto w-full flex items-end gap-1 relative">
               <MessageBubble 
                 message={message} 
                 isOwn={mine} 
@@ -397,6 +448,26 @@ if (socket?.connected) {
               <div className="flex-shrink-0 mb-1">
                   <MessageStatusIcon message={message} participants={participants} isGroup={isGroup} />
               </div>
+              {!isSelectionMode && (
+                <button
+                  ref={actionsButtonRef}
+                  type="button"
+                  onClick={handleActionsClick}
+                  aria-label={t('common:actions.more_actions', 'More actions')}
+                  aria-haspopup="menu"
+                  title={t('common:actions.more_actions', 'More actions')}
+                  className={clsx(
+                    'z-10 grid h-7 w-7 flex-shrink-0 place-items-center rounded-full mb-1 md:absolute md:bottom-0 md:mb-0',
+                    'bg-bg-surface/90 text-text-secondary shadow-sm ring-1 ring-border/60 backdrop-blur-sm',
+                    'transition-[opacity,color,background-color,box-shadow] duration-150',
+                    'hover:text-accent hover:bg-bg-surface focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent',
+                    'opacity-80 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100',
+                    mine ? 'md:-left-8' : 'md:-right-8'
+                  )}
+                >
+                  <FiMoreHorizontal size={16} />
+                </button>
+              )}
             </div>
             
             <ReactionsDisplay reactions={message.reactions} />

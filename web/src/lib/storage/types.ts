@@ -3,13 +3,13 @@ import type { GroupRatchetState } from '../../types/crypto-common';
 import type { BurnerDoubleRatchetState } from '../../workers/crypto.worker';
 
 /**
- * [docs/43 §43.11.6 B1] Kontrak penyimpanan lokal yang tidak bergantung pada
- * Dexie. Implementasi Dexie dipakai selama migrasi; implementasi SQLite
- * menggantikannya di B3.
+ * [docs/43 §43.11.6 B1/B3] Kontrak penyimpanan lokal yang tidak bergantung pada
+ * backend. SQLite (SQLite3MC/OPFS) adalah satu-satunya implementasi sejak B3;
+ * kontrak tetap dipakai oleh tes dan driver `node:sqlite`.
  *
- * Nilai `kvStore` dibatasi JSON-serializable. Jalur Dexie menyimpan struktur
- * apa pun, tetapi SQLite menyimpan TEXT; membatasi sekarang membuat perbedaan
- * itu terlihat di kontrak, bukan setelah data hilang.
+ * Nilai `kvStore` dibatasi JSON-serializable karena SQLite menyimpan TEXT;
+ * batas ini membuat perbedaan backend terlihat di kontrak, bukan setelah data
+ * hilang.
  */
 
 export interface KvItem {
@@ -71,9 +71,9 @@ export interface MessageStore {
 
 /**
  * Bucket yang tidak valid disimpan sebagai `null`, bukan dihilangkan, supaya
- * Dexie dan SQLite mengembalikan bentuk baris yang sama. Baris ber-bucket
- * `null` tetap bisa diambil lewat `get`, tetapi tidak masuk `listByConversation`
- * (indeks komposit Dexie juga tidak memuatnya).
+ * bentuk baris tetap sama saat dibaca kembali. Baris ber-bucket `null` tetap
+ * bisa diambil lewat `get`, tetapi tidak masuk `listByConversation` (indeks
+ * komposit tidak memuatnya).
  */
 export function normalizeMessageRow(row: MessageRow): MessageRow {
   const bucket = typeof row.orderBucketMs === 'number' && Number.isFinite(row.orderBucketMs)
@@ -166,7 +166,11 @@ export interface ConversationRecord {
 export interface ProfileCacheRecord {
   id: UserId;
   name: string;
+  /** URL ciphertext avatar (bukan object URL hasil dekripsi). */
   avatarUrl: string | null;
+  /** [PRIVACY 2026-12-01] kunci + tipe avatar terenkripsi; null untuk avatar lama. */
+  avatarKey?: string | null;
+  avatarType?: string | null;
   description: string | null;
   encryptedHash: string;
   updatedAt: number | string;

@@ -6,9 +6,9 @@ How images, videos, files, and voice notes are encrypted, uploaded, cached, decr
 
 ```mermaid
 flowchart LR
-    F[File] --> C{isImage?} -->|yes| Z[compressImage<br/>browser-image-compression]
+    F[File] --> C{isImage?} -->|yes| Z[prepareMediaForUpload<br/>sanitizeImage: canvas re-encode]
     Z --> E[worker file_encrypt]
-    C -->|no| E
+    C -->|no| W[warning: video/document metadata] --> E
     E -->|secretstream header+1MB chunks+TAG_FINAL| B[encrypted blob]
     B --> P[presigned PUT to R2]
     P --> M[message JSON carries 32-byte fileKey]
@@ -21,9 +21,24 @@ flowchart LR
 
 ## 19.2 Upload path
 
-1. `messageInput.uploadFile` (or `BurnerChat.handleFileUpload` for guests) compresses images, encrypts via the worker, caches the ciphertext to OPFS, requests a presigned URL, and PUTs the blob with `Content-Type: application/octet-stream`.
-2. Endpoints: `POST /api/uploads/presigned` (authed, folder `avatars`/`attachments`/`groups`, size caps 5 MB avatar / 100 MB FREE / 500 MB SUBSCRIBER) or `POST /api/uploads/burner-presigned` (anonymous, `burner/`, 50 MB).
-3. R2 object key: `{folder}/{userId}-{nanoid}.{ext}` (burner: `burner/{nanoid}.{ext}`). Ephemeral files get a `delete-at` metadata timestamp.
+1. `messageInput.uploadFile` (or `BurnerChat.handleFileUpload` for guests) sanitizes images, encrypts via the worker, caches the ciphertext to OPFS, requests a presigned URL, and PUTs the blob with `Content-Type: application/octet-stream`.
+2. Endpoints: `POST /api/uploads/presigned` (authed, folder `avatars`/`attachments`/`groups`, size caps 5 MB avatar / 100 MB FREE / 500 MB SUBSCRIBER) or `POST /api/uploads/burner-presigned` (anonymous, `burner/`, 50 MB). The client sends only `fileType`, `folder`, `fileSize` and retention — **no `fileName`**.
+3. R2 object key: `{folder}/{uuid}` (burner: `burner/{uuid}`) — no user id, no extension. Ephemeral files get a `delete-at` metadata timestamp.
+
+### 19.2b Metadata sanitization
+
+- `web/src/lib/imageSanitizer.ts` is the single pre-encryption gate. Every raster image is **redrawn on canvas** (EXIF orientation applied to pixels) and re-encoded, including files < 1 MB and HD mode. EXIF/XMP/IPTC never reach the ciphertext.
+- GIFs keep their frames/animation; comment, plain-text, XMP and ICC extension blocks are removed at container level (`stripGifMetadata`).
+- A sanitization failure throws `MediaSanitizationError` and fails the upload — it never silently falls back to the original file.
+- Videos and PDF/Office documents are **not** transcoded client-side; both upload paths show an explicit warning that container metadata is not removed (`chat:metadata_notice.*`).
+- `prepareMediaForUpload` is shared by message attachments, stories, and burner uploads, so all three paths apply the same policy.
+
+### 19.2c Avatars are encrypted
+
+- User and group avatars use the same file encryption: `uploadEncryptedAvatar` sanitizes, encrypts with `file_encrypt`, and uploads the ciphertext to `avatars/` or `groups/`.
+- The file key + MIME type travel inside the **encrypted profile JSON** (`avatarKey`, `avatarType`) or the **encrypted group metadata**, so only contacts/members can read the image. The R2 URL alone is useless.
+- UI resolves ciphertext to a `blob:` URL (`useDecryptedAvatar` for groups; `profile` store for users) and falls back to `DefaultAvatar` on failure. Legacy plaintext avatar URLs keep working when no `avatarKey` is present.
+- Avatars are still cropped through the canvas cropper before upload; the sanitizer then re-encodes the crop, so EXIF is also stripped there.
 
 ## 19.3 Decrypt & render
 
@@ -53,8 +68,11 @@ flowchart LR
 
 | File | Role |
 |---|---|
-| `web/src/store/messageInput.ts` | upload orchestration, staging, compress |
-| `web/src/lib/fileUtils.ts` | `compressImage`, type checks |
+| `web/src/store/messageInput.ts` | upload orchestration, staging |
+| `web/src/lib/mediaUpload.ts` | shared prepare/sanitize path (message/story/burner) |
+| `web/src/lib/imageSanitizer.ts` | canvas re-encode, GIF block stripping, video/document warnings |
+| `web/src/lib/encryptedAvatar.ts` | encrypted avatar upload/decrypt cache |
+| `web/src/lib/fileUtils.ts` | type checks |
 | `web/src/lib/r2.ts` | `uploadToR2` |
 | `web/src/lib/opfsStorage.ts` | encrypted OPFS cache |
 | `web/src/utils/blobCache.ts` | decrypted blob RAM cache |

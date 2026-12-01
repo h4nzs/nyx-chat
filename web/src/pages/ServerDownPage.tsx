@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FiCloudOff, FiWifiOff, FiRefreshCw } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
+import FullScreenDialog from '@components/ui/FullScreenDialog';
 
 const INITIAL_DELAY_S = 15;
 const MAX_DELAY_S = 120;
@@ -64,11 +65,11 @@ export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> =
   }, [runCheck]);
 
   const Icon = online ? FiCloudOff : FiWifiOff;
+  const title = online ? t('serverDown.title') : t('serverDown.offlineTitle');
 
   return (
-    <div
-      role="alert"
-      aria-live="polite"
+    <FullScreenDialog
+      label={title}
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-bg-main text-text-primary p-4"
     >
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-accent/10 rounded-full blur-[100px] pointer-events-none" />
@@ -85,15 +86,16 @@ export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> =
         </div>
 
         <h1 className="font-display text-2xl font-bold mb-2 text-text-primary">
-          {online ? t('serverDown.title') : t('serverDown.offlineTitle')}
+          {title}
         </h1>
 
-        <p className="text-sm text-text-secondary mb-8 leading-relaxed">
+        <p className="text-sm text-text-secondary mb-8 leading-relaxed" aria-live="polite">
           {online ? t('serverDown.description') : t('serverDown.offlineDescription')}
         </p>
 
         <button
           type="button"
+          autoFocus
           onClick={() => void runCheck(true)}
           disabled={checking}
           className="group flex items-center justify-center w-full py-3 px-4 rounded-xl bg-bg-surface text-accent font-semibold transition-all disabled:opacity-60"
@@ -106,9 +108,9 @@ export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> =
         </button>
 
         <p className="mt-5 text-xs text-text-secondary" aria-hidden={checking}>
-          {checking ? ' ' : t('serverDown.nextCheck', { seconds: Math.max(0, seconds) })}
+          {checking ? ' ' : t('serverDown.nextCheck', { seconds: Math.max(0, seconds) })}
         </p>
       </div>
-    </div>
+    </FullScreenDialog>
   );
 };

@@ -256,11 +256,14 @@ export default function SettingsPage() {
     e.preventDefault();
     setIsLoading(true);
     try {
-      let currentAvatarUrl = profile?.avatarUrl;
-
-      if (avatarFile) {
-        currentAvatarUrl = await updateAvatar(avatarFile);
-      }
+      // [PRIVACY 2026-12-01] Simpan URL CIPHERTEXT + kunci avatar, bukan object
+      // URL hasil dekripsi yang hanya hidup di tab ini.
+      const uploadedAvatar = avatarFile ? await updateAvatar(avatarFile) : null;
+      const currentAvatarUrl = uploadedAvatar?.url
+        ?? profile?.avatarCipherUrl
+        ?? profile?.avatarUrl;
+      const avatarKey = uploadedAvatar?.key ?? profile?.avatarKey;
+      const avatarType = uploadedAvatar?.type ?? profile?.avatarType;
       
       const profileKeyB64 = await import('@lib/keychainDb').then(m => m.getProfileKey(user!.id));
       let key = profileKeyB64;
@@ -269,7 +272,12 @@ export default function SettingsPage() {
          await saveProfileKey(user!.id, key);
       }
 
-      const profileJson = JSON.stringify({ name, description, avatarUrl: currentAvatarUrl });
+      const profileJson = JSON.stringify({
+        name,
+        description,
+        avatarUrl: currentAvatarUrl,
+        ...(avatarKey ? { avatarKey, avatarType: avatarType || 'image/jpeg' } : {}),
+      });
       const encryptedProfile = await encryptProfile(profileJson, key);
 
       await updateProfile({ encryptedProfile });

@@ -48,8 +48,10 @@ describe('ClientVersionRequiredPage', () => {
 
     render(<ClientVersionRequiredPage onReload={onReload} />);
 
-    const dialog = screen.getByRole('alertdialog');
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const dialog = screen.getByRole('dialog');
+    // Dialog native memakai showModal(); aria-modal tidak perlu ditulis manual.
+    expect(dialog).not.toHaveAttribute('aria-modal');
+    expect(dialog).toHaveAttribute('aria-label', 'Update NYX to continue');
     expect(screen.getByText('Update NYX to continue')).toBeInTheDocument();
     expect(screen.getByText('2.4.0')).toBeInTheDocument();
     expect(screen.getByText('3.1.0')).toBeInTheDocument();
@@ -74,7 +76,7 @@ describe('ClientVersionRequiredPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Continue without sending/i }));
     expect(useClientVersionGateStore.getState().dismissed).toBe(true);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('too-old tidak bisa ditutup meski tombol dismiss dipanggil', () => {
@@ -82,7 +84,7 @@ describe('ClientVersionRequiredPage', () => {
     useClientVersionGateStore.getState().dismiss();
 
     render(<ClientVersionRequiredPage onReload={vi.fn()} />);
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('kode 426 di luar kontrak tidak memunculkan layar', () => {

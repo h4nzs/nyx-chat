@@ -25,6 +25,7 @@ import toast from 'react-hot-toast';
 import MessageInput from './MessageInput';
 import MessageSkeleton from './MessageSkeleton';
 import { useUserProfile } from '@hooks/useUserProfile';
+import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar';
 import { useEdgeSwipe } from '@hooks/useEdgeSwipe';
 // [docs/28 Tier 1.5 / D14] presence lazy (langganan per-kontak).
 import { usePresenceSubscription } from '@hooks/usePresenceSubscription';
@@ -150,9 +151,14 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
   const title = conversation.isGroup 
     ? (conversation.decryptedMetadata?.title || t('common:defaults.group_unknown', 'Unknown Group'))
     : peerProfile.name;
-  const avatarUrl = conversation.isGroup 
-    ? conversation.decryptedMetadata?.avatarUrl 
-    : peerProfile.avatarUrl;
+  // [PRIVACY 2026-12-01] Avatar grup berupa ciphertext + kunci di metadata;
+  // dekripsi ke object URL sebelum dipakai <img>.
+  const groupAvatarUrl = useDecryptedAvatar(
+    conversation.isGroup ? conversation.decryptedMetadata?.avatarUrl : undefined,
+    conversation.isGroup ? conversation.decryptedMetadata?.avatarKey : undefined,
+    conversation.isGroup ? conversation.decryptedMetadata?.avatarType : undefined,
+  );
+  const avatarUrl = conversation.isGroup ? groupAvatarUrl : peerProfile.avatarUrl;
   // [docs/28 Tier 1.5 / D14] presence lazy: header chat meminta status peer-nya
   // sendiri (1:1) alih-alih mengandalkan snapshot saat connect.
   usePresenceSubscription(peerUser ? [peerUser.id] : []);
@@ -224,8 +230,9 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
         </button>
 
         {/* Identity Plate */}
-        <button 
-          onClick={handleHeaderClick} 
+        <button
+          type="button"
+          onClick={handleHeaderClick}
           className="group flex items-center gap-3 p-1 pr-4 rounded-xl transition-all"
         >
           <div className="relative">
@@ -592,22 +599,36 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
           return (
             <>
               {isSelectionMode ? (
-                  <div className="h-16 flex items-center justify-between px-4 bg-accent/10 border-b border-text-secondary/10 backdrop-blur-md z-30">
-                      <div className="flex items-center gap-4">
-                          <button onClick={clearMessageSelection} aria-label={t('common:actions.cancel_bracket')} className="p-2 hover:bg-black/10 dark:hover:bg-black/10 dark:bg-white/10 rounded-full transition-colors text-text-secondary hover:text-text-primary">
+                  <div
+                      role="toolbar"
+                      aria-label={t('messages.selected_count', { count: selectedMessageIds.length })}
+                      className="h-14 sm:h-16 flex items-center justify-between gap-3 px-3 sm:px-4 bg-accent/10 border-b border-text-secondary/10 backdrop-blur-md z-30"
+                  >
+                      <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+                          <button
+                              type="button"
+                              onClick={clearMessageSelection}
+                              aria-label={t('common:actions.cancel_bracket')}
+                              className="p-2.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
+                          >
                               <FiX size={20} />
                           </button>
-                          <span className="font-bold text-lg text-accent tracking-wide">{t('messages.selected_count', { count: selectedMessageIds.length })}</span>
+                          <span className="truncate font-bold text-sm sm:text-lg text-accent tracking-wide">
+                              {t('messages.selected_count', { count: selectedMessageIds.length })}
+                          </span>
                       </div>
                       <button
+                          type="button"
                           onClick={handleBulkDelete}
-                          className="p-2 text-red-500 hover:bg-red-500/20 rounded-full transition-all active:scale-95 shadow-neumorphic-concave"
+                          className="flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-full bg-red-500/10 px-2.5 py-2 text-red-500 hover:bg-red-500/20 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-all"
                           title={t('actions.delete_selected')}
                           aria-label={t('actions.delete_selected')}
                       >
-                          <FiTrash2 size={20} />
+                          <FiTrash2 size={18} />
+                          <span className="hidden sm:inline text-sm font-semibold">{t('actions.delete_selected')}</span>
                       </button>
-                  </div>              ) : (
+                  </div>
+              ) : (
                   <ChatHeader 
                     conversation={conversation} 
                     onBack={() => navigate('/chat')} 

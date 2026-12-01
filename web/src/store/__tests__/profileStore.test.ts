@@ -11,12 +11,15 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { ramProfiles, idbProfiles, profileKeys, decryptProfileMock } = vi.hoisted(() => ({
+const { ramProfiles, persistedProfiles, profileKeys, decryptProfileMock, resolveAvatarMock } = vi.hoisted(() => ({
     ramProfiles: new Map<string, unknown>(),
-    idbProfiles: new Map<string, { id: string; name: string; avatarUrl: string | null; description: string | null; encryptedHash: string; updatedAt: number | string }>(),
+    persistedProfiles: new Map<string, { id: string; name: string; avatarUrl: string | null; avatarKey?: string | null; avatarType?: string | null; description: string | null; encryptedHash: string; updatedAt: number | string }>(),
     profileKeys: new Map<string, string>(),
     decryptProfileMock: vi.fn(async (_ep: string, _key: string) => JSON.stringify({ name: 'Peer Name', username: 'peer', avatarUrl: null })),
+    resolveAvatarMock: vi.fn(async () => 'blob:decrypted-avatar'),
 }));
+
+vi.mock('@lib/encryptedAvatar', () => ({ resolveAvatarObjectUrl: resolveAvatarMock }));
 
 vi.mock('@lib/crypto-worker-proxy', () => ({
     decryptProfile: (...args: unknown[]) => decryptProfileMock(...(args as [string, string])),
@@ -35,9 +38,9 @@ vi.mock('@lib/keychainDb', () => ({
 // [docs/43 §43.11.6 B3] Cache profil dibaca/ditulis lewat appStorage (SQLite),
 // bukan tabel Dexie.
 vi.mock('@lib/storage/appStorage', () => ({
-    getAppRow: async (_table: string, id: string) => idbProfiles.get(id),
-    putAppRow: async (_table: string, _id: string, row: { id: string; name: string; avatarUrl: string | null; description: string | null; encryptedHash: string; updatedAt: number | string }) => {
-        idbProfiles.set(row.id, row);
+    getAppRow: async (_table: string, id: string) => persistedProfiles.get(id),
+    putAppRow: async (_table: string, _id: string, row: { id: string; name: string; avatarUrl: string | null; avatarKey?: string | null; avatarType?: string | null; description: string | null; encryptedHash: string; updatedAt: number | string }) => {
+        persistedProfiles.set(row.id, row);
     },
 }));
 
@@ -48,10 +51,35 @@ const EP = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 describe('profileStore dual-write alias plain-id', () => {
     beforeEach(() => {
         ramProfiles.clear();
-        idbProfiles.clear();
+        persistedProfiles.clear();
         profileKeys.clear();
         decryptProfileMock.mockClear();
+        resolveAvatarMock.mockClear();
         useProfileStore.setState({ profiles: {} });
+    });
+
+    it('avatar terenkripsi: URL ciphertext + kunci disimpan, UI menerima object URL', async () => {
+        profileKeys.set('peerAva', 'pk');
+        decryptProfileMock.mockResolvedValueOnce(JSON.stringify({
+            name: 'Ava',
+            avatarUrl: 'https://cdn.example/avatars/cipher',
+            avatarKey: 'file-key',
+            avatarType: 'image/webp',
+        }));
+
+        const res = await useProfileStore.getState().decryptAndCache('peerAva', EP);
+
+        expect(res.avatarUrl).toBe('blob:decrypted-avatar');
+        expect(res.avatarCipherUrl).toBe('https://cdn.example/avatars/cipher');
+        expect(resolveAvatarMock).toHaveBeenCalledWith(
+            'https://cdn.example/avatars/cipher',
+            'file-key',
+            'image/webp',
+        );
+        const row = persistedProfiles.get('peerAva');
+        expect(row?.avatarUrl).toBe('https://cdn.example/avatars/cipher');
+        expect(row?.avatarKey).toBe('file-key');
+        expect(row?.avatarType).toBe('image/webp');
     });
 
     it('dekripsi sukses menulis key komposit DAN alias plain-id', async () => {
@@ -89,11 +117,11 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(decryptProfileMock).toHaveBeenCalledTimes(1);
     });
 
-    it('getCacheOnly memakai IDB bila encryptedHash COCOK walau alias basi ada', async () => {
+    it('getCacheOnly memakai cache SQLite bila encryptedHash COCOK walau alias basi ada', async () => {
         useProfileStore.setState({ profiles: { peer7: { name: 'Alias Basi', avatarUrl: null, description: null } } });
-        idbProfiles.set('peer7', { id: 'peer7', name: 'IDB Fresh', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
+        persistedProfiles.set('peer7', { id: 'peer7', name: 'SQLite Fresh', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
         const res = await useProfileStore.getState().getCacheOnly('peer7', EP);
-        expect(res?.name).toBe('IDB Fresh');
+        expect(res?.name).toBe('SQLite Fresh');
     });
 
     it('decryptAndCache TANPA ep mengembalikan cache RAM alias tanpa dekripsi', async () => {
@@ -122,32 +150,32 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(useProfileStore.getState().profiles['peer4']).toBeUndefined();
     });
 
-    it('IDB hit (encryptedHash cocok) mengisi RAM komposit + alias', async () => {
-        idbProfiles.set('peer5', { id: 'peer5', name: 'IDB Name', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
+    it('cache SQLite hit (encryptedHash cocok) mengisi RAM komposit + alias', async () => {
+        persistedProfiles.set('peer5', { id: 'peer5', name: 'SQLite Name', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
         const res = await useProfileStore.getState().decryptAndCache('peer5', EP);
-        expect(res?.name).toBe('IDB Name');
+        expect(res?.name).toBe('SQLite Name');
         const profiles = useProfileStore.getState().profiles;
         expect(profiles['peer5']).toBeDefined();
         expect(profiles[`peer5_${EP.substring(0, 32)}`]).toBeDefined();
         expect(decryptProfileMock).not.toHaveBeenCalled();
     });
 
-    it('IDB hit dengan encryptedHash BEDA diabaikan (bukan profil yang sama)', async () => {
-        idbProfiles.set('peer6', { id: 'peer6', name: 'Stale', avatarUrl: null, description: null, encryptedHash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', updatedAt: 1 });
+    it('cache SQLite hit dengan encryptedHash BEDA diabaikan (bukan profil yang sama)', async () => {
+        persistedProfiles.set('peer6', { id: 'peer6', name: 'Stale', avatarUrl: null, description: null, encryptedHash: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', updatedAt: 1 });
         const res = await useProfileStore.getState().getCacheOnly('peer6', EP);
         expect(res).toBeNull();
     });
 
-    it('hydrateProfileForPlainId: RAM → IDB → decrypt (dengan ep) → null', async () => {
+    it('hydrateProfileForPlainId: RAM → cache SQLite → decrypt (dengan ep) → null', async () => {
         // 1) kosong semua tanpa ep → null (tidak melempar)
         expect(await hydrateProfileForPlainId('h1')).toBeNull();
 
-        // 2) IDB hit → dihidrasi ke alias plain-id
-        idbProfiles.set('h2', { id: 'h2', name: 'From IDB', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
-        expect(await hydrateProfileForPlainId('h2')).toMatchObject({ name: 'From IDB' });
+        // 2) cache SQLite hit → dihidrasi ke alias plain-id
+        persistedProfiles.set('h2', { id: 'h2', name: 'From SQLite cache', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
+        expect(await hydrateProfileForPlainId('h2')).toMatchObject({ name: 'From SQLite cache' });
         expect(useProfileStore.getState().profiles['h2']).toBeDefined();
 
-        // 3) tidak ada di RAM/IDB tapi ep tersedia → dekripsi penuh
+        // 3) tidak ada di RAM/cache SQLite tapi ep tersedia → dekripsi penuh
         profileKeys.set('h3', 'k3');
         expect(await hydrateProfileForPlainId('h3', EP)).toMatchObject({ name: 'Peer Name' });
         expect(useProfileStore.getState().profiles['h3']).toBeDefined();

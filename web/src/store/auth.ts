@@ -222,7 +222,7 @@ type Actions = {
   setAccessToken: (token: string | null) => void;
   updateProfile: (data: { encryptedProfile: string }) => Promise<void>;
   updateSubscription: (tier: SubscriptionTier) => void;
-  updateAvatar: (avatar: File) => Promise<string>;
+  updateAvatar: (avatar: File) => Promise<{ url: string; key: string; type: string }>;
   setReadReceipts: (value: boolean) => void;
   setHasRestoredKeys: (hasKeys: boolean) => void;
   blockUser: (userId: string) => Promise<void>;
@@ -1055,20 +1055,23 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
     updateAvatar: async (avatar: File) => {
       const toastId = toast.loading(i18n.t('common:processing_avatar', 'Processing avatar...'));
-      const { compressImage } = await import('@lib/fileUtils');
-      const { uploadToR2 } = await import('@lib/r2');
-      let fileToProcess = avatar;
-      if (avatar.type.startsWith('image/')) {
-        try { fileToProcess = await compressImage(avatar); } catch (_e) {}
-      }
       try {
+        // [PRIVACY 2026-12-01] Avatar user ikut E2E: sanitasi (EXIF hilang) →
+        // enkripsi → unggah ciphertext. Kunci masuk ke profil terenkripsi.
+        const { uploadEncryptedAvatar } = await import('@lib/encryptedAvatar');
         toast.loading(i18n.t('common:uploading_to_cloud', 'Uploading to Cloud...'), { id: toastId });
-        const fileUrl = await uploadToR2(fileToProcess, 'avatars', () => {});
+        const uploaded = await uploadEncryptedAvatar(avatar, 'avatars');
         toast.success(i18n.t('common:avatar_uploaded', 'Avatar uploaded! (Profile update required)'), { id: toastId });
-        return fileUrl; 
+        return uploaded;
       } catch (e: unknown) {
         console.error(e);
-        toast.error(i18n.t('errors:update_failed', { error: apiErrorText(e) }), { id: toastId });
+        const sanitizeFailed = e instanceof Error && e.name === 'MediaSanitizationError';
+        toast.error(
+          sanitizeFailed
+            ? i18n.t('errors:image_sanitization_failed', 'This image could not be cleaned before sending. Try a different image.')
+            : i18n.t('errors:update_failed', { error: apiErrorText(e) }),
+          { id: toastId },
+        );
         throw e;
       }
     },

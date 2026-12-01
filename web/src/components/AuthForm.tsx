@@ -171,7 +171,6 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
           onClick={() => setShowPassword((visible) => !visible)}
           aria-label={showPassword ? t('auth:fields.hide_password') : t('auth:fields.show_password')}
           aria-pressed={showPassword}
-          tabIndex={0}
           className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-text-secondary transition-colors hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent"
         >
           {showPassword ? <FiEyeOff size={18} /> : <FiEye size={18} />}

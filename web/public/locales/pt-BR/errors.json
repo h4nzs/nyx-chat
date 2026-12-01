@@ -82,5 +82,6 @@
   "handshake_failed": "Falha no handshake: {{error}}",
   "waiting_for_guest": "Aguarde o convidado se conectar primeiro.",
   "failed_to_send_burner_message": "Falha ao enviar mensagem burner",
-  "auto_unlock_failed": "O desbloqueio automático falhou. Desbloqueie manualmente com sua senha ou frase de recuperação."
+  "auto_unlock_failed": "O desbloqueio automático falhou. Desbloqueie manualmente com sua senha ou frase de recuperação.",
+  "image_sanitization_failed": "Não foi possível limpar esta imagem antes do envio. Tente outra imagem."
 }

@@ -1673,17 +1673,27 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     try {
       updateActivity(uploadId, { progress: 5 });
 
-      const { encryptedBlob, key: fileKey } = await encryptFile(file);
+      // [PRIVACY 2026-12-01] Jalur upload store juga wajib melewati sanitizer;
+      // jangan biarkan jalur cadangan mengirim EXIF mentah.
+      const { prepareMediaForUpload } = await import('@lib/mediaUpload');
+      const prepared = await prepareMediaForUpload(file);
+      const fileToProcess = prepared.file;
+      if (prepared.warning) {
+        toast.error(i18n.t(
+          prepared.warning === 'video' ? 'chat:metadata_notice.video' : 'chat:metadata_notice.document',
+        ), { duration: 7000 });
+      }
+
+      const { encryptedBlob, key: fileKey } = await encryptFile(fileToProcess);
       
       updateActivity(uploadId, { progress: 20 });
 
       const presignedRes = await api<{ uploadUrl: string, publicUrl: string, key: string }>('/api/uploads/presigned', {
           method: 'POST',
           body: JSON.stringify({
-              fileName: file.name, 
-              fileType: 'application/octet-stream', 
+              fileType: 'application/octet-stream',
               folder: 'attachments',
-              fileSize: encryptedBlob.size 
+              fileSize: encryptedBlob.size
           })
       });
 
@@ -1717,10 +1727,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const metadata = {
           type: 'file',
           url: presignedRes.publicUrl,
-          key: fileKey, 
-          name: file.name,
-          size: file.size,
-          mimeType: file.type
+          key: fileKey,
+          name: fileToProcess.name,
+          size: fileToProcess.size,
+          mimeType: fileToProcess.type
       };
 
       await get().sendMessage(conversationId, {

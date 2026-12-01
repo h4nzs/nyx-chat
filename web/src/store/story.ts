@@ -5,7 +5,7 @@ import { getStoryKey, saveStoryKey } from '@lib/shadowVaultDb';
 import { useConversationStore } from './conversation';
 import { useMessageStore } from './message';
 import { encryptFile } from '@utils/crypto';
-import { compressImage } from '@lib/fileUtils';
+import { prepareMediaForUpload } from '@lib/mediaUpload';
 import toast from 'react-hot-toast';
 import { useAuthStore } from './auth';
 import type { StoryId, UserId, ConversationId } from '@nyx/shared';import { asStoryId, asUserId, asConversationId, getParticipantUserId } from '@nyx/shared';
@@ -105,20 +105,24 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
 
       if (file) {
         toast.loading(i18n.t('common:story_processing_media', 'Processing media...'), { id: toastId });
-        let fileToProcess = file;
-        if (file.type.startsWith('image/')) {
-           try { fileToProcess = await compressImage(file, false); } catch (_e) {}
+        // [PRIVACY 2026-12-01] Jalur story memakai sanitizer yang sama; gambar
+        // selalu di-re-encode, video diberi peringatan metadata.
+        const prepared = await prepareMediaForUpload(file, { profile: 'story' });
+        const fileToProcess = prepared.file;
+        if (prepared.warning) {
+          toast.error(i18n.t(
+            prepared.warning === 'video' ? 'chat:metadata_notice.video' : 'chat:metadata_notice.document',
+          ), { duration: 7000 });
         }
 
         const { encryptedBlob, key: rawFileKey } = await encryptFile(fileToProcess);
         fileKey = rawFileKey;
-        mimeType = file.type;
+        mimeType = fileToProcess.type || file.type;
 
         const presignedRes = await api<{ uploadUrl: string, publicUrl: string, key: string }>('/api/uploads/presigned', {
             method: 'POST',
             body: JSON.stringify({
-                fileName: file.name,
-                fileType: 'application/octet-stream', 
+                fileType: 'application/octet-stream',
                 folder: 'stories',
                 fileSize: encryptedBlob.size,
                 fileRetention: 86400 // 24 hours
@@ -229,6 +233,10 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
       toast.success(i18n.t('common:posting_success', 'Story posted!'), { id: toastId });
     } catch (e: unknown) {
       console.error(e);
+      if (e instanceof Error && e.name === 'MediaSanitizationError') {
+        toast.error(i18n.t('errors:image_sanitization_failed', 'This image could not be cleaned before sending. Try a different image.'), { id: toastId });
+        return;
+      }
       const msg = formatApiOrLocalError(
         e,
         apiErrorTranslator((key, opts) => i18n.t(key, opts as Record<string, unknown> | undefined)),

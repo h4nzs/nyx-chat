@@ -82,5 +82,6 @@
   "handshake_failed": "Handshake failed: {{error}}",
   "waiting_for_guest": "Waiting for guest to connect first.",
   "failed_to_send_burner_message": "Failed to send burner message",
-  "auto_unlock_failed": "Auto-unlock failed. Please unlock manually with your password or recovery phrase."
+  "auto_unlock_failed": "Auto-unlock failed. Please unlock manually with your password or recovery phrase.",
+  "image_sanitization_failed": "This image could not be cleaned before sending. Try a different image."
 }

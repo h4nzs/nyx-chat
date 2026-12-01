@@ -15,7 +15,10 @@ import type { Conversation } from '@store/conversation';
 export interface GroupMeta {
   title?: string;
   description?: string;
+  /** URL ciphertext avatar grup; di dekripsi oleh `useDecryptedAvatar`. */
   avatarUrl?: string;
+  avatarKey?: string;
+  avatarType?: string;
   participants?: string[];
 }
 

@@ -256,8 +256,8 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         <a
           href={decryptedUrl}
           download={message.fileName || 'file'}
+          aria-label={t('chat:media.download')}
           className="p-1.5 bg-accent/10 hover:bg-accent/20 text-accent rounded-full transition-all active:scale-90"
-          title={t('chat:media.download', 'Download')}
         >
           <FiDownload size={16} />
         </a>
@@ -280,8 +280,9 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
 
   if (status === 'error') {
     return (
-      <div
-        className={`${containerClass} border border-red-500/30 text-red-500 cursor-pointer hover:bg-red-500/10`}
+      <button
+        type="button"
+        className={`${containerClass} w-full border border-red-500/30 text-red-500 cursor-pointer hover:bg-red-500/10`}
         onClick={() => {
             hasDecryptedSuccessfully.current = false; // Buka kunci agar bisa retry
             setRetryCount(c => c + 1);
@@ -289,7 +290,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       >
         <FiAlertTriangle />
         <span className="text-sm">{t('chat:media.decrypt_failed', { error: errorMsg })}. {t('chat:media.retry')}</span>
-      </div>
+      </button>
     );
   }
 

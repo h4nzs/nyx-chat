@@ -160,11 +160,14 @@ export default function Chat() {
             {/* Mobile-only toggle header */}
             {!isDesktopLayout && (
               <div className="md:hidden p-4 flex items-center flex-shrink-0 z-20">
-                <button 
-                  onClick={toggleSidebar} 
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  aria-label={t('common:actions.menu')}
+                  aria-expanded={isSidebarOpen}
                   className="
                     p-3 rounded-xl text-text-secondary bg-bg-main
-                    shadow-neumorphic-convex-sm active:shadow-neumorphic-pressed-sm 
+                    shadow-neumorphic-convex-sm active:shadow-neumorphic-pressed-sm
                     transition-all
                   "
                 >

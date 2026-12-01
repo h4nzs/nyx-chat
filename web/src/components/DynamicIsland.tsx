@@ -29,7 +29,7 @@ const NotificationView = ({ activity }: { activity: NotificationActivity }) => {
   };
 
   return (
-    <div onClick={handleClick} className="w-full h-full flex items-center gap-3 px-1 cursor-pointer group">
+    <button type="button" onClick={handleClick} className="w-full h-full flex text-left items-center gap-3 px-1 cursor-pointer group">
       <div className="relative">
         {profile.avatarUrl ? (
           <img width="32" height="32" loading="lazy" decoding="async"
@@ -56,11 +56,12 @@ const NotificationView = ({ activity }: { activity: NotificationActivity }) => {
             : activity.message}
         </p>
       </div>
-    </div>
+    </button>
   );
 };
 
 const UploadView = ({ activity }: { activity: UploadActivity }) => {
+  const { t } = useTranslation(['common']);
   const removeActivity = useDynamicIslandStore(state => state.removeActivity);
 
   return (
@@ -84,8 +85,10 @@ const UploadView = ({ activity }: { activity: UploadActivity }) => {
         </div>
       </div>
       
-      <button 
+      <button
+        type="button"
         onClick={(e) => { e.stopPropagation(); removeActivity(activity.id); }}
+        aria-label={t('actions.close')}
         className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-black/10 dark:bg-white/10 text-text-secondary hover:text-text-primary transition-all"
       >
         <FiX size={12} />
@@ -103,16 +106,17 @@ const UpsellView = ({ activity, onUpgrade }: { activity: UpsellActivity, onUpgra
         <FiStar size={14} className="animate-pulse" />
       </div>
       
-      <div className="flex-1 min-w-0 flex flex-col justify-center cursor-pointer" onClick={() => { removeActivity(activity.id); onUpgrade(); }}>
+      <button type="button" className="flex-1 min-w-0 flex flex-col justify-center text-left cursor-pointer" onClick={() => { removeActivity(activity.id); onUpgrade(); }}>
         <div className="flex justify-between items-baseline">
            <p className="text-[11px] font-bold text-text-primary uppercase tracking-wider">NYX PRO</p>
         </div>
         <p className="text-xs text-yellow-500/80 truncate font-medium hover:text-yellow-500 transition-colors">
           {activity.message}
         </p>
-      </div>
+      </button>
       
-      <button 
+      <button
+        type="button"
         onClick={(e) => { e.stopPropagation(); removeActivity(activity.id); onUpgrade(); }}
         className="text-[11px] font-bold uppercase tracking-wider bg-yellow-500 text-slate-900 px-2 py-1 rounded"
       >

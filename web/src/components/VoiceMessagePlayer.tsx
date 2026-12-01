@@ -240,9 +240,12 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
 
   return (
     <div className="flex items-center gap-3 w-full bg-bg-main/50 p-2 rounded-2xl border border-text-secondary/10 shadow-inner">
-      <button 
-        onClick={togglePlay} 
+      <button
+        type="button"
+        onClick={togglePlay}
         disabled={!isReady}
+        aria-label={isPlaying ? t('media.pause_voice') : t('media.play_voice')}
+        aria-pressed={isPlaying}
         className="w-10 h-10 flex-shrink-0 rounded-full bg-accent text-white flex items-center justify-center disabled:opacity-50 hover:bg-indigo-600 transition-colors shadow-md active:scale-95"
       >
         {isPlaying ? <FiPause size={18} /> : <FiPlay size={18} className="ml-1" />}
@@ -266,7 +269,7 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
                download={message.fileName || `voice-note-${Date.now()}.webm`}
                className="hover:text-accent transition-all p-0.5 active:scale-90"
                onClick={(e) => e.stopPropagation()}
-               title={t('media.download', 'Download')}
+               aria-label={t('media.download')}
              >
                <FiDownload size={14} />
              </a>

@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CLIENT_VERSION_VALUE } from '@lib/clientVersion';
 import { useClientVersionGateStore } from '@store/clientVersionGate';
+import FullScreenDialog from '@components/ui/FullScreenDialog';
 
 /**
  * `onReload` ada supaya tombol utamanya bisa diuji tanpa memicu navigasi jsdom
@@ -45,13 +46,12 @@ export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({
   const minimum = rejection.minimumVersion ?? t('client_version_unknown_minimum');
   const current = rejection.clientVersion ?? CLIENT_VERSION_VALUE;
   const Icon = tooOld ? FiArrowUpCircle : FiShieldOff;
+  const title = tooOld ? t('client_version_too_old_title') : t('client_version_required_title');
 
   return (
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="client-version-title"
-      aria-describedby="client-version-body"
+    <FullScreenDialog
+      label={title}
+      onClose={tooOld ? undefined : dismiss}
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-bg-main text-text-primary p-4"
     >
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-accent/10 rounded-full blur-[100px] pointer-events-none" />
@@ -68,7 +68,7 @@ export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({
         </div>
 
         <h1 id="client-version-title" className="font-display text-2xl font-bold mb-2 text-text-primary">
-          {tooOld ? t('client_version_too_old_title') : t('client_version_required_title')}
+          {title}
         </h1>
 
         <p id="client-version-body" className="text-sm text-text-secondary mb-5 leading-relaxed">
@@ -114,7 +114,7 @@ export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({
           {t('client_version_pwa_hint')}
         </p>
       </div>
-    </div>
+    </FullScreenDialog>
   );
 };
 

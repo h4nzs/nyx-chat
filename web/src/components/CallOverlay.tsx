@@ -387,10 +387,11 @@ export default function CallOverlay() {
           }
         >
           {!isMinimized && (
-            <button 
-              onClick={(e) => { e.stopPropagation(); toggleMinimize(); }} 
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); toggleMinimize(); }}
+              aria-label={t('chat:calls.actions.minimize')}
               className="p-3 bg-black/10 dark:bg-white/10 hover:bg-white/20 rounded-full backdrop-blur-md transition-all text-white absolute top-6 left-6 z-50"
-              title={t('chat:calls.actions.minimize')}
             >
               <FiMinimize2 size={24} />
             </button>

@@ -17,9 +17,10 @@ export async function uploadToR2(
     presignedResponse = await api<PresignedResponse>('/api/uploads/presigned', {
       method: 'POST',
       body: JSON.stringify({
-        fileName: (file as File).name || 'blob',
-        // 👇 UBAH BARIS INI! Jangan pake file.type lagi! 👇
-        fileType: 'application/octet-stream', 
+        // [PRIVACY 2026-12-01] Nama asli tidak dikirim ke server; hanya ukuran
+        // dan folder yang dibutuhkan presign. Nama tampilan hidup di metadata
+        // pesan/profil yang sudah terenkripsi.
+        fileType: 'application/octet-stream',
         folder,
         fileSize: file.size
       })

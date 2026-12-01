@@ -23,9 +23,8 @@ import { createKeyStore } from './storage/keyStore';
 // [docs/43 §43.11.6 B2/B3] Keychain bertipe di KeyStore SQLite/OPFS.
 //
 // Seluruh kelompok kunci hot path memakai SATU KeyStore. `sqliteKeys()` tidak
-// pernah mengembalikan `null`; tes jsdom memakai `db.kvStore` sebagai KeyStore
-// (lewat `createDexieKvStore`), jadi tidak ada cabang tabel Dexie bertipe di
-// satu pun fungsi CRUD di berkas ini.
+// pernah mengembalikan `null`; tes jsdom mem-mock seam SQLite per berkas, jadi
+// tidak ada cabang tabel Dexie di satu pun fungsi CRUD di berkas ini.
 //
 // Impor DINAMIS wajib: rantai statis keychainDb → storage/sqliteMessages →
 // storage/dbKey → keychainDb adalah siklus (kunci database SQLite disegel

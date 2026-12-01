@@ -143,7 +143,7 @@ export { openSealedForDevice, sealForDevice };
 export async function encryptGroupMetadata(
   // [T1/T4] metadata v2/v3 membawa v/generation/pseudonymMap (+ members untuk
   // v3); v1 (tanpa field itu) tetap valid untuk grup lawas.
-  metadata: { title?: string; description?: string; avatarUrl?: string; participants?: string[]; authSecret?: string; v?: 2 | 3; generation?: number; pseudonymMap?: Record<string, string>; deliveryTokenMap?: Record<string, string>; members?: GroupMemberEntry[] },
+  metadata: { title?: string; description?: string; avatarUrl?: string; avatarKey?: string; avatarType?: string; participants?: string[]; authSecret?: string; v?: 2 | 3; generation?: number; pseudonymMap?: Record<string, string>; deliveryTokenMap?: Record<string, string>; members?: GroupMemberEntry[] },
   conversationId: string,
   // [T1 FIX 2026-09-28] Pseudonym eksplisit untuk distribusi kunci yang dipicu
   // di dalam sini (ensureGroupSession) — penting saat createGroup, peta baru
@@ -261,7 +261,7 @@ export async function encryptGroupMetadata(
 export async function decryptGroupMetadata(
   encryptedMetadataStr: string,
   conversationId: string
-): Promise<{ title?: string; description?: string; avatarUrl?: string; participants?: string[] } | null> {
+): Promise<{ title?: string; description?: string; avatarUrl?: string; avatarKey?: string; avatarType?: string; participants?: string[] } | null> {
   try {
     const wrapper = JSON.parse(encryptedMetadataStr);
 

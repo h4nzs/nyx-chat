@@ -29,10 +29,13 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       return res.status(503).json({ error: 'STORAGE_NOT_CONFIGURED' })
     }
 
-    const { fileName, fileType, folder } = req.body
+    // [PRIVACY 2026-12-01] `fileName` tidak lagi diminta: server tidak pernah
+    // memakainya (key objek acak), dan nama asli hanya membocorkan metadata.
+    // Field lama tetap diabaikan bila klien lama masih mengirimnya.
+    const { fileType, folder } = req.body
 
-    if (!fileName || !fileType || !folder) {
-      return res.status(400).json({ error: 'Missing required fields: fileName, fileType, or folder' })
+    if (!fileType || !folder) {
+      return res.status(400).json({ error: 'Missing required fields: fileType or folder' })
     }
 
     // [FIX] Cek status verifikasi pengguna
@@ -117,9 +120,10 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
       return res.status(503).json({ error: 'STORAGE_NOT_CONFIGURED' })
     }
 
-    const { fileName, fileType, folder } = req.body
+    // [PRIVACY 2026-12-01] Nama file tidak diminta di jalur burner juga.
+    const { fileType, folder } = req.body
 
-    if (!fileName || !fileType || folder !== 'attachments') {
+    if (!fileType || folder !== 'attachments') {
       return res.status(400).json({ error: 'Missing required fields or invalid folder for burner' })
     }
 
@@ -165,8 +169,11 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
   }
 })
 
-// User avatars are now E2E Encrypted and updated via PUT /api/users/me along with the profile.
-// The server cannot decrypt the profile to extract the old avatar URL, so client must handle garbage collection or rely on orphaned file cleanup.
+// [PRIVACY 2026-12-01] User and group avatars are E2E encrypted: the client
+// uploads a sanitized ciphertext blob to `avatars/` or `groups/` and keeps the
+// file key inside the encrypted profile / encrypted group metadata. The server
+// never receives a readable avatar, so old-object garbage collection stays
+// client/bucket-lifecycle responsibility.
 
 // [AUDIT 2026-10-24] Route `POST /groups/:id/avatar` DIHAPUS: router ini tidak
 // memasang multer sehingga `req.file` selalu undefined, handler hanya

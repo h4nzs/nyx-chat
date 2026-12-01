@@ -4,15 +4,16 @@ import { useBurnerStore, ensureBurnerTransport } from '../store/burner';
 import { useAuthStore } from '../store/auth';
 import { useTranslation } from 'react-i18next';
 import { transportClient, connectSocket } from '../lib/transportClient';
-import { FiPaperclip, FiMic, FiSend } from 'react-icons/fi';
+import { FiPaperclip, FiSend } from 'react-icons/fi';
 import MessageBubble from '../components/MessageBubble';
 import type { Message, User } from '@nyx/shared';
 import { api } from '../lib/api';
+import { prepareMediaForUpload } from '@lib/mediaUpload';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
 export default function BurnerChat() {
-  const { t } = useTranslation(['chat']);
+  const { t } = useTranslation(['chat', 'errors']);
   const location = useLocation();
   const { error, messages, isInitialized, initializeFromHash, sendMessage, activeSessions, hostUserId } = useBurnerStore();
   const currentUser = useAuthStore(state => state.user);
@@ -148,9 +149,19 @@ export default function BurnerChat() {
 
     setIsUploading(true);
     try {
+      // [PRIVACY 2026-12-01] Jalur burner ikut sanitasi gambar + peringatan
+      // metadata video/dokumen sebelum enkripsi.
+      const prepared = await prepareMediaForUpload(file, { profile: 'burner' });
+      const fileToProcess = prepared.file;
+      if (prepared.warning) {
+        toast.error(t(
+          prepared.warning === 'video' ? 'chat:metadata_notice.video' : 'chat:metadata_notice.document',
+        ), { duration: 7000 });
+      }
+
       // 1. Encrypt file using worker
       const { encryptFileViaWorker } = await import('../utils/crypto');
-      const encryptRes = await encryptFileViaWorker(file);
+      const encryptRes = await encryptFileViaWorker(fileToProcess);
       const encryptedBlob = encryptRes.encryptedBlob;
       const rawFileKey = encryptRes.key;
       
@@ -158,7 +169,6 @@ export default function BurnerChat() {
       const presignedRes = await api<{ uploadUrl: string, publicUrl: string, key: string }>('/api/uploads/burner-presigned', {
           method: 'POST',
           body: JSON.stringify({
-              fileName: file.name,
               fileType: 'application/octet-stream',
               folder: 'attachments',
               fileSize: encryptedBlob.size,
@@ -184,16 +194,18 @@ export default function BurnerChat() {
         type: "file",
         text: "",
         fileUrl: presignedRes.publicUrl,
-        fileName: file.name,
-        fileType: file.type,
-        fileSize: file.size,
-        fileKey: rawFileKey 
+        fileName: fileToProcess.name,
+        fileType: fileToProcess.type,
+        fileSize: fileToProcess.size,
+        fileKey: rawFileKey
       });
 
       await sendMessage(finalContent);
     } catch (err) {
       console.error(err);
-      toast.error(t('chat:burner.upload_failed'));
+      toast.error(err instanceof Error && err.name === 'MediaSanitizationError'
+        ? t('errors:image_sanitization_failed', 'This image could not be cleaned before sending. Try a different image.')
+        : t('chat:burner.upload_failed'));
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -307,6 +319,7 @@ export default function BurnerChat() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
+            aria-label={t('chat:input.attach_file')}
             className="p-2 text-text-secondary hover:text-accent transition-colors rounded-full"
           >
             <FiPaperclip size={20} />
@@ -336,18 +349,12 @@ export default function BurnerChat() {
             <button
               type="submit"
               disabled={isUploading || isSending}
+              aria-label={t('chat:input.send_message')}
               className="bg-accent hover:bg-accent/90 disabled:opacity-50 text-white rounded-full p-2 w-10 h-10 flex items-center justify-center transition-colors"
             >
               {isSending ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSend size={18} />}
             </button>
-          ) : (
-            <button
-              type="button"
-              className="text-text-secondary hover:text-accent p-2 rounded-full transition-colors"
-            >
-              <FiMic size={20} />
-            </button>
-          )}
+          ) : null}
         </form>
       </footer>
     </div>

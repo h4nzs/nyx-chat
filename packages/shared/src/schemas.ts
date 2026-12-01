@@ -90,7 +90,9 @@ export const ConversationUiSchema = ConversationSchema.extend({
   decryptedMetadata: z.object({
     title: z.string().optional(),
     description: z.string().optional(),
-    avatarUrl: z.string().optional()
+    avatarUrl: z.string().optional(),
+    avatarKey: z.string().optional(),
+    avatarType: z.string().optional()
   }).optional()
 }).passthrough();
 

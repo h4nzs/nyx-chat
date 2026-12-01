@@ -8,7 +8,6 @@ import EditGroupInfoModal from './EditGroupInfoModal';
 import AddParticipantModal from './AddParticipantModal';
 import { api } from '@lib/api';
 import toast from 'react-hot-toast';
-import { toAbsoluteUrl } from '@utils/url';
 import { FiEdit2, FiLogOut, FiPlus, FiX, FiLock } from 'react-icons/fi';
 import { useGlobalEscape } from '../hooks/useGlobalEscape';
 import { amIGroupAdmin, getGroupMembers } from '@lib/groupPseudonyms';
@@ -16,8 +15,8 @@ import { useModalStore } from '@store/modal';
 import MediaGallery from './MediaGallery';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AnimatedTabs } from './ui/AnimatedTabs';
-import { uploadToR2 } from '@lib/r2';
-import { compressImage } from '@lib/fileUtils';
+import { uploadEncryptedAvatar } from '@lib/encryptedAvatar';
+import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar';
 import ImageCropperModal from './ImageCropperModal';
 import type { ConversationId, GroupMemberEntry } from '@nyx/shared';
 import { parseGroupMembers } from '@nyx/shared';
@@ -85,6 +84,7 @@ const CoverTrafficCard = ({ conversationId }: { conversationId: ConversationId }
           </ul>
         </div>
         <button
+          type="button"
           role="switch"
           aria-checked={isOn}
           aria-label={t('modals:group_info.cover.title')}
@@ -174,6 +174,14 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
     import('@lib/transportClient').then(({ fireProfileSync }) => fireProfileSync(conversation.id)).catch(() => {});
   }, [conversation?.id, conversation?.isGroup]);
 
+  // [PRIVACY 2026-12-01] Avatar grup = ciphertext + kunci di metadata grup.
+  // Dekripsi ke object URL; kegagalan jatuh ke DefaultAvatar.
+  const groupAvatarUrl = useDecryptedAvatar(
+    conversation?.decryptedMetadata?.avatarUrl,
+    conversation?.decryptedMetadata?.avatarKey,
+    conversation?.decryptedMetadata?.avatarType,
+  );
+
   if (!conversation || !conversation.isGroup) {
     return null;
   }
@@ -193,20 +201,11 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
     const toastId = toast.loading(t('modals:group_info.toasts.processing_avatar'));
 
     try {
-      let fileToUpload = croppedFile;
-      try {
-        if (croppedFile.type.startsWith('image/')) {
-           fileToUpload = await compressImage(croppedFile);
-        }
-      } catch (err) {
-        // Fallback
-      }
-
       toast.loading(t('modals:group_info.toasts.uploading'), { id: toastId });
-      
-      const fileUrl = await uploadToR2(fileToUpload, 'groups', (progress) => {
-         // Opsional: update progress toast
-      });
+
+      // [PRIVACY 2026-12-01] Sanitasi + enkripsi SEBELUM upload; kunci masuk ke
+      // metadata grup terenkripsi sehingga hanya anggota yang bisa melihatnya.
+      const uploaded = await uploadEncryptedAvatar(croppedFile, 'groups');
 
       toast.loading(t('modals:group_info.toasts.updating'), { id: toastId });
       
@@ -221,7 +220,12 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
       }
 
       const currentMetadata = conversation.decryptedMetadata || {};
-      const newMetadata = { ...currentMetadata, avatarUrl: fileUrl };
+      const newMetadata = {
+        ...currentMetadata,
+        avatarUrl: uploaded.url,
+        avatarKey: uploaded.key,
+        avatarType: uploaded.type,
+      };
       const encryptedMetadata = await encryptGroupMetadata(newMetadata, conversation.id);
 
       const avatarRecipients = conversation.participants?.filter(p => p.id !== user?.id)?.map(p => p.id) || [];
@@ -230,7 +234,7 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
       // hanya berubah lokal dan anggota lain tidak pernah menerimanya.
       const { getMyAdminToken } = await import('@lib/groupPseudonyms');
       const groupToken = (currentMetadata as { authSecret?: string }).authSecret;
-      await api(`/api/conversations/${conversation.id}/details`, {
+      const updated = await api<{ encryptedMetadata?: string | null }>(`/api/conversations/${conversation.id}/details`, {
         method: 'PUT',
         headers: {
           ...(groupToken ? { 'X-Group-Token': groupToken } : {}),
@@ -238,6 +242,26 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
         },
         body: JSON.stringify({ encryptedMetadata, targetRecipients: avatarRecipients }),
       });
+
+      // Server hanya mengirim `conversation:updated` ke targetRecipients (anggota
+      // lain), jadi uploader harus menyimpan hasilnya sendiri agar avatar baru
+      // langsung tampil DAN tidak kembali lama setelah reload (loadConversations
+      // memakai cache decryptedMetadata).
+      if (updated?.encryptedMetadata) {
+        const current = useConversationStore.getState().conversations.find(c => c.id === conversation.id);
+        if (current) {
+          const updatedConv = {
+            ...current,
+            encryptedMetadata: updated.encryptedMetadata,
+            decryptedMetadata: newMetadata as typeof current.decryptedMetadata,
+          };
+          useConversationStore.setState((state) => ({
+            conversations: state.conversations.map(c => c.id === conversation.id ? updatedConv : c),
+          }));
+          const { shadowVault } = await import('@lib/shadowVaultDb');
+          await shadowVault.saveConversation(updatedConv).catch(() => {});
+        }
+      }
 
       toast.success(t('modals:group_info.toasts.avatar_updated'), { id: toastId });
       setAvatarCropTarget(null);
@@ -404,9 +428,7 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
   };
 
   const title = conversation.decryptedMetadata?.title || t('common:defaults.group_unknown', 'Unknown Group');
-  const avatarSrc = conversation.decryptedMetadata?.avatarUrl 
-    ? `${toAbsoluteUrl(conversation.decryptedMetadata.avatarUrl)}?t=${conversation.lastUpdated}` 
-    : undefined;
+  const avatarSrc = groupAvatarUrl;
 
   return (
     <div className="fixed inset-0 z-40" data-testid="group-info-panel">

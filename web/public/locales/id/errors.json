@@ -82,5 +82,6 @@
   "handshake_failed": "Handshake gagal: {{error}}",
   "waiting_for_guest": "Menunggu tamu terhubung terlebih dahulu.",
   "failed_to_send_burner_message": "Gagal mengirim pesan burner",
-  "auto_unlock_failed": "Buka otomatis gagal. Silakan buka secara manual dengan kata sandi atau frasa pemulihan Anda."
+  "auto_unlock_failed": "Buka otomatis gagal. Silakan buka secara manual dengan kata sandi atau frasa pemulihan Anda.",
+  "image_sanitization_failed": "Gambar ini gagal dibersihkan sebelum dikirim. Coba gambar lain."
 }

@@ -282,6 +282,9 @@ export type ConversationUi = Conversation & {
     title?: string;
     description?: string;
     avatarUrl?: string;
+    /** [PRIVACY 2026-12-01] kunci + tipe avatar grup terenkripsi (ciphertext di avatarUrl). */
+    avatarKey?: string;
+    avatarType?: string;
     authSecret?: string; // Stored inside encrypted metadata for participants
   }) & Partial<GroupMetadataV2 | GroupMetadataV3>;
   // [26.9 RBAC] Admin capability token grup ini (client-local, TIDAK pernah

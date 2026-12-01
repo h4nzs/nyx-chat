@@ -1,10 +1,10 @@
 /**
  * [docs/43 §43.11.6 B3] Penyimpanan pesan SQLite OPFS.
  *
- * Tidak ada hidrasi dari Dexie maupun fallback. Kegagalan membuka worker/kunci
+ * Satu-satunya backend pesan sejak B3: `shadowVaultDb` dan pembaca chat memakai
+ * modul ini, tanpa hidrasi maupun fallback. Kegagalan membuka worker/kunci
  * dilempar ke pemanggil — aplikasi lebih baik gagal terlihat daripada diam-diam
- * menulis ke backend lain (atau ke `:memory:`). `shadowVaultDb` masih menulis
- * salinan Dexie untuk pembaca legacy; itu sisa B3, bukan jalur cadangan modul ini.
+ * menulis ke backend lain (atau ke `:memory:`).
  */
 import type { DecryptedMessageRecord } from './types';
 import { isExpiredMessageRow } from '../localAtRest';
