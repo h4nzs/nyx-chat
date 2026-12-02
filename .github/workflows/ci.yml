@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Gagal cepat bila artefak WASM (spqr/keytrans) tidak ikut ter-commit atau
       # hash-nya tidak cocok manifest; tanpa artefak itu `pnpm run build` pecah
       # di dalam Vite.
@@ -40,7 +40,7 @@ jobs:
         run: bash scripts/check-vendor.sh
       # Bukti bahwa modul Go yang di-vendor benar-benar membangun & lulus test
       # tanpa checkout upstream (vendor mode, tanpa `replace`).
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: server/kt-query/go.mod
           cache-dependency-path: server/kt-query/go.sum
@@ -51,7 +51,7 @@ jobs:
           go vet ./...
           go test ./... -v
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -84,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Toolchain dipin `packages/*/rust-toolchain.toml` (1.95.0); tindakan ini
       # menyiapkan rustup + target wasm32 agar `rustup target add` di build.sh
       # tidak mengunduh dua kali.
@@ -105,9 +105,9 @@ jobs:
     # Batas lama 15m terlalu dekat; kehabisan waktu terlihat seperti tes gagal.
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -198,7 +198,7 @@ jobs:
       # tren bisa dilihat tanpa menjalankan ulang suite.
       - name: Upload artifact coverage web
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-web
           path: web/coverage/
@@ -210,7 +210,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: 'dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8' # ratchet:dtolnay/rust-toolchain@master (2026-10-26)
         with:
           toolchain: '1.95.0'
@@ -240,7 +240,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: 'dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8' # ratchet:dtolnay/rust-toolchain@master (2026-10-26)
         with:
           toolchain: '1.95.0'
@@ -272,9 +272,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -305,7 +305,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Drill alert (promtool diunduh skrip sendiri, dipin 3.15.0)
         run: SKIP_LIVE=1 bash scripts/drill-alerts.sh
 
@@ -320,13 +320,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: tools/dr-oracle/go.mod
           cache-dependency-path: tools/dr-oracle/go.sum
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -363,13 +363,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: server/kt-query/go.mod
           cache-dependency-path: server/kt-query/go.sum
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -389,9 +389,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -446,9 +446,9 @@ jobs:
       TURNSTILE_SECRET_KEY: ''
       CORS_ORIGIN: http://localhost:5173
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -491,7 +491,7 @@ jobs:
       # job `e2e` menggabungkan kedua shard lalu menjalankan gate tes wajib.
       - name: Upload blob report shard
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-blob-${{ matrix.shard }}
           path: web/blob-report
@@ -499,7 +499,7 @@ jobs:
           retention-days: 7
       - name: Upload artifact Playwright saat gagal
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-shard-${{ matrix.shard }}-artifacts
           path: |
@@ -544,9 +544,9 @@ jobs:
       TURNSTILE_SECRET_KEY: ''
       CORS_ORIGIN: http://localhost:5173
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -651,7 +651,7 @@ jobs:
           ss -ltnp 2>/dev/null || true
       - name: Upload artifact Playwright saat gagal
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-extras-artifacts
           path: |
@@ -669,9 +669,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -680,7 +680,7 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
       - name: Unduh blob report semua shard
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: e2e-blob-*
           merge-multiple: true
@@ -707,7 +707,7 @@ jobs:
         run: node scripts/e2e-flake-summary.mjs --report playwright-report/results.json
       - name: Upload report & ringkasan flake
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-core-report
           path: |
@@ -755,9 +755,9 @@ jobs:
       TURN_URLS: turn:127.0.0.1:3478?transport=udp
       TURN_STATIC_AUTH_SECRET: ci-turn-static-auth-secret-not-for-prod
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -782,7 +782,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y google-chrome-stable
       - name: Build Rust WebTransport sidecar
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+        uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: stable
       - name: Test sidecar (protokol murni + fuzz deterministik)
@@ -877,7 +877,7 @@ jobs:
           ss -lun 2>/dev/null || true
       - name: Upload artifact Playwright saat gagal
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-chrome-artifacts
           path: |
@@ -900,9 +900,9 @@ jobs:
     # lambat. 90 menit menyisakan margin terlalu tipis, jadi 120.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -928,7 +928,7 @@ jobs:
           docker compose -f docker-compose.yml logs --tail=250 || true
       - name: Upload artifact Playwright saat gagal
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-stack-artifacts
           path: |
