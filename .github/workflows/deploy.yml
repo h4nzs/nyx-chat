@@ -33,14 +33,14 @@ jobs:
         run: npm install -g pnpm@11.4.0
 
       - name: 🟢 Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
           cache-dependency-path: 'pnpm-lock.yaml'
 
       - name: 🦀 Setup Rust (Untuk WebTransport Sidecar)
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+        uses: actions-rust-lang/setup-rust-toolchain@v2
 
       # --- PHASE 1: INSTALL SEMUA (ROOT) ---
       - name: 📦 Install Dependencies (Root)
@@ -93,7 +93,7 @@ jobs:
       # ada di `ops/systemd/`. Log v1 sudah pensiun (`docs/38`), jadi binari v1
       # tidak lagi dibangun.
       - name: 🐹 Setup Go (nyx-kt-query-v2)
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: server/kt-query/go.mod
           cache-dependency-path: server/kt-query/go.sum
