@@ -23,6 +23,13 @@ export default defineConfig({
   // milik `e2e-chrome` yang menyalakan sidecar.
   testMatch: /(auth|settings|transportFallback)\.spec\.ts/,
   workers: 1,
+  // [2026-12-02] Crash renderer, bukan assertion: `E2E extras` run
+  // 46849747726 gagal di `auth.spec.ts:180` dengan `page.goto: Page crashed`
+  // dan log Firefox menunjukkan `process … exited on signal 11` (SIGSEGV di
+  // proses konten), sementara 4 tes lain di job yang sama lulus. Playwright
+  // menyarankan retry untuk kelas kegagalan ini; retry TIDAK sama dengan skip —
+  // gate `verify-required-tests` tetap menilai hasil akhirnya.
+  retries: 1,
   globalSetup: './e2e/global.setup.ts',
   reporter: [['list']],
   use: {
