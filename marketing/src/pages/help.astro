@@ -17,7 +17,7 @@ const t = useTranslations(lang);
 const title = t('help:title');
 const description = t('help:seo.description') !== 'help:seo.description' ? t('help:seo.description') : 'Get help with NYX E2EE chat, account recovery, and security features.';
 
-const homeLabel = t('common:home') !== 'common:home' ? t('common:home') : 'Home';
+const homeLabel = t('common:nav.home');
 const topicsLabel = t('help:topics') !== 'help:topics' ? t('help:topics') : 'Topics';
 
 const categories = [
@@ -36,8 +36,8 @@ const faqItems = [
 
 const toneClasses: Record<string, string> = {
   accent: 'text-accent',
-  yellow: 'text-yellow-600 dark:text-yellow-500',
-  red: 'text-red-500',
+  yellow: 'text-yellow-800 dark:text-yellow-400',
+  red: 'text-red-700 dark:text-red-400',
 };
 ---
 
@@ -45,11 +45,11 @@ const toneClasses: Record<string, string> = {
   <div class="min-h-screen bg-bg-main text-text-primary relative overflow-x-clip">
     <div class="aurora-blob w-[480px] h-[480px] -top-40 -right-40" style="background: radial-gradient(circle, hsl(var(--grad-end) / 0.10), transparent 60%);"></div>
 
-    <main class="max-w-5xl mx-auto px-6 py-10 md:py-14 relative">
+    <main id="main-content" class="max-w-5xl mx-auto px-6 py-10 md:py-14 relative">
 
-      <nav class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-10 animate-in fade-in duration-500">
+      <nav aria-label={t('common:a11y.breadcrumb')} class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-10 animate-fade-in">
         <a href={lang === 'en' ? '/' : langPrefix} class="hover:text-accent transition-colors">{homeLabel}</a>
-        <span class="text-text-secondary/40">/</span>
+        <span class="text-text-secondary/40" aria-hidden="true">/</span>
         <span class="text-accent">{title}</span>
       </nav>
 
@@ -57,11 +57,11 @@ const toneClasses: Record<string, string> = {
 
         <aside class="md:w-64 flex-shrink-0 hidden md:block">
           <div class="sticky top-8 card-neumorphic-flat p-6">
-            <h3 class="text-sm font-black uppercase tracking-tighter mb-5 flex items-center gap-2">
-              <div class="icon-well w-8 h-8 mr-1"><FiHelpCircle size={16} /></div>
+            <p class="text-sm font-black uppercase tracking-tighter mb-5 flex items-center gap-2">
+              <span class="icon-well w-8 h-8 mr-1"><FiHelpCircle size={16} aria-hidden="true" /></span>
               <span>{topicsLabel}</span>
-            </h3>
-            <nav class="space-y-1">
+            </p>
+            <nav aria-label={topicsLabel} class="space-y-1">
               {categories.map(cat => (
                 <a
                   href={`#${cat.id}`}
@@ -75,14 +75,14 @@ const toneClasses: Record<string, string> = {
         </aside>
 
         <div class="flex-1 space-y-16">
-          <header class="mb-12 pb-8 border-b border-text-secondary/10 animate-in slide-in-from-bottom-4 duration-700">
+          <header class="mb-12 pb-8 border-b border-text-secondary/10 animate-fade-in-up">
             <div class="flex items-center gap-5">
               <a
                 href={lang === 'en' ? '/' : langPrefix}
-                aria-label="Back"
+                aria-label={t('common:a11y.back')}
                 class="icon-well w-12 h-12 flex-shrink-0 hover:text-accent"
               >
-                <FiChevronLeft size={24} />
+                <FiChevronLeft size={24} aria-hidden="true" />
               </a>
               <h1 class="font-display font-bold text-4xl md:text-5xl tracking-tight leading-tight">{title}</h1>
             </div>
@@ -91,7 +91,7 @@ const toneClasses: Record<string, string> = {
           <section id="migration" class="scroll-mt-24 group">
             <div class="flex items-center gap-4 mb-6">
               <div class={`icon-well w-12 h-12 ${toneClasses.accent}`}>
-                <FiRefreshCw size={22} />
+                <FiRefreshCw size={22} aria-hidden="true" />
               </div>
               <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('help:move_account.title')}</h2>
             </div>
@@ -113,7 +113,7 @@ const toneClasses: Record<string, string> = {
           <section id="sandbox" class="scroll-mt-24 group">
             <div class="flex items-center gap-4 mb-6">
               <div class={`icon-well w-12 h-12 ${toneClasses.accent}`}>
-                <FiUserCheck size={22} />
+                <FiUserCheck size={22} aria-hidden="true" />
               </div>
               <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('help:sandbox_mode.title')}</h2>
             </div>
@@ -126,26 +126,26 @@ const toneClasses: Record<string, string> = {
           <section id="password" class="scroll-mt-24 group">
             <div class="flex items-center gap-4 mb-6">
               <div class={`icon-well w-12 h-12 ${toneClasses.yellow}`}>
-                <FiKey size={22} />
+                <FiKey size={22} aria-hidden="true" />
               </div>
               <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('help:forgot_password.title')}</h2>
             </div>
             <div class="card-neumorphic-flat relative overflow-hidden">
-              <div class="absolute -right-6 -top-6 opacity-[0.07]"><FiKey size={120} /></div>
-              <p class="text-yellow-600 dark:text-yellow-400 mb-4 italic leading-relaxed" set:html={t('help:forgot_password.desc') !== 'help:forgot_password.desc' ? t('help:forgot_password.desc') : 'Because we don\'t have your email, we cannot send you a reset link. You must use your <strong>Recovery Phrase</strong>.'} />
+              <div class="absolute -right-6 -top-6 opacity-[0.07]"><FiKey size={120} aria-hidden="true" /></div>
+              <p class="text-yellow-800 dark:text-yellow-400 mb-4 italic leading-relaxed" set:html={t('help:forgot_password.desc') !== 'help:forgot_password.desc' ? t('help:forgot_password.desc') : 'Because we don\'t have your email, we cannot send you a reset link. You must use your <strong>Recovery Phrase</strong>.'} />
               <ul class="list-disc list-inside ml-4 space-y-2 text-text-secondary">
                 <li>{t('help:forgot_password.step1')}</li>
                 <li>{t('help:forgot_password.step2')}</li>
                 <li>{t('help:forgot_password.step3')}</li>
               </ul>
-              <p class="mt-4 text-yellow-600 dark:text-yellow-500 text-sm" set:html={t('help:forgot_password.warning') !== 'help:forgot_password.warning' ? t('help:forgot_password.warning') : 'Note: Restoring from a phrase resets your identity keys. You will regain access to your account ID, but <strong>chat history will be lost</strong> unless you have a Vault Backup.'} />
+              <p class="mt-4 text-yellow-800 dark:text-yellow-400 text-sm" set:html={t('help:forgot_password.warning') !== 'help:forgot_password.warning' ? t('help:forgot_password.warning') : 'Note: Restoring from a phrase resets your identity keys. You will regain access to your account ID, but <strong>chat history will be lost</strong> unless you have a Vault Backup.'} />
             </div>
           </section>
 
           <section id="sync" class="scroll-mt-24 group">
             <div class="flex items-center gap-4 mb-6">
               <div class={`icon-well w-12 h-12 ${toneClasses.accent}`}>
-                <FiCloudOff size={22} />
+                <FiCloudOff size={22} aria-hidden="true" />
               </div>
               <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('help:sync_issues.title')}</h2>
             </div>
@@ -158,12 +158,12 @@ const toneClasses: Record<string, string> = {
           <section id="lost" class="scroll-mt-24 group">
             <div class="flex items-center gap-4 mb-6">
               <div class={`icon-well w-12 h-12 ${toneClasses.red}`}>
-                <FiAlertCircle size={22} />
+                <FiAlertCircle size={22} aria-hidden="true" />
               </div>
-              <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight text-red-500">{t('help:lost_phrase.title')}</h2>
+              <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight text-red-700 dark:text-red-400">{t('help:lost_phrase.title')}</h2>
             </div>
             <div class="card-neumorphic-flat">
-              <p class="mb-2 font-semibold text-red-500">{t('help:lost_phrase.irrecoverable')}</p>
+              <p class="mb-2 font-semibold text-red-700 dark:text-red-400">{t('help:lost_phrase.irrecoverable')}</p>
               <p class="text-text-secondary leading-relaxed">{t('help:lost_phrase.desc')}</p>
             </div>
           </section>
@@ -172,7 +172,7 @@ const toneClasses: Record<string, string> = {
           <section id="faq" class="scroll-mt-24">
             <div class="flex items-center gap-4 mb-8">
               <div class={`icon-well w-12 h-12 ${toneClasses.accent}`}>
-                <FiHelpCircle size={22} />
+                <FiHelpCircle size={22} aria-hidden="true" />
               </div>
               <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('landing:faq.title') !== 'landing:faq.title' ? t('landing:faq.title') : 'Frequently Asked Questions'}</h2>
             </div>
@@ -188,7 +188,7 @@ const toneClasses: Record<string, string> = {
                         <span class="font-display text-lg">{item.title}</span>
                       </span>
                       <span class="transition group-open:rotate-180 text-accent flex-shrink-0">
-                        <FiChevronDown size={22} />
+                        <FiChevronDown size={22} aria-hidden="true" />
                       </span>
                     </summary>
                     <div class="text-text-secondary px-6 pb-6 pt-0 leading-relaxed">
@@ -202,7 +202,7 @@ const toneClasses: Record<string, string> = {
           </section>
 
           <footer class="mt-20 pt-8 border-t border-text-secondary/10 text-center text-text-secondary">
-            <p class="text-xs uppercase tracking-[0.25em] font-bold opacity-50">
+            <p class="text-xs uppercase tracking-[0.25em] font-bold">
               {t('help:footer_tagline') !== 'help:footer_tagline' ? t('help:footer_tagline') : 'NYX Help Center'}
             </p>
           </footer>

@@ -8,7 +8,8 @@
   },
   "hero": {
     "title": "Zero-Knowledge Architecture",
-    "subtitle": "Privacy is not a feature — it is the architecture. Every layer, from identity to transport, is engineered so the server mathematically cannot read or attribute your data."
+    "subtitle": "Privacy is not a feature — it is the architecture. Every layer, from identity to transport, is engineered so the server mathematically cannot read or attribute your data.",
+    "badge": "Zero-knowledge · Post-quantum"
   },
   "threat": {
     "badge": "01 / THREAT MODEL",

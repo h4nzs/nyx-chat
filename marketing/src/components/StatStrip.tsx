@@ -12,22 +12,23 @@ interface StatStripProps {
   items: StatItem[];
 }
 
-function CountUp({ value, started }: { value: string; started: boolean }) {
+function CountUp({ value, started, reduced }: { value: string; started: boolean; reduced: boolean }) {
   const match = value.match(/^(\d+)(.*)$/);
-  if (!match) return <>{value}</>;
-  const target = Number(match[1]);
-  const suffix = match[2];
-  const [display, setDisplay] = useState(started ? target : 0);
+  const target = match ? Number(match[1]) : 0;
+  const suffix = match ? match[2] : '';
+  // Nilai asli dirender di server; animasi hanya menimpa setelah mount.
+  const [display, setDisplay] = useState(target);
 
   useEffect(() => {
-    if (!started) return;
-    if (target === 0) {
-      setDisplay(0);
+    if (!match) return;
+    if (!started || reduced) {
+      setDisplay(target);
       return;
     }
     let raf = 0;
     const t0 = performance.now();
     const duration = 1400;
+    setDisplay(0);
     const tick = (now: number) => {
       const p = Math.min((now - t0) / duration, 1);
       const eased = 1 - Math.pow(1 - p, 3);
@@ -36,10 +37,14 @@ function CountUp({ value, started }: { value: string; started: boolean }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [started, target]);
+  }, [started, reduced, target]);
 
+  if (!match) return <>{value}</>;
   return (
-    <>{display}{suffix}</>
+    <>
+      {display}
+      {suffix}
+    </>
   );
 }
 
@@ -58,11 +63,11 @@ export default function StatStrip({ title, headline, items }: StatStripProps) {
   }, [inView, reduced]);
 
   return (
-    <section class="py-16 md:py-20">
+    <section class="py-16 md:py-20" aria-labelledby="stats-heading">
       <div class="max-w-5xl mx-auto px-6">
         <div class="text-center mb-12">
           <p class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{title}</p>
-          <h2 class="font-display font-bold text-3xl md:text-4xl leading-tight tracking-tight">{headline}</h2>
+          <h2 id="stats-heading" class="font-display font-bold text-3xl md:text-4xl leading-tight tracking-tight">{headline}</h2>
         </div>
         <div ref={sectionRef} class="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
           {items.map((stat, i) => (
@@ -74,7 +79,7 @@ export default function StatStrip({ title, headline, items }: StatStripProps) {
               class="card-neumorphic text-center p-6"
             >
               <p class="font-display font-black text-5xl md:text-6xl text-gradient-aurora mb-2 tabular-nums">
-                <CountUp value={stat.value} started={started} />
+                <CountUp value={stat.value} started={started} reduced={reduced} />
               </p>
               <p class="text-sm text-text-secondary font-semibold leading-snug">{stat.label}</p>
             </motion.div>

@@ -9,7 +9,10 @@
     "title_suffix": "SECURED BY YOU",
     "description": "End-to-end encrypted messaging with a soft, elegant interface. No phone numbers. No trackers. Just you and your data.",
     "cta_start": "GET STARTED",
-    "cta_source": "SOURCE CODE"
+    "cta_source": "SOURCE CODE",
+    "mock_question": "This is zero-knowledge, right?",
+    "mock_answer": "Always. Only you can read this.",
+    "zero_knowledge": "Zero-knowledge"
   },
   "why": {
     "title": "WHY NYX?",
@@ -110,7 +113,8 @@
     "step_3": "Decrypted only on the recipient",
     "proof_1": "Server sees: nothing",
     "proof_2": "Keys never leave your device",
-    "proof_3": "Privacy by default"
+    "proof_3": "Privacy by default",
+    "demo_message": "Hello 👋"
   },
   "signup": {
     "title": "NO PHONE NUMBER. EVER.",
@@ -177,5 +181,8 @@
   },
   "app": {
     "display_name": "NYX Secure Chat"
+  },
+  "seo": {
+    "geo_hook": "NYX is a zero-knowledge messaging application designed for absolute privacy. It uses the Signal Protocol (Double Ratchet) for end-to-end encryption and Argon2id for client-side identity hashing, enabling secure communication without a phone number or email address."
   }
 }

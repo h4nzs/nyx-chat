@@ -1,0 +1,75 @@
+---
+// marketing/src/components/LanguageSwitcher.astro
+// Dropdown native (<details>) — tanpa JS island, tanpa Radix.
+import { getLangFromUrl, useTranslations } from '../utils/i18n';
+
+interface Props {
+  currentLangCode?: string;
+  isAbsolute?: boolean;
+}
+
+const { currentLangCode = 'en', isAbsolute = false } = Astro.props;
+const lang = currentLangCode || Astro.currentLocale || getLangFromUrl(Astro.url);
+const t = useTranslations(lang);
+const label = t('common:a11y.language_switcher');
+
+const LANGUAGES = [
+  { code: 'en', short: 'EN', flag: '🇺🇸', label: 'English' },
+  { code: 'id', short: 'ID', flag: '🇮🇩', label: 'Indonesia' },
+  { code: 'es', short: 'ES', flag: '🇪🇸', label: 'Español' },
+  { code: 'pt-BR', short: 'PT', flag: '🇧🇷', label: 'Português' },
+];
+
+const pathname = Astro.url.pathname.replace(/\/index\.html$/, '/').replace(/\.html$/, '');
+const segments = pathname.split('/').filter(Boolean);
+const hasLocalePrefix = segments.length > 0 && LANGUAGES.some((l) => l.code === segments[0]) && segments[0] !== 'en';
+const rest = hasLocalePrefix ? `/${segments.slice(1).join('/')}` : pathname;
+const pathFor = (code: string) =>
+  code === 'en' ? (rest === '/' ? '/' : rest) : `/${code}${rest === '/' ? '' : rest}`;
+
+const current = LANGUAGES.find((l) => l.code === currentLangCode) || LANGUAGES[0];
+const containerClass = isAbsolute ? 'absolute top-4 right-4 z-50' : 'relative z-50';
+---
+
+<div class={containerClass}>
+  <details class="group relative">
+    <summary
+      class="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-2xl bg-bg-surface px-3 py-2 text-sm font-bold text-text-primary transition-all [&::-webkit-details-marker]:hidden"
+      style="box-shadow: var(--shadow-neu-icon)"
+      aria-label={`${label}: ${current.label}`}
+    >
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-accent">
+        <circle cx="12" cy="12" r="10"></circle>
+        <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+      </svg>
+      <span>{current.short}</span>
+    </summary>
+
+    <ul
+      class="absolute right-0 z-[100] mt-2 min-w-[180px] rounded-2xl bg-bg-surface p-2"
+      style="box-shadow: var(--shadow-neu-flat)"
+    >
+      {LANGUAGES.map((l) => (
+        <li>
+          <a
+            href={pathFor(l.code)}
+            hreflang={l.code}
+            lang={l.code}
+            aria-current={l.code === currentLangCode ? 'page' : undefined}
+            class:list={[
+              'flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm transition-colors hover:text-accent',
+              l.code === currentLangCode ? 'text-accent' : 'text-text-primary',
+            ]}
+          >
+            <span><span aria-hidden="true">{l.flag}</span> {l.label}</span>
+            {l.code === currentLangCode && (
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                <path d="M20 6 9 17l-5-5"></path>
+              </svg>
+            )}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </details>
+</div>

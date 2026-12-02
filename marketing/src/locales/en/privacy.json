@@ -1,7 +1,7 @@
 {
   "title": "Legal & Privacy Center",
   "subtitle": "Absolute transparency regarding our Zero-Knowledge data handling, cryptographic protocols, and software licensing terms.",
-  "last_updated": "Last Updated: March 2026",
+  "last_updated": "Last Updated: November 2026",
   "back": "Back to Hub",
   "nav": {
     "privacy": "Privacy Policy",
@@ -52,9 +52,8 @@
     "table_item": "Item",
     "table_purpose": "Purpose",
     "cookie_desc": "Secure authentication & session persistence.",
-    "idb_keys_desc": "Local storage of your encrypted Private Keys.",
-    "idb_vault_desc": "Local storage of your E2EE chat history.",
-    "id_desc": "Persistent device identification to enforce 'One User, One Active Device' and prevent hardware-cloning bypasses."
+    "id_desc": "Persistent device identification to enforce 'One User, One Active Device' and prevent hardware-cloning bypasses.",
+    "sqlite_desc": "Encrypted local database (SQLite3MC over OPFS) for private keys, chat history, and settings."
   },
   "security": {
     "title": "Security Architecture",

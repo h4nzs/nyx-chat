@@ -21,7 +21,7 @@ const t = useTranslations(lang);
 
 const title = t('security:meta.title') !== 'security:meta.title' ? t('security:meta.title') : 'Security Architecture | NYX Chat';
 const description = t('security:meta.description') !== 'security:meta.description' ? t('security:meta.description') : 'The zero-knowledge, post-quantum architecture of NYX.';
-const homeLabel = t('common:home') !== 'common:home' ? t('common:home') : 'Home';
+const homeLabel = t('common:nav.home');
 const navSecurity = 'Security';
 
 const securitySchema = JSON.stringify({
@@ -48,18 +48,18 @@ const statsItems = [
     <div class="aurora-blob w-[560px] h-[560px] -top-40 -right-40" style="background: radial-gradient(circle, hsl(var(--grad-end) / 0.10), transparent 60%);"></div>
     <div class="aurora-blob w-[480px] h-[480px] top-1/2 -left-44" style="background: radial-gradient(circle, hsl(var(--grad-start) / 0.10), transparent 60%);"></div>
 
-    <main class="max-w-6xl mx-auto px-6 py-10 md:py-14 relative">
+    <main id="main-content" class="max-w-6xl mx-auto px-6 py-10 md:py-14 relative">
 
-      <nav class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-12 animate-in fade-in duration-500">
+      <nav aria-label={t('common:a11y.breadcrumb')} class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-12 animate-fade-in">
         <a href={lang === 'en' ? '/' : langPrefix} class="hover:text-accent transition-colors">{homeLabel}</a>
-        <span class="text-text-secondary/40">/</span>
+        <span class="text-text-secondary/40" aria-hidden="true">/</span>
         <span class="text-accent">{navSecurity}</span>
       </nav>
 
       <!-- HERO -->
-      <header class="text-center mb-20 animate-in slide-in-from-bottom-4 duration-700">
+      <header class="text-center mb-20 animate-fade-in-up">
         <div class="inline-flex items-center gap-2 px-4 py-1.5 mb-6 text-xs font-bold text-accent bg-bg-surface rounded-full tracking-widest uppercase" style="box-shadow: var(--shadow-neu-icon)">
-          <FiShield size={14} /> ZERO-KNOWLEDGE · POST-QUANTUM
+          <FiShield size={14} aria-hidden="true" /> {t('security:hero.badge')}
         </div>
         <h1 class="font-display font-black text-4xl md:text-6xl leading-[1.02] tracking-tight mb-6">{t('security:hero.title')}</h1>
         <p class="sr-only">{t('security:seo.geo_hook')}</p>
@@ -70,7 +70,7 @@ const statsItems = [
       <section class="py-16 md:py-20">
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
           <div>
-            <div class="inline-block px-4 py-1.5 mb-5 text-xs font-bold text-red-500 bg-bg-surface rounded-full tracking-widest uppercase" style="box-shadow: var(--shadow-neu-icon)">
+            <div class="inline-block px-4 py-1.5 mb-5 text-xs font-bold text-red-700 dark:text-red-400 bg-bg-surface rounded-full tracking-widest uppercase" style="box-shadow: var(--shadow-neu-icon)">
               {t('security:threat.badge')}
             </div>
             <h2 class="font-display text-3xl md:text-4xl font-bold mb-6 leading-tight tracking-tight">{t('security:threat.title')}</h2>
@@ -79,25 +79,25 @@ const statsItems = [
           </div>
           <div class="card-neumorphic-flat p-6 font-mono relative overflow-hidden">
             <div class="flex items-center justify-between mb-5 text-xs border-b border-text-secondary/10 pb-4">
-              <span class="text-text-secondary/70">{t('security:threat.visual_title')}</span>
-              <span class="text-red-500 font-bold flex items-center gap-2">
-                <FiAlertTriangle size={14} /> {t('security:threat.visual_status')}
+              <span class="text-text-secondary">{t('security:threat.visual_title')}</span>
+              <span class="text-red-700 dark:text-red-400 font-bold flex items-center gap-2">
+                <FiAlertTriangle size={14} aria-hidden="true" /> {t('security:threat.visual_status')}
               </span>
             </div>
             <div class="space-y-3 text-xs">
               {['e2a9f8b3…', '7c4d11a9…', 'ff20x91p…'].map((row, i) => (
                 <div key={i} class="flex gap-4">
                   <span class="text-accent w-12 flex-shrink-0">ROW_{i + 1}</span>
-                  <span class="text-text-secondary/50 truncate">{row} <span class="text-red-400/60">[{t('security:threat.visual_row')}]</span></span>
+                  <span class="text-text-secondary truncate">{row} <span class="text-red-500 dark:text-red-400">[{t('security:threat.visual_row')}]</span></span>
                 </div>
               ))}
             </div>
             <div class="absolute inset-0 flex items-center justify-center bg-bg-surface/70 backdrop-blur-[2px] rounded-2xl">
               <div class="card-neumorphic-flat px-6 py-4 rounded-2xl flex items-center gap-4">
-                <FiShield class="text-green-500 flex-shrink-0" size={28} />
+                <FiShield class="text-green-800 dark:text-green-400 flex-shrink-0" size={28} aria-hidden="true" />
                 <div class="text-left">
                   <div class="font-bold text-sm text-text-primary">{t('security:threat.visual_secured')}</div>
-                  <div class="text-green-500 text-xs">{t('security:threat.visual_zk')}</div>
+                  <div class="text-green-800 dark:text-green-400 text-xs">{t('security:threat.visual_zk')}</div>
                 </div>
               </div>
             </div>
@@ -120,16 +120,16 @@ const statsItems = [
           <div class="lg:order-1 card-neumorphic-flat p-8">
             <div class="flex flex-col md:flex-row items-center justify-center gap-5">
               <div class="flex flex-col items-center gap-3">
-                <div class="icon-well w-16 h-16"><FiUser size={28} /></div>
+                <div class="icon-well w-16 h-16"><FiUser size={28} aria-hidden="true" /></div>
                 <div class="text-xs font-mono text-text-secondary text-center"><span class="text-text-primary font-bold">@{'h4nzs'}</span><br />{t('security:blind.visual_device')}</div>
               </div>
               <div class="flex flex-col md:flex-row items-center gap-3">
-                <FiArrowRight class="text-accent hidden md:block" size={20} />
-                <div class="icon-well w-14 h-14 text-accent"><FiHash size={24} /></div>
-                <FiArrowRight class="text-accent hidden md:block" size={20} />
+                <FiArrowRight class="text-accent hidden md:block" size={20} aria-hidden="true" />
+                <div class="icon-well w-14 h-14 text-accent"><FiHash size={24} aria-hidden="true" /></div>
+                <FiArrowRight class="text-accent hidden md:block" size={20} aria-hidden="true" />
               </div>
               <div class="flex flex-col items-center gap-3">
-                <div class="icon-well w-16 h-16"><FiDatabase size={26} /></div>
+                <div class="icon-well w-16 h-16"><FiDatabase size={26} aria-hidden="true" /></div>
                 <div class="text-xs font-mono text-text-secondary text-center"><span class="text-text-primary font-bold">{t('security:blind.visual_server')}</span><br />{t('security:blind.visual_hash')}</div>
               </div>
             </div>
@@ -173,21 +173,21 @@ const statsItems = [
             <p class="text-text-secondary text-lg leading-relaxed mb-5" set:html={t('security:ratchet.p1')}></p>
             <ul class="space-y-4 text-text-secondary text-lg">
               <li class="flex items-start gap-4">
-                <FiShield class="text-accent mt-1 flex-shrink-0" size={24} />
+                <FiShield class="text-accent mt-1 flex-shrink-0" size={24} aria-hidden="true" />
                 <div set:html={t('security:ratchet.pfs')}></div>
               </li>
               <li class="flex items-start gap-4">
-                <FiRefreshCw class="text-accent mt-1 flex-shrink-0" size={24} />
+                <FiRefreshCw class="text-accent mt-1 flex-shrink-0" size={24} aria-hidden="true" />
                 <div set:html={t('security:ratchet.pcs')}></div>
               </li>
             </ul>
           </div>
           <div class="card-neumorphic-flat p-8 flex flex-col items-center">
             <div class="flex items-center gap-6 mb-8">
-              <div class="icon-well w-16 h-16 animate-[spin_6s_linear_infinite]"><FiRefreshCw size={26} /></div>
+              <div class="icon-well w-16 h-16 animate-[spin_6s_linear_infinite]"><FiRefreshCw size={26} aria-hidden="true" /></div>
               <div class="flex flex-col gap-2 w-48">
                 {['KEY_A', 'KEY_B', 'KEY_C'].map((key, i) => (
-                  <div key={key} class={`bg-bg-main rounded-lg px-3 py-2 text-[11px] font-mono flex justify-between items-center ${i === 0 ? '' : i === 1 ? 'opacity-75' : 'opacity-50'}`} style="box-shadow: var(--shadow-neu-pressed)">
+                  <div key={key} class={`bg-bg-main rounded-lg px-3 py-2 text-[11px] font-mono flex justify-between items-center `} style="box-shadow: var(--shadow-neu-pressed)">
                     <span class="text-text-secondary">{t('security:ratchet.visual_msg')} #{i + 1}</span>
                     <span class="text-accent font-bold">{key}</span>
                   </div>
@@ -215,6 +215,7 @@ const statsItems = [
         proof1={t('landing:pipeline.proof_1')}
         proof2={t('landing:pipeline.proof_2')}
         proof3={t('landing:pipeline.proof_3')}
+      message={t('landing:pipeline.demo_message')}
         client:load
       />
 
@@ -280,20 +281,20 @@ const statsItems = [
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
             <div class="card-neumorphic-flat p-5 text-center">
-              <div class="icon-well w-12 h-12 mx-auto mb-3"><FiFileText size={22} /></div>
+              <div class="icon-well w-12 h-12 mx-auto mb-3"><FiFileText size={22} aria-hidden="true" /></div>
               <p class="text-xs font-bold text-text-primary mb-1">{t('security:file.visual_device')}</p>
               <p class="text-[10px] text-accent font-mono uppercase tracking-wider leading-relaxed">{t('security:file.visual_encrypt')}</p>
             </div>
-            <div class="flex items-center justify-center"><FiArrowRight class="text-accent" size={20} /></div>
+            <div class="flex items-center justify-center"><FiArrowRight class="text-accent" size={20} aria-hidden="true" /></div>
             <div class="card-neumorphic-flat p-5 text-center">
-              <div class="icon-well w-12 h-12 mx-auto mb-3"><FiHardDrive size={22} /></div>
+              <div class="icon-well w-12 h-12 mx-auto mb-3"><FiHardDrive size={22} aria-hidden="true" /></div>
               <p class="text-xs font-bold text-text-primary mb-1">{t('security:file.visual_r2')}</p>
               <p class="text-[10px] text-text-secondary font-mono uppercase tracking-wider">⚿ blob</p>
             </div>
-            <div class="flex items-center justify-center sm:hidden"><FiArrowRight class="text-accent rotate-90" size={20} /></div>
-            <div class="hidden sm:flex items-center justify-center"><FiArrowRight class="text-accent" size={20} /></div>
+            <div class="flex items-center justify-center sm:hidden"><FiArrowRight class="text-accent rotate-90" size={20} aria-hidden="true" /></div>
+            <div class="hidden sm:flex items-center justify-center"><FiArrowRight class="text-accent" size={20} aria-hidden="true" /></div>
             <div class="card-neumorphic-flat p-5 text-center">
-              <div class="icon-well w-12 h-12 mx-auto mb-3"><FiDownload size={22} /></div>
+              <div class="icon-well w-12 h-12 mx-auto mb-3"><FiDownload size={22} aria-hidden="true" /></div>
               <p class="text-xs font-bold text-text-primary mb-1">{t('security:file.visual_recipient')}</p>
               <p class="text-[10px] text-accent font-mono uppercase tracking-wider leading-relaxed">{t('security:file.visual_decrypt')}</p>
             </div>
@@ -314,16 +315,16 @@ const statsItems = [
           </div>
           <div class="lg:order-1 flex items-center justify-center gap-6">
             <div class="card-neumorphic-flat p-6 text-center">
-              <div class="icon-well w-14 h-14 mx-auto mb-4"><FiDatabase size={26} /></div>
+              <div class="icon-well w-14 h-14 mx-auto mb-4"><FiDatabase size={26} aria-hidden="true" /></div>
               <p class="text-xs font-mono text-accent font-bold">{t('security:vault.visual_vault')}</p>
               <p class="mt-2 text-[10px] text-text-secondary font-mono uppercase tracking-wider">{t('security:vault.visual_encrypted')}</p>
             </div>
             <div class="flex flex-col items-center gap-2">
-              <FiX class="text-red-500" size={24} />
-              <span class="text-[10px] font-mono text-red-500/80 uppercase tracking-wider">✗ no sync</span>
+              <FiX class="text-red-500" size={24} aria-hidden="true" />
+              <span class="text-[10px] font-mono text-red-700 dark:text-red-400 uppercase tracking-wider">✗ no sync</span>
             </div>
-            <div class="card-neumorphic-flat p-6 text-center opacity-70">
-              <div class="icon-well w-14 h-14 mx-auto mb-4"><FiCloudOff size={26} /></div>
+            <div class="card-neumorphic-flat p-6 text-center">
+              <div class="icon-well w-14 h-14 mx-auto mb-4"><FiCloudOff size={26} aria-hidden="true" /></div>
               <p class="text-xs font-mono text-text-secondary font-bold">{t('security:vault.visual_cloud')}</p>
             </div>
           </div>
@@ -384,16 +385,16 @@ const statsItems = [
           <div class="lg:order-1 card-neumorphic-flat p-8">
             <div class="flex flex-col sm:flex-row items-center justify-center gap-6">
               <div class="flex flex-col items-center gap-3">
-                <div class="icon-well w-16 h-16"><FiUserCheck size={26} /></div>
+                <div class="icon-well w-16 h-16"><FiUserCheck size={26} aria-hidden="true" /></div>
                 <p class="text-xs font-mono font-bold text-text-primary">{t('security:tier.visual_sandbox')}</p>
               </div>
               <div class="flex flex-col items-center gap-2">
                 <div class="card-neumorphic-flat px-3 py-1 rounded-full text-[10px] font-mono text-accent uppercase tracking-wider">{t('security:tier.visual_webauthn')}</div>
-                <FiArrowRight class="text-accent" size={22} />
+                <FiArrowRight class="text-accent" size={22} aria-hidden="true" />
                 <div class="card-neumorphic-flat px-3 py-1 rounded-full text-[10px] font-mono text-accent uppercase tracking-wider">{t('security:tier.visual_pow')}</div>
               </div>
               <div class="flex flex-col items-center gap-3">
-                <div class="icon-well w-16 h-16 text-accent" style="box-shadow: var(--shadow-neu-flat)"><FiShield size={26} /></div>
+                <div class="icon-well w-16 h-16 text-accent" style="box-shadow: var(--shadow-neu-flat)"><FiShield size={26} aria-hidden="true" /></div>
                 <p class="text-xs font-mono font-bold text-accent">{t('security:tier.visual_vip')}</p>
               </div>
             </div>
@@ -412,14 +413,14 @@ const statsItems = [
           <p class="text-text-secondary text-lg leading-relaxed max-w-3xl mx-auto">{t('security:calls.p2')}</p>
           <div class="mt-8 flex items-center justify-center gap-8">
             <div class="flex flex-col items-center gap-2">
-              <div class="icon-well w-14 h-14"><FiPhone size={24} /></div>
+              <div class="icon-well w-14 h-14"><FiPhone size={24} aria-hidden="true" /></div>
               <span class="text-xs font-mono text-text-secondary">Peer A</span>
             </div>
             <div class="w-24 h-0.5 bg-accent/40 relative overflow-hidden rounded-full">
               <div class="absolute top-0 left-0 w-1/3 h-full bg-accent animate-[webrtcFlow_2s_linear_infinite]"></div>
             </div>
             <div class="flex flex-col items-center gap-2">
-              <div class="icon-well w-14 h-14"><FiPhone size={24} /></div>
+              <div class="icon-well w-14 h-14"><FiPhone size={24} aria-hidden="true" /></div>
               <span class="text-xs font-mono text-text-secondary">Peer B</span>
             </div>
           </div>
@@ -436,7 +437,7 @@ const statsItems = [
               <h2 class="font-display font-black text-3xl md:text-5xl leading-tight tracking-tight mb-5">{t('security:cta.title')}</h2>
               <p class="text-lg text-text-secondary mb-10 max-w-2xl mx-auto leading-relaxed">{t('security:cta.subtitle')}</p>
               <a href="https://github.com/h4nzs/nyx-chat/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" class="btn-primary px-10 py-4 text-lg inline-flex">
-                <FiShield className="mr-2" /> {t('security:cta.button')}
+                <FiShield className="mr-2" aria-hidden="true" /> {t('security:cta.button')}
               </a>
             </div>
           </div>

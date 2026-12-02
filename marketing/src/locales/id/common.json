@@ -135,7 +135,9 @@
     "return_btn": "Kembali ke Basis"
   },
   "footer": {
-    "brand_protocol": "Protokol Keamanan NYX"
+    "brand_protocol": "Protokol Keamanan NYX",
+    "rights": "Hak cipta dilindungi.",
+    "nav_label": "Navigasi footer"
   },
   "profile": {
     "user_not_found": "Pengguna tidak ditemukan",
@@ -169,5 +171,18 @@
     "now": "SEKARANG",
     "yesterday": "Kemarin"
   },
-  "quote": "\"Di era pengawasan total, penyamaran adalah satu-satunya kebebasan sejati.\""
+  "quote": "\"Di era pengawasan total, penyamaran adalah satu-satunya kebebasan sejati.\"",
+  "skip_to_content": "Lewati ke konten",
+  "a11y": {
+    "language_switcher": "Bahasa",
+    "breadcrumb": "Navigasi halaman",
+    "back": "Kembali ke beranda",
+    "toc": "Di halaman ini"
+  },
+  "theme": {
+    "switch_to_dark": "Ganti ke tema gelap",
+    "switch_to_light": "Ganti ke tema terang",
+    "dark": "Gelap",
+    "light": "Terang"
+  }
 }

@@ -1,7 +1,7 @@
 {
   "title": "Pusat Hukum & Privasi",
   "subtitle": "Transparansi mutlak mengenai penanganan data Zero-Knowledge kami, protokol kriptografi, dan ketentuan lisensi perangkat lunak.",
-  "last_updated": "Terakhir Diperbarui: Maret 2026",
+  "last_updated": "Terakhir Diperbarui: November 2026",
   "back": "Kembali ke Hub",
   "nav": {
     "privacy": "Kebijakan Privasi",
@@ -52,9 +52,8 @@
     "table_item": "Item",
     "table_purpose": "Tujuan",
     "cookie_desc": "Autentikasi aman & persistensi sesi.",
-    "idb_keys_desc": "Penyimpanan lokal Kunci Privat terenkripsi Anda.",
-    "idb_vault_desc": "Penyimpanan lokal riwayat obrolan E2EE Anda.",
-    "id_desc": "Identifikasi perangkat persisten untuk menegakkan aturan 'Satu User, Satu Perangkat Aktif' dan mencegah bypass kloning hardware."
+    "id_desc": "Identifikasi perangkat persisten untuk menegakkan aturan 'Satu User, Satu Perangkat Aktif' dan mencegah bypass kloning hardware.",
+    "sqlite_desc": "Basis data lokal terenkripsi (SQLite3MC di atas OPFS) untuk kunci privat, riwayat obrolan, dan pengaturan."
   },
   "security": {
     "title": "Arsitektur Keamanan",

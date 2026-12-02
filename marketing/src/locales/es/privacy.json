@@ -1,7 +1,7 @@
 {
   "title": "Centro Legal y de Privacidad",
   "subtitle": "Transparencia absoluta con respecto a nuestro manejo de datos de conocimiento cero, protocolos criptográficos dan términos de licencia de software.",
-  "last_updated": "Última actualización: marzo de 2026",
+  "last_updated": "Última actualización: noviembre de 2026",
   "back": "Volver al Hub",
   "nav": {
     "privacy": "Política de Privacidad",
@@ -52,9 +52,8 @@
     "table_item": "Ítem",
     "table_purpose": "Propósito",
     "cookie_desc": "Autenticación segura y persistencia de sesión.",
-    "idb_keys_desc": "Almacenamiento local de sus llaves privadas cifradas.",
-    "idb_vault_desc": "Almacenamiento local de su historial de chat E2EE.",
-    "id_desc": "Identificación persistente del dispositivo para imponer la regla de 'Un usuario, un dispositivo activo' y evitar el bypass de clonación de hardware."
+    "id_desc": "Identificación persistente del dispositivo para imponer la regla de 'Un usuario, un dispositivo activo' y evitar el bypass de clonación de hardware.",
+    "sqlite_desc": "Base de datos local cifrada (SQLite3MC sobre OPFS) para claves privadas, historial de chat y ajustes."
   },
   "security": {
     "title": "Arquitectura de Seguridad",

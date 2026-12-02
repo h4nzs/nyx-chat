@@ -15,12 +15,13 @@ interface EncryptedFlowProps {
   proof1: string;
   proof2: string;
   proof3: string;
+  message: string;
 }
 
 const CIPHERTEXT = '⚿ 8d2f…a1e4';
 
 export default function EncryptedFlow(props: EncryptedFlowProps) {
-  const { title, headline, subtitle, sender, server, recipient, step1, step2, step3, proof1, proof2, proof3 } = props;
+  const { title, headline, subtitle, sender, server, recipient, step1, step2, step3, proof1, proof2, proof3, message } = props;
   const sectionRef = useRef<HTMLDivElement>(null);
   const inView = useInView(sectionRef, { once: true, amount: 0.35 });
   const reduced =
@@ -69,7 +70,7 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
 
           {/* Sender node */}
           <div class="absolute left-0 top-0 w-[22%] text-center">
-            <div class="icon-well w-16 h-16 mx-auto mb-3"><FiSend size={26} /></div>
+            <div class="icon-well w-16 h-16 mx-auto mb-3"><FiSend size={26} aria-hidden="true" /></div>
             <p class="font-bold text-sm mb-1">{sender}</p>
             <motion.div
               initial={{ opacity: 0, y: 8 }}
@@ -84,7 +85,7 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
 
           {/* Server node */}
           <div class="absolute left-1/2 -translate-x-1/2 top-0 w-[24%] text-center">
-            <div class="icon-well w-16 h-16 mx-auto mb-3"><FiLock size={26} /></div>
+            <div class="icon-well w-16 h-16 mx-auto mb-3"><FiLock size={26} aria-hidden="true" /></div>
             <p class="font-bold text-sm mb-1">{server}</p>
             <motion.div
               initial={{ opacity: 0, y: 8 }}
@@ -99,7 +100,7 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
 
           {/* Recipient node */}
           <div class="absolute right-0 top-0 w-[22%] text-center">
-            <div class="icon-well w-16 h-16 mx-auto mb-3"><FiDownload size={26} /></div>
+            <div class="icon-well w-16 h-16 mx-auto mb-3"><FiDownload size={26} aria-hidden="true" /></div>
             <p class="font-bold text-sm mb-1">{recipient}</p>
             <motion.div
               initial={{ opacity: 0, scale: 0.8 }}
@@ -108,7 +109,7 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
               class="mt-3 bg-bg-surface rounded-2xl rounded-br-sm p-3 text-sm leading-relaxed inline-block"
               style={{ boxShadow: 'var(--shadow-neu-icon)' }}
             >
-              Hello 👋 <FiCheck className="inline text-accent ml-1" />
+              Hello 👋 <FiCheck className="inline text-accent ml-1" aria-hidden="true" />
             </motion.div>
           </div>
 
@@ -126,9 +127,9 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
             class="absolute top-[84px] -translate-y-1/2 -translate-x-1/2 z-10"
           >
             <div class="px-4 py-2 rounded-full bg-bg-surface text-xs font-bold flex items-center gap-2 whitespace-nowrap" style={{ boxShadow: 'var(--shadow-neu-flat)' }}>
-              {bubbleState === 'plain' && <>Hello 👋</>}
+              {bubbleState === 'plain' && <>{message}</>}
               {bubbleState === 'cipher' && <span class="font-mono text-accent">{CIPHERTEXT}</span>}
-              {bubbleState === 'arrived' && <>Hello 👋 <FiCheck class="text-accent" /></>}
+              {bubbleState === 'arrived' && <>{message} <FiCheck class="text-accent" aria-hidden="true" /></>}
             </div>
           </motion.div>
 
@@ -162,9 +163,9 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
         {/* ===== Mobile fallback (static, elegant) ===== */}
         <div class="lg:hidden space-y-5 mb-10">
           {[
-            { icon: <FiSend size={20} />, label: sender, caption: step1, cipher: false },
-            { icon: <FiLock size={20} />, label: server, caption: step2, cipher: true },
-            { icon: <FiDownload size={20} />, label: recipient, caption: step3, cipher: false },
+            { icon: <FiSend size={20} aria-hidden="true" />, label: sender, caption: step1, cipher: false },
+            { icon: <FiLock size={20} aria-hidden="true" />, label: server, caption: step2, cipher: true },
+            { icon: <FiDownload size={20} aria-hidden="true" />, label: recipient, caption: step3, cipher: false },
           ].map((node) => (
             <div class="card-neumorphic-flat flex items-start gap-4 p-5">
               <div class="icon-well w-12 h-12 flex-shrink-0">{node.icon}</div>
@@ -187,7 +188,7 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
               transition={{ delay: reduced ? 0 : 2.4 + i * 0.25, duration: dur(0.5) }}
               class="card-neumorphic-flat px-5 py-2.5 rounded-full flex items-center gap-2 text-sm font-bold"
             >
-              <FiCheck className="text-accent flex-shrink-0" size={16} />
+              <FiCheck className="text-accent flex-shrink-0" size={16} aria-hidden="true" />
               {chip}
             </motion.div>
           ))}

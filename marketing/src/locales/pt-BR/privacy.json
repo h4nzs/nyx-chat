@@ -1,7 +1,7 @@
 {
   "title": "Centro de Jurídico e Privacidade",
   "subtitle": "Transparência absoluta em relação ao nosso tratamento de dados Zero-Knowledge, protocolos criptográficos e termos de licenciamento de software.",
-  "last_updated": "Última Atualização: Março 2026",
+  "last_updated": "Última atualização: novembro de 2026",
   "back": "Voltar ao Hub",
   "nav": {
     "privacy": "Política de Privacidade",
@@ -52,9 +52,8 @@
     "table_item": "Item",
     "table_purpose": "Finalidade",
     "cookie_desc": "Autenticação segura e persistência de sessão.",
-    "idb_keys_desc": "Armazenamento local das suas chaves privadas criptografadas.",
-    "idb_vault_desc": "Armazenamento local do seu histórico de chat E2EE.",
-    "id_desc": "Identificação persistente do dispositivo para aplicar a regra 'Um usuário, um dispositivo ativo' e evitar o bypass de clonagem de hardware."
+    "id_desc": "Identificação persistente do dispositivo para aplicar a regra 'Um usuário, um dispositivo ativo' e evitar o bypass de clonagem de hardware.",
+    "sqlite_desc": "Banco de dados local criptografado (SQLite3MC sobre OPFS) para chaves privadas, histórico de conversas e configurações."
   },
   "security": {
     "title": "Arquitetura de Segurança",
