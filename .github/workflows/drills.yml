@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Lapis scrape-nyata (`METRICS_URL`) sengaja dilewati: tidak ada exporter
       # hidup di job ini, dan `ci.yml` sudah menjalankannya di job `e2e` terhadap
       # API sungguhan. Berlaku sama seperti job `alerts` di `ci.yml`.
@@ -51,13 +51,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: server/kt-query/go.mod
           cache-dependency-path: server/kt-query/go.sum
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -98,9 +98,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://nyx_drill:nyx_drill@127.0.0.1:5432/nyx_drill
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -197,9 +197,9 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379
       NODE_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
