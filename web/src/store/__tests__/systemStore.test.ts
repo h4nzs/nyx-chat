@@ -67,6 +67,17 @@ describe('checkStatus', () => {
     expect(useSystemStore.getState().serverUnreachable).toBe(false);
   });
 
+  it('perangkat offline → tidak ada request & tidak menutup layar', async () => {
+    // `setOffline` CDP: fetch gagal, tapi server belum tentu mati. Overlay
+    // modal akan meng-inert composer yang justru dipakai mengantrekan pesan.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    apiMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    useSystemStore.setState({ serverUnreachable: true });
+    await run();
+    expect(apiMock).not.toHaveBeenCalled();
+    expect(useSystemStore.getState().serverUnreachable).toBe(false);
+  });
+
   it('single-flight: panggilan paralel berbagi satu request', async () => {
     apiMock.mockResolvedValue(OK);
     const a = useSystemStore.getState().checkStatus();

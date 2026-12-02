@@ -276,7 +276,15 @@ const AppContent = () => {
     checkStatus();
     // Polling setiap 60 detik
     const interval = setInterval(checkStatus, 60000);
-    return () => clearInterval(interval);
+    // `checkStatus` sengaja tidak menandai server mati selama perangkat offline
+    // (lihat systemStore), jadi periksa ulang segera saat jaringan kembali —
+    // tanpa ini pemulihan bisa tertunda sampai polling berikutnya.
+    const handleOnline = () => void checkStatus();
+    window.addEventListener('online', handleOnline);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('online', handleOnline);
+    };
   }, [checkStatus]);
 
   // --- [T4] Cover traffic scheduler (doc 26.10) ---
