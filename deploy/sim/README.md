@@ -1,9 +1,15 @@
 # `deploy/sim` — lingkungan simulasi penuh (staging-like) di satu host
 
 Stack ini menyalakan **semua** layanan NYX dengan topologi yang sama seperti
-deployment: web (Vite dev) di belakang nginx, API, sidecar WebTransport (QUIC/UDP), relay
-OHTTP proses terpisah, dua sidecar XOR-PIR, log KT v2 + auditor, Postgres,
-Redis, dan coturn. Tujuannya: E2E Playwright dan uji manual memakai aplikasi
+deployment: web (Vite dev) di belakang nginx, API, **relay WSS (`nyx-relay`)
+proses terpisah dan tiga relay OHTTP (satu jalur umum + satu per share PIR)**,
+sidecar WebTransport (QUIC/UDP), dua sidecar XOR-PIR, log KT v2 + auditor,
+Postgres, Redis, dan coturn. API
+dijalankan dengan `WSS_GATEWAY=relay`, jadi `/socket.io` benar-benar melewati
+container `relay` — bukan kebetulan masih dilayani API. Ini sengaja lebih maju
+dari default prod (`WSS_GATEWAY=api`): stack menguji **target cutover**, dan
+rollback prod tetap bisa kembali ke gateway in-API tanpa deploy ulang. Tujuannya:
+E2E Playwright dan uji manual memakai aplikasi
 nyata, bukan dev server dengan separuh layanan dimatikan.
 
 ```bash
@@ -23,9 +29,9 @@ SIM_SPLIT_ORIGIN=1 bash scripts/sim/smoke.sh
 ```
 
 Di profil itu origin aplikasi **tidak** melayani `/api` (404); API absolut,
-CORS, `COOKIE_DOMAIN=localhost`, dan socket.io ke origin API ikut diuji. Suite
-E2E tetap same-origin (`localhost:8080`) karena global setup-nya memakai port
-itu.
+CORS, `COOKIE_DOMAIN=localhost`, dan socket.io ke origin API (nginx → `relay`)
+ikut diuji. Suite E2E tetap same-origin (`localhost:8080`) karena global setup-nya
+memakai port itu.
 
 ## Host-group (mirip tier 5-host)
 
@@ -35,11 +41,11 @@ host log" dan "PIR A ≠ PIR B" tidak bisa hilang diam-diam saat compose diubah.
 
 | `nyx.host` | Service |
 |---|---|
-| `core` | postgres, redis, migrate, server (API + WSS), web, edge (nginx) |
-| `edge` | sidecar WebTransport, ohttp-relay, coturn |
+| `core` | postgres, redis, migrate, server (API), relay (WSS `:4001`), web, edge (nginx) |
+| `edge` | sidecar WebTransport, ohttp-relay, ohttp-relay-a, coturn |
 | `kt` | kt-init, kt-query (log KT + snapshot) |
 | `pir-a` | pir-a |
-| `pir-b-ops` | pir-b, kt-auditor |
+| `pir-b-ops` | pir-b, kt-auditor, ohttp-relay-b |
 
 Semua tetap satu mesin Docker; label + asersi yang membuat pemisahannya nyata
 untuk keperluan uji. Yang benar-benar dipisah di stack ini: auditor tidak
@@ -50,7 +56,8 @@ shard masing-masing.
 
 | Artefak | Lokasi | Catatan |
 |---|---|---|
-| Rahasia acak | `.sim/env` (0600, gitignored) | DB, JWT/CSRF/CHAT, pepper, token internal OHTTP/PIR, TURN |
+| Rahasia acak | `.sim/env` (0600, gitignored) | DB, JWT/CSRF/CHAT, pepper, token internal OHTTP/PIR, TURN; kunci yang hilang dari env lama dilengkapi otomatis tanpa mengganti nilai yang sudah dipakai |
+| Kunci VAPID | `.sim/env` | dibuat sekali untuk server + `VITE_VAPID_PUBLIC_KEY`; push tetap nonaktif di build dev |
 | Kunci gateway OHTTP | `.sim/env` | P-256 **dan** X-Wing (hybrid), dibuat sekali; rotasi = hapus baris `OHTTP_*` lalu `up.sh` |
 | Kunci manifest PIR | `.sim/pir-keys/{a,b}.key` + `.sim/env` | ML-DSA-65 deterministik untuk simulasi |
 | Sertifikat WebTransport | volume `sidecar-certs` | Self-signed, hash di-pin ke build web |
@@ -63,24 +70,25 @@ memakai cache layer.
 
 | Port | Layanan | Eksposur |
 |---|---|---|
-| 8080/tcp | nginx: web + `/api` + `/socket.io` + `/uploads` + `/api/ohttp/relay` | host |
-| 8081/tcp | nginx API-only (profil `SIM_SPLIT_ORIGIN=1`): `/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay` | host (hanya profil split) |
+| 8080/tcp | nginx: web + `/api` + `/socket.io` + `/uploads` + `/api/ohttp/relay{,a,b}` | host |
+| 8081/tcp | nginx API-only (profil `SIM_SPLIT_ORIGIN=1`): `/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}` | host (hanya profil split) |
 | 33333/udp | sidecar WebTransport | host |
 | 3478/udp + 49160–49200/udp | coturn | host (`network_mode: host`) |
 | 55432/tcp, 56379/tcp | Postgres/Redis | **hanya** override E2E, loopback |
 | 19464/tcp | exporter metrics API (`/metrics`) | **hanya** override E2E, loopback |
 
-Postgres, Redis, PIR, KT, dan relay tidak pernah dipublikasikan ke host pada
-`up.sh` biasa.
+Postgres, Redis, PIR, KT, relay WSS, dan ketiga relay OHTTP tidak pernah
+dipublikasikan ke host pada `up.sh` biasa. Klien mencapai relay WSS lewat nginx
+`/socket.io`; port `4001`/`4100` hanya hidup di jaringan Compose.
 
 ## Batas jaringan
 
-- `edge` — web, API, relay, sidecar, coturn.
-- `appnet` (internal) — API ↔ relay ↔ PIR ↔ KT.
-- `data` (internal) — Postgres/Redis; hanya API dan sidecar.
+- `edge` — web, API, relay WSS, relay OHTTP umum/A/B, sidecar, coturn (ingress nginx).
+- `appnet` (internal) — API ↔ relay OHTTP ↔ PIR ↔ KT.
+- `data` (internal) — Postgres/Redis; hanya API, relay WSS, dan sidecar.
 - `split` (profil `SIM_SPLIT_ORIGIN=1`) — nginx mengekspos dua server blok:
   `app.localhost:8080` (web saja, `/api` 404) dan `api.localhost:8081`
-  (`/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay`).
+  (`/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}`).
 - `e2e-publish` (bridge, non-internal) — **hanya** saat override E2E; dipakai
   Postgres/Redis. Docker tidak mempublikasikan port container yang hanya
   terhubung ke network `internal: true`, jadi tanpa network ini
@@ -113,11 +121,16 @@ Postgres, Redis, PIR, KT, dan relay tidak pernah dipublikasikan ke host pada
   `docker-compose.e2e.yml`), dan helper pencarian menunggu satu tick sebelum
   mencari user baru. Uji manual memakai default 3 menit — tunggu ≤3 menit atau
   jalankan `docker compose exec server pnpm exec tsx scripts/pir-snapshot.ts`.
-- **Tidak ada R2, push notification, Turnstile, pembayaran.** Jalur itu
-  membutuhkan kredensial pihak ketiga; layanannya tetap boot dengan peringatan.
-- **Satu mesin, lima label host.** KT auditor dan PIR B berbagi label
-  `pir-b-ops`; PIR A terpisah. Itu membuktikan batas volume/mount dan jaringan,
-  bukan independensi organisasi — operator yang sama tetap memegang semua host.
+  Kedua share memakai relay OHTTP berbeda (`ohttp-relay-a`/`-b`), sesuai
+  docs/42 §42.7.
+- **Tidak ada R2, Turnstile, atau pembayaran.** Jalur itu membutuhkan
+  kredensial pihak ketiga; layanannya tetap boot dengan peringatan. VAPID lokal
+  dibuat `up.sh`, tetapi push tetap nonaktif di build dev (`isPushSupported()`),
+  jadi fitur push baru teruji di build produksi.
+- **Satu mesin, lima label host.** KT auditor, PIR B, dan relay OHTTP share B
+  berbagi label `pir-b-ops`; PIR A dan relay OHTTP share A terpisah. Itu
+  membuktikan batas volume/mount dan jaringan, bukan independensi organisasi —
+  operator yang sama tetap memegang semua host.
 - **Split-origin manual, bukan gate CI.** Profil `SIM_SPLIT_ORIGIN=1` menguji
   CORS/cookie/absolute API URL dengan Chromium; ia tidak dijalankan suite E2E
   (yang butuh one-origin untuk `global.setup.ts`). `*.localhost` dipetakan
@@ -141,17 +154,23 @@ Postgres, Redis, PIR, KT, dan relay tidak pernah dipublikasikan ke host pada
 - `ohttp.spec.ts` **benar-benar berjalan** di sini, bukan skip: relay proses
   terpisah, kunci P-256 + X-Wing, token internal relay → gateway yang sama di
   kedua proses (`OHTTP_INTERNAL_TOKEN`), dan exporter metrics API dipublikasikan
-  di `127.0.0.1:19464` supaya counter tag klien bisa dibaca. Kalau OHTTP mati di
-  stack ini, spec gagal (bukan skip) karena `NYX_STACK_BASE_URL` diset.
+  di `127.0.0.1:19464` supaya counter tag klien bisa dibaca. Karena klien PIR
+  aktif, pencarian memakai dua relay share (`relay-a`/`relay-b`); relay umum
+  (`/api/ohttp/relay`) tetap dipakai jalur OHTTP lain. Kalau OHTTP mati di stack
+  ini, spec gagal (bukan skip) karena `NYX_STACK_BASE_URL` diset.
 - `PP_SYNC_REQUIRED=1` hanya di override E2E: gate Privacy Pass adalah
   konfigurasi produk yang lebih ketat dari default build ini (docs/43 §43.14),
   dan `up.sh` biasa membiarkannya kosong supaya perilaku manual = perilaku
   produk. Di harness, `privacyPassSync.spec.ts` membuktikan sync tanpa bukti
   ditolak 403 `PP_PROOF_REQUIRED` dan token sekali pakai diterima.
-- `OHTTP_TRUSTED_PROXIES` sengaja kosong: hop nginx → relay di sini lewat
-  jaringan container, jadi semua klien berbagi tag alamat nginx (limiter tetap
-  per-tag, hanya tidak per-klien). Di selfhost hop itu loopback, yang sudah
-  dipercaya default.
+- `OHTTP_TRUSTED_PROXIES` diisi rentang jaringan Docker (`172.16.0.0/12`) di
+  stack ini: nginx berada di jaringan container, bukan loopback, jadi tanpa itu
+  relay mengabaikan `CF-Connecting-IP` dan semua klien berbagi satu tag limiter.
+  Jangan pakai rentang selebar ini di host tanpa isolasi jaringan.
+- **`up.sh` menunggu setiap service siap**, bukan hanya `/health` API: server,
+  relay WSS, ketiga relay OHTTP, KT query/auditor, PIR A/B, sidecar, web, dan
+  edge. Kalau satu gagal, skrip mencetak log service itu dan keluar non-zero,
+  sehingga stack setengah hidup tidak lagi terlihat seperti sukses.
 
 Spec PIR tetap diuji job terpisah (`test:e2e:pir`) karena membutuhkan snapshot
 yang dibangun di tengah spec. Stack ini memverifikasi PIR di level layanan

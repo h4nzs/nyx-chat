@@ -227,7 +227,7 @@ anggarannya masih bisa dijelaskan.
 
 | Kelas | Isi | Proses | Kalau host-nya bocor |
 |---|---|---|---|
-| **I — identitas + ciphertext** | token sesi, id perangkat, metadata percakapan, ciphertext, blind index | nginx, API, gateway WSS, Postgres, Redis | operator bisa menghubungkan akun dengan pola komunikasi (bukan isi pesan) |
+| **I — identitas + ciphertext** | token sesi, id perangkat, metadata percakapan, ciphertext, blind index | nginx, API, relay WSS (`nyx-relay`), Postgres, Redis | operator bisa menghubungkan akun dengan pola komunikasi (bukan isi pesan) |
 | **II — isi ter-seal** | bundle/attachment terenkripsi, arsip snapshot KT | Cloudflare R2 (di luar host NYX) | isi pesan, hanya bila kunci klien ikut bocor |
 | **III — buta** | frame terenkripsi, amplop OHTTP, shard PIR, komitmen KT | sidecar WebTransport, coturn, relay OHTTP, PIR A/B, log KT, auditor KT | operator melihat pola jaringan/indeks, bukan isi |
 | **IV — event-only** | counter/gauge tanpa identitas | Prometheus, Alertmanager, Grafana | pola operasional, bukan identitas |
@@ -240,9 +240,11 @@ konsekuensinya.
 1. **Kelas I hanya di `core`.** Postgres dan Redis wajib satu host dengan API:
    keduanya dipanggil per request lewat loopback plaintext, dan klien Redis di
    sidecar Rust tidak punya TLS (`redis` crate, fitur `tokio-comp` saja).
-2. **Gateway WSS tetap di proses API** sampai ia dipisah di kode
-   (`server/src/realtime/gateway.ts`). Host "relay WSS" yang terpisah belum ada
-   artinya hari ini.
+2. **Gateway WSS adalah proses `nyx-relay` terpisah, tetapi tetap di `core`.**
+   Relay melihat identitas sesi (kelas I) dan membutuhkan Redis/Postgres, jadi
+   ia tidak boleh pindah ke `edge`. Di satu host, `nyx-relay` hanya mendengar di
+   `127.0.0.1:4001` dan ingress `/socket.io` diarahkan ke sana. Host relay
+   fisik sendiri baru layak setelah Redis-over-WG dan uji dua host nyata.
 3. **Relay OHTTP tidak boleh di `core`.** Relay melihat IP klien; API melihat isi
    request. Menggabungkan keduanya mengembalikan korelasi yang justru ingin
    dihapus relay.
@@ -267,9 +269,9 @@ konsekuensinya.
 
 | Tier | Host | Isi | Kompromi yang harus diterima | Perkiraan biaya |
 |---|---|---|---|---|
-| **4 host** (hemat) | `core`, `edge`, `kt`, `pir` | core: nginx+web+API+PG+Redis; edge: WT+coturn+OHTTP; kt: log KT+auditor+Prometheus; pir: PIR A+B | auditor = host log (aturan 6 dilanggar); PIR A/B satu host (aturan 5 dilanggar); ops menumpang di host KT | $40–60/bln |
-| **5 host** (rekomendasi) | `core`, `edge`, `kt`, `pir-a`, `pir-b-ops` | core: nginx+web+API+PG+Redis; edge: WT+coturn+OHTTP; kt: log KT+snapshot; pir-a: PIR A; pir-b-ops: PIR B+auditor KT+Prometheus/Grafana/Alertmanager | PIR B dan auditor berbagi host (keduanya kelas III, tidak saling melihat state); ops menumpang di host PIR B | $50–75/bln |
-| **8–9 host** (isolasi maksimum) | `core`, `edge-wt`, `edge-ohttp`, `kt`, `auditor`, `pir-a`, `pir-b`, `ops` (+1 setelah gateway WSS dipisah) | tiap peran satu host; coturn ikut `edge-wt`, relay OHTTP sendirian | biaya dan jumlah host yang harus di-patch; belum ada manfaat keamanan tambahan sampai gateway WSS berdiri sendiri | $100–140/bln |
+| **4 host** (hemat) | `core`, `edge`, `kt`, `pir` | core: nginx+web+API+**nyx-relay**+PG+Redis; edge: WT+coturn+OHTTP; kt: log KT+auditor+Prometheus; pir: PIR A+B | auditor = host log (aturan 6 dilanggar); PIR A/B satu host (aturan 5 dilanggar); ops menumpang di host KT | $40–60/bln |
+| **5 host** (rekomendasi) | `core`, `edge`, `kt`, `pir-a`, `pir-b-ops` | core: nginx+web+API+**nyx-relay**+PG+Redis; edge: WT+coturn+OHTTP; kt: log KT+snapshot; pir-a: PIR A; pir-b-ops: PIR B+auditor KT+Prometheus/Grafana/Alertmanager | PIR B dan auditor berbagi host (keduanya kelas III, tidak saling melihat state); ops menumpang di host PIR B | $50–75/bln |
+| **8–9 host** (isolasi maksimum) | `core`, `edge-wt`, `edge-ohttp`, `kt`, `auditor`, `pir-a`, `pir-b`, `ops` (+1 opsional `relay` setelah Redis-over-WG diuji) | tiap peran satu host; coturn ikut `edge-wt`, relay OHTTP sendirian | biaya dan jumlah host yang harus di-patch; relay fisik terpisah belum diuji, jadi tier 5 tetap menaruh `nyx-relay` di `core` | $100–140/bln |
 
 Angka biaya memakai satuan 2 vCPU / 4 GB ≈ $10–15/bulan; itu bukan harga
 provider tertentu. Yang menentukan tier bukan RAM, melainkan berapa pelanggaran
@@ -282,15 +284,18 @@ hanya yang tercantum.
 
 | Host | WG | Isi | Port publik | Data yang terlihat |
 |---|---|---|---|---|
-| `core` | `10.44.0.1` | nginx (web + marketing), API + gateway WSS, Postgres, Redis | 443/tcp (lewat tunnel/nginx) | kelas I |
+| `core` | `10.44.0.1` | nginx (web + marketing), API + `nyx-relay` (`:4001` loopback), Postgres, Redis | 443/tcp (lewat tunnel/nginx) | kelas I |
 | `edge` | `10.44.0.2` | sidecar WebTransport, coturn, relay OHTTP | 33333/udp, 3478 tcp+udp, 5349/tcp, rentang relay TURN | kelas III |
 | `kt` | `10.44.0.3` | log KT v2 (`nyx-kt-query-v2`) + snapshot harian | tidak ada | kelas III (komitmen) |
 | `pir-a` | `10.44.0.4` | sidecar PIR A | tidak ada | kelas III (shard A) |
 | `pir-b-ops` | `10.44.0.5` | sidecar PIR B, auditor KT, Prometheus pusat + Alertmanager + Grafana | tidak ada (UI ops lewat tunnel/SSH) | kelas III + kelas IV |
 
-`deploy.yml` tetap membangun dan mengurus `core` (web, marketing, `nyx-api`);
-binary `nyx-sidecar` juga ikut dibangun, tetapi di tier 5-host ia dipasang
-operator di `edge`. Unit KT/relay/agent **dan observability host ops**
+`deploy.yml` tetap membangun dan mengurus `core` (web, marketing, `nyx-api`,
+dan proses `nyx-relay`); binary `nyx-sidecar` juga ikut dibangun, tetapi di tier
+5-host ia dipasang operator di `edge`. `nyx-relay` memakai loopback dan baru
+melayani klien setelah `WSS_GATEWAY=relay` + ingress `/socket.io` diarahkan ke
+`:4001`; default `api` menjaga deployment satu-proses tetap hidup. Unit KT, relay
+OHTTP, dan agent **serta observability host ops**
 (`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`, `nyx-grafana`)
 disiapkan operator dari `ops/systemd/` (`README.md` di sana memuat urutan
 pasang).
@@ -312,11 +317,14 @@ dinyalakan malam ini:
   event tidak disalin, jadi fallback WSS tetap event-identik dengan jalur WT
   (`relayGateway.test.ts` menolak daftar event lokal; daftar gap WT-only di
   `gatewayParity.test.ts` sekarang kosong). `WSS_GATEWAY=relay` melepas gateway
-  dari `index.ts` (default `api` untuk self-host/dev/E2E); pm2 `nyx-relay` + nginx
-  `/socket.io` → 4001 adalah cutover-nya, metrik ingress pindah ke exporter
+  dari `index.ts` (default `api` untuk self-host/dev/E2E); pm2 `nyx-relay` +
+  ingress `/socket.io` (nginx/cloudflared) → 4001 adalah cutover-nya, metrik
+  ingress pindah ke exporter
   `:9466`. Urutan + rollback: `docs/10` §10.10.0. Alert `NyxRelayDown`
   (`up{job="nyx-relay"}`, 10 menit, tiga kasus drill: menyala, hidup, dan host
-  tanpa relay) sudah ada. **Belum**: host relay fisik kedua dan uji dua host
+  tanpa relay) sudah ada. **Penempatan saat ini: `core`, proses pm2 terpisah**;
+  ingress `/socket.io` harus dipindah ke `:4001` sebelum `WSS_GATEWAY=relay`.
+  **Belum**: host relay fisik terpisah (butuh Redis-over-WG) dan uji dua host
   nyata.
 - **Redis antar-host plaintext.** Sidecar Rust memakai `redis` tanpa TLS; WG yang
   mengenkripsi link, dan `requirepass`/ACL + nftables per-peer yang membatasi

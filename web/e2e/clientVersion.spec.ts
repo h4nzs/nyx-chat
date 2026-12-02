@@ -33,7 +33,9 @@ test.describe('Gerbang versi klien (426)', () => {
     await page.getByLabel('Password', { exact: true }).fill('not-a-real-password');
     await page.getByRole('button', { name: 'Login' }).click();
 
-    const dialog = page.getByRole('alertdialog');
+    // `<dialog>` native dengan showModal() memiliki role `dialog`, bukan
+    // `alertdialog` — komponennya sengaja tidak menulis role manual (a11y native).
+    const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('heading')).toContainText(/update nyx to continue/i);
     // Versi minimum dari body server harus terlihat, bukan versi build klien.
@@ -57,7 +59,7 @@ test.describe('Gerbang versi klien (426)', () => {
     await page.getByLabel('Password', { exact: true }).fill('not-a-real-password');
     await page.getByRole('button', { name: 'Login' }).click();
 
-    const dialog = page.getByRole('alertdialog');
+    const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('heading')).toContainText(/can't verify this build/i);
 

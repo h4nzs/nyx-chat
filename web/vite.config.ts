@@ -108,8 +108,13 @@ export default defineConfig(({ mode }) => {
         filename: 'sw.ts',
         registerType: 'autoUpdate',
         injectRegister: 'script-defer',
+        // [BUG 2026-12-02] SW dev mengintersepsi modul lazy Vite
+        // (`/src/components/ConfirmModal.tsx` → "No route found"), jadi modal
+        // konfirmasi (Emergency Eject) tidak pernah muncul. `registerServiceWorker`
+        // juga sudah menolak registrasi saat `!PROD`; PWA hanya diuji lewat
+        // `playwright.pwa.config.ts` terhadap `vite build` + `preview`.
         devOptions: {
-          enabled: true, // Aktifkan PWA di mode dev juga
+          enabled: false,
           type: 'module',
         },
         injectManifest: {

@@ -7,6 +7,7 @@
 #
 # Perbedaan yang disengaja dari suite dev:
 #   - web adalah Vite dev server di belakang nginx (:8080), API lewat proxy
+#   - WSS fallback lewat proses `relay` terpisah (nginx /socket.io → relay:4001)
 #   - WebTransport/QUIC aktif (sidecar Rust) dan cert di-pin saat build
 #   - OHTTP aktif (relay proses terpisah), KT v2 + auditor hidup
 #   - PIR sidecar DAN klien PIR hidup. Override E2E memakai cron dirty 5 detik
@@ -55,4 +56,10 @@ export NYX_STACK_BASE_URL="http://localhost:8080"
 
 cd "$ROOT/web"
 pnpm exec playwright test --config playwright.stack.config.ts --project=chrome "$@"
-node e2e/verify-required-tests.mjs --project chrome
+
+# Gate hanya untuk suite penuh. Saat operator menjalankan satu spec untuk
+# debugging, `minTotal`/`mustPass` memang tidak terkumpul — menjalankan gate di
+# sana selalu merah dan menyembunyikan hasil spec yang sebenarnya.
+if [[ "$#" -eq 0 ]]; then
+  node e2e/verify-required-tests.mjs --project chrome
+fi

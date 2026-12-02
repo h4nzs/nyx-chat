@@ -36,6 +36,11 @@ flowchart LR
   tidak cukup ketika REST dan relay berada di subdomain berbeda dan cookie sesi
   host-only (`docs/10` §10.20). `connect_error` dari gateway kini dicatat dan
   menurunkan status koneksi klien (dulu sunyi, klien diam di `connecting`).
+- **WSS fallback process:** `server/src/realtime/relay.ts` serves only
+  `/socket.io` on loopback `:4001` when `WSS_GATEWAY=relay`. It runs on `core`
+  beside the API (identity + Redis/Postgres trust boundary), never on `edge`;
+  nginx/cloudflared routes the public `/socket.io` path to it. See `docs/10`
+  §10.10.0 and `docs/43` §43.6.
 - Three parallel reader loops (bidi / uni-stream / datagram) publish frames to `nyx:upstream:<opcode>`; chaff `0x00` is dropped.
 - Subscribes `nyx:downstream`, frames `[op|len|payload]` back to the target session (datagram vs stream via `is_datagram`).
 - On connection close, publishes opcode `99` (disconnect) for Node cleanup.

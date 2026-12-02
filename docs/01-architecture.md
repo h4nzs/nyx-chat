@@ -47,11 +47,13 @@ flowchart TB
         CW[crypto.worker<br/>E2EE: PQX3DH, ratchets]
         TW[transport.worker<br/>WebTransport client]
         API[api.ts REST client]
-        IDB[(IndexedDB<br/>Shadow Vault + Keychain)]
+        DB[(SQLite OPFS<br/>Shadow Vault + Keychain)]
+        IDB[(IndexedDB<br/>bootstrap key vault)]
         OPFS[(OPFS<br/>encrypted attachments)]
         UI --> ZS
         ZS --> CW
         ZS --> API
+        ZS --> DB
         ZS --> IDB
         ZS --> OPFS
         ZS --> TW
@@ -62,15 +64,19 @@ flowchart TB
         NG[Nginx + Cloudflare Tunnel]
         subgraph PM2["PM2"]
             API2[nyx-api<br/>Express cluster]
+            WSS[nyx-relay<br/>socket.io :4001]
             SC[nyx-sidecar<br/>Rust WebTransport]
         end
         RD[(Redis)]
         PG[(PostgreSQL 18<br/>local)]
         KT[nyx-kt-query-v2<br/>KT log: LevelDB]
         NG --> API2
+        NG --> WSS
         WT[WebTransport server :33333] --> SC
         API2 <-->|pg / Prisma 7 adapter| PG
+        WSS <-->|pg / Prisma 7 adapter| PG
         API2 <-->|pub/sub + cache| RD
+        WSS <-->|pub/sub + cache| RD
         SC <-->|nyx:upstream / nyx:downstream| RD
         API2 <-->|KT tulis :8088 · baca :8089| KT
     end
@@ -80,7 +86,8 @@ flowchart TB
 ```
 
 - **API is a blind relay.** All message content, profiles, and keys are encrypted client-side. The server never holds plaintext.
-- **Realtime path:** browser → QUIC → Rust sidecar → Redis pub/sub → Node (`redisBridge`) → Prisma → Redis → sidecar → recipient.
+- **Realtime path:** browser → QUIC → Rust sidecar → Redis pub/sub → Node (`redisBridge`) → Prisma → Redis → sidecar → recipient. When WebTransport is unavailable, the client falls back to socket.io through whichever process serves the gateway: `nyx-relay` in the target split topology, or the API while `WSS_GATEWAY=api` (current default).
+- **WSS fallback placement:** `nyx-relay` is a **separate pm2 process on `core`** (`127.0.0.1:4001`), not on `edge`. It reuses the same gateway, sees session identity, and needs Redis/Postgres, so it belongs with the API trust boundary. nginx/cloudflared routes `/socket.io` to it when `WSS_GATEWAY=relay`.
 - **REST path:** browser → Cloudflare → nginx → Express → Prisma/Redis (auth, keys, uploads, sync, admin).
 - **Key Transparency:** `nyx-kt-query-v2` (Go, ML-DSA-65 log) is the single owner of the KT log (LevelDB + verified daily snapshots) since the v1 path was retired (`docs/38`); `nyx-api` writes entries over loopback gRPC (`:8088`), proxies proof reads for `/api/keys/kt/*` (`:8089`), and uploads the newest snapshot to R2 — see `docs/10` §10.13/§10.15.
 
@@ -96,14 +103,14 @@ flowchart TB
 
 | Data | Location | Plaintext ever? |
 |---|---|---|
-| Messages | Sender device IDB (Shadow Vault) + server DB (ciphertext, ≤14 days) | Only on end devices |
-| Keys (ratchet/session/chain) | Device IDB (encrypted at rest with `ENC1:` envelope) | In memory during use |
-| Profiles | Server DB (encrypted blob) + device profile cache | During UI render |
+| Messages | Sender device SQLite/OPFS (Shadow Vault) + server DB (ciphertext, ≤14 days) | Only on end devices |
+| Keys (ratchet/session/chain) | Device SQLite/OPFS `KeyStore` (values sealed with `ENC1:`) | In memory during use |
+| Profiles | Server DB (encrypted blob) + device SQLite `profileCache` | During UI render |
 | Attachments | Cloudflare R2 (encrypted blobs) + OPFS cache (encrypted) | During render |
 | Stories | Server DB (encrypted) + local story keys | During render |
 
 ## 1.5 Key entry points
 
 - **Web:** `web/src/main.tsx` → `App.tsx` → routes; store wiring in `web/src/lib/socketListeners.ts` (`initSocketListeners` runs once at import).
-- **Server:** `server/src/index.ts` → connects Redis first, then loads `app.ts` and `redisBridge.ts`; HTTP server on `:4000`.
+- **Server:** `server/src/index.ts` → connects Redis first, then loads `app.ts` and `redisBridge.ts`; HTTP server on `:4000`. The WSS fallback lives in `server/src/realtime/relay.ts` (separate process, `:4001`) and is attached to the API only when `WSS_GATEWAY=api`.
 - **Sidecar:** `server/transport-sidecar/src/main.rs` — binds UDP `:33333`, accepts WebTransport sessions, publishes to `nyx:upstream:<op>`.

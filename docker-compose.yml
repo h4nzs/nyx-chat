@@ -26,6 +26,46 @@ x-pir-build: &pir-build
   context: .
   dockerfile: deploy/sim/Dockerfile.pir
 
+# Relay OHTTP byte-level. Tiga instance, bukan satu: `/api/ohttp/relay` untuk
+# jalur umum (bukti KT) dan `/api/ohttp/relay-a` / `-b` untuk dua share PIR.
+# [docs/42 §42.7] Dua share di relay yang sama membuat relay bisa menghitung
+# `q1 ⊕ q2 = e_i`; jadi PIR A dan B WAJIB punya relay berbeda.
+x-ohttp-relay: &ohttp-relay
+  build: *node-build
+  restart: unless-stopped
+  working_dir: /app/server
+  command: ["node", "dist/ohttp/relay.js"]
+  environment:
+    NODE_ENV: development
+    OHTTP_RELAY_HOST: 0.0.0.0
+    OHTTP_RELAY_ALLOW_PUBLIC_BIND: "1"
+    OHTTP_RELAY_PORT: "4100"
+    OHTTP_GATEWAY_TARGET: http://server:4000/api/ohttp/gateway
+    OHTTP_GATEWAY_TRUSTED_HOSTS: server
+    OHTTP_INTERNAL_TOKEN: ${SIM_OHTTP_INTERNAL_TOKEN:-nyx-sim-ohttp-internal-token-0123456789}
+    OHTTP_TOKEN_MODE: "on"
+    # nginx berada di jaringan `edge` Docker, bukan loopback. Tanpa ini relay
+    # mengabaikan CF-Connecting-IP dari nginx dan semua klien berbagi satu tag
+    # rate-limit (audit N10-03). Rentang default Docker; relay tidak punya port
+    # host dan hanya bisa dijangkau container di jaringan internal ini.
+    OHTTP_TRUSTED_PROXIES: ${SIM_OHTTP_TRUSTED_PROXIES:-172.16.0.0/12}
+  depends_on:
+    server:
+      condition: service_healthy
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:4100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+      ]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+    start_period: 5s
+  networks: [edge, appnet]
+
 # [docs/43 §43.6.4] Label host-group menyatakan di host mana layanan ini hidup
 # pada tier 5-host. Nilainya diperiksa `scripts/sim/smoke.sh`, jadi "sim menyerupai
 # produksi" bukan sekadar komentar: auditor TIDAK boleh berada di grup `kt`,
@@ -99,6 +139,9 @@ services:
       NODE_ENV: development
       HOST: 0.0.0.0
       PORT: "4000"
+      # [docs/10 §10.10.0] Stack ini menguji cutover target: gateway socket.io
+      # hidup di proses `relay` terpisah, bukan menempel di API.
+      WSS_GATEWAY: "relay"
       DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
       REDIS_URL: redis://redis:6379
@@ -151,11 +194,11 @@ services:
       redis:
         condition: service_healthy
       kt-query:
-        condition: service_started
+        condition: service_healthy
       pir-a:
-        condition: service_started
+        condition: service_healthy
       pir-b:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -170,25 +213,63 @@ services:
       start_period: 20s
     networks: [edge, appnet, data]
 
-  ohttp-relay:
+  # [docs/10 §10.10.0 · docs/43 §43.6.2] Relay WSS proses terpisah di `core`,
+  # bukan `edge`: gateway melihat token/identitas dan membutuhkan Redis +
+  # Postgres, jadi diperlakukan sebagai kelas I. Hanya `/socket.io` dilayani.
+  relay:
     build: *node-build
     restart: unless-stopped
-    labels: *host-edge
+    labels: *host-core
     working_dir: /app/server
-    command: ["node", "dist/ohttp/relay.js"]
+    command: ["node", "dist/realtime/relay.js"]
+    env_file:
+      - .sim/env
     environment:
       NODE_ENV: development
-      OHTTP_RELAY_HOST: 0.0.0.0
-      OHTTP_RELAY_ALLOW_PUBLIC_BIND: "1"
-      OHTTP_RELAY_PORT: "4100"
-      OHTTP_GATEWAY_TARGET: http://server:4000/api/ohttp/gateway
-      OHTTP_GATEWAY_TRUSTED_HOSTS: server
-      OHTTP_INTERNAL_TOKEN: ${SIM_OHTTP_INTERNAL_TOKEN:-nyx-sim-ohttp-internal-token-0123456789}
-      OHTTP_TOKEN_MODE: "on"
+      # Config server memvalidasi PORT walau relay memakai RELAY_PORT; samakan
+      # dengan proses API supaya tidak ada warning startup yang menyesatkan.
+      PORT: "4000"
+      RELAY_HOST: 0.0.0.0
+      RELAY_PORT: "4001"
+      # Exporter tidak di-scrape di stack ini; matikan agar tidak ada port liar.
+      RELAY_METRICS_PORT: "0"
+      DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
+      DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGIN: http://localhost:8080
     depends_on:
-      server:
+      migrate:
+        condition: service_completed_successfully
+      redis:
         condition: service_healthy
-    networks: [edge, appnet]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4001/').then(()=>process.exit(0)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks: [edge, data]
+
+  # Relay umum (bukan PIR): `/api/ohttp/relay` → `/relay`.
+  ohttp-relay:
+    <<: *ohttp-relay
+    labels: *host-edge
+
+  # Dua relay PIR, satu per share. Label host berbeda supaya asersi tier
+  # 5-host tetap jujur: PIR A dan B tidak berbagi relay.
+  ohttp-relay-a:
+    <<: *ohttp-relay
+    labels: *host-edge
+
+  ohttp-relay-b:
+    <<: *ohttp-relay
+    labels: *host-pir-b-ops
 
   sidecar:
     build:
@@ -342,6 +423,7 @@ services:
         VITE_APP_SECRET: ${SIM_APP_SECRET:-nyx-sim-app-secret-not-for-prod}
         VITE_TRANSPORT_URL: https://localhost:33333
         VITE_TRANSPORT_CERT_HASH: ${SIM_TRANSPORT_CERT_HASH:-}
+        VITE_VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
         VITE_WSS_TRANSPORTS: websocket
         VITE_OHTTP_ENABLED: "1"
         VITE_OHTTP_TOKEN_MODE: "on"
@@ -382,8 +464,16 @@ services:
       - "8080:80"
     depends_on:
       web:
-        condition: service_started
+        condition: service_healthy
       server:
+        condition: service_healthy
+      relay:
+        condition: service_healthy
+      ohttp-relay:
+        condition: service_healthy
+      ohttp-relay-a:
+        condition: service_healthy
+      ohttp-relay-b:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]

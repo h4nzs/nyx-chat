@@ -5,10 +5,12 @@
 //
 // Yang dibuktikan (bukan unit test):
 //   1. Klien mengambil key config gateway, mem-pin-nya, lalu mencari user LEWAT
-//      `POST /api/ohttp/relay` berisi amplop biner (`message/ohttp-req`).
+//      amplop biner (`message/ohttp-req`) di `POST /api/ohttp/relay` — atau
+//      `relay-a`/`relay-b` saat klien PIR aktif (stack simulasi).
 //   2. Tidak ada request `GET /api/users/search` langsung dari halaman —
 //      kalau ada, IP/path pencarian bocor dan perlindungannya ilusi
-//      (`userSearch.ts` sengaja tidak punya fallback diam-diam).
+//      (`userSearch.ts` sengaja tidak punya fallback diam-diam). Request OHTTP
+//      dibuat Web Worker, jadi listener-nya di `page.context()`, bukan `page`.
 //   3. Hasil pencarian tetap benar (relay → gateway → API loopback).
 //
 // Stack-nya terpisah dari suite utama: `playwright.ohttp.config.ts` menyalakan
@@ -72,12 +74,20 @@ test.describe('OHTTP — pencarian lewat relay → gateway', () => {
     ).toBe(true);
 
     const relayTypes: string[] = [];
+    const relayPaths = new Set<string>();
     const directSearches: string[] = [];
     const configAccepts: string[] = [];
-    page.on('request', (request) => {
+    // Request OHTTP dikirim dari Web Worker; `page.on('request')` tidak
+    // menangkapnya (hanya konteks yang menangkap request worker).
+    const isRelayPath = (pathname: string) =>
+      pathname === '/api/ohttp/relay' ||
+      pathname === '/api/ohttp/relay-a' ||
+      pathname === '/api/ohttp/relay-b';
+    page.context().on('request', (request) => {
       const url = new URL(request.url());
-      if (url.pathname === '/api/ohttp/relay') {
+      if (isRelayPath(url.pathname)) {
         relayTypes.push(request.headers()['content-type'] ?? '');
+        relayPaths.add(url.pathname);
       }
       if (url.pathname === '/api/ohttp/config') {
         configAccepts.push(request.headers().accept ?? '');
@@ -92,8 +102,8 @@ test.describe('OHTTP — pencarian lewat relay → gateway', () => {
     // kegagalan menyebut penyebabnya, bukan hanya "teks tidak muncul".
     const relayResponses: { status: number; body: string }[] = [];
     const consoleErrors: string[] = [];
-    page.on('response', (response) => {
-      if (new URL(response.url()).pathname !== '/api/ohttp/relay') return;
+    page.context().on('response', (response) => {
+      if (!isRelayPath(new URL(response.url()).pathname)) return;
       // Body sukses adalah amplop terenkripsi; yang berguna di sini hanya error
       // JSON yang dikirim relay sendiri (bukan isi amplop).
       void response
@@ -139,6 +149,9 @@ test.describe('OHTTP — pencarian lewat relay → gateway', () => {
       relayFailures,
       `relay tidak menjawab 200: ${JSON.stringify(relayFailures.length > 0 ? relayFailures : relayResponses)}`
     ).toHaveLength(0);
+    // Stack simulasi menyalakan klien PIR, jadi pencarian memakai dua relay
+    // share (`relay-a`/`relay-b`); suite dev tanpa PIR memakai relay umum.
+    expect(relayPaths.size, `relay terpakai: ${[...relayPaths].join(', ')}`).toBeGreaterThan(0);
     expect(relayTypes[0]).toContain('message/ohttp-req');
 
     // Jalur tag klien relay (audit N9-01) harus benar-benar aktif di stack uji:

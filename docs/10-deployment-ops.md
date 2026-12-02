@@ -10,7 +10,8 @@ tetap sah, tetapi itu setara tier 4-host dengan semua kompromi yang ditulis di
 | Component | Host (tier 5) | Where | Notes |
 |---|---|---|---|
 | Web app | `core` `10.44.0.1` | `https://app.nyx-app.my.id` | Static build in `/var/www/nyx-web` (nginx) |
-| API | `core` `10.44.0.1` | `https://api.nyx-app.my.id` → `localhost:4000` | pm2 `nyx-api` (cluster); gateway WSS masih di proses yang sama (`server/src/realtime/gateway.ts`) |
+| API | `core` `10.44.0.1` | `https://api.nyx-app.my.id` → `localhost:4000` | pm2 `nyx-api` (cluster); gateway WSS hanya ada di sini bila `WSS_GATEWAY=api` (default) |
+| Relay WSS | `core` `10.44.0.1` | `127.0.0.1:4001` (loopback) | pm2 `nyx-relay` (fork), gateway socket.io yang sama; ingress `/socket.io` dari nginx/cloudflared; kelas I, jadi **tidak** di `edge`; `WSS_GATEWAY=relay` memindahkan gateway ke sini (§10.10.0) |
 | Marketing | `core` `10.44.0.1` | `https://nyx-app.my.id` | `/var/www/nyx-marketing` |
 | DB | `core` `10.44.0.1` | `127.0.0.1:5432/nyx_app` (user `nyx`) | Local PostgreSQL 18 (versi prod dari dump — `docs/28` §28.7); wajib satu host dengan API |
 | Redis | `core` `10.44.0.1` | `127.0.0.1:6379` (atau `10.44.0.1:6379` dari `edge`) | pub/sub bridge + caches; klien Rust tanpa TLS → WG + `requirepass` (§10.1.1) |
@@ -22,7 +23,7 @@ tetap sah, tetapi itu setara tier 4-host dengan semua kompromi yang ditulis di
 | Storage | (eksternal) | Cloudflare R2 | Encrypted blobs + arsip snapshot KT v2 (`kt-snapshots/`); kredensial hanya di proses server |
 | Observability | `pir-b-ops` `10.44.0.5` + agent di tiap host | NYX `127.0.0.1:9464`, sidecar `:9465`, log KT v2 `:9468`, auditor KT v2 `:9469`; Prometheus pusat `:9090` (remote-write receiver, loopback + izin WG agent); Alertmanager `:9093` + relay ntfy `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`; Grafana | exporter tetap loopback **per host**; agent me-remote-write ke `pir-b-ops` lewat WG (§10.1.2). Konfigurasi di-commit di `ops/`; pemasangan manual |
 
-`deploy.yml` mengurus **web, marketing, `nyx-api`, `nyx-sidecar`, binary + unit systemd log/auditor KT v2, dan unit `nyx-ohttp-relay`** pada satu target VPS (relay di-restart hanya bila unitnya `enabled`); di tier 5-host hanya `core` yang dijangkau pipeline, sedangkan `edge`/`kt`/`pir-*` dipasang operator. Yang **tidak pernah** dikirim otomatis (owner ops, sinkron manual): `ops/nginx/nyx.conf` (§10.9), config + kunci log KT (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; confignya dibangkitkan `scripts/mesh/gen.sh`), dan `.env` (hanya disalin lokal di VPS).
+`deploy.yml` mengurus **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + unit systemd log/auditor KT v2, dan unit `nyx-ohttp-relay`** pada satu target VPS (relay di-restart hanya bila unitnya `enabled`); di tier 5-host hanya `core` yang dijangkau pipeline, sedangkan `edge`/`kt`/`pir-*` dipasang operator. Yang **tidak pernah** dikirim otomatis (owner ops, sinkron manual): `ops/nginx/nyx.conf` (§10.9), config + kunci log KT (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; confignya dibangkitkan `scripts/mesh/gen.sh`), dan `.env` (hanya disalin lokal di VPS).
 
 Host dev/staging saat ini: Debian 13, 4 core / 8GB RAM / 4GB swap. **Spesifikasi host bukan batasan desain**: angka di §10.11 adalah default satu host gabungan (tier 4), bukan plafon. Prinsip `docs/26` §26.9 tetap: kapasitas dipakai untuk fitur privasi, bukan bloat.
 
@@ -189,7 +190,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10
 ## 10.5 Post-deploy checklist
 
 1. `curl https://api.nyx-app.my.id/health` → `{"status":"ok bang"}`.
-2. `pm2 logs nyx-api` — no `DatabaseNotReachable` / `TlsConnectionError`; sweeper started.
+2. `pm2 logs nyx-api` — no `DatabaseNotReachable` / `TlsConnectionError`; sweeper started. Bila `WSS_GATEWAY=relay`, cek `pm2 status nyx-relay`, handshake `/socket.io` lewat ingress, dan API menjawab **404** untuk `/socket.io` (gateway tidak boleh tetap menempel di dua proses).
 3. Open the app with a **hard reload** (service worker update) — check console for `missingKey` or CSP violations.
 4. Register + send a message between two accounts.
 5. Confirm no `unsafe-eval` CSP errors (Zod jitless must be intact).
@@ -431,7 +432,8 @@ Tunnel (`cloudflared` makes outbound-only connections; nothing listens on :80/:4
 
 ```
 CF edge ──tunnel──► nginx :3000      (app.nyx-app.my.id static, nyx-app.my.id marketing)
-CF edge ──tunnel──► Express :4000    (api.nyx-app.my.id — DIRECT, bypasses nginx)
+CF edge ──tunnel──► Express :4000    (api.nyx-app.my.id REST — DIRECT, bypasses nginx)
+CF edge ──tunnel──► nyx-relay :4001  (api.nyx-app.my.id/socket.io — setelah cutover WSS_GATEWAY=relay)
 P2P QUIC ─────────► sidecar :33333   (rt.nyx-app.my.id WebTransport)
 ```
 
@@ -455,6 +457,11 @@ Implications:
    - Keep the VPS firewall deny-all inbound except SSH and the `rt.` QUIC port.
    - Optional: route `api.*` through nginx too (tunnel → nginx :3001 → Express) for
      uniform logging/limits; not required for security once (1) is deployed.
+   - **Cutover relay WSS:** `api.*` saat ini masuk langsung ke Express `:4000`.
+     Sebelum `WSS_GATEWAY=relay`, tambahkan ingress cloudflared untuk path
+     `/socket.io*` ke `http://127.0.0.1:4001` (atau pindahkan `api.*` ke nginx dan
+     proxy `/socket.io` ke `:4001`). Tanpa langkah ini API sudah melepas gateway
+     tetapi path `/socket.io` tetap menuju `:4000` → 404 (§10.10.0).
 
 ## 10.10 Realtime horizontal scaling (added 2026-08-24)
 
@@ -467,6 +474,13 @@ Gateway socket.io tidak harus menempel pada proses API. `server/src/realtime/rel
 menjalankan **hanya** `/socket.io` di port sendiri (`RELAY_PORT`, default `4001`,
 bind `127.0.0.1`), sehingga host relay pada topologi `docs/43` §43.6 tidak perlu
 membawa permukaan REST (upload, preview, admin, KT/PIR).
+
+**Penempatan:** `nyx-relay` berada di **`core`**, bukan `edge`. Relay memegang
+token sesi, id perangkat, dan metadata koneksi (kelas I) serta membutuhkan Redis
+(rate limit, pub/sub, gerbang perangkat) dan Postgres (gerbang token); `edge`
+sengaja hanya untuk layanan buta isi. Di tier 5-host relay tetap satu host dengan
+API/Redis. Host relay fisik terpisah baru masuk akal setelah link Redis-over-WG
+diuji — belum ada hari ini.
 
 Kontraknya — yang membuat pemisahan ini tidak mengubah perilaku klien:
 
@@ -484,13 +498,19 @@ Kontraknya — yang membuat pemisahan ini tidak mengubah perilaku klien:
   sendiri dan hanya mengirim ke socket yang dipegangnya — tidak ada socket.io
   Redis adapter, tidak ada pengiriman ganda ke satu socket.
 
-Cutover (default tetap satu proses, jadi deploy tanpa langkah ini tidak berubah):
+Cutover (default tetap satu proses, jadi deploy tanpa langkah ini tidak berubah).
+Topologi produksi sekarang melewati **cloudflared → Express `:4000` langsung**
+untuk `api.*` (§10.6 Step 6), bukan nginx; memindahkan flag tanpa memindahkan
+path `/socket.io` akan membuat endpoint itu 404.
 
 ```bash
 # 1. jalankan relay (deploy.yml sudah melakukannya sebagai pm2 `nyx-relay`)
 pm2 start server/dist/realtime/relay.js --name nyx-relay --cwd server
-# 2. arahkan nginx ke relay (blok yang sama seperti sebelumnya)
-#    location /socket.io/ { proxy_pass http://127.0.0.1:4001; ... }
+# 2. pindahkan ingress /socket.io ke relay. Pilih SALAH SATU:
+#    a) cloudflared (topologi sekarang): path api.nyx-app.my.id/socket.io*
+#       → http://127.0.0.1:4001
+#    b) nginx: pindahkan api.* ke nginx, lalu
+#       location /socket.io/ { proxy_pass http://127.0.0.1:4001; ... }
 # 3. baru lepas gateway dari API
 #    server/.env: WSS_GATEWAY=relay
 pm2 restart nyx-api --update-env

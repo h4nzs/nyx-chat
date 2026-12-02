@@ -508,6 +508,13 @@ export function attachWssGateway(httpServer: HttpServer): void {
   // --- Outbound: subscribe to nyx:downstream and push to local sockets only ---
   const downstreamSub = redisClient.duplicate();
   downstreamSubRef = downstreamSub;
+  // node-redis memancarkan `error` sebagai event; tanpa listener, satu restart
+  // Redis mematikan proses relay/API (terbukti di stack sim: relay mati lalu
+  // di-restart Compose, memutus handshake WSS). Listener ini membiarkan client
+  // bawaan node-redis reconnect dan re-subscribe `nyx:downstream`.
+  downstreamSub.on('error', (err) => {
+    console.error('❌ WSS downstream Redis error:', err instanceof Error ? err.message : err);
+  });
   downstreamSub
     .connect()
     .then(() => downstreamSub.subscribe('nyx:downstream', (message: string) => {

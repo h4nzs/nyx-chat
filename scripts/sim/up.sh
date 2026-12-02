@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# NYX — nyalakan stack simulasi lengkap (Postgres, Redis, API, WebTransport,
-# OHTTP relay, dual PIR, KT v2 + auditor, web/nginx, coturn).
+# NYX — nyalakan stack simulasi lengkap (Postgres, Redis, API, relay WSS,
+# WebTransport, OHTTP relay, dual PIR, KT v2 + auditor, web/nginx, coturn).
 #
 #   bash scripts/sim/up.sh
 #
@@ -51,7 +51,7 @@ SIM_OHTTP_INTERNAL_TOKEN=$(rand_url)
 SIM_PIR_ADMIN_TOKEN=$(rand_url)
 SIM_TURN_SECRET=$(rand_url)
 SIM_TURNSTILE_SITE_KEY=1x00000000000000000000AA
-SIM_PIR_RELAYS='{"a":"/api/ohttp/relay","b":"/api/ohttp/relay"}'
+SIM_PIR_RELAYS='{"a":"/api/ohttp/relay-a","b":"/api/ohttp/relay-b"}'
 JWT_SECRET=$(rand_hex 32)
 CSRF_SECRET=$(rand_hex 32)
 CHAT_SECRET=$(rand_hex 32)
@@ -79,6 +79,43 @@ set_env() {
   export "$key=$value"
 }
 
+# `.sim/env` lama tidak otomatis mendapat kunci baru saat template berubah.
+# Lengkapi hanya yang kosong; jangan pernah mengganti rahasia yang sudah dipakai
+# volume/DB (mengganti JWT/pepper membuat data lama tidak terbaca).
+ensure_secret() {
+  local key="$1" bytes="${2:-32}"
+  if [[ -z "${!key:-}" ]]; then
+    set_env "$key" "$(rand_hex "$bytes")"
+  fi
+}
+
+ensure_secret SIM_DB_PASSWORD 16
+ensure_secret SIM_JWT_SECRET 32
+ensure_secret SIM_CSRF_SECRET 32
+ensure_secret SIM_CHAT_SECRET 32
+ensure_secret SIM_AT_REST_PEPPER 32
+ensure_secret SIM_APP_SECRET 48
+ensure_secret SIM_OHTTP_INTERNAL_TOKEN 48
+ensure_secret SIM_PIR_ADMIN_TOKEN 48
+ensure_secret SIM_TURN_SECRET 48
+ensure_secret JWT_SECRET 32
+ensure_secret CSRF_SECRET 32
+ensure_secret CHAT_SECRET 32
+ensure_secret NYX_AT_REST_PEPPER 32
+ensure_secret BACKUP_KEY_SECRET 32
+
+# Relay PIR lama (satu relay untuk dua share) melanggar model privasi docs/42
+# §42.7. Migrasikan nilai default lama saja; nilai kustom operator dibiarkan.
+PIR_RELAYS_DEFAULT='{"a":"/api/ohttp/relay-a","b":"/api/ohttp/relay-b"}'
+PIR_RELAYS_LEGACY='{"a":"/api/ohttp/relay","b":"/api/ohttp/relay"}'
+if [[ -z "${SIM_PIR_RELAYS:-}" || "${SIM_PIR_RELAYS}" == "$PIR_RELAYS_LEGACY" ]]; then
+  set_env SIM_PIR_RELAYS "$PIR_RELAYS_DEFAULT"
+fi
+
+if [[ -z "${VAPID_SUBJECT:-}" ]]; then
+  set_env VAPID_SUBJECT "mailto:sim@localhost"
+fi
+
 # Sidecar memverifikasi JWT yang ditandatangani API. Dua nilai acak terpisah =
 # setiap koneksi WebTransport ditolak. Samakan sekali di sini (juga memperbaiki
 # .sim/env lama yang sempat membuat dua nilai).
@@ -86,8 +123,8 @@ if [[ "${JWT_SECRET:-}" != "${SIM_JWT_SECRET:-}" ]]; then
   set_env JWT_SECRET "${SIM_JWT_SECRET:?SIM_JWT_SECRET kosong}"
 fi
 
-echo "🏗️  Build image Node (API/relay/alat)..."
-"${COMPOSE[@]}" build server
+echo "🏗️  Build image Node (API/relay WSS/OHTTP/alat)..."
+"${COMPOSE[@]}" build server relay migrate ohttp-relay ohttp-relay-a ohttp-relay-b
 
 # --- Kunci OHTTP (P-256) -----------------------------------------------------
 if [[ -z "${OHTTP_PRIVATE_KEY:-}" || -z "${OHTTP_PUBLIC_KEY:-}" ]]; then
@@ -146,9 +183,27 @@ if [[ -z "${SIM_PIR_MANIFEST_KEYS:-}" || -z "${PIR_SIGNING_KEYS:-}" ]]; then
   set_env PIR_SIGNING_KEYS "$SIGNING_JSON"
 fi
 
+# --- Kunci VAPID (push notification lokal) ----------------------------------
+# Jalur push hanya hidup di build produksi (`isPushSupported()`), tetapi tanpa
+# kunci server mencetak peringatan dan aplikasi tidak siap bila build diuji
+# dengan service worker. Kunci ini murni lokal; jangan pakai di produksi.
+if [[ -z "${VAPID_PUBLIC_KEY:-}" || -z "${VAPID_PRIVATE_KEY:-}" ]]; then
+  echo "🔐 Membuat kunci VAPID..."
+  VAPID_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
+    node -e "const w=require('web-push');const k=w.generateVAPIDKeys();console.log('VAPID_PUBLIC_KEY='+k.publicKey);console.log('VAPID_PRIVATE_KEY='+k.privateKey)")"
+  VAPID_PUBLIC_KEY="$(printf '%s\n' "$VAPID_OUT" | sed -n 's/^VAPID_PUBLIC_KEY=//p')"
+  VAPID_PRIVATE_KEY="$(printf '%s\n' "$VAPID_OUT" | sed -n 's/^VAPID_PRIVATE_KEY=//p')"
+  [[ -n "$VAPID_PUBLIC_KEY" && -n "$VAPID_PRIVATE_KEY" ]] || {
+    echo "❌ Gagal membuat kunci VAPID" >&2
+    exit 1
+  }
+  set_env VAPID_PUBLIC_KEY "$VAPID_PUBLIC_KEY"
+  set_env VAPID_PRIVATE_KEY "$VAPID_PRIVATE_KEY"
+fi
+
 # --- Sertifikat WebTransport (self-signed, dibuat sidecar) ------------------
 echo "🏗️  Build sidecar transport + PIR + KT..."
-"${COMPOSE[@]}" build sidecar pir-a pir-b kt-init kt-query
+"${COMPOSE[@]}" build sidecar pir-a pir-b kt-init kt-query kt-auditor
 
 # Volume `ktauditorkey` baru muncul saat auditor berhenti me-mount `ktdata`.
 # Jalankan bootstrap sekali di sini supaya stack lama ikut mendapat salinan kunci
@@ -180,19 +235,48 @@ echo "🏗️  Build web (image Vite dev server)..."
 echo "🚀 Menyalakan seluruh stack..."
 "${COMPOSE[@]}" up -d --remove-orphans
 
-echo -n "⏳ Menunggu API siap"
-for _ in $(seq 1 120); do
-  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
-    echo " ✅"
-    break
-  fi
-  echo -n "."
-  sleep 2
-done
-if ! curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+# Sidecar memegang koneksi Redis jangka panjang. `compose up` tidak selalu
+# membuat ulang dependen saat Redis dibuat ulang, dan koneksi lama bisa
+# menunjuk IP container yang sudah hilang (gejala: event WT hilang, chat/link
+# perangkat tidak pernah sampai). Recreate murah; cert ada di volume.
+echo "🔁 Menyegarkan sidecar (koneksi Redis) dan edge (config nginx)..."
+# File nginx di-mount, jadi Compose tidak melihat perubahannya. Tanpa recreate,
+# route baru (mis. /api/ohttp/relay-a) tetap 404 setelah `up.sh`.
+"${COMPOSE[@]}" up -d --no-deps --force-recreate sidecar edge
+
+# Jangan hanya menunggu API: service lain bisa hidup tetapi belum siap, dan
+# pengguna akan menemukan PIR/KT/OHTTP 502 saat mencoba fitur. Ini memeriksa
+# healthcheck container (atau status running untuk service tanpa healthcheck)
+# dan mencetak log service yang gagal.
+wait_service() {
+  local svc="$1" timeout="${2:-120}" cid status started
+  started=$(date +%s)
+  while (( $(date +%s) - started < timeout )); do
+    cid="$("${COMPOSE[@]}" ps -q "$svc" 2>/dev/null | head -1)"
+    if [[ -n "$cid" ]]; then
+      status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
+      case "$status" in
+        healthy|running) return 0 ;;
+        exited|dead) break ;;
+      esac
+    fi
+    sleep 2
+  done
   echo ""
-  echo "❌ API belum siap. Log terakhir:" >&2
-  "${COMPOSE[@]}" logs --tail=40 server migrate >&2 || true
+  echo "❌ Service '$svc' tidak siap (status: ${status:-tidak ada}). Log terakhir:" >&2
+  "${COMPOSE[@]}" logs --tail=80 "$svc" >&2 || true
+  return 1
+}
+
+for svc in postgres redis server relay kt-query kt-auditor pir-a pir-b \
+  ohttp-relay ohttp-relay-a ohttp-relay-b sidecar web edge; do
+  echo -n "⏳ $svc"
+  if wait_service "$svc" 150; then echo " ✅"; else exit 1; fi
+done
+
+if ! curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+  echo "❌ API health tidak menjawab di $HEALTH_URL" >&2
+  "${COMPOSE[@]}" logs --tail=60 server migrate >&2 || true
   exit 1
 fi
 
@@ -207,6 +291,7 @@ else
   echo "   API        http://localhost:8080/api"
 fi
 echo "   WebTransport UDP 33333 (pin $CERT_HASH)"
+echo "   WSS relay  internal :4001 via nginx /socket.io"
 echo "   PIR client $([[ "${SIM_PIR_CLIENT:-1}" == "1" ]] && echo 'AKTIF (index menyusul ≤3 menit)' || echo 'mati')"
 echo ""
 "${COMPOSE[@]}" ps

@@ -888,7 +888,7 @@ jobs:
           retention-days: 7
 
   e2e-stack:
-    # [deploy/sim] Pemilik SATU-SATUNYA run suite lengkap chrome (32 tes) sejak
+    # [deploy/sim] Pemilik SATU-SATUNYA run suite lengkap chrome sejak
     # 2026-11-29: `e2e-chrome` tinggal subset WebTransport, job ini tidak.
     # Aplikasi dijalankan seperti deployment: Vite dev di belakang nginx, API, sidecar
     # WebTransport, relay OHTTP terpisah, dua sidecar PIR, KT v2 + auditor,
@@ -896,7 +896,9 @@ jobs:
     # celah "E2E hijau padahal layanan privasi tidak pernah hidup bersamaan".
     name: E2E stack (semua layanan — Docker Compose)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Suite stack ~72 menit di mesin lokal + build image; runner bisa lebih
+    # lambat. 90 menit menyisakan margin terlalu tipis, jadi 120.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6

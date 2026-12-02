@@ -85,5 +85,5 @@ input and exit non-zero, so the long run can be a nightly gate.
 ## 8.10 Known limitations
 
 - No sequence numbers across reconnects (ordering relies on `createdAt` in the UI).
-- If the sidecar is down, realtime stops (no socket.io fallback) — clients retry with exponential backoff.
+- If the sidecar is down, WebTransport stops; the client switches to the WSS fallback (`/socket.io`, served by `nyx-relay` or the API) and retries WebTransport with exponential backoff.
 - Session registry is in-memory; a sidecar restart forces all clients to reconnect.

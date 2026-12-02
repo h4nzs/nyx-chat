@@ -221,15 +221,19 @@ bash scripts/sim/e2e.sh     # Playwright penuh (project chrome) terhadap stack
 bash scripts/sim/down.sh    # hentikan
 ```
 
-Yang berjalan: nginx (Vite dev + `/api` + `/socket.io` +
-`/api/ohttp/relay`), API, sidecar WebTransport (UDP 33333, cert self-signed
-di-pin), relay OHTTP proses terpisah, dua sidecar XOR-PIR, log KT v2 +
+Yang berjalan: nginx (Vite dev + `/api` + `/socket.io` → relay WSS +
+`/api/ohttp/relay{,a,b}`), API, relay WSS proses terpisah (`WSS_GATEWAY=relay`),
+sidecar WebTransport (UDP 33333, cert self-signed di-pin), **tiga relay OHTTP**
+(satu jalur umum + satu per share PIR), dua sidecar XOR-PIR, log KT v2 +
 auditor, Postgres, Redis, dan coturn. Jaringan dipisah `edge`/`appnet`/`data`,
-dan `smoke.sh` membuktikan `web` tidak bisa menjangkau Postgres/Redis. Detail,
-port, serta perbedaan yang disengaja (`NODE_ENV`, R2/push/Turnstile tidak
-aktif): `deploy/sim/README.md`. PIR ikut diuji: override E2E memakai cron dirty
-5 detik agar pendaftar baru masuk snapshot sebelum pencarian, dan helper
-menunggu tick itu alih-alih mematikan klien PIR.
+dan `smoke.sh` membuktikan `web` tidak bisa menjangkau Postgres/Redis. `up.sh`
+melengkapi rahasia yang hilang dari `.sim/env` lama (tanpa mengganti nilai yang
+sudah dipakai) dan menunggu setiap service sehat, bukan hanya `/health` API.
+Detail, port, serta perbedaan yang disengaja (`NODE_ENV`, R2/Turnstile tidak
+aktif, push hanya di build produksi): `deploy/sim/README.md`. PIR ikut diuji:
+kedua share memakai relay OHTTP berbeda, override E2E memakai cron dirty 5 detik
+agar pendaftar baru masuk snapshot sebelum pencarian, dan helper menunggu tick
+itu alih-alih mematikan klien PIR.
 
 E2E memakai `web/playwright.stack.config.ts` (tanpa `webServer`, base URL
 `http://localhost:8080`), lalu tetap menjalankan gate
@@ -246,9 +250,12 @@ klien dengan `OHTTP_INTERNAL_TOKEN` yang sama di kedua proses, dan exporter
 metrics API dipublikasikan di `127.0.0.1:19464` sehingga counter
 `nyx_ohttp_client_tag_total{status="tagged"}` bisa dibaca. Karena
 `NYX_STACK_BASE_URL` diset, OHTTP yang mati di stack membuat spec **gagal**, bukan
-skip. Ketiga asersi intinya: pencarian lewat `POST /api/ohttp/relay`
-(`message/ohttp-req`), tidak ada `GET /api/users/search` langsung dari halaman,
-dan klien memilih suite hybrid (Accept X-Wing + pin hybrid, tanpa pin P-256).
+skip. Ketiga asersi intinya: pencarian lewat amplop OHTTP
+(`message/ohttp-req`) di `POST /api/ohttp/relay` — atau `relay-a`/`relay-b` saat
+klien PIR aktif di stack —, tidak ada `GET /api/users/search` langsung dari
+halaman, dan klien memilih suite hybrid (Accept X-Wing + pin hybrid, tanpa pin
+P-256). Request OHTTP dikirim dari Web Worker, jadi spec mendengarkan
+`page.context().on('request')`, bukan `page.on('request')`.
 
 ### 11.2b Manifest tes wajib (docs/41 §6.5)
 

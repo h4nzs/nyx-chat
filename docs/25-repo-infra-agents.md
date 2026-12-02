@@ -154,7 +154,7 @@ The `.well-known` endpoints themselves are documented in `22-backend-reference.m
 |---|---|
 | `auth.d.ts` | `AuthPayload` (JWT payload shape: id, role, deviceId, jti) + `AuthJwtPayload` alias |
 | `express.d.ts` | Augments Express `Request` with `user`, `deviceId`, `jwtPayload`, `file` |
-| `socket.io.d.ts` | Legacy Socket.IO `Socket.user` augmentation (Socket.IO is no longer active — keep for type compat) |
+| `socket.io.d.ts` | Socket.IO `Socket.user` augmentation used by the active WSS fallback gateway (`nyx-relay` or in-API) |
 
 ## 25.8 Web `types/` declarations
 

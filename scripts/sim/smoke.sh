@@ -54,13 +54,67 @@ else
 fi
 if ss -lun 2>/dev/null | grep -q ':33333'; then ok "UDP 33333 listen"; else bad "UDP 33333 tidak listen"; fi
 
-echo "— OHTTP (relay proses terpisah) —"
-if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
-  code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: api.localhost' http://127.0.0.1:8081/api/ohttp/config)"
+echo "— WSS relay (proses terpisah di core) —"
+if "${COMPOSE[@]}" ps --status running --services | grep -qx relay; then
+  ok "relay berjalan"
 else
-  code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/ohttp/config)"
+  bad "relay tidak berjalan"
 fi
+# Relay hanya boleh melayani socket.io; path lain 404 (bukan API Express).
+if "${COMPOSE[@]}" exec -T relay node -e \
+  "fetch('http://127.0.0.1:4001/').then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+  ok "relay menolak non-/socket.io dengan 404"
+else
+  bad "relay tidak menjawab 404 di /"
+fi
+# Handshake polling lewat ingress publik membuktikan nginx mengarah ke relay,
+# bukan ke API yang sudah melepas gateway.
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  handshake="$(curl -fsS -H 'Host: api.localhost' 'http://127.0.0.1:8081/socket.io/?EIO=4&transport=polling' || true)"
+else
+  handshake="$(curl -fsS 'http://localhost:8080/socket.io/?EIO=4&transport=polling' || true)"
+fi
+if [[ "$handshake" == 0* ]]; then
+  ok "socket.io handshake lewat ingress → relay"
+else
+  bad "socket.io handshake tidak mencapai relay (respons: ${handshake:0:40}…)"
+fi
+# Cutover hanya sah bila API benar-benar melepas path itu; kalau tidak, dua
+# proses bisa sama-sama melayani gateway dan smoke tetap hijau secara palsu.
+if "${COMPOSE[@]}" exec -T server node -e \
+  "fetch('http://127.0.0.1:4000/socket.io/?EIO=4&transport=polling').then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+  ok "API tidak lagi melayani /socket.io (404)"
+else
+  bad "API masih melayani /socket.io — WSS_GATEWAY bukan relay?"
+fi
+
+echo "— OHTTP (relay proses terpisah) —"
+for svc in ohttp-relay ohttp-relay-a ohttp-relay-b; do
+  if "${COMPOSE[@]}" exec -T "$svc" node -e \
+    "fetch('http://127.0.0.1:4100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+    ok "$svc /healthz"
+  else
+    bad "$svc /healthz"
+  fi
+done
+if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
+  ohttp_base='http://127.0.0.1:8081'
+  ohttp_host='Host: api.localhost'
+else
+  ohttp_base='http://localhost:8080'
+  ohttp_host='Host: localhost'
+fi
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "$ohttp_host" "$ohttp_base/api/ohttp/config")"
 [[ "$code" == "200" ]] && ok "/api/ohttp/config → 200" || bad "/api/ohttp/config → $code"
+# Dua relay PIR harus benar-benar ter-route, bukan 502 karena nginx menunjuk
+# upstream yang tidak ada. POST kosong boleh 4xx — yang penting bukan 502/504.
+for relay in relay-a relay-b; do
+  code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$ohttp_host" \
+    -H 'content-type: message/ohttp-req' --data-binary '' \
+    "$ohttp_base/api/ohttp/$relay")"
+  [[ "$code" != "502" && "$code" != "504" ]] && ok "/api/ohttp/$relay → relay hidup ($code)" \
+    || bad "/api/ohttp/$relay → $code (upstream relay mati)"
+done
 
 echo "— PIR (dua sidecar) —"
 for role in a b; do
@@ -74,6 +128,14 @@ if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
   code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: api.localhost' http://127.0.0.1:8081/api/pir/a/manifest)"
 else
   code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/pir/a/manifest)"
+fi
+# Dua share harus memakai relay berbeda; kalau tidak, satu relay bisa melihat
+# q1 ⊕ q2 dan indeks pencarian terbuka (docs/42 §42.7).
+pir_relays="$("${COMPOSE[@]}" exec -T web printenv VITE_PIR_RELAYS 2>/dev/null || true)"
+if [[ "$pir_relays" == *relay-a* && "$pir_relays" == *relay-b* ]]; then
+  ok "VITE_PIR_RELAYS memakai dua relay berbeda"
+else
+  bad "VITE_PIR_RELAYS bukan dua relay: ${pir_relays:-<kosong>}"
 fi
 # 200 = ringkasan manifest; 401 = rute ter-mount dan gerbang sesi aktif (curl
 # tanpa sesi); 404 = sidecar hidup tetapi index belum dibangun (job 3 menit).
@@ -109,8 +171,9 @@ expect_host() {
     bad "$svc → nyx.host=${got:-<kosong>} (harus $want)"
   fi
 }
-for svc in postgres redis server web edge; do expect_host "$svc" core; done
-for svc in ohttp-relay sidecar coturn; do expect_host "$svc" edge; done
+for svc in postgres redis relay server web edge; do expect_host "$svc" core; done
+for svc in ohttp-relay ohttp-relay-a sidecar coturn; do expect_host "$svc" edge; done
+expect_host ohttp-relay-b pir-b-ops
 expect_host kt-query kt
 expect_host pir-a pir-a
 for svc in pir-b kt-auditor; do expect_host "$svc" pir-b-ops; done
