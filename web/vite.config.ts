@@ -157,10 +157,12 @@ export default defineConfig(({ mode }) => {
               type: 'image/png'
             },
             {
-              src: 'pwa-512x512.png',
+              // Berkas terpisah: safe zone maskable (ink ≤ 80% kanvas) berbeda
+              // dari ikon `any` (padding 0.17), jadi tidak boleh satu berkas.
+              src: 'pwa-maskable-512.png',
               sizes: '512x512',
               type: 'image/png',
-              purpose: 'any maskable' // Icon bulat/kotak adaptif (Android 12+)
+              purpose: 'maskable' // Icon bulat/kotak adaptif (Android 12+)
             }
           ]
         }

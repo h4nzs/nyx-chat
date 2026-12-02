@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="NYX">
+  <title>NYX</title>
+  <defs><clipPath id="r"><rect width="32" height="32" rx="7.04"/></clipPath></defs>
+  <g clip-path="url(#r)"><rect width="32" height="32" fill="#0a0a0a"/><g fill="#fff" transform="translate(2.624 1.920) scale(0.176000) translate(-52 -48)"><path d="M52 48H88V208H52Z"/><path d="M168 48H204V208H168Z"/><path d="M84 48H124L204 208H164Z"/></g></g>
+</svg>
