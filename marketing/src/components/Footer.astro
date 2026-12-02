@@ -6,46 +6,50 @@ const { lang: propLang } = Astro.props;
 const lang = propLang || Astro.currentLocale || getLangFromUrl(Astro.url);
 const langPrefix = lang === 'en' ? '' : `/${lang}`;
 const t = useTranslations(lang);
+const linkClass = 'inline-flex min-h-6 items-center px-1 py-1 hover:text-accent transition-colors tracking-wide';
 ---
 
-<footer class="py-14 mt-8 bg-bg-surface/60">
+<footer class="py-14 mt-8 bg-bg-surface">
   <div class="max-w-6xl mx-auto px-6 text-center text-text-secondary flex flex-col items-center">
     <div class="flex items-center justify-center gap-3 mb-5">
       <div class="w-9 h-9 rounded-xl bg-bg-surface flex items-center justify-center" style="box-shadow: var(--shadow-neu-icon)">
-        <img src="/pwa-192x192.png" alt="NYX" class="w-5 h-5 rounded-md" />
+        <img src="/pwa-192x192.png" alt="" class="w-5 h-5 rounded-md" />
       </div>
       <span class="font-display text-lg font-bold tracking-tight text-text-primary">NYX</span>
     </div>
     <p class="text-sm font-medium mb-4">
-      © {new Date().getFullYear()} NYX. {t('common:nav.terms') || 'All rights reserved'}. <span class="font-bold text-accent">AGPL-3.0</span>.
+      © {new Date().getFullYear()} NYX. {t('common:footer.rights')} <span class="font-bold text-accent">AGPL-3.0</span>.
     </p>
 
-    <div class="flex flex-wrap justify-center items-center gap-x-3 gap-y-2 text-xs font-bold mt-1 mb-8">
-      <a href={`${langPrefix}/`} class="hover:text-accent transition-colors tracking-wide">{t('common:nav.home')}</a>
-      <span class="text-text-secondary/30">•</span>
+    <nav aria-label={t('common:footer.nav_label')} class="flex flex-wrap justify-center items-center gap-x-3 gap-y-2 text-xs font-bold mt-1 mb-8">
+      <a href={`${langPrefix}/`} class={linkClass}>{t('common:nav.home')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-      <a href={`${langPrefix}/help`} class="hover:text-accent transition-colors tracking-wide">{t('common:nav.help')}</a>
-      <span class="text-text-secondary/30">•</span>
+      <a href={`${langPrefix}/help`} class={linkClass}>{t('common:nav.help')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-      <a href={`${langPrefix}/commercial`} class="hover:text-accent transition-colors tracking-wide">{t('common:nav.commercial')}</a>
-      <span class="text-text-secondary/30">•</span>
+      <a href={`${langPrefix}/commercial`} class={linkClass}>{t('common:nav.commercial')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-      <a href={`${langPrefix}/privacy`} class="hover:text-accent transition-colors tracking-wide">{t('common:nav.privacy')}</a>
-      <span class="text-text-secondary/30">•</span>
+      <a href={`${langPrefix}/privacy`} class={linkClass}>{t('common:nav.privacy')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-      <a href={`${langPrefix}/refund`} class="hover:text-accent transition-colors tracking-wide">{t('common:nav.refund')}</a>
-      <span class="text-text-secondary/30">•</span>
+      <a href={`${langPrefix}/privacy#terms`} class={linkClass}>{t('common:nav.terms')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-      <a href={`${langPrefix}/security`} class="hover:text-accent transition-colors tracking-wide">{t('common:nav.security')}</a>
-      <span class="text-text-secondary/30">•</span>
+      <a href={`${langPrefix}/refund`} class={linkClass}>{t('common:nav.refund')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-      <a href={`${langPrefix}/hall-of-fame`} class="hover:text-accent transition-colors tracking-wide">{t('common:nav.hall_of_fame')}</a>
-      <span class="text-text-secondary/30">•</span>
+      <a href={`${langPrefix}/security`} class={linkClass}>{t('common:nav.security')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-      <a href="https://github.com/h4nzs/nyx-chat" target="_blank" rel="noopener noreferrer" class="hover:text-accent transition-colors tracking-wide">{t('common:nav.source')}</a>
-    </div>
+      <a href={`${langPrefix}/hall-of-fame`} class={linkClass}>{t('common:nav.hall_of_fame')}</a>
+      <span class="text-text-secondary/50" aria-hidden="true">•</span>
 
-    <p class="text-xs text-text-secondary/60 max-w-3xl mx-auto leading-relaxed italic">
+      <a href="https://github.com/h4nzs/nyx-chat" target="_blank" rel="noopener noreferrer" class={linkClass}>{t('common:nav.source')}</a>
+    </nav>
+
+    <p class="text-xs text-text-secondary max-w-3xl mx-auto leading-relaxed italic">
       {t('common:quote')}
     </p>
   </div>

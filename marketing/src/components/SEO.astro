@@ -5,6 +5,7 @@ export interface Props {
   canonicalUrl?: string;
   ogImage?: string;
   schemaMarkup?: string;
+  lang?: string;
 }
 
 const {
@@ -12,30 +13,70 @@ const {
   description,
   canonicalUrl = '/',
   ogImage = 'https://nyx-app.my.id/pwa-512x512.png',
-  schemaMarkup
+  schemaMarkup,
+  lang = 'en'
 } = Astro.props;
 
-// Pastikan URL selalu absolut untuk Open Graph & Twitter
-const fullCanonicalUrl = new URL(canonicalUrl, 'https://nyx-app.my.id').href;
+const BASE = 'https://nyx-app.my.id';
+const LOCALES = ['en', 'id', 'es', 'pt-BR'] as const;
+const OG_LOCALE: Record<string, string> = {
+  en: 'en_US',
+  id: 'id_ID',
+  es: 'es_ES',
+  'pt-BR': 'pt_BR',
+};
+
+// URL kanonik selalu ekstensif-tanpa-.html (build `format: 'file'` menghasilkan
+// /privacy.html dan /id.html — itu bukan URL publik yang kita iklankan).
+let clean = String(canonicalUrl).replace(BASE, '').split(/[?#]/)[0];
+clean = clean.replace(/\/index\.html$/, '/').replace(/\.html$/, '');
+if (!clean.startsWith('/')) clean = `/${clean}`;
+if (clean.length > 1) clean = clean.replace(/\/$/, '');
+
+const segments = clean.split('/').filter(Boolean);
+const hasLocalePrefix = LOCALES.includes(segments[0] as (typeof LOCALES)[number]) && segments[0] !== 'en';
+const rest = hasLocalePrefix ? `/${segments.slice(1).join('/')}` : clean;
+const pathFor = (locale: string) => {
+  const suffix = rest === '/' ? '' : rest;
+  return locale === 'en' ? suffix || '/' : `/${locale}${suffix}`;
+};
+
+const fullCanonicalUrl = new URL(pathFor(lang), BASE).href;
+const fullTitle = /NYX/i.test(title) ? title : `${title} - NYX`;
 ---
 
-<title>{title}</title>
-<meta name="title" content={title} />
+<title>{fullTitle}</title>
 <meta name="description" content={description} />
 
 <meta property="og:type" content="website" />
+<meta property="og:site_name" content="NYX" />
 <meta property="og:url" content={fullCanonicalUrl} />
-<meta property="og:title" content={title} />
+<meta property="og:title" content={fullTitle} />
 <meta property="og:description" content={description} />
 <meta property="og:image" content={ogImage} />
+<meta property="og:image:width" content="512" />
+<meta property="og:image:height" content="512" />
+<meta property="og:image:alt" content="NYX" />
+<meta property="og:locale" content={OG_LOCALE[lang] || 'en_US'} />
+{LOCALES.filter((l) => l !== lang).map((l) => (
+  <meta property="og:locale:alternate" content={OG_LOCALE[l]} />
+))}
 
-<meta property="twitter:card" content="summary_large_image" />
-<meta property="twitter:url" content={fullCanonicalUrl} />
-<meta property="twitter:title" content={title} />
-<meta property="twitter:description" content={description} />
-<meta property="twitter:image" content={ogImage} />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:url" content={fullCanonicalUrl} />
+<meta name="twitter:title" content={fullTitle} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={ogImage} />
+<meta name="twitter:image:alt" content="NYX" />
 
 <link rel="canonical" href={fullCanonicalUrl} />
+{clean === '/' && (
+  <link rel="alternate" type="text/markdown" href="/index.md" title="NYX (Markdown for Agents)" />
+)}
+{LOCALES.map((l) => (
+  <link rel="alternate" hreflang={l} href={new URL(pathFor(l), BASE).href} />
+))}
+<link rel="alternate" hreflang="x-default" href={new URL(pathFor('en'), BASE).href} />
 
 {schemaMarkup && (
   <script type="application/ld+json" set:html={schemaMarkup} />

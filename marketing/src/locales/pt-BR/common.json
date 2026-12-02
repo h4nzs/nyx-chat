@@ -135,7 +135,9 @@
     "return_btn": "Voltar para a Base"
   },
   "footer": {
-    "brand_protocol": "Protocolo de Segurança NYX"
+    "brand_protocol": "Protocolo de Segurança NYX",
+    "rights": "Todos os direitos reservados.",
+    "nav_label": "Navegação do rodapé"
   },
   "profile": {
     "user_not_found": "Usuário não encontrado",
@@ -169,5 +171,18 @@
     "now": "AGORA",
     "yesterday": "Ontem"
   },
-  "quote": "\"Em uma era de vigilância total, a ofuscação é a única verdadeira liberdade.\""
+  "quote": "\"Em uma era de vigilância total, a ofuscação é a única verdadeira liberdade.\"",
+  "skip_to_content": "Pular para o conteúdo",
+  "a11y": {
+    "language_switcher": "Idioma",
+    "breadcrumb": "Navegação estrutural",
+    "back": "Voltar ao início",
+    "toc": "Nesta página"
+  },
+  "theme": {
+    "switch_to_dark": "Mudar para o tema escuro",
+    "switch_to_light": "Mudar para o tema claro",
+    "dark": "Escuro",
+    "light": "Claro"
+  }
 }

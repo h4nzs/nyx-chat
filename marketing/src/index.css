@@ -1,10 +1,50 @@
 @import "tailwindcss";
 @source ".";
-@source "../../web/src/components";
-@source "../../web/src/pages";
 
-/* Dark variant follows the data-theme attribute (not OS preference) */
-@custom-variant dark ([data-theme='dark'] &);
+/* Font di-host sendiri — tidak ada request ke Google Fonts. */
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/fraunces-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/fraunces-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Dark variant: atribut (pilihan user) ATAU preferensi OS saat JS belum jalan. */
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(html:not([data-theme]), html:not([data-theme]) *) { @slot; }
+  }
+}
 
 @theme {
   /* Screens */
@@ -48,8 +88,8 @@
   --font-display: 'Fraunces', ui-serif, Georgia, serif;
 
   /* Animations & Keyframes */
-  --animate-fade-in: fadeIn 0.3s ease-out;
-  --animate-fade-in-up: fadeInUp 0.3s ease-out;
+  --animate-fade-in: fadeIn 0.3s ease-out both;
+  --animate-fade-in-up: fadeInUp 0.3s ease-out both;
   --animate-float: float 7s ease-in-out infinite;
   --animate-float-delayed: float 9s ease-in-out 1.5s infinite;
 
@@ -137,10 +177,10 @@
     --bg-main: 220 16% 90%;          /* Slate 200 — soft canvas */
     --bg-surface: 220 16% 90%;       /* Same as main for soft UI */
     --border: 215 20% 65%;           /* Slate 400 */
-    --ring: 263 100% 62%;            /* Purple 500 */
+    --ring: 263 85% 48%;             /* Purple 600 — 4.5:1 di bg-main */
 
     --text-primary: 222 47% 11%;     /* Slate 900 */
-    --text-secondary: 215 25% 45%;   /* Slate 500 */
+    --text-secondary: 215 30% 38%;   /* 5.1:1 di bg-main (sebelumnya 4.1:1) */
 
     --primary: 222 47% 11%;
     --primary-foreground: 210 40% 98%;
@@ -148,20 +188,20 @@
     --secondary: 220 20% 96%;
     --secondary-foreground: 222 47% 11%;
 
-    --destructive: 0 72% 51%;
+    --destructive: 0 72% 45%;
     --destructive-foreground: 210 40% 98%;
 
     --shadow-color: 220 20% 80%;
 
-    /* Aurora Gradient */
-    --grad-start: 180 100% 33%;      /* Teal */
+    /* Aurora Gradient — cukup gelap untuk teks besar di latar terang */
+    --grad-start: 180 100% 26%;      /* Teal */
     --grad-end: 263 100% 37%;        /* Deep Indigo */
 
     /* Soft Neumorphism Shadows */
     --shadow-light: 0 0% 100%;       /* White */
     --shadow-dark: 220 10% 82%;      /* Darker gray for soft shadow */
 
-    --accent: 263 100% 62%;          /* Purple 500 */
+    --accent: 263 85% 48%;           /* Purple 600 — 4.5:1 di bg-main */
     --accent-foreground: 210 40% 98%;
   }
 
@@ -187,7 +227,7 @@
     --shadow-color: 0 0% 4%;
 
     --grad-start: 180 100% 33%;
-    --grad-end: 263 100% 37%;
+    --grad-end: 263 100% 72%;        /* dulu 37% → kontras 1.4:1, kini 5:1 */
 
     --shadow-light: 0 0% 25%;
     --shadow-dark: 0 0% 4%;
@@ -196,7 +236,49 @@
     --accent-foreground: 222 47% 11%;
   }
 
-  html, body, #root {
+  /* Tanpa JS: ikuti preferensi OS (variabel sama dengan blok dark di atas). */
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) {
+      --bg-main: 0 0% 10%;
+      --bg-surface: 0 0% 13%;
+      --border: 0 0% 20%;
+      --ring: 263 100% 72%;
+
+      --text-primary: 210 40% 98%;
+      --text-secondary: 215 20% 70%;
+
+      --primary: 210 40% 98%;
+      --primary-foreground: 222 47% 11%;
+
+      --secondary: 0 0% 20%;
+      --secondary-foreground: 210 40% 98%;
+
+      --destructive: 0 72% 51%;
+      --destructive-foreground: 210 40% 98%;
+
+      --shadow-color: 0 0% 4%;
+
+      --grad-start: 180 100% 33%;
+      --grad-end: 263 100% 72%;
+
+      --shadow-light: 0 0% 25%;
+      --shadow-dark: 0 0% 4%;
+
+      --accent: 263 100% 72%;
+      --accent-foreground: 222 47% 11%;
+    }
+  }
+
+  html {
+    color-scheme: light dark;
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--text-secondary)) transparent;
+  }
+
+  html[data-theme='light'] { color-scheme: light; }
+  html[data-theme='dark'] { color-scheme: dark; }
+
+  html, body {
     @apply h-dvh min-h-dvh text-text-primary;
     background-color: hsl(var(--bg-main));
     min-height: 100vh;
@@ -213,20 +295,24 @@
     font-family: 'Fraunces', ui-serif, Georgia, serif;
   }
 
-  /* Custom Scrollbar */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: hsl(var(--border));
-    border-radius: 3px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--ring));
+  /* Fallback WebKit/Blink: standar di atas menang di browser yang mendukung. */
+  @supports not (scrollbar-color: auto) {
+    html { scrollbar-width: auto; }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: hsl(var(--text-secondary));
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: hsl(var(--ring));
+    }
   }
 
   .touch-target {
@@ -269,4 +355,24 @@
   box-shadow: var(--shadow-neu-flat) !important;
   background-color: hsl(var(--bg-surface)) !important;
   color: hsl(var(--text-primary)) !important;
+}
+
+/* Hormati preferensi sistem: matikan float/pulse/transisi dekoratif. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Teks gradien tidak terlihat di Windows High Contrast tanpa fallback. */
+@media (forced-colors: active) {
+  .text-gradient-aurora {
+    background-image: none;
+    color: CanvasText;
+  }
 }

@@ -12,7 +12,7 @@ const t = useTranslations(lang);
 
 const title = t('refund:meta.title') !== 'refund:meta.title' ? t('refund:meta.title') : 'Refund Policy | NYX Chat';
 const description = t('refund:meta.description') !== 'refund:meta.description' ? t('refund:meta.description') : 'Refund policy for NYX Pro cryptocurrency payments.';
-const homeLabel = t('common:home') !== 'common:home' ? t('common:home') : 'Home';
+const homeLabel = t('common:nav.home');
 const navRefund = t('common:nav.refund') !== 'common:nav.refund' ? t('common:nav.refund') : 'Refund Policy';
 
 const schema = JSON.stringify({
@@ -40,22 +40,22 @@ const sections = [
     <div class="aurora-blob w-[480px] h-[480px] -top-40 -right-40" style="background: radial-gradient(circle, hsl(var(--grad-end) / 0.10), transparent 60%);"></div>
     <div class="aurora-blob w-[420px] h-[420px] top-1/2 -left-44" style="background: radial-gradient(circle, hsl(var(--grad-start) / 0.10), transparent 60%);"></div>
 
-    <main class="max-w-4xl mx-auto px-6 py-10 md:py-14 relative">
+    <main id="main-content" class="max-w-4xl mx-auto px-6 py-10 md:py-14 relative">
 
-      <nav class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-12 animate-in fade-in duration-500">
+      <nav aria-label={t('common:a11y.breadcrumb')} class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-12 animate-fade-in">
         <a href={lang === 'en' ? '/' : langPrefix} class="hover:text-accent transition-colors">{homeLabel}</a>
-        <span class="text-text-secondary/40">/</span>
+        <span class="text-text-secondary/40" aria-hidden="true">/</span>
         <span class="text-accent">{navRefund}</span>
       </nav>
 
-      <header class="text-center mb-16 animate-in slide-in-from-bottom-4 duration-700">
+      <header class="text-center mb-16 animate-fade-in-up">
         <div class="inline-flex items-center gap-2 px-4 py-1.5 mb-6 text-xs font-bold text-accent bg-bg-surface rounded-full tracking-widest uppercase" style="box-shadow: var(--shadow-neu-icon)">
-          <FiRefreshCcw size={14} /> {t('refund:title')}
+          <FiRefreshCcw size={14} aria-hidden="true" /> {t('refund:title')}
         </div>
         <h1 class="font-display font-black text-4xl md:text-5xl leading-[1.05] tracking-tight mb-5">
           {t('refund:title')}
         </h1>
-        <p class="text-text-secondary text-sm font-mono opacity-60">
+        <p class="text-text-secondary text-sm font-mono">
           {t('refund:last_updated')}
         </p>
       </header>

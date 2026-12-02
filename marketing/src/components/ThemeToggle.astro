@@ -1,0 +1,74 @@
+---
+// marketing/src/components/ThemeToggle.astro
+// Tombol tema tanpa island React: <script> kecil, status disinkronkan saat init.
+interface Props {
+  switchToDark?: string;
+  switchToLight?: string;
+  darkLabel?: string;
+  lightLabel?: string;
+}
+
+const {
+  switchToDark = 'Switch to dark theme',
+  switchToLight = 'Switch to light theme',
+  darkLabel = 'Dark',
+  lightLabel = 'Light',
+} = Astro.props;
+---
+
+<button
+  id="theme-toggle"
+  type="button"
+  aria-label={switchToDark}
+  aria-pressed="false"
+  data-switch-to-dark={switchToDark}
+  data-switch-to-light={switchToLight}
+  data-dark-label={darkLabel}
+  data-light-label={lightLabel}
+  class="flex min-h-11 min-w-11 items-center justify-center gap-2 px-3 py-2 rounded-2xl bg-bg-surface text-text-primary transition-all font-bold text-sm cursor-pointer active:translate-y-px"
+  style="box-shadow: var(--shadow-neu-icon)"
+>
+  <svg data-icon="moon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-accent">
+    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+  </svg>
+  <svg data-icon="sun" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden text-accent">
+    <circle cx="12" cy="12" r="4"></circle>
+    <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+  </svg>
+  <span class="hidden sm:inline" data-label>{darkLabel}</span>
+</button>
+
+<script>
+  const btn = document.getElementById('theme-toggle') as HTMLButtonElement | null;
+  if (btn) {
+    const darkLabel = btn.dataset.darkLabel || 'Dark';
+    const lightLabel = btn.dataset.lightLabel || 'Light';
+    const switchToDark = btn.dataset.switchToDark || 'Switch to dark theme';
+    const switchToLight = btn.dataset.switchToLight || 'Switch to light theme';
+    const moon = btn.querySelector<SVGElement>('[data-icon="moon"]');
+    const sun = btn.querySelector<SVGElement>('[data-icon="sun"]');
+    const label = btn.querySelector<HTMLElement>('[data-label]');
+
+    const sync = (theme: 'light' | 'dark') => {
+      const dark = theme === 'dark';
+      btn.setAttribute('aria-pressed', String(dark));
+      btn.setAttribute('aria-label', dark ? switchToLight : switchToDark);
+      btn.setAttribute('title', dark ? switchToLight : switchToDark);
+      moon?.classList.toggle('hidden', dark);
+      sun?.classList.toggle('hidden', !dark);
+      if (label) label.textContent = dark ? lightLabel : darkLabel;
+    };
+
+    sync(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+
+    btn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', next);
+      try {
+        localStorage.setItem('nyx_theme', next);
+      } catch (e) {}
+      sync(next);
+    });
+  }
+</script>

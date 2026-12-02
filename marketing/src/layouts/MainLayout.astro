@@ -2,46 +2,58 @@
 // marketing/src/layouts/MainLayout.astro
 import '../index.css';
 import SEO from '../components/SEO.astro'; // Komponen SEO Astro
-import { getLangFromUrl } from '../utils/i18n';
+import { getLangFromUrl, useTranslations } from '../utils/i18n';
 
 const { title, description, canonicalUrl, schemaMarkup } = Astro.props;
 // [I18N] lang attribute harus mengikuti locale halaman — hardcoded "en" merusak
 // screen reader (pronunciation) dan SEO hreflang untuk halaman id/es/pt-BR.
 const lang = Astro.currentLocale || getLangFromUrl(Astro.url) || 'en';
+const t = useTranslations(lang);
+const skipLabel = t('common:skip_to_content');
 ---
 
-<html lang={lang} data-theme="light" data-accent="purple">
+<html lang={lang} data-accent="purple">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title} - NYX</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#e1e4ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/png" href="/pwa-512x512.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="apple-touch-icon" href="/pwa-192x192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin />
     <SEO
-      title={`${title} - NYX`}
+      title={title}
       description={description}
       canonicalUrl={canonicalUrl}
       schemaMarkup={schemaMarkup}
+      lang={lang}
     />
     <script is:inline>
-      // Theme init: read persisted preference before first paint, default = light.
+      // Theme init: baca preferensi tersimpan sebelum paint; tanpa simpanan → ikuti OS.
       (function () {
+        var stored = null;
+        var dark = false;
         try {
-          var stored = localStorage.getItem('nyx_theme');
-          var theme = stored === 'dark' || stored === 'light' ? stored : 'light';
-          document.documentElement.setAttribute('data-theme', theme);
-        } catch (e) {
-          document.documentElement.setAttribute('data-theme', 'light');
-        }
+          stored = localStorage.getItem('nyx_theme');
+          dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        } catch (e) {}
+        var theme = stored === 'dark' || stored === 'light' ? stored : dark ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.setAttribute('content', theme);
       })();
     </script>
   </head>
   <body>
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[200] focus:px-4 focus:py-3 focus:rounded-2xl focus:bg-bg-surface focus:text-text-primary focus:font-bold focus:shadow-lg"
+    >
+      {skipLabel === 'common:skip_to_content' ? 'Skip to content' : skipLabel}
+    </a>
     <slot />
   </body>
 </html>

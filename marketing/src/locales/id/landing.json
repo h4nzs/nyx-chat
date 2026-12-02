@@ -9,7 +9,10 @@
     "title_suffix": "DIAMANKAN OLEH ANDA",
     "description": "Pesan terenkripsi end-to-end dengan antarmuka yang halus dan elegan. Tanpa nomor telepon ataupun email. Tanpa pelacak. Hanya Anda dan data Anda.",
     "cta_start": "MULAI SEKARANG",
-    "cta_source": "KODE SUMBER"
+    "cta_source": "KODE SUMBER",
+    "mock_question": "Ini benar-benar zero-knowledge, kan?",
+    "mock_answer": "Selalu. Hanya Anda yang bisa membacanya.",
+    "zero_knowledge": "Zero-knowledge"
   },
   "why": {
     "title": "KENAPA NYX?",
@@ -110,7 +113,8 @@
     "step_3": "Didekripsi hanya di perangkat penerima",
     "proof_1": "Server melihat: tidak ada",
     "proof_2": "Kunci tidak pernah meninggalkan perangkat",
-    "proof_3": "Privasi bawaan"
+    "proof_3": "Privasi bawaan",
+    "demo_message": "Halo 👋"
   },
   "signup": {
     "title": "TANPA NOMOR TELEPON. SELAMANYA.",
@@ -177,5 +181,8 @@
   },
   "app": {
     "display_name": "NYX Secure Chat"
+  },
+  "seo": {
+    "geo_hook": "NYX adalah aplikasi pesan zero-knowledge yang dirancang untuk privasi mutlak. NYX memakai Signal Protocol (Double Ratchet) untuk enkripsi ujung-ke-ujung dan Argon2id untuk hashing identitas di sisi klien, sehingga komunikasi aman tanpa nomor telepon atau alamat email."
   }
 }

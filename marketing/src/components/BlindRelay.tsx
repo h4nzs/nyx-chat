@@ -57,7 +57,7 @@ export default function BlindRelay(props: BlindRelayProps) {
           {/* Sender cards */}
           {ROW_TOPS.map((top, i) => (
             <div key={`s${i}`} class="absolute left-0 w-[19%] text-center" style={{ top }}>
-              <div class="icon-well w-11 h-11 mx-auto mb-2"><FiHelpCircle size={20} /></div>
+              <div class="icon-well w-11 h-11 mx-auto mb-2"><FiHelpCircle size={20} aria-hidden="true" /></div>
               <p class="font-bold text-sm mb-1">{senderLabel} {i + 1}</p>
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
@@ -75,13 +75,13 @@ export default function BlindRelay(props: BlindRelayProps) {
           <div class="absolute left-[23%] right-[23%] top-[52px] card-neumorphic-flat p-5">
             <div class="flex items-center justify-between mb-4">
               <div class="flex items-center gap-3">
-                <div class="icon-well w-10 h-10"><FiHelpCircle size={20} /></div>
+                <div class="icon-well w-10 h-10"><FiHelpCircle size={20} aria-hidden="true" /></div>
                 <div class="text-left">
                   <p class="font-bold text-sm leading-tight">{serverLabel}</p>
                   <p class="text-[11px] text-text-secondary font-mono">blind-relay · v1</p>
                 </div>
               </div>
-              <div class="icon-well w-9 h-9"><FiLock size={16} /></div>
+              <div class="icon-well w-9 h-9"><FiLock size={16} aria-hidden="true" /></div>
             </div>
             <div class="space-y-2 font-mono text-xs">
               {[0, 1, 2].map((i) => (
@@ -98,7 +98,7 @@ export default function BlindRelay(props: BlindRelayProps) {
                   <span class="text-accent flex-shrink-0">→</span>
                   <span class="text-text-secondary">{toLabel}</span>
                   <span class="text-text-primary font-bold">{DESTINATIONS[i]}</span>
-                  <span class="ml-auto text-text-secondary/50">{PACKET_HEX[i]}</span>
+                  <span class="ml-auto text-text-secondary">{PACKET_HEX[i]}</span>
                 </motion.div>
               ))}
             </div>
@@ -108,7 +108,7 @@ export default function BlindRelay(props: BlindRelayProps) {
               transition={{ delay: dur(offset(2) + 3.8), duration: dur(0.5) }}
               class="mt-4 flex items-center gap-2 text-[11px] font-bold text-accent"
             >
-              <FiLock size={12} className="flex-shrink-0" />
+              <FiLock size={12} className="flex-shrink-0" aria-hidden="true" />
               {serverNote}
             </motion.div>
           </div>
@@ -116,7 +116,7 @@ export default function BlindRelay(props: BlindRelayProps) {
           {/* Recipient cards */}
           {ROW_TOPS.map((top, i) => (
             <div key={`r${i}`} class="absolute right-0 w-[19%] text-center" style={{ top }}>
-              <div class="icon-well w-11 h-11 mx-auto mb-2"><FiCheck size={20} /></div>
+              <div class="icon-well w-11 h-11 mx-auto mb-2"><FiCheck size={20} aria-hidden="true" /></div>
               <p class="font-bold text-sm mb-1">{recipientLabel} {i + 1}</p>
               <motion.div
                 initial={{ opacity: 0, scale: 0.8 }}
@@ -125,7 +125,7 @@ export default function BlindRelay(props: BlindRelayProps) {
                 class="bg-bg-surface rounded-xl rounded-br-sm p-2.5 text-xs leading-relaxed inline-block"
                 style={{ boxShadow: 'var(--shadow-neu-icon)' }}
               >
-                Hello 👋 <FiCheck className="inline text-accent ml-0.5" />
+                Hello 👋 <FiCheck className="inline text-accent ml-0.5" aria-hidden="true" />
               </motion.div>
             </div>
           ))}
@@ -151,7 +151,7 @@ export default function BlindRelay(props: BlindRelayProps) {
               style={{ top: ROW_TOPS[i] + 42 }}
             >
               <div class="px-3 py-1.5 rounded-full bg-bg-surface text-[10px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap" style={{ boxShadow: 'var(--shadow-neu-flat)' }}>
-                <FiLock size={10} className="text-accent" />
+                <FiLock size={10} className="text-accent" aria-hidden="true" />
                 <span class="text-text-secondary">{PACKET_HEX[i]}</span>
               </div>
             </motion.div>
@@ -163,13 +163,13 @@ export default function BlindRelay(props: BlindRelayProps) {
           <div class="card-neumorphic-flat p-5">
             <div class="flex items-center justify-between mb-4">
               <div class="flex items-center gap-3">
-                <div class="icon-well w-10 h-10"><FiHelpCircle size={20} /></div>
+                <div class="icon-well w-10 h-10"><FiHelpCircle size={20} aria-hidden="true" /></div>
                 <div>
                   <p class="font-bold text-sm leading-tight">{serverLabel}</p>
                   <p class="text-[11px] text-text-secondary font-mono">blind-relay · v1</p>
                 </div>
               </div>
-              <div class="icon-well w-9 h-9"><FiLock size={16} /></div>
+              <div class="icon-well w-9 h-9"><FiLock size={16} aria-hidden="true" /></div>
             </div>
             <div class="space-y-2 font-mono text-xs">
               {[0, 1, 2].map((i) => (
@@ -183,7 +183,7 @@ export default function BlindRelay(props: BlindRelayProps) {
               ))}
             </div>
             <p class="mt-4 flex items-center gap-2 text-[11px] font-bold text-accent">
-              <FiLock size={12} className="flex-shrink-0" />
+              <FiLock size={12} className="flex-shrink-0" aria-hidden="true" />
               {serverNote}
             </p>
           </div>
@@ -198,7 +198,7 @@ export default function BlindRelay(props: BlindRelayProps) {
           class="flex justify-center"
         >
           <div class="card-neumorphic-flat px-5 py-2.5 rounded-full flex items-center gap-2 text-sm font-bold">
-            <FiZap className="text-accent flex-shrink-0" size={16} />
+            <FiZap className="text-accent flex-shrink-0" size={16} aria-hidden="true" />
             {burnerNote}
           </div>
         </motion.div>

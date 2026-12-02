@@ -2,8 +2,8 @@
 import MainLayout from '../layouts/MainLayout.astro';
 import Footer from '../components/Footer.astro';
 import '../index.css';
-import LanguageSwitcher from '../components/LanguageSwitcher';
-import ThemeToggle from '../components/ThemeToggle';
+import LanguageSwitcher from '../components/LanguageSwitcher.astro';
+import ThemeToggle from '../components/ThemeToggle.astro';
 import EncryptedFlow from '../components/EncryptedFlow';
 import SignupComparison from '../components/SignupComparison';
 import StatStrip from '../components/StatStrip';
@@ -39,14 +39,16 @@ const landingSchema = JSON.stringify({
       "@type": "SoftwareApplication",
       "name": "NYX Chat",
       "applicationCategory": "CommunicationApplication",
-      "operatingSystem": "Web, Android, iOS, Windows, macOS, Linux",
+      "operatingSystem": "Web",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "description": description,
+      "inLanguage": lang,
       "softwareHelp": "https://nyx-app.my.id/help/",
       "author": { "@type": "Person", "name": "Han", "url": "https://github.com/h4nzs" }
     },
     {
       "@type": "FAQPage",
+      "inLanguage": lang,
       "mainEntity": [
         {
           "@type": "Question",
@@ -62,6 +64,16 @@ const landingSchema = JSON.stringify({
           "@type": "Question",
           "name": t('landing:faq.q3'),
           "acceptedAnswer": { "@type": "Answer", "text": t('landing:faq.a3') }
+        },
+        {
+          "@type": "Question",
+          "name": t('landing:faq.q4'),
+          "acceptedAnswer": { "@type": "Answer", "text": t('landing:faq.a4') }
+        },
+        {
+          "@type": "Question",
+          "name": t('landing:faq.q5'),
+          "acceptedAnswer": { "@type": "Answer", "text": t('landing:faq.a5') }
         }
       ]
     }
@@ -72,32 +84,37 @@ const landingSchema = JSON.stringify({
 <MainLayout title={title} description={description} canonicalUrl={Astro.url.pathname} schemaMarkup={landingSchema}>
   <div class="min-h-screen font-sans text-text-primary relative overflow-x-clip">
     <!-- ================= HEADER ================= -->
-    <header class="px-6 lg:px-10 py-6 max-w-7xl mx-auto flex justify-between items-center animate-in fade-in slide-in-from-top-4 duration-700">
-      <a href={`${langPrefix}/`} class="flex items-center gap-3 group">
-        <div class="w-11 h-11 rounded-2xl bg-bg-surface flex items-center justify-center transition-transform duration-300 group-hover:scale-105" style="box-shadow: var(--shadow-neu-icon)">
-          <img src="/pwa-192x192.png" alt="NYX Logo" class="w-6 h-6 rounded-lg" />
+    <header class="px-4 sm:px-6 lg:px-10 py-5 sm:py-6 max-w-7xl mx-auto flex justify-between items-center gap-3 animate-fade-in">
+      <a href={`${langPrefix}/`} class="flex items-center gap-2 sm:gap-3 group shrink-0">
+        <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-bg-surface flex items-center justify-center transition-transform duration-300 group-hover:scale-105" style="box-shadow: var(--shadow-neu-icon)">
+          <img src="/pwa-192x192.png" alt="" class="w-6 h-6 rounded-lg" />
         </div>
-        <span class="font-display text-3xl font-bold tracking-tight">NYX</span>
+        <span class="font-display text-2xl sm:text-3xl font-bold tracking-tight">NYX</span>
       </a>
-      <div class="flex items-center gap-3">
-        <a href={`${APP_URL}/login`} class="btn-secondary">
+      <div class="flex items-center gap-2 sm:gap-3">
+        <a href={`${APP_URL}/login`} class="btn-secondary px-3 sm:px-5 text-sm min-h-11">
           {t('landing:header.login')}
         </a>
-        <LanguageSwitcher currentLangCode={lang} isAbsolute={false} client:load />
-        <ThemeToggle client:load />
+        <LanguageSwitcher currentLangCode={lang} isAbsolute={false} />
+        <ThemeToggle
+          switchToDark={t('common:theme.switch_to_dark')}
+          switchToLight={t('common:theme.switch_to_light')}
+          darkLabel={t('common:theme.dark')}
+          lightLabel={t('common:theme.light')}
+        />
       </div>
     </header>
 
     <!-- ================= HERO ================= -->
-    <main class="relative">
+    <main id="main-content" class="relative">
       <!-- Soft aurora backdrop -->
       <div class="aurora-blob w-[520px] h-[520px] -top-40 -left-40" style="background: radial-gradient(circle, hsl(var(--grad-start) / 0.22), transparent 65%);"></div>
       <div class="aurora-blob w-[600px] h-[600px] top-20 -right-48" style="background: radial-gradient(circle, hsl(var(--grad-end) / 0.20), transparent 65%);"></div>
 
       <div class="max-w-7xl mx-auto px-6 lg:px-10 pt-10 pb-24 md:pb-32 grid grid-cols-1 lg:grid-cols-2 gap-16 items-center relative">
         <!-- Left: copy -->
-        <div class="animate-in fade-in slide-in-from-bottom-8 duration-1000">
-          <div class="inline-flex items-center gap-2 mb-6 px-4 py-1.5 rounded-full bg-bg-surface text-accent text-xs md:text-sm font-bold tracking-widest uppercase" style="box-shadow: var(--shadow-neu-icon)">
+        <div class="animate-fade-in-up">
+          <div class="inline-flex items-center gap-2 mb-6 px-4 py-1.5 rounded-full bg-bg-surface text-accent text-[10px] sm:text-xs font-bold tracking-[0.15em] sm:tracking-widest uppercase text-center leading-snug" style="box-shadow: var(--shadow-neu-icon)">
             <span class="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"></span>
             {t('landing:hero.badge', { version: APP_VERSION })}
           </div>
@@ -106,12 +123,12 @@ const landingSchema = JSON.stringify({
             {t('landing:hero.title_prefix')}
           </p>
           <h1 class="font-display font-black leading-[0.95] tracking-tight mb-8">
-            <span class="block text-gradient-aurora text-[clamp(2.25rem,4.8vw,3.9rem)]">{t('landing:hero.title_highlight')}</span>
-            <span class="block text-text-primary mt-3 text-[clamp(1.4rem,2.6vw,2.9rem)]">{t('landing:hero.title_suffix')}</span>
+            <span class="block text-gradient-aurora text-[clamp(1.9rem,8vw,3.9rem)] break-words">{t('landing:hero.title_highlight')}</span>
+            <span class="block text-text-primary mt-3 text-[clamp(1.3rem,2.6vw,2.9rem)]">{t('landing:hero.title_suffix')}</span>
           </h1>
 
           <p class="sr-only">
-            {t('landing:seo.geo_hook') !== 'landing:seo.geo_hook' ? t('landing:seo.geo_hook') : 'NYX is a zero-knowledge messaging application designed for absolute privacy. It utilizes the Signal Protocol (Double Ratchet) for end-to-end encryption and Argon2id for client-side identity hashing, allowing secure communication without requiring a phone number or email address.'}
+            {t('landing:seo.geo_hook')}
           </p>
           <p class="text-lg md:text-xl text-text-secondary max-w-xl mb-10 leading-relaxed">
             {t('landing:hero.description')}
@@ -119,46 +136,46 @@ const landingSchema = JSON.stringify({
 
           <div class="flex flex-col sm:flex-row items-start gap-4 mb-12">
             <a href={`${APP_URL}/register`} class="btn-primary px-8 py-4 text-base">
-              {t('landing:hero.cta_start')} <FiArrowRight className="ml-2" />
+              {t('landing:hero.cta_start')} <FiArrowRight className="ml-2" aria-hidden="true" />
             </a>
             <a href="https://github.com/h4nzs/nyx-chat" target="_blank" rel="noopener noreferrer" class="btn-secondary px-8 py-4 text-base">
-              <FiGithub className="mr-2" />
+              <FiGithub className="mr-2" aria-hidden="true" />
               {t('landing:hero.cta_source')}
             </a>
           </div>
 
           <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm font-semibold text-text-secondary">
-            <span class="flex items-center gap-2"><FiCheck className="text-accent" size={16} /> {t('landing:comparison.values.always_on')}</span>
-            <span class="flex items-center gap-2"><FiCheck className="text-accent" size={16} /> {t('landing:features.no_phone.title')}</span>
-            <span class="flex items-center gap-2"><FiCheck className="text-accent" size={16} /> {t('landing:features.burner_chat.title')}</span>
+            <span class="flex items-center gap-2"><FiCheck className="text-accent" size={16} aria-hidden="true" /> {t('landing:comparison.values.always_on')}</span>
+            <span class="flex items-center gap-2"><FiCheck className="text-accent" size={16} aria-hidden="true" /> {t('landing:features.no_phone.title')}</span>
+            <span class="flex items-center gap-2"><FiCheck className="text-accent" size={16} aria-hidden="true" /> {t('landing:features.burner_chat.title')}</span>
           </div>
         </div>
 
         <!-- Right: floating neumorphic composition -->
-        <div class="relative hidden lg:block h-[560px] w-full max-w-[560px] mx-auto animate-in fade-in slide-in-from-right-8 duration-1000 delay-300">
+        <div class="relative hidden lg:block h-[560px] w-full max-w-[560px] mx-auto animate-fade-in [animation-delay:300ms]">
           <!-- Main chat card -->
           <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[330px] card-neumorphic p-5 animate-float">
             <div class="flex items-center gap-3 mb-4">
               <div class="w-10 h-10 rounded-full bg-bg-main flex items-center justify-center font-display font-bold text-accent" style="box-shadow: var(--shadow-neu-pressed)">N</div>
               <div class="flex-1">
                 <p class="font-bold text-sm leading-tight">{t('landing:app.display_name')}</p>
-                <p class="text-xs text-text-secondary flex items-center gap-1"><FiShield size={11} className="text-accent" /> {t('landing:comparison.values.always_on')}</p>
+                <p class="text-xs text-text-secondary flex items-center gap-1"><FiShield size={11} className="text-accent" aria-hidden="true" /> {t('landing:comparison.values.always_on')}</p>
               </div>
-              <div class="icon-well w-8 h-8"><FiLock size={14} /></div>
+              <div class="icon-well w-8 h-8"><FiLock size={14} aria-hidden="true" /></div>
             </div>
             <div class="space-y-3">
               <div class="bg-bg-main rounded-2xl rounded-bl-sm p-3 text-sm leading-relaxed" style="box-shadow: var(--shadow-neu-icon)">
-                This is zero-knowledge, right?
+                {t('landing:hero.mock_question')}
               </div>
               <div class="bg-bg-main rounded-2xl rounded-br-sm p-3 text-sm leading-relaxed ml-8" style="box-shadow: var(--shadow-neu-icon)">
-                Always. Only you can read this.
+                {t('landing:hero.mock_answer')}
               </div>
             </div>
           </div>
 
           <!-- Post-quantum card -->
           <div class="absolute -left-6 top-6 card-neumorphic-flat p-4 flex items-center gap-3 w-[220px] animate-float-delayed">
-            <div class="icon-well w-12 h-12"><FiShield size={22} /></div>
+            <div class="icon-well w-12 h-12"><FiShield size={22} aria-hidden="true" /></div>
             <div>
               <p class="font-bold text-sm leading-tight">{t('landing:features.post_quantum.title')}</p>
               <p class="text-xs text-text-secondary mt-0.5">ML-KEM-768 · X-Wing</p>
@@ -167,7 +184,7 @@ const landingSchema = JSON.stringify({
 
           <!-- Burner card -->
           <div class="absolute -right-4 top-40 card-neumorphic-flat p-4 flex items-center gap-3 w-[210px] animate-float">
-            <div class="icon-well w-12 h-12"><FiZap size={22} /></div>
+            <div class="icon-well w-12 h-12"><FiZap size={22} aria-hidden="true" /></div>
             <div>
               <p class="font-bold text-sm leading-tight">{t('landing:features.burner_chat.title')}</p>
               <p class="text-xs text-text-secondary mt-0.5">{t('landing:features.burner_chat.ram_only')}</p>
@@ -176,11 +193,10 @@ const landingSchema = JSON.stringify({
 
           <!-- Zero-knowledge pill -->
           <div class="absolute left-4 bottom-8 card-neumorphic-flat px-4 py-2 rounded-full flex items-center gap-2 text-xs font-bold animate-float-delayed">
-            <FiEyeOff className="text-accent" size={14} /> Zero-knowledge
+            <FiEyeOff className="text-accent" size={14} aria-hidden="true" /> {t('landing:hero.zero_knowledge')}
           </div>
         </div>
       </div>
-    </main>
 
     <!-- ================= WHY ================= -->
     <section class="py-20 md:py-28">
@@ -199,38 +215,44 @@ const landingSchema = JSON.stringify({
     <section class="py-20 md:py-24">
       <div class="max-w-5xl mx-auto px-6">
         <div class="text-center mb-14">
-          <p class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:comparison.title')}</p>
+          <h2 class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:comparison.title')}</h2>
         </div>
-        <div class="card-neumorphic p-4 md:p-8 overflow-x-auto">
+        <div
+          class="card-neumorphic p-4 md:p-8 overflow-x-auto"
+          role="region"
+          aria-label={t('landing:comparison.title')}
+          tabindex="0"
+        >
           <table class="w-full min-w-[600px] border-separate border-spacing-y-3">
+            <caption class="sr-only">{t('landing:comparison.title')}</caption>
             <thead>
               <tr class="text-text-secondary text-xs uppercase tracking-wider font-bold">
-                <th class="text-left py-3 px-4">{t('landing:comparison.headers.feature')}</th>
-                <th class="py-3 px-4 font-bold text-center">{t('landing:comparison.headers.wa')}</th>
-                <th class="py-3 px-4 font-bold text-center">{t('landing:comparison.headers.tg')}</th>
-                <th class="py-3 px-4 font-bold text-center text-accent">{t('landing:comparison.headers.nyx')}</th>
+                <th scope="col" class="text-left py-3 px-4">{t('landing:comparison.headers.feature')}</th>
+                <th scope="col" class="py-3 px-4 font-bold text-center">{t('landing:comparison.headers.wa')}</th>
+                <th scope="col" class="py-3 px-4 font-bold text-center">{t('landing:comparison.headers.tg')}</th>
+                <th scope="col" class="py-3 px-4 font-bold text-center text-accent">{t('landing:comparison.headers.nyx')}</th>
               </tr>
             </thead>
             <tbody>
               {comparisonData.map((row) => (
                 <tr class="group hover:-translate-y-0.5 transition-transform duration-300">
-                  <td class="py-4 px-4 font-bold text-text-primary bg-bg-main rounded-l-2xl" style="box-shadow: var(--shadow-neu-icon)">
+                  <th scope="row" class="py-4 px-4 text-left font-bold text-text-primary bg-bg-main rounded-l-2xl" style="box-shadow: var(--shadow-neu-icon)">
                     {row.feature}
-                  </td>
-                  <td class="py-4 px-4 text-center text-red-400 bg-bg-main font-semibold" style="box-shadow: var(--shadow-neu-icon)">
+                  </th>
+                  <td class="py-4 px-4 text-center text-red-700 dark:text-red-400 bg-bg-main font-semibold" style="box-shadow: var(--shadow-neu-icon)">
                     <div class="flex items-center justify-center gap-2">
                       {row.wa === t('landing:comparison.values.yes') || row.wa === t('landing:comparison.values.required')
-                        ? <><FiX /><span class="sr-only">Not Supported / Required:</span></>
+                        ? <><FiX aria-hidden="true" /><span class="sr-only">{t('landing:a11y.not_supported')}</span></>
                         : null}
                       {row.wa}
                     </div>
                   </td>
-                  <td class="py-4 px-4 text-center text-yellow-500 bg-bg-main font-semibold" style="box-shadow: var(--shadow-neu-icon)">
+                  <td class="py-4 px-4 text-center text-yellow-800 dark:text-yellow-400 bg-bg-main font-semibold" style="box-shadow: var(--shadow-neu-icon)">
                     {row.tg}
                   </td>
                   <td class="py-4 px-4 text-center text-accent font-black bg-bg-main rounded-r-2xl" style="box-shadow: var(--shadow-neu-icon)">
                     <div class="flex items-center justify-center gap-2">
-                      <FiCheck className="text-xl" />
+                      <FiCheck className="text-xl" aria-hidden="true" />
                       <span class="sr-only">{t('landing:a11y.supported')}</span>
                       {row.nyx}
                     </div>
@@ -257,7 +279,8 @@ const landingSchema = JSON.stringify({
       proof1={t('landing:pipeline.proof_1')}
       proof2={t('landing:pipeline.proof_2')}
       proof3={t('landing:pipeline.proof_3')}
-      client:load
+      message={t('landing:pipeline.demo_message')}
+      client:visible
     />
 
     <!-- ================= SIGNAL VS NYX ================= -->
@@ -276,7 +299,7 @@ const landingSchema = JSON.stringify({
       nyx3={t('landing:signup.nyx_3')}
       nyxNote={t('landing:signup.nyx_note')}
       nyxBadge={t('landing:signup.nyx_badge')}
-      client:load
+      client:visible
     />
 
     <!-- ================= STATS ================= -->
@@ -289,7 +312,7 @@ const landingSchema = JSON.stringify({
         { label: t('landing:stats.stat_3_label'), value: t('landing:stats.stat_3_value') },
         { label: t('landing:stats.stat_4_label'), value: t('landing:stats.stat_4_value') },
       ]}
-      client:load
+      client:visible
     />
 
     <!-- ================= BLIND RELAY ================= -->
@@ -304,14 +327,14 @@ const landingSchema = JSON.stringify({
       toLabel={t('landing:blind.to_label')}
       serverNote={t('landing:blind.server_note')}
       burnerNote={t('landing:blind.burner_note')}
-      client:load
+      client:visible
     />
 
     <!-- ================= FEATURES ================= -->
     <section class="py-20 md:py-24">
       <div class="max-w-6xl mx-auto px-6">
         <div class="text-center mb-14">
-          <p class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:features.title')}</p>
+          <h2 class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:features.title')}</h2>
         </div>
         <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
           {[
@@ -322,7 +345,7 @@ const landingSchema = JSON.stringify({
           ].map((Feature) => (
             <div class="card-neumorphic text-center flex flex-col items-center">
               <div class="icon-well w-14 h-14 mb-5">
-                <Feature.icon size={26} />
+                <Feature.icon size={26} aria-hidden="true" />
               </div>
               <h3 class="font-display text-xl font-bold text-text-primary mb-2">{Feature.title}</h3>
               <p class="text-text-secondary leading-relaxed text-sm">{Feature.desc}</p>
@@ -336,32 +359,32 @@ const landingSchema = JSON.stringify({
     <section class="py-20 md:py-24">
       <div class="max-w-6xl mx-auto px-6">
         <div class="text-center mb-16">
-          <p class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:how_it_works.title')}</p>
+          <h2 class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:how_it_works.title')}</h2>
         </div>
         <div class="relative grid md:grid-cols-3 gap-12">
           <div class="relative flex flex-col items-center text-center">
             <div class="icon-well w-16 h-16 mb-5 z-10">
-              <FiUserPlus size={28} />
+              <FiUserPlus size={28} aria-hidden="true" />
             </div>
-            <span class="font-display font-black text-5xl text-accent/25 absolute -top-6 -right-2 md:right-8 select-none">{String(1).padStart(2, '0')}</span>
+            <span class="font-display font-black text-5xl text-accent/70 absolute -top-6 -right-2 md:right-8 select-none" aria-hidden="true">{String(1).padStart(2, '0')}</span>
             <h3 class="font-display text-2xl font-bold text-text-primary mb-2">{t('landing:how_it_works.step_1.title')}</h3>
             <p class="text-text-secondary max-w-xs leading-relaxed">{t('landing:how_it_works.step_1.desc')}</p>
             <div class="absolute top-8 left-[calc(50%+3rem)] w-full h-0.5 border-t border-dashed border-text-secondary/20 hidden md:block"></div>
           </div>
           <div class="relative flex flex-col items-center text-center">
             <div class="icon-well w-16 h-16 mb-5 z-10">
-              <FiMessageSquare size={28} />
+              <FiMessageSquare size={28} aria-hidden="true" />
             </div>
-            <span class="font-display font-black text-5xl text-accent/25 absolute -top-6 -right-2 md:right-8 select-none">{String(2).padStart(2, '0')}</span>
+            <span class="font-display font-black text-5xl text-accent/70 absolute -top-6 -right-2 md:right-8 select-none" aria-hidden="true">{String(2).padStart(2, '0')}</span>
             <h3 class="font-display text-2xl font-bold text-text-primary mb-2">{t('landing:how_it_works.step_2.title')}</h3>
             <p class="text-text-secondary max-w-xs leading-relaxed">{t('landing:how_it_works.step_2.desc')}</p>
             <div class="absolute top-8 left-[calc(50%+3rem)] w-full h-0.5 border-t border-dashed border-text-secondary/20 hidden md:block"></div>
           </div>
           <div class="relative flex flex-col items-center text-center">
             <div class="icon-well w-16 h-16 mb-5 z-10">
-              <FiEyeOff size={28} />
+              <FiEyeOff size={28} aria-hidden="true" />
             </div>
-            <span class="font-display font-black text-5xl text-accent/25 absolute -top-6 -right-2 md:right-8 select-none">{String(3).padStart(2, '0')}</span>
+            <span class="font-display font-black text-5xl text-accent/70 absolute -top-6 -right-2 md:right-8 select-none" aria-hidden="true">{String(3).padStart(2, '0')}</span>
             <h3 class="font-display text-2xl font-bold text-text-primary mb-2">{t('landing:how_it_works.step_3.title')}</h3>
             <p class="text-text-secondary max-w-xs leading-relaxed">{t('landing:how_it_works.step_3.desc')}</p>
           </div>
@@ -373,7 +396,7 @@ const landingSchema = JSON.stringify({
     <section class="py-20 md:py-24">
       <div class="max-w-4xl mx-auto px-6">
         <div class="text-center mb-14">
-          <p class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:testimonials.title')}</p>
+          <h2 class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:testimonials.title')}</h2>
         </div>
         <div class="grid md:grid-cols-2 gap-6">
           <div class="card-neumorphic">
@@ -394,7 +417,7 @@ const landingSchema = JSON.stringify({
     <section class="py-20 md:py-24">
       <div class="max-w-3xl mx-auto px-6">
         <div class="text-center mb-14">
-          <p class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:faq.title')}</p>
+          <h2 class="font-sans text-xs font-bold uppercase tracking-[0.3em] text-accent mb-4">{t('landing:faq.title')}</h2>
         </div>
         <div class="space-y-4">
           {[1, 2, 3, 4, 5].map((i) => (
@@ -403,7 +426,7 @@ const landingSchema = JSON.stringify({
                 <summary class="flex justify-between items-center font-bold cursor-pointer list-none p-6 text-text-primary hover:text-accent transition-colors gap-4">
                   <span class="font-display text-lg">{t(`landing:faq.q${i}`)}</span>
                   <span class="transition group-open:rotate-180 text-accent flex-shrink-0">
-                    <FiChevronDown size={22} />
+                    <FiChevronDown size={22} aria-hidden="true" />
                   </span>
                 </summary>
                 <div class="text-text-secondary px-6 pb-6 pt-0 leading-relaxed">
@@ -428,12 +451,14 @@ const landingSchema = JSON.stringify({
             </h2>
             <p class="text-lg md:text-xl text-text-secondary mb-10 max-w-2xl mx-auto leading-relaxed">{t('landing:cta.desc')}</p>
             <a href={`${APP_URL}/register`} class="btn-primary px-10 py-4 text-lg inline-flex">
-              {t('landing:cta.button')} <FiArrowRight className="ml-2" />
+              {t('landing:cta.button')} <FiArrowRight className="ml-2" aria-hidden="true" />
             </a>
           </div>
         </div>
       </div>
     </section>
+
+    </main>
 
     <Footer lang={lang} />
   </div>

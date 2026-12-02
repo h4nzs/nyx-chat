@@ -8,7 +8,8 @@
   },
   "hero": {
     "title": "Arquitetura Zero-Knowledge",
-    "subtitle": "Privacidade não é um recurso — é a arquitetura. Cada camada, da identidade ao transporte, é projetada para que o servidor matematicamente não consiga ler nem atribuir seus dados."
+    "subtitle": "Privacidade não é um recurso — é a arquitetura. Cada camada, da identidade ao transporte, é projetada para que o servidor matematicamente não consiga ler nem atribuir seus dados.",
+    "badge": "Zero-knowledge · Pós-quântico"
   },
   "threat": {
     "badge": "01 / MODELO DE AMEAÇA",

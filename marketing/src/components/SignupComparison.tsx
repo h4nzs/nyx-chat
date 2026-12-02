@@ -34,15 +34,15 @@ export default function SignupComparison(props: SignupComparisonProps) {
   const { title, headline, subtitle, signalLabel, signal1, signal2, signal3, signalNote, nyxLabel, nyx1, nyx2, nyx3, nyxNote, nyxBadge } = props;
 
   const signalSteps = [
-    { icon: <FiPhone size={18} />, label: signal1 },
-    { icon: <FiKey size={18} />, label: signal2 },
-    { icon: <FiFileText size={18} />, label: signal3 },
+    { icon: <FiPhone size={18} aria-hidden="true" />, label: signal1 },
+    { icon: <FiKey size={18} aria-hidden="true" />, label: signal2 },
+    { icon: <FiFileText size={18} aria-hidden="true" />, label: signal3 },
   ];
 
   const nyxSteps = [
-    { icon: <FiHash size={18} />, label: nyx1 },
-    { icon: <FiKey size={18} />, label: nyx2 },
-    { icon: <FiFileText size={18} />, label: nyx3 },
+    { icon: <FiHash size={18} aria-hidden="true" />, label: nyx1 },
+    { icon: <FiKey size={18} aria-hidden="true" />, label: nyx2 },
+    { icon: <FiFileText size={18} aria-hidden="true" />, label: nyx3 },
   ];
 
   return (
@@ -71,7 +71,7 @@ export default function SignupComparison(props: SignupComparisonProps) {
           <motion.div variants={item} class="card-neumorphic relative overflow-hidden">
             <div class="flex items-center justify-between mb-6">
               <div class="flex items-center gap-3">
-                <div class="icon-well w-12 h-12 text-red-400/70"><FiX size={22} /></div>
+                <div class="icon-well w-12 h-12 text-red-400/70"><FiX size={22} aria-hidden="true" /></div>
                 <span class="font-sans text-sm font-black uppercase tracking-[0.25em] text-text-secondary">{signalLabel}</span>
               </div>
             </div>
@@ -79,7 +79,7 @@ export default function SignupComparison(props: SignupComparisonProps) {
               {signalSteps.map((step, i) => (
                 <div key={i} class="flex items-center gap-3">
                   <div class="w-8 h-8 rounded-full flex items-center justify-center bg-bg-main text-red-400 flex-shrink-0" style={{ boxShadow: 'var(--shadow-neu-pressed)' }}>
-                    <FiX size={16} />
+                    <FiX size={16} aria-hidden="true" />
                   </div>
                   <span class="text-text-secondary line-through decoration-red-400/50">{step.label}</span>
                 </div>
@@ -94,7 +94,7 @@ export default function SignupComparison(props: SignupComparisonProps) {
               <div class="card-neumorphic h-full relative">
                 <div class="flex items-center justify-between mb-6">
                   <div class="flex items-center gap-3">
-                    <div class="icon-well w-12 h-12"><FiCheck size={22} /></div>
+                    <div class="icon-well w-12 h-12"><FiCheck size={22} aria-hidden="true" /></div>
                     <span class="font-sans text-sm font-black uppercase tracking-[0.25em] text-accent">{nyxLabel}</span>
                   </div>
                   <span class="px-3 py-1 rounded-full bg-bg-main text-accent text-[10px] font-black uppercase tracking-widest" style={{ boxShadow: 'var(--shadow-neu-icon)' }}>
@@ -105,7 +105,7 @@ export default function SignupComparison(props: SignupComparisonProps) {
                   {nyxSteps.map((step, i) => (
                     <div key={i} class="flex items-center gap-3">
                       <div class="w-8 h-8 rounded-full flex items-center justify-center bg-bg-main text-accent flex-shrink-0" style={{ boxShadow: 'var(--shadow-neu-pressed)' }}>
-                        <FiCheck size={16} />
+                        <FiCheck size={16} aria-hidden="true" />
                       </div>
                       <span class="font-semibold">{step.label}</span>
                     </div>

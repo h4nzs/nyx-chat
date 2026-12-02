@@ -15,7 +15,7 @@ const t = useTranslations(lang);
 
 const title = t('commercial:meta.title');
 const description = t('commercial:meta.description');
-const homeLabel = t('common:home') !== 'common:home' ? t('common:home') : 'Home';
+const homeLabel = t('common:nav.home');
 const navCommercial = t('common:nav.commercial') !== 'common:nav.commercial' ? t('common:nav.commercial') : 'Commercial';
 
 const licenseSchema = JSON.stringify({
@@ -39,7 +39,7 @@ const compareRows = [
 
 const useCases = [
   { icon: FiActivity, title: t('commercial:usecases.c1_title'), desc: t('commercial:usecases.c1_desc'), tone: 'text-accent' },
-  { icon: FiTrendingUp, title: t('commercial:usecases.c2_title'), desc: t('commercial:usecases.c2_desc'), tone: 'text-[hsl(180_95%_33%)] dark:text-[hsl(180_95%_55%)]' },
+  { icon: FiTrendingUp, title: t('commercial:usecases.c2_title'), desc: t('commercial:usecases.c2_desc'), tone: 'text-[hsl(180_100%_22%)] dark:text-[hsl(180_95%_60%)]' },
   { icon: FiGlobe, title: t('commercial:usecases.c3_title'), desc: t('commercial:usecases.c3_desc'), tone: 'text-[hsl(263_100%_40%)] dark:text-[hsl(263_100%_66%)]' },
 ];
 
@@ -55,18 +55,18 @@ const faqItems = [
     <div class="aurora-blob w-[520px] h-[520px] -top-40 -right-40" style="background: radial-gradient(circle, hsl(var(--grad-end) / 0.10), transparent 60%);"></div>
     <div class="aurora-blob w-[460px] h-[460px] top-1/3 -left-44" style="background: radial-gradient(circle, hsl(var(--grad-start) / 0.10), transparent 60%);"></div>
 
-    <main class="max-w-5xl mx-auto px-6 py-10 md:py-14 relative">
+    <main id="main-content" class="max-w-5xl mx-auto px-6 py-10 md:py-14 relative">
 
-      <nav class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-12 animate-in fade-in duration-500">
+      <nav aria-label={t('common:a11y.breadcrumb')} class="flex items-center gap-2 text-xs font-bold text-text-secondary uppercase tracking-widest mb-12 animate-fade-in">
         <a href={lang === 'en' ? '/' : langPrefix} class="hover:text-accent transition-colors">{homeLabel}</a>
-        <span class="text-text-secondary/40">/</span>
+        <span class="text-text-secondary/40" aria-hidden="true">/</span>
         <span class="text-accent">{navCommercial}</span>
       </nav>
 
       <!-- Hero -->
-      <header class="text-center mb-20 animate-in slide-in-from-bottom-4 duration-700">
+      <header class="text-center mb-20 animate-fade-in-up">
         <div class="inline-flex items-center gap-2 px-4 py-1.5 mb-6 text-xs font-bold text-accent bg-bg-surface rounded-full tracking-widest uppercase" style="box-shadow: var(--shadow-neu-icon)">
-          <FiShield size={14} /> {t('commercial:hero.badge')}
+          <FiShield size={14} aria-hidden="true" /> {t('commercial:hero.badge')}
         </div>
         <h1 class="font-display font-black text-4xl md:text-6xl leading-[1.02] tracking-tight mb-6">
           {t('commercial:hero.title')}
@@ -81,9 +81,9 @@ const faqItems = [
         <section class="card-neumorphic relative overflow-hidden">
           <div class="absolute top-0 left-0 w-1 h-full bg-accent/60"></div>
           <div class="flex items-center gap-3 mb-6">
-            <div class="icon-well w-12 h-12 flex-shrink-0"><FiLock size={22} /></div>
+            <div class="icon-well w-12 h-12 flex-shrink-0"><FiLock size={22} aria-hidden="true" /></div>
             <div>
-              <div class="text-[10px] text-text-secondary font-mono tracking-widest uppercase opacity-60">{t('commercial:agpl.badge')}</div>
+              <div class="text-[10px] text-text-secondary font-mono tracking-widest uppercase">{t('commercial:agpl.badge')}</div>
               <h2 class="font-display text-2xl font-bold tracking-tight">{t('commercial:agpl.title')}</h2>
             </div>
           </div>
@@ -92,10 +92,10 @@ const faqItems = [
             <p set:html={t('commercial:agpl.p2')}></p>
 
             <div class="mt-8 p-5 bg-red-500/5 border border-red-500/15 rounded-2xl">
-              <h3 class="text-red-500 font-bold flex items-center gap-2 mb-2 text-sm uppercase tracking-wide">
-                <FiAlertTriangle /> {t('commercial:agpl.warning_title')}
+              <h3 class="text-red-700 dark:text-red-400 font-bold flex items-center gap-2 mb-2 text-sm uppercase tracking-wide">
+                <FiAlertTriangle  aria-hidden="true" /> {t('commercial:agpl.warning_title')}
               </h3>
-              <p class="text-xs text-red-600/80 dark:text-red-400/80 leading-relaxed">{t('commercial:agpl.warning_desc')}</p>
+              <p class="text-xs text-red-700 dark:text-red-300 leading-relaxed">{t('commercial:agpl.warning_desc')}</p>
             </div>
           </div>
         </section>
@@ -103,7 +103,7 @@ const faqItems = [
         <section class="card-neumorphic relative overflow-hidden">
           <div class="absolute top-0 right-0 w-1 h-full bg-accent/60"></div>
           <div class="flex items-center gap-3 mb-6">
-            <div class="icon-well w-12 h-12 flex-shrink-0"><FiTerminal size={22} /></div>
+            <div class="icon-well w-12 h-12 flex-shrink-0"><FiTerminal size={22} aria-hidden="true" /></div>
             <div>
               <div class="text-[10px] text-accent font-mono tracking-widest uppercase">{t('commercial:hero.badge')}</div>
               <h2 class="font-display text-2xl font-bold tracking-tight">{t('commercial:hero.enterprise')}</h2>
@@ -115,20 +115,20 @@ const faqItems = [
             </p>
             <ul class="space-y-3">
               <li class="flex items-center gap-3 text-sm font-medium">
-                <FiCheck className="text-accent flex-shrink-0" /> {t('commercial:compare.f1')}
+                <FiCheck className="text-accent flex-shrink-0" aria-hidden="true" /> {t('commercial:compare.f1')}
               </li>
               <li class="flex items-center gap-3 text-sm font-medium">
-                <FiCheck className="text-accent flex-shrink-0" /> {t('commercial:compare.f3')}
+                <FiCheck className="text-accent flex-shrink-0" aria-hidden="true" /> {t('commercial:compare.f3')}
               </li>
               <li class="flex items-center gap-3 text-sm font-medium">
-                <FiCheck className="text-accent flex-shrink-0" /> {t('commercial:compare.f4')}
+                <FiCheck className="text-accent flex-shrink-0" aria-hidden="true" /> {t('commercial:compare.f4')}
               </li>
               <li class="flex items-center gap-3 text-sm font-medium text-accent">
-                <FiCheck className="flex-shrink-0" /> {t('commercial:compare.val_com_f2')}
+                <FiCheck className="flex-shrink-0" aria-hidden="true" /> {t('commercial:compare.val_com_f2')}
               </li>
             </ul>
             <a href="mailto:support@nyx-app.my.id" class="btn-primary w-full py-4">
-              <FiMail className="mr-2" /> {t('commercial:cta.button')}
+              <FiMail className="mr-2" aria-hidden="true" /> {t('commercial:cta.button')}
             </a>
           </div>
         </section>
@@ -143,28 +143,29 @@ const faqItems = [
           <h2 class="font-display text-3xl md:text-4xl font-bold tracking-tight">{t('commercial:compare.title')}</h2>
         </div>
 
-        <div class="card-neumorphic p-2 md:p-4 overflow-x-auto">
+        <div class="card-neumorphic p-2 md:p-4 overflow-x-auto" role="region" aria-label={t('commercial:compare.title')} tabindex="0">
           <table class="w-full text-left border-separate border-spacing-y-2 md:border-spacing-y-3">
+            <caption class="sr-only">{t('commercial:compare.title')}</caption>
             <thead>
               <tr class="text-xs uppercase tracking-widest">
-                <th class="py-3 px-5 text-text-secondary font-bold">{t('commercial:compare.feature')}</th>
-                <th class="py-3 px-5 font-bold text-text-primary">{t('commercial:compare.col1_title')}</th>
-                <th class="py-3 px-5 font-bold text-accent">{t('commercial:compare.col2_title')}</th>
+                <th scope="col" class="py-3 px-5 text-text-secondary font-bold">{t('commercial:compare.feature')}</th>
+                <th scope="col" class="py-3 px-5 font-bold text-text-primary">{t('commercial:compare.col1_title')}</th>
+                <th scope="col" class="py-3 px-5 font-bold text-accent">{t('commercial:compare.col2_title')}</th>
               </tr>
             </thead>
             <tbody class="text-sm">
               {compareRows.map((row) => (
                 <tr class="hover:-translate-y-0.5 transition-transform duration-300">
-                  <td class="py-4 px-5 font-medium bg-bg-main rounded-l-2xl" style="box-shadow: var(--shadow-neu-icon)">{row.feature}</td>
+                  <th scope="row" class="py-4 px-5 text-left font-medium bg-bg-main rounded-l-2xl" style="box-shadow: var(--shadow-neu-icon)">{row.feature}</th>
                   <td class="py-4 px-5 bg-bg-main" style="box-shadow: var(--shadow-neu-icon)">
-                    {row.agpl.check && <FiCheck className="text-accent" />}
-                    {row.agpl.x && <FiX className="text-text-secondary opacity-30" />}
+                    {row.agpl.check && <><FiCheck className="text-accent" aria-hidden="true" /><span class="sr-only">{t('landing:a11y.supported')}</span></>}
+                    {row.agpl.x && <><FiX className="text-text-secondary opacity-30" aria-hidden="true" /><span class="sr-only">{t('landing:a11y.not_supported')}</span></>}
                     {row.agpl.text && (
-                      <span class={row.agpl.danger ? 'text-red-500/80 font-medium' : row.agpl.muted ? 'text-text-secondary opacity-50' : 'text-text-secondary'}>{row.agpl.text}</span>
+                      <span class={row.agpl.danger ? 'text-red-700 dark:text-red-400 font-medium' : row.agpl.muted ? 'text-text-secondary' : 'text-text-secondary'}>{row.agpl.text}</span>
                     )}
                   </td>
                   <td class="py-4 px-5 bg-bg-main rounded-r-2xl" style="box-shadow: var(--shadow-neu-icon)">
-                    {row.com.check && <FiCheck className="text-accent" />}
+                    {row.com.check && <><FiCheck className="text-accent" aria-hidden="true" /><span class="sr-only">{t('landing:a11y.supported')}</span></>}
                     {row.com.text && <span class={row.com.bold ? 'text-accent font-bold' : 'text-text-secondary'}>{row.com.text}</span>}
                   </td>
                 </tr>
@@ -187,7 +188,7 @@ const faqItems = [
             const Icon = item.icon;
             return (
               <div class="card-neumorphic">
-                <div class="icon-well w-12 h-12 mb-4"><Icon size={22} /></div>
+                <div class="icon-well w-12 h-12 mb-4"><Icon size={22} aria-hidden="true" /></div>
                 <h3 class={`font-display text-xl font-bold mb-3 ${item.tone}`}>{item.title}</h3>
                 <p class="text-sm text-text-secondary leading-relaxed">{item.desc}</p>
               </div>
@@ -216,7 +217,7 @@ const faqItems = [
                       <span class="font-display text-lg">{item.title}</span>
                     </span>
                     <span class="transition group-open:rotate-180 text-accent flex-shrink-0">
-                      <FiChevronDown size={22} />
+                      <FiChevronDown size={22} aria-hidden="true" />
                     </span>
                   </summary>
                   <div class="text-text-secondary px-6 pb-6 pt-0 leading-relaxed">
@@ -240,7 +241,7 @@ const faqItems = [
             </h2>
             <p class="text-lg text-text-secondary mb-10 max-w-2xl mx-auto leading-relaxed">{t('commercial:cta.subtitle')}</p>
             <a href="mailto:support@nyx-app.my.id" class="btn-primary px-10 py-4 text-lg inline-flex">
-              <FiMail className="mr-2" /> {t('commercial:cta.button')}
+              <FiMail className="mr-2" aria-hidden="true" /> {t('commercial:cta.button')}
             </a>
           </div>
         </div>

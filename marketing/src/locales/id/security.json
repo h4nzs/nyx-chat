@@ -8,7 +8,8 @@
   },
   "hero": {
     "title": "Arsitektur Zero-Knowledge",
-    "subtitle": "Privasi bukan fitur — privasi adalah arsitekturnya. Setiap lapisan, dari identitas hingga transport, dirancang agar server secara matematis tidak dapat membaca atau mengaitkan data Anda."
+    "subtitle": "Privasi bukan fitur — privasi adalah arsitekturnya. Setiap lapisan, dari identitas hingga transport, dirancang agar server secara matematis tidak dapat membaca atau mengaitkan data Anda.",
+    "badge": "Zero-knowledge · Pasca-kuantum"
   },
   "threat": {
     "badge": "01 / MODEL ANCAMAN",

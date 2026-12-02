@@ -16,12 +16,14 @@ const description = t('privacy:seo.description');
 const techArticleSchema = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "headline": "NYX Security Architecture & Zero-Knowledge Protocol",
-  "alternativeHeadline": "How NYX protects metadata without storing user identities",
+  "headline": title,
+  "alternativeHeadline": t('privacy:subtitle'),
+  "inLanguage": lang,
   "author": { "@type": "Organization", "name": "NYX Project" },
   "keywords": "Signal Protocol, Argon2, Zero-Knowledge, End-to-End Encryption, Privacy",
-  "articleBody": "NYX uses a Double Ratchet algorithm...",
-  "datePublished": "2026-03-01"
+  "articleBody": t('privacy:subtitle'),
+  "datePublished": "2026-03-01",
+  "dateModified": "2026-11-01"
 });
 
 const navItems = [
@@ -39,18 +41,18 @@ const navItems = [
     <header class="sticky top-0 z-50 bg-bg-surface/80 backdrop-blur-xl border-b border-text-secondary/10">
       <div class="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
         <a href={lang === 'en' ? '/' : langPrefix} class="flex items-center gap-2 text-text-secondary hover:text-accent transition-colors text-sm font-bold tracking-wide uppercase">
-          <FiArrowLeft size={16} /> {t('privacy:back')}
+          <FiArrowLeft size={16} aria-hidden="true" /> {t('privacy:back')}
         </a>
         <div class="font-mono text-[10px] text-text-secondary uppercase tracking-[0.2em] flex items-center gap-2">
-          <span class="icon-well w-7 h-7"><FiShield size={13} /></span>
+          <span class="icon-well w-7 h-7"><FiShield size={13} aria-hidden="true" /></span>
           {t('privacy:title')}
         </div>
       </div>
     </header>
 
-    <main class="max-w-5xl mx-auto px-6 py-12 flex flex-col md:flex-row gap-12 relative">
+    <main id="main-content" class="max-w-5xl mx-auto px-6 py-12 flex flex-col md:flex-row gap-12 relative">
       <aside class="md:w-64 flex-shrink-0 hidden md:block">
-        <nav class="sticky top-28 card-neumorphic-flat p-4 space-y-2" id="toc-nav">
+        <nav aria-label={t('common:a11y.toc')} class="sticky top-28 card-neumorphic-flat p-4 space-y-2" id="toc-nav">
           {navItems.map((item) => (
             <a href={`#${item.id}`} class="nav-link block w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold transition-all duration-300 text-text-secondary hover:bg-bg-surface hover:text-text-primary">
               {item.label}
@@ -71,7 +73,7 @@ const navItems = [
 
         <section id="privacy" class="mb-14 scroll-mt-28 content-section">
           <div class="flex items-center gap-4 mb-6">
-            <div class="icon-well w-12 h-12 flex-shrink-0"><FiLock size={22} /></div>
+            <div class="icon-well w-12 h-12 flex-shrink-0"><FiLock size={22} aria-hidden="true" /></div>
             <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('privacy:privacy.title')}</h2>
           </div>
           <div class="max-w-none text-text-secondary leading-relaxed">
@@ -100,22 +102,22 @@ const navItems = [
 
         <section id="terms" class="mb-14 scroll-mt-28 content-section">
           <div class="flex items-center gap-4 mb-6">
-            <div class="icon-well w-12 h-12 flex-shrink-0"><FiGlobe size={22} /></div>
+            <div class="icon-well w-12 h-12 flex-shrink-0"><FiGlobe size={22} aria-hidden="true" /></div>
             <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('privacy:terms.title')}</h2>
           </div>
           <div class="max-w-none text-text-secondary leading-relaxed">
 
             <div class="bg-red-500/5 border border-red-500/15 rounded-2xl p-6 mb-6">
-              <h3 class="flex items-center gap-2 text-red-500 font-bold mb-2">
-                <FiAlertTriangle /> {t('privacy:terms.liability_title')}
+              <h3 class="flex items-center gap-2 text-red-700 dark:text-red-400 font-bold mb-2">
+                <FiAlertTriangle  aria-hidden="true" /> {t('privacy:terms.liability_title')}
               </h3>
-              <div class="text-sm text-red-600/90 dark:text-red-400/90 leading-relaxed">
+              <div class="text-sm text-red-700 dark:text-red-300 leading-relaxed">
                 <p class="mb-3" set:html={t('privacy:terms.liability_desc')}></p>
 
                 <p class="block mt-3 border-t border-red-500/15 pt-3">
                   {t('privacy:terms.help_guidance')}
                   <a href={`${langPrefix}/help`} class="text-accent underline hover:text-text-primary font-semibold">
-                    {t('common:help')}
+                    {t('common:nav.help')}
                   </a>.
                 </p>
               </div>
@@ -130,7 +132,7 @@ const navItems = [
 
         <section id="licensing" class="mb-14 scroll-mt-28 content-section">
           <div class="flex items-center gap-4 mb-6">
-            <div class="icon-well w-12 h-12 flex-shrink-0"><FiShield size={22} /></div>
+            <div class="icon-well w-12 h-12 flex-shrink-0"><FiShield size={22} aria-hidden="true" /></div>
             <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('privacy:licensing.title')}</h2>
           </div>
           <div class="max-w-none text-text-secondary leading-relaxed">
@@ -152,40 +154,41 @@ const navItems = [
 
         <section id="cookies" class="mb-14 scroll-mt-28 content-section">
           <div class="flex items-center gap-4 mb-6">
-            <div class="icon-well w-12 h-12 flex-shrink-0"><FiDatabase size={22} /></div>
+            <div class="icon-well w-12 h-12 flex-shrink-0"><FiDatabase size={22} aria-hidden="true" /></div>
             <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('privacy:cookies.title')}</h2>
           </div>
           <div class="max-w-none text-text-secondary leading-relaxed">
             <p class="mb-4">{t('privacy:cookies.intro')}</p>
 
-            <div class="card-neumorphic-flat p-2 overflow-x-auto">
+            <div
+              class="card-neumorphic-flat p-2 overflow-x-auto"
+              role="region"
+              aria-label={t('privacy:cookies.title')}
+              tabindex="0"
+            >
               <table class="w-full text-left text-sm whitespace-nowrap">
+                <caption class="sr-only">{t('privacy:cookies.title')}</caption>
                 <thead class="bg-bg-main text-text-secondary text-xs uppercase tracking-wider">
                   <tr>
-                    <th class="p-4 font-bold">{t('privacy:cookies.table_type')}</th>
-                    <th class="p-4 font-bold">{t('privacy:cookies.table_item')}</th>
-                    <th class="p-4 font-bold">{t('privacy:cookies.table_purpose')}</th>
+                    <th scope="col" class="p-4 font-bold">{t('privacy:cookies.table_type')}</th>
+                    <th scope="col" class="p-4 font-bold">{t('privacy:cookies.table_item')}</th>
+                    <th scope="col" class="p-4 font-bold">{t('privacy:cookies.table_purpose')}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-text-secondary/10 text-text-secondary">
                   <tr class="hover:bg-bg-main transition-colors">
-                    <td class="p-4"><span class="px-2 py-1 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs">HttpOnly Cookie</span></td>
+                    <td class="p-4"><span class="px-2 py-1 rounded bg-blue-500/10 text-blue-700 dark:text-blue-400 text-xs">HttpOnly Cookie</span></td>
                     <td class="p-4 font-mono text-accent">at / rt / csrf</td>
                     <td class="p-4">{t('privacy:cookies.cookie_desc')}</td>
                   </tr>
                   <tr class="hover:bg-bg-main transition-colors">
-                    <td class="p-4"><span class="px-2 py-1 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400 text-xs">IndexedDB</span></td>
-                    <td class="p-4 font-mono text-accent">nyx_vault / keys</td>
-                    <td class="p-4">{t('privacy:cookies.idb_keys_desc')}</td>
+                    <td class="p-4"><span class="px-2 py-1 rounded bg-purple-500/10 text-purple-700 dark:text-purple-400 text-xs">SQLite (OPFS)</span></td>
+                    <td class="p-4 font-mono text-accent">/nyx.sqlite3</td>
+                    <td class="p-4">{t('privacy:cookies.sqlite_desc')}</td>
                   </tr>
                   <tr class="hover:bg-bg-main transition-colors">
-                    <td class="p-4"><span class="px-2 py-1 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400 text-xs">IndexedDB</span></td>
-                    <td class="p-4 font-mono text-accent">shadow_vault</td>
-                    <td class="p-4">{t('privacy:cookies.idb_vault_desc')}</td>
-                  </tr>
-                  <tr class="hover:bg-bg-main transition-colors">
-                    <td class="p-4"><span class="px-2 py-1 rounded bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs">Persistent Storage</span></td>
-                    <td class="p-4 font-mono text-accent">deviceId / installationId</td>
+                    <td class="p-4"><span class="px-2 py-1 rounded bg-orange-500/10 text-orange-800 dark:text-orange-300 text-xs">localStorage</span></td>
+                    <td class="p-4 font-mono text-accent">nyx_installation_id</td>
                     <td class="p-4">{t('privacy:cookies.id_desc')}</td>
                   </tr>
                 </tbody>
@@ -196,7 +199,7 @@ const navItems = [
 
         <section id="security" class="mb-14 scroll-mt-28 content-section">
           <div class="flex items-center gap-4 mb-6">
-            <div class="icon-well w-12 h-12 flex-shrink-0"><FiShield size={22} /></div>
+            <div class="icon-well w-12 h-12 flex-shrink-0"><FiShield size={22} aria-hidden="true" /></div>
             <h2 class="font-display text-2xl md:text-3xl font-bold tracking-tight">{t('privacy:security.title')}</h2>
           </div>
           <div class="max-w-none text-text-secondary leading-relaxed">

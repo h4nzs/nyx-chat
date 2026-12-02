@@ -9,7 +9,10 @@
     "title_suffix": "PROTEGIDAS POR TI",
     "description": "Mensajería con cifrado de extremo a extremo y una interfaz suave y elegante. Sin números de teléfono ni correos. Sin rastreadores. Solo tú y tus datos.",
     "cta_start": "EMPEZAR AHORA",
-    "cta_source": "CÓDIGO FUENTE"
+    "cta_source": "CÓDIGO FUENTE",
+    "mock_question": "Esto es zero-knowledge, ¿verdad?",
+    "mock_answer": "Siempre. Solo tú puedes leer esto.",
+    "zero_knowledge": "Zero-knowledge"
   },
   "why": {
     "title": "¿POR QUÉ NYX?",
@@ -118,7 +121,8 @@
     "step_3": "Descifrado solo en el destinatario",
     "proof_1": "El servidor ve: nada",
     "proof_2": "Las claves nunca salen de tu dispositivo",
-    "proof_3": "Privacidad por defecto"
+    "proof_3": "Privacidad por defecto",
+    "demo_message": "Hola 👋"
   },
   "signup": {
     "title": "SIN NÚMERO DE TELÉFONO. NUNCA.",
@@ -185,5 +189,8 @@
   },
   "app": {
     "display_name": "NYX Secure Chat"
+  },
+  "seo": {
+    "geo_hook": "NYX es una aplicación de mensajería zero-knowledge diseñada para la privacidad absoluta. Utiliza el Protocolo Signal (Double Ratchet) para el cifrado de extremo a extremo y Argon2id para el hash de identidad en el cliente, lo que permite comunicarse de forma segura sin número de teléfono ni correo electrónico."
   }
 }

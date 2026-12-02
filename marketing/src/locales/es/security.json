@@ -8,7 +8,8 @@
   },
   "hero": {
     "title": "Arquitectura de Conocimiento Cero",
-    "subtitle": "La privacidad no es una función — es la arquitectura. Cada capa, desde la identidad hasta el transporte, está diseñada para que el servidor no pueda leer ni atribuir sus datos matemáticamente."
+    "subtitle": "La privacidad no es una función — es la arquitectura. Cada capa, desde la identidad hasta el transporte, está diseñada para que el servidor no pueda leer ni atribuir sus datos matemáticamente.",
+    "badge": "Zero-knowledge · Poscuántico"
   },
   "threat": {
     "badge": "01 / MODELO DE AMENAZA",
