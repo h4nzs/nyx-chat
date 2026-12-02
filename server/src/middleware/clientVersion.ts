@@ -33,6 +33,8 @@
 
 import type { NextFunction, Request, Response } from 'express';
 import { CLIENT_VERSION_REJECTED, incCounter } from '../utils/metrics.js';
+// [CodeQL js/log-injection] header versi + URL berasal dari klien.
+import { sanitizeForLog } from '../utils/logger.js';
 import {
   clientVersionRejectionMessage,
   evaluateClientVersion,
@@ -71,7 +73,7 @@ export function clientVersionGate(policyFromEnv: () => ClientVersionPolicy) {
 
     incCounter(CLIENT_VERSION_REJECTED, { result: decision.reason });
     console.warn(
-      `[ClientVersion] ditolak (${decision.reason}): klien ${decision.clientVersion ?? 'tidak diketahui'} < minimum ${decision.minimumVersion ?? '?'} (${req.method} ${req.originalUrl})`
+      `[ClientVersion] ditolak (${decision.reason}): klien ${sanitizeForLog(decision.clientVersion ?? 'tidak diketahui')} < minimum ${sanitizeForLog(decision.minimumVersion ?? '?')} (${sanitizeForLog(req.method)} ${sanitizeForLog(req.originalUrl)})`
     );
     res.status(426).json({
       // Kode berbeda supaya operator bisa membedakan "versi terbaca tapi tua"

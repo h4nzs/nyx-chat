@@ -39,6 +39,17 @@ let inflight: Promise<void> | null = null;
 
 export const useSystemStore = create<SystemState>((set) => {
   const run = async (): Promise<void> => {
+    // Perangkat tanpa jaringan bukan bukti server mati. Overlay `ServerDownPage`
+    // adalah dialog modal (`showModal` → latar inert) yang menutupi composer,
+    // padahal composer itulah jalur antrean offline — E2E `offlineQueue` gagal
+    // karena Enter mendarat di tombol "Try again" milik overlay, bukan di form.
+    // Saat offline tetap andalkan banner koneksi + placeholder composer; polling
+    // 60 dtk di App.tsx memeriksa lagi setelah jaringan kembali.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      set({ serverUnreachable: false });
+      return;
+    }
+
     let data: SystemStatusResponse | undefined;
     try {
       data = await fetchStatus();
