@@ -14,6 +14,25 @@ jadi perbandingan itu tidak bisa membuktikan kunci perangkat lama. Pin QR adalah
 saluran luar-jalur yang sudah ada, tidak bergantung pada KT, dan menutup kelas
 serangan ini sepenuhnya. Tidak ada keputusan produk yang tertinggal.
 
+## Keputusan akhir (2026-12-03): tetap pin QR, tanpa API histori KT
+
+Referensi Signal (`~/signal/key-transparency-server`,
+`tree/transparency/transparency.go`) memeriksa: `Tree.Search` selalu memakai
+`t.prefixTree.Search(t.latest.TreeSize, …)` dan `latestUpdatePosition`;
+`Consistency.last` hanya memengaruhi proof konsistensi menuju head terbaru,
+bukan nilai yang dikembalikan. Jadi API `/search` yang ada hanya membuktikan
+nilai TERBARU — memang tidak ada endpoint histori di upstream.
+
+Menambah API histori di salinan kita (`server/kt-query/v2/transparency`) mungkin
+secara teknis (prefix tree menerima `treeSize`), tetapi butuh endpoint baru,
+dukungan verifier WASM untuk head historis, penentuan tree size pra-approve,
+dan jalur baca KT kedua — sementara nilai keamanannya untuk ancaman ini nol di
+atas pin QR: penyerang yang bisa membuat QR dengan kunci palsu adalah perangkat
+lama yang sudah dikuasai (dan sudah memegang seluruh riwayat), sedangkan server
+tetap tidak bisa memalsukan pin maupun bukti KT.
+
+Pemilik memilih **mempertahankan pin QR**. Tidak ada perubahan kode lanjutan.
+
 ## Masih terbuka
 
 - E2E `deviceLinking.spec.ts` belum dijalankan (butuh stack + R2).
