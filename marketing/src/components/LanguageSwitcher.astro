@@ -36,7 +36,7 @@ const containerClass = isAbsolute ? 'absolute top-4 right-4 z-50' : 'relative z-
     <summary
       class="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-2xl bg-bg-surface px-3 py-2 text-sm font-bold text-text-primary transition-all [&::-webkit-details-marker]:hidden"
       style="box-shadow: var(--shadow-neu-icon)"
-      aria-label={`${label}: ${current.label}`}
+      aria-label={`${label}: ${current.label}, ${current.short}`}
     >
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-accent">
         <circle cx="12" cy="12" r="10"></circle>
