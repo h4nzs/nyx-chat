@@ -506,6 +506,8 @@ function makeCtxForBatch(opts: {
       },
     },
     messageStatus: {
+      // [PASS-16] Bukti peserta: cek receipt lama (tidak ada) lalu SessionKey.
+      findFirst: async () => null,
       findMany: async () => opts.existingStatuses ?? [],
       upsert: async ({ where, create, update }: {
         where: { messageId_userId: { messageId: string; userId: string } };
@@ -516,6 +518,8 @@ function makeCtxForBatch(opts: {
         return {};
       },
     },
+    userHiddenConversation: { findMany: async () => [] },
+    sessionKey: { findFirst: async () => ({ id: 'sk-1' }) },
   };
   base.ctx.prisma = prisma as unknown as RealtimeContext['prisma'];
   return { ...base, upserts, ttlUpdates };
@@ -831,12 +835,16 @@ test('T3a singular: pengirim tidak me-receipt pesannya sendiri (senderId === pse
       updateMany: async () => ({ count: 0 }),
     },
     messageStatus: {
+      // [PASS-16] Bukti peserta untuk receipt (lihat gate di handler).
+      findFirst: async () => null,
       findUnique: async () => null,
       upsert: async ({ where }: { where: { messageId_userId: { userId: string } } }) => {
         upsertCalls.push({ userId: where.messageId_userId.userId, status: 'READ' });
         return {};
       },
     },
+    userHiddenConversation: { findMany: async () => [] },
+    sessionKey: { findFirst: async () => ({ id: 'sk-1' }) },
   } as unknown as RealtimeContext['prisma'];
 
   await handleKeySync(base.ctx, 'u-real', 'd1', {

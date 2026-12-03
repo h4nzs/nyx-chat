@@ -88,6 +88,7 @@ import { incCounter, SECURITY_BLOCKS } from '../utils/metrics.js';
 // [AUDIT 2026-10-24] Batas khusus GUEST (identitas burner bisa dibuat berulang)
 // dan index room per-user supaya pembersihan disconnect tidak memindai keyspace.
 import { isEphemeralGuestSubject } from '../utils/sessionUtils.js';
+import { burnerHostKey, BURNER_TERMINATED_TTL_SECONDS } from '../utils/burnerRooms.js';
 import {
   BURNER_EVENT_RATE_LIMIT,
   GUEST_CHAT_RATE_LIMIT,
@@ -1155,14 +1156,27 @@ export async function handleKeySync(
       case 'burner:destroy': {
         const { roomId } = data as { roomId: string };
         if (!roomId) return;
+
+        // [AUDIT PASS 16] Hanya host pemilik room (dibuat lewat API) yang boleh
+        // destroy. `hostUserId` dari payload TIDAK dipakai: guest juga tahu /
+        // bisa memalsukannya. Baris host hilang/kedaluwarsa = fail-closed.
+        const hostTag = await ctx.redisClient.get(burnerHostKey(roomId));
+        if (!hostTag || hostTag !== identityTag(userId)) {
+          if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'NOT_HOST' });
+          return;
+        }
+
         // Set SEBELUM menyiarkan: guest yang membuka halaman tepat setelah ini
         // harus melihat status terminated, bukan room hidup.
-        await ctx.redisClient.set(`burner:terminated:${roomId}`, "1", { EX: 86400 });
+        await ctx.redisClient.set(`burner:terminated:${roomId}`, "1", { EX: BURNER_TERMINATED_TTL_SECONDS });
         const members = await openIdentityMembers(await ctx.pubClient.sMembers(`burner:room:${roomId}`));
         for (const memberId of members) {
            await ctx.sendJsonToUser(memberId, TransportOpCode.KEY_SYNC, { event: 'burner:terminated', data: { roomId } });
         }
         await ctx.pubClient.del(`burner:room:${roomId}`);
+        // Room selesai: baris host tidak diperlukan lagi (status terminated
+        // tetap disimpan untuk gerbang REST).
+        await ctx.redisClient.del(burnerHostKey(roomId)).catch(() => {});
         // ACK ke host: `notified` memperlihatkan berapa sesi yang benar-benar
         // dijangkau. Angka 0 bukan kegagalan destroy (status tetap tersimpan
         // untuk gerbang REST), tapi berguna saat mendiagnosis guest yang putus.
@@ -1267,6 +1281,23 @@ async function handleMessageStatusUpdate(
     // pembaca (`conversationScopedTag`) dihitung untuk percakapan pilihan
     // pengirim event — baris status nyasar ke tag percakapan lain.
     if (msg.conversationId !== conversationId) return;
+
+    // [AUDIT PASS 16] Bukti peserta SEBELUM menulis status: receipt palsu bisa
+    // memperpendek TTL pesan 1:1 (READ_DELETE_GRACE_MS) dan mengirim notifikasi
+    // palsu. `isConversationParticipant` hanya memakai bukti yang dipegang
+    // server (keanggotaan, receipt lama, atau SessionKey perangkat), bukan id
+    // dari payload. Keputusan pemilik: percakapan tanpa bukti apa pun tidak
+    // menerima receipt — tidak ada jalur bootstrap lewat receipt itu sendiri.
+    const participantDb = ctx.prisma as unknown as ConversationParticipantDb;
+    const isParticipant = await isConversationParticipant(
+      participantDb,
+      conversationId,
+      userId,
+    ).catch(() => false);
+    if (!isParticipant) {
+      console.warn('[Security] Receipt ditolak — pembaca bukan peserta terbukti:', sanitizeForLog(userId));
+      return;
+    }
     // [docs/28 Tier 4] nilai ter-seal dibuka sebelum dibandingkan dengan userId.
     const openedSenderId = await openSenderId(msg.senderId);
 
@@ -1386,6 +1417,18 @@ async function handleMessageStatusBatchUpdate(
     // percakapan payload sebelum tag pembaca dihitung dari `conversationId`.
     const scopedRows = rows.filter((row) => row.conversationId === conversationId);
     if (scopedRows.length === 0) return;
+
+    // [AUDIT PASS 16] Bukti peserta yang sama dengan jalur per-pesan — tanpa
+    // ini siapa pun yang tahu satu messageId bisa menulis receipt/TTL.
+    const isParticipant = await isConversationParticipant(
+      ctx.prisma as unknown as ConversationParticipantDb,
+      conversationId,
+      userId,
+    ).catch(() => false);
+    if (!isParticipant) {
+      console.warn('[Security] Batch receipt ditolak — pembaca bukan peserta terbukti:', sanitizeForLog(userId));
+      return;
+    }
     // [docs/28 Tier 4] buka senderId ter-seal sebelum dibandingkan/dirutekan.
     const messages = await Promise.all(
       scopedRows.map(async (m) => ({ ...m, senderId: await openSenderId(m.senderId) }))

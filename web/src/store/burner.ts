@@ -625,12 +625,13 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       await waitForTransportConnected(3000);
     }
     if (transportClient.connected) {
-      const myUserId = useAuthStore.getState().user?.id;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 3000);
+        // [PASS-16] Otorisasi host ditentukan server dari baris `burner:host`
+        // (room dibuat lewat `POST /api/burner/rooms`), bukan dari payload.
         transportClient.sendEvent(
           'burner:destroy',
-          { roomId, hostUserId: myUserId },
+          { roomId },
           () => { clearTimeout(timer); resolve(); },
         );
       });
@@ -647,7 +648,11 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
 // Utility to generate a burner link for the Host
 export async function generateBurnerLink(): Promise<string> {
   const sodium = await getSodiumLib();
-  const roomId = `burner_${sodium.to_hex(sodium.randombytes_buf(16))}`;
+
+  // [AUDIT PASS 16] Room dibuat SERVER supaya host bisa diikat dan hanya host
+  // yang boleh destroy. Dulu `roomId` dibuat lokal + dibawa di link, sehingga
+  // semua guest (pemegang link) bisa mengakhiri room.
+  const { roomId } = await api<{ roomId: string }>('/api/burner/rooms', { method: 'POST' });
   
   // Host keys
   const authStore = useAuthStore.getState();

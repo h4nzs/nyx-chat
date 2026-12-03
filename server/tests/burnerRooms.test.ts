@@ -29,8 +29,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { TransportOpCode } from '@nyx/shared';
 import { handleKeySync, type RealtimeContext } from '../src/network/realtimeHandlers.js';
-import { sealIdentity } from '../src/utils/redisIdentity.js';
-import { burnerTerminatedKey, isValidBurnerRoomId } from '../src/routes/burner.js';
+import { identityTag, sealIdentity } from '../src/utils/redisIdentity.js';
+import { burnerHostKey, burnerTerminatedKey, isValidBurnerRoomId } from '../src/utils/burnerRooms.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const readSrc = (p: string) => readFileSync(path.join(here, p), 'utf8');
@@ -193,6 +193,8 @@ test('burner:destroy → status disimpan, semua anggota diberi burner:terminated
   const guestA = await sealIdentity('guest_a');
   const guestB = await sealIdentity('guest_b');
   state.sets.set(`burner:room:${ROOM}`, new Set([guestA, guestB]));
+  // [PASS-16] Room dibuat lewat API → baris host ada sebelum destroy.
+  state.keys.set(burnerHostKey(ROOM), identityTag('host_1'));
 
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd1', data: { roomId: ROOM } });
 
@@ -208,8 +210,29 @@ test('burner:destroy → status disimpan, semua anggota diberi burner:terminated
 
 test('burner:destroy untuk room tanpa anggota tetap ACK (status tetap tersimpan untuk gerbang REST)', async () => {
   const { ctx, state } = makeCtx();
+  state.keys.set(burnerHostKey(ROOM), identityTag('host_1'));
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd2', data: { roomId: ROOM } });
 
   assert.equal(state.keys.get(burnerTerminatedKey(ROOM)), '1');
   assert.equal(ackData(state, 'd2').notified, 0);
+});
+
+test('PASS-16: guest tidak bisa destroy room milik host', async () => {
+  const { ctx, state } = makeCtx();
+  state.keys.set(burnerHostKey(ROOM), identityTag('host_1'));
+  state.sets.set(`burner:room:${ROOM}`, new Set([await sealIdentity('guest_a')]));
+
+  await handleKeySync(ctx, 'guest_a', 'gdev', { event: 'burner:destroy', msgId: 'd3', data: { roomId: ROOM } });
+
+  assert.equal(state.keys.get(burnerTerminatedKey(ROOM)), undefined, 'room tidak boleh ditandai terminated');
+  assert.equal(state.relays.filter((r) => r.event === 'burner:terminated').length, 0);
+  assert.equal(ackData(state, 'd3').error, 'NOT_HOST');
+});
+
+test('PASS-16: room tanpa baris host (dibuat klien lama) menolak destroy', async () => {
+  const { ctx, state } = makeCtx();
+  await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd4', data: { roomId: ROOM } });
+
+  assert.equal(state.keys.get(burnerTerminatedKey(ROOM)), undefined);
+  assert.equal(ackData(state, 'd4').error, 'NOT_HOST');
 });

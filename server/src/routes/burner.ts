@@ -19,24 +19,40 @@
 import { Router } from 'express';
 import { redisClient } from '../lib/redis.js';
 import { requireAuth } from '../middleware/auth.js';
+import { generalLimiter } from '../middleware/rateLimiter.js';
 import { ApiError } from '../utils/errors.js';
+import { identityTag } from '../utils/redisIdentity.js';
+import {
+  BURNER_HOST_TTL_SECONDS,
+  burnerHostKey,
+  burnerTerminatedKey,
+  isValidBurnerRoomId,
+  newBurnerRoomId,
+} from '../utils/burnerRooms.js';
 
 const router = Router();
 
-/** Key Redis yang dipakai juga oleh `realtimeHandlers` saat destroy. */
-export function burnerTerminatedKey(roomId: string): string {
-  return `burner:terminated:${roomId}`;
-}
-
 /**
- * Bentuk room id yang dibuat `generateBurnerLink()`: `burner_` + hex 32.
- * Divalidasi supaya endpoint ini tidak bisa dipakai memanggil key Redis
- * sembarang (`burner:room:*`, key internal lain) dan supaya panjang key
- * terbatas — fail-closed, bukan sanitasi longgar.
+ * [AUDIT PASS 16] Buat room burner di server.
+ *
+ * Sebelumnya room id dibuat di klien dan dibawa di link, jadi server tidak
+ * punya cara membedakan host dari guest: siapa pun yang memegang link bisa
+ * mengirim `burner:destroy`. Sekarang id lahir di server dan host diikat lewat
+ * `identityTag` (tanpa userId mentah di Redis). Destroy fail-closed bila baris
+ * host tidak ada.
  */
-export function isValidBurnerRoomId(roomId: unknown): roomId is string {
-  return typeof roomId === 'string' && /^burner_[A-Za-z0-9]{1,64}$/.test(roomId);
-}
+router.post('/rooms', requireAuth, generalLimiter, async (req, res, next) => {
+  try {
+    if (!req.user) throw new ApiError(401, 'Authentication required.');
+    const roomId = newBurnerRoomId();
+    await redisClient.set(burnerHostKey(roomId), identityTag(req.user.id), {
+      EX: BURNER_HOST_TTL_SECONDS,
+    });
+    res.status(201).json({ roomId });
+  } catch (e) {
+    next(e);
+  }
+});
 
 router.get('/:roomId/status', requireAuth, async (req, res, next) => {
   try {

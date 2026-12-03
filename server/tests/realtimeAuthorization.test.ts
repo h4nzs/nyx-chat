@@ -368,7 +368,7 @@ test('F-02: anggota grup boleh menulis envelove kunci', async () => {
 // PASS-16 — receipt harus menunjuk percakapan tempat pesan berada
 // ============================================================================
 
-function makeReceiptCtx (messageConversationId: string) {
+function makeReceiptCtx (messageConversationId: string, participant = true) {
   let statusUpserts = 0;
   let ttlUpdates = 0;
   const messageRow = {
@@ -384,12 +384,14 @@ function makeReceiptCtx (messageConversationId: string) {
       updateMany: async () => { ttlUpdates += 1; return { count: 1 }; },
     },
     messageStatus: {
+      // [PASS-16] Bukti peserta: cek receipt lama (tidak ada), lalu SessionKey.
+      findFirst: async () => null,
       findUnique: async () => null,
       findMany: async () => [],
       upsert: async () => { statusUpserts += 1; return {}; },
     },
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
-    sessionKey: { findFirst: async () => null },
+    sessionKey: { findFirst: async () => (participant ? { id: 'sk-1' } : null) },
   };
   return { ...makeCtx(prisma), counters: () => ({ statusUpserts, ttlUpdates }) };
 }
@@ -411,6 +413,20 @@ test('PASS-16: batch mark_as_read membuang pesan dari percakapan lain', async ()
     event: 'messages:mark_as_read',
     msgId: 'evt-r2',
     data: { conversationId: 'c-pilihan-penyerang', messageIds: ['m1'] },
+  });
+
+  assert.deepEqual(counters(), { statusUpserts: 0, ttlUpdates: 0 });
+});
+
+test('PASS-16: pembaca tanpa bukti peserta tidak bisa menulis receipt/TTL', async () => {
+  // Keputusan pemilik: percakapan tanpa bukti apa pun (tanpa keanggotaan,
+  // receipt lama, atau SessionKey) TIDAK memberi jalur bootstrap lewat receipt
+  // itu sendiri. Id pesan yang bocor tidak cukup.
+  const { ctx, counters } = makeReceiptCtx('c-real', false);
+  await handleKeySync(ctx, 'u-stranger', 'd1', {
+    event: 'message:mark_read',
+    msgId: 'evt-r0',
+    data: { conversationId: 'c-real', messageId: 'm1', targetRecipient: 'u-victim' },
   });
 
   assert.deepEqual(counters(), { statusUpserts: 0, ttlUpdates: 0 });
