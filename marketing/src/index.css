@@ -287,7 +287,6 @@
   body {
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
   }
 
   /* Elegant serif display helper */
@@ -336,11 +335,6 @@
     filter: blur(80px);
     opacity: 0.55;
     pointer-events: none;
-  }
-
-  /* Smooth theme transition */
-  html, body {
-    transition: background-color 0.4s ease, color 0.4s ease;
   }
 }
 

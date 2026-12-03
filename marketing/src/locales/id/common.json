@@ -180,8 +180,8 @@
     "toc": "Di halaman ini"
   },
   "theme": {
-    "switch_to_dark": "Ganti ke tema gelap",
-    "switch_to_light": "Ganti ke tema terang",
+    "label": "Tema",
+    "system": "Sistem",
     "dark": "Gelap",
     "light": "Terang"
   }

@@ -180,8 +180,8 @@
     "toc": "En esta página"
   },
   "theme": {
-    "switch_to_dark": "Cambiar al tema oscuro",
-    "switch_to_light": "Cambiar al tema claro",
+    "label": "Tema",
+    "system": "Sistema",
     "dark": "Oscuro",
     "light": "Claro"
   }

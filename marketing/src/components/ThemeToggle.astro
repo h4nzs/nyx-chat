@@ -1,74 +1,168 @@
 ---
 // marketing/src/components/ThemeToggle.astro
-// Tombol tema tanpa island React: <script> kecil, status disinkronkan saat init.
+// Dropdown native (<details>) dengan tiga pilihan: System, Light, Dark.
+// "System" tidak menyimpan apa pun — CSS `@media (prefers-color-scheme)`
+// yang menentukan, jadi perubahan tema OS langsung diikuti.
 interface Props {
-  switchToDark?: string;
-  switchToLight?: string;
-  darkLabel?: string;
+  label?: string;
+  systemLabel?: string;
   lightLabel?: string;
+  darkLabel?: string;
 }
 
 const {
-  switchToDark = 'Switch to dark theme',
-  switchToLight = 'Switch to light theme',
-  darkLabel = 'Dark',
+  label = 'Theme',
+  systemLabel = 'System',
   lightLabel = 'Light',
+  darkLabel = 'Dark',
 } = Astro.props;
 ---
 
-<button
-  id="theme-toggle"
-  type="button"
-  aria-label={switchToDark}
-  data-switch-to-dark={switchToDark}
-  data-switch-to-light={switchToLight}
-  data-dark-label={darkLabel}
-  data-light-label={lightLabel}
-  class="flex min-h-11 min-w-11 items-center justify-center gap-2 px-3 py-2 rounded-2xl bg-bg-surface text-text-primary transition-all font-bold text-sm cursor-pointer active:translate-y-px"
-  style="box-shadow: var(--shadow-neu-icon)"
+<details
+  class="group relative"
+  data-theme-toggle
+  data-label-theme={label}
+  data-label-system={systemLabel}
+  data-label-light={lightLabel}
+  data-label-dark={darkLabel}
 >
-  <svg data-icon="moon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-accent">
-    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-  </svg>
-  <svg data-icon="sun" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden text-accent">
-    <circle cx="12" cy="12" r="4"></circle>
-    <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
-  </svg>
-  <span class="hidden sm:inline" data-label>{darkLabel}</span>
-</button>
+  <summary
+    class="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-2xl bg-bg-surface px-3 py-2 text-sm font-bold text-text-primary transition-all [&::-webkit-details-marker]:hidden"
+    style="box-shadow: var(--shadow-neu-icon)"
+    aria-label={label}
+  >
+    <svg data-icon="system" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-accent">
+      <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+      <path d="M8 21h8M12 17v4"></path>
+    </svg>
+    <svg data-icon="light" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden text-accent">
+      <circle cx="12" cy="12" r="4"></circle>
+      <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+    </svg>
+    <svg data-icon="dark" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden text-accent">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+    </svg>
+    <span class="hidden sm:inline" data-label>{systemLabel}</span>
+  </summary>
+
+  <ul
+    class="absolute right-0 z-[100] mt-2 min-w-[180px] rounded-2xl bg-bg-surface p-2"
+    style="box-shadow: var(--shadow-neu-flat)"
+  >
+    <li>
+      <button
+        type="button"
+        data-theme-option="system"
+        aria-pressed="true"
+        class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm text-text-primary transition-colors hover:text-accent"
+      >
+        <span>{systemLabel}</span>
+        <svg data-check aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="text-accent">
+          <path d="M20 6 9 17l-5-5"></path>
+        </svg>
+      </button>
+    </li>
+    <li>
+      <button
+        type="button"
+        data-theme-option="light"
+        aria-pressed="false"
+        class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm text-text-primary transition-colors hover:text-accent"
+      >
+        <span>{lightLabel}</span>
+        <svg data-check aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="hidden text-accent">
+          <path d="M20 6 9 17l-5-5"></path>
+        </svg>
+      </button>
+    </li>
+    <li>
+      <button
+        type="button"
+        data-theme-option="dark"
+        aria-pressed="false"
+        class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm text-text-primary transition-colors hover:text-accent"
+      >
+        <span>{darkLabel}</span>
+        <svg data-check aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="hidden text-accent">
+          <path d="M20 6 9 17l-5-5"></path>
+        </svg>
+      </button>
+    </li>
+  </ul>
+</details>
 
 <script>
-  const btn = document.getElementById('theme-toggle') as HTMLButtonElement | null;
-  if (btn) {
-    const darkLabel = btn.dataset.darkLabel || 'Dark';
-    const lightLabel = btn.dataset.lightLabel || 'Light';
-    const switchToDark = btn.dataset.switchToDark || 'Switch to dark theme';
-    const switchToLight = btn.dataset.switchToLight || 'Switch to light theme';
-    const moon = btn.querySelector<SVGElement>('[data-icon="moon"]');
-    const sun = btn.querySelector<SVGElement>('[data-icon="sun"]');
-    const label = btn.querySelector<HTMLElement>('[data-label]');
+  type ThemeMode = 'system' | 'light' | 'dark';
 
-    // Label menyebut aksi berikutnya ("Switch to light theme"), jadi tombol ini
-    // tombol aksi biasa — tanpa `aria-pressed`. Dulu keduanya dipakai bersama
-    // sehingga pembaca layar mengumumkan "Switch to light theme, pressed".
-    const sync = (theme: 'light' | 'dark') => {
-      const dark = theme === 'dark';
-      btn.setAttribute('aria-label', dark ? switchToLight : switchToDark);
-      btn.setAttribute('title', dark ? switchToLight : switchToDark);
-      moon?.classList.toggle('hidden', dark);
-      sun?.classList.toggle('hidden', !dark);
-      if (label) label.textContent = dark ? lightLabel : darkLabel;
+  const root = document.querySelector<HTMLElement>('[data-theme-toggle]');
+  if (root) {
+    const details = root as HTMLDetailsElement;
+    const summary = root.querySelector<HTMLElement>('summary');
+    const label = root.querySelector<HTMLElement>('[data-label]');
+    const labels: Record<ThemeMode, string> = {
+      system: root.dataset.labelSystem || 'System',
+      light: root.dataset.labelLight || 'Light',
+      dark: root.dataset.labelDark || 'Dark',
+    };
+    const themeLabel = root.dataset.labelTheme || 'Theme';
+    const icons: Record<ThemeMode, SVGElement | null> = {
+      system: root.querySelector('[data-icon="system"]'),
+      light: root.querySelector('[data-icon="light"]'),
+      dark: root.querySelector('[data-icon="dark"]'),
+    };
+    const options = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-theme-option]'));
+
+    const readMode = (): ThemeMode => {
+      try {
+        const stored = localStorage.getItem('nyx_theme');
+        if (stored === 'light' || stored === 'dark') return stored;
+      } catch {}
+      return 'system';
     };
 
-    sync(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+    const sync = (mode: ThemeMode) => {
+      if (label) label.textContent = labels[mode];
+      summary?.setAttribute('aria-label', `${themeLabel}: ${labels[mode]}`);
+      for (const key of Object.keys(icons) as ThemeMode[]) {
+        icons[key]?.classList.toggle('hidden', key !== mode);
+      }
+      for (const option of options) {
+        const active = option.dataset.themeOption === mode;
+        option.setAttribute('aria-pressed', String(active));
+        option.querySelector('[data-check]')?.classList.toggle('hidden', !active);
+      }
+    };
 
-    btn.addEventListener('click', () => {
-      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
+    const apply = (mode: ThemeMode) => {
       try {
-        localStorage.setItem('nyx_theme', next);
+        if (mode === 'system') localStorage.removeItem('nyx_theme');
+        else localStorage.setItem('nyx_theme', mode);
       } catch {}
-      sync(next);
+      // Tanpa atribut, CSS media query yang mengikuti OS — termasuk saat OS
+      // berubah selagi halaman terbuka.
+      if (mode === 'system') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', mode);
+      sync(mode);
+    };
+
+    for (const option of options) {
+      option.addEventListener('click', () => {
+        apply(option.dataset.themeOption as ThemeMode);
+        details.open = false;
+        summary?.focus();
+      });
+    }
+
+    sync(readMode());
+
+    document.addEventListener('click', (event) => {
+      if (details.open && !root.contains(event.target as Node)) details.open = false;
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && details.open) {
+        details.open = false;
+        summary?.focus();
+      }
     });
   }
 </script>

@@ -33,19 +33,19 @@ const skipLabel = t('common:skip_to_content');
       lang={lang}
     />
     <script is:inline>
-      // Theme init: baca preferensi tersimpan sebelum paint; tanpa simpanan → ikuti OS.
+      // Theme init: hanya pasang data-theme bila pengguna memilih light/dark.
+      // Tanpa atribut → CSS `prefers-color-scheme` mengikuti OS, termasuk saat
+      // preferensi OS berubah selagi halaman terbuka.
       (function () {
         var stored = null;
-        var dark = false;
         try {
           stored = localStorage.getItem('nyx_theme');
-          dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         } catch {}
-        var theme = stored === 'dark' || stored === 'light' ? stored : dark ? 'dark' : 'light';
-        // `color-scheme` sengaja tidak diubah di sini: CSS `html[data-theme]`
-        // sudah menetapkannya, dan meta tetap `light dark` supaya UA tidak
-        // mengunci satu skema sebelum/sesudah JS berjalan.
-        document.documentElement.setAttribute('data-theme', theme);
+        if (stored === 'light' || stored === 'dark') {
+          document.documentElement.setAttribute('data-theme', stored);
+        } else {
+          document.documentElement.removeAttribute('data-theme');
+        }
       })();
     </script>
   </head>

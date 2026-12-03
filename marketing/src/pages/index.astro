@@ -84,7 +84,7 @@ const landingSchema = JSON.stringify({
 <MainLayout title={title} description={description} canonicalUrl={Astro.url.pathname} schemaMarkup={landingSchema}>
   <div class="min-h-screen font-sans text-text-primary relative overflow-x-clip">
     <!-- ================= HEADER ================= -->
-    <header class="px-4 sm:px-6 lg:px-10 py-5 sm:py-6 max-w-7xl mx-auto flex justify-between items-center gap-3 animate-fade-in">
+    <header class="relative z-50 px-4 sm:px-6 lg:px-10 py-5 sm:py-6 max-w-7xl mx-auto flex justify-between items-center gap-3 animate-fade-in">
       <a href={`${langPrefix}/`} class="flex items-center gap-2 sm:gap-3 group shrink-0">
         <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-bg-surface flex items-center justify-center transition-transform duration-300 group-hover:scale-105" style="box-shadow: var(--shadow-neu-icon)">
           <img src="/pwa-192x192.png" alt="" class="w-6 h-6 rounded-lg" />
@@ -97,8 +97,8 @@ const landingSchema = JSON.stringify({
         </a>
         <LanguageSwitcher currentLangCode={lang} isAbsolute={false} />
         <ThemeToggle
-          switchToDark={t('common:theme.switch_to_dark')}
-          switchToLight={t('common:theme.switch_to_light')}
+          label={t('common:theme.label')}
+          systemLabel={t('common:theme.system')}
           darkLabel={t('common:theme.dark')}
           lightLabel={t('common:theme.light')}
         />
