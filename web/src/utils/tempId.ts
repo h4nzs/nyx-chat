@@ -76,7 +76,7 @@ export const generateTempId = (): number => {
     counter = Math.floor(Math.random() * TEMP_ID_COUNTER_MASK); // 0..1023, hindari tepat maksimum
   }
 
-  // 53-bit total: 32 (detik) + 10 (counter) + 11 (random) = 53. Aman.
+  // 53-bit total: 32 (detik) + 12 (counter) + 9 (random) = 53. Aman.
   return (
     (nowSeconds * (1 << (TEMP_ID_COUNTER_BITS + TEMP_ID_RANDOM_BITS))) +
     (counter << TEMP_ID_RANDOM_BITS) +
