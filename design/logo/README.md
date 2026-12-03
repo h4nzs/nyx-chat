@@ -16,7 +16,7 @@ boleh muncul di titik temu X — kalau dipakai di tempat lain, idenya hilang.
 | `nyx-wordmark-void-reversed.svg` | versi putih di atas gelap | header gelap, iklan |
 | `nyx-mark.svg` | glyph X hitam + lubang (bbox ketat) | simbol saja |
 | `nyx-mark-reversed.svg` | versi putih | di atas gelap |
-| `nyx-mark-small.svg` | glyph X **tanpa lubang** | ≤ 20 px, favicon, bordir |
+| `nyx-mark-small.svg` | glyph X **tanpa lubang** | ≤ 40 px, favicon, bordir |
 | `nyx-lockup-horizontal.svg` | X + NYX sejajar baseline | header web, kop surat |
 | `nyx-lockup-stacked.svg` | X di atas NYX | ikon persegi, sampul |
 | `icons/favicon.svg` | 32×32, tile gelap, X tanpa lubang | `favicon.ico` / tab browser |
@@ -33,11 +33,15 @@ boleh muncul di titik temu X — kalau dipakai di tempat lain, idenya hilang.
   `<text>` maupun dependensi font di berkas akhir.
 - Skala wordmark: `upem 2000`, `cap-height 1400`, digambar pada `font-size 200`
   → tinggi huruf kapital **140 px**, lebar tinta **422,22 px**.
-- Lubang: lingkaran berpusat di titik tengah bbox tinta glyph X.
-  - wordmark: `r = 0,059 × lebar X` (≈ 8,45 px)
-  - ikon: `r = 0,09 × lebar X` (≈ 12,9 px)
-  Rasio ikon lebih besar karena dibaca pada ukuran jauh lebih kecil; ini
-  koreksi optik, bukan inkonsistensi.
+- Lubang: lingkaran berpusat di titik tengah bbox tinta glyph X (diukur ulang
+  terhadap pusat persilangan sebenarnya: selisih hanya 0,18 × 1,45 px, jadi
+  bbox sudah cukup akurat).
+  - wordmark dan ikon sama-sama `r = 0,18 × lebar X` (≈ 25,8 px)
+  - angka ini bukan pilihan estetis: pelabelan komponen pada render 600 px
+    menunjukkan ambang putus keempat lengan X ada di rasio 0,17 (0,16 masih
+    menyisakan tiga bagian). 0,18 memberi jarak yang terlihat, bukan garis
+    rambut — lubangnya menutup seluruh persilangan sehingga keempat lengan
+    benar-benar terpisah.
 
 Lubang dibentuk lewat `<mask>`, bukan boolean, karena glyph serif Fraunces
 punya kontur yang saling menumpuk di persilangan — `fill-rule="evenodd"` akan
@@ -47,13 +51,14 @@ melubangi sambungan itu.
 
 | Bentuk | Minimum | Di bawah itu |
 |---|---|---|
-| wordmark + lubang | 96 px lebar | pakai `nyx-wordmark.svg` (tanpa lubang) |
-| mark | 24 px | pakai `nyx-mark-small.svg` |
-| lockup horizontal | 140 px lebar | pakai mark saja |
+| wordmark + lubang | 120 px lebar | pakai `nyx-wordmark.svg` (tanpa lubang) |
+| mark | 40 px | pakai `nyx-mark-small.svg` |
+| lockup horizontal | 160 px lebar | pakai mark saja |
 | favicon | 16 px | gunakan `icons/favicon.ico` |
 
-Di bawah 32 px lubang menyusut jadi titik dan akhirnya hilang — itu degradasi
-yang benar. Huruf tidak pernah rusak.
+Di bawah 40 px lubang menyusut dan keempat lengan X menyatu kembali jadi huruf
+padat — itu degradasi yang benar (hurufnya tetap utuh, detailnya yang hilang),
+dan karena itu versi kecil memakai `nyx-mark-small.svg` yang memang solid.
 
 ## Clear space
 
@@ -75,7 +80,7 @@ bentuk utamanya, bukan pengecualian.
 ## Jangan
 
 - Menambah lubang kedua, atau memindahkan lubang keluar dari titik temu X.
-- Memakai lubang pada ukuran di bawah 32 px.
+- Memakai lubang pada ukuran di bawah 40 px (lengan menyatu, jadi pakai versi solid).
 - Meregangkan, memiringkan, atau memberi bayangan/glow pada wordmark.
 - Mengganti Fraunces dengan font lain — keseluruhan identitas bertumpu pada
   kontras serif ini terhadap ikon sans-serif di kategori yang sama.

@@ -34,10 +34,12 @@ INK_HEX = "#000000"
 TILE = "#0a0a0a"
 WHITE = "#ffffff"
 
-# Rasio lubang terhadap lebar X. Wordmark memakai 0.059 (terverifikasi visual);
-# ikon memakai 0.14 karena dibaca pada ukuran jauh lebih kecil.
-HOLE_WORDMARK = 0.059
-HOLE_ICON = 0.09
+# Rasio lubang terhadap lebar X. 0.18 adalah ukuran terkecil yang membuat
+# keempat lengan X benar-benar terpisah: ambang putusnya di 0.17 (diuji lewat
+# pelabelan komponen pada render 600 px — 0.16 masih menyisakan 3 bagian),
+# jadi 0.18 memberi jarak yang terlihat, bukan garis rambut.
+HOLE_WORDMARK = 0.18
+HOLE_ICON = 0.18
 
 
 def load_font(tmp: Path) -> tuple[TTFont, float]:
