@@ -25,6 +25,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const ROOM = 'burner_test1234';
 const HASH = `#${ROOM}:host_1:hostdev:${encodeURIComponent('pqpk')}:${encodeURIComponent('clpk')}`;
+// Bundle yang disimpan server saat room dibuat (POST /api/burner/rooms). Guest
+// membandingkannya dengan link; nilai di sini harus sama dengan bagian HASH.
+const HOST_BUNDLE = { deviceId: 'hostdev', pqPk: 'pqpk', classicalPk: 'clpk' };
 
 // Semua state mock di-hoist: factory `vi.mock` dijalankan sebelum body modul,
 // jadi variabel biasa belum terinisialisasi saat factory dipanggil.
@@ -227,7 +230,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
   });
 
   it('status server hidup → sesi guest benar-benar diinisialisasi', async () => {
-    h.api.mockResolvedValue({ roomId: ROOM, terminated: false });
+    h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
     h.initGuest.mockResolvedValue({ state: DR_STATE, guestClassicalPk: 'guestpk' });
 
     await useBurnerStore.getState().initializeFromHash(HASH);
@@ -236,6 +239,30 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(useBurnerStore.getState().activeSessions[ROOM]).toBeTruthy();
     expect(useBurnerStore.getState().hostUserId).toBe('host_1');
   });
+
+  it('bundle host di server berbeda dari link → ditolak sebelum initGuest', async () => {
+    // Guest bisa menyusun link yang mengaku host siapa pun; server menyimpan
+    // bundle host yang sebenarnya, jadi ketidakcocokan harus fail-closed.
+    h.api.mockResolvedValue({
+      roomId: ROOM,
+      terminated: false,
+      host: { ...HOST_BUNDLE, deviceId: 'otherdev' },
+    });
+
+    await useBurnerStore.getState().initializeFromHash(HASH);
+
+    expect(useBurnerStore.getState().error).toBe('This burner link does not match the host session on the server.');
+    expect(h.initGuest).not.toHaveBeenCalled();
+  });
+
+  it('room tanpa bundle host di server → ditolak', async () => {
+    h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: null });
+
+    await useBurnerStore.getState().initializeFromHash(HASH);
+
+    expect(useBurnerStore.getState().error).toBe('This burner link is no longer valid.');
+    expect(h.initGuest).not.toHaveBeenCalled();
+  });
 });
 
 describe('burner v2 (PQ-only) — gerbang VITE_PQ_V2 diabaikan', () => {
@@ -243,7 +270,7 @@ describe('burner v2 (PQ-only) — gerbang VITE_PQ_V2 diabaikan', () => {
 
   it('link v2 → initGuest dipanggil pqOnly:true, sesi bertanda v2', async () => {
     vi.stubEnv('VITE_PQ_V2', '1');
-    h.api.mockResolvedValue({ roomId: ROOM, terminated: false });
+    h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
     h.initGuest.mockResolvedValue({ state: DR_STATE, guestClassicalPk: '', burnerVersion: 2 });
 
     await useBurnerStore.getState().initializeFromHash(HASH_V2);
@@ -255,7 +282,7 @@ describe('burner v2 (PQ-only) — gerbang VITE_PQ_V2 diabaikan', () => {
 
   it('link v2 + VITE_PQ_V2 mati → tetap v2 (PQ-only, bukan fallback v1)', async () => {
     vi.stubEnv('VITE_PQ_V2', '');
-    h.api.mockResolvedValue({ roomId: ROOM, terminated: false });
+    h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
     h.initGuest.mockResolvedValue({ state: DR_STATE, guestClassicalPk: '', burnerVersion: 2 });
 
     await useBurnerStore.getState().initializeFromHash(HASH_V2);
