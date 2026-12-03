@@ -608,6 +608,10 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           userIds: [peerId],
           isGroup: false,
           initialSession,
+          // [AUDIT P18-03] Bukti baca harus ada walau `initialSession` gagal
+          // (best-effort: bundle peer bisa belum tersedia). Baris keanggotaan
+          // tidak menyimpan token mentah, jadi token ini tetap opaque.
+          deliveryTokens: await buildDeliveryTokensPayload([user.id, peerId]),
         }),
       });
 
@@ -650,7 +654,9 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
     try {
         // [T3b] Creator-issued delivery tokens — SAMA yang masuk encrypted
         // metadata di bawah (single source, full roster termasuk creator).
-        const deliveryTokens = await buildDeliveryTokensPayload(userIds);
+        // [AUDIT P18-03] Termasuk pembuat: baris keanggotaan kreator adalah
+        // bukti baca untuk `GET /messages`/`GET /conversations/:id`.
+        const deliveryTokens = await buildDeliveryTokensPayload(Array.from(new Set([...userIds, user.id])));
         // [26.9 RBAC] Admin capability token: dibuat creator (OWNER), hash-nya
         // saja dikirim ke server; token asli di-cache lokal + di-seal pairwise
         // ke admin lain saat promosi (di bawah).
@@ -712,7 +718,9 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         // disimpan di encrypted metadata (backup + anggota menemukan token
         // miliknya setelah decrypt). Token anggota yang ditambahkan belakangan
         // di-issue saat invite message (targetDeliveryTokens).
-        const deliveryTokenMap = { ...deliveryTokens, ...(await buildDeliveryTokensPayload([user.id])) };
+        // Peta yang SAMA dengan yang dikirim ke server (jangan generate token
+        // kedua untuk diri sendiri: hash di server harus cocok dengan metadata).
+        const deliveryTokenMap = deliveryTokens;
         // [T4 ROSTER v3] Roster ber-role hidup di dalam metadata: creator = OWNER,
         // undangan = MEMBER. Satu sumber kebenaran untuk UI (admin check, daftar
         // anggota) — server tidak pernah melihat roster/role (Opaque Mailbox).
