@@ -34,12 +34,11 @@ INK_HEX = "#000000"
 TILE = "#0a0a0a"
 WHITE = "#ffffff"
 
-# Rasio lubang terhadap lebar X. 0.18 adalah ukuran terkecil yang membuat
-# keempat lengan X benar-benar terpisah: ambang putusnya di 0.17 (diuji lewat
-# pelabelan komponen pada render 600 px — 0.16 masih menyisakan 3 bagian),
-# jadi 0.18 memberi jarak yang terlihat, bukan garis rambut.
-HOLE_WORDMARK = 0.18
-HOLE_ICON = 0.18
+# Rasio lubang terhadap lebar X. Ambang putus keempat lengan X ada di 0.17
+# (diuji lewat pelabelan komponen pada render 600 px — 0.16 masih menyisakan
+# 3 bagian). 0.20 memberi jarak yang lebih lega dari ambang itu.
+HOLE_WORDMARK = 0.20
+HOLE_ICON = 0.20
 
 
 def load_font(tmp: Path) -> tuple[TTFont, float]:

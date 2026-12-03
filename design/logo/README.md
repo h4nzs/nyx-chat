@@ -36,10 +36,10 @@ boleh muncul di titik temu X — kalau dipakai di tempat lain, idenya hilang.
 - Lubang: lingkaran berpusat di titik tengah bbox tinta glyph X (diukur ulang
   terhadap pusat persilangan sebenarnya: selisih hanya 0,18 × 1,45 px, jadi
   bbox sudah cukup akurat).
-  - wordmark dan ikon sama-sama `r = 0,18 × lebar X` (≈ 25,8 px)
+  - wordmark dan ikon sama-sama `r = 0,20 × lebar X` (≈ 28,7 px)
   - angka ini bukan pilihan estetis: pelabelan komponen pada render 600 px
     menunjukkan ambang putus keempat lengan X ada di rasio 0,17 (0,16 masih
-    menyisakan tiga bagian). 0,18 memberi jarak yang terlihat, bukan garis
+    menyisakan tiga bagian). 0,20 memberi jarak yang lega dari ambang itu, bukan garis
     rambut — lubangnya menutup seluruh persilangan sehingga keempat lengan
     benar-benar terpisah.
 
