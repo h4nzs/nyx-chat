@@ -410,6 +410,11 @@ router.delete('/:id', async (req, res, next) => {
           } catch (err) {
              const errorMessage = err instanceof Error ? err.message : String(err);
              console.error('[R2] Failed to delete blind file:', sanitizeForLog(safeR2Key), ':', sanitizeForLog(errorMessage));
+             // [AUDIT P18-02] Baris ciphertext sengaja TIDAK dihapus di sini:
+             // melaporkan 500 sambil menghapus pesan adalah kehilangan data yang
+             // tak terlihat. Baris itu ikut `expiresAt` (≤14 hari); objek R2 yang
+             // yatim tidak bisa dicari server (r2Key hidup di dalam ciphertext),
+             // jadi sapuannya tetap lifecycle rule bucket (docs/09 §R2).
              return res.status(500).json({ error: 'Failed to delete file from storage' });
           }
        }
