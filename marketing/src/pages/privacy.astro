@@ -237,30 +237,32 @@ const navItems = [
 </MainLayout>
 
 <script>
-  const sections = document.querySelectorAll('.content-section');
-  const navLinks = document.querySelectorAll('.nav-link');
+  const sections = Array.from(document.querySelectorAll<HTMLElement>('.content-section'));
+  const navLinks = Array.from(document.querySelectorAll<HTMLElement>('.nav-link'));
 
-  function updateActiveLink() {
-    let currentId = 'privacy';
-    sections.forEach(section => {
-      const sectionTop = (section as HTMLElement).offsetTop;
-      if (window.scrollY >= sectionTop - 150) {
-        currentId = section.getAttribute('id') || 'privacy';
-      }
-    });
-
-    navLinks.forEach(link => {
-      const el = link as HTMLElement;
-      el.classList.remove('bg-bg-surface', 'text-accent');
-      el.style.boxShadow = 'none';
-
-      if (link.getAttribute('href') === `#${currentId}`) {
-        el.classList.add('bg-bg-surface', 'text-accent');
-        el.style.boxShadow = 'var(--shadow-neu-icon)';
-      }
-    });
+  function setActive(currentId: string) {
+    for (const el of navLinks) {
+      const active = el.getAttribute('href') === `#${currentId}`;
+      el.classList.toggle('bg-bg-surface', active);
+      el.classList.toggle('text-accent', active);
+      el.style.boxShadow = active ? 'var(--shadow-neu-icon)' : 'none';
+    }
   }
 
-  window.addEventListener('scroll', updateActiveLink);
-  window.addEventListener('load', updateActiveLink);
+  // IntersectionObserver, bukan listener `scroll`: handler scroll memanggil
+  // `offsetTop` + classList pada setiap frame gulir (kerja main thread, dan
+  // tanpa `{ passive: true }` bisa menahan compositor). Observer hanya
+  // berjalan saat section melewati pita 150px di bawah tepi atas.
+  const visible = new Set<Element>();
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visible.add(entry.target);
+      else visible.delete(entry.target);
+    }
+    // `sections` sudah urut DOM, jadi yang pertama terlihat = yang aktif.
+    setActive(sections.find(section => visible.has(section))?.id || 'privacy');
+  }, { rootMargin: '-150px 0px -55% 0px' });
+
+  for (const section of sections) observer.observe(section);
+  setActive('privacy');
 </script>
