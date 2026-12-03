@@ -41,6 +41,8 @@ vspostgre.session.sql
 .omop/
 gha-creds-*.json
 test-results/
+__pycache__
+**/__pycache__
 *.tgz
 
 # Local debugging / testing artifacts
