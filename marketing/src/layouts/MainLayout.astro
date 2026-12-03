@@ -40,11 +40,12 @@ const skipLabel = t('common:skip_to_content');
         try {
           stored = localStorage.getItem('nyx_theme');
           dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        } catch (e) {}
+        } catch {}
         var theme = stored === 'dark' || stored === 'light' ? stored : dark ? 'dark' : 'light';
+        // `color-scheme` sengaja tidak diubah di sini: CSS `html[data-theme]`
+        // sudah menetapkannya, dan meta tetap `light dark` supaya UA tidak
+        // mengunci satu skema sebelum/sesudah JS berjalan.
         document.documentElement.setAttribute('data-theme', theme);
-        var meta = document.querySelector('meta[name="color-scheme"]');
-        if (meta) meta.setAttribute('content', theme);
       })();
     </script>
   </head>
