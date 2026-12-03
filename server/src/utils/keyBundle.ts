@@ -40,7 +40,6 @@ export interface DeviceTemplateSource {
     key: unknown;
     pqKey: unknown;
     signature: unknown;
-    pqSignature: unknown;
   } | null;
 }
 
@@ -61,7 +60,6 @@ export function toDeviceTemplate(device: DeviceTemplateSource): IDeviceTemplate 
           key: toBase64Url(device.preKeyBundle.key),
           pqKey: toOptionalBase64Url(device.preKeyBundle.pqKey),
           signature: toBase64Url(device.preKeyBundle.signature),
-          pqSignature: toOptionalBase64Url(device.preKeyBundle.pqSignature),
         }
       : null,
   };

@@ -390,7 +390,6 @@ export interface PreKeyBundle {
     key: string;
     pqKey?: string;
     signature: string;
-    pqSignature?: string;
   };
   oneTimePreKey?: {
     keyId: number;

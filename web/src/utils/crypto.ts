@@ -654,7 +654,6 @@ export interface PreKeyBundle {
     key: string;
     pqKey?: string; // NEW
     signature: string;
-    pqSignature?: string; // NEW
   };
   oneTimePreKey?: {
     keyId: number;
@@ -3007,7 +3006,7 @@ export async function establishSessionFromPreKeyBundle(
   const sodium = await getSodiumLib();
   const { worker_x3dh_v2_initiator } = await getWorkerProxy();
 
-  if (!preKeyBundle.pqIdentityKey || !preKeyBundle.signedPreKey.pqKey || !preKeyBundle.signedPreKey.pqSignature) {
+  if (!preKeyBundle.pqIdentityKey || !preKeyBundle.signedPreKey.pqKey) {
       throw new Error("Post-Quantum Handshake Mandatory");
   }
 
@@ -3040,7 +3039,6 @@ export async function establishSessionFromPreKeyBundle(
 
   const theirPqIdentityKey = sodium.from_base64(preKeyBundle.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
   const theirPqSignedPreKey = sodium.from_base64(preKeyBundle.signedPreKey.pqKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-  const pqSignature = sodium.from_base64(preKeyBundle.signedPreKey.pqSignature, sodium.base64_variants.URLSAFE_NO_PADDING);
 
   let theirPqOneTimePreKey: Uint8Array | undefined;
   if (!preKeyBundle.oneTimePreKey) {
@@ -3058,8 +3056,8 @@ export async function establishSessionFromPreKeyBundle(
 
   // [PQ-only 2026-10-23] X3DH v2 (X-Wing murni + tanda tangan ML-DSA) WAJIB.
   // Bundle peer tanpa `signingKeyV2` tidak bisa diajak berkomunikasi: tidak ada
-  // lagi jalur DH X25519 fallback. `pqSignature` sengaja tidak dibaca —
-  // autentikasi signed prekey v2 ada di dalam ML-DSA handshake.
+  // lagi jalur DH X25519 fallback. Autentikasi signed prekey v2 ada di dalam
+  // ML-DSA handshake; tidak ada tanda tangan per-field yang perlu dibaca.
   if (!preKeyBundle.signingKeyV2) {
     throw new Error("X3DH v2 wajib: bundle peer tidak membawa signingKeyV2");
   }

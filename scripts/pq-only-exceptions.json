@@ -1,8 +1,8 @@
 {
   "web/src/store/auth.ts": {
     "tier": "hybrid-v2-identity",
-    "rationale": "Identitas X25519 (crypto_scalarmult_base) diikat ke transkrip tanda tangan X3DH v2 (`docs/35` §35.6.2 responderIdentityKey) dan masih diturunkan saat bundle dibuat. Dua `crypto_sign_detached` adalah tanda tangan signed-prekey v1 yang kolomnya belum nullable di bundle/DB; server tidak lagi memverifikasinya.",
-    "removalGate": "Hapus `crypto_sign_detached` setelah kolom signature bundle/Device boleh NULL dan klien berhenti mengirimnya. `crypto_scalarmult_base` hanya bisa hilang bila transkrip handshake naik versi (v3) dan identitas X25519 tidak lagi diikat — bukan penghapusan v1."
+    "rationale": "Identitas X25519 (crypto_scalarmult_base) diikat ke transkrip tanda tangan X3DH v2 (`docs/35` §35.6.2 responderIdentityKey) dan masih diturunkan saat bundle dibuat. `crypto_sign_detached` yang tersisa adalah tanda tangan signed-prekey klasik (`PreKeyBundle.signature`); server tidak membacanya di jalur v2.",
+    "removalGate": "Hapus `crypto_sign_detached` bersama kolom `PreKeyBundle.signature`/`key` dan field bundle klasik pada pass-19 (`docs/audit/pass-19/00-scope.md`). `crypto_scalarmult_base` hanya bisa hilang bila transkrip handshake mengikat identitas X-Wing (`responderPqIdentityKey`) dan identitas X25519 perangkat dihapus dari DB/bundle — itu bagian yang sama dari pass-19."
   },
   "web/src/workers/crypto.worker.ts": {
     "tier": "hybrid-v2-identity",

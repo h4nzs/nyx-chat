@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## 🪶 Bundle pre-key lebih kecil: `pqSignature` dibuang (2026-12-03)
+
+**Field tanda tangan yang tidak pernah dibaca jalur v2 dihapus dari DB, kontrak
+`@nyx/shared`, server, dan klien.** `PreKeyBundle.pqSignature` (Ed25519 atas
+`pqKey`) tidak diverifikasi di mana pun sejak X3DH v2: autentikasi bundle
+berpindah ke `signatureV2` (ML-DSA-65 atas seluruh material kunci) dan
+autentikasi handshake ke tanda tangan transkrip. Efeknya satu bundle turun
+±4,4 KB base64url (±30%), dan satu panggilan `crypto_sign_detached` hilang dari
+`web/src/store/auth.ts`. Sisa identitas klasik perangkat (X25519/Ed25519) belum
+dihapus; rencana, peta berkas, dan urutan kerjanya ada di
+`docs/audit/pass-19/00-scope.md` dan `docs/43` §43.4.2.
+
 ## 🧭 PIR dua server: bukti WP8 dan penutupan WP9 (2026-11-10)
 
 **Klaim PIR sekarang punya bukti, bukan janji.** Vektor XOR-PIR dipakai bersama

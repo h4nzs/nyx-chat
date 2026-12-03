@@ -160,6 +160,24 @@ Sisa klasik-saja:
 |---|---|---|
 | `web/src/lib/privacyPass.ts` | Blind RSA (RFC 9474) | **selesai diganti 2026-11-27** — token acak + komitmen (§43.4.1) |
 | OHTTP/HPKE `VITE_OHTTP_*` | KEM P-256 | **hybrid X-Wing (X25519 + ML-KEM-768) selesai 2026-11-27**; P-256 tetap fallback |
+| `PreKeyBundle.pqSignature` | Ed25519 | **dihapus 2026-12-03** — field mati (tidak pernah dibaca jalur v2); autentikasi bundle ada di `signatureV2` (ML-DSA-65). Hemat ±4,4 KB per bundle |
+| Identitas perangkat klasik (`Device.publicKey`/`signingKey`, bundle `identityKey`/`key`/`signature`) | X25519/Ed25519 | **pass-19, belum dikerjakan** — rencana & peta berkas di `docs/audit/pass-19/00-scope.md` dan §43.4.2 |
+
+### 43.4.2 Sisa identitas klasik perangkat (pass-19)
+
+Satu perangkat hanya boleh punya satu identitas: X-Wing (KEM) + ML-DSA-65
+(tanda tangan). X25519 **tidak** dicabut dari dalam X-Wing — itu hedge hybrid,
+bukan identitas kedua. Yang dihapus adalah identitas klasik terpisah, yang
+sebenarnya tidak dipakai DH sama sekali: X3DH v2 hanya memasukkannya ke
+transkrip tanda tangan dan safety number.
+
+Konsekuensi yang membuat ini bukan perubahan kecil (dan sebabnya dikerjakan
+bertahap): transkrip `buildHandshakeV2Transcript` mengikat kunci X25519 itu,
+sehingga penggantiannya membatalkan vektor `tools/dr-oracle`; dan nilai log KT
+(`packages/shared/src/ktValue.ts`, ditulis server) memuat `identityKey` +
+`signingKey` klasik, sehingga format nilai harus didefinisikan ulang sebelum
+log pertama ditulis. Urutan kerja, peta berkas, dan gate verifikasinya ada di
+`docs/audit/pass-19/00-scope.md`.
 
 ### 43.4.1 Pengganti Blind RSA — implemented 2026-11-27
 

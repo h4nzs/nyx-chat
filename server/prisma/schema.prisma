@@ -141,7 +141,6 @@ model PreKeyBundle {
   key           Bytes // The public part of the signed pre-key
   pqKey         Bytes? // NEW: PQ signed pre-key
   signature     Bytes // Signature of the 'key'
-  pqSignature   Bytes? // NEW: Signature of the 'pqKey'
   signatureV2   Bytes? // ML-DSA-65 signature over bundle v2
   cryptoVersion Int    @default(1)
 

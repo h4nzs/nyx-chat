@@ -57,7 +57,6 @@ test('toDeviceTemplate memetakan seluruh field termasuk signed pre-key', () => {
       key: B('spk'),
       pqKey: B('pqspk'),
       signature: B('sig'),
-      pqSignature: B('pqsig'),
     },
   });
 
@@ -71,7 +70,6 @@ test('toDeviceTemplate memetakan seluruh field termasuk signed pre-key', () => {
       key: B('spk').toString('base64url'),
       pqKey: B('pqspk').toString('base64url'),
       signature: B('sig').toString('base64url'),
-      pqSignature: B('pqsig').toString('base64url'),
     },
   });
 });
@@ -95,7 +93,7 @@ const TEMPLATE = {
   identityKey: 'idk',
   pqIdentityKey: 'pqidk',
   signingKey: 'sk',
-  signedPreKey: { key: 'spk', pqKey: 'pqspk', signature: 'sig', pqSignature: 'pqsig' },
+  signedPreKey: { key: 'spk', pqKey: 'pqspk', signature: 'sig' },
 };
 
 test('toOneTimePreKey: biner → base64url, string apa adanya, pq null tetap null', () => {

@@ -468,7 +468,6 @@ export interface ISignedPreKey {
   key: string;
   pqKey: string | null;
   signature: string;
-  pqSignature: string | null;
 }
 
 export interface IOneTimePreKey {

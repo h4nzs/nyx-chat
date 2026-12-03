@@ -1,7 +1,7 @@
 {
   "web/src/store/auth.ts": {
     "crypto_scalarmult_base": 4,
-    "crypto_sign_detached": 2
+    "crypto_sign_detached": 1
   },
   "web/src/workers/crypto.worker.ts": {
     "crypto_sign_seed_keypair": 4

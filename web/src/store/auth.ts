@@ -94,7 +94,6 @@ export async function setupAndUploadPreKeyBundle() {
     const signingPublicKey = signingPrivateKey.slice(32);
 
     const signature = sodium.crypto_sign_detached(signedPreKey, signingPrivateKey);
-    const pqSignature = sodium.crypto_sign_detached(pqSignedPreKey, signingPrivateKey);
 
     // [docs/35 Fase 1.3] Bundle v2 — autentikasi ML-DSA-65 atas seluruh material
     // kunci. Bundle lama (pra-v2) tidak punya `signingV2`, jadi field v2 hanya
@@ -145,7 +144,6 @@ export async function setupAndUploadPreKeyBundle() {
         key: sodium.to_base64(signedPreKey, sodium.base64_variants.URLSAFE_NO_PADDING),
         pqKey: sodium.to_base64(pqSignedPreKey, sodium.base64_variants.URLSAFE_NO_PADDING),
         signature: sodium.to_base64(signature, sodium.base64_variants.URLSAFE_NO_PADDING),
-        pqSignature: sodium.to_base64(pqSignature, sodium.base64_variants.URLSAFE_NO_PADDING),
       },
     };
     await authFetch("/api/keys/prekey-bundle", {

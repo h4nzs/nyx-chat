@@ -91,8 +91,7 @@ router.post(
       signedPreKey: z.object({
         key: z.string().regex(base64UrlRegex, 'Invalid pre-key format'),
         pqKey: z.string().regex(base64UrlRegex, 'Invalid pq pre-key format'),
-        signature: z.string().regex(base64UrlRegex, 'Invalid signature format'),
-        pqSignature: z.string().regex(base64UrlRegex, 'Invalid pq signature format')
+        signature: z.string().regex(base64UrlRegex, 'Invalid signature format')
       }),
       // [docs/35 Fase 1.3] Material bundle v2 (opsional agar klien lama tetap jalan).
       // Bila `signingKeyV2` ADA, `signatureV2` wajib — diverifikasi di handler.
@@ -205,7 +204,6 @@ router.post(
             key: Buffer.from(signedPreKey.key, 'base64url'),
             pqKey: signedPreKey.pqKey ? Buffer.from(signedPreKey.pqKey, 'base64url') : null,
             signature: Buffer.from(signedPreKey.signature, 'base64url'),
-            pqSignature: signedPreKey.pqSignature ? Buffer.from(signedPreKey.pqSignature, 'base64url') : null,
             ...(v2Bundle ? { signatureV2: v2Bundle.signatureV2 } : {})
           },
           create: {
@@ -215,7 +213,6 @@ router.post(
             key: Buffer.from(signedPreKey.key, 'base64url'),
             pqKey: signedPreKey.pqKey ? Buffer.from(signedPreKey.pqKey, 'base64url') : null,
             signature: Buffer.from(signedPreKey.signature, 'base64url'),
-            pqSignature: signedPreKey.pqSignature ? Buffer.from(signedPreKey.pqSignature, 'base64url') : null,
             ...(v2Bundle ? { signatureV2: v2Bundle.signatureV2 } : {})
           }
         });
