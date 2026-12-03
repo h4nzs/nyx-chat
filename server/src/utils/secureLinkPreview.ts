@@ -8,41 +8,59 @@ import { sanitizeForLog } from './logger.js'
 // PERBAIKAN: Gunakan inferensi tipe dari return value fungsi
 type LinkPreview = Awaited<ReturnType<typeof getLinkPreview>>;
 
-// List of disallowed IP ranges
-const disallowedRanges = [
-  'unspecified',
-  'broadcast',
-  'multicast',
-  'linkLocal',
-  'loopback',
-  'private',
-  'reserved'
-]
+/**
+ * Hanya alamat `unicast` global yang boleh dihubungi.
+ *
+ * [AUDIT PASS 16] Daftar blokir lama (unspecified/broadcast/multicast/
+ * linkLocal/loopback/private/reserved) TIDAK memuat semua range ipaddr.js:
+ * `ipv4Mapped` (`::ffff:127.0.0.1`), `uniqueLocal` (`fc00::/7`), dan
+ * `carrierGradeNat` (`100.64.0.0/10`) lolos, jadi hostname dengan record
+ * AAAA `::ffff:127.0.0.1` bisa membuat server memanggil dirinya sendiri.
+ * Allowlist satu range lebih aman dan tidak perlu diperbarui saat ipaddr.js
+ * menambah kategori baru.
+ *
+ * Alamat IPv4-mapped dibandingkan sebagai IPv4 aslinya — range `ipv4Mapped`
+ * sendiri bukan alamat tujuan yang sebenarnya.
+ */
+export function isPublicAddress (address: string): boolean {
+  const parsed = ipaddr.parse(address)
+  if (parsed.kind() === 'ipv6') {
+    const v6 = parsed as ipaddr.IPv6
+    if (v6.isIPv4MappedAddress()) {
+      return v6.toIPv4Address().range() === 'unicast'
+    }
+  }
+  return parsed.range() === 'unicast'
+}
 
 // Custom DNS resolver to prevent SSRF
 export async function resolveDns (urlOrHostname: string): Promise<string> {
   let hostname = urlOrHostname;
   try {
-    // If it's a full URL, extract the hostname
-    hostname = new URL(urlOrHostname).hostname;
+    // If it's a full URL, extract the hostname. URL.hostname keeps the
+    // brackets around IPv6 literals; dns.lookup and ipaddr.parse want the
+    // bare address.
+    hostname = new URL(urlOrHostname).hostname.replace(/^\[|\]$/g, '');
   } catch (_e) {
     // If new URL() throws, it means it's already a plain hostname (e.g. from link-preview-js)
   }
 
-  // Validate hostname format to prevent injection
-  if (!/^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/.test(hostname) && !/^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-     // Allow simple hostnames or IPs if they are valid, but be strict about weird chars
-     // For now, let dns.lookup handle validity, but we could add regex for extra safety
+  // Semua alamat diperiksa, bukan hanya yang pertama: hostname dengan campuran
+  // A/AAAA publik + privat tidak boleh lolos hanya karena urutan DNS.
+  const addresses = await dns.lookup(hostname, { all: true, verbatim: true })
+  if (addresses.length === 0) {
+    throw new Error('SSRF attempt detected: hostname has no address.')
+  }
+  for (const { address } of addresses) {
+    if (!isPublicAddress(address)) {
+      throw new Error('SSRF attempt detected: target resolves to a non-public address.')
+    }
   }
 
-  const { address } = await dns.lookup(hostname)
-  const addr = ipaddr.parse(address)
-
-  if (disallowedRanges.includes(addr.range())) {
-    throw new Error(`SSRF attempt detected: IP address ${address} is in a disallowed range.`)
-  }
-
-  return address
+  // shortcut: pemeriksaan DNS lalu fetch tetap bisa dibalik oleh DNS rebinding
+  // (TTL 0, jawaban berbeda untuk fetch). Tutup dengan dispatcher/agent yang
+  // mem-pin alamat hasil lookup saat link-preview-js mendukungnya.
+  return addresses[0]!.address
 }
 
 // Helper to manually follow redirects and validate each step

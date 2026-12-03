@@ -489,7 +489,7 @@ test('handleKeySync: meneruskan session:request_key ke target lewat emitEventToU
 
 // Prisma fake untuk batch: pesan + status existing terkontrol per test.
 function makeCtxForBatch(opts: {
-  messages: Array<{ id: string; senderId: string | null; conversation: { isGroup: boolean } }>;
+  messages: Array<{ id: string; conversationId: string; senderId: string | null; conversation: { isGroup: boolean } }>;
   existingStatuses?: Array<{ messageId: string; status: string }>;
 }) {
   const base = makeCtx();
@@ -523,9 +523,9 @@ function makeCtxForBatch(opts: {
 
 test('batch receipt: N pesan diproses dengan upsert + broadcast paralel (bukan N loop query)', async () => {
   const messages = [
-    { id: 'm1', senderId: 'u2', conversation: { isGroup: false } },
-    { id: 'm2', senderId: 'u2', conversation: { isGroup: false } },
-    { id: 'm3', senderId: 'u3', conversation: { isGroup: true } },
+    { id: 'm1', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } },
+    { id: 'm2', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } },
+    { id: 'm3', conversationId: 'c1', senderId: 'u3', conversation: { isGroup: true } },
   ];
   const { ctx, calls, upserts } = makeCtxForBatch({ messages });
 
@@ -548,10 +548,10 @@ test('batch receipt: N pesan diproses dengan upsert + broadcast paralel (bukan N
 
 test('batch receipt READ 1:1: satu updateMany TTL untuk kandidat yang belum READ, grup dikecualikan', async () => {
   const messages = [
-    { id: 'm1', senderId: 'u2', conversation: { isGroup: false } },
-    { id: 'm2', senderId: 'u2', conversation: { isGroup: false } },
-    { id: 'm3', senderId: 'u2', conversation: { isGroup: true } },  // grup → tanpa TTL
-    { id: 'm4', senderId: 'u1', conversation: { isGroup: false } },  // pesan sendiri → skip
+    { id: 'm1', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } },
+    { id: 'm2', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } },
+    { id: 'm3', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: true } },  // grup → tanpa TTL
+    { id: 'm4', conversationId: 'c1', senderId: 'u1', conversation: { isGroup: false } },  // pesan sendiri → skip
   ];
   const { ctx, ttlUpdates } = makeCtxForBatch({
     messages,
@@ -573,7 +573,7 @@ test('batch receipt READ 1:1: satu updateMany TTL untuk kandidat yang belum READ
 });
 
 test('batch receipt DELIVERED: tidak meng-arm TTL grace', async () => {
-  const messages = [{ id: 'm1', senderId: 'u2', conversation: { isGroup: false } }];
+  const messages = [{ id: 'm1', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } }];
   const { ctx, ttlUpdates, upserts } = makeCtxForBatch({ messages });
 
   await handleKeySync(ctx, 'u1', 'd1', {
@@ -589,9 +589,9 @@ test('batch receipt DELIVERED: tidak meng-arm TTL grace', async () => {
 
 test('batch receipt Opaque Mailbox: senderId null 1:1 pakai targets dari klien untuk broadcast', async () => {
   const messages = [
-    { id: 'm1', senderId: null, conversation: { isGroup: false } }, // sealed-sender
-    { id: 'm2', senderId: 'u2', conversation: { isGroup: false } }, // senderId di DB
-    { id: 'm3', senderId: null, conversation: { isGroup: false } }, // tanpa target → skip
+    { id: 'm1', conversationId: 'c1', senderId: null, conversation: { isGroup: false } }, // sealed-sender
+    { id: 'm2', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } }, // senderId di DB
+    { id: 'm3', conversationId: 'c1', senderId: null, conversation: { isGroup: false } }, // tanpa target → skip
   ];
   const { ctx, calls } = makeCtxForBatch({ messages });
 
@@ -633,8 +633,8 @@ test('batch receipt: pesan kosong / array tidak valid diabaikan tanpa error', as
 test('T3a: receipt READ grup v2 tersimpan dengan readerPseudonym, broadcast membawa pseudonym', async () => {
   const pseudo = 'PSEUDORECEIVER0000000';
   const messages = [
-    { id: 'm1', senderId: 'u2', conversation: { isGroup: true } },
-    { id: 'm2', senderId: 'u2', conversation: { isGroup: true } },
+    { id: 'm1', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: true } },
+    { id: 'm2', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: true } },
   ];
   const { ctx, calls, upserts } = makeCtxForBatch({ messages });
 
@@ -662,7 +662,7 @@ test('T3a: receipt READ grup v2 tersimpan dengan readerPseudonym, broadcast memb
 
 test('D2: receipt 1:1 tersimpan sebagai TAG opaque per-percakapan (bukan userId)', async () => {
   const messages = [
-    { id: 'm1', senderId: 'u2', conversation: { isGroup: false } },
+    { id: 'm1', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } },
   ];
   const { ctx, calls, upserts, ttlUpdates } = makeCtxForBatch({ messages });
 
@@ -696,7 +696,7 @@ test('D2: receipt 1:1 tersimpan sebagai TAG opaque per-percakapan (bukan userId)
 
 test('D2: readerPseudonym klien DIABAIKAN untuk 1:1 (server memakai tag sendiri)', async () => {
   const messages = [
-    { id: 'm1', senderId: 'u2', conversation: { isGroup: false } },
+    { id: 'm1', conversationId: 'c1', senderId: 'u2', conversation: { isGroup: false } },
   ];
   const { ctx, calls, upserts } = makeCtxForBatch({ messages });
 
@@ -827,7 +827,7 @@ test('T3a singular: pengirim tidak me-receipt pesannya sendiri (senderId === pse
   const upsertCalls: Array<{ userId: string; status: string }> = [];
   base.ctx.prisma = {
     message: {
-      findUnique: async () => ({ id: 'm1', senderId: pseudo, conversation: { isGroup: true } }),
+      findUnique: async () => ({ id: 'm1', conversationId: 'c1', senderId: pseudo, conversation: { isGroup: true } }),
       updateMany: async () => ({ count: 0 }),
     },
     messageStatus: {

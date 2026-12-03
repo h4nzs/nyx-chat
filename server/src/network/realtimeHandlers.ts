@@ -1259,9 +1259,14 @@ async function handleMessageStatusUpdate(
     // 1. Cek keberadaan pesan & info grup (karena pesan ephemeral/cepat dihapus)
     const msg = await ctx.prisma.message.findUnique({
       where: { id: messageId },
-      select: { id: true, senderId: true, conversation: { select: { isGroup: true } } }
+      select: { id: true, conversationId: true, senderId: true, conversation: { select: { isGroup: true } } }
     });
     if (!msg) return;
+    // [AUDIT PASS 16] `conversationId` dari klien hanya boleh menunjuk
+    // percakapan tempat pesan itu benar-benar berada. Tanpa cek ini, tag
+    // pembaca (`conversationScopedTag`) dihitung untuk percakapan pilihan
+    // pengirim event — baris status nyasar ke tag percakapan lain.
+    if (msg.conversationId !== conversationId) return;
     // [docs/28 Tier 4] nilai ter-seal dibuka sebelum dibandingkan dengan userId.
     const openedSenderId = await openSenderId(msg.senderId);
 
@@ -1375,12 +1380,15 @@ async function handleMessageStatusBatchUpdate(
     // 1. Satu query untuk semua pesan: keberadaan + sender + isGroup
     const rows = await ctx.prisma.message.findMany({
       where: { id: { in: ids } },
-      select: { id: true, senderId: true, conversation: { select: { isGroup: true } } }
+      select: { id: true, conversationId: true, senderId: true, conversation: { select: { isGroup: true } } }
     });
-    if (rows.length === 0) return;
+    // [AUDIT PASS 16] Paritas jalur per-pesan: buang baris yang bukan milik
+    // percakapan payload sebelum tag pembaca dihitung dari `conversationId`.
+    const scopedRows = rows.filter((row) => row.conversationId === conversationId);
+    if (scopedRows.length === 0) return;
     // [docs/28 Tier 4] buka senderId ter-seal sebelum dibandingkan/dirutekan.
     const messages = await Promise.all(
-      rows.map(async (m) => ({ ...m, senderId: await openSenderId(m.senderId) }))
+      scopedRows.map(async (m) => ({ ...m, senderId: await openSenderId(m.senderId) }))
     );
 
     // [T3a + docs/28 Tier 1.1 — D2] Paritas dengan jalur per-pesan: pseudonym
@@ -1389,8 +1397,6 @@ async function handleMessageStatusBatchUpdate(
     const persistedReaderId = isGroupBatch && readerPseudonym
       ? readerPseudonym
       : conversationScopedTag(conversationId, userId);
-
-    const msgById = new Map(messages.map((m) => [m.id, m]));
 
     // 2. Satu query untuk semua status existing milik user ini
     const existingStatuses = await ctx.prisma.messageStatus.findMany({
