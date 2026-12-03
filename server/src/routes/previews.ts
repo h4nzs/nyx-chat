@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { getSecureLinkPreview, validateRedirectChain } from '../utils/secureLinkPreview.js'
+import { fetchImagePinned, getSecureLinkPreview, validateRedirectChain } from '../utils/secureLinkPreview.js'
 import { requireAuth } from '../middleware/auth.js'
 
 const router: Router = Router()
@@ -43,58 +43,14 @@ router.post('/image', requireAuth, async (req, res, _next) => {
   try {
     const safeUrl = await validateRedirectChain(targetUrl);
 
-    // 2. Fetch the image safely with an AbortController (5-second timeout)
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    // [AUDIT PASS 16] Fetch dengan koneksi ter-pin ke alamat hasil validasi
+    // (bukan `fetch` global yang me-resolve DNS lagi). Batas 5 MB, timeout 5 s,
+    // dan penolakan redirect ditangani helper.
+    const image = await fetchImagePinned(safeUrl);
 
-    let imageRes;
-    try {
-      imageRes = await fetch(safeUrl, { 
-        signal: controller.signal,
-        redirect: 'manual', // <--- CRITICAL FIX
-        headers: { 'User-Agent': 'NYX-Preview-Bot/1.0', 'Accept': 'image/*' }
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (imageRes.status >= 300 && imageRes.status < 400) {
-      throw new Error('Redirects are not allowed for security reasons (SSRF protection).');
-    }
-
-    if (!imageRes.ok) throw new Error(`Target responded with ${imageRes.status}`);
-
-    const contentType = imageRes.headers.get('content-type');
-    if (!contentType || !contentType.startsWith('image/')) {
-        throw new Error('Target is not an image');
-    }
-
-    // 3. Prevent memory exhaustion via streaming
-    const reader = imageRes.body?.getReader();
-    if (!reader) throw new Error('ReadableStream not supported by target');
-
-    let totalLength = 0;
-    const chunks: Uint8Array[] = [];
-    const MAX_SIZE = 5 * 1024 * 1024; // 5MB
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      if (value) {
-        totalLength += value.length;
-        if (totalLength > MAX_SIZE) {
-          throw new Error('Image exceeds 5MB limit');
-        }
-        chunks.push(value);
-      }
-    }
-
-    const arrayBuffer = Buffer.concat(chunks);
-
-    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Type', image.contentType);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.send(arrayBuffer);
+    res.send(image.body);
 
   } catch (_error) {
      console.error('[Link Preview] Image proxy failed for host:', safeHost(targetUrl));

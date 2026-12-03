@@ -3,6 +3,7 @@ const require = createRequire(import.meta.url);
 const { getLinkPreview } = require('link-preview-js');
 import dns from 'dns/promises'
 import ipaddr from 'ipaddr.js'
+import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici'
 import { sanitizeForLog } from './logger.js'
 
 // PERBAIKAN: Gunakan inferensi tipe dari return value fungsi
@@ -57,10 +58,105 @@ export async function resolveDns (urlOrHostname: string): Promise<string> {
     }
   }
 
-  // shortcut: pemeriksaan DNS lalu fetch tetap bisa dibalik oleh DNS rebinding
-  // (TTL 0, jawaban berbeda untuk fetch). Tutup dengan dispatcher/agent yang
-  // mem-pin alamat hasil lookup saat link-preview-js mendukungnya.
   return addresses[0]!.address
+}
+
+/**
+ * Fetch dengan koneksi yang DIPIN ke alamat hasil `resolveDns`.
+ *
+ * [AUDIT PASS 16] Memeriksa DNS lalu memanggil `fetch(url)` biasa masih bisa
+ * dibalik DNS rebinding (TTL 0: publik saat diperiksa, privat saat koneksi
+ * dibuka). `undici` Agent di bawah mengganti `lookup` koneksi dengan alamat
+ * yang sudah divalidasi, jadi hostname tidak pernah di-resolve ulang. Ini juga
+ * menjaga SNI/Host tetap hostname asli (TLS tetap valid).
+ */
+async function pinnedFetch (
+  url: string,
+  init: NonNullable<Parameters<typeof undiciFetch>[1]>,
+): Promise<{ response: UndiciResponse; close: () => Promise<void> }> {
+  const parsed = new URL(url)
+  const address = await resolveDns(url)
+  const family = ipaddr.parse(address).kind() === 'ipv4' ? 4 : 6
+  const expectedHostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+
+  const dispatcher = new Agent({
+    connect: {
+      lookup (hostname, options, callback) {
+        if (hostname.toLowerCase() !== expectedHostname) {
+          callback(new Error('SSRF: hostname changed after DNS validation'), '', 4)
+          return
+        }
+        if (options.all) {
+          callback(null, [{ address, family }])
+          return
+        }
+        callback(null, address, family)
+      },
+    },
+  })
+
+  try {
+    const response = await undiciFetch(url, {
+      ...init,
+      dispatcher,
+      // Redirect tetap ditangani `validateRedirectChain`, bukan oleh fetch.
+      redirect: 'manual',
+    })
+    return { response, close: () => dispatcher.close().catch(() => {}) }
+  } catch (error) {
+    await dispatcher.close().catch(() => {})
+    throw error
+  }
+}
+
+export interface PinnedImage {
+  contentType: string
+  body: Buffer
+}
+
+/**
+ * Ambil gambar lewat koneksi ter-pin, dengan batas ukuran dan tanpa redirect.
+ * Dipakai rute `/api/previews/image`; `validateRedirectChain` sudah memastikan
+ * URL final.
+ */
+export async function fetchImagePinned (
+  url: string,
+  maxBytes = 5 * 1024 * 1024,
+): Promise<PinnedImage> {
+  const { response, close } = await pinnedFetch(url, {
+    method: 'GET',
+    signal: AbortSignal.timeout(5000),
+    headers: { 'User-Agent': 'NYX-Preview-Bot/1.0', Accept: 'image/*' },
+  })
+
+  try {
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error('Redirects are not allowed for security reasons (SSRF protection).')
+    }
+    if (!response.ok) throw new Error(`Target responded with ${response.status}`)
+
+    const contentType = response.headers.get('content-type')
+    if (!contentType || !contentType.startsWith('image/')) {
+      throw new Error('Target is not an image')
+    }
+
+    const body = response.body
+    if (!body) throw new Error('Target has no body')
+
+    const chunks: Uint8Array[] = []
+    let totalLength = 0
+    for await (const chunk of body) {
+      const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+      totalLength += bytes.length
+      if (totalLength > maxBytes) throw new Error('Image exceeds size limit')
+      chunks.push(bytes)
+    }
+
+    return { contentType, body: Buffer.concat(chunks) }
+  } finally {
+    await response.body?.cancel().catch(() => {})
+    await close()
+  }
 }
 
 // Helper to manually follow redirects and validate each step
@@ -76,13 +172,17 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
   const maxRedirects = 5
 
   while (redirectCount < maxRedirects) {
-    // 1. Validate DNS of current URL
-    await resolveDns(currentUrl)
-
-    // 2. Fetch with manual redirect using HEAD to be lightweight
-    // We catch errors here to handle network failures gracefully during validation
+    // 2. HEAD lewat koneksi ter-pin (bukan `fetch` global), jadi hostname
+    // tidak di-resolve ulang setelah validasi.
+    let res: UndiciResponse | null = null
+    let close: (() => Promise<void>) | null = null
     try {
-      const res = await fetch(currentUrl, { method: 'HEAD', redirect: 'manual' })
+      const pinned = await pinnedFetch(currentUrl, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(5000),
+      })
+      res = pinned.response
+      close = pinned.close
 
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location')
@@ -102,6 +202,9 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
       // assuming resolveDns passed.
       console.warn('Redirect validation HEAD request failed for:', currentUrl, ', proceeding with caution.')
       return currentUrl
+    } finally {
+      await res?.body?.cancel().catch(() => {})
+      await close?.()
     }
   }
   throw new Error('Too many redirects')

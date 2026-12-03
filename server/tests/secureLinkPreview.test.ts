@@ -14,7 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isPublicAddress, resolveDns } from '../src/utils/secureLinkPreview.js';
+import { fetchImagePinned, isPublicAddress, resolveDns } from '../src/utils/secureLinkPreview.js';
 
 test('isPublicAddress: alamat publik lolos', () => {
   for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) {
@@ -52,4 +52,13 @@ test('resolveDns: literal IPv4/IPv6 internal ditolak tanpa query DNS', async () 
 
 test('resolveDns: literal IPv6 publik diterima (bracket URL dilepas)', async () => {
   assert.equal(await resolveDns('http://[2606:4700:4700::1111]/'), '2606:4700:4700::1111');
+});
+
+test('fetchImagePinned: URL internal ditolak sebelum koneksi dibuka', async () => {
+  // Port 1 tidak mungkin melayani gambar; kegagalan harus datang dari guard
+  // alamat (bukan dari koneksi), supaya jalur ini tidak pernah menyentuh target.
+  await assert.rejects(
+    () => fetchImagePinned('http://127.0.0.1:1/secret.png'),
+    /SSRF/
+  );
 });
