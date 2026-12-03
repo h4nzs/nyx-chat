@@ -1152,10 +1152,14 @@ router.post('/link/claim', authLimiter, zodValidate({
     signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES).optional(),
     encryptedPrivateKey: z.string().min(1),
     deviceName: z.string().max(64).optional(),
+    // [SEC 2026-12-03] MAC rahasia QR atas kunci publik di atas. Server tidak
+    // bisa membuat/memverifikasinya (`s` tidak pernah dikirim ke server); nilainya
+    // hanya diteruskan ke perangkat lama, yang menolak bila tidak cocok.
+    linkTag: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   })
 }), async (req, res, next) => {
   try {
-    const { token, publicKey, pqPublicKey, signingKey, signingKeyV2, encryptedPrivateKey, deviceName } = req.body;
+    const { token, publicKey, pqPublicKey, signingKey, signingKeyV2, encryptedPrivateKey, deviceName, linkTag } = req.body;
     // [docs/35 Fase 8 residual] Perangkat baru tanpa kunci verifikasi ML-DSA =
     // klien v1 yang masih menautkan device; penghapusan fallback ini harus
     // menunggu angka ini nol.
@@ -1184,6 +1188,7 @@ router.post('/link/claim', authLimiter, zodValidate({
       encryptedPrivateKey,
       fingerprint: indexDeviceFingerprint(req.headers['x-nyx-fingerprint']),
       installationTag: newDeviceInstallationId ? deviceInstallationTag(newDeviceInstallationId) : null,
+      linkTag,
     });
 
     // Beri tahu perangkat yang menampilkan QR (scoped deviceId-nya). Kegagalan
@@ -1202,6 +1207,10 @@ router.post('/link/claim', authLimiter, zodValidate({
           ...(pqPublicKey ? { pqPublicKey } : {}),
           signingKey,
           ...(signingKeyV2 ? { signingKeyV2 } : {}),
+          // Token dibutuhkan perangkat lama untuk mencari rahasia `s` milik QR
+          // yang dipakai (token hanya diketahui perangkat lama + server).
+          linkToken: token,
+          linkTag,
         },
       }, false, owner.deviceId || undefined);
     } catch (notifyError) {

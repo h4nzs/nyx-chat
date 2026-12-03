@@ -89,6 +89,8 @@ const pending: PendingDeviceLink = {
   // Binding hardware perangkat BARU (dikumpulkan saat claim, bukan saat approve).
   fingerprint: 'fp-new-device',
   installationTag: 'tag-new-device',
+  // [SEC 2026-12-03] MAC rahasia QR; server hanya menyimpan/meneruskannya.
+  linkTag: 'A'.repeat(43),
 };
 
 function seededTokenStore(): ReturnType<typeof makeStore> {
@@ -212,6 +214,18 @@ test('deny menghapus pending sehingga tidak bisa di-approve/complete', async () 
   assert.equal(await getLinkState(store, pendingId), 'expired');
   assert.equal(await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-new'), null);
   assert.equal(await takeApprovedLink(store, sealer, pendingId), null);
+});
+
+test('pending tanpa linkTag ditolak (klien baru wajib membawa MAC rahasia QR)', async () => {
+  const store = makeStore();
+  const pendingId = await createPendingLink(store, sealer, pending);
+  const key = pendingLinkKey(pendingId);
+  const stored = JSON.parse(Buffer.from((store.data.get(key) ?? '').replace(/^sealed:/, ''), 'base64').toString('utf8'));
+  delete stored.linkTag;
+  store.data.set(key, `sealed:${Buffer.from(JSON.stringify(stored)).toString('base64')}`);
+
+  assert.equal(await readPendingLink(store, sealer, pendingId), null);
+  assert.equal(await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-new'), null);
 });
 
 test('pending rusak/tidak lengkap dianggap tidak ada (fail-closed)', async () => {

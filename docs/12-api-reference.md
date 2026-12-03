@@ -35,7 +35,7 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | POST | `/recover` | public | Recovery with signature + new password |
 | GET | `/webauthn/register/options` / POST `/webauthn/register/verify` | requireAuth | Passkey registration |
 | GET | `/webauthn/login/options` / POST `/webauthn/login/verify` | public | Passkey login (returns `encryptedPrivateKey` when the device is recognized) |
-| POST | `/link/claim` | public (authLimiter) | Perangkat baru memindai QR: `{token, publicKey, pqPublicKey?, signingKey, encryptedPrivateKey, deviceName?}` + header fingerprint/installation **perangkat baru** → `{pendingId}`. Token sekali pakai; perangkat lama menerima `auth:linking_request` |
+| POST | `/link/claim` | public (authLimiter) | Perangkat baru memindai QR: `{token, publicKey, pqPublicKey?, signingKey, signingKeyV2?, encryptedPrivateKey, deviceName?, linkTag}` + header fingerprint/installation **perangkat baru** → `{pendingId}`. Token sekali pakai; `linkTag` = MAC rahasia fragmen QR atas kunci publik (perangkat lama memverifikasinya sebelum approve). Perangkat lama menerima `auth:linking_request` |
 | GET | `/link/status/:pendingId` | public (authLimiter) | `{state: 'pending'\|'approved'\|'expired', history: 'none'\|'preparing'\|'ready'}` — perangkat baru melakukan polling; `history` hanya berarti saat `approved` |
 | POST | `/link/approve` | requireAuth | `{pendingId, expectHistory?}` → `{ok, deviceId}`. Membuat Device row untuk kunci yang didaftarkan saat claim + entri log KT. Hanya akun pemilik pending. `expectHistory: true` menandai perangkat baru untuk **menunggu** arsip riwayat sebelum `complete` (`docs/40`) |
 | POST | `/link/deny` | requireAuth | `{pendingId}` → `{ok}`; state dihapus |

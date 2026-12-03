@@ -123,7 +123,7 @@ import {
   sendHistoryArchive,
 } from '../linkHistoryExport';
 import { importHistoryArchive } from '../linkHistoryImport';
-import { deriveLinkSas, LinkSasMismatchError } from '../deviceLinkSas';
+import { LinkTagError, computeLinkTag, type DeviceLinkTranscript } from '../deviceLinkTag';
 import {
   abortHistoryUpload,
   getHistoryLimits,
@@ -368,6 +368,16 @@ const TEST_PQ_KEY = Buffer.from(new Uint8Array(1216).fill(7)).toString('base64')
   .replace(/\//g, '_')
   .replace(/=+$/, '');
 
+/** [SEC 2026-12-03] Rahasia QR + transkrip uji untuk verifikasi tag arsip. */
+const LINK_SECRET = 'A'.repeat(43);
+const transcriptFor = (pqPublicKey: string): DeviceLinkTranscript => ({
+  token: 'a'.repeat(64),
+  publicKey: 'cHVibGljLWtleQ',
+  pqPublicKey,
+  signingKey: 'c2lnbmluZy1rZXk',
+});
+const tagFor = (pqPublicKey: string) => computeLinkTag(LINK_SECRET, transcriptFor(pqPublicKey));
+
 describe('arsip riwayat: kuota', () => {
   // Call-count dari kasus di atas tidak boleh bocor ke asersi "tidak dipanggil".
   beforeEach(() => {
@@ -383,7 +393,9 @@ describe('arsip riwayat: kuota', () => {
       sendHistoryArchive({
         deviceId: 'device-quota',
         pqPublicKeyB64: TEST_PQ_KEY,
-        confirmedSas: await deriveLinkSas(TEST_PQ_KEY),
+        linkSecret: LINK_SECRET,
+        transcript: transcriptFor(TEST_PQ_KEY),
+        linkTag: await tagFor(TEST_PQ_KEY),
       })
     ).rejects.toThrow(/^HISTORY_TOO_LARGE:/);
 
@@ -403,11 +415,19 @@ describe('arsip riwayat: kuota', () => {
       .replace(/\+/g, '-')
       .replace(/\//g, '_')
       .replace(/=+$/, '');
-    const confirmedSas = await deriveLinkSas(genuineKey);
+    const linkTag = await tagFor(genuineKey);
 
     await expect(
-      sendHistoryArchive({ deviceId: 'device-swap', pqPublicKeyB64: swappedKey, confirmedSas })
-    ).rejects.toBeInstanceOf(LinkSasMismatchError);
+      sendHistoryArchive({
+        deviceId: 'device-swap',
+        pqPublicKeyB64: swappedKey,
+        linkSecret: LINK_SECRET,
+        // Transkrip masih menyebut kunci asli; kunci yang akan dipakai disegel
+        // sudah ditukar → tag tidak mengikatnya lagi.
+        transcript: transcriptFor(genuineKey),
+        linkTag,
+      })
+    ).rejects.toBeInstanceOf(LinkTagError);
 
     expect(presignHistoryUpload).not.toHaveBeenCalled();
     expect(uploadHistoryArchive).not.toHaveBeenCalled();
@@ -417,8 +437,14 @@ describe('arsip riwayat: kuota', () => {
 
   it('menolak unggah tanpa kode konfirmasi (fail-closed)', async () => {
     await expect(
-      sendHistoryArchive({ deviceId: 'device-nos-sas', pqPublicKeyB64: TEST_PQ_KEY, confirmedSas: '' })
-    ).rejects.toBeInstanceOf(LinkSasMismatchError);
+      sendHistoryArchive({
+        deviceId: 'device-nos-tag',
+        pqPublicKeyB64: TEST_PQ_KEY,
+        linkSecret: LINK_SECRET,
+        transcript: transcriptFor(TEST_PQ_KEY),
+        linkTag: '',
+      })
+    ).rejects.toBeInstanceOf(LinkTagError);
     expect(presignHistoryUpload).not.toHaveBeenCalled();
   });
 

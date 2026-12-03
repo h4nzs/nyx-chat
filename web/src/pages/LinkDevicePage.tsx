@@ -12,10 +12,11 @@ import {
   claimDeviceLink,
   completeDeviceLink,
   getDeviceLinkStatus,
+  parseDeviceLinkSecret,
   parseDeviceLinkToken,
 } from '@lib/deviceLinking';
 import { receiveLinkedHistory, type HistoryImportProgress } from '@lib/linkHistoryImport';
-import { deriveLinkSas, formatLinkSas } from '@lib/deviceLinkSas';
+import { computeLinkTag } from '@lib/deviceLinkTag';
 import { clearHistoryImportPending, markHistoryImportPending } from '@lib/linkHistoryRetry';
 import { useAuthStore, getDeviceName } from '@store/auth';
 
@@ -66,14 +67,16 @@ export default function LinkDevicePage() {
   // [docs/40 §40.8] Progres impor pesan: arsip riwayat bisa berisi puluhan ribu
   // baris, jadi tombol menampilkan jumlah pesan yang sudah masuk ke vault.
   const [importProgress, setImportProgress] = useState<HistoryImportProgress | null>(null);
-  /**
-   * [SEC 2026-10-30] Kode verifikasi dari kunci X-Wing perangkat INI. Ditampilkan
-   * selama menunggu persetujuan supaya pengguna bisa membandingkannya dengan
-   * kode di perangkat lama. Kode yang berbeda = server menukar kunci → tolak.
-   */
-  const [sasCode, setSasCode] = useState<string | null>(null);
 
   const token = tokenFromLink ?? parseDeviceLinkToken(manualLink);
+  /**
+   * [SEC 2026-12-03] Rahasia QR dari fragmen URL (tidak pernah dikirim server).
+   * Dipakai membuat tag atas kunci perangkat ini; perangkat lama memverifikasi
+   * tag itu sebelum menyetujui, jadi server tidak bisa menukar kunci.
+   */
+  const linkSecret =
+    parseDeviceLinkSecret(typeof window === 'undefined' ? null : window.location.hash) ??
+    parseDeviceLinkSecret(manualLink);
 
   const generatedKeys = useRef<{ encryptedPrivateKeys: string } | null>(null);
   const mounted = useRef(true);
@@ -171,6 +174,10 @@ export default function LinkDevicePage() {
       setError(t('auth:link.error_missing_token'));
       return;
     }
+    if (!linkSecret) {
+      setError(t('auth:link.error_incomplete_link'));
+      return;
+    }
     if (password.length < MIN_PASSWORD_LENGTH) {
       setError(t('auth:link.error_password_short'));
       return;
@@ -187,15 +194,16 @@ export default function LinkDevicePage() {
       const keys = await registerAndGenerateKeys(password);
       generatedKeys.current = { encryptedPrivateKeys: keys.encryptedPrivateKeys };
 
-      // Kode diturunkan dari kunci PUBLIK yang baru dibuat (sebelum dikirim ke
-      // server). Kunci yang sama harus tampil di perangkat lama; kalau berbeda,
-      // jangan pernah menyetujui tautan itu.
-      setSasCode(
-        await deriveLinkSas(keys.pqEncryptionPublicKeyB64).catch((e) => {
-          console.error('[Link] Gagal menurunkan kode verifikasi:', e);
-          return null;
-        })
-      );
+      // [SEC 2026-12-03] Tag atas kunci PUBLIK perangkat ini, dihitung dengan
+      // rahasia QR. Perangkat lama memverifikasinya sebelum approve; server
+      // tidak punya `s` sehingga tidak bisa memalsukan tag untuk kunci lain.
+      const linkTag = await computeLinkTag(linkSecret, {
+        token,
+        publicKey: keys.encryptionPublicKeyB64,
+        pqPublicKey: keys.pqEncryptionPublicKeyB64,
+        signingKey: keys.signingPublicKeyB64,
+        ...(keys.signingPublicKeyV2B64 ? { signingKeyV2: keys.signingPublicKeyV2B64 } : {}),
+      });
 
       const { pendingId } = await claimDeviceLink({
         token,
@@ -205,6 +213,7 @@ export default function LinkDevicePage() {
         ...(keys.signingPublicKeyV2B64 ? { signingKeyV2: keys.signingPublicKeyV2B64 } : {}),
         encryptedPrivateKey: keys.encryptedPrivateKeys,
         deviceName: getDeviceName(),
+        linkTag,
       });
 
       setPhase('waiting');
@@ -298,7 +307,7 @@ export default function LinkDevicePage() {
 
           <button
             type="submit"
-            disabled={busy || !token}
+            disabled={busy || !token || !linkSecret}
             className="w-full rounded-xl bg-accent px-4 py-3 font-bold text-white shadow-neu-flat dark:shadow-neu-flat-dark transition-all hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {busy ? <FiSmartphone className="animate-pulse" /> : <FiShield />}
@@ -315,23 +324,6 @@ export default function LinkDevicePage() {
                     : t('auth:link.submit')}
           </button>
         </form>
-
-        {sasCode && busy && (
-          <div className="mt-5 rounded-xl bg-bg-main border border-text-secondary/10 p-3">
-            <p className="text-[11px] uppercase tracking-widest text-text-secondary">
-              {t('auth:link.sas_label')}
-            </p>
-            <p
-              data-testid="new-device-sas"
-              className="mt-1 font-mono text-2xl tracking-[0.2em] text-text-primary select-all"
-            >
-              {formatLinkSas(sasCode)}
-            </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-text-secondary">
-              {t('auth:link.sas_hint')}
-            </p>
-          </div>
-        )}
 
         {phase === 'waiting' && (
           <div className="mt-5 flex items-start gap-2 rounded-xl bg-bg-main border border-text-secondary/10 p-3 text-xs text-text-secondary">

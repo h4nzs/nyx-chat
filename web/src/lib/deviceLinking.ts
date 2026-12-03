@@ -23,6 +23,16 @@ import { getBrowserFingerprint } from '../utils/fingerprint';
 /** Parameter URL tempat token QR dibawa (`/link?t=<token>`). */
 export const LINK_TOKEN_QUERY_PARAM = 't';
 
+/**
+ * [SEC 2026-12-03] Rahasia QR di FRAGMEN (`#s=<secret>`). Fragmen tidak ikut
+ * dikirim ke server, jadi server tidak pernah melihat `s` yang dipakai untuk
+ * memverifikasi kunci perangkat baru (`deviceLinkTag.ts`).
+ */
+export const LINK_SECRET_HASH_PARAM = 's';
+
+/** Bentuk `s`: base64url 32 byte tanpa padding (43 karakter). */
+const LINK_SECRET_FORMAT = /^[A-Za-z0-9_-]{43}$/;
+
 export type DeviceLinkState = 'pending' | 'approved' | 'expired';
 
 export interface DeviceLinkClaimInput {
@@ -34,6 +44,8 @@ export interface DeviceLinkClaimInput {
   signingKeyV2?: string;
   encryptedPrivateKey: string;
   deviceName?: string;
+  /** MAC rahasia QR atas kunci publik di atas (wajib; server tidak bisa membuatnya). */
+  linkTag: string;
 }
 
 export interface DeviceLinkClaimResult {
@@ -46,9 +58,38 @@ export interface DeviceLinkCompletion {
   usernameHash: string;
 }
 
-/** QR yang dipindai perangkat baru: URL halaman `/link` + token sekali pakai. */
-export function buildDeviceLinkUrl(origin: string, linkingToken: string): string {
-  return `${origin.replace(/\/$/, '')}/link?${LINK_TOKEN_QUERY_PARAM}=${encodeURIComponent(linkingToken)}`;
+/**
+ * QR yang dipindai perangkat baru: URL halaman `/link` + token sekali pakai +
+ * rahasia `s` di fragmen. Fragmen tidak dikirim ke server; tanpa `s` perangkat
+ * baru tidak bisa membuat tag dan tautan tidak bisa diselesaikan.
+ */
+export function buildDeviceLinkUrl(origin: string, linkingToken: string, linkSecret: string): string {
+  return `${origin.replace(/\/$/, '')}/link?${LINK_TOKEN_QUERY_PARAM}=${encodeURIComponent(linkingToken)}#${LINK_SECRET_HASH_PARAM}=${encodeURIComponent(linkSecret)}`;
+}
+
+/**
+ * Ambil rahasia QR dari URL hasil scan, fragmen mentah (`#s=…`), atau URL yang
+ * ditempel manual. Nilai selain 32 byte base64url → null (tautan tidak lengkap).
+ */
+export function parseDeviceLinkSecret(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const value = raw.trim();
+  if (!value) return null;
+
+  // Input langsung berupa fragmen (mis. clipboard hanya membawa `#s=…`).
+  const hashText = value.startsWith('#') ? value.slice(1) : value;
+  if (!value.includes('?') && !value.includes('://') && !value.startsWith('/')) {
+    const secret = new URLSearchParams(hashText).get(LINK_SECRET_HASH_PARAM)?.trim();
+    return secret && LINK_SECRET_FORMAT.test(secret) ? secret : null;
+  }
+
+  try {
+    const url = new URL(value, 'https://nyx.invalid');
+    const secret = new URLSearchParams(url.hash.replace(/^#/, '')).get(LINK_SECRET_HASH_PARAM)?.trim();
+    return secret && LINK_SECRET_FORMAT.test(secret) ? secret : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

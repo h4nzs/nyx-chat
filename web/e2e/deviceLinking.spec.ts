@@ -133,6 +133,9 @@ test.describe('Tautan perangkat (QR)', () => {
     await expect(linkCode).toBeVisible({ timeout: 30000 });
     const linkUrl = (await linkCode.innerText()).trim();
     expect(linkUrl).toContain('/link?t=');
+    // [SEC 2026-12-03] Rahasia QR ada di fragmen; tanpa ini perangkat baru tidak
+    // bisa membuat tag dan tautan tidak akan pernah disetujui.
+    expect(linkUrl).toContain('#s=');
 
     const newDeviceContext = await browser.newContext();
     const newDevice = await newDeviceContext.newPage();
@@ -142,21 +145,14 @@ test.describe('Tautan perangkat (QR)', () => {
     await newDevice.locator('#link-password-confirm').fill(PASSWORD);
     await newDevice.getByRole('button', { name: /^Link device$/i }).click();
 
-    // [SEC 2026-10-30] Kode verifikasi harus SAMA di dua layar; berbeda berarti
-    // server menukar kunci perangkat baru dan tautan wajib ditolak.
-    const newDeviceSas = newDevice.getByTestId('new-device-sas');
-    await expect(newDeviceSas).toBeVisible({ timeout: 60000 });
-    const newDeviceCode = (await newDeviceSas.innerText()).trim();
+    // [SEC 2026-12-03] Perangkat lama memverifikasi tag rahasia QR secara
+    // otomatis. Permintaan yang tidak berasal dari QR (mis. server menukar
+    // kunci) tampil gagal dan tombol approve tetap terkunci.
+    const tagStatus = page.getByTestId('link-tag-status');
+    await expect(tagStatus).toBeVisible({ timeout: 90000 });
+    await expect(tagStatus).toHaveText(/verified from the QR secret/i);
 
-    // Perangkat lama menerima `auth:linking_request` → kode + tombol approve muncul.
-    const oldDeviceSas = page.getByTestId('link-sas-code');
-    await expect(oldDeviceSas).toBeVisible({ timeout: 90000 });
-    expect((await oldDeviceSas.innerText()).trim()).toBe(newDeviceCode);
-
-    // Approve terkunci sampai pengguna mengonfirmasi kode di perangkat ini.
     const approveButton = page.getByRole('button', { name: /Approve device/i }).first();
-    await expect(approveButton).toBeDisabled();
-    await page.getByTestId('link-sas-confirm').check();
     await expect(approveButton).toBeEnabled();
     await approveButton.click();
 

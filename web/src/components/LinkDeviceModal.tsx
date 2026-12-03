@@ -8,7 +8,7 @@ import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText';
 import ModalBase from './ui/ModalBase';
 import { transportClient } from '@lib/transportClient';
 import { approveDeviceLink, buildDeviceLinkUrl, denyDeviceLink } from '@lib/deviceLinking';
-import { deriveLinkSas, formatLinkSas } from '@lib/deviceLinkSas';
+import { createLinkSecret, verifyLinkTag } from '@lib/deviceLinkTag';
 import {
   countHistoryRecords,
   parseHistoryTooLarge,
@@ -46,20 +46,29 @@ interface PendingLink {
    * dialamatkan dan opsi riwayat harus disembunyikan, bukan gagal diam-diam.
    */
   pqPublicKey?: string;
+  signingKey?: string;
+  signingKeyV2?: string;
+  publicKey?: string;
+  /** Token QR yang dipakai claim — kunci pencarian rahasia `s`. */
+  token?: string;
   /**
-   * [SEC 2026-10-30] Kode verifikasi yang diturunkan dari `pqPublicKey` di atas.
-   * Perangkat baru menampilkan kode yang sama dari kuncinya SENDIRI; pengguna
-   * wajib mencocokkan keduanya sebelum approve. Server yang menukar kunci
-   * menghasilkan kode berbeda (lihat `deviceLinkSas.ts`).
+   * [SEC 2026-12-03] Hasil verifikasi MAC rahasia QR atas kunci publik di atas.
+   * `false`/tidak ada = kunci tidak terbukti berasal dari pemindai QR yang sah
+   * (mis. server menukar kunci) → approve terkunci.
    */
-  sas?: string;
+  tagOk?: boolean;
+  /** MAC asli dari perangkat baru, diverifikasi ulang oleh exporter arsip. */
+  tag?: string;
 }
 
 const QR_REQUEST_TIMEOUT_MS = 8000;
 
 export default function LinkDeviceModal({ onClose }: Props) {
   const { t } = useTranslation(['settings', 'common']);
-  const [linkingToken, setLinkingToken] = useState<string | null>(null);
+  // [SEC 2026-12-03] Token QR + rahasia `s` yang ditanam di fragmen URL.
+  // Rahasia hanya hidup di perangkat ini; server tidak pernah menerimanya.
+  const [link, setLink] = useState<{ token: string; secret: string } | null>(null);
+  const secretsRef = useRef(new Map<string, string>());
   const [pending, setPending] = useState<PendingLink[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   // [docs/40] Opsi "sertakan riwayat": hanya ditawarkan bila memang ada yang
@@ -68,9 +77,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
   const [includeHistory, setIncludeHistory] = useState(true);
   const [historyCount, setHistoryCount] = useState<number | null>(null);
   const [historyPhase, setHistoryPhase] = useState<'exporting' | 'uploading' | null>(null);
-  // [SEC 2026-10-30] Konfirmasi manusia atas kode verifikasi, per pendingId.
-  // Tanpa ini approve tidak boleh ditekan saat perangkat baru punya X-Wing key.
-  const [sasConfirmed, setSasConfirmed] = useState<Record<string, boolean>>({});
   const requestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearRequestTimer = () => {
@@ -95,7 +101,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
   }, []);
 
   const requestQr = useCallback(() => {
-    setLinkingToken(null);
+    setLink(null);
     clearRequestTimer();
     if (!transportClient?.connected) {
       toast.error(t('settings:sessions_page.link_offline'));
@@ -107,7 +113,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
     requestTimer.current = setTimeout(() => {
       // Relay putus / server menolak (rate limit 5/menit) → tanpa timer ini
       // modal hanya menampilkan spinner selamanya.
-      setLinkingToken((current) => {
+      setLink((current) => {
         if (!current) toast.error(t('settings:sessions_page.link_qr_failed'));
         return current;
       });
@@ -120,33 +126,76 @@ export default function LinkDeviceModal({ onClose }: Props) {
     const onQrReady = (raw: unknown) => {
       const data = (raw ?? {}) as { linkingToken?: unknown };
       if (typeof data.linkingToken !== 'string' || !data.linkingToken) return;
+      const token = data.linkingToken;
       clearRequestTimer();
-      setLinkingToken(data.linkingToken);
+      void (async () => {
+        try {
+          const secret = await createLinkSecret();
+          secretsRef.current.set(token, secret);
+          setLink({ token, secret });
+        } catch (e) {
+          console.error('[Link] Gagal membuat rahasia QR:', e);
+          toast.error(t('settings:sessions_page.link_qr_failed'));
+        }
+      })();
     };
 
     const onLinkRequest = (raw: unknown) => {
-      const data = (raw ?? {}) as { pendingId?: unknown; deviceName?: unknown; pqPublicKey?: unknown };
+      const data = (raw ?? {}) as {
+        pendingId?: unknown;
+        deviceName?: unknown;
+        pqPublicKey?: unknown;
+        publicKey?: unknown;
+        signingKey?: unknown;
+        signingKeyV2?: unknown;
+        linkToken?: unknown;
+        linkTag?: unknown;
+      };
       if (typeof data.pendingId !== 'string' || !data.pendingId) return;
       const pendingId = data.pendingId;
       const deviceName = typeof data.deviceName === 'string' && data.deviceName
         ? data.deviceName
         : t('settings:sessions_page.link_unknown_device');
-      const pqPublicKey = typeof data.pqPublicKey === 'string' && data.pqPublicKey
-        ? data.pqPublicKey
-        : undefined;
+      const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+      const pqPublicKey = str(data.pqPublicKey);
+      const publicKey = str(data.publicKey);
+      const signingKey = str(data.signingKey);
+      const signingKeyV2 = str(data.signingKeyV2);
+      const token = str(data.linkToken);
+      const linkTag = str(data.linkTag);
       toast(t('settings:sessions_page.link_incoming', { device: deviceName }), { icon: '🔗' });
       void (async () => {
-        // Kode bisa gagal diturunkan (kunci rusak) → item tetap tampil, tetapi
-        // tombol approve terkunci karena `sas` tidak ada (fail-closed).
-        const sas = pqPublicKey
-          ? await deriveLinkSas(pqPublicKey).catch((e) => {
-              console.error('[Link] Gagal menurunkan kode verifikasi:', e);
-              return null;
-            })
-          : null;
+        // Fail-closed: token/rahasia/tag yang hilang atau rusak = tidak cocok.
+        // Hanya perangkat yang memindai QR (memegang `s`) yang bisa membuat tag
+        // sah; server yang menukar kunci menghasilkan tag yang tidak cocok.
+        const secret = token ? secretsRef.current.get(token) : undefined;
+        const tagOk = Boolean(
+          secret &&
+          token &&
+          publicKey &&
+          signingKey &&
+          linkTag &&
+          (await verifyLinkTag(secret, {
+            token,
+            publicKey,
+            pqPublicKey,
+            signingKey,
+            signingKeyV2,
+          }, linkTag))
+        );
         setPending((prev) => [
           ...prev.filter((item) => item.pendingId !== pendingId),
-          { pendingId, deviceName, ...(pqPublicKey ? { pqPublicKey } : {}), ...(sas ? { sas } : {}) },
+          {
+            pendingId,
+            deviceName,
+            ...(pqPublicKey ? { pqPublicKey } : {}),
+            ...(publicKey ? { publicKey } : {}),
+            ...(signingKey ? { signingKey } : {}),
+            ...(signingKeyV2 ? { signingKeyV2 } : {}),
+            ...(token ? { token } : {}),
+            ...(linkTag ? { tag: linkTag } : {}),
+            tagOk,
+          },
         ]);
       })();
     };
@@ -166,31 +215,41 @@ export default function LinkDeviceModal({ onClose }: Props) {
     // [docs/40 §40.4] `expectHistory` memberi tahu perangkat baru untuk menunggu
     // arsip sebelum `complete` — kalau tidak, login-nya mencabut sesi perangkat
     // ini di tengah unggahan. Hanya diklaim bila arsipnya memang mungkin dibuat.
-    // [SEC 2026-10-30] Perangkat baru yang punya X-Wing key WAJIB lolos
-    // pencocokan kode. Tanpa `sas` (kunci rusak/klien terlalu tua) arsip tidak
-    // pernah dikirim.
-    const sasOk = typeof item.sas === 'string' && sasConfirmed[item.pendingId] === true;
+    // [SEC 2026-12-03] Kunci perangkat baru WAJIB terbukti memegang rahasia QR
+    // (`tagOk`); tanpa itu approve tidak pernah dijalankan.
     const wantsHistory =
       includeHistory &&
-      sasOk &&
+      item.tagOk === true &&
       (historyCount ?? 0) > 0 &&
       typeof item.pqPublicKey === 'string' &&
       item.pqPublicKey.length > 0;
+    if (item.tagOk !== true) {
+      toast.error(t('settings:sessions_page.link_tag_failed'));
+      return;
+    }
 
     setBusyId(item.pendingId);
     try {
       const { deviceId } = await approveDeviceLink(item.pendingId, { expectHistory: wantsHistory });
       setPending((prev) => prev.filter((entry) => entry.pendingId !== item.pendingId));
-      setSasConfirmed((prev) => { const next = { ...prev }; delete next[item.pendingId]; return next; });
 
       if (wantsHistory) {
         try {
           const result = await sendHistoryArchive({
             deviceId,
             pqPublicKeyB64: item.pqPublicKey!,
-            // Kode yang DIKONFIRMASI pengguna untuk kunci ini — exporter
-            // menghitung ulang dan menolak bila berbeda (tidak ada presign).
-            confirmedSas: item.sas!,
+            // [SEC 2026-12-03] Verifikasi tag diulang tepat sebelum menyegel `K`,
+            // dengan kunci yang benar-benar akan dipakai — defense in depth bila
+            // state berubah antara approve dan unggah.
+            linkSecret: item.token ? secretsRef.current.get(item.token) : undefined,
+            transcript: {
+              token: item.token ?? '',
+              publicKey: item.publicKey ?? '',
+              pqPublicKey: item.pqPublicKey,
+              signingKey: item.signingKey ?? '',
+              signingKeyV2: item.signingKeyV2,
+            },
+            linkTag: item.tag ?? '',
             onProgress: (label) => setHistoryPhase(label === 'ready' ? null : label),
           });
           if (result.records > 0) {
@@ -232,7 +291,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
     try {
       await denyDeviceLink(item.pendingId);
       setPending((prev) => prev.filter((entry) => entry.pendingId !== item.pendingId));
-      setSasConfirmed((prev) => { const next = { ...prev }; delete next[item.pendingId]; return next; });
       toast.success(t('settings:sessions_page.link_denied', { device: item.deviceName }));
     } catch (e) {
       toast.error(formatApiErrorOr(e, apiErrorTranslator(t), t('settings:sessions_page.link_action_failed')));
@@ -241,8 +299,8 @@ export default function LinkDeviceModal({ onClose }: Props) {
     }
   };
 
-  const linkUrl = linkingToken
-    ? buildDeviceLinkUrl(window.location.origin, linkingToken)
+  const linkUrl = link
+    ? buildDeviceLinkUrl(window.location.origin, link.token, link.secret)
     : null;
 
   return (
@@ -330,10 +388,9 @@ export default function LinkDeviceModal({ onClose }: Props) {
             </p>
           ) : (
             pending.map((item) => {
-              // [SEC 2026-10-30] Kode wajib dicocokkan bila perangkat baru punya
-              // X-Wing key (satu-satunya jalur yang bisa mengirim riwayat).
-              const needsSas = Boolean(item.pqPublicKey);
-              const sasOk = !needsSas || (typeof item.sas === 'string' && sasConfirmed[item.pendingId] === true);
+              // [SEC 2026-12-03] Approve hanya untuk permintaan yang tag-nya
+              // cocok dengan rahasia QR. Tidak ada perbandingan manual lagi.
+              const tagOk = item.tagOk === true;
               return (
               <div
                 key={item.pendingId}
@@ -355,7 +412,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
                     </button>
                     <button
                       onClick={() => handleApprove(item)}
-                      disabled={busyId === item.pendingId || !sasOk}
+                      disabled={busyId === item.pendingId || !tagOk}
                       className="p-2 rounded-lg bg-accent text-white hover:opacity-90 transition-opacity disabled:opacity-40"
                       aria-label={t('settings:sessions_page.link_approve')}
                     >
@@ -364,37 +421,15 @@ export default function LinkDeviceModal({ onClose }: Props) {
                   </div>
                 </div>
 
-                {needsSas && (
-                  <div className="rounded-lg bg-bg-main border border-text-secondary/10 p-3 space-y-2">
-                    <p className="text-[11px] uppercase tracking-widest text-text-secondary">
-                      {t('settings:sessions_page.link_sas_label')}
-                    </p>
-                    <p
-                      data-testid="link-sas-code"
-                      className="font-mono text-2xl tracking-[0.2em] text-text-primary select-all"
-                    >
-                      {item.sas ? formatLinkSas(item.sas) : '—— ——'}
-                    </p>
-                    <p className="text-[11px] leading-relaxed text-text-secondary">
-                      {item.sas
-                        ? t('settings:sessions_page.link_sas_hint')
-                        : t('settings:sessions_page.link_sas_unavailable')}
-                    </p>
-                    <label className="flex items-start gap-2 text-xs text-text-primary">
-                      <input
-                        type="checkbox"
-                        data-testid="link-sas-confirm"
-                        className="mt-0.5 accent-accent"
-                        checked={sasConfirmed[item.pendingId] === true}
-                        disabled={busyId === item.pendingId || !item.sas}
-                        onChange={(e) =>
-                          setSasConfirmed((prev) => ({ ...prev, [item.pendingId]: e.target.checked }))
-                        }
-                      />
-                      <span>{t('settings:sessions_page.link_sas_confirm')}</span>
-                    </label>
-                  </div>
-                )}
+                <p
+                  data-testid="link-tag-status"
+                  role="status"
+                  className={`text-[11px] leading-relaxed ${tagOk ? 'text-accent' : 'text-red-400'}`}
+                >
+                  {tagOk
+                    ? t('settings:sessions_page.link_tag_verified')
+                    : t('settings:sessions_page.link_tag_failed')}
+                </p>
               </div>
               );
             })

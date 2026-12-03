@@ -138,7 +138,7 @@ sequenceDiagram
     participant N as Perangkat baru
 
     N->>S: POST /link/claim {token, kunci publik baru}
-    S-->>O: auth:linking_request {pendingId, deviceName, publicKey, pqPublicKey}
+    S-->>O: auth:linking_request {pendingId, deviceName, publicKey, pqPublicKey, linkToken, linkTag}
     Note over O: pengguna mencentang "Sertakan riwayat (N pesan)"
     O->>S: POST /link/approve {pendingId, expectHistory: true}
     S-->>O: {ok, deviceId}
@@ -347,7 +347,7 @@ lama tetap mengekspor arsip (bisa puluhan MB) sebelum ditolak. Sekarang:
 - `GET /history/limits` menyertakan `available: boolean`; klien
   (`getHistoryLimits`) memakainya untuk berhenti **sebelum** mengekspor arsip.
 - `web/e2e/deviceLinking.spec.ts` membaca nilai itu: bila `false`, asersi arsip
-ditandai **dilewati** lewat anotasi tes (alur QR → SAS → approve → login tetap
+ditandai **dilewati** lewat anotasi tes (alur QR → tag rahasia → approve → login tetap
 diuji penuh), dan yang dibuktikan justru kebalikannya — tidak ada kontak maupun
 percakapan yang menyeberang tanpa R2. Field yang tidak dikirim server lama
 diperlakukan sebagai "belum tahu" (`available !== false`), bukan "tidak
@@ -497,48 +497,56 @@ domain publik — aturan yang sama dengan `backups/`, `docs/10`).
   menjadi salinan kedua riwayat (dump perangkat baru = riwayat lama).
 - Server bisa **menghilangkan** arsip (DoS) atau menolak `download`. Integritas
   isi dijamin AEAD, jadi substitusi menghasilkan kegagalan, bukan data palsu.
-### 40.10.1 Keaslian kunci penerima: SAS (2026-10-30)
+### 40.10.1 Keaslian kunci penerima: rahasia QR + tag (2026-12-03)
 
 Sebelum ini perangkat lama menyegel `K` ke `pqPublicKey` yang **diterimanya lewat
-server** (`auth:linking_request`). QR hanya membawa token yang dibuat perangkat
-lama, jadi server yang jahat/terkompromi bisa menukar kunci itu dengan miliknya,
-menyegel `K` ke kunci palsu, lalu membaca seluruh arsip. Impor di perangkat baru
-gagal membuka `sealedKey` (kunci privatnya tidak cocok), tetapi kerahasiaan data
-sudah hilang — dan tidak ada tanda apa pun di perangkat lama.
+server** (`auth:linking_request`). Server yang jahat/terkompromi bisa menukar
+kunci itu dengan miliknya, menyegel `K` ke kunci palsu, lalu membaca seluruh
+arsip. Impor di perangkat baru gagal membuka `sealedKey`, tetapi kerahasiaan data
+sudah hilang — tanpa tanda apa pun di perangkat lama.
 
-**Model kepercayaan sekarang:**
+Perbandingan kode 6 digit (SAS 2026-10-30) tidak menutup ini: kodenya hanya
+20 bit, dan server bisa membuat pasangan kunci X-Wing acak **offline** sampai
+kodenya kebetulan sama (±10^6 percobaan) sebelum mengirim kunci itu, sehingga
+kedua layar menampilkan angka yang sama. Kode juga tidak dikomit sebelum
+ditampilkan.
 
-- Kedua perangkat menurunkan **kode 6 digit** dari `pqPublicKey` perangkat baru
-  (`web/src/lib/deviceLinkSas.ts`): perangkat baru dari kuncinya sendiri,
-  perangkat lama dari kunci yang dikirim server. Pengguna wajib mencocokkan
-  kedua kode; perangkat lama **mengunci tombol persetujuan** sampai kotak
-  konfirmasi dicentang, dan `sendHistoryArchive` menghitung ulang kode dari kunci
-  yang akan dipakai menyegel `K` — beda kode = berhenti sebelum `presign`
-  (fail-closed, tidak ada unggahan, tidak ada `ready`).
-- Server yang menukar kunci menghasilkan dua kode berbeda; peluang menebak kunci
-  pengganti dengan kode yang sama adalah 1/10^6 **per percobaan**, dan setiap
-  percobaan terlihat sebagai kode tidak cocok. Tidak ada kode/rahasia yang
-  dikirim ke server.
-- QR tidak bisa membawa hash kunci perangkat baru: QR ditampilkan perangkat
-  lama, sedangkan kunci perangkat baru baru dibuat setelah token dipindai, dan
-  yang memindai adalah perangkat baru. Membalik arah (perangkat baru menampilkan
-  QR, perangkat lama memindai) menuntut kamera di desktop — bukan pilihan yang
-  realistis, jadi dipilih perbandingan kode (pola SSP Bluetooth / safety number).
+**Model sekarang — rahasia di fragmen URL + MAC:**
+
+- Perangkat lama membuat rahasia `s` 256-bit per QR dan menaruhnya di
+  **fragmen** tautan (`/link?t=… #s=…`, `web/src/lib/deviceLinkTag.ts`).
+  Fragmen tidak pernah ikut HTTP request, jadi server tidak pernah melihat `s`.
+- Perangkat baru membaca `s` dari fragmen (hasil scan atau tautan yang
+  ditempel), lalu mengirim `tag = keyed-BLAKE2b(s, transkrip)` pada `claim`.
+  Transkrip = domain + versi + token QR + `publicKey` + `pqPublicKey` +
+  `signingKey` + `signingKeyV2`; semua byte dihitung kanonik.
+- Perangkat lama memverifikasi tag dengan `s` milik token itu **sebelum**
+  approve; tombol approve terkunci dan `sendHistoryArchive` menghitung ulang tag
+  tepat sebelum menyegel `K` (fail-closed: tidak ada `presign`, tidak ada
+  `ready`). Server hanya meneruskan `linkTag` dan `linkToken`; ia tidak bisa
+  membuat tag untuk kunci lain karena tidak punya `s`.
+- Server yang menukar `pqPublicKey` menghasilkan tag yang tidak cocok → tidak
+  ada persetujuan, tidak ada arsip. Tidak ada angka yang perlu dibandingkan
+  manusia; tidak ada jalur bergantung pada ketelitian pengguna.
+- `s` hilang (tautan tanpa fragmen, fragmen rusak, rahasia bukan 32 byte
+  base64url) → perangkat baru menunjukkan "tautan tidak lengkap" dan tombol
+  submit mati; perangkat lama menolak approve.
 
 **Residual yang tersisa (jujur):**
 
-- SAS mengikat **kunci penerima arsip**, bukan seluruh sesi. `/login` masih
-  mengirim password ke server untuk memverifikasi akun, jadi server yang jahat
-  tetap bisa mencoba membaca bundel kunci terenkripsi lewat password itu. SAS
-  menutup pencurian arsip, bukan menggantikan asumsi server-jujur-tapi-penasaran
-  pada jalur password.
+- Tag mengikat **kunci penerima arsip** dan token QR, bukan seluruh sesi.
+  `/login` masih mengirim password ke server untuk memverifikasi akun, jadi
+  server yang jahat tetap bisa mencoba membaca bundel kunci terenkripsi lewat
+  password itu. Mekanisme ini menutup pencurian arsip, bukan menggantikan
+  asumsi server-jujur-tapi-penasaran pada jalur password.
 - Tidak ada bukti kriptografis "arsip ini dibuat perangkat lama": tanda tangan
   ML-DSA atas `digest` (diverifikasi terhadap `Device.signingKeyV2` perangkat
   lama) tetap **tidak** dikerjakan, karena celah nyata ada di keaslian penerima,
-  bukan pembuat. Bila nanti dibutuhkan, ia berdiri di atas SAS ini.
-- Perbandingan kode bergantung pada manusia: pengguna yang mencentang tanpa
-  membandingkan mematikan seluruh proteksi ini. Itulah sebabnya teks UI menulis
-  akibatnya secara eksplisit (tolak bila berbeda).
+  bukan pembuat.
+- `s` hidup di riwayat browser perangkat baru (fragmen) sampai halaman
+  ditutup; siapa pun yang membaca riwayat itu bisa mengklaim tautan lebih dulu.
+  Itu sama dengan memegang QR fisik, dan tautan tetap butuh persetujuan
+  perangkat lama.
 - Server tetap bisa menahan `sealedKey`; tanpa `K` blob tidak berguna.
 
 ### 40.10.2 Tinjauan adversarial jalur relay & Redis (2026-10-30)
@@ -550,7 +558,7 @@ apakah arsip riwayat bisa dibaca, dipalsukan, atau diputar ulang?
 | Permukaan | Yang lewat | Mengapa tidak membuka arsip |
 |---|---|---|
 | Relay, `auth:request_linking_qr` | token 32 byte acak (hex), TTL 300 s | token hanya untuk perangkat yang menampilkan QR (`emitEventToUser(..., deviceId)` membatasi ke device itu) |
-| Relay, `auth:linking_request` | `pendingId`, nama perangkat, `publicKey`/`pqPublicKey`/`signingKey` | semuanya kunci PUBLIK; tidak ada `K`, tidak ada isi arsip |
+| Relay, `auth:linking_request` | `pendingId`, nama perangkat, `publicKey`/`pqPublicKey`/`signingKey`, `linkToken`, `linkTag` | kunci PUBLIK + MAC; `K` dan isi arsip tidak ada. `linkTag` tidak berguna tanpa `s` (tidak pernah ke server) |
 | Redis `linking_token:<token>` | `{userId, deviceId}` | ter-seal `sealAtRest`, dan token kedaluwarsa 5 menit |
 | Redis `link_history*` | pointer ter-seal `{size, digest, sealedKey}` | `sealedKey` = ciphertext X-Wing ke perangkat baru; server bisa membukanya tetapi isinya tetap tidak bisa didekripsi |
 | R2 `link-history/<hmac>.nyxhist` | blob arsip | di-PUT/GET langsung dari klien lewat URL presigned; byte arsip **tidak pernah** melewati relay maupun proses API |
@@ -559,7 +567,7 @@ apakah arsip riwayat bisa dibaca, dipalsukan, atau diputar ulang?
 Kesimpulan tinjauan (tidak ada perubahan kode yang diperlukan):
 
 - **Baca:** tidak ada jalur yang membawa `K` ke server. Satu-satunya jalur yang
-  dulu bisa membocorkannya — server menukar `pqPublicKey` — sudah ditutup SAS
+  dulu bisa membocorkannya — server menukar `pqPublicKey` — sudah ditutup tag rahasia QR (§40.10.1)
   (§40.10.1), dan `sendHistoryArchive` menghitung ulang kode dari kunci yang
   benar-benar dipakai menyegel.
 - **Palsukan:** byte arsip diikat AEAD; klien memverifikasi `size` **dan**

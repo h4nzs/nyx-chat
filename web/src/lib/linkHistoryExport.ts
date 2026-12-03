@@ -36,7 +36,7 @@ import {
   uploadHistoryArchive,
   abortHistoryUpload,
 } from './linkHistoryClient';
-import { deriveLinkSas, LinkSasMismatchError } from './deviceLinkSas';
+import { LinkTagError, verifyLinkTag, type DeviceLinkTranscript } from './deviceLinkTag';
 
 /** Penanda jenis arsip di setiap chunk (ikut AEAD). */
 export const HISTORY_MARKER = 'history';
@@ -192,21 +192,25 @@ export async function sendHistoryArchive(input: {
   /** X-Wing public key perangkat baru (base64url) dari `auth:linking_request`. */
   pqPublicKeyB64: string;
   /**
-   * [SEC 2026-10-30] Kode SAS yang DIKONFIRMASI pengguna di perangkat ini untuk
-   * kunci di atas (lihat `deviceLinkSas.ts`). Wajib: tanpa konfirmasi, kunci
-   * arsip tidak boleh diseal ke kunci yang datang dari server. Bila kunci
-   * berubah antara konfirmasi dan unggah (mis. event lain menimpa state), kode
-   * hasil hitung ulang berbeda → gagal SEBELUM presign/ready.
+   * [SEC 2026-12-03] Rahasia QR yang hanya dipegang perangkat lama + transkrip
+   * kunci perangkat baru + tag dari claim. Diverifikasi ULANG tepat sebelum
+   * menyegel `K`: bila kunci berubah antara approve dan unggah, tag tidak cocok
+   * dan tidak ada presign/ready.
    */
-  confirmedSas: string;
+  linkSecret?: string;
+  transcript: DeviceLinkTranscript;
+  linkTag: string;
   onProgress?: (label: 'exporting' | 'uploading' | 'ready') => void;
 }): Promise<SendHistoryResult> {
   // Fail-closed paling awal: tidak ada ekspor, tidak ada presign, tidak ada
-  // `ready` bila kode tidak dikonfirmasi / tidak cocok dengan kunci ini.
-  const expectedSas = await deriveLinkSas(input.pqPublicKeyB64);
-  if (!input.confirmedSas || input.confirmedSas !== expectedSas) {
-    throw new LinkSasMismatchError();
+  // `ready` bila kunci perangkat baru tidak terbukti memegang rahasia QR.
+  if (!input.linkSecret || !input.linkTag) throw new LinkTagError();
+  if (!(await verifyLinkTag(input.linkSecret, input.transcript, input.linkTag))) {
+    throw new LinkTagError();
   }
+  // Kunci yang akan dipakai menyegel `K` harus sama dengan yang diikat tag;
+  // transkrip yang tidak menyebut kunci ini berarti state tidak konsisten.
+  if (input.transcript.pqPublicKey !== input.pqPublicKeyB64) throw new LinkTagError();
 
   const key = await generateArchiveKey();
 

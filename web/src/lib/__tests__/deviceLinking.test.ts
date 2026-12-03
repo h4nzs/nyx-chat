@@ -16,27 +16,49 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  LINK_SECRET_HASH_PARAM,
   LINK_TOKEN_QUERY_PARAM,
   buildDeviceLinkUrl,
+  parseDeviceLinkSecret,
   parseDeviceLinkToken,
 } from '../deviceLinking';
 
 const TOKEN = 'a1b2c3d4'.repeat(8);
+const SECRET = 'A'.repeat(43);
 
 describe('buildDeviceLinkUrl', () => {
-  it('menaruh token di parameter t dengan origin tanpa trailing slash', () => {
-    expect(buildDeviceLinkUrl('https://nyx.example/', TOKEN)).toBe(
-      `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}`,
+  it('menaruh token di query dan rahasia di FRAGMEN (tidak dikirim ke server)', () => {
+    expect(buildDeviceLinkUrl('https://nyx.example/', TOKEN, SECRET)).toBe(
+      `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}#${LINK_SECRET_HASH_PARAM}=${SECRET}`,
     );
-    expect(buildDeviceLinkUrl('https://nyx.example', TOKEN)).toBe(
-      `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}`,
+    expect(buildDeviceLinkUrl('https://nyx.example', TOKEN, SECRET)).toBe(
+      `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}#${LINK_SECRET_HASH_PARAM}=${SECRET}`,
     );
   });
 
   it('meng-encode token (aman walau bentuknya menyimpang)', () => {
-    const url = buildDeviceLinkUrl('https://nyx.example', 'a b&c');
+    const url = buildDeviceLinkUrl('https://nyx.example', 'a b&c', SECRET);
     expect(url).toContain('%20');
     expect(url).toContain('%26');
+  });
+});
+
+describe('parseDeviceLinkSecret', () => {
+  it('membaca rahasia dari URL penuh, fragmen mentah, dan path relatif', () => {
+    expect(parseDeviceLinkSecret(`https://nyx.example/link?t=${TOKEN}#s=${SECRET}`)).toBe(SECRET);
+    expect(parseDeviceLinkSecret(`/link?t=${TOKEN}#s=${SECRET}`)).toBe(SECRET);
+    expect(parseDeviceLinkSecret(`#s=${SECRET}`)).toBe(SECRET);
+    expect(parseDeviceLinkSecret(`s=${SECRET}`)).toBe(SECRET);
+  });
+
+  it('null untuk tautan tanpa fragmen atau rahasia cacat (fail-closed)', () => {
+    expect(parseDeviceLinkSecret(`https://nyx.example/link?t=${TOKEN}`)).toBeNull();
+    expect(parseDeviceLinkSecret(`#s=short`)).toBeNull();
+    expect(parseDeviceLinkSecret(`#s=${'!'.repeat(43)}`)).toBeNull();
+    expect(parseDeviceLinkSecret('')).toBeNull();
+    expect(parseDeviceLinkSecret(null)).toBeNull();
+    // Token (64 hex) bukan rahasia; input mentah tanpa kunci `s=` ditolak.
+    expect(parseDeviceLinkSecret(TOKEN)).toBeNull();
   });
 });
 

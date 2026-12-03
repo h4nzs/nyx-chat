@@ -85,6 +85,11 @@ export interface PendingDeviceLink {
    */
   fingerprint?: string;
   installationTag?: string | null;
+  /**
+   * [SEC 2026-12-03] MAC rahasia QR atas kunci publik perangkat baru. Server
+   * hanya menyimpan/meneruskannya; perangkat lama yang memverifikasi.
+   */
+  linkTag: string;
 }
 
 export interface ApprovedDeviceLink {
@@ -126,7 +131,8 @@ function parsePending(raw: string | null): PendingDeviceLink | null {
   const publicKey = nonEmptyString(obj.publicKey);
   const signingKey = nonEmptyString(obj.signingKey);
   const encryptedPrivateKey = nonEmptyString(obj.encryptedPrivateKey);
-  if (!userId || !publicKey || !signingKey || !encryptedPrivateKey) return null;
+  const linkTag = nonEmptyString(obj.linkTag);
+  if (!userId || !publicKey || !signingKey || !encryptedPrivateKey || !linkTag) return null;
   const signingKeyV2 = nonEmptyString(obj.signingKeyV2);
   return {
     userId,
@@ -139,6 +145,7 @@ function parsePending(raw: string | null): PendingDeviceLink | null {
     encryptedPrivateKey,
     fingerprint: nonEmptyString(obj.fingerprint) ?? undefined,
     installationTag: nonEmptyString(obj.installationTag) ?? null,
+    linkTag,
   };
 }
 
