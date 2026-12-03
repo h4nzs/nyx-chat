@@ -24,6 +24,8 @@
  * `sealedKey` harus masuk akal — bisa diuji tanpa infra.
  */
 
+import { ML_DSA_65_PUBLIC_KEY_BYTES, ML_DSA_65_SIGNATURE_BYTES } from '@nyx/shared';
+
 import type { LinkingSealer, LinkingStore } from './deviceLinking.js';
 
 /** Seberapa lama pointer arsip hidup setelah `ready`. */
@@ -48,6 +50,16 @@ export const HISTORY_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
  */
 export const HISTORY_SEALED_KEY_MAX_CHARS = 4096;
 
+/**
+ * [SEC 2026-12-03] Panjang base64url tanpa padding untuk tanda tangan ML-DSA dan
+ * kunci verifikasi penanda tangan. Nilai di luar panjang ini bukan blob yang
+ * masuk akal, jadi ditolak sebelum disimpan.
+ */
+export const HISTORY_SIGNATURE_CHARS = Math.ceil((ML_DSA_65_SIGNATURE_BYTES * 4) / 3);
+export const HISTORY_SIGNER_KEY_CHARS = Math.ceil((ML_DSA_65_PUBLIC_KEY_BYTES * 4) / 3);
+
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+
 export const historyStateKey = (deviceId: string) => `link_history:${deviceId}`;
 export const historyPresignKey = (deviceId: string) => `link_history_presign:${deviceId}`;
 export const historyIntentKey = (deviceId: string) => `link_history_intent:${deviceId}`;
@@ -57,6 +69,12 @@ export interface HistoryState {
   digest: string;
   /** Kunci arsip yang sudah diseal ke X-Wing perangkat baru (base64url). */
   sealedKey: string;
+  /** Jumlah catatan yang ditandatangani pembuat arsip. */
+  records: number;
+  /** Tanda tangan ML-DSA pembuat arsip atas manifest. */
+  signature: string;
+  /** Kunci verifikasi ML-DSA perangkat lama (base64url). */
+  signingKeyV2: string;
   /** Unix ms saat `ready` — diagnostik, bukan dipakai untuk otorisasi. */
   at: number;
 }
@@ -65,10 +83,21 @@ export interface HistoryUploadInput {
   size: unknown;
   digest: unknown;
   sealedKey: unknown;
+  records: unknown;
+  signature: unknown;
+  signingKeyV2: unknown;
 }
 
 export type HistoryUploadValidation =
-  | { ok: true; size: number; digest: string; sealedKey: string }
+  | {
+      ok: true;
+      size: number;
+      digest: string;
+      sealedKey: string;
+      records: number;
+      signature: string;
+      signingKeyV2: string;
+    }
   | { ok: false; error: string };
 
 function parseJsonObject(raw: string | null): Record<string, unknown> | null {
@@ -94,7 +123,9 @@ function positiveInt(value: unknown): number | null {
  */
 export function validateHistoryUpload(input: HistoryUploadInput): HistoryUploadValidation {
   const size = positiveInt(input.size);
+  const records = positiveInt(input.records);
   if (size === null) return { ok: false, error: 'invalid_size' };
+  if (records === null) return { ok: false, error: 'invalid_records' };
   if (typeof input.digest !== 'string' || !HISTORY_DIGEST_PATTERN.test(input.digest)) {
     return { ok: false, error: 'invalid_digest' };
   }
@@ -106,7 +137,29 @@ export function validateHistoryUpload(input: HistoryUploadInput): HistoryUploadV
   ) {
     return { ok: false, error: 'invalid_sealed_key' };
   }
-  return { ok: true, size, digest: input.digest, sealedKey: input.sealedKey };
+  if (
+    typeof input.signature !== 'string' ||
+    input.signature.length !== HISTORY_SIGNATURE_CHARS ||
+    !BASE64URL_PATTERN.test(input.signature)
+  ) {
+    return { ok: false, error: 'invalid_signature' };
+  }
+  if (
+    typeof input.signingKeyV2 !== 'string' ||
+    input.signingKeyV2.length !== HISTORY_SIGNER_KEY_CHARS ||
+    !BASE64URL_PATTERN.test(input.signingKeyV2)
+  ) {
+    return { ok: false, error: 'invalid_signing_key' };
+  }
+  return {
+    ok: true,
+    size,
+    digest: input.digest,
+    sealedKey: input.sealedKey,
+    records,
+    signature: input.signature,
+    signingKeyV2: input.signingKeyV2,
+  };
 }
 
 /** Tandai bahwa perangkat lama BERKOMITMEN mengunggah arsip (dipanggil saat approve). */
@@ -175,6 +228,9 @@ export async function markHistoryReady(
     size: validated.size,
     digest: validated.digest,
     sealedKey: validated.sealedKey,
+    records: validated.records,
+    signature: validated.signature,
+    signingKeyV2: validated.signingKeyV2,
     at: Date.now(),
   };
   await store.setEx(
@@ -195,9 +251,21 @@ export async function readHistoryState(
   const size = positiveInt(obj?.size);
   const digest = typeof obj?.digest === 'string' ? obj.digest : '';
   const sealedKey = typeof obj?.sealedKey === 'string' ? obj.sealedKey : '';
-  if (size === null || !HISTORY_DIGEST_PATTERN.test(digest) || !sealedKey) return null;
+  const records = positiveInt(obj?.records);
+  const signature = typeof obj?.signature === 'string' ? obj.signature : '';
+  const signingKeyV2 = typeof obj?.signingKeyV2 === 'string' ? obj.signingKeyV2 : '';
+  if (
+    size === null ||
+    records === null ||
+    !HISTORY_DIGEST_PATTERN.test(digest) ||
+    !sealedKey ||
+    signature.length !== HISTORY_SIGNATURE_CHARS ||
+    signingKeyV2.length !== HISTORY_SIGNER_KEY_CHARS
+  ) {
+    return null;
+  }
   const at = typeof obj?.at === 'number' ? obj.at : 0;
-  return { size, digest, sealedKey, at };
+  return { size, digest, sealedKey, records, signature, signingKeyV2, at };
 }
 
 /**

@@ -53,6 +53,14 @@ export interface HistoryDownloadTicket {
   sealedKey: string;
   size: number;
   digest: string;
+  /** Jumlah catatan yang ditandatangani pembuat arsip. */
+  records: number;
+  /** Perangkat penerima yang diikat manifest. */
+  deviceId: string;
+  /** [SEC 2026-12-03] Tanda tangan ML-DSA pembuat arsip atas manifest. */
+  signature: string;
+  /** Kunci verifikasi ML-DSA perangkat lama (base64url). */
+  signerSigningKeyV2: string;
 }
 
 const BASE = '/api/auth/link/history';
@@ -109,6 +117,9 @@ export async function markHistoryReady(input: {
   size: number;
   digest: string;
   sealedKey: string;
+  records: number;
+  signature: string;
+  signingKeyV2: string;
 }): Promise<void> {
   await api(`${BASE}/ready`, {
     method: 'POST',

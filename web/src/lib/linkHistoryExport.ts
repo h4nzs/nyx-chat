@@ -37,6 +37,8 @@ import {
   abortHistoryUpload,
 } from './linkHistoryClient';
 import { LinkTagError, verifyLinkTag, type DeviceLinkTranscript } from './deviceLinkTag';
+import { HistorySignatureError, signHistoryManifest } from './historyArchiveSignature';
+import { useAuthStore } from '@store/auth';
 
 /** Penanda jenis arsip di setiap chunk (ikut AEAD). */
 export const HISTORY_MARKER = 'history';
@@ -226,6 +228,23 @@ export async function sendHistoryArchive(input: {
 
     const archive = await createHistoryArchive({ key, tables });
 
+    // [SEC 2026-12-03] Manifest ditandatangani SEBELUM presign: tanpa kunci
+    // identitas ML-DSA tidak ada arsip yang dikirim (fail-closed, bukan arsip
+    // tanpa bukti pembuat).
+    const signingKeys = await useAuthStore.getState().getSigningV2KeyPair();
+    if (!signingKeys) {
+      throw new HistorySignatureError('This device has no ML-DSA identity key for history signing.');
+    }
+    const sodium = await getSodium();
+    const signature = await signHistoryManifest(
+      { deviceId: input.deviceId, size: archive.size, records, digest: archive.digest },
+      signingKeys.secretKey
+    );
+    const signingKeyV2 = sodium.to_base64(
+      signingKeys.publicKey,
+      sodium.base64_variants.URLSAFE_NO_PADDING
+    );
+
     // [docs/40 §40.7 langkah 8] Periksa kuota SEBELUM presign/unggah. Kalau
     // batasnya tidak bisa dibaca (jaringan), presign server tetap penegak
     // terakhir — jangan gagalkan transfer hanya karena endpoint limits.
@@ -256,6 +275,9 @@ export async function sendHistoryArchive(input: {
       size: archive.size,
       digest: archive.digest,
       sealedKey,
+      records,
+      signature,
+      signingKeyV2,
     });
 
     input.onProgress?.('ready');

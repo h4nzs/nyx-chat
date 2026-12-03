@@ -47,6 +47,7 @@ import {
   openArchiveKey,
   requestHistoryDownload,
 } from './linkHistoryClient';
+import { HistorySignatureError, verifyHistoryManifest } from './historyArchiveSignature';
 
 export interface HistoryImportReport {
   records: number;
@@ -228,8 +229,21 @@ export async function receiveLinkedHistory(opts?: {
   const digest = await digestArchive(bytes);
   if (digest !== ticket.digest) throw new Error('HISTORY_DIGEST_MISMATCH');
 
+  // [SEC 2026-12-03] Bukti PEMBUAT arsip: manifest (device penerima, size,
+  // records, digest) ditandatangani kunci identitas ML-DSA perangkat lama.
+  // Diperiksa SEBELUM kunci arsip dibuka dan sebelum satu baris ditulis.
+  const manifestOk = await verifyHistoryManifest(
+    { deviceId: ticket.deviceId, size: ticket.size, records: ticket.records, digest },
+    ticket.signature,
+    ticket.signerSigningKeyV2
+  );
+  if (!manifestOk) throw new HistorySignatureError();
+
   const key = await openArchiveKey(ticket.sealedKey);
   const report = await importHistoryArchive({ bytes, key, onProgress: opts?.onProgress });
+  // Manifest mengikat jumlah catatan; arsip yang jumlahnya berbeda berarti
+  // pointer/signature tidak cocok dengan byte yang diimpor.
+  if (report.records !== ticket.records) throw new HistorySignatureError('History record count mismatch.');
 
   // Kontak hasil impor harus ikut disegel ulang di server dengan identitas ini
   // (blob lama disegel identitas sebelumnya — lihat docs/40 §40.2 temuan 2).

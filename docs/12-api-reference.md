@@ -41,7 +41,7 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | POST | `/link/deny` | requireAuth | `{pendingId}` → `{ok}`; state dihapus |
 | GET | `/link/history/limits` | requireAuth (perangkat lama) | `{maxBytes, verified}` — kuota efektif yang sama dengan penegakan presign; klien memeriksa ukuran arsip sebelum mengunggah |
 | POST | `/link/history/presign` | requireAuth (perangkat lama, ≤30 mnt) | `{deviceId, size}` → `{uploadUrl, size, urlTtl}`. Kuota tier; akun belum terverifikasi dibatasi 25 MB. `404` bila `LINK_HISTORY_ENABLED=off` |
-| POST | `/link/history/ready` | requireAuth (perangkat lama) | `{deviceId, size, digest, sealedKey}` → `{ok}`. `size` wajib sama dengan presign; `sealedKey` = kunci arsip yang diseal ke X-Wing perangkat baru |
+| POST | `/link/history/ready` | requireAuth (perangkat lama) | `{deviceId, size, digest, records, sealedKey, signature, signingKeyV2}` → `{ok}`. `size` wajib sama dengan presign; `sealedKey` = kunci arsip yang diseal ke X-Wing perangkat baru; `signature` = ML-DSA-65 atas manifest, `signingKeyV2` wajib sama dengan kunci device pengunggah |
 | POST | `/link/history/abort` | requireAuth (perangkat lama) | `{deviceId}` → `{ok}`; bersihkan intent/presign/state + objek R2 |
 | GET | `/link/history` | requireAuth | Perangkat baru: `{state:'none'}` atau `{state:'ready', size, digest}` |
 | POST | `/link/history/download` | requireAuth | Perangkat baru: `{downloadUrl, sealedKey, size, digest, urlTtl}`; tidak membakar state (impor bisa dicoba ulang) |

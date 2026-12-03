@@ -92,7 +92,16 @@ const sealer: LinkingSealer = {
   },
 };
 
-const validUpload = { size: 4096, digest: DIGEST, sealedKey: 'A'.repeat(1200) };
+const SIGNATURE = 'A'.repeat(4412);
+const SIGNER_KEY = 'B'.repeat(2603);
+const validUpload = {
+  size: 4096,
+  digest: DIGEST,
+  sealedKey: 'A'.repeat(1200),
+  records: 42,
+  signature: SIGNATURE,
+  signingKeyV2: SIGNER_KEY,
+};
 
 // ─── validasi isi ──────────────────────────────────────────────────────────
 
@@ -117,6 +126,18 @@ test('validateHistoryUpload menolak size, digest, dan sealedKey yang tidak sah',
   for (const sealedKey of ['', 'A'.repeat(HISTORY_SEALED_KEY_MAX_CHARS + 1), 'not base64url!', 42]) {
     const result = validateHistoryUpload({ ...validUpload, sealedKey });
     assert.equal(result.ok, false, 'sealedKey tidak sah harus ditolak');
+  }
+  for (const records of [0, -1, 1.5, '4', null]) {
+    const result = validateHistoryUpload({ ...validUpload, records });
+    assert.equal(result.ok, false, `records ${String(records)} harus ditolak`);
+  }
+  for (const signature of ['', 'A'.repeat(4411), 'A'.repeat(4413), 'not base64url!', 42]) {
+    const result = validateHistoryUpload({ ...validUpload, signature });
+    assert.equal(result.ok, false, 'signature tidak sah harus ditolak');
+  }
+  for (const signingKeyV2 of ['', 'A'.repeat(2602), 'not base64url!', 42]) {
+    const result = validateHistoryUpload({ ...validUpload, signingKeyV2 });
+    assert.equal(result.ok, false, 'signingKeyV2 tidak sah harus ditolak');
   }
 });
 
@@ -161,6 +182,9 @@ test('ready yang sah menyimpan state ter-seal + TTL 30 menit', async () => {
   assert.equal(state.size, validUpload.size);
   assert.equal(state.digest, DIGEST);
   assert.equal(state.sealedKey, validUpload.sealedKey);
+  assert.equal(state.records, validUpload.records);
+  assert.equal(state.signature, SIGNATURE);
+  assert.equal(state.signingKeyV2, SIGNER_KEY);
 });
 
 test('readHistoryState mengembalikan null untuk state rusak / tidak ada', async () => {

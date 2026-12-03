@@ -204,19 +204,43 @@ router.post(
       size: z.number().int().positive(),
       digest: z.string().min(1).max(128),
       sealedKey: z.string().min(1).max(4096),
+      records: z.number().int().positive(),
+      // [SEC 2026-12-03] Panjang persis = ML-DSA-65 (base64url tanpa padding).
+      signature: z.string().regex(/^[A-Za-z0-9_-]{4412}$/),
+      signingKeyV2: z.string().regex(/^[A-Za-z0-9_-]{2603}$/),
     }),
   }),
   async (req, res, next) => {
     try {
       if (!req.user) throw new ApiError(401, 'Unauthorized');
-      const { deviceId, size, digest, sealedKey } = req.body as {
+      if (!req.deviceId) throw new ApiError(401, 'Unauthorized');
+      const { deviceId, size, digest, sealedKey, records, signature, signingKeyV2 } = req.body as {
         deviceId: string;
         size: number;
         digest: string;
         sealedKey: string;
+        records: number;
+        signature: string;
+        signingKeyV2: string;
       };
 
       await assertFreshDeviceOfUser(req.user.id, deviceId);
+
+      // Penanda tangan HARUS device pengunggah itu sendiri. Tanpa cek ini sesi
+      // mana pun bisa mengaku memakai kunci identitas device lain; dengan cek
+      // ini atribusi di server konsisten dengan `Device.signingKeyV2`.
+      const uploader = await prisma.device.findUnique({
+        where: { id: req.deviceId },
+        select: { userId: true, signingKeyV2: true },
+      });
+      if (!uploader || uploader.userId !== req.user.id) {
+        throw new ApiError(403, 'Device does not belong to this account.');
+      }
+      if (!uploader.signingKeyV2) throw new ApiError(409, 'SIGNER_KEY_MISSING');
+      const submitted = Buffer.from(signingKeyV2, 'base64url');
+      if (!Buffer.from(uploader.signingKeyV2).equals(submitted)) {
+        throw new ApiError(403, 'SIGNER_KEY_MISMATCH');
+      }
 
       // [docs/40 §40.6] Objek harus BENAR ADA dan berukuran sama sebelum pointer
       // didaftarkan. Kalau tidak, perangkat baru baru tahu setelah mencabut
@@ -227,7 +251,14 @@ router.post(
       );
       if (!objectCheck.ok) throw new ApiError(objectCheck.status, objectCheck.error);
 
-      const ready = await markHistoryReady(linkStore, linkSealer, deviceId, { size, digest, sealedKey });
+      const ready = await markHistoryReady(linkStore, linkSealer, deviceId, {
+        size,
+        digest,
+        sealedKey,
+        records,
+        signature,
+        signingKeyV2,
+      });
       if (!ready.ok) {
         // Tidak ada presign / ukuran berbeda = klien melewati urutan atau
         // mem-PUT objek yang berbeda dari yang disetujui.
@@ -308,6 +339,11 @@ router.post('/download', requireAuth, generalLimiter, async (req, res, next) => 
       sealedKey: state.sealedKey,
       size: state.size,
       digest: state.digest,
+      records: state.records,
+      // Perangkat penerima yang diikat manifest (sesi ini, bukan parameter).
+      deviceId: req.deviceId,
+      signature: state.signature,
+      signerSigningKeyV2: state.signingKeyV2,
       urlTtl,
     });
   } catch (error) {

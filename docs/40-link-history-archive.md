@@ -146,7 +146,7 @@ sequenceDiagram
     O->>S: POST /link/history/presign {deviceId, size}
     S-->>O: {uploadUrl}
     O->>R: PUT arsip (application/octet-stream)
-    O->>S: POST /link/history/ready {deviceId, size, digest, sealedKey(K→pqKey_new)}
+    O->>S: POST /link/history/ready {deviceId, size, digest, records, sealedKey(K→pqKey_new), signature, signingKeyV2}
     N->>S: GET /link/status/:pendingId → {state: approved, history: ready}
     N->>S: POST /link/complete {pendingId, password}
     N->>S: POST /login (jalur sesi yang sudah ada)
@@ -219,7 +219,7 @@ masuk `writeTables` restore — penanda `k` adalah pagar runtime untuk itu.
 |---|---|---|---|
 | `GET` | `/api/auth/link/history/limits` | sesi perangkat lama | → `{maxBytes, verified}` (angka yang sama dengan penegakan presign) |
 | `POST` | `/api/auth/link/history/presign` | sesi **perangkat lama** | `{deviceId, size}` → `{uploadUrl, size, urlTtl}` |
-| `POST` | `/api/auth/link/history/ready` | sesi perangkat lama | `{deviceId, size, digest, sealedKey}` → `{ok:true}` |
+| `POST` | `/api/auth/link/history/ready` | sesi perangkat lama | `{deviceId, size, digest, records, sealedKey, signature, signingKeyV2}` → `{ok:true}`. `signingKeyV2` wajib sama dengan kunci device pengunggah |
 | `POST` | `/api/auth/link/history/abort` | sesi perangkat lama | `{deviceId}` → `{ok:true}` (bersihkan intent/presign/state + objek) |
 | `GET` | `/api/auth/link/history` | sesi **perangkat baru** | → `{state:'none'\|'ready', size?, digest?}` |
 | `POST` | `/api/auth/link/history/download` | sesi perangkat baru | → `{downloadUrl, sealedKey, size, digest, urlTtl}` |
@@ -255,7 +255,7 @@ saat ganti HP. Batas ukurannya yang dipotong: **25 MB** sampai akun terverifikas
 | Kunci | Isi | TTL |
 |---|---|---|
 | `link_history_presign:<deviceId>` | `{size, at}` | 10 menit |
-| `link_history:<deviceId>` | `{size, digest, sealedKey, at}` | 30 menit |
+| `link_history:<deviceId>` | `{size, digest, sealedKey, records, signature, signingKeyV2, at}` | 30 menit |
 
 `ready` hanya sah bila ada presign dengan `size` yang **sama** (menangkap bug
 klien: presign 4 MB lalu PUT 40 MB), `digest` cocok `^[0-9a-f]{64}$`, dan
@@ -539,10 +539,19 @@ ditampilkan.
   server yang jahat tetap bisa mencoba membaca bundel kunci terenkripsi lewat
   password itu. Mekanisme ini menutup pencurian arsip, bukan menggantikan
   asumsi server-jujur-tapi-penasaran pada jalur password.
-- Tidak ada bukti kriptografis "arsip ini dibuat perangkat lama": tanda tangan
-  ML-DSA atas `digest` (diverifikasi terhadap `Device.signingKeyV2` perangkat
-  lama) tetap **tidak** dikerjakan, karena celah nyata ada di keaslian penerima,
-  bukan pembuat.
+- [SEC 2026-12-03] Bukti pembuat arsip sekarang ADA: perangkat lama
+  menandatangani manifest `domain‖versi‖deviceId penerima‖size‖records‖digest`
+  dengan kunci identitas ML-DSA-65 (`PQ_V2_DOMAINS.HISTORY`), dan perangkat baru
+  memverifikasinya SEBELUM membuka `sealedKey` atau menulis satu baris
+  (`web/src/lib/historyArchiveSignature.ts`). Server wajib mencocokkan
+  `signingKeyV2` dengan kunci device pengunggah, jadi sesi tidak bisa mengaku
+  memakai kunci device lain.
+- Residual tanda tangan: kunci verifikasi penanda tangan tetap dikirim server
+  bersama arsip, jadi server yang jahat bisa menyajikan kunci buatannya sendiri
+  dan tanda tangan yang cocok. Tanda tangan ini menutup substitusi/atribusi
+  salah terhadap kunci yang disajikan, bukan server yang menukar identitas.
+  Anker berikutnya: cocokkan kunci penanda tangan dengan entri Key Transparency
+  akun (butuh urutan login/KT yang disepakati dulu — dicatat sebagai terbuka).
 - `s` hidup di riwayat browser perangkat baru (fragmen) sampai halaman
   ditutup; siapa pun yang membaca riwayat itu bisa mengklaim tautan lebih dulu.
   Itu sama dengan memegang QR fisik, dan tautan tetap butuh persetujuan
@@ -560,9 +569,9 @@ apakah arsip riwayat bisa dibaca, dipalsukan, atau diputar ulang?
 | Relay, `auth:request_linking_qr` | token 32 byte acak (hex), TTL 300 s | token hanya untuk perangkat yang menampilkan QR (`emitEventToUser(..., deviceId)` membatasi ke device itu) |
 | Relay, `auth:linking_request` | `pendingId`, nama perangkat, `publicKey`/`pqPublicKey`/`signingKey`, `linkToken`, `linkTag` | kunci PUBLIK + MAC; `K` dan isi arsip tidak ada. `linkTag` tidak berguna tanpa `s` (tidak pernah ke server) |
 | Redis `linking_token:<token>` | `{userId, deviceId}` | ter-seal `sealAtRest`, dan token kedaluwarsa 5 menit |
-| Redis `link_history*` | pointer ter-seal `{size, digest, sealedKey}` | `sealedKey` = ciphertext X-Wing ke perangkat baru; server bisa membukanya tetapi isinya tetap tidak bisa didekripsi |
+| Redis `link_history*` | pointer ter-seal `{size, digest, sealedKey, records, signature, signingKeyV2}` | `sealedKey` = ciphertext X-Wing ke perangkat baru; server bisa membukanya tetapi isinya tetap tidak bisa didekripsi. `signature`/`signingKeyV2` = ML-DSA pembuat arsip, diverifikasi klien |
 | R2 `link-history/<hmac>.nyxhist` | blob arsip | di-PUT/GET langsung dari klien lewat URL presigned; byte arsip **tidak pernah** melewati relay maupun proses API |
-| HTTP `download` | `sealedKey` + URL GET 300 s | hanya untuk sesi perangkat itu (`req.deviceId`), nama state = `deviceId` sesi, bukan parameter request → tidak ada id yang bisa dienumerasi |
+| HTTP `download` | `sealedKey`, `records`, `signature`, `signerSigningKeyV2`, `deviceId` + URL GET 300 s | hanya untuk sesi perangkat itu (`req.deviceId`), nama state = `deviceId` sesi, bukan parameter request → tidak ada id yang bisa dienumerasi |
 
 Kesimpulan tinjauan (tidak ada perubahan kode yang diperlukan):
 

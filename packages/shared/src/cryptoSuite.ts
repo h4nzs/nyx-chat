@@ -29,6 +29,7 @@ export const PQ_V2_DOMAINS = {
   CREDENTIAL: 'NYX-CRED-V2',
   RECOVERY: 'NYX-PQ-RECOVERY-V2',
   LINK: 'NYX-PQ-LINK-V2',
+  HISTORY: 'NYX-PQ-HISTORY-V1',
 } as const;
 
 export type PqV2Domain = (typeof PQ_V2_DOMAINS)[keyof typeof PQ_V2_DOMAINS];

@@ -16,6 +16,16 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import type { ContactRecord, Conversation } from '@nyx/shared';
 
+// [SEC 2026-12-03] `sendHistoryArchive` menandatangani manifest dengan kunci
+// identitas ML-DSA perangkat lama. Tes memakai keypair deterministik nyata.
+vi.mock('@store/auth', async () => {
+  const { mlDsaKeygen } = await import('@nyx/shared');
+  const keypair = mlDsaKeygen(new Uint8Array(32).fill(7));
+  return {
+    useAuthStore: { getState: () => ({ getSigningV2KeyPair: async () => keypair }) },
+  };
+});
+
 vi.mock('../contactStore', () => ({
   getAllContacts: async () => [
     {
@@ -127,7 +137,9 @@ import { LinkTagError, computeLinkTag, type DeviceLinkTranscript } from '../devi
 import {
   abortHistoryUpload,
   getHistoryLimits,
+  markHistoryReady,
   presignHistoryUpload,
+  sealArchiveKey,
   uploadHistoryArchive,
 } from '../linkHistoryClient';
 
@@ -446,6 +458,28 @@ describe('arsip riwayat: kuota', () => {
       })
     ).rejects.toBeInstanceOf(LinkTagError);
     expect(presignHistoryUpload).not.toHaveBeenCalled();
+  });
+
+  it('mengirim tanda tangan ML-DSA manifest bersama ready', async () => {
+    vi.mocked(presignHistoryUpload).mockResolvedValueOnce({
+      uploadUrl: 'https://r2.example/object',
+      size: 1,
+      urlTtl: 300,
+    });
+    vi.mocked(sealArchiveKey).mockResolvedValueOnce('sealed-key');
+
+    await sendHistoryArchive({
+      deviceId: 'device-sign',
+      pqPublicKeyB64: TEST_PQ_KEY,
+      linkSecret: LINK_SECRET,
+      transcript: transcriptFor(TEST_PQ_KEY),
+      linkTag: await tagFor(TEST_PQ_KEY),
+    });
+
+    const payload = vi.mocked(markHistoryReady).mock.calls.at(-1)?.[0];
+    expect(payload?.records).toBeGreaterThan(0);
+    expect(payload?.signature).toMatch(/^[A-Za-z0-9_-]{4412}$/);
+    expect(payload?.signingKeyV2).toMatch(/^[A-Za-z0-9_-]{2603}$/);
   });
 
   it('parseHistoryTooLarge hanya mengenali error kuota dan mengembalikan angkanya', () => {
