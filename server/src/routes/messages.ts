@@ -29,6 +29,8 @@ import { applyGroupReleaseJitter } from '../utils/releaseJitter.js'
 // [PASS-2 residual lanjutan — view-once] paritas jalur WT: catat penerima
 // pesan view-once supaya barisnya bisa dihapus saat semua membuka.
 import { recordViewOnceRecipients, type ViewOnceRecipientDb } from '../utils/viewOnceRecipients.js'
+// [AUDIT P18-03] Baca pesan wajib bukti peserta server (UHC/receipt/SessionKey).
+import { canReadConversation, type ReadableConversationDb } from '../utils/conversationParticipants.js'
 
 const router: Router = Router()
 router.use(requireAuth)
@@ -51,6 +53,18 @@ router.get('/:conversationId', async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const { conversationId } = req.params
+
+    // [AUDIT P18-03] UUID bukan lagi capability baca. 404 (bukan 403) supaya
+    // non-peserta tidak bisa mengonfirmasi keberadaan percakapan lewat selisih
+    // status; anggota tanpa bukti apa pun juga mendapat jawaban yang sama.
+    const canRead = await canReadConversation(
+      prisma as unknown as ReadableConversationDb,
+      conversationId,
+      req.user.id,
+    )
+    if (!canRead) {
+      return res.status(404).json({ error: 'Conversation not found' })
+    }
 
     const now = new Date();
     const fourteenDaysAgo = new Date(now.getTime() - CATCH_UP_MAX_CURSOR_AGE_MS);
@@ -337,19 +351,21 @@ router.post('/', zodValidate({
         await Promise.all(targetRecipients.map(async (targetIdRaw) => {
             const targetId = String(targetIdRaw);
             if (targetId !== senderId) {
-                await sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage);
-
-                // Register for offline discovery
+                // [AUDIT P18-03] Tulis bukti baca LEBIH DULU, baru relay: gate
+                // baca grup memakai baris keanggotaan, dan klien penerima bisa
+                // langsung fetch setelah event tiba. Dulu upsert fire-and-forget
+                // sehingga fetch pertama bisa 404.
                 // [T3b TOKEN-FIRST] Membership row kunci token; userId routing-only.
                 const targetDeliveryTokens = req.body.targetDeliveryTokens as Record<string, string> | undefined;
                 const targetToken = targetDeliveryTokens?.[targetId];
                 if (targetToken) {
                     // [docs/28 Tier 1.2] routing identity ter-seal (nilai DB tidak lagi userId asli).
-                    upsertMembership(prisma as unknown as MembershipPrisma, {
+                    await upsertMembership(prisma as unknown as MembershipPrisma, {
                         userId: targetId, conversationId, token: targetToken,
                         tokenEpoch: conversation.groupEpoch ?? 0
                     }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
                 }
+                await sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage);
             }
         }));
     }

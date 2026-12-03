@@ -69,7 +69,7 @@ Every device row stores `fingerprint` (browser signals, SHA-256) and `installati
 |---|---|
 | Biometric unlock stores the recovery phrase in localStorage under a WebAuthn-PRF-derived key | Convenience vs blast radius — accepted by maintainer |
 | `'wasm-unsafe-eval'` remains in `script-src`; `'unsafe-inline'` remains only in `style-src` | Required for libsodium WASM and the inline loader `<style>` block. `'unsafe-inline'` was **removed from `script-src`** on 2026-11-01 (audit F-10 residual): the built `index.html` has zero inline `<script>` and the PWA registers through the external `registerSW.js`. `'unsafe-eval'` stays removed. |
-| REST `GET /api/messages/:conversationId` has no membership check | Opaque Mailbox design — the server doesn't know participants; ciphertext-only risk accepted (§3.7.1 D2) |
+| Read routes require **participant proof**, not just a UUID | `GET /api/messages/:conversationId`, `GET /api/conversations/:id`, and `/conversations/sync?ids=` accept only conversations where the server holds evidence: group → membership row only (revocation-safe); 1:1 → membership row, SessionKey, or receipt. Proof is membership, not "this message was addressed to you" (§3.7.1 D2) |
 | Mailbox `tag` is visible to the server | Needed so a fulfiller can find its own envelope; server can match a presented token to an item, but not to an account (§3.7.1 D3) |
 | Sidecar caches JWT/device checks at session start | Per-message device validation happens in Node (redisBridge) instead |
 
@@ -79,24 +79,30 @@ These are the two places where "the server cannot see the social graph" is
 deliberately weaker than the headline claim. They are **accepted trade-offs,
 not bugs** — treat any change here as a protocol decision, not a refactor.
 
-**D2 — reading pending messages requires authentication, not membership.**
-`GET /api/messages/:conversationId` (`server/src/routes/messages.ts:30,46`) runs
-`requireAuth` but has **no participant check**: the server holds no membership
-list it could consult without rebuilding the graph it is trying not to hold.
-Any authenticated caller who knows (or guesses) a conversation CUID can read that
-conversation's **pending** rows: ciphertext, timestamps, sizes, and whatever
-routing hints the client itself supplied.
+**D2 — reading a conversation requires participant proof, not only its UUID.**
+`GET /api/messages/:conversationId`, `GET /api/conversations/:id`, and
+`GET /api/conversations/sync?ids=` now fail closed (404) unless the server holds
+**participant evidence** for that user and conversation. For **groups** the only
+accepted evidence is a `UserHiddenConversation` membership row (sealed user id):
+kick/leave deletes that row, while old `SessionKey` and `MessageStatus` rows
+survive, so accepting those would re-open access to a group the user was
+removed from. For **1:1** (no roster) the gate accepts, in cost order, a
+membership row, a `SessionKey` for one of the user's devices, or a
+`MessageStatus` receipt whose `conversationScopedTag` matches. `/sync` uses a
+fixed-query batch filter (`filterReadableConversations`) that applies the same
+group/direct split, so a list of ids cannot become an N+1 oracle.
 
-What still limits the exposure, and why the risk is accepted:
+What this does **not** claim:
 
-- content is unreadable without end-device keys (E2EE), and every payload is
-  padded to 8 KB so size does not track message length;
-- only the store-and-forward window is readable (14 days, enforced on the
-  query and by the cleanup job — there is no unbounded history endpoint);
-- conversation IDs are CUIDs and no endpoint enumerates them, so "guessing"
-  requires the ID to leak from elsewhere;
-- receipts/status rows store conversation-scoped tags, not user IDs, so the
-  response does not reveal who is in the conversation.
+- it is proof of **membership**, not proof that a specific message was addressed
+  to that user (per-recipient targeting is still client-declared);
+- a conversation created without `initialSession` and without a delivery token
+  has no evidence until the first receipt, so its creator cannot read it back
+  yet. Clients now send a self delivery token on create (and both tokens for
+  1:1) to close that gap; existing local data may still hit it;
+- content remains unreadable without end-device keys, and 8 KB padding hides
+  message length. The gate removes the existence/volume oracle, not the need
+  for E2EE.
 
 What is explicitly **not** claimed: "only members can fetch a conversation's
 messages". Enforcing that needs a membership proof at fetch time (e.g. a

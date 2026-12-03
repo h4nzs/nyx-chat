@@ -76,8 +76,8 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/` | Create (1:1 or group). Group create **must** carry `adminSecretHash` (SHA-256 hex of the admin capability token) — missing → 400. Sandbox: 3/day for unverified → `SANDBOX_LIMIT` |
-| GET | `/sync?ids=…` | Fetch conversations **by id** (Opaque Mailbox). Discovery token-first pindah ke `POST /api/groups/sync` (tanpa cookie/JWT, lihat bagian `groups`) |
-| GET | `/:id` | Single conversation |
+| GET | `/sync?ids=…` | Fetch conversations **by id** (Opaque Mailbox), disaring ke percakapan yang user punya bukti peserta — grup hanya lewat baris keanggotaan, 1:1 lewat baris keanggotaan/SessionKey/receipt. Id tanpa bukti tidak dikembalikan. Discovery token-first pindah ke `POST /api/groups/sync` (tanpa cookie/JWT, lihat bagian `groups`) |
+| GET | `/:id` | Single conversation — wajib bukti peserta server; non-peserta (atau id tak dikenal) → **404** |
 | PUT | `/:id/details` | Update `{encryptedMetadata}` — requires `X-Group-Token` (member blind auth) **and** `X-Admin-Token` (checked against `adminSecretHash` via `requireAdminCapability`; NULL hash = fail-closed) |
 | POST | `/:id/participants` | Broadcast participant add intent (blind) |
 | DELETE | `/:id/participants/:userId` | **Admin-only** (`X-Admin-Token`): removes member and atomically rotates group auth secret; returns `{ authSecret }` for encrypted metadata redistribution |
@@ -109,7 +109,7 @@ ada handler yang menulis/membaca `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/:conversationId?limit=250` | Pending store-and-forward messages (last 14 days). Auth (`requireAuth`) but **no membership check** — knowing the ID is enough; Opaque Mailbox trade-off, see `docs/03` §3.7.1 (D2) |
+| GET | `/:conversationId?limit=250` | Pending store-and-forward messages (last 14 days). Auth (`requireAuth`) **plus server participant proof** (UHC row / SessionKey / receipt); non-peserta → **404**, bukan 403, agar tidak menjadi oracle keberadaan. Lihat `docs/03` §3.7.1 (D2) |
 | POST | `/` | Send (blind relay): `{conversationId, content, sessionId?, tempId?, expiresIn?, isViewOnce?, targetRecipients? (≤500; ≤2 untuk GUEST)}`. Conversation tak dikenal → **404** (dulu 500) |
 | DELETE | `/:id` | Blind delete — header `X-Delete-Token` must match `deleteSecret` (constant-time); `?r2Key=` cleans the R2 blob |
 

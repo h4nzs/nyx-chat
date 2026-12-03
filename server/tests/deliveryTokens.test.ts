@@ -88,7 +88,7 @@ test('token-keyed rows di semua titik invite (create, invite REST, chat relay WT
   const messagesRoute = read('../src/routes/messages.ts');
   const handlers = read('../src/network/realtimeHandlers.ts');
 
-  assert.match(conversationsRoute, /if \(!token\) continue;/, 'create/invite: anggota tanpa token tidak didaftarkan');
+  assert.match(conversationsRoute, /if \(!token\) return;/, 'create/invite: anggota tanpa token tidak didaftarkan');
   assert.match(handlers, /if \(targetToken\)/, 'WT relay: row hanya saat token ada');
   assert.match(messagesRoute, /if \(targetToken\)/, 'REST relay: row hanya saat token ada');
 });

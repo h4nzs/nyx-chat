@@ -34,6 +34,13 @@ import {
   authorizeInitialSessionKeys,
   type SessionKeyRelayGuardDb,
 } from '../utils/sessionKeyRelayGuard.js'
+// [AUDIT P18-03] Baca metadata/pesan memakai bukti peserta server, bukan UUID.
+import {
+  canReadConversation,
+  filterReadableConversations,
+  type ReadableConversationDb,
+  type ReadableConversationsDb,
+} from '../utils/conversationParticipants.js'
 
 const router: Router = Router()
 router.use(requireAuth)
@@ -107,9 +114,19 @@ router.get('/sync', async (req, res, next) => {
     
     if (allIds.length === 0) return res.json([]);
 
+    // [AUDIT P18-03] `/sync?ids=` tidak boleh menjadi bypass gate baca. Satu
+    // saringan 4-query untuk seluruh daftar (bukan 3 query per id).
+    const readable = await filterReadableConversations(
+      prisma as unknown as ReadableConversationsDb,
+      req.user.id,
+      allIds,
+    )
+    const visibleIds = allIds.filter((id) => readable.includes(id))
+    if (visibleIds.length === 0) return res.json([])
+
     const conversations = await prisma.conversation.findMany({
       where: {
-        id: { in: allIds }
+        id: { in: visibleIds }
       },
       // [AUDIT F-09] `take` eksplisit — jangan biarkan IN besar tanpa batas hasil.
       take: MAX_SYNC_CONVERSATION_IDS,
@@ -260,15 +277,19 @@ return current
     // routing-only. Anggota tanpa token (klien lama) TIDAK didaftarkan —
     // mereka menemukan percakapan via pesan relay berikutnya yang membawa
     // token (handleChatMessage targetDeliveryTokens).
-    for (const uid of allUserIds.filter(uid => uid !== creatorId)) {
+    // [AUDIT P18-03] Termasuk PEMBUAT: bukti peserta untuk gate baca tidak
+    // boleh bergantung pada `initialSession` best-effort (grup tidak mengirimnya
+    // sama sekali). Klien kini mengirim token untuk dirinya sendiri; baris
+    // ditulis sebelum respons supaya pembuat langsung bisa membaca.
+    await Promise.all(allUserIds.map(async (uid) => {
         const token = deliveryTokens?.[uid];
-        if (!token) continue;
+        if (!token) return;
         // [docs/28 Tier 1.2] kolom userId berisi routing identity ter-seal.
-        upsertMembership(prisma as unknown as MembershipPrisma, {
+        await upsertMembership(prisma as unknown as MembershipPrisma, {
             userId: uid, conversationId: newConversation.id, token,
             tokenEpoch: newConversation.groupEpoch ?? 0
         }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
-    }
+    }));
     
     res.status(201).json({ ...safeConversation, unreadCount: 0 })
   } catch (error) {
@@ -280,6 +301,16 @@ return current
 router.get('/:id', async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
+
+    // [AUDIT P18-03] Bukti peserta sebelum metadata dikirim; 404 agar
+    // non-peserta tidak mendapat oracle keberadaan.
+    const canRead = await canReadConversation(
+      prisma as unknown as ReadableConversationDb,
+      req.params.id,
+      req.user.id,
+    )
+    if (!canRead) return res.status(404).json({ error: 'Conversation not found' })
+
     const conversation = await prisma.conversation.findUnique({
       where: { id: req.params.id }
     })
@@ -343,15 +374,17 @@ router.post('/:id/participants', async (req, res, next) => {
   // (inviter-issued), userId routing-only. Same contract as POST /conversations.
   const deliveryTokens = req.body.deliveryTokens as Record<string, string> | undefined;
   if (Array.isArray(userIds)) {
-    for (const uid of userIds) {
+    // [AUDIT P18-03] Ditunggu sebelum `conversation:new` dikirim: gate baca grup
+    // memakai baris ini, dan anggota baru bisa fetch pesan tepat setelah event.
+    await Promise.all(userIds.map(async (uid) => {
       const token = deliveryTokens?.[uid];
-      if (!token) continue;
+      if (!token) return;
       // [docs/28 Tier 1.2] kolom userId berisi routing identity ter-seal.
-      upsertMembership(prisma as unknown as MembershipPrisma, {
+      await upsertMembership(prisma as unknown as MembershipPrisma, {
         userId: uid, conversationId, token,
         tokenEpoch: currentConv?.groupEpoch ?? 0
       }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
-    }
+    }));
   }
 
   for (const uid of userIds) {

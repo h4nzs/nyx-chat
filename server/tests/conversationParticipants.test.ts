@@ -16,10 +16,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  canReadConversation,
   filterConversationParticipants,
+  filterReadableConversations,
   isConversationParticipant,
   MAX_PARTICIPANT_FALLBACK_CHECKS,
   type ConversationParticipantDb,
+  type ReadableConversationDb,
+  type ReadableConversationsDb,
 } from '../src/utils/conversationParticipants.js';
 import {
   clearAtRestSecretCacheForTests,
@@ -42,6 +46,7 @@ async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<
 
 interface FakeOptions {
   conversationId?: string;
+  isGroup?: boolean;
   members?: string[];
   /** User yang punya receipt di percakapan itu (tag opaque). */
   receipts?: string[];
@@ -60,7 +65,12 @@ async function makeDb (opts: FakeOptions = {}) {
   const sessionUsers = new Set(opts.sessionKeys ?? []);
   const calls = { membership: 0, receipt: 0, sessionKey: 0 };
 
-  const db: ConversationParticipantDb = {
+  const db: ReadableConversationDb = {
+    conversation: {
+      async findUnique (args) {
+        return args.where.id === conversationId ? { isGroup: opts.isGroup === true } : null;
+      },
+    },
     userHiddenConversation: {
       async findMany (args) {
         calls.membership += 1;
@@ -126,6 +136,26 @@ test('tanpa bukti → bukan peserta (fail-closed)', async () => {
   });
 });
 
+test('gate baca grup: hanya baris keanggotaan; SessionKey/receipt tidak menyelamatkan anggota yang di-kick', async () => {
+  await withPepper('p-gate-group', async () => {
+    const member = await makeDb({ isGroup: true, members: ['u-a'], sessionKeys: ['u-a'], receipts: ['u-a'] });
+    assert.equal(await canReadConversation(member.db, 'c1', 'u-a'), true);
+
+    // Baris keanggotaan sudah dihapus (kick), tetapi SessionKey + receipt
+    // perangkat lama masih ada di DB. Gate grup TIDAK boleh memakai keduanya.
+    const kicked = await makeDb({ isGroup: true, sessionKeys: ['u-a'], receipts: ['u-a'] });
+    assert.equal(await canReadConversation(kicked.db, 'c1', 'u-a'), false);
+  });
+});
+
+test('gate baca 1:1: SessionKey tetap sah karena tidak ada roster', async () => {
+  await withPepper('p-gate-direct', async () => {
+    const { db } = await makeDb({ isGroup: false, sessionKeys: ['u-a'] });
+    assert.equal(await canReadConversation(db, 'c1', 'u-a'), true);
+    assert.equal(await canReadConversation(db, 'c-unknown', 'u-a'), false);
+  });
+});
+
 test('bukti ter-scope ke conversationId — anggota grup lain tidak lolos', async () => {
   await withPepper('p-participants', async () => {
     const { db } = await makeDb({ members: ['u-a'], receipts: ['u-a'], sessionKeys: ['u-a'] });
@@ -146,6 +176,124 @@ test('filterConversationParticipants: gabungan keanggotaan + receipt, dedupe, bu
       ['u-a', 'u-b', 'u-b', 'u-stranger', null, 123, '', 'y'.repeat(65)]
     );
     assert.deepEqual(allowed, ['u-a', 'u-b']);
+  });
+});
+
+/**
+ * [AUDIT P18-03] Fake DB untuk saringan baca banyak percakapan. Bentuk barisnya
+ * nyata: keanggotaan ter-seal, receipt bertag per percakapan, session key
+ * terikat perangkat. `devices` kosong = user tidak punya perangkat terdaftar.
+ */
+async function makeReadableDb (opts: {
+  members?: Record<string, string[]>;
+  receipts?: Record<string, string[]>;
+  sessionKeys?: Record<string, string[]>;
+  devices?: string[];
+  user?: string;
+  isGroup?: Record<string, boolean>;
+} = {}) : Promise<ReadableConversationsDb> {
+  const user = opts.user ?? 'u-a';
+  const sealedMembers = new Map<string, Map<string, string>>();
+  for (const [conv, users] of Object.entries(opts.members ?? {})) {
+    const map = new Map<string, string>();
+    for (const member of users) map.set(await sealAtRest(member), member);
+    sealedMembers.set(conv, map);
+  }
+  const devices = opts.devices ?? ['d1'];
+  const receiptTags = new Map<string, Set<string>>();
+  for (const [conv, users] of Object.entries(opts.receipts ?? {})) {
+    const set = new Set<string>();
+    for (const member of users) set.add(conversationScopedTag(conv, member));
+    receiptTags.set(conv, set);
+  }
+
+  return {
+    conversation: {
+      async findMany (args) {
+        return args.where.id.in.map((id) => ({ id, isGroup: opts.isGroup?.[id] === true }));
+      },
+    },
+    userHiddenConversation: {
+      async findMany (args) {
+        const inConvs = args.where.conversationId.in;
+        const candidates = args.where.userId.in;
+        const rows: Array<{ conversationId: string }> = [];
+        for (const conv of inConvs) {
+          const map = sealedMembers.get(conv);
+          if (!map) continue;
+          if (candidates.some((candidate) => map.has(candidate))) rows.push({ conversationId: conv });
+        }
+        return rows;
+      },
+    },
+    device: {
+      async findMany (args) {
+        // Kepemilikan perangkat yang menentukan: user lain tidak mendapat
+        // deviceId, sehingga jalur SessionKey tidak bisa dipakai.
+        if (args.where.userId !== user) return [];
+        return devices.map((id) => ({ id }));
+      },
+    },
+    sessionKey: {
+      async findMany (args) {
+        if (devices.length === 0) return [];
+        const allowed = new Set(args.where.conversationId.in);
+        return Object.entries(opts.sessionKeys ?? {})
+          .filter(([conv, users]) => allowed.has(conv) && users.includes(user))
+          .map(([conv]) => ({ conversationId: conv }));
+      },
+    },
+    messageStatus: {
+      async findMany (args) {
+        const allowed = new Set(args.where.message.conversationId.in);
+        const rows: Array<{ message: { conversationId: string } }> = [];
+        for (const [conv, tags] of receiptTags) {
+          if (!allowed.has(conv)) continue;
+          if (args.where.userId.in.some((tag) => tags.has(tag))) {
+            rows.push({ message: { conversationId: conv } });
+          }
+        }
+        return rows;
+      },
+    },
+  };
+}
+
+test('filterReadableConversations: keanggotaan, session key, dan receipt digabung dalam satu saringan', async () => {
+  await withPepper('p-readable', async () => {
+    const db = await makeReadableDb({
+      members: { c1: ['u-a'] },
+      receipts: { c2: ['u-a'] },
+      sessionKeys: { c3: ['u-a'] },
+      devices: ['d1'],
+    });
+    assert.deepEqual(
+      await filterReadableConversations(db, 'u-a', ['c1', 'c2', 'c3', 'c4', 'c1']),
+      ['c1', 'c2', 'c3'],
+    );
+    assert.deepEqual(await filterReadableConversations(db, 'u-stranger', ['c1', 'c2', 'c3']), []);
+  });
+});
+
+test('filterReadableConversations: grup tanpa baris keanggotaan tidak lolos walau punya SessionKey', async () => {
+  await withPepper('p-readable-group', async () => {
+    const db = await makeReadableDb({
+      isGroup: { g1: true, g2: true },
+      members: { g2: ['u-a'] },
+      sessionKeys: { g1: ['u-a'] },
+      devices: ['d1'],
+    });
+    assert.deepEqual(await filterReadableConversations(db, 'u-a', ['g1', 'g2']), ['g2']);
+  });
+});
+
+test('filterReadableConversations: tanpa perangkat, session key tidak menjadi bukti', async () => {
+  await withPepper('p-readable-2', async () => {
+    const db = await makeReadableDb({
+      sessionKeys: { c1: ['u-a'] },
+      devices: [],
+    });
+    assert.deepEqual(await filterReadableConversations(db, 'u-a', ['c1']), []);
   });
 });
 
