@@ -123,16 +123,28 @@ export async function ensureBurnerTransport(opts: { forceNewToken?: boolean } = 
  * diterbitkan). Tanpa retry, gerbang destroy akan diam-diam fail-open tepat pada
  * kasus yang paling sering dilaporkan: guest me-refresh halaman yang lama.
  */
-async function readRoomStatus(roomId: string): Promise<{ terminated: boolean } | null> {
+/** Ikatan host yang disimpan server saat room dibuat (lihat `POST /api/burner/rooms`). */
+interface BurnerRoomHost {
+  deviceId: string;
+  pqPk: string;
+  classicalPk: string;
+}
+
+interface BurnerRoomStatus {
+  terminated: boolean;
+  host: BurnerRoomHost | null;
+}
+
+async function readRoomStatus(roomId: string): Promise<BurnerRoomStatus | null> {
   const path = `/api/burner/${encodeURIComponent(roomId)}/status`;
   try {
-    return await api<{ roomId: string; terminated: boolean }>(path);
+    return await api<{ roomId: string } & BurnerRoomStatus>(path);
   } catch (e) {
     if ((e as { status?: number } | null)?.status === 401) {
       const ok = await ensureBurnerTransport();
       if (ok) {
         try {
-          return await api<{ roomId: string; terminated: boolean }>(path);
+          return await api<{ roomId: string } & BurnerRoomStatus>(path);
         } catch (retryError) {
           console.warn('[Burner] Status room tidak bisa diperiksa (setelah token baru):', retryError);
           return null;
@@ -241,8 +253,9 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true });
         return;
       }
+      let status: BurnerRoomStatus | null = null;
       try {
-        const status = await readRoomStatus(roomId);
+        status = await readRoomStatus(roomId);
         if (status?.terminated) {
           localStorage.setItem(BURNED_ROOM_PREFIX + roomId, 'true');
           set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true });
@@ -253,6 +266,30 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         // lokal di atas tetap berlaku, dan event realtime tetap menangani
         // destroy yang terjadi selagi halaman terbuka.
         console.warn('[Burner] Status room tidak bisa diperiksa:', e);
+      }
+
+      // [AUDIT PASS 16] IKATAN HOST. Link membawa userId, deviceId, dan kunci
+      // publik sebagai teks biasa, jadi tanpa pembanding di server siapa pun
+      // bisa menyusun link yang mengaku host lain — korban lalu mengenkripsi
+      // pesannya ke kunci milik penyerang. Server menyimpan bundle host saat
+      // room dibuat; guest menolak link yang tidak cocok.
+      // `status === null` (server tak terjangkau / token guest kedaluwarsa)
+      // tidak memblokir masuk, sama seperti gerbang destroy di atas.
+      if (status && !status.host) {
+        set({ error: 'This burner link is no longer valid.', isInitialized: true });
+        return;
+      }
+      if (status?.host) {
+        const linkPqPk = decodeURIComponent(hostPqPk);
+        const linkClassicalPk = decodeURIComponent(hostClassicalPk);
+        if (
+          status.host.deviceId !== hostDeviceId
+          || status.host.pqPk !== linkPqPk
+          || status.host.classicalPk !== linkClassicalPk
+        ) {
+          set({ error: 'This burner link does not match the host session on the server.', isInitialized: true });
+          return;
+        }
       }
 
       const sodium = await getSodiumLib();
@@ -649,15 +686,12 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
 export async function generateBurnerLink(): Promise<string> {
   const sodium = await getSodiumLib();
 
-  // [AUDIT PASS 16] Room dibuat SERVER supaya host bisa diikat dan hanya host
-  // yang boleh destroy. Dulu `roomId` dibuat lokal + dibawa di link, sehingga
-  // semua guest (pemegang link) bisa mengakhiri room.
-  const { roomId } = await api<{ roomId: string }>('/api/burner/rooms', { method: 'POST' });
-  
-  // Host keys
+  // Host keys DULU: room dibuat server setelah identitas host diketahui, supaya
+  // server bisa mengikat room ke akun + perangkat + kunci yang sebenarnya
+  // (dan guest bisa membandingkannya lewat `GET /:roomId/status`).
   const authStore = useAuthStore.getState();
   const myUserId = authStore.user?.id;
-  
+
   if (!myUserId) throw new Error("User not authenticated");
 
   // Fetch current device ID
@@ -670,9 +704,17 @@ export async function generateBurnerLink(): Promise<string> {
   const { getMyEncryptionKeyPair } = await import('../utils/crypto');
   const myDeviceKeys = await getMyEncryptionKeyPair(); // Classical X25519
   const myPqKeys = await authStore.getPqEncryptionKeyPair();
-  
+
   const myPqPkB64 = sodium.to_base64(myPqKeys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
   const b64Classical = sodium.to_base64(myDeviceKeys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+
+  // [AUDIT PASS 16] Room dibuat SERVER supaya host bisa diikat dan hanya host
+  // yang boleh destroy. Body membawa perangkat + kunci publik; userId diambil
+  // server dari sesi, tidak pernah dari permintaan ini.
+  const { roomId } = await api<{ roomId: string }>('/api/burner/rooms', {
+    method: 'POST',
+    body: JSON.stringify({ deviceId: myDeviceId, pqPk: myPqPkB64, classicalPk: b64Classical }),
+  });
 
   // Link format: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>:<HostClassicalPublicKey>[:<BurnerVersion>]
   // [PQ v2 Fase 1.8] Bagian ke-6 `2` = burner v2 (X-Wing saja). Guest build

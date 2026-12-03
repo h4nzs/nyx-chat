@@ -88,7 +88,7 @@ import { incCounter, SECURITY_BLOCKS } from '../utils/metrics.js';
 // [AUDIT 2026-10-24] Batas khusus GUEST (identitas burner bisa dibuat berulang)
 // dan index room per-user supaya pembersihan disconnect tidak memindai keyspace.
 import { isEphemeralGuestSubject } from '../utils/sessionUtils.js';
-import { burnerHostKey, BURNER_TERMINATED_TTL_SECONDS } from '../utils/burnerRooms.js';
+import { burnerHostKey, BURNER_TERMINATED_TTL_SECONDS, decodeBurnerHost } from '../utils/burnerRooms.js';
 import {
   BURNER_EVENT_RATE_LIMIT,
   GUEST_CHAT_RATE_LIMIT,
@@ -1115,9 +1115,22 @@ export async function handleKeySync(
           if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'RATE_LIMITED' });
           return;
         }
-        const { roomId, targetDeviceId, hostUserId, ciphertext } = data as { roomId: string, targetDeviceId?: string, hostUserId: string, ciphertext: string };
+        const { roomId, ciphertext } = data as { roomId: string, ciphertext: string };
         if (await ctx.redisClient.exists(`burner:terminated:${roomId}`)) {
           if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'ROOM_TERMINATED' });
+          return;
+        }
+
+        // [AUDIT PASS 16] Tujuan ditentukan SERVER. Dulu payload memuat
+        // `hostUserId` dan `targetDeviceId` yang dikirim guest, jadi siapa pun
+        // yang memegang roomId bisa mengarahkan ciphertext ke akun mana pun —
+        // dan link buatan sendiri bisa mengaku host orang lain. Bundle host
+        // hanya ditulis `POST /api/burner/rooms`, jadi room tanpa bundle
+        // (mis. dibuat klien lama) mati di sini, bukan diteruskan ke sembarang
+        // penerima.
+        const host = await decodeBurnerHost(await ctx.redisClient.get(burnerHostKey(roomId)));
+        if (!host) {
+          if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'ROOM_UNKNOWN' });
           return;
         }
 
@@ -1130,8 +1143,10 @@ export async function handleKeySync(
           memberTag: identityTag(userId),
         }).catch(() => {});
 
-        // Broadcast to all active sessions of the host if specific device ID fails or isn't strictly required
-        await ctx.sendJsonToUser(hostUserId, TransportOpCode.KEY_SYNC, { event: 'burner:receive', data: { roomId, ciphertext } }, false, targetDeviceId);
+        // Hanya perangkat host yang tercatat saat room dibuat. Bila perangkat
+        // itu sedang mati, pesan tidak dialihkan ke perangkat lain — host bisa
+        // membuka link yang sama di sana.
+        await ctx.sendJsonToUser(host.userId, TransportOpCode.KEY_SYNC, { event: 'burner:receive', data: { roomId, ciphertext } }, false, host.deviceId);
 
         if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true });
         break;
@@ -1160,8 +1175,8 @@ export async function handleKeySync(
         // [AUDIT PASS 16] Hanya host pemilik room (dibuat lewat API) yang boleh
         // destroy. `hostUserId` dari payload TIDAK dipakai: guest juga tahu /
         // bisa memalsukannya. Baris host hilang/kedaluwarsa = fail-closed.
-        const hostTag = await ctx.redisClient.get(burnerHostKey(roomId));
-        if (!hostTag || hostTag !== identityTag(userId)) {
+        const host = await decodeBurnerHost(await ctx.redisClient.get(burnerHostKey(roomId)));
+        if (!host || host.userId !== userId) {
           if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'NOT_HOST' });
           return;
         }

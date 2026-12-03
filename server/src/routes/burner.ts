@@ -18,16 +18,19 @@
  */
 import { Router } from 'express';
 import { redisClient } from '../lib/redis.js';
+import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { generalLimiter } from '../middleware/rateLimiter.js';
 import { ApiError } from '../utils/errors.js';
-import { identityTag } from '../utils/redisIdentity.js';
 import {
   BURNER_HOST_TTL_SECONDS,
   burnerHostKey,
   burnerTerminatedKey,
+  decodeBurnerHost,
+  encodeBurnerHost,
   isValidBurnerRoomId,
   newBurnerRoomId,
+  parseBurnerHostInput,
 } from '../utils/burnerRooms.js';
 
 const router = Router();
@@ -37,30 +40,62 @@ const router = Router();
  *
  * Sebelumnya room id dibuat di klien dan dibawa di link, jadi server tidak
  * punya cara membedakan host dari guest: siapa pun yang memegang link bisa
- * mengirim `burner:destroy`. Sekarang id lahir di server dan host diikat lewat
- * `identityTag` (tanpa userId mentah di Redis). Destroy fail-closed bila baris
- * host tidak ada.
+ * mengirim `burner:destroy`.
+ *
+ * Sekarang id lahir di server DAN identitas host ikut disimpan di sini: userId
+ * dari sesi (bukan dari body), deviceId + kunci publik dari body setelah
+ * dibuktikan milik akun itu. Akibatnya `burner:send` tidak lagi memakai
+ * `hostUserId` kiriman guest, dan guest bisa membandingkan kunci di link dengan
+ * yang tersimpan server (lihat `GET /:roomId/status`).
  */
 router.post('/rooms', requireAuth, generalLimiter, async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.');
-    const roomId = newBurnerRoomId();
-    await redisClient.set(burnerHostKey(roomId), identityTag(req.user.id), {
-      EX: BURNER_HOST_TTL_SECONDS,
+
+    const host = parseBurnerHostInput(req.body);
+    if (!host) throw new ApiError(400, 'deviceId, pqPk, and classicalPk are required.');
+
+    // Perangkat harus milik akun ini. Tanpa pemeriksaan ini room bisa diikat ke
+    // perangkat akun lain, dan guest akan mengenkripsi ke kunci yang bukan milik
+    // host yang mereka lihat di link.
+    const device = await prisma.device.findFirst({
+      where: { id: host.deviceId, userId: req.user.id },
+      select: { id: true },
     });
+    if (!device) throw new ApiError(403, 'Device does not belong to this account.');
+
+    const roomId = newBurnerRoomId();
+    await redisClient.set(
+      burnerHostKey(roomId),
+      await encodeBurnerHost({ userId: req.user.id, ...host }),
+      { EX: BURNER_HOST_TTL_SECONDS }
+    );
     res.status(201).json({ roomId });
   } catch (e) {
     next(e);
   }
 });
 
+/**
+ * Status room + ikatan host. `host` mengembalikan nilai yang SAMA dengan yang
+ * sudah dibawa link (deviceId + kunci publik), jadi guest bisa menolak link
+ * yang kuncinya tidak cocok dengan room di server tanpa ada data baru terbuka.
+ * Baris host hilang/kedaluwarsa → `host: null` (pemanggil fail-closed).
+ */
 router.get('/:roomId/status', requireAuth, async (req, res, next) => {
   try {
     const { roomId } = req.params;
     if (!isValidBurnerRoomId(roomId)) throw new ApiError(400, 'Invalid burner room id');
 
     const terminated = (await redisClient.exists(burnerTerminatedKey(roomId))) === 1;
-    res.json({ roomId, terminated });
+    const bundle = await decodeBurnerHost(await redisClient.get(burnerHostKey(roomId)));
+    res.json({
+      roomId,
+      terminated,
+      host: bundle
+        ? { deviceId: bundle.deviceId, pqPk: bundle.pqPk, classicalPk: bundle.classicalPk }
+        : null,
+    });
   } catch (e) {
     next(e);
   }

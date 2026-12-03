@@ -29,19 +29,39 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { TransportOpCode } from '@nyx/shared';
 import { handleKeySync, type RealtimeContext } from '../src/network/realtimeHandlers.js';
-import { identityTag, sealIdentity } from '../src/utils/redisIdentity.js';
-import { burnerHostKey, burnerTerminatedKey, isValidBurnerRoomId } from '../src/utils/burnerRooms.js';
+import { sealIdentity } from '../src/utils/redisIdentity.js';
+import { burnerHostKey, burnerTerminatedKey, encodeBurnerHost, isValidBurnerRoomId } from '../src/utils/burnerRooms.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const readSrc = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
 const ROOM = 'burner_a1b2c3';
+const HOST_DEVICE = 'hdev';
+const HOST_PQ_PK = 'pq-pk-b64';
+const HOST_CLASSICAL_PK = 'cl-pk-b64';
 
 interface FakeState {
   keys: Map<string, string>;
   sets: Map<string, Set<string>>;
   acks: { target: string; data: { msgId?: string; data?: Record<string, unknown> } }[];
-  relays: { target: string; event: string; data: Record<string, unknown> }[];
+  relays: { target: string; event: string; data: Record<string, unknown>; device?: string }[];
+}
+
+/** [PASS-16] Bundle host ditulis `POST /api/burner/rooms`; tes menyemainya langsung. */
+async function seedHost(
+  state: FakeState,
+  userId = 'host_1',
+  room = ROOM,
+): Promise<void> {
+  state.keys.set(
+    burnerHostKey(room),
+    await encodeBurnerHost({
+      userId,
+      deviceId: HOST_DEVICE,
+      pqPk: HOST_PQ_PK,
+      classicalPk: HOST_CLASSICAL_PK,
+    }),
+  );
 }
 
 function makeCtx(state: FakeState = { keys: new Map(), sets: new Map(), acks: [], relays: [] }) {
@@ -49,13 +69,18 @@ function makeCtx(state: FakeState = { keys: new Map(), sets: new Map(), acks: []
     sendToUser: async () => {},
     sendToDevice: async () => {},
     broadcastToUsers: async () => {},
-    sendJsonToUser: async (target: string, opCode: TransportOpCode, payload: unknown) => {
+    sendJsonToUser: async (target: string, opCode: TransportOpCode, payload: unknown, _allDevices?: boolean, device?: string) => {
       if (opCode === TransportOpCode.ACK) {
         state.acks.push({ target, data: payload as { msgId?: string; data?: Record<string, unknown> } });
         return;
       }
       const json = payload as { event?: string; data?: Record<string, unknown> };
-      state.relays.push({ target, event: String(json.event), data: json.data ?? {} });
+      state.relays.push({
+        target,
+        event: String(json.event),
+        data: json.data ?? {},
+        ...(typeof device === 'string' ? { device } : {}),
+      });
     },
     checkRateLimit: async () => true,
     isActiveDeviceAllowed: async () => true,
@@ -160,6 +185,7 @@ test('burner:send di room TERMINATED → ACK {ok:false, ROOM_TERMINATED}, tidak 
 
 test('burner:send di room hidup → pesan diteruskan ke host, pengirim di-self-heal ke room, ACK ok', async () => {
   const { ctx, state } = makeCtx();
+  await seedHost(state);
   await handleKeySync(ctx, 'guest_1', 'dev_1', {
     event: 'burner:send',
     msgId: 's2',
@@ -172,6 +198,36 @@ test('burner:send di room hidup → pesan diteruskan ke host, pengirim di-self-h
   assert.equal(state.relays[0]!.data.ciphertext, 'ct');
   assert.equal(state.sets.get(`burner:room:${ROOM}`)?.has(await sealIdentity('guest_1')), true);
   assert.equal(ackData(state, 's2').ok, true);
+});
+
+test('PASS-16: hostUserId/targetDeviceId dari payload guest DIABAIKAN (routing pakai bundle server)', async () => {
+  const { ctx, state } = makeCtx();
+  await seedHost(state);
+
+  await handleKeySync(ctx, 'guest_9', 'dev_9', {
+    event: 'burner:send',
+    msgId: 's3',
+    data: { roomId: ROOM, hostUserId: 'attacker_account', targetDeviceId: 'attacker_dev', ciphertext: 'ct' },
+  });
+
+  assert.equal(state.relays.length, 1);
+  assert.equal(state.relays[0]!.target, 'host_1', 'tujuan harus host dari bundle, bukan payload');
+  assert.equal(state.relays[0]!.device, HOST_DEVICE, 'perangkat harus perangkat host yang tercatat');
+  assert.equal(ackData(state, 's3').ok, true);
+});
+
+test('PASS-16: room tanpa bundle host → ACK ROOM_UNKNOWN, ciphertext tidak diteruskan', async () => {
+  const { ctx, state } = makeCtx();
+
+  await handleKeySync(ctx, 'guest_1', 'dev_1', {
+    event: 'burner:send',
+    msgId: 's4',
+    data: { roomId: ROOM, hostUserId: 'host_1', targetDeviceId: 'hdev', ciphertext: 'ct' },
+  });
+
+  assert.equal(ackData(state, 's4').error, 'ROOM_UNKNOWN');
+  assert.equal(state.relays.length, 0);
+  assert.equal(state.sets.has(`burner:room:${ROOM}`), false, 'room tak dikenal tidak boleh didaftari anggota');
 });
 
 test('burner:reply di room TERMINATED → ACK error (host tidak lagi menganggap terkirim)', async () => {
@@ -194,7 +250,7 @@ test('burner:destroy → status disimpan, semua anggota diberi burner:terminated
   const guestB = await sealIdentity('guest_b');
   state.sets.set(`burner:room:${ROOM}`, new Set([guestA, guestB]));
   // [PASS-16] Room dibuat lewat API → baris host ada sebelum destroy.
-  state.keys.set(burnerHostKey(ROOM), identityTag('host_1'));
+  await seedHost(state);
 
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd1', data: { roomId: ROOM } });
 
@@ -210,7 +266,7 @@ test('burner:destroy → status disimpan, semua anggota diberi burner:terminated
 
 test('burner:destroy untuk room tanpa anggota tetap ACK (status tetap tersimpan untuk gerbang REST)', async () => {
   const { ctx, state } = makeCtx();
-  state.keys.set(burnerHostKey(ROOM), identityTag('host_1'));
+  await seedHost(state);
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd2', data: { roomId: ROOM } });
 
   assert.equal(state.keys.get(burnerTerminatedKey(ROOM)), '1');
@@ -219,7 +275,7 @@ test('burner:destroy untuk room tanpa anggota tetap ACK (status tetap tersimpan 
 
 test('PASS-16: guest tidak bisa destroy room milik host', async () => {
   const { ctx, state } = makeCtx();
-  state.keys.set(burnerHostKey(ROOM), identityTag('host_1'));
+  await seedHost(state);
   state.sets.set(`burner:room:${ROOM}`, new Set([await sealIdentity('guest_a')]));
 
   await handleKeySync(ctx, 'guest_a', 'gdev', { event: 'burner:destroy', msgId: 'd3', data: { roomId: ROOM } });
