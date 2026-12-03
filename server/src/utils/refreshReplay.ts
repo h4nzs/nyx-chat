@@ -56,6 +56,51 @@ export interface LiveRefreshTip {
   createdAt: Date;
 }
 
+/** Bentuk baris yang dibaca dari DB untuk menentukan tip. */
+export interface LiveRefreshTipRow {
+  id: string;
+  replacedById: string | null;
+  createdAt: Date;
+}
+
+export interface RefreshReplayDb {
+  refreshToken: {
+    findFirst(args: {
+      where: { familyId: string; deviceId: string; revokedAt: null };
+      orderBy: { createdAt: 'desc' };
+      select: { id: true; replacedById: true; createdAt: true };
+    }): Promise<LiveRefreshTipRow | null>;
+  };
+}
+
+/**
+ * Baca token HIDUP terbaru di satu family/device.
+ *
+ * [AUDIT P17-01] Jangan menambahkan `replacedById: null` ke where: setiap
+ * token hasil rotasi menyimpan `replacedById` = token pendahulunya, jadi filter
+ * itu hanya cocok untuk token PERTAMA di family (yang sudah revoked) — akibatnya
+ * tip selalu `null` dan retry benign tidak pernah terdeteksi. Yang menentukan
+ * tip adalah `revokedAt: null`; kolom `replacedById` justru dibutuhkan untuk
+ * mengenali penerus langsung.
+ */
+export async function loadLiveRefreshTip(
+  db: RefreshReplayDb,
+  familyId: string,
+  deviceId: string,
+): Promise<LiveRefreshTip | null> {
+  const row = await db.refreshToken.findFirst({
+    where: { familyId, deviceId, revokedAt: null },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, replacedById: true, createdAt: true },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    replacesId: row.replacedById,
+    createdAt: new Date(row.createdAt),
+  };
+}
+
 /**
  * Baca `REFRESH_REPLAY_GRACE_MS` dari env dengan clamp aman. Nilai tidak valid
  * atau negatif → default (jangan pernah membuat window tak terbatas).

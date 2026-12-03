@@ -12,8 +12,10 @@ import { authCookieOptions, clearAuthCookies, isEphemeralGuestSubject, revokeFam
 // [BUGFIX 2026-10-18] Klasifikasi replay rotasi refresh token (lihat util-nya).
 import {
   classifyRefreshReplay,
+  loadLiveRefreshTip,
   refreshReplayGraceMs,
   sessionEndedError,
+  type RefreshReplayDb,
 } from '../utils/refreshReplay.js'
 import { powRateKey, resolvePowIdentity } from '../utils/powIdentity.js'
 import { cfAwareClientIp } from '../utils/clientIp.js'
@@ -104,7 +106,7 @@ import { parseCredentialTransports, toBase64UrlCredentialId } from '../utils/web
 import { Buffer } from 'buffer'
 import { redisClient } from '../lib/redis.js'
 // ✅ FIX: Import tipe JWT Payload dari shared
-import { TransportOpCode, CRYPTO_VERSION_V2, ML_DSA_65_PUBLIC_KEY_BYTES, PQ_V2_DOMAINS, type AuthJwtPayload } from '@nyx/shared'
+import { TransportOpCode, CRYPTO_VERSION_V2, ML_DSA_65_PUBLIC_KEY_BYTES, PQ_V2_DOMAINS } from '@nyx/shared'
 import { verifyMlDsaSignature } from '../utils/mlDsa.js'
 // [LINK] Notifikasi permintaan tautan ke perangkat lama (relay yang sama dengan
 // semua event KEY_SYNC lain — WSS maupun WebTransport).
@@ -247,7 +249,7 @@ async function verifyTurnstileToken (token: string): Promise<boolean> {
       })
       const outcome = await result.json() as { success: boolean }
       return outcome.success
-    } catch (e) {
+    } catch {
       return false
     }
   }
@@ -855,24 +857,37 @@ router.post('/refresh', async (req, res, next) => {
       //   session_ended → family sudah mati, 401 biasa tanpa alarm/broadcast;
       //   benign        → penerus langsung & dalam jendela toleransi;
       //   reuse         → benar-benar token lama di luar rantai → revoke.
-      const tip = await prisma.refreshToken.findFirst({
-        where: { familyId: basis.familyId, deviceId: basis.deviceId, revokedAt: null, replacedById: null },
-        orderBy: { createdAt: 'desc' },
-      });
+      // [AUDIT P17-01] Tip = token yang masih hidup (`revokedAt: null`).
+      // Filter `replacedById: null` yang dulu ada di sini salah: token hasil
+      // rotasi selalu menyimpan pendahulunya di kolom itu, jadi query itu hanya
+      // menemukan token pertama (sudah revoked) atau tidak sama sekali —
+      // klasifikasi `benign` tidak pernah tercapai dan retry normal dianggap
+      // `session_ended`/`reuse`.
+      const tip = await loadLiveRefreshTip(
+        prisma as unknown as RefreshReplayDb,
+        basis.familyId,
+        basis.deviceId,
+      );
 
       const graceMs = refreshReplayGraceMs();
       const decision = classifyRefreshReplay({
         presentedId: basis.id,
-        tip: tip ? { id: tip.id, replacesId: tip.replacedById, createdAt: tip.createdAt } : null,
+        tip,
         now: Date.now(),
         graceMs,
       });
 
       if (decision === 'benign' && tip) {
         // Benign: tab/jendela lain (atau retry setelah respons hilang) sudah
-        // merotasi token ini. Lanjutkan rantai dari token hidup terbaru.
+        // merotasi token ini. Muat ulang baris penuh tip (loader klasifikasi
+        // sengaja hanya membaca id/pendahulu/waktu) lalu lanjutkan rantai.
+        const successor = await prisma.refreshToken.findUnique({ where: { id: tip.id } });
+        if (!successor) {
+          clearAuthCookies(res);
+          throw sessionEndedError();
+        }
         console.info(`[Auth] Concurrent refresh detected (token superseded within ${graceMs}ms) — continuing session.`);
-        basis = tip;
+        basis = successor;
       } else if (decision === 'session_ended') {
         // Tidak ada token hidup: sesi ini memang sudah berakhir (logout di tab
         // lain, revokasi sesi, cleanup). Jangan alarm & jangan broadcast

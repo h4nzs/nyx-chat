@@ -24,9 +24,11 @@ import {
   DEFAULT_REFRESH_REPLAY_GRACE_MS,
   MAX_REFRESH_REPLAY_GRACE_MS,
   classifyRefreshReplay,
+  loadLiveRefreshTip,
   refreshReplayGraceMs,
   sessionEndedError,
   type LiveRefreshTip,
+  type RefreshReplayDb,
 } from '../src/utils/refreshReplay.js';
 
 const NOW = 1_800_000_000_000;
@@ -92,6 +94,83 @@ test('tip dengan createdAt di masa depan tidak dianggap benign (clock skew)', ()
       now: NOW,
     }),
     'reuse',
+  );
+});
+
+/**
+ * [AUDIT P17-01] Fake DB dengan bentuk baris nyata: setiap token hasil rotasi
+ * menyimpan `replacedById` = pendahulunya. Fake ikut menerapkan `revokedAt: null`
+ * dan orderBy, jadi loader diuji terhadap data yang benar-benar ada di DB.
+ */
+interface FakeRow {
+  id: string;
+  familyId: string;
+  deviceId: string;
+  replacedById: string | null;
+  createdAt: Date;
+  revokedAt: Date | null;
+}
+
+function fakeRefreshDb(rows: FakeRow[]): { db: RefreshReplayDb; calls: Array<{ where: Record<string, unknown> }> } {
+  const calls: Array<{ where: Record<string, unknown> }> = [];
+  const db: RefreshReplayDb = {
+    refreshToken: {
+      async findFirst(args) {
+        calls.push({ where: args.where as unknown as Record<string, unknown> });
+        const live = rows
+          .filter((row) => row.familyId === args.where.familyId && row.deviceId === args.where.deviceId && row.revokedAt === null)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        const row = live[0];
+        return row ? { id: row.id, replacedById: row.replacedById, createdAt: row.createdAt } : null;
+      },
+    },
+  };
+  return { db, calls };
+}
+
+test('tip hidup dibaca tanpa filter replacedById, sehingga retry rotasi benar-benar benign', async () => {
+  const t0 = new Date(NOW - 10_000);
+  const t1 = new Date(NOW - 1_000);
+  const { db, calls } = fakeRefreshDb([
+    // R1 sudah dipakai untuk rotasi (revoked), R2 hidup dan menunjuk R1.
+    { id: 'r1', familyId: 'fam', deviceId: 'dev', replacedById: null, createdAt: t0, revokedAt: new Date(NOW - 1_000) },
+    { id: 'r2', familyId: 'fam', deviceId: 'dev', replacedById: 'r1', createdAt: t1, revokedAt: null },
+  ]);
+
+  const tip = await loadLiveRefreshTip(db, 'fam', 'dev');
+  assert.deepEqual(tip, { id: 'r2', replacesId: 'r1', createdAt: t1 });
+  // Regresi: filter `replacedById: null` membuat tip selalu null (R2 menunjuk R1).
+  assert.equal('replacedById' in (calls[0]?.where ?? {}), false);
+  assert.equal(
+    classifyRefreshReplay({ presentedId: 'r1', tip, now: NOW }),
+    'benign',
+  );
+});
+
+test('rantai sudah maju dua langkah → bukan penerus langsung, tetap reuse', async () => {
+  const { db } = fakeRefreshDb([
+    { id: 'r1', familyId: 'fam', deviceId: 'dev', replacedById: null, createdAt: new Date(NOW - 30_000), revokedAt: new Date(NOW - 20_000) },
+    { id: 'r2', familyId: 'fam', deviceId: 'dev', replacedById: 'r1', createdAt: new Date(NOW - 20_000), revokedAt: new Date(NOW - 5_000) },
+    { id: 'r3', familyId: 'fam', deviceId: 'dev', replacedById: 'r2', createdAt: new Date(NOW - 5_000), revokedAt: null },
+  ]);
+
+  const tip = await loadLiveRefreshTip(db, 'fam', 'dev');
+  assert.equal(tip?.id, 'r3');
+  assert.equal(
+    classifyRefreshReplay({ presentedId: 'r1', tip, now: NOW }),
+    'reuse',
+  );
+});
+
+test('family tanpa token hidup → loader null → session_ended', async () => {
+  const { db } = fakeRefreshDb([
+    { id: 'r1', familyId: 'fam', deviceId: 'dev', replacedById: null, createdAt: new Date(NOW - 10_000), revokedAt: new Date(NOW - 5_000) },
+  ]);
+  const tip = await loadLiveRefreshTip(db, 'fam', 'dev');
+  assert.equal(tip, null);
+  assert.equal(
+    classifyRefreshReplay({ presentedId: 'r1', tip, now: NOW }),
+    'session_ended',
   );
 });
 
