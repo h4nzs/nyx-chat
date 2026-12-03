@@ -6,13 +6,11 @@ import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 import { sendJsonToUser } from '../network/redisBridge.js';
 import { TransportOpCode } from '@nyx/shared';
-import { asConversationId, asMessageId } from '@nyx/shared'
 import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js'
 import { ApiError } from '../utils/errors.js'
-import { sendPushNotification } from '../utils/sendPushNotification.js'
 import { deleteR2File } from '../utils/r2.js'
 import { z } from 'zod'
-import { zodValidate, safeEqualStrings } from '../utils/validate.js'
+import { zodValidate } from '../utils/validate.js'
 import { sanitizeForLog } from '../utils/logger.js'
 import { conversationScopedTag, credentialTokenMatches, hashCredentialToken, sealAtRest } from '../utils/atRestSecrets.js'
 // [docs/28 Tier 4] identitas at-rest: senderId/sessionId/device-key ter-seal.
@@ -394,17 +392,10 @@ router.delete('/:id', async (req, res, next) => {
         return res.status(403).json({ error: 'BLIND_AUTH_REQUIRED: Invalid X-Delete-Token' });
     }
 
-    // Dalam E2EE, server mungkin sudah menghapus pesannya dari DB (Kadaluarsa otomatis).
-    // Jika pesan masih ada, kita hapus secara eksplisit.
-    try {
-      if (message) {
-        await prisma.message.delete({ where: { id: messageId } });
-      }
-    } catch (e) {
-      console.error('[Messages] Failed to delete message:', e);
-    }
-
-    // Tugas utama rute ini sekarang HANYA menghapus file fisik di Cloudflare R2.
+    // [AUDIT P17-02] File diverifikasi & dihapus SEBELUM baris pesan.
+    // Sebelumnya baris dihapus lebih dulu, lalu token file yang salah menjawab
+    // 403 — klien melihat "gagal" padahal pesan sudah hilang untuk penerima.
+    // DeleteObject idempoten, jadi objek yang sudah tidak ada bukan kegagalan.
     if (r2Key) {
        // [AUDIT F-08 + docs/43 T2] Key acak tidak memuat userId, jadi
        // kepemilikan dibuktikan token HMAC yang diterbitkan saat presign.
@@ -422,6 +413,18 @@ router.delete('/:id', async (req, res, next) => {
              return res.status(500).json({ error: 'Failed to delete file from storage' });
           }
        }
+    }
+
+    // Baris pesan dihapus setelah file berhasil (atau tidak ada file). Jika
+    // baris sudah hilang karena sweeper (P2025), jawab sukses: ciphertext-nya
+    // memang sudah tidak ada dan file sudah bersih.
+    try {
+      await prisma.message.delete({ where: { id: messageId } });
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'P2025') {
+        console.error('[Messages] Failed to delete message:', e);
+        return res.status(500).json({ error: 'Failed to delete message' });
+      }
     }
 
     // Beritahu sukses, tidak peduli apakah pesan ada di DB server atau tidak
