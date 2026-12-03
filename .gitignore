@@ -130,6 +130,7 @@ graphify-out/
 # `ponytail*` tetap dilacak: aturannya mengikat sesi dan dirujuk AGENTS.md.
 .agents/skills/modern-web-guidance/
 .agents/skills/security-audit/
+.agents/skills/logo-design/
 skills-lock.json
 
 # Probe scratch WebKit (2026-11-28) — bukan tes produk; menyebabkannya masuk
