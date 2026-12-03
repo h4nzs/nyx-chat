@@ -5,8 +5,19 @@ dikerjakan karena mengubah transkrip handshake dan format nilai log KT
 sekaligus, yang membatalkan vektor lintas-implementasi. Rencana di bawah adalah
 urutan yang harus dijalankan dalam satu pass, bukan tambal-sulam.
 
+**Rencana eksekusi rinci (diverifikasi ke kode, menggantikan urutan kasar di
+bawah): [`01-execution-plan.md`](./01-execution-plan.md).** Koreksi yang sudah
+dimasukkan ke sana: tautan burner kini 6 bagian (bukan 5) dan akan menjadi **4
+bagian** tanpa penanda versi, parser nilai KT memakai panjang eksak (bukan
+minimum), dan payload worker tidak lagi butuh identitas klasik sama sekali.
+
 Referensi kebijakan: `docs/43` §43.1 (satu versi, tanpa jalur baca kedua),
 §43.4 (audit kripto), `AGENTS.md` (greenfield, tanpa kompatibilitas).
+
+**Revisi 2026-12-03:** karena pra-launch tanpa data, rencana tidak lagi memakai
+penanda skema/versi untuk data lama (tidak ada `scheme` pin, prefix fingerprint,
+tag vault, atau penanda tautan burner). Lihat bagian "Prinsip" di
+`01-execution-plan.md`.
 
 ## Keputusan
 
@@ -108,10 +119,12 @@ dikecilkan.
 - `web/src/utils/safetyNumber.ts` — fingerprint = urutan kanonik
   `pqIdentityKey` + `signingKeyV2` (tanpa X25519/Ed25519).
 - `web/src/lib/deviceLinkTag.ts` + `deviceLinking.ts` — transkrip tag hanya
-  `{token, pqPublicKey, signingKeyV2}`; naikkan `LINK_TAG_TRANSCRIPT_VERSION`.
-- `web/src/store/burner.ts` — tautan 5 bagian → 4 bagian
-  (`#roomId:hostUserId:hostDeviceId:hostPqPk`); `hostClassicalPk` hilang dari
-  state dan dari status room server.
+  `{token, pqPublicKey, signingKeyV2}`; `LINK_TAG_TRANSCRIPT_VERSION` tetap
+  `'1'` (tidak ada bentuk lama yang pernah dipakai).
+- `web/src/store/burner.ts` — tautan **6 bagian → 4 bagian**
+  (`#roomId:hostUserId:hostDeviceId:hostPqPk`); `hostClassicalPk`,
+  `guestClassicalPk`, `pqOnly`, dan `burnerVersion` hilang dari state/payload,
+  dan `classicalPk` hilang dari body pembuatan room + status room server.
 - `web/src/lib/linkHistory{Export,Client}.ts`, `historyArchiveSignature.ts`,
   `peerIdentityTrust.ts`, `messagePipeline.ts`, `store/{message,conversation,verification}.ts`,
   `components/{UserInfoPanel,UserInfoModal,ProfilePage,LinkDevicePage,Restore}.tsx`
@@ -165,8 +178,11 @@ pnpm run lint
 
 - Transkrip handshake berubah → semua sesi lama tidak bisa dilanjutkan. Aman
   hanya karena pra-launch tanpa data; jangan dijalankan bila ada klien hidup.
-- Nilai log KT berubah bentuk. Log lama (bila ada) harus dibuang, bukan
-  diterjemahkan: tidak boleh ada pembaca kedua.
+- Nilai log KT berubah bentuk. Tidak ada log lama di greenfield; bila ada di
+  lingkungan dev, buang — jangan diterjemahkan (tidak boleh ada pembaca kedua).
+- Data lokal browser dev (pin identitas, fingerprint terverifikasi, vault,
+  tautan burner) berformat lama dan akan ditolak bentuk baru. Bersihkan sekali;
+  tidak perlu kode kompatibilitas karena belum ada pengguna.
 - `AGENTS.md` mewajibkan review keamanan tertulis untuk perubahan properti
   kripto; catat hasil review di ledger pass ini sebelum merge.
 - Jangan mengecilkan padding 8 KB "karena hemat byte": penghematan nyata ada di
