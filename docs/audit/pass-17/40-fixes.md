@@ -1,0 +1,16 @@
+# Pass 17 — Perbaikan
+
+| ID | Masalah (file:baris) | Skenario kegagalan | Perbaikan (commit) | Bukti |
+|----|----------------------|--------------------|--------------------|-------|
+| P17-01 | Query "tip hidup" refresh token memfilter `replacedById: null` (`server/src/routes/auth.ts` ~858). Setiap token hasil rotasi menyimpan `replacedById` = pendahulunya, jadi filter itu tidak pernah cocok dengan tip; `tip` selalu `null` dan cabang `benign` tidak mungkin tercapai. | Dua tab memakai cookie `rt` yang sama: tab A merotasi R1→R2, tab B mengulang dengan R1. `basis` (R1) revoked → query tip `{revokedAt: null, replacedById: null}` tidak menemukan R2 → `session_ended` → cookie dibersihkan dan pengguna ter-logout padahal tidak ada serangan. Kasus replay setelah beberapa rotasi juga salah kelas (tidak pernah `reuse`, jadi family tidak dicabut). | Loader teruji `loadLiveRefreshTip()` (`utils/refreshReplay.ts`): hanya `revokedAt: null` + `orderBy createdAt desc`, membawa `replacedById` sebagai `replacesId`; `auth.ts` memakai loader dan memuat ulang baris penuh tip saat `benign`. Tes memakai fake DB dengan rantai R1(revoked)→R2(live). | `npx tsx --test tests/refreshReplay.test.ts` → 9/9 lulus (termasuk regresi "tanpa filter replacedById"); `pnpm test` server → 886 tes, 882 lulus, 0 gagal, 4 skip; `npx tsc --noEmit` server exit 0; oxlint 0 error. |
+| P17-02 | `DELETE /api/messages/:id` menghapus baris pesan sebelum memverifikasi token R2 (`server/src/routes/messages.ts`). | Pengirim memakai delete-token yang sah tetapi `r2KeyToken` salah/kedaluwarsa: server menjawab 403, padahal baris pesan sudah terhapus — penerima kehilangan pesan sementara pengirim melihat "gagal" dan retry mendapat 404. Kegagalan R2 (500) juga meninggalkan pesan yang sudah hilang. | Verifikasi token + hapus objek R2 lebih dulu; baris baru dihapus setelah file berhasil (atau tidak ada file). `P2025` (baris sudah dibersihkan sweeper) tetap dijawab sukses; error lain 500 tanpa menghapus. Impor tak terpakai di berkas yang sama dibuang. | `npx tsc --noEmit` server exit 0; `pnpm test` server 0 gagal; oxlint 0 error. **Belum dibuktikan:** uji HTTP nyata (butuh R2/MinIO) dan E2E UI hapus lampiran. |
+
+## Masih terbuka
+
+- **P17-O1 — Baca pesan/percakapan tidak mengikat keanggotaan.** `GET /api/messages/:conversationId` dan `GET /api/conversations/:id` hanya memerlukan sesi; siapa pun yang terautentikasi dan tahu UUID percakapan bisa membaca ciphertext, status, dan metadata terenkripsi. Isi tetap E2E, tetapi ini oracle keberadaan + volume. Keputusan pemilik: minta bukti token (`X-Group-Token` / member token) di jalur baca, atau terima UUID sebagai capability dan catat di docs/28.
+- **P17-O2 — Rotasi refresh tidak transaksional.** Revoke token lama dan create token baru adalah dua tulisan terpisah; crash di antaranya menyisakan family tanpa tip hidup → `session_ended` (pengguna harus login lagi). Rekomendasi: satu `$transaction`.
+- **P17-O3 — Kegagalan R2 setelah verifikasi** kini membiarkan baris ciphertext sampai `expiresAt` (≤14 hari) alih-alih menghapusnya. Itu pilihan sengaja (jangan melaporkan gagal sambil menghapus data), tetapi perlu keputusan apakah sweeper harus mengejar objek yatim.
+
+## Klaim publik yang perlu diperiksa pemilik
+
+- Tidak ada. Perubahan hanya perilaku internal server; tidak mengubah klaim `README`/dokumen.
