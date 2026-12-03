@@ -933,26 +933,30 @@ router.post('/refresh', async (req, res, next) => {
     if (user.bannedAt) throw new ApiError(403, 'ACCESS DENIED: Your account has been suspended.')
 
     // --- PROPER ROTATION WITH FAMILY CHAIN ---
-    // 1. Mark old token as replaced (don't delete — keep for reuse detection)
+    // [AUDIT P18-01] Revoke token lama + create token baru dalam SATU transaksi.
+    // Dulu dua tulisan terpisah: proses yang mati di antaranya meninggalkan
+    // family tanpa token hidup, sehingga user yang sah selalu mendapat
+    // `session_ended` dan harus login ulang. update tetap dijalankan lebih dulu
+    // di dalam transaksi yang sama.
     const newJtiValue = newJti();
-    await prisma.refreshToken.update({
-      where: { jti: basis.jti },
-      data: { revokedAt: new Date() }
-    });
-
-    // 2. Create new token linked to the old one via replacedById chain
     const access = signAccessToken({ id: user.id, role: user.role, deviceId: basis.deviceId, jti: newJti() });
     const refresh = signAccessToken({ sub: user.id, jti: newJtiValue, deviceId: basis.deviceId }, { expiresIn: '30d' });
 
-    await prisma.refreshToken.create({
-      data: {
-        jti: newJtiValue,
-        familyId: basis.familyId,
-        deviceId: basis.deviceId,
-        expiresAt: refreshExpiryDate(),
-        replacedById: basis.id // Link to the previous token in the chain
-      }
-    });
+    await prisma.$transaction([
+      prisma.refreshToken.update({
+        where: { jti: basis.jti },
+        data: { revokedAt: new Date() }
+      }),
+      prisma.refreshToken.create({
+        data: {
+          jti: newJtiValue,
+          familyId: basis.familyId,
+          deviceId: basis.deviceId,
+          expiresAt: refreshExpiryDate(),
+          replacedById: basis.id // Link to the previous token in the chain
+        }
+      }),
+    ]);
 
     // Update Redis active device
     // [ROBUSTNESS] Paritas dengan issueTokens: invalidate bila device berubah.
