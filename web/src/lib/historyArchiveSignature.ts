@@ -20,11 +20,12 @@
  * catatan, dan perangkat TUJUAN — tanda tangan dari tautan lain tidak bisa
  * dipakai ulang.
  *
- * Batas kepercayaan: kunci publik penanda tangan dikirim server bersama
- * arsip. Server yang jahat bisa mengirim kunci lain yang ia miliki sendiri,
- * jadi tanda tangan ini membuktikan integritas + atribusi terhadap kunci yang
- * disajikan, bukan bahwa kunci itu benar-benar milik perangkat lama. Anker ke
- * log Key Transparency adalah langkah berikutnya (lihat docs/40 §40.10.1).
+ * Pengikatan kunci: `signerKeyPin = BLAKE2b-256(signingKeyV2)` ikut di
+ * **fragmen** QR (`#k=`), yang tidak pernah dikirim ke server. Perangkat baru
+ * membandingkan hash kunci yang disajikan server dengan pin dari QR, jadi
+ * server tidak bisa menyajikan kunci buatannya sendiri. Ini menutup swap tanpa
+ * bergantung pada KT: identitas akun sudah dirotasi saat approve, sehingga KT
+ * hanya menyimpan kunci perangkat BARU pada saat impor.
  */
 
 import {
@@ -104,10 +105,33 @@ export async function signHistoryManifest(
  * Verifikasi tanda tangan manifest. `false` untuk semua bentuk rusak — pemanggil
  * tidak boleh memperlakukan error sebagai "cocok".
  */
+/**
+ * Pin kunci penanda tangan untuk fragmen QR: BLAKE2b-256 atas kunci publik
+ * ML-DSA (base64url). 43 karakter, cukup kecil untuk QR, dan tidak bisa
+ * dibalik menjadi kunci lain.
+ */
+export async function historySignerKeyPin(publicKeyB64: string): Promise<string> {
+  const sodium = await getSodium();
+  const publicKey = sodium.from_base64(publicKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
+  if (publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
+    throw new HistorySignatureError('Invalid signer key for history pin.');
+  }
+  return sodium.to_base64(
+    sodium.crypto_generichash(32, publicKey),
+    sodium.base64_variants.URLSAFE_NO_PADDING
+  );
+}
+
+/**
+ * Verifikasi tanda tangan manifest. Bila `expectedSignerPin` diberikan, kunci
+ * yang disajikan server harus ber-hash sama dengan pin dari QR — server tidak
+ * bisa mengganti penanda tangan. `false` untuk semua bentuk rusak.
+ */
 export async function verifyHistoryManifest(
   manifest: HistoryArchiveManifest,
   signatureB64: string,
-  publicKeyB64: string
+  publicKeyB64: string,
+  expectedSignerPin?: string
 ): Promise<boolean> {
   try {
     const sodium = await getSodium();
@@ -115,6 +139,15 @@ export async function verifyHistoryManifest(
     const publicKey = sodium.from_base64(publicKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
     if (signature.length !== ML_DSA_65_SIGNATURE_BYTES) return false;
     if (publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) return false;
+    if (expectedSignerPin !== undefined) {
+      const pin = sodium.to_base64(
+        sodium.crypto_generichash(32, publicKey),
+        sodium.base64_variants.URLSAFE_NO_PADDING
+      );
+      // Pin = hash kunci publik (bukan rahasia), jadi perbandingan biasa cukup
+      // dan tidak melibatkan dua realm Uint8Array seperti `memcmp`.
+      if (pin !== expectedSignerPin) return false;
+    }
     return mlDsaVerify(
       signature,
       encodeHistoryManifest(manifest),

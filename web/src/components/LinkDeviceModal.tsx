@@ -9,6 +9,9 @@ import ModalBase from './ui/ModalBase';
 import { transportClient } from '@lib/transportClient';
 import { approveDeviceLink, buildDeviceLinkUrl, denyDeviceLink } from '@lib/deviceLinking';
 import { createLinkSecret, verifyLinkTag } from '@lib/deviceLinkTag';
+import { historySignerKeyPin } from '@lib/historyArchiveSignature';
+import { getSodium } from '@lib/sodiumInitializer';
+import { useAuthStore } from '@store/auth';
 import {
   countHistoryRecords,
   parseHistoryTooLarge,
@@ -67,7 +70,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
   const { t } = useTranslation(['settings', 'common']);
   // [SEC 2026-12-03] Token QR + rahasia `s` yang ditanam di fragmen URL.
   // Rahasia hanya hidup di perangkat ini; server tidak pernah menerimanya.
-  const [link, setLink] = useState<{ token: string; secret: string } | null>(null);
+  const [link, setLink] = useState<{ token: string; secret: string; signerPin?: string } | null>(null);
   const secretsRef = useRef(new Map<string, string>());
   const [pending, setPending] = useState<PendingLink[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -132,7 +135,22 @@ export default function LinkDeviceModal({ onClose }: Props) {
         try {
           const secret = await createLinkSecret();
           secretsRef.current.set(token, secret);
-          setLink({ token, secret });
+          // [SEC 2026-12-03] Hash kunci penanda tangan arsip ikut di fragmen.
+          // Tanpa kunci V2, tautan tetap bisa (tanpa riwayat); server tidak
+          // akan pernah bisa membuktikan pembuat arsip untuk tautan ini.
+          let signerPin: string | undefined;
+          try {
+            const signingV2 = await useAuthStore.getState().getSigningV2KeyPair();
+            if (signingV2) {
+              const sodium = await getSodium();
+              signerPin = await historySignerKeyPin(
+                sodium.to_base64(signingV2.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING)
+              );
+            }
+          } catch (e) {
+            console.warn('[Link] Gagal menyiapkan pin kunci penanda tangan:', e);
+          }
+          setLink({ token, secret, ...(signerPin ? { signerPin } : {}) });
         } catch (e) {
           console.error('[Link] Gagal membuat rahasia QR:', e);
           toast.error(t('settings:sessions_page.link_qr_failed'));
@@ -300,7 +318,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
   };
 
   const linkUrl = link
-    ? buildDeviceLinkUrl(window.location.origin, link.token, link.secret)
+    ? buildDeviceLinkUrl(window.location.origin, link.token, link.secret, link.signerPin)
     : null;
 
   return (

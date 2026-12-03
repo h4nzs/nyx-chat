@@ -48,6 +48,7 @@ import {
   requestHistoryDownload,
 } from './linkHistoryClient';
 import { HistorySignatureError, verifyHistoryManifest } from './historyArchiveSignature';
+import { clearHistorySignerPin, readHistorySignerPin } from './historySignerPinStore';
 
 export interface HistoryImportReport {
   records: number;
@@ -218,9 +219,15 @@ export interface ReceiveHistoryResult {
  */
 export async function receiveLinkedHistory(opts?: {
   onProgress?: (progress: HistoryImportProgress) => void;
+  /** Pin dari fragmen QR; bila tidak diberikan, dibaca dari penyimpanan retry. */
+  signerKeyPin?: string;
 }): Promise<ReceiveHistoryResult | null> {
   const status = await getHistoryStatus();
-  if (status.state !== 'ready') return null;
+  if (status.state !== 'ready') {
+    // Tidak ada arsip: pin tidak akan dipakai lagi oleh percobaan berikutnya.
+    await clearHistorySignerPin();
+    return null;
+  }
 
   const ticket = await requestHistoryDownload();
   const bytes = await fetchHistoryArchive(ticket.downloadUrl);
@@ -230,12 +237,19 @@ export async function receiveLinkedHistory(opts?: {
   if (digest !== ticket.digest) throw new Error('HISTORY_DIGEST_MISMATCH');
 
   // [SEC 2026-12-03] Bukti PEMBUAT arsip: manifest (device penerima, size,
-  // records, digest) ditandatangani kunci identitas ML-DSA perangkat lama.
-  // Diperiksa SEBELUM kunci arsip dibuka dan sebelum satu baris ditulis.
+  // records, digest) ditandatangani kunci identitas ML-DSA perangkat lama,
+  // dan kunci itu harus ber-hash sama dengan pin dari fragmen QR. Server yang
+  // menukar kunci penanda tangan gagal di sini — diperiksa SEBELUM kunci arsip
+  // dibuka dan sebelum satu baris ditulis.
+  const signerKeyPin = opts?.signerKeyPin ?? (await readHistorySignerPin());
+  if (!signerKeyPin) {
+    throw new HistorySignatureError('No pinned signer key for this history archive.');
+  }
   const manifestOk = await verifyHistoryManifest(
     { deviceId: ticket.deviceId, size: ticket.size, records: ticket.records, digest },
     ticket.signature,
-    ticket.signerSigningKeyV2
+    ticket.signerSigningKeyV2,
+    signerKeyPin
   );
   if (!manifestOk) throw new HistorySignatureError();
 
@@ -268,6 +282,7 @@ export async function receiveLinkedHistory(opts?: {
   } catch (e) {
     console.warn('[Link] Gagal menghapus arsip riwayat setelah impor:', e);
   }
+  await clearHistorySignerPin();
 
   return { records: report.records, messages: report.messages, size: bytes.length };
 }

@@ -21,6 +21,7 @@
 
 import { getKvStore } from './storage/appKv';
 import { receiveLinkedHistory, type HistoryImportProgress } from './linkHistoryImport';
+import { clearHistorySignerPin } from './historySignerPinStore';
 
 /** Satu baris di `kvStore`; nilai `true` = masih ada impor yang tertunda. */
 export const HISTORY_RETRY_KEY = 'nyx_link_history_pending';
@@ -72,9 +73,11 @@ async function runRetry(opts?: {
       // Server tidak punya arsip lagi (TTL habis / sudah dikonsumsi): tidak ada
       // yang bisa diulang, jadi jangan biarkan penandanya menggantung selamanya.
       await clearHistoryImportPending();
+      await clearHistorySignerPin();
       return { status: 'expired' };
     }
     await clearHistoryImportPending();
+    await clearHistorySignerPin();
     return { status: 'imported', records: result.records, messages: result.messages };
   } catch (error) {
     // Penanda DIPERTAHANKAN: arsip masih bisa diambil ulang selama TTL, dan

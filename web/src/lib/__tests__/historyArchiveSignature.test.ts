@@ -13,6 +13,7 @@ import { mlDsaKeygen, PQ_V2_DOMAINS, mlDsaSign } from '@nyx/shared';
 
 import {
   encodeHistoryManifest,
+  historySignerKeyPin,
   signHistoryManifest,
   verifyHistoryManifest,
   type HistoryArchiveManifest,
@@ -83,6 +84,22 @@ describe('signHistoryManifest / verifyHistoryManifest', () => {
     );
     await expect(
       verifyHistoryManifest(MANIFEST, base64url(wrongDomain), PUBLIC_KEY_B64)
+    ).resolves.toBe(false);
+  });
+
+  it('pin kunci dari QR mengikat penanda tangan: kunci lain dengan pin berbeda ditolak', async () => {
+    const signature = await signHistoryManifest(MANIFEST, KEYPAIR.secretKey);
+    const pin = await historySignerKeyPin(PUBLIC_KEY_B64);
+    expect(pin).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await expect(
+      verifyHistoryManifest(MANIFEST, signature, PUBLIC_KEY_B64, pin)
+    ).resolves.toBe(true);
+
+    // Server menyajikan kunci buatannya sendiri (tanda tangan cocok dengan kunci
+    // itu) → pin dari QR tidak cocok, arsip ditolak.
+    const forgedSignature = await signHistoryManifest(MANIFEST, OTHER_KEYPAIR.secretKey);
+    await expect(
+      verifyHistoryManifest(MANIFEST, forgedSignature, OTHER_PUBLIC_KEY_B64, pin)
     ).resolves.toBe(false);
   });
 

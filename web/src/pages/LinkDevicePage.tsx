@@ -13,11 +13,13 @@ import {
   completeDeviceLink,
   getDeviceLinkStatus,
   parseDeviceLinkSecret,
+  parseDeviceLinkSignerPin,
   parseDeviceLinkToken,
 } from '@lib/deviceLinking';
 import { receiveLinkedHistory, type HistoryImportProgress } from '@lib/linkHistoryImport';
 import { computeLinkTag } from '@lib/deviceLinkTag';
 import { clearHistoryImportPending, markHistoryImportPending } from '@lib/linkHistoryRetry';
+import { saveHistorySignerPin } from '@lib/historySignerPinStore';
 import { useAuthStore, getDeviceName } from '@store/auth';
 
 /**
@@ -77,6 +79,14 @@ export default function LinkDevicePage() {
   const linkSecret =
     parseDeviceLinkSecret(typeof window === 'undefined' ? null : window.location.hash) ??
     parseDeviceLinkSecret(manualLink);
+  /**
+   * [SEC 2026-12-03] Hash kunci penanda tangan arsip dari fragmen QR. Disimpan
+   * SEBELUM impor supaya percobaan ulang setelah restart tetap bisa menolak
+   * kunci yang ditukar server.
+   */
+  const signerKeyPin =
+    parseDeviceLinkSignerPin(typeof window === 'undefined' ? null : window.location.hash) ??
+    parseDeviceLinkSignerPin(manualLink);
 
   const generatedKeys = useRef<{ encryptedPrivateKeys: string } | null>(null);
   const mounted = useRef(true);
@@ -90,6 +100,10 @@ export default function LinkDevicePage() {
     setPhase('finishing');
     const keys = generatedKeys.current;
     if (!keys) throw new Error(t('auth:link.error_generic'));
+    // [SEC 2026-12-03] Simpan pin SEBELUM login: bila app mati setelah sesi
+    // terbentuk tetapi sebelum impor, percobaan ulang berikutnya masih bisa
+    // menolak kunci penanda tangan yang ditukar server.
+    if (signerKeyPin) await saveHistorySignerPin(signerKeyPin);
 
     // Password ikut dikirim: server memverifikasinya SEBELUM membakar state
     // tautan, sehingga salah ketik password tidak menghabiskan QR.
@@ -120,6 +134,7 @@ export default function LinkDevicePage() {
     setPhase('importing');
     try {
       const imported = await receiveLinkedHistory({
+        ...(signerKeyPin ? { signerKeyPin } : {}),
         onProgress: (progress) => {
           if (mounted.current) setImportProgress(progress);
         },
@@ -138,7 +153,7 @@ export default function LinkDevicePage() {
       await markHistoryImportPending();
       toast.error(t('auth:link.import_failed'));
     }
-  }, [password, t]);
+  }, [password, signerKeyPin, t]);
 
   const waitForApproval = useCallback(async (pendingId: string) => {
     const deadline = Date.now() + WAIT_TIMEOUT_MS;

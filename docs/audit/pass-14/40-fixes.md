@@ -9,7 +9,8 @@
 
 ## Masih terbuka
 
-- **Anker KT untuk kunci penanda tangan**: kunci verifikasi masih datang dari
+- **Ditutup di pass 15**: kunci penanda tangan diikat ke fragmen QR (`#k=`), jadi server tidak bisa menyajikan kunci buatannya sendiri. Lihat `docs/audit/pass-15/40-fixes.md`. Catatan lama di bawah dipertahankan sebagai riwayat.
+- **Anker KT untuk kunci penanda tangan** (tidak dipakai; lihat pass 15): kunci verifikasi masih datang dari
   server bersama arsip, jadi server jahat bisa menyajikan kunci buatannya
   sendiri + tanda tangan yang cocok. Opsi: setelah `complete`, perangkat baru
   membandingkan `signerSigningKeyV2` dengan entri KT akun. Butuh keputusan

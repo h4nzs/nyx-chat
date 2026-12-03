@@ -546,12 +546,17 @@ ditampilkan.
   (`web/src/lib/historyArchiveSignature.ts`). Server wajib mencocokkan
   `signingKeyV2` dengan kunci device pengunggah, jadi sesi tidak bisa mengaku
   memakai kunci device lain.
-- Residual tanda tangan: kunci verifikasi penanda tangan tetap dikirim server
-  bersama arsip, jadi server yang jahat bisa menyajikan kunci buatannya sendiri
-  dan tanda tangan yang cocok. Tanda tangan ini menutup substitusi/atribusi
-  salah terhadap kunci yang disajikan, bukan server yang menukar identitas.
-  Anker berikutnya: cocokkan kunci penanda tangan dengan entri Key Transparency
-  akun (butuh urutan login/KT yang disepakati dulu — dicatat sebagai terbuka).
+- [SEC 2026-12-03] Kunci penanda tangan diikat ke QR: perangkat lama menaruh
+  `k = BLAKE2b-256(signingKeyV2)` di fragmen (`/link?t=…#s=…&k=…`). Fragmen
+  tidak pernah dikirim ke server, jadi server tidak bisa menyajikan kunci
+  buatannya sendiri: kunci yang datang bersama arsip harus ber-hash sama dengan
+  pin itu (`verifyHistoryManifest(..., expectedSignerPin)`), dan pin disimpan
+  di perangkat baru agar percobaan ulang impor tetap memeriksanya.
+- Mengapa bukan KT: saat `approve`/login, identitas akun sudah dirotasi ke
+  kunci perangkat BARU, jadi KT pada saat impor hanya memuat kunci baru.
+  Membandingkan dengan entri lama butuh pencarian historis yang tidak disediakan
+  API KT. Pin QR adalah saluran luar-jalur yang sudah ada dan tidak bergantung
+  pada KT maupun ketersediaannya.
 - `s` hidup di riwayat browser perangkat baru (fragmen) sampai halaman
   ditutup; siapa pun yang membaca riwayat itu bisa mengklaim tautan lebih dulu.
   Itu sama dengan memegang QR fisik, dan tautan tetap butuh persetujuan

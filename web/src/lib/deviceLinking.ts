@@ -30,7 +30,13 @@ export const LINK_TOKEN_QUERY_PARAM = 't';
  */
 export const LINK_SECRET_HASH_PARAM = 's';
 
-/** Bentuk `s`: base64url 32 byte tanpa padding (43 karakter). */
+/**
+ * [SEC 2026-12-03] Hash kunci penanda tangan arsip (fragmen `#k=`) — mengikat
+ * kunci ML-DSA perangkat lama ke QR, yang tidak pernah dilihat server.
+ */
+export const LINK_SIGNER_PIN_HASH_PARAM = 'k';
+
+/** Bentuk `s`/`k`: base64url 32 byte tanpa padding (43 karakter). */
 const LINK_SECRET_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 
 export type DeviceLinkState = 'pending' | 'approved' | 'expired';
@@ -63,14 +69,47 @@ export interface DeviceLinkCompletion {
  * rahasia `s` di fragmen. Fragmen tidak dikirim ke server; tanpa `s` perangkat
  * baru tidak bisa membuat tag dan tautan tidak bisa diselesaikan.
  */
-export function buildDeviceLinkUrl(origin: string, linkingToken: string, linkSecret: string): string {
-  return `${origin.replace(/\/$/, '')}/link?${LINK_TOKEN_QUERY_PARAM}=${encodeURIComponent(linkingToken)}#${LINK_SECRET_HASH_PARAM}=${encodeURIComponent(linkSecret)}`;
+export function buildDeviceLinkUrl(
+  origin: string,
+  linkingToken: string,
+  linkSecret: string,
+  signerKeyPin?: string
+): string {
+  const base = `${origin.replace(/\/$/, '')}/link?${LINK_TOKEN_QUERY_PARAM}=${encodeURIComponent(linkingToken)}#${LINK_SECRET_HASH_PARAM}=${encodeURIComponent(linkSecret)}`;
+  return signerKeyPin
+    ? `${base}&${LINK_SIGNER_PIN_HASH_PARAM}=${encodeURIComponent(signerKeyPin)}`
+    : base;
 }
 
 /**
  * Ambil rahasia QR dari URL hasil scan, fragmen mentah (`#s=…`), atau URL yang
  * ditempel manual. Nilai selain 32 byte base64url → null (tautan tidak lengkap).
  */
+/**
+ * Ambil pin kunci penanda tangan (`#k=`) dari URL/fragmen. `null` bila tidak
+ * ada / rusak — pemanggil memperlakukan itu sebagai "tidak bisa membuktikan
+ * pembuat arsip" dan menolak arsip bertanda tangan (fail-closed).
+ */
+export function parseDeviceLinkSignerPin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const value = raw.trim();
+  if (!value) return null;
+
+  const hashText = value.startsWith('#') ? value.slice(1) : value;
+  if (!value.includes('?') && !value.includes('://') && !value.startsWith('/')) {
+    const pin = new URLSearchParams(hashText).get(LINK_SIGNER_PIN_HASH_PARAM)?.trim();
+    return pin && LINK_SECRET_FORMAT.test(pin) ? pin : null;
+  }
+
+  try {
+    const url = new URL(value, 'https://nyx.invalid');
+    const pin = new URLSearchParams(url.hash.replace(/^#/, '')).get(LINK_SIGNER_PIN_HASH_PARAM)?.trim();
+    return pin && LINK_SECRET_FORMAT.test(pin) ? pin : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseDeviceLinkSecret(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const value = raw.trim();

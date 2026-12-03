@@ -17,14 +17,17 @@ import { describe, expect, it } from 'vitest';
 
 import {
   LINK_SECRET_HASH_PARAM,
+  LINK_SIGNER_PIN_HASH_PARAM,
   LINK_TOKEN_QUERY_PARAM,
   buildDeviceLinkUrl,
   parseDeviceLinkSecret,
+  parseDeviceLinkSignerPin,
   parseDeviceLinkToken,
 } from '../deviceLinking';
 
 const TOKEN = 'a1b2c3d4'.repeat(8);
 const SECRET = 'A'.repeat(43);
+const SIGNER_PIN = 'B'.repeat(43);
 
 describe('buildDeviceLinkUrl', () => {
   it('menaruh token di query dan rahasia di FRAGMEN (tidak dikirim ke server)', () => {
@@ -36,6 +39,14 @@ describe('buildDeviceLinkUrl', () => {
     );
   });
 
+  it('menambahkan hash kunci penanda tangan ke fragmen bila tersedia', () => {
+    expect(buildDeviceLinkUrl('https://nyx.example', TOKEN, SECRET, SIGNER_PIN)).toBe(
+      `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}#${LINK_SECRET_HASH_PARAM}=${SECRET}&${LINK_SIGNER_PIN_HASH_PARAM}=${SIGNER_PIN}`,
+    );
+    // Tanpa kunci V2 (tidak bisa menandatangani arsip) URL tetap sah.
+    expect(buildDeviceLinkUrl('https://nyx.example', TOKEN, SECRET)).not.toContain('&k=');
+  });
+
   it('meng-encode token (aman walau bentuknya menyimpang)', () => {
     const url = buildDeviceLinkUrl('https://nyx.example', 'a b&c', SECRET);
     expect(url).toContain('%20');
@@ -43,9 +54,21 @@ describe('buildDeviceLinkUrl', () => {
   });
 });
 
+describe('parseDeviceLinkSignerPin', () => {
+  it('membaca pin dari URL/fragmen, dan null bila tidak ada/rusak', () => {
+    expect(
+      parseDeviceLinkSignerPin(`https://nyx.example/link?t=${TOKEN}#s=${SECRET}&k=${SIGNER_PIN}`),
+    ).toBe(SIGNER_PIN);
+    expect(parseDeviceLinkSignerPin(`#k=${SIGNER_PIN}`)).toBe(SIGNER_PIN);
+    expect(parseDeviceLinkSignerPin(`#s=${SECRET}`)).toBeNull();
+    expect(parseDeviceLinkSignerPin('#k=short')).toBeNull();
+    expect(parseDeviceLinkSignerPin(null)).toBeNull();
+  });
+});
+
 describe('parseDeviceLinkSecret', () => {
   it('membaca rahasia dari URL penuh, fragmen mentah, dan path relatif', () => {
-    expect(parseDeviceLinkSecret(`https://nyx.example/link?t=${TOKEN}#s=${SECRET}`)).toBe(SECRET);
+    expect(parseDeviceLinkSecret(`https://nyx.example/link?t=${TOKEN}#s=${SECRET}&k=${SIGNER_PIN}`)).toBe(SECRET);
     expect(parseDeviceLinkSecret(`/link?t=${TOKEN}#s=${SECRET}`)).toBe(SECRET);
     expect(parseDeviceLinkSecret(`#s=${SECRET}`)).toBe(SECRET);
     expect(parseDeviceLinkSecret(`s=${SECRET}`)).toBe(SECRET);
