@@ -9,9 +9,9 @@
 //      yang sama bisa membacanya.
 //   2. Grup memakai **tanda tangan ML-DSA** (`sigV === 2` di amplop) dengan
 //      `senderKeyId` 8 byte, dan anggota lain membacanya.
-//   3. Burner melakukan init **PQ-only** — tidak ada kunci X25519 sama sekali
-//      (`guestClassicalPk === ''`, `burnerVersion === 2` di store guest) — dan
-//      host membaca pesannya.
+//   3. Burner melakukan init **PQ-only** — state DR PQ hidup di store guest dan
+//      tidak ada field kunci klasik/versi wire sama sekali — lalu host membaca
+//      pesannya.
 //
 // Precondition: build klien dengan `VITE_PQ_V2=1`. Bila gerbang mati (default),
 // seluruh spec SKIP dengan alasan tertulis — bukan gagal, karena default mati
@@ -206,22 +206,26 @@ async function sendBurnerMessage(page: Page, text: string): Promise<void> {
   await input.press('Enter');
 }
 
-/** State burner guest: versi init dan apakah kunci klasik benar-benar absen. */
+/**
+ * State burner guest: apakah sesi DR PQ-only hidup dan apakah field kunci
+ * klasik benar-benar tidak ada lagi di store.
+ */
 async function readGuestBurnerState(
   page: Page,
   roomId: string
-): Promise<{ burnerVersion: unknown; guestClassicalPk: unknown }> {
+): Promise<{ hasDrState: boolean; burnerVersion: unknown; guestClassicalPk: unknown }> {
   return (await page.evaluate(async (id) => {
     // @ts-ignore — path absolut Vite dev server (runtime-only)
     const { useBurnerStore } = await import('/src/store/burner.ts');
     const session = useBurnerStore.getState().activeSessions[id] as
-      | { burnerVersion?: unknown; guestClassicalPk?: unknown }
+      | { drState?: unknown; burnerVersion?: unknown; guestClassicalPk?: unknown }
       | undefined;
     return {
+      hasDrState: Boolean(session?.drState),
       burnerVersion: session?.burnerVersion ?? null,
       guestClassicalPk: session?.guestClassicalPk ?? null,
     };
-  }, roomId)) as { burnerVersion: unknown; guestClassicalPk: unknown };
+  }, roomId)) as { hasDrState: boolean; burnerVersion: unknown; guestClassicalPk: unknown };
 }
 
 test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
@@ -343,9 +347,12 @@ test.describe('PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2', () => {
     await guestPage.goto(link);
     await sendBurnerMessage(guestPage, 'pq-ping');
 
+    // [PQ-only 2026-12-04] Store sesi tidak lagi menyimpan versi/kunci klasik;
+    // buktinya adalah state DR hidup dan pesan guest sampai ke host di bawah.
     const state = await readGuestBurnerState(guestPage, roomId);
-    expect(state.burnerVersion, `init burner bukan v2: ${JSON.stringify(state)}`).toBe(2);
-    expect(state.guestClassicalPk, 'burner v2 masih membawa kunci klasik').toBe('');
+    expect(state.hasDrState, `sesi guest tidak punya state DR: ${JSON.stringify(state)}`).toBe(true);
+    expect(state.burnerVersion, 'burner masih mencatat versi wire').toBeNull();
+    expect(state.guestClassicalPk, 'burner masih membawa kunci klasik').toBeNull();
 
     // Host membuka burner dari sidebar (state DR hidup di RAM) dan membaca pesan guest.
     await page.bringToFront();

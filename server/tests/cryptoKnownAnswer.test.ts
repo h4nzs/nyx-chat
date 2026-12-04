@@ -14,7 +14,7 @@
  * library yang sama.
  *
  * Cakupan dan alasannya:
- *   - RFC 7748 §6.1 — X25519 (kanal klasik PQX3DH & Double Ratchet).
+ *   - RFC 7748 §6.1 — X25519 (komponen klasik X-Wing di KEM hybrid).
  *   - RFC 8032 §7.1 — Ed25519 TEST 1/2 (signing pre-key & pesan grup).
  *   - RFC 7693 App. A — BLAKE2b-512 (KDF vault/at-rest).
  *   - RFC 8439 §2.8.2 — ChaCha20-Poly1305 (AEAD dasar).

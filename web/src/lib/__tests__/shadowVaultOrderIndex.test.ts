@@ -82,9 +82,18 @@ vi.mock('@lib/sodiumInitializer', () => ({
     base64_variants: { URLSAFE_NO_PADDING: 1 },
   })),
 }));
-vi.mock('@utils/crypto', () => ({
-  getMyEncryptionKeyPair: vi.fn(async () => ({ privateKey: new Uint8Array(32) })),
-}));
+// [PQ-only 2026-12-04] Kunci vault diturunkan dari keypair X-Wing perangkat.
+vi.mock('@store/auth', () => {
+  const privateKey = new Uint8Array(32);
+  return {
+    useAuthStore: {
+      getState: () => ({
+        getPqEncryptionKeyPair: async () => ({ publicKey: new Uint8Array(32), privateKey }),
+        getMasterSeedIfUnlocked: () => new Uint8Array(32),
+      }),
+    },
+  };
+});
 vi.mock('@lib/crypto-worker-proxy', () => ({
   workerXChaChaSeal: vi.fn(async (_key: string, text: string) =>
     'VAULT:' + Buffer.from(text, 'utf8').toString('base64')

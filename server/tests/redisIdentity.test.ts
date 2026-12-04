@@ -281,7 +281,11 @@ test('D14 statis: routes/keys.ts tidak menutupi helper identityKey + invalidasi 
     /const\s*\{[^}]*\bidentityKey\s*[,}][^}]*\}\s*=\s*req\.body/,
     'routes/keys.ts: jangan mengikat nama `identityKey` langsung dari req.body (menutupi helper)'
   );
-  assert.match(keys, /identityKey: identityKeyB64/, 'field body identityKey di-alias agar tidak menutupi helper');
+  assert.match(
+    keys,
+    /const\s*\{\s*pqIdentityKey\b/,
+    'body memakai pqIdentityKey sehingga helper identityKey() tidak tertutup'
+  );
   assert.equal(
     (keys.match(/redisClient\.del\(identityKey\(/g) || []).length,
     2,

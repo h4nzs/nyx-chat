@@ -8,9 +8,7 @@
 // Berkas ini menutup arah sebaliknya, yang tidak bisa diuji dengan vektor statis
 // karena NYX membangkitkan kunci efemeral & nonce secara acak:
 //
-//   1. NYX (`x3dh_initiator`) meng-encaps ke kunci publik Bob → oracle menghitung
-//      ulang sessionKey sisi penerima dari blob NYX dan mencocokkannya.
-//   2. NYX (`dr_init_alice` + `dr_ratchet_encrypt`) membuat ciphertext AEAD →
+//   1. NYX (`dr_init_alice` + `dr_ratchet_encrypt`) membuat ciphertext AEAD →
 //      oracle menurunkan RK/CKs dari ct KEM NYX, menurunkan message key, MEMBUKA
 //      ciphertext NYX, lalu mengembalikan ciphertext buatan oracle dengan kunci
 //      yang sama → NYX membukanya. Dua implementasi berbeda harus saling paham.
@@ -75,24 +73,7 @@ function runOracleExpectingFailure(mode: '-recipient' | '-ratchet', request: unk
 }
 
 const vector = (vectors.x3dh as unknown as Record<string, unknown>[])[1]!; // ber-OTPK: jalur terpanjang
-const aliceSigningPublicKey = vector.aliceSigningPublicKey as string;
-const aliceSigningPrivateKey = vector.aliceSigningPrivateKey as string;
 const bob = vector.bob as Record<string, { publicKey: string; privateKey: string }>;
-const bobSigningPublicKey = vector.bobSigningPublicKey as string;
-const signedPreKeySignature = vector.signedPreKeySignature as string;
-const pqSignedPreKeySignature = vector.pqSignedPreKeySignature as string;
-
-const recipientFields = {
-  identityKey: bob.identityKey!,
-  signedPreKey: bob.signedPreKey!,
-  pqIdentityKey: bob.pqIdentityKey!,
-  pqSignedPreKey: bob.pqSignedPreKey!,
-  otpkClassical: bob.otpkClassical!,
-  otpkPq: bob.otpkPq!,
-  // Perhatikan: JSON kunci OTPK ada DI DALAM objek `bob` (itu memang tempatnya
-  // di vektor), bukan di root.
-  myOneTimePreKeyJson: bob.myOneTimePreKeyJson as unknown as string,
-};
 
 /**
  * Plaintext dikirim sebagai byte, bukan string. Alasannya SPECIFIK LINGKUNGAN

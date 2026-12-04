@@ -178,7 +178,8 @@ describe('wiring store auth — identifier disimpan & dilampirkan', () => {
     expect(source).toMatch(/\.\.\.\(ktIdentifier \? \{ usernameHash: ktIdentifier \} : \{\}\)/)
     // Body bundle tetap memuat material kunci yang sudah ada (tidak ada regresi).
     const bundleBody = source.slice(source.indexOf('const bundle = {'), source.indexOf('/api/keys/prekey-bundle'));
-    for (const field of ['identityKey', 'pqIdentityKey', 'signingKey', 'signedPreKey']) {
+    // [PQ-only 2026-12-04] Bundle tidak lagi memuat material identitas klasik.
+    for (const field of ['pqIdentityKey', 'signingKeyV2', 'signedPreKey']) {
       expect(bundleBody).toContain(field)
     }
   })

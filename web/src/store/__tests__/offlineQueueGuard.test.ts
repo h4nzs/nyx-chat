@@ -15,7 +15,6 @@ vi.mock('@utils/crypto', () => ({
   retrieveMessageKeySecurely: vi.fn().mockResolvedValue(undefined),
   storeMessageKeySecurely: vi.fn().mockResolvedValue(undefined),
   deleteMessageKeySecurely: vi.fn().mockResolvedValue(undefined),
-  getMyEncryptionKeyPair: vi.fn().mockResolvedValue({ publicKey: new Uint8Array() }),
   ensureGroupSession: vi.fn().mockResolvedValue(undefined),
   establishSessionFromPreKeyBundle: vi.fn().mockResolvedValue(undefined),
   deriveSessionKeyAsRecipient: vi.fn().mockResolvedValue(undefined),
