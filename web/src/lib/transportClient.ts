@@ -124,12 +124,12 @@ type TransportEvents = {
   // `session:request_key` = permintaan kunci sesi 1:1 yang DIRELAY server ke
   // target (nama lama di klien: `session:fulfill_request`, event yang tidak
   // pernah di-emit siapa pun). Listener-nya ada di socketListeners.
-  'session:request_key': [data: { conversationId: string; sessionId: string; requesterId: string; requesterPublicKey?: string; requesterPqPublicKey?: string; requesterDeviceId?: string }];
+  'session:request_key': [data: { conversationId: string; sessionId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }];
   // [PQ v4 Fase 1.5 — AUDIT 2026-10-20] Kunci verifikasi pengirim ikut tipe:
   // event ini satu-satunya jalan distribusi sender-key, jadi field v1/v2 tidak
   // boleh hilang diam-diam di seam transport.
   'session:new_key': [data: { conversationId: string; sessionId?: string; encryptedKey: string; type?: 'GROUP_KEY' | 'SESSION_KEY'; senderId?: string; senderDeviceKey?: string; senderSigningKeyV2?: string; drHeader?: unknown }];
-  'group:fulfill_key_request': [data: { conversationId: string; requesterId: string; requesterPublicKey: string; requesterPqPublicKey: string; requesterDeviceId?: string }];
+  'group:fulfill_key_request': [data: { conversationId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }];
   'group:key_request_failed': [data: { conversationId: string; reason: string }];
   'session:request_key_failed': [data: { sessionId: string; targetId: string; reason: string }];
   'handshake:completed': [success: boolean, error?: string];
@@ -1062,14 +1062,8 @@ export async function emitGroupKeyDistribution(conversationId: string, keys: { u
 
 export async function emitGroupKeyRequest(conversationId: string, targetSenderId?: string, targetDeviceKey?: string) {
   const { useAuthStore } = await import('../store/auth');
-  const state = useAuthStore.getState();
-  const myId = state.user?.id;
-  
-  const { getPqEncryptionKeyPair } = state;
-  const { publicKey } = await getPqEncryptionKeyPair();
-  const { getSodiumLib, resolvePseudonymToUserId } = await import('../utils/crypto');
-  const sodium = await getSodiumLib();
-  const myPublicKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+  const myId = useAuthStore.getState().user?.id;
+  const { resolvePseudonymToUserId } = await import('../utils/crypto');
 
   // [T1] targetSenderId bisa pseudonym (dari wrapper pesan). Routing request
   // butuh AKUN asli (server mem-emit ke user tersebut) → resolve via metadata;
@@ -1077,14 +1071,12 @@ export async function emitGroupKeyRequest(conversationId: string, targetSenderId
   const targetUserId = targetSenderId
     ? (resolvePseudonymToUserId(conversationId, targetSenderId) ?? targetSenderId)
     : undefined;
-  
-  transportClient.sendEvent('group:request_key', { 
-      conversationId, 
-      targetSenderId: targetUserId, 
+
+  transportClient.sendEvent('group:request_key', {
+      conversationId,
+      targetSenderId: targetUserId,
       targetDeviceKey,
       requesterId: myId,
-      requesterDeviceId: myPublicKeyB64,
-      requesterPublicKey: myPublicKeyB64
   });
 }
 

@@ -255,6 +255,19 @@ function logoutMark(step: string): void {
 }
 
 let privateKeysCache: RetrievedKeys | null = null;
+type PqKeyPair = { publicKey: Uint8Array; privateKey: Uint8Array };
+// `crypto_kem_xwing_seed_keypair()` mahal dan mengembalikan array baru tiap
+// panggilan. Cache di-key oleh seed yang sudah dimiliki `privateKeysCache`
+// supaya vault dan operasi grup tidak menurunkan ulang keypair yang sama.
+let pqEncryptionKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null;
+let pqSignedPreKeyPairCache: { seed: Uint8Array; keyPair: PqKeyPair } | null = null;
+
+function clearPrivateKeyMaterial(): void {
+  privateKeysCache = null;
+  pqEncryptionKeyPairCache = null;
+  pqSignedPreKeyPairCache = null;
+}
+
 let refreshPromise: Promise<boolean> | null = null;
 let keysRetrievalPromise: Promise<RetrievedKeys> | null = null;
 
@@ -480,7 +493,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
     lockApp: async () => {
       // WIPE memory cache so decryption fails until unlocked
-      privateKeysCache = null;
+      clearPrivateKeyMaterial();
       set({ hasRestoredKeys: false });
       
       // Wipe auto-unlock key USER AKTIF saja (scoped per user, [FIX #5])
@@ -490,6 +503,9 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     },
 
     setDecryptedKeys: async (keys: RetrievedKeys) => {
+      // Seed baru = keypair baru; jangan pakai cache identitas lama.
+      pqEncryptionKeyPairCache = null;
+      pqSignedPreKeyPairCache = null;
       privateKeysCache = keys;
       set({ hasRestoredKeys: true });
       await setDeviceAutoUnlockReady(true);
@@ -555,7 +571,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           return;
         }
 
-        privateKeysCache = null;
+        clearPrivateKeyMaterial();
         set({ user: null, accessToken: null, blockedUserIds: [] });
         clearAuthCookies();
         localStorage.removeItem("user");
@@ -566,7 +582,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
     login: async (usernameHash, password, restoredNotSynced = false) => {
 
-      privateKeysCache = null;
+      clearPrivateKeyMaterial();
       set({ isInitializingCrypto: true });
 
       try {
@@ -905,7 +921,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         }
       } catch (e) { console.error("Logout error", e); } finally {
         clearAuthCookies();
-        privateKeysCache = null;
+        clearPrivateKeyMaterial();
 
         // [BUG 2026-11-11] State kritikal diubah LEBIH DULU; pembersihan
         // penyimpanan lokal menyusul dengan batas waktu. Di WebKit `logout()`
@@ -974,7 +990,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         console.error("Emergency logout error", e); 
       } finally {
         clearAuthCookies();
-        privateKeysCache = null;
+        clearPrivateKeyMaterial();
 
         // Nuclear local wipe and redirect
         await executeLocalWipe('/login');
@@ -1062,18 +1078,27 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
     },
     async getPqEncryptionKeyPair() {
       const keys = await retrieveAndCacheKeys();
+      if (!keys.pqEncryption) throw new Error("PQ Encryption key missing");
+      if (pqEncryptionKeyPairCache?.seed === keys.pqEncryption) {
+        return pqEncryptionKeyPairCache.keyPair;
+      }
       const { getSodiumLib } = await import('@utils/crypto');
       const sodium = await getSodiumLib();
-      if (!keys.pqEncryption) throw new Error("PQ Encryption key missing");
-      const kp = sodium.crypto_kem_xwing_seed_keypair(keys.pqEncryption);
-      return kp;
+      const keyPair = sodium.crypto_kem_xwing_seed_keypair(keys.pqEncryption) as PqKeyPair;
+      pqEncryptionKeyPairCache = { seed: keys.pqEncryption, keyPair };
+      return keyPair;
     },
     async getPqSignedPreKeyPair() {
       const keys = await retrieveAndCacheKeys();
+      if (!keys.pqSignedPreKey) throw new Error("PQ Signed PreKey missing");
+      if (pqSignedPreKeyPairCache?.seed === keys.pqSignedPreKey) {
+        return pqSignedPreKeyPairCache.keyPair;
+      }
       const { getSodiumLib } = await import('@utils/crypto');
       const sodium = await getSodiumLib();
-      if (!keys.pqSignedPreKey) throw new Error("PQ Signed PreKey missing");
-      return sodium.crypto_kem_xwing_seed_keypair(keys.pqSignedPreKey);
+      const keyPair = sodium.crypto_kem_xwing_seed_keypair(keys.pqSignedPreKey) as PqKeyPair;
+      pqSignedPreKeyPairCache = { seed: keys.pqSignedPreKey, keyPair };
+      return keyPair;
     },
     async getSigningV2KeyPair() {
       const keys = await retrieveAndCacheKeys();

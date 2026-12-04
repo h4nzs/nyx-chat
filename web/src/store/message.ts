@@ -1092,19 +1092,20 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
             // Encrypt for each recipient using Web Worker
             type PublicKeyInput = string | Uint8Array | { type: 'Buffer'; data: number[] } | ArrayBufferView;
-            type DeviceData = { id: string, publicKey: PublicKeyInput, pqPublicKey?: PublicKeyInput };
+            // [PQ-only] Perangkat hanya membawa identitas X-Wing; tidak ada
+            // kunci klasik lagi. `pqPublicKey` opsional hanya karena payload
+            // participant lama bisa belum membawa daftar perangkat lengkap.
+            type DeviceData = { id: string, pqPublicKey?: PublicKeyInput | null };
             type ParticipantData = { 
                 id: string, 
                 userId?: string, 
                 user?: { 
                     id?: string, // [P2] agar kompatibel dgn getParticipantUserId (weak-type)
                     devices?: DeviceData[], 
-                    publicKey?: PublicKeyInput,
-                    pqPublicKey?: PublicKeyInput
+                    pqPublicKey?: PublicKeyInput | null
                 }, 
                 devices?: DeviceData[], 
-                publicKey?: PublicKeyInput,
-                pqPublicKey?: PublicKeyInput
+                pqPublicKey?: PublicKeyInput | null
             };
 
             const decodePublicKey = (key: PublicKeyInput): Uint8Array => {
@@ -1128,9 +1129,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 }
             };
 
-            // Kumpulkan semua (deviceId → publicKey bytes) dulu, lalu seal
+            // Kumpulkan semua (deviceId → kunci PQ bytes) dulu, lalu seal
             // PARALEL via Promise.all — sebelumnya sequential per device.
-            const sealTargets: { deviceId: string; pubBytes: Uint8Array; pqBytes?: Uint8Array }[] = [];
+            const sealTargets: { deviceId: string; pqBytes: Uint8Array }[] = [];
 
             for (const p of conversation.participants as ParticipantData[]) {
                // [P2 NORMALISASI] (dulu p.userId||p.id).
@@ -1139,23 +1140,15 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
                if (targetUserId !== user.id) {
                    const targetDevices = userObj.devices || [];
-                   // Fallback for legacy schema or if devices array is empty
-                   if (targetDevices.length === 0 && userObj.publicKey) {
-                       targetDevices.push({ id: 'legacy', publicKey: userObj.publicKey });
-                   }
-
                    for (const device of targetDevices) {
-                       const targetPublicKey = device.publicKey;
-                       if (targetPublicKey) {
-                           try {
-                               const recipientPubBytes = decodePublicKey(targetPublicKey);
-                               // [PQ v2 Fase 1.5 langkah 9] Kunci PQ per-device (bila ada).
-                               const targetPqPublicKey = device.pqPublicKey || userObj.pqPublicKey;
-                               const recipientPqBytes = targetPqPublicKey ? decodePublicKey(targetPqPublicKey) : undefined;
-                               sealTargets.push({ deviceId: device.id, pubBytes: recipientPubBytes, pqBytes: recipientPqBytes });
-                           } catch (e) {
-                               console.error(`Failed to parse public key for device ${device.id}`, e);
-                           }
+                       // Kunci per-device diutamakan; `userObj.pqPublicKey` adalah
+                       // identitas perangkat utama dari serializer lama.
+                       const targetPqPublicKey = device.pqPublicKey || userObj.pqPublicKey;
+                       if (!targetPqPublicKey) continue;
+                       try {
+                           sealTargets.push({ deviceId: device.id, pqBytes: decodePublicKey(targetPqPublicKey) });
+                       } catch (e) {
+                           console.error(`Failed to parse PQ public key for device ${device.id}`, e);
                        }
                    }
                }
@@ -1166,9 +1159,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             await Promise.all(sealTargets.map(async ({ deviceId, pqBytes }) => {
                 try {
                     // [PQ-only] Push payload wajib sealed box v2 (X-Wing).
-                    // Perangkat tanpa kunci PQ tidak mendapat payload; tidak ada
+                    // Perangkat tanpa kunci PQ tidak masuk sealTargets; tidak ada
                     // lagi fallback `crypto_box_seal`.
-                    if (!pqBytes) throw new Error('device tanpa kunci PQ');
                     const sealed = await sealForDevice(pushDataBytes, pqBytes);
                     pushPayloads[deviceId] = sodium.to_base64(sealed, sodium.base64_variants.URLSAFE_NO_PADDING);
                 } catch (e) {

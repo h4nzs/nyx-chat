@@ -32,7 +32,7 @@ vi.mock('../contactStore', () => ({
       userId: 'peer-a',
       conversationId: 'conv-a',
       encryptedProfile: null,
-      publicKey: 'pk-a',
+      pqPublicKey: 'pk-a',
       firstSeenAt: 1,
       lastSeenAt: 2,
       blocked: false,

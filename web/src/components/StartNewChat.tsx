@@ -15,7 +15,6 @@ export interface SearchUser {
   id: UserId;
   encryptedProfile?: string | null;
   isVerified?: boolean;
-  publicKey?: string;
 }
 
 function SearchResultItem({ u, loadingId, onStarted }: { u: SearchUser, loadingId: UserId | null, onStarted: (id: UserId) => void }) {

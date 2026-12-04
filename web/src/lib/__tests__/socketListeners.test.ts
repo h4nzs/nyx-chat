@@ -17,7 +17,7 @@ const deletedRemotelyHandlers: Array<(data: { conversationId: string; messageId:
 const deletedBatchHandlers: Array<(data: { conversationId: string; messageIds: string[] }) => void> = []
 const viewedHandlers: Array<(data: { conversationId: string; messageId: string }) => void> = []
 const subscriptionHandlers: Array<(data: { tier?: string; expiresAt?: string }) => void> = []
-const sessionKeyRequestHandlers: Array<(data: { conversationId: string; sessionId: string; requesterId: string; requesterPublicKey?: string; requesterPqPublicKey?: string }) => void> = []
+const sessionKeyRequestHandlers: Array<(data: { conversationId: string; sessionId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => void> = []
 const transportClientOn = vi.fn((event: string, cb: (arg?: unknown) => void) => {
   if (event === 'connect') connectHandlers.push(cb as () => void)
   else if (event === 'disconnect') disconnectHandlers.push(cb as (reason?: string) => void)
@@ -395,30 +395,30 @@ describe('event server yang sebelumnya tanpa listener (GAP 2026-10-18)', () => {
     expect(updateSubscription).not.toHaveBeenCalled()
   })
 
-  it('session:request_key (nama yang benar dari server) memicu fulfillKeyRequest', async () => {
+  it('session:request_key dari server (PQ-only) memicu fulfillKeyRequest', async () => {
     // Listener memakai dynamic import('../utils/crypto') → butuh event-loop nyata.
     vi.useRealTimers()
     await initHandlers()
+    // Bentuk persis yang dikirim server hari ini: tidak ada requesterPublicKey.
     sessionKeyRequestHandlers[0]!({
       conversationId: 'c1',
       sessionId: 's1',
       requesterId: 'u2',
-      requesterPublicKey: 'pk-b64',
-      requesterPqPublicKey: 'pq-b64'
+      requesterPqPublicKey: 'pq-b64',
+      requesterDeviceId: 'd2'
     })
     await vi.waitFor(() => expect(fulfillKeyRequest).toHaveBeenCalled(), { timeout: 2000 })
     expect(fulfillKeyRequest).toHaveBeenCalledWith({
       conversationId: 'c1',
       sessionId: 's1',
       requesterId: 'u2',
-      requesterPublicKey: 'pk-b64',
       requesterPqPublicKey: 'pq-b64'
     })
   })
 
-  it('session:request_key tanpa public key peminta dilewati (bukan error)', async () => {
+  it('session:request_key tanpa PQ public key peminta dilewati (bukan error)', async () => {
     await initHandlers()
-    sessionKeyRequestHandlers[0]!({ conversationId: 'c1', sessionId: 's1', requesterId: 'u2' })
+    sessionKeyRequestHandlers[0]!({ conversationId: 'c1', sessionId: 's1', requesterId: 'u2', requesterDeviceId: 'd2' })
     for (let i = 0; i < 10; i++) await Promise.resolve()
     expect(fulfillKeyRequest).not.toHaveBeenCalled()
   })

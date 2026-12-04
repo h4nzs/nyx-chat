@@ -486,21 +486,20 @@ export function initSocketListeners() {
   // (grep server = 0). Akibatnya permintaan kunci sesi 1:1 (mis. lampiran blind)
   // tidak pernah difulfil walau payload-nya identik. Listener dipindah ke nama
   // yang sebenarnya; `fulfillKeyRequest` tetap memakai bentuk payload yang sama.
-  transportClient.on('session:request_key', (data: { conversationId: string; sessionId: string; requesterId: string; requesterPublicKey?: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => {
-    const { conversationId, sessionId, requesterId, requesterPublicKey, requesterPqPublicKey } = data ?? {};
+  transportClient.on('session:request_key', (data: { conversationId: string; sessionId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => {
+    const { conversationId, sessionId, requesterId, requesterPqPublicKey } = data ?? {};
     if (typeof conversationId !== 'string' || typeof sessionId !== 'string' || typeof requesterId !== 'string') return;
-    // Server mengirim kedua kunci itu opsional (device peminta bisa belum punya
-    // kunci PQ) — `fulfillKeyRequest` mensyaratkan keduanya untuk mencocokkan
-    // device requester, jadi tanpa itu permintaan dilewati (bukan error).
-    if (typeof requesterPublicKey !== 'string' || typeof requesterPqPublicKey !== 'string') {
-      console.warn('[Session] Permintaan kunci tanpa public key peminta — dilewati.');
+    // Server hanya menjamin kunci PQ peminta. Tanpa kunci itu device requester
+    // tidak bisa dicocokkan, jadi permintaan dilewati (bukan error).
+    if (typeof requesterPqPublicKey !== 'string') {
+      console.warn('[Session] Permintaan kunci tanpa PQ public key peminta — dilewati.');
       return;
     }
     import('../utils/crypto')
-      .then(m => m.fulfillKeyRequest({ conversationId, sessionId, requesterId, requesterPublicKey, requesterPqPublicKey }).catch(captureAndLog));
+      .then(m => m.fulfillKeyRequest({ conversationId, sessionId, requesterId, requesterPqPublicKey }).catch(captureAndLog));
   });
 
-  transportClient.on('group:fulfill_key_request', (data: { conversationId: string; requesterId: string; requesterPublicKey: string; requesterPqPublicKey: string; requesterDeviceId?: string }) => {
+  transportClient.on('group:fulfill_key_request', (data: { conversationId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => {
     import('../utils/crypto').then(m => m.fulfillGroupKeyRequest(data).catch(captureAndLog));
   });
 

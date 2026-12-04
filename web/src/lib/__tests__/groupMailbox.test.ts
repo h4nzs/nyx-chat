@@ -37,7 +37,6 @@ const storeReceivedSessionKey = vi.fn<(...args: unknown[]) => Promise<void>>(asy
 
 vi.mock('@utils/crypto', () => ({
   storeReceivedSessionKey: (...args: unknown[]) => storeReceivedSessionKey(...args),
-  getMyEncryptionKeyPair: async () => ({ publicKey: new Uint8Array(32) }),
   // Filter hint perangkat di `processGroupMailbox` membandingkan `envelope.t`
   // dengan identity key perangkat ini.
   getMyPqIdentityKeyB64: async () => 'MY_DEVICE_KEY',

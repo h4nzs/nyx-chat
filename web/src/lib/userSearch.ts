@@ -25,7 +25,10 @@ export interface UserSearchHit {
   id: string;
   encryptedProfile?: string | null;
   isVerified?: boolean;
-  publicKey?: string;
+  /** Identitas X-Wing perangkat terbaru (dari PIR snapshot / API). */
+  pqPublicKey?: string | null;
+  /** Kunci verifikasi ML-DSA-65 perangkat terbaru. */
+  signingKeyV2?: string | null;
 }
 
 /**

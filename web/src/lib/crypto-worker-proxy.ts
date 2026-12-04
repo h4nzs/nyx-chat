@@ -395,7 +395,7 @@ export function worker_decrypt_session_key(encryptedKey: Uint8Array, masterSeed:
     });
 }
 
-export function worker_generate_otpk_batch(count: number, startId: number, masterSeed: CryptoBuffer): Promise<Array<{ keyId: number, publicKey: string, pqPublicKey?: string, encryptedPrivateKey: Uint8Array }>> {
+export function worker_generate_otpk_batch(count: number, startId: number, masterSeed: CryptoBuffer): Promise<Array<{ keyId: number, pqPublicKey: string, encryptedPrivateKey: Uint8Array }>> {
     return sendToWorker('generate_otpk_batch', { count, startId, masterSeed: asBuffer(masterSeed) });
 }
 

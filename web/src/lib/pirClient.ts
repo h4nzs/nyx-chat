@@ -114,7 +114,12 @@ function toHit(body: Uint8Array): UserSearchHit {
     hit.encryptedProfile = record.encryptedProfile;
   }
   if (typeof record.isVerified === 'boolean') hit.isVerified = record.isVerified;
-  if (typeof record.publicKey === 'string') hit.publicKey = record.publicKey;
+  if (typeof record.pqPublicKey === 'string' || record.pqPublicKey === null) {
+    hit.pqPublicKey = record.pqPublicKey;
+  }
+  if (typeof record.signingKeyV2 === 'string' || record.signingKeyV2 === null) {
+    hit.signingKeyV2 = record.signingKeyV2;
+  }
   return hit;
 }
 

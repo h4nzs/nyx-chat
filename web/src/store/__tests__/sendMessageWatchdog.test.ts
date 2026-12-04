@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useMessageStore } from '../message';
 
 const convId = 'conv1';
+let conversationParticipants: Array<Record<string, unknown>> = [{ userId: 'u1', id: 'u1' }];
+let emitPayload: Record<string, unknown> | null = null;
+let emitCallbackFires = false;
 
 vi.mock('@utils/crypto', () => ({
   encryptMessage: vi.fn().mockResolvedValue({ ciphertext: 'ct', mk: undefined }),
@@ -28,6 +31,10 @@ vi.mock('@lib/crypto-worker-proxy', () => ({
   worker_crypto_secretbox_xchacha20poly1305_open_easy: vi.fn().mockResolvedValue(new Uint8Array(8)),
 }));
 
+vi.mock('@lib/pqBoxSeal', () => ({
+  sealForDevice: vi.fn().mockResolvedValue(new Uint8Array(8)),
+}));
+
 vi.mock('../profile', () => ({
   useProfileStore: { getState: () => ({ decryptAndCache: vi.fn().mockResolvedValue(null), profiles: {} }) },
 }));
@@ -35,7 +42,7 @@ vi.mock('../profile', () => ({
 vi.mock('../conversation', () => ({
   useConversationStore: {
     getState: () => ({
-      conversations: [{ id: convId, participants: [{ userId: 'u1', id: 'u1' }], isGroup: false }],
+      conversations: [{ id: convId, participants: conversationParticipants, isGroup: false }],
       updateConversationLastMessage: vi.fn(),
       markKeyRotationNeeded: vi.fn(),
     }),
@@ -71,11 +78,13 @@ vi.mock('@lib/transportClient', () => {
   return {
     transportClient: {
       connected: true,
-      // emit callback SENGAJA tidak pernah dipanggil -> mensimulasikan
+      // Default: callback SENGAJA tidak pernah dipanggil -> mensimulasikan
       // "callback tidak pernah fire" (transport mati di tengah pengiriman).
       timeout: (_ms: number) => ({
-        emit: (_e: string, _d: unknown, cb: (err: any, res: any) => void) => {
+        emit: (_e: string, d: unknown, cb: (err: any, res: any) => void) => {
           captured = cb;
+          emitPayload = d as Record<string, unknown>;
+          if (emitCallbackFires) cb(null, { ok: false, error: 'test' });
         },
       }),
       emitSessionKeyRequest: vi.fn(),
@@ -83,6 +92,7 @@ vi.mock('@lib/transportClient', () => {
       sendEvent: vi.fn(),
     },
     __getCaptured: () => captured,
+    __getPayload: () => emitPayload,
   };
 });
 
@@ -105,6 +115,9 @@ vi.mock('@lib/shadowVaultDb', () => ({ shadowVault: { upsertMessages: vi.fn() },
 describe('Optimistic send terminal-state guarantee (H1)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    conversationParticipants = [{ userId: 'u1', id: 'u1' }];
+    emitPayload = null;
+    emitCallbackFires = false;
     useMessageStore.setState({ messages: { [convId]: [] } } as any);
   });
 
@@ -130,5 +143,20 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
     expect(after).toBeTruthy();
     expect(after!.status).toBe('FAILED');
     expect((after as any).error).toBe(true);
+  });
+
+  it('push payload disegel ke perangkat yang hanya punya pqPublicKey', async () => {
+    conversationParticipants = [
+      { id: 'u2', userId: 'u2', devices: [{ id: 'd2', pqPublicKey: 'pq-b64' }] },
+    ];
+    emitCallbackFires = true;
+
+    await useMessageStore.getState().sendMessage(convId, { content: 'hello' });
+
+    // `to_base64` mock selalu menghasilkan 'x'; yang penting perangkat d2
+    // masuk ke map, bukan jatuh ke GENERIC_MESSAGE tanpa payload.
+    expect((emitPayload as { pushPayloads?: Record<string, string> } | null)?.pushPayloads).toEqual({
+      d2: 'x',
+    });
   });
 });

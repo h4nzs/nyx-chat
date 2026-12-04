@@ -61,10 +61,12 @@ function indexBytes(): Uint8Array {
   return bytes;
 }
 
-function record(): Uint8Array {
-  const body = new TextEncoder().encode(
-    JSON.stringify({ id: 'user-1', encryptedProfile: 'cipher', isVerified: true }),
-  );
+function record(payload: Record<string, unknown> = {
+  id: 'user-1',
+  encryptedProfile: 'cipher',
+  isVerified: true,
+}): Uint8Array {
+  const body = new TextEncoder().encode(JSON.stringify(payload));
   return encodePirRecord({ oprfIndex: indexBytes(), body, recordBytes: RECORD_BYTES });
 }
 
@@ -139,10 +141,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function slotsWithRecord(): Uint8Array[] {
+function slotsWithRecord(value: Uint8Array = record()): Uint8Array[] {
   const slots: Uint8Array[] = Array.from({ length: SLOT_COUNT }, () => new Uint8Array(RECORD_BYTES));
   const candidate = pirRecordCandidates(indexBytes(), SLOT_COUNT)[1]!;
-  slots[candidate] = record();
+  slots[candidate] = value;
   return slots;
 }
 
@@ -153,6 +155,18 @@ describe('pirSearch (xor-pir-v1)', () => {
     expect(hit).toEqual({ id: 'user-1', encryptedProfile: 'cipher', isVerified: true });
     // 2 ringkasan + 2 manifest + 2 kandidat (slot kedua yang berisi record) × 2 server.
     expect(vi.mocked(ohttpFetch)).toHaveBeenCalledTimes(2 + 2 + 2 * 2);
+  });
+
+  it('meneruskan identitas PQ dari record snapshot', async () => {
+    install({
+      slots: slotsWithRecord(record({ id: 'user-2', pqPublicKey: 'pq-b64', signingKeyV2: 'sig-b64' })),
+      manifestFor: (server) => manifest(`nyx-${server}`),
+    });
+    expect(await pirSearch(INDEX_HEX)).toMatchObject({
+      id: 'user-2',
+      pqPublicKey: 'pq-b64',
+      signingKeyV2: 'sig-b64',
+    });
   });
 
   it('mengembalikan null bila ketiga slot kosong', async () => {

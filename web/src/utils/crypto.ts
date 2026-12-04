@@ -740,7 +740,7 @@ export async function checkAndRefillOneTimePreKeys(opts?: { force?: boolean }): 
         }
 
         // Upload public keys
-        const publicKeys = batch.map(k => ({ keyId: Number(k.keyId), publicKey: k.publicKey, pqPublicKey: k.pqPublicKey }));
+        const publicKeys = batch.map(k => ({ keyId: Number(k.keyId), pqPublicKey: k.pqPublicKey }));
         await authFetch('/api/keys/upload-otpk', {
           method: 'POST',
           body: JSON.stringify({ keys: publicKeys })
@@ -2992,7 +2992,6 @@ interface GroupFulfillRequestPayload {
   // [V2 — RENCANA #4] Opsional: fulfillment kini mengambil kunci device peminta
   // sendiri dari server (fetchPublicKeys) — pemanggil internal (reply
   // SYSTEM_KEY_REQUEST) tak perlu lagi menyertakan kunci.
-  requesterPublicKey?: string;
   requesterPqPublicKey?: string;
   requesterDeviceId?: string;
 }
@@ -3001,7 +3000,6 @@ interface FulfillRequestPayload {
   conversationId: string;
   sessionId: string;
   requesterId: string;
-  requesterPublicKey: string;
   requesterPqPublicKey: string;
 }
 

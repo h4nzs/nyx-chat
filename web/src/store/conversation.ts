@@ -138,7 +138,7 @@ type Actions = {
   toggleSidebar: () => void;
   startConversation: (peerId: string, optimisticProfile?: { name: string; username: string }) => Promise<ConversationId>;
   createGroup: (name: string, userIds: string[], avatarUrl?: string) => Promise<ConversationId>;
-  searchUsers: (query: string) => Promise<{ id: string; encryptedProfile?: string | null; isVerified?: boolean; publicKey?: string }[]>;
+  searchUsers: (query: string) => Promise<{ id: string; encryptedProfile?: string | null; isVerified?: boolean; pqPublicKey?: string | null; signingKeyV2?: string | null }[]>;
   addOrUpdateConversation: (conversation: Conversation) => void;
   /**
    * Lepas percakapan dari daftar. `preserveHistory` (kick/removed) hanya

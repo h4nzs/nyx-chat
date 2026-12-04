@@ -262,7 +262,6 @@ export const KeyRequestPayloadSchema = z.object({
   sessionId: z.string().min(1),
   targetId: z.string().optional(),
   requesterId: z.string().optional(),
-  requesterPublicKey: z.string().optional(),
   requesterPqPublicKey: z.string().optional(),
   requesterDeviceId: z.string().optional(),
 });
@@ -273,7 +272,6 @@ export const GroupKeyRequestPayloadSchema = z.object({
   targetDeviceKey: z.string().optional(),
   requesterId: z.string().optional(),
   requesterDeviceId: z.string().optional(),
-  requesterPublicKey: z.string().optional(),
 });
 
 export const KeyFulfillmentPayloadSchema = z.object({

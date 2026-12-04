@@ -60,10 +60,8 @@ export interface SystemMessagePayload {
   senderId?: string;
   senderDeviceKey?: string;
   deviceId?: string;
-  hostClassicalPk?: string;
   hostPqPk?: string;
   savedCt?: string;
-  guestClassicalPk?: string;
   distributions?: {
     userId: string;
     targetUserId?: string;

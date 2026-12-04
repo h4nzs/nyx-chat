@@ -50,7 +50,6 @@ export interface KeyRequestPayload {
   sessionId: string;
   targetId?: string;
   requesterId?: string;
-  requesterPublicKey?: string;
   requesterPqPublicKey?: string;
   requesterDeviceId?: string;
 }
@@ -61,7 +60,6 @@ export interface GroupKeyRequestPayload {
   targetDeviceKey?: string;
   requesterId?: string;
   requesterDeviceId?: string;
-  requesterPublicKey?: string;
 }
 
 export interface KeyFulfillmentPayload {
@@ -140,8 +138,7 @@ export interface ServerToClientEvents {
     "group:fulfill_key_request": (payload: {
         conversationId: string;
         requesterId: string;
-        requesterPublicKey: string;
-        requesterPqPublicKey: string;
+        requesterPqPublicKey?: string;
         requesterDeviceId?: string;
     }) => void;
     "group:key_request_failed": (payload: { conversationId: string; reason: string }) => void;
@@ -162,8 +159,10 @@ export interface ServerToClientEvents {
     'auth:linking_request': (payload: {
         pendingId: string;
         deviceName: string;
-        publicKey: string;
-        signingKey: string;
+        pqPublicKey: string;
+        signingKeyV2: string;
+        linkToken?: string;
+        linkTag?: string;
     }) => void;
     // [CLEANUP 2026-10-18] `user:identity_changed` DIHAPUS (tanpa emitter);
     // perubahan identitas diumumkan lewat `user:updated`.
@@ -172,7 +171,6 @@ export interface ServerToClientEvents {
         conversationId: string; 
         requesterId: string; 
         sessionId: string;
-        requesterPublicKey?: string;
         requesterPqPublicKey?: string;
         requesterDeviceId?: string;
     }) => void;
@@ -227,10 +225,9 @@ export interface ClientToServerEvents {
     "push:subscribe": (payload: PushSubscribePayload) => void;
     "push:unsubscribe": () => void;
     // [LINK 2026-10-18] Dipakai `LinkDeviceModal`: server membuat token 5 menit
-    // lalu menjawab lewat event `auth:linking_qr_ready`. `publicKey` tidak wajib
-    // lagi — token diikat ke SESI pemintanya (userId + deviceId), jadi field itu
-    // hanya untuk kompatibilitas klien lama.
-    "auth:request_linking_qr": (payload: { publicKey?: string }, callback: (res: { ok: boolean, qrData?: string }) => void) => void;
+    // lalu menjawab lewat event `auth:linking_qr_ready`. Token diikat ke SESI
+    // pemintanya (userId + deviceId), jadi payload tidak membawa kunci apa pun.
+    "auth:request_linking_qr": (payload: Record<string, never>, callback: (res: { ok: boolean, qrData?: string }) => void) => void;
     
     // --- WEBRTC E2EE SIGNALING ---
     "webrtc:secure_signal": (payload: { to: string; type: string; payload: string }) => void;
