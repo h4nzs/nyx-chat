@@ -26,8 +26,8 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 
 | Method | Path | Auth | Body / Notes |
 |---|---|---|---|
-| POST | `/register` | public (authLimiter + Turnstile) | `{usernameHash, password, encryptedProfile, publicKey, pqPublicKey, signingKey, encryptedPrivateKeys, deviceName, turnstileToken}` + headers `X-Nyx-Fingerprint`, `X-Nyx-Installation-Id` → `{user, accessToken, deviceId}` |
-| POST | `/login` | public (authLimiter) | `{usernameHash, password, publicKey?, pqPublicKey?, signingKey?, encryptedPrivateKey?, deviceName?, deviceId?}` + fingerprint/installation headers → `{user, accessToken, deviceId, encryptedPrivateKey?}` |
+| POST | `/register` | public (authLimiter + Turnstile) | `{usernameHash, password, encryptedProfile?, pqPublicKey, signingKeyV2, encryptedPrivateKeys?, deviceName?, turnstileToken?}` + headers `X-Nyx-Fingerprint`, `X-Nyx-Installation-Id` → `{user, accessToken, deviceId}`. `pqPublicKey` = X-Wing 1.216 B, `signingKeyV2` = ML-DSA-65 1.952 B |
+| POST | `/login` | public (authLimiter) | `{usernameHash, password, pqPublicKey?, signingKeyV2?, encryptedPrivateKey?, deviceName?, deviceId?}` + fingerprint/installation headers → `{user, accessToken, deviceId, encryptedPrivateKey?}` |
 | POST | `/refresh` | cookie `rt` | Rotates tokens → `{accessToken}`. Replay is classified (dead family → 401 tanpa alarm; retry penerus langsung dalam `REFRESH_REPLAY_GRACE_MS` → dilanjutkan; replay asli → family di-revoke + `force_logout` ber-scope `deviceId`) |
 | POST | `/logout` | cookie | Revokes the refresh family, clears cookies |
 | POST | `/logout-all` | requireAuth | Revokes all sessions of the user + Redis `active_device` |
@@ -35,7 +35,7 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | POST | `/recover` | public | Recovery with signature + new password |
 | GET | `/webauthn/register/options` / POST `/webauthn/register/verify` | requireAuth | Passkey registration |
 | GET | `/webauthn/login/options` / POST `/webauthn/login/verify` | public | Passkey login (returns `encryptedPrivateKey` when the device is recognized) |
-| POST | `/link/claim` | public (authLimiter) | Perangkat baru memindai QR: `{token, publicKey, pqPublicKey?, signingKey, signingKeyV2?, encryptedPrivateKey, deviceName?, linkTag}` + header fingerprint/installation **perangkat baru** → `{pendingId}`. Token sekali pakai; `linkTag` = MAC rahasia fragmen QR atas kunci publik (perangkat lama memverifikasinya sebelum approve). Perangkat lama menerima `auth:linking_request` |
+| POST | `/link/claim` | public (authLimiter) | Perangkat baru memindai QR: `{token, pqPublicKey, signingKeyV2, encryptedPrivateKey, deviceName?, linkTag}` + header fingerprint/installation **perangkat baru** → `{pendingId}`. Token sekali pakai; `linkTag` = MAC rahasia fragmen QR atas kunci publik (perangkat lama memverifikasinya sebelum approve). Perangkat lama menerima `auth:linking_request` |
 | GET | `/link/status/:pendingId` | public (authLimiter) | `{state: 'pending'\|'approved'\|'expired', history: 'none'\|'preparing'\|'ready'}` — perangkat baru melakukan polling; `history` hanya berarti saat `approved` |
 | POST | `/link/approve` | requireAuth | `{pendingId, expectHistory?}` → `{ok, deviceId}`. Membuat Device row untuk kunci yang didaftarkan saat claim + entri log KT. Hanya akun pemilik pending. `expectHistory: true` menandai perangkat baru untuk **menunggu** arsip riwayat sebelum `complete` (`docs/40`) |
 | POST | `/link/deny` | requireAuth | `{pendingId}` → `{ok}`; state dihapus |
@@ -59,7 +59,7 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 |---|---|---|
 | GET | `/me` | Own profile (opaque encryptedProfile) |
 | PUT | `/me` | Update `{encryptedProfile?, autoDestructDays?}` → returns updated user + emits `user:updated` |
-| PUT | `/me/keys` | Update device public keys (invalidates key caches). `usernameHash?` = identifier mentah Argon2id untuk entri log KT saat kunci berubah (`docs/32` §32.7) |
+| PUT | `/me/keys` | Update device public keys: `{pqPublicKey, signingKeyV2, usernameHash?}` (invalidates key caches). `usernameHash?` = identifier mentah Argon2id untuk entri log KT saat kunci berubah (`docs/32` §32.7) |
 | POST | `/me/complete-onboarding` | Set `hasCompletedOnboarding` |
 | POST | `/me/logout` | Revoke own refresh token, clear cookies |
 | DELETE | `/me` | Delete account (+ R2 files `{fileKeys}`) → KICK |
@@ -117,14 +117,14 @@ ada handler yang menulis/membaca `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/prekey-bundle` | Upload own bundle (identity/pq/signing + signed prekeys + OTPK) — also carries `encryptedPrivateKeys?` to keep the server's device copy in sync ([temuan #2]) and `usernameHash?` (identifier mentah) so a key rotation is written to the KT log (`docs/30` §30.5 WS-A) |
-| GET | `/prekey-bundle/:userId` | Fetch a user's bundle (Redis-cached 1h) |
-| POST | `/prekey-bundles` | Batch fetch (≤50 users) |
-| POST | `/public-keys` | Batch public keys (≤50 users) |
-| POST | `/upload-otpk` | Refill one-time prekeys |
+| POST | `/prekey-bundle` | Upload own v2 bundle: `{pqIdentityKey, signedPreKey:{pqKey}, signingKeyV2, signatureV2, encryptedPrivateKeys?, usernameHash?}` — `pqIdentityKey`/`pqKey` = X-Wing 1.216 B, `signatureV2` = ML-DSA-65 atas transkrip bundle; also keeps the server's device copy in sync and, with `usernameHash?` (identifier mentah), writes a key rotation to the KT log (`docs/30` §30.5 WS-A) |
+| GET | `/prekey-bundle/:userId` | Fetch a user's bundle (Redis-cached 1h). Default consumes one OTPK atomik; `?otpk=read` returns identity + signed pre-key only (PIR/preview) |
+| POST | `/prekey-bundles` | Batch fetch (≤50 users); consumes one OTPK per device |
+| POST | `/public-keys` | Batch public keys (≤50 users) → `{pqPublicKey, signingKeyV2}` per device |
+| POST | `/upload-otpk` | Refill one-time prekeys: `{keys:[{keyId, pqPublicKey}]}` (≤100; `pqPublicKey` = X-Wing) |
 | GET | `/count-otpk` | Remaining OTPK count |
 | DELETE | `/otpk` | Reset OTPKs |
-| GET | `/initial-session/:conversationId/:sessionId` | Initial session key for a conversation |
+| GET | `/initial-session/:conversationId/:sessionId` | Initial session key for a conversation → `{initiatorSigningKeyV2}` |
 | GET | `/turn` | Cloudflare TURN credentials (WebRTC) |
 
 ## sessionKeys — `/api/session-keys`

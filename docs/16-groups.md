@@ -192,7 +192,7 @@ planned changes, all implemented:
    advanced past a needed position re-derives once from `(eraCK, 0)`.
 
 Also: `group:request_key` is routed server-side by **`targetDeviceKey`**
-(`Device.publicKey` → userId) when `targetSenderId` is an unresolvable
+(`Device.pqPublicKey` → userId) when `targetSenderId` is an unresolvable
 pseudonym — a member whose metadata is still undecrypted can reach every
 sender, not only the creator.
 

@@ -96,7 +96,7 @@ lokal):
 | Properti | Hasil |
 |---|---|
 | Modul nol import + ABI diekspor | ✅ |
-| Bukti keyVersion 1 diterima; nilai = `version|keyVersion|identityKey|…` | ✅ |
+| Bukti keyVersion 1 diterima; nilai = `version|keyVersion|pqIdentityKey|signingKeyV2|day` | ✅ |
 | Bukti rotasi kunci (keyVersion 2) diterima dengan identity key baru | ✅ |
 | State update bisa dipakai ulang (monitoring data → `monitorStep`) | ✅ |
 | **MITM**: nilai diganti (identity key palsu) → ditolak | ✅ |
@@ -196,7 +196,7 @@ dari rencana itu**, dan alasannya teknis:
   (tree head, monitoring data, anchor distinguished) — dua hal yang tidak dimiliki
   worker crypto; memindahkannya ke worker berarti worker menyimpan state + memanggil
   `fetch`, padahal `docs/04` melarang memecah/menambah tanggung jawab jalur itu;
-- jalur worker hanya punya `identityKey` bundle, tanpa username peer;
+- jalur worker hanya punya `pqIdentityKey` bundle, tanpa username peer;
 - verifikasi berjalan **sekali per peer** (di-cache), bukan per pesan, jadi biaya
   pindah thread tidak relevan.
 

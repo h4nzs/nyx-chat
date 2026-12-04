@@ -138,7 +138,7 @@ sequenceDiagram
     participant N as Perangkat baru
 
     N->>S: POST /link/claim {token, kunci publik baru}
-    S-->>O: auth:linking_request {pendingId, deviceName, publicKey, pqPublicKey, linkToken, linkTag}
+    S-->>O: auth:linking_request {pendingId, deviceName, pqPublicKey, signingKeyV2, linkToken, linkTag}
     Note over O: pengguna mencentang "Sertakan riwayat (N pesan)"
     O->>S: POST /link/approve {pendingId, expectHistory: true}
     S-->>O: {ok, deviceId}
@@ -518,8 +518,8 @@ ditampilkan.
   Fragmen tidak pernah ikut HTTP request, jadi server tidak pernah melihat `s`.
 - Perangkat baru membaca `s` dari fragmen (hasil scan atau tautan yang
   ditempel), lalu mengirim `tag = keyed-BLAKE2b(s, transkrip)` pada `claim`.
-  Transkrip = domain + versi + token QR + `publicKey` + `pqPublicKey` +
-  `signingKey` + `signingKeyV2`; semua byte dihitung kanonik.
+  Transkrip = domain + versi + token QR + `pqPublicKey` + `signingKeyV2`;
+  semua byte dihitung kanonik.
 - Perangkat lama memverifikasi tag dengan `s` milik token itu **sebelum**
   approve; tombol approve terkunci dan `sendHistoryArchive` menghitung ulang tag
   tepat sebelum menyegel `K` (fail-closed: tidak ada `presign`, tidak ada
@@ -572,7 +572,7 @@ apakah arsip riwayat bisa dibaca, dipalsukan, atau diputar ulang?
 | Permukaan | Yang lewat | Mengapa tidak membuka arsip |
 |---|---|---|
 | Relay, `auth:request_linking_qr` | token 32 byte acak (hex), TTL 300 s | token hanya untuk perangkat yang menampilkan QR (`emitEventToUser(..., deviceId)` membatasi ke device itu) |
-| Relay, `auth:linking_request` | `pendingId`, nama perangkat, `publicKey`/`pqPublicKey`/`signingKey`, `linkToken`, `linkTag` | kunci PUBLIK + MAC; `K` dan isi arsip tidak ada. `linkTag` tidak berguna tanpa `s` (tidak pernah ke server) |
+| Relay, `auth:linking_request` | `pendingId`, nama perangkat, `pqPublicKey`/`signingKeyV2`, `linkToken`, `linkTag` | kunci PUBLIK + MAC; `K` dan isi arsip tidak ada. `linkTag` tidak berguna tanpa `s` (tidak pernah ke server) |
 | Redis `linking_token:<token>` | `{userId, deviceId}` | ter-seal `sealAtRest`, dan token kedaluwarsa 5 menit |
 | Redis `link_history*` | pointer ter-seal `{size, digest, sealedKey, records, signature, signingKeyV2}` | `sealedKey` = ciphertext X-Wing ke perangkat baru; server bisa membukanya tetapi isinya tetap tidak bisa didekripsi. `signature`/`signingKeyV2` = ML-DSA pembuat arsip, diverifikasi klien |
 | R2 `link-history/<hmac>.nyxhist` | blob arsip | di-PUT/GET langsung dari klien lewat URL presigned; byte arsip **tidak pernah** melewati relay maupun proses API |

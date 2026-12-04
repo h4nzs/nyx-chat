@@ -38,12 +38,12 @@ Stored encrypted private-key bundle (IndexedDB `kvStore.nyx_encrypted_keys`):
 
 - `iv` and `data` MUST be plain number arrays produced by `Array.from(...)`. `JSON.stringify` of a `Uint8Array` yields `{"0":…}` and silently breaks decryption. This exact bug has happened twice — leave it.
 - `DERIVE_KEY` (Argon2id, vault config) derives the KEK from password + salt.
-- The plaintext JSON contains base64url fields: `encryption`, `pqEncryption`, `signing`, `signedPreKey`, `pqSignedPreKey`, `signingV2` (ML-DSA-65 seed/key; optional for pre-PQ bundles, required for v2 handshakes), `masterSeed`.
+- The plaintext JSON contains base64url fields: `pqEncryption`, `pqSignedPreKey`, `signingV2` (ML-DSA-65 secret key), `masterSeed`. There are no X25519/Ed25519 private keys: device identity is X-Wing + ML-DSA-65 only.
 
 ## 4.4 PQX3DH (X3DH + X-Wing)
 
 - Initiator (`x3dh_v2_initiator`): requires `pqIdentityKey`, `signedPreKey.pqKey`, and `signingKeyV2`. There is no per-field signature: authentication lives in the bundle signature (server) and the handshake signature below. It runs `crypto_kem_xwing_enc` against the PQ identity / signed pre-key / optional one-time pre-key, derives `sessionKey` via BLAKE2b, signs the handshake transcript with ML-DSA-65 (`PQ_V2_DOMAINS.HANDSHAKE`), and outputs serialized `initiatorCiphertexts` (ephemeral pk ‖ ct_id ‖ ct_spk ‖ ct_otpk? ‖ signature).
-- Recipient (`x3dh_v2_recipient` / `x3dh_v2_recipient_regenerate`): reverses it and **verifies the ML-DSA-65 transcript signature against the initiator's `signingKeyV2` before deriving or using any state**. OTPK private keys are stored in the JSON array format (`classical`/`pq` fields) from `generate_otpk_batch`.
+- Recipient (`x3dh_v2_recipient` / `x3dh_v2_recipient_regenerate`): reverses it and **verifies the ML-DSA-65 transcript signature against the initiator's `signingKeyV2` before deriving or using any state**. OTPK private keys are stored by `generate_otpk_batch` as a sealed JSON object `{pq: number[]}` (X-Wing secret key).
 - The resulting shared secret seeds the Double Ratchet / PQ-DR via `dr_init_alice` / `dr_init_bob`.
 - A bundle without `signingKeyV2` is rejected by the client (“Post-Quantum Handshake Mandatory”); the legacy `x3dh_*` worker ops no longer exist.
 

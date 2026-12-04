@@ -122,3 +122,20 @@ keyTransparency,ktIdentityLog,pirSnapshotJob,realtimeHandlers,mappers}` dan web
 `{deviceLinkTag,linkHistory,contactStore,burnerSession,pqHandshake,
 x3dhOracleVectors,x3dhOracleInterop,peerIdentityTrust,ktBundleProofV2,
 groupV4Signature}` — semua lulus.
+
+## Tindak lanjut pasca-review (2026-12-04)
+
+Dua raw SQL konsumsi OTPK di `server/src/routes/keys.ts` masih memakai
+`RETURNING id, "keyId", "publicKey", "pqPublicKey"` padahal kolom
+`OneTimePreKey.publicKey` sudah dihapus di Bagian C. Karena tsc tidak membaca raw
+SQL dan error-nya ditelan `catch`, kedua jalur akan selalu mengirim bundle tanpa
+`oneTimePreKey`. Diperbaiki menjadi `RETURNING id, "keyId", "pqPublicKey"`;
+guard regresi di `tests/keyBundle.test.ts` memastikan hanya dua RETURNING yang
+sah dan tidak ada sisa `"publicKey"`. Konsekuensi perilaku belum diuji terhadap
+Postgres nyata (unit test hanya memeriksa sumber).
+
+Dokumen kontrak API yang masih menyebut field klasik ikut diselaraskan:
+`docs/12` (register/login/link-claim, bundle/OTPK/public-keys/initial-session),
+`docs/14` (keygen + model identitas), `docs/16` (routing `targetDeviceKey`),
+`docs/34` (nilai KT v2), `docs/40` (payload linking + transkrip tag), dan
+`docs/04` (vault + penyimpanan OTPK).
