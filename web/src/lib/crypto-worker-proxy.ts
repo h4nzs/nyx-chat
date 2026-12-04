@@ -532,17 +532,14 @@ export async function groupRatchetDecrypt(
   header: GroupRatchetHeader,
   ciphertext: CryptoBuffer,
   signature: string,
-  senderSigningPublicKey: CryptoBuffer,
-  options: { signatureVersion?: number; senderSigningKeyV2?: CryptoBuffer } = {}
+  senderSigningKeyV2: CryptoBuffer
 ): Promise<{ state: GroupRatchetState, plaintext: Uint8Array, skippedKeys: { n: number; mk: string }[], mk: Uint8Array }> {
   return sendToWorker<{ state: GroupRatchetState, plaintext: ArrayBuffer, skippedKeys: { n: number; mk: string }[], mk: ArrayBuffer }>('group_ratchet_decrypt', { 
     serializedState, 
     header, 
     ciphertext: asBuffer(ciphertext), 
     signature, 
-    senderSigningPublicKey: asBuffer(senderSigningPublicKey),
-    ...(options.signatureVersion !== undefined ? { signatureVersion: options.signatureVersion } : {}),
-    ...(options.senderSigningKeyV2 ? { senderSigningKeyV2: asBuffer(options.senderSigningKeyV2) } : {})
+    senderSigningKeyV2: asBuffer(senderSigningKeyV2)
   }).then(res => ({
       ...res,
       plaintext: asU8(res.plaintext),
@@ -555,17 +552,14 @@ export async function groupDecryptSkipped(
   headerN: number,
   ciphertext: CryptoBuffer,
   signature: string,
-  senderSigningPublicKey: CryptoBuffer,
-  options: { signatureVersion?: number; senderSigningKeyV2?: CryptoBuffer } = {}
+  senderSigningKeyV2: CryptoBuffer
 ): Promise<{ plaintext: Uint8Array }> {
   return sendToWorker<{ plaintext: ArrayBuffer }>('group_decrypt_skipped', {
     mk,
     headerN,
     ciphertext: asBuffer(ciphertext),
     signature,
-    senderSigningPublicKey: asBuffer(senderSigningPublicKey),
-    ...(options.signatureVersion !== undefined ? { signatureVersion: options.signatureVersion } : {}),
-    ...(options.senderSigningKeyV2 ? { senderSigningKeyV2: asBuffer(options.senderSigningKeyV2) } : {})
+    senderSigningKeyV2: asBuffer(senderSigningKeyV2)
   }).then(res => ({
     plaintext: asU8(res.plaintext)
   }));

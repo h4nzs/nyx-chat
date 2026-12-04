@@ -639,8 +639,8 @@ export type WorkerMessage =
   | { type: 'spqr_ratchet_decrypt'; payload: { serializedState: CryptoBuffer; frames: CryptoBuffer[]; ciphertext: CryptoBuffer }; id: string }
   | { type: 'group_init_sender_key'; payload: void; id: string }
   | { type: 'group_ratchet_encrypt'; payload: { serializedState: GroupRatchetState; plaintext: string | CryptoBuffer; signingV2PrivateKey: CryptoBuffer }; id: string }
-  | { type: 'group_ratchet_decrypt'; payload: { serializedState: GroupRatchetState; header: GroupRatchetHeader; ciphertext: CryptoBuffer; signature: string; senderSigningPublicKey: CryptoBuffer; signatureVersion?: number; senderSigningKeyV2?: CryptoBuffer }; id: string }
-  | { type: 'group_decrypt_skipped'; payload: { mk: string; headerN: number; ciphertext: CryptoBuffer; signature: string; senderSigningPublicKey: CryptoBuffer; signatureVersion?: number; senderSigningKeyV2?: CryptoBuffer }; id: string }
+  | { type: 'group_ratchet_decrypt'; payload: { serializedState: GroupRatchetState; header: GroupRatchetHeader; ciphertext: CryptoBuffer; signature: string; senderSigningKeyV2: CryptoBuffer }; id: string }
+  | { type: 'group_decrypt_skipped'; payload: { mk: string; headerN: number; ciphertext: CryptoBuffer; signature: string; senderSigningKeyV2: CryptoBuffer }; id: string }
   | { type: 'burner_dr_init_guest'; payload: { hostPqPk: CryptoBuffer }; id: string }
   | { type: 'burner_dr_init_host'; payload: { savedCt: CryptoBuffer; hostPqSk: CryptoBuffer }; id: string }
   | { type: 'burner_dr_encrypt'; payload: { state: BurnerDoubleRatchetState; plaintext: string | CryptoBuffer }; id: string }
@@ -2004,25 +2004,20 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'group_ratchet_decrypt': {
-        const { serializedState, header, ciphertext, signature, senderSigningPublicKey, signatureVersion, senderSigningKeyV2 } = payload;
+        const { serializedState, header, ciphertext, signature, senderSigningKeyV2 } = payload;
         let CKBytes = b64ToBytes(serializedState.CK);
         if (!CKBytes) throw new Error("Invalid Group Chain Key");
         const ciphertextBytes = new Uint8Array(ciphertext);
         const signatureBytes = b64ToBytes(signature);
-        const signingPublicKeyBytes = new Uint8Array(senderSigningPublicKey);
 
         if (!signatureBytes) throw new Error("Missing signature");
+        if (!senderSigningKeyV2) throw new Error("Missing sender signing key v2");
 
         const dataToVerify = new Uint8Array(4 + ciphertextBytes.length);
         new DataView(dataToVerify.buffer).setUint32(0, header.n, false);
         dataToVerify.set(ciphertextBytes, 4);
 
-        // [PQ-only 2026-10-23] Hanya ML-DSA-65 (`signatureVersion` 2); pesan
-        // grup bertanda tangan Ed25519 tidak lagi diterima.
-        if ((signatureVersion ?? 1) !== 2) {
-            throw new Error("Group message signature v1 tidak lagi didukung (PQ-only)");
-        }
-        if (!senderSigningKeyV2) throw new Error("Missing sender signing key v2");
+        // [PQ-only 2026-10-23] Satu jalur tanda tangan: ML-DSA-65 (domain GROUP).
         const isValid = mlDsaVerify(signatureBytes, dataToVerify, new Uint8Array(senderSigningKeyV2), PQ_V2_DOMAINS.GROUP);
         if (!isValid) throw new Error("Invalid group message signature (v2). Potential spoofing detected!");
 
@@ -2092,25 +2087,21 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'group_decrypt_skipped': {
-        const { mk, headerN, ciphertext, signature, senderSigningPublicKey, signatureVersion, senderSigningKeyV2 } = payload;
+        const { mk, headerN, ciphertext, signature, senderSigningKeyV2 } = payload;
         const mkBytes = b64ToBytes(mk);
         const ciphertextBytes = new Uint8Array(ciphertext);
         const signatureBytes = b64ToBytes(signature);
-        const signingPublicKeyBytes = new Uint8Array(senderSigningPublicKey);
 
         if (!mkBytes) throw new Error("Invalid skipped message key");
         if (!signatureBytes) throw new Error("Missing signature");
+        if (!senderSigningKeyV2) throw new Error("Missing sender signing key v2");
 
         try {
           const dataToVerify = new Uint8Array(4 + ciphertextBytes.length);
           new DataView(dataToVerify.buffer).setUint32(0, headerN, false);
           dataToVerify.set(ciphertextBytes, 4);
 
-          // [PQ-only 2026-10-23] Hanya ML-DSA-65; `sigV: 1` ditolak.
-          if ((signatureVersion ?? 1) !== 2) {
-              throw new Error("Group message signature v1 tidak lagi didukung (PQ-only)");
-          }
-          if (!senderSigningKeyV2) throw new Error("Missing sender signing key v2");
+          // [PQ-only 2026-10-23] Satu jalur tanda tangan: ML-DSA-65 (domain GROUP).
           const isValid = mlDsaVerify(signatureBytes, dataToVerify, new Uint8Array(senderSigningKeyV2), PQ_V2_DOMAINS.GROUP);
           if (!isValid) throw new Error("Invalid group message signature (v2, skipped key). Potential spoofing detected!");
 

@@ -101,7 +101,6 @@ test('SYSTEM GROUP_KEY: targetDeviceKey tersegel saat disimpan, dibuka saat diba
     type: 'GROUP_KEY',
     key: 'ciphertext-e2ee',
     senderDeviceKey: 'FO5JjSCgLeiAocFq6g0nq6pnU3mvnuughGuak45UrWY',
-    senderSigningKey: 'signing-key-b64',
     targetDeviceKey: DEVICE_ID,
   });
 

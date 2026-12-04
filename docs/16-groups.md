@@ -49,7 +49,7 @@ sequenceDiagram
 
 ## 16.4 Sender-key distribution & rotation
 
-- Each sender maintains its own chain `{CK, N, initialCK, chainId, metadataKey}` per conversation (`groupSenderStates`); each recipient maintains **one receiver state per `(conversation, senderDeviceKey)`** carrying `{CK, N, eraCK, chainId, metadataKey, skippedKeys, signingKey}` (`groupReceiverStates`) — all encrypted at rest with the `ENC1:` envelope.
+- Each sender maintains its own chain `{CK, N, initialCK, chainId, metadataKey}` per conversation (`groupSenderStates`); each recipient maintains **one receiver state per `(conversation, senderDeviceKey)`** carrying `{CK, N, eraCK, chainId, metadataKey, skippedKeys, signingKeyV2, senderKeyId}` (`groupReceiverStates`) — all encrypted at rest with the `ENC1:` envelope.
 - **[T2 — implemented]** Distribution runs through the single `sendGroupSenderKeyDistribution` path → `group:fulfilled_key` → `session:new_key` → `storeReceivedSessionKey` (realtime **and** persisted as a SYSTEM `GROUP_KEY` row, 7-day TTL, for offline catch-up). The old pairwise-DR control-message transport and `messages:distribute_keys` are removed.
 - **[V2 — 2026-10-02]** The distribution envelope is a libsignal `SenderKeyDistributionMessage` v2: `[0x02][chainId(8)][u32 iter][CK(32)][metadataKey(32)]` (77 bytes), sealed per device (`pq_box_seal_v2`, X-Wing). Current senders emit **v4** (2037 bytes, `+ senderKeyId(8) + signingKeyV2(1952)`) when they hold a PQ v2 signing key; v2 remains for peers without one — see `docs/04` §4.6. See §16.7.2.
 - **[T1 — implemented]** Group senders sign/route with a per-group pseudonym (metadata v2); receiver states key off the sender **device identity key** (stable across pseudonym rotations).
@@ -212,9 +212,9 @@ found and fixed the remaining holes. All verified with the full unit suite
   the local device identity key**, not the userId/pseudonym — distributions
   from another device of the same account were being skipped, breaking
   cross-device group sync.
-- Offline GROUP_KEY paths (`messagePipeline`) forward `senderSigningKey`;
-  without it, states built from offline sync had no bound signing key and
-  metadata v2 decryption failed there only.
+- Offline GROUP_KEY paths (`messagePipeline`) forward `senderSigningKeyV2`;
+  the Ed25519 `senderSigningKey` field that used to ride the same path was
+  removed on 2026-12-04 (pass-19) — nothing verified against it anymore.
 - `decryptMessage`'s signing-key fallback fetches are guarded by
   `!keyToUse`: the fetch ran **per incoming message** even when the state
   already carried the signing key, burning the OTPK fetch quota
@@ -240,7 +240,7 @@ found and fixed the remaining holes. All verified with the full unit suite
   eskalasi akses. Hapus lokal (`reason: 'hidden'`) tetap membersihkan
   riwayat + kunci.
 - The self-receiver state minted in `ensureGroupSession` carries
-  `signingKey` — metadata v2 decryption demands `record.signingKey`, so a
+  `signingKeyV2` — metadata v2 decryption demands `record.signingKeyV2`, so a
   writer re-reading its own blob failed otherwise.
 - `updateConversation` no longer force-rotates the sender key on roster
   change (era churn: two eras minted within seconds); membership rotation

@@ -65,8 +65,8 @@ export async function openSenderId(stored: string | null | undefined): Promise<s
 
 /**
  * Field di dalam `content` pesan SYSTEM yang menyebut **Device.id** dan karena
- * itu tidak boleh terbaca dari dump. `senderDeviceKey`/`senderSigningKey` TIDAK
- * termasuk: keduanya kunci publik (memang dibagikan ke anggota grup).
+ * itu tidak boleh terbaca dari dump. `senderDeviceKey`/`senderSigningKeyV2`
+ * TIDAK termasuk: keduanya kunci publik (memang dibagikan ke anggota grup).
  */
 // [PQ v4 Fase 1.5 — AUDIT 2026-10-20] `targetIdentityKey` (identity key X25519
 // perangkat target) ikut ter-seal: dipakai penerima untuk memfilter envelope

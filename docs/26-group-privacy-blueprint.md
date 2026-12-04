@@ -360,14 +360,13 @@ X25519, ChaCha20-Poly1305 option present) — only the group key-management arch
   `decryptedMetadata` lacked the v2 mirror (no `pseudonymMap`), and cached
   ShadowVault metadata predated the fix (cache guard never re-decrypted).
   Fix adopts the **libsignal SenderKeyState pattern** (`libsignal/rust/protocol/src/sender_keys.rs`):
-  the sender's public signing key travels INSIDE the key distribution
-  (`group:fulfilled_key`, itself E2E-sealed per device) and is bound to the
+  the sender's ML-DSA-65 verification key travels INSIDE the v4 key
+  distribution envelope (itself E2E-sealed per device) and is bound to the
   receiver state at acceptance time. Message signature verification now reads
-  `receiverState.signingKey` directly — zero lookup, no metadata involvement,
-  chicken-and-egg structurally gone. Note: the signing key itself is NOT part
-  of the sealed envelope (it rides the wrapper), but it is bound to an
-  envelope-bound chain key and verified by usage — a server swap is detectable
-  via signature failure.
+  `receiverState.signingKeyV2` directly — zero lookup, no metadata involvement,
+  chicken-and-egg structurally gone. The Ed25519 `senderSigningKey` rider was
+  removed on 2026-12-04 (pass-19): the envelope is the authoritative source and
+  a server swap is detectable via signature failure.
 - **Update 2026-09-28 (DB audit finding):** the creator's FIRST key
   distribution still carried the real userId as routing identity —
   `ensureGroupSession` (triggered from inside `encryptGroupMetadata` during

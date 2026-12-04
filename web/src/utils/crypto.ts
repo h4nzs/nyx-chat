@@ -286,7 +286,7 @@ export async function decryptGroupMetadata(
         // dibuktikan oleh tanda tangan pengirim, jadi mencoba beberapa
         // kandidat aman (pola libsignal: state lama tetap dipakai untuk pesan
         // era lama).
-        type MetadataCandidate = { id: string; metadataKey?: string; signingKey?: string; signingKeyV2?: string };
+        type MetadataCandidate = { id: string; metadataKey?: string; signingKeyV2?: string };
         // Metadata tiba sebelum distribusi kunci (atau kunci era barunya cuma
         // nyangkut di mailbox yang tokennya belum kita tahu) → minta sekali per
         // era lewat jalur realtime; fulfillment-nya memakai forcePairwise.
@@ -322,7 +322,7 @@ export async function decryptGroupMetadata(
 
         // Kunci verifikasi bisa tidak terikat di state lama → resolusi per-device
         // sekali saja (di-cache di dalam helper).
-        let resolvedKeys: { signingKey?: string; signingKeyV2?: string } | undefined;
+        let resolvedKeys: { signingKeyV2?: string } | undefined;
         const resolveOnce = async () => {
             if (!resolvedKeys && typeof wrapper.senderDeviceKey === 'string') {
                 resolvedKeys = await resolveDeviceSigningKeys(conversationId, wrapper.senderDeviceKey);
@@ -1262,7 +1262,7 @@ export type PairwiseKeyDistributionResult = {
 
 // --- [V2 2026-10-02 — RENCANA #4: SATU JALUR DISTRIBUSI] ====================
 // SenderKeyDistributionMessage ala libsignal: (chainId, iter=0, chainKey,
-// metadataKey, signingKey) — dipakai create/rotate/redistribute/fulfill/reply.
+// metadataKey) — dipakai create/rotate/redistribute/fulfill/reply.
 // Tidak ada format kedua; parsing di handleGroupKeyDistribution.
 // v2/v3: lihat `@nyx/shared` `groupEnvelope.ts` (parser dipakai bersama test).
 // v2 = 77 byte (tanpa senderKeyId), v3 = 85 byte (+8 byte senderKeyId).
@@ -1297,7 +1297,7 @@ export async function sendGroupSenderKeyDistribution(
 
   // [docs/43 §43.3.2] Envelope grup hanya v4, jadi kunci verifikasi ML-DSA kita
   // WAJIB ada: penerima mengikatnya ke receiver state agar verifikasi `sigV:2`
-  // tidak butuh lookup bundle lagi (pola sama dengan `senderSigningKey`).
+  // tidak butuh lookup bundle lagi.
   // Tanpa kunci itu tidak ada envelope sah yang bisa ditulis — melempar jauh
   // lebih baik daripada mengirim kunci grup yang tidak bisa diverifikasi.
   const mySigningV2 = await useAuthStore.getState().getSigningV2KeyPair();
@@ -1370,7 +1370,7 @@ export async function sendGroupSenderKeyDistribution(
           const entry = dk as {
             userId?: string; key?: string; targetDeviceKey?: string;
             senderId?: string; senderDeviceKey?: string;
-            senderSigningKey?: string; senderSigningKeyV2?: string;
+            senderSigningKeyV2?: string;
           };
           return {
             userId: String(entry.userId ?? ''),
@@ -1378,7 +1378,6 @@ export async function sendGroupSenderKeyDistribution(
             targetDeviceKey: entry.targetDeviceKey,
             senderId: entry.senderId,
             senderDeviceKey: entry.senderDeviceKey,
-            senderSigningKey: entry.senderSigningKey,
             senderSigningKeyV2: entry.senderSigningKeyV2,
           };
         }),
@@ -1440,9 +1439,6 @@ export async function sendGroupKeyDistributionPairwise(
         // perangkat ini walau `localStorage.deviceId` sudah stale.
         targetDeviceKey,
         senderDeviceKey: (dk as { senderDeviceKey?: string }).senderDeviceKey,
-        // [T2 FIX #9 2026-09-28] Public signing key pengirim — diikat ke
-        // receiver state penerima (pola libsignal SenderKeyState).
-        senderSigningKey: (dk as { senderSigningKey?: string }).senderSigningKey,
         // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim (bila v2 aktif).
         senderSigningKeyV2: (dk as { senderSigningKeyV2?: string }).senderSigningKeyV2,
         // [T2 FIX #10 2026-09-29] Pakai senderId yang sudah dihitung di
@@ -1520,13 +1516,13 @@ export function clearLegacyGroupKeyReportForTests(): void {
 // key perangkat yang ada di wrapper pesan/envelope.
 // Hasil sukses di-cache 10 menit agar tidak membakar kuota fetch bundle
 // (30/pasangan/24 jam, fail-closed 429).
-const deviceSigningKeyCache = new Map<string, { value: { signingKey?: string; signingKeyV2?: string }; at: number }>();
+const deviceSigningKeyCache = new Map<string, { value: { signingKeyV2?: string }; at: number }>();
 
 async function resolveDeviceSigningKeys(
     conversationId: string,
     senderDeviceKey: string,
     senderUserId?: string
-): Promise<{ signingKey?: string; signingKeyV2?: string }> {
+): Promise<{ signingKeyV2?: string }> {
     if (!senderDeviceKey) return {};
     const cached = deviceSigningKeyCache.get(senderDeviceKey);
     if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.value;
@@ -1535,9 +1531,9 @@ async function resolveDeviceSigningKeys(
         const match = (list || []).find(b => b.pqIdentityKey === senderDeviceKey);
         return match ? { signingKeyV2: match.signingKeyV2 } : {};
     };
-    const isEmpty = (v: { signingKey?: string; signingKeyV2?: string }) => !v.signingKey && !v.signingKeyV2;
+    const isEmpty = (v: { signingKeyV2?: string }) => !v.signingKeyV2;
 
-    let result: { signingKey?: string; signingKeyV2?: string } = {};
+    let result: { signingKeyV2?: string } = {};
     try {
         if (senderUserId) {
             const map = await fetchPreKeyBundles([senderUserId]);
@@ -1573,7 +1569,7 @@ async function resolveDeviceSigningKeys(
     // [PQ v4] Jejak singkat agar log dua klien bisa membuktikan kode ini jalan.
     console.debug(
         `[PQ v4] resolveDeviceSigningKeys device=${senderDeviceKey.slice(0, 8)}… via=${result.signingKeyV2 ? 'bundle' : 'none'}`,
-        { signingKey: !!result.signingKey, signingKeyV2: !!result.signingKeyV2 }
+        { signingKeyV2: !!result.signingKeyV2 }
     );
     return result;
 }
@@ -1589,9 +1585,6 @@ export async function handleGroupKeyDistribution(
     senderId: string,
     senderDeviceKey?: string,
     drHeader?: any,
-    // [T2 FIX #9 2026-09-28] Public signing key pengirim dari envelope — diikat
-    // ke receiver state agar verifikasi signature pesan tidak butuh lookup lagi.
-    senderSigningKey?: string,
     // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim dari envelope (opsional;
     // ada bila pengirim v2 aktif).
     senderSigningKeyV2?: string
@@ -1655,17 +1648,8 @@ export async function handleGroupKeyDistribution(
       console.error('[Crypto] envelope v4: signingKeyV2 envelope tidak sama dengan event');
       throw new Error('GROUP_KEY_DISTRIBUTION_KEY_MISMATCH');
   }
-  // Ed25519 publik pengirim tidak ada di envelope v4; untuk state lama ia
-  // masih diambil dari bundle perangkat bila event tidak membawanya.
-  let effectiveSigningKey = senderSigningKey;
-  if (!effectiveSigningKey && senderDeviceKey) {
-      const resolved = await resolveDeviceSigningKeys(
-          conversationId,
-          senderDeviceKey,
-          resolvePseudonymToUserId(conversationId, senderId) ?? undefined
-      );
-      effectiveSigningKey = resolved.signingKey;
-  }
+  
+
 
   // [docs/43 §43.3.2] `senderKeyId` (selalu ada di envelope v4) HARUS cocok
   // dengan kunci verifikasi ML-DSA yang diklaim event. Ketidakcocokan =
@@ -1695,11 +1679,8 @@ export async function handleGroupKeyDistribution(
   // setiap reload). Logika deteksi di-extract ke lib/groupEra.ts (pure, tested).
   const sameEra = isSameEraDistribution(existingReceiverState, senderKeyB64, currentN);
   if (existingReceiverState && sameEra) {
-      // Replay/duplikat distribusi era sama — no-op. Hanya lengkapi metadata
-      // yang belum ada (signingKey) tanpa menyentuh CK/N.
-      if (effectiveSigningKey && !existingReceiverState.signingKey) {
-          await saveGroupReceiverState({ ...existingReceiverState, signingKey: effectiveSigningKey });
-      }
+      // Replay/duplikat distribusi era sama — no-op. Hanya lengkapi kunci
+      // verifikasi yang belum ada tanpa menyentuh CK/N.
       if (effectiveSigningKeyV2 && !existingReceiverState.signingKeyV2) {
           await saveGroupReceiverState({ ...existingReceiverState, signingKeyV2: effectiveSigningKeyV2 });
       }
@@ -1747,8 +1728,6 @@ export async function handleGroupKeyDistribution(
           chainId: envelopeChainIdB64,
           // [V2 — RENCANA #2] Kunci metadata era ikut terdistribusi.
           metadataKey: metadataKeyB64 ?? existingReceiverState?.metadataKey,
-          // [T2 FIX #9 2026-09-28] Ikat signing key pengirim sejak distribusi.
-          signingKey: effectiveSigningKey ?? existingReceiverState?.signingKey,
           // [PQ v4 Fase 1.5] Ikat kunci verifikasi ML-DSA pengirim (bila ada).
           signingKeyV2: effectiveSigningKeyV2 ?? existingReceiverState?.signingKeyV2,
           // [PQ v4 Fase 1.5 — envelope v3] Pengenal kunci verifikasi pengirim.
@@ -2511,97 +2490,12 @@ async function doDecryptMessage(
         if (payload.sigV !== 2) {
             return { status: 'error', error: new Error('Grup: signatureVersion bukan 2 (format lama)') };
         }
-        const signatureVersion = 2;
 
         // [T1 FIX 2026-09-27] senderId di wrapper = PSEUDONYM (metadata v2).
         // Resolusi signing key butuh USER ID: lookup bundle/partisipan server
         // di-key by userId — tanpa resolve, fetchPreKeyBundles([pseudonym])
         // selalu kosong → "Missing sender signing key" (ditemukan E2E manual).
         const senderUserId = resolvePseudonymToUserId(conversationId, senderId) ?? senderId;
-
-        let keyToUse: string | undefined = undefined;
-
-        // --- Resolve Sender Signing Key ---
-        // [T2 FIX #9 2026-09-28] SUMBER UTAMA: signing key yang diikat ke receiver
-        // state sejak distribusi kunci (pola libsignal SenderKeyState.sender_signing_key).
-        // Tidak butuh resolve pseudonym/bundle API — hilangkan chicken-and-egg.
-        if (receiverState.signingKey) {
-            keyToUse = receiverState.signingKey;
-        }
-        // ✅ FIX: Perbaikan Key Resolution untuk Sinkronisasi Perangkat (Device Migration)
-        // [T1 FIX 2026-09-28 #2] Fallback berbasis DEVICE IDENTITY KEY: kalau
-        // resolvePseudonymToUserId gagal (metadata v2 belum ter-decrypt / cache
-        // ShadowVault lama tanpa pseudonymMap), senderUserId masih pseudonym →
-        // fetchPreKeyBundles([pseudonym]) kosong. senderDeviceKey adalah identity
-        // key device pengirim — unik global & tidak butuh resolve pseudonym:
-        // fetch bundles SEMUA participant + self, lalu match identityKey.
-        // [AUDIT FIX 2026-10-05 — KUOTA OTPK] Fallback WAJIB di-guard `!keyToUse`:
-        // dulu fetch jalan DI SETIAP pesan grup masuk walau signing key sudah
-        // terikat di receiver state — membakar kuota harian fetch bundle
-        // (30/pasangan/24 jam, fail-closed 429 di server). Begitu satu pasangan
-        // kena limit, SEMUA bulk fetch user itu gagal (ensureGroupSession,
-        // redistribute, fulfillment) → distribusi kunci kosong → anggota lain
-        // waiting_for_key permanen. Inilah sumber instability distribusi kunci.
-        if (!keyToUse && senderDeviceKey) {
-             try {
-                 // Cari bundle milik user pengirim dari API (bisa orang lain, bisa diri sendiri)
-                 // [BUGFIX 2026-10-02] senderUserId bisa string kosong (pseudonym
-                 // gagal resolve + participant kosong) → API menolak dengan 400
-                 // "userIds.0: Too small" (log 2026-10-02). Guard dulu.
-                 const bundlesMap = senderUserId ? await fetchPreKeyBundles([senderUserId]) : {};
-                 const bundles = (senderUserId ? bundlesMap[senderUserId] : undefined) || [];
-                 
-                 // Temukan perangkat yang public key-nya cocok dengan senderDeviceKey
-                 const deviceBundle = bundles.find(b => b.pqIdentityKey === senderDeviceKey);
-                 if (deviceBundle) {
-                     keyToUse = deviceBundle.signingKeyV2;
-                 }
-
-                 // [T1 FIX 2026-09-28 #2] FALLBACK: semua-participant (bypass resolve
-                 // pseudonym), dipakai bila receiver state belum membawa signingKey
-                 // (state lama pra-fix #9). Match murni by device identity key.
-                 if (!keyToUse) {
-                     const { useConversationStore } = await import('@store/conversation');
-                     const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
-                     const participantUserIds = (conv?.participants ?? [])
-                         .map(p => ('userId' in p && p.userId) || p.id)
-                         .map(id => String(id))
-                         .filter(id => id.length > 0);
-                     const myIdForScan = useAuthStore.getState().user?.id;
-                     if (myIdForScan && !participantUserIds.includes(myIdForScan)) {
-                         participantUserIds.push(myIdForScan);
-                     }
-                     if (participantUserIds.length > 0) {
-                         const allBundles = await fetchPreKeyBundles(participantUserIds);
-                         for (const uid of participantUserIds) {
-                             const list = allBundles[uid] || [];
-                             const match = list.find(b => b.pqIdentityKey === senderDeviceKey);
-                             if (match?.signingKeyV2) {
-                                 keyToUse = match.signingKeyV2;
-                                 break;
-                             }
-                         }
-                     }
-                 }
-             } catch (e) {
-                 console.warn("Failed to fetch sender device bundle, falling back to legacy lookup");
-             }
-        }
-
-        // Fallback jika tidak ketemu via senderDeviceKey (hanya cocok jika pengirim adalah orang lain dengan 1 device)
-        if (!keyToUse) {
-            const myId = useAuthStore.getState().user?.id;
-            if (senderUserId === myId) {
-                console.warn("Cannot fallback to current device signing key for a message sent from our other device.");
-            } else {
-                const conversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);                 const sender = conversation?.participants.find(p => getParticipantUserId(p) === senderUserId) as Participant | undefined;
-                keyToUse = sender?.signingKeyV2 || sender?.user?.signingKeyV2 || undefined;
-            }
-        }
-        
-        if (!keyToUse) {
-             return { status: 'error', error: new Error('Missing sender signing key') };
-        }
 
         // [docs/43 §43.3.2] Kunci verifikasi ML-DSA wajib ada: sumber utama
         // receiver state (diikat saat distribusi); fallback bundle device
@@ -2627,7 +2521,6 @@ async function doDecryptMessage(
             }
         }
 
-        const senderSigningKey = sodium.from_base64(keyToUse, sodium.base64_variants.URLSAFE_NO_PADDING);
         const senderSigningKeyV2Bytes = sodium.from_base64(keyV2ToUse, sodium.base64_variants.URLSAFE_NO_PADDING);
 
         // [docs/43 §43.3.2] `senderKeyId` selalu ada; kunci verifikasi yang
@@ -2674,8 +2567,7 @@ async function doDecryptMessage(
                 header.n,
                 ciphertextBytes,
                 signature,
-                senderSigningKey,
-                { signatureVersion, senderSigningKeyV2: senderSigningKeyV2Bytes }
+                senderSigningKeyV2Bytes
             );
             
             if (messageId) {
@@ -2701,8 +2593,7 @@ async function doDecryptMessage(
                 header,
                 ciphertextBytes,
                 signature,
-                senderSigningKey,
-                { signatureVersion, senderSigningKeyV2: senderSigningKeyV2Bytes }
+                senderSigningKeyV2Bytes
             );
         } catch (err) {
             // [SELF-HEAL MIGRASI 2026-10-02 — RE-DERIVE DARI ANCHOR ERA] State
@@ -2726,8 +2617,7 @@ async function doDecryptMessage(
                 header,
                 ciphertextBytes,
                 signature,
-                senderSigningKey,
-                { signatureVersion, senderSigningKeyV2: senderSigningKeyV2Bytes }
+                senderSigningKeyV2Bytes
             );
         }
         
@@ -3122,8 +3012,6 @@ interface ReceiveKeyPayload {
   type?: 'GROUP_KEY' | 'SESSION_KEY';
   senderId?: string;
   senderDeviceKey?: string;
-  // [T2 FIX #9 2026-09-28] Public signing key pengirim dari envelope distribusi.
-  senderSigningKey?: string;
   // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim dari envelope distribusi.
   senderSigningKeyV2?: string;
   drHeader?: any;
@@ -3203,9 +3091,7 @@ export async function fulfillKeyRequest(payload: FulfillRequestPayload): Promise
 export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promise<void> {
   if (!payload || typeof payload !== 'object') return;
   const { conversationId, sessionId, encryptedKey, type, senderId, senderDeviceKey, drHeader, initiatorCiphertextsStr, initiatorSigningKey } = payload;
-  // [T2 FIX #9 2026-09-28] Public signing key pengirim dari envelope distribusi.
-  const senderSigningKey = (payload as { senderSigningKey?: string }).senderSigningKey;
-  const senderSigningKeyV2 = (payload as { senderSigningKeyV2?: string }).senderSigningKeyV2;
+  const senderSigningKeyV2 = payload.senderSigningKeyV2;
   
   if (encryptedKey === 'dummy' || (sessionId && sessionId.startsWith('dummy'))) {
       console.warn("🛡️ [Crypto] BERHASIL MEMBLOKIR KUNCI DUMMY DARI SERVER!", { conversationId, sessionId });
@@ -3254,7 +3140,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
     }
 
     try {
-        const distribution = await handleGroupKeyDistribution(conversationId, encryptedKey, senderId, senderDeviceKey, drHeader, senderSigningKey, senderSigningKeyV2);
+        const distribution = await handleGroupKeyDistribution(conversationId, encryptedKey, senderId, senderDeviceKey, drHeader, senderSigningKeyV2);
         const incomingChainId = distribution?.chainId;
         
         // Opaque Mailbox: update metadata FIRST (before re-decrypting messages)

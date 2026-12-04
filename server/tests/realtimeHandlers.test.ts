@@ -397,7 +397,6 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
       // Identity key perangkat target — dipakai penerima saat deviceId stale.
       targetDeviceKey: 'identity-key-dev-b',
       senderDeviceKey: 'dev-sender-key',
-      senderSigningKey: 'sig-ed25519-b64',
       senderSigningKeyV2: 'sig-mldsa65-b64',
       senderPseudonym: 'BBBBBBBBBBBBBBBBBBBBBB',
     },
@@ -411,7 +410,6 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
   // penerima menyimpan receiver state tanpa kunci → semua pesan `sigV:2` gagal.
   const relayData = (relay![2] as { data: Record<string, unknown> }).data;
   assert.equal(relayData['senderSigningKeyV2'], 'sig-mldsa65-b64', 'relay membawa kunci verifikasi v2');
-  assert.equal(relayData['senderSigningKey'], 'sig-ed25519-b64', 'relay membawa kunci verifikasi v1');
 
   // 2. Envelope dipersist — penerima yang offline saat fulfillment tetap
   //    mendapat kunci lewat offline catch-up (SYSTEM message TTL 7d).
@@ -423,7 +421,6 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
   const content = JSON.parse(String(persisted['content'])) as {
     type: string;
     key: string;
-    senderSigningKey?: string;
     senderSigningKeyV2?: string;
     targetDeviceKey?: string;
     targetIdentityKey?: string;
@@ -432,7 +429,6 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
   assert.equal(content.key, 'sealed-envelope-b64', 'envelope utuh (opaque) dipersist');
   // [PQ v4 Fase 1.5 — AUDIT 2026-10-20] Offline catch-up juga harus membawa
   // kunci verifikasi v2, bukan hanya jalur live.
-  assert.equal(content.senderSigningKey, 'sig-ed25519-b64', 'content SYSTEM menyimpan kunci v1');
   assert.equal(content.senderSigningKeyV2, 'sig-mldsa65-b64', 'content SYSTEM menyimpan kunci v2');
   // Device target disimpan TER-SEAL (bukan plaintext) — cukup pastikan field
   // routing itu tetap ada di content.

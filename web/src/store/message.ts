@@ -1911,7 +1911,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                                       senderId: senderIdToUse,
                                       encryptedKey: extractedKey,
                                       senderDeviceKey: dist.senderDeviceKey || payload.senderDeviceKey,
-                                      senderSigningKey: (dist as { senderSigningKey?: string }).senderSigningKey || payload.senderSigningKey,
                                       senderSigningKeyV2: (dist as { senderSigningKeyV2?: string }).senderSigningKeyV2 || (payload as { senderSigningKeyV2?: string }).senderSigningKeyV2
                                   });
                                   success = true;
@@ -1972,9 +1971,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                                 senderId: finalSenderId,
                                 encryptedKey: finalEncKey,
                                 senderDeviceKey: payload.senderDeviceKey,
-                                // [T2 FIX #9 2026-09-28] Signing key ikut dipersist
-                                // ke receiver state (bawaan envelope fulfilled_key).
-                                senderSigningKey: payload.senderSigningKey,
                                 // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim.
                                 senderSigningKeyV2: (payload as { senderSigningKeyV2?: string }).senderSigningKeyV2,
                             });

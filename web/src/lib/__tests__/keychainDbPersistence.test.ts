@@ -82,7 +82,6 @@ const RECEIVER_STATE = {
   chainId: 'era-chain',
   metadataKey: 'meta-key-b64',
   skippedKeys: { '1': 'mk-one', '2': 'mk-two' },
-  signingKey: 'ed25519-pub-b64',
   signingKeyV2: 'ml-dsa-65-pub-b64',
   senderKeyId: 'sender-key-id-b64',
 } as const;
@@ -115,7 +114,7 @@ describe('GroupReceiverState persistence', () => {
     expect(loaded!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId);
   });
 
-  it('round-trip mempertahankan seluruh field ratchet dan signing key v1', async () => {
+  it('round-trip mempertahankan seluruh field ratchet dan kunci verifikasi', async () => {
     await saveGroupReceiverState(RECEIVER_STATE as never);
     const loaded = await getGroupReceiverState(CONV, SENDER, 'device-key');
 
@@ -129,7 +128,6 @@ describe('GroupReceiverState persistence', () => {
       chainId: RECEIVER_STATE.chainId,
       metadataKey: RECEIVER_STATE.metadataKey,
       skippedKeys: RECEIVER_STATE.skippedKeys,
-      signingKey: RECEIVER_STATE.signingKey,
       signingKeyV2: RECEIVER_STATE.signingKeyV2,
       senderKeyId: RECEIVER_STATE.senderKeyId,
     });

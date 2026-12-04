@@ -136,7 +136,6 @@ export interface KeyEnvelopeInput {
   targetDeviceKey?: string;
   senderId?: string;
   senderDeviceKey?: string;
-  senderSigningKey?: string;
   senderSigningKeyV2?: string;
 }
 
@@ -174,7 +173,6 @@ export async function postGroupKeyEnvelopes (
       t: envelope.targetDeviceKey,
       sp: envelope.senderId,
       sd: envelope.senderDeviceKey,
-      ss: envelope.senderSigningKey,
       ss2: envelope.senderSigningKeyV2,
     });
     if (!payload) continue;
@@ -294,7 +292,6 @@ export async function processGroupMailbox (conversationId: string): Promise<numb
         t?: string;
         sp?: string;
         sd?: string;
-        ss?: string;
         ss2?: string;
       }>(item.payload);
       if (!envelope?.k || !envelope.sp) continue;
@@ -309,7 +306,6 @@ export async function processGroupMailbox (conversationId: string): Promise<numb
           type: 'GROUP_KEY',
           senderId: envelope.sp,
           senderDeviceKey: envelope.sd,
-          senderSigningKey: envelope.ss,
           senderSigningKeyV2: envelope.ss2,
         });
         handled += 1;

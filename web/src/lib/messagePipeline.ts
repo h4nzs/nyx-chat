@@ -798,12 +798,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                                       type: 'GROUP_KEY',
                                       senderId: decrypted.senderId || data.senderId || "",
                                       senderDeviceKey: dist.senderDeviceKey || data.senderDeviceKey,
-                                      // [AUDIT FIX 2026-10-05] senderSigningKey WAJIB
-                                      // diteruskan — tanpa ini receiver state tersimpan
-                                      // tanpa signing key → decryptGroupMetadata v2
-                                      // selamanya gagal "signing key pengirim belum
-                                      // terikat" di jalur offline sync.
-                                      senderSigningKey: (dist as { senderSigningKey?: string }).senderSigningKey || (data as { senderSigningKey?: string }).senderSigningKey,
                                       // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim.
                                       senderSigningKeyV2: (dist as { senderSigningKeyV2?: string }).senderSigningKeyV2 || (data as { senderSigningKeyV2?: string }).senderSigningKeyV2
                                   });
@@ -820,9 +814,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                               type: 'GROUP_KEY',
                               senderId: decrypted.senderId || data.senderId || "",
                               senderDeviceKey: data.senderDeviceKey,
-                              // [AUDIT FIX 2026-10-05] Forward signing key pengirim
-                              // (dipersist server di content GROUP_KEY SYSTEM).
-                              senderSigningKey: (data as { senderSigningKey?: string }).senderSigningKey,
                               // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim.
                               senderSigningKeyV2: (data as { senderSigningKeyV2?: string }).senderSigningKeyV2
                            });

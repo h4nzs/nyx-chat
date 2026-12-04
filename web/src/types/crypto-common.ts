@@ -20,9 +20,6 @@ export interface GroupRatchetState {
   messageCount?: number;
   lastActivityTime?: number;
   requiresImmediateRotation?: boolean;
-  // [T2 FIX #9 2026-09-28] Public signing key pengirim (receiver state saja).
-  // Pola libsignal SenderKeyState: diikat sejak distribusi kunci.
-  signingKey?: string;
   // [PQ v4 Fase 1.5] Public signing key ML-DSA-65 (sender state = milik sendiri;
   // receiver state = diikat dari distribusi `senderSigningKeyV2`). Wrapper pesan
   // ber-`sigV:2` diverifikasi dengan kunci ini (domain `NYX-PQ-GROUP-V4`).

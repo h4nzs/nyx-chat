@@ -742,7 +742,7 @@ export async function handleKeySync(
        }
 
        case 'group:fulfilled_key': {
-           const { requesterId, conversationId, encryptedKey, targetDeviceId, senderDeviceKey, senderSigningKey, senderSigningKeyV2, drHeader, senderPseudonym, adminToken, adminCapabilityToken } = data as KeyFulfillmentPayload & { senderPseudonym?: string; senderSigningKey?: string; senderSigningKeyV2?: string; adminToken?: boolean; adminCapabilityToken?: string };
+           const { requesterId, conversationId, encryptedKey, targetDeviceId, senderDeviceKey, senderSigningKeyV2, drHeader, senderPseudonym, adminToken, adminCapabilityToken } = data as KeyFulfillmentPayload & { senderPseudonym?: string; senderSigningKeyV2?: string; adminToken?: boolean; adminCapabilityToken?: string };
            if (!requesterId || !conversationId || !encryptedKey) return;
            if (!await ctx.checkRateLimit(userId, 'group_fulfilled_key', 60, 60)) return;
 
@@ -761,15 +761,13 @@ export async function handleKeySync(
 
            // [T1] Fulfillment replay pakai pseudonym pengirim asli (bila klien
            // menyertakan) — requester mengenali sender via peta metadata.
-           // [T2 FIX #9 2026-09-28] senderSigningKey = public signing key pengirim,
-           // diikat ke receiver state penerima (pola libsignal SenderKeyState).
            // [docs/28 Tier 4] Satu-satunya tempat `?? userId` masih dipakai:
            // payload IN-FLIGHT ini harus memuat identitas yang bisa di-resolve
            // penerima untuk menyimpan state kunci grup (`storeReceivedSessionKey`
            // menolak senderId kosong). Nilainya tidak pernah persist di DB; klien
            // selalu mengirim pseudonym lewat ensureMyPseudonym, jadi cabang ini
            // hanya jaring pengaman bila payload cacat.
-           const emitPayload: Record<string, unknown> = { conversationId, encryptedKey, type: 'GROUP_KEY', senderId: senderPseudonym ?? userId, senderDeviceKey, senderSigningKey };
+           const emitPayload: Record<string, unknown> = { conversationId, encryptedKey, type: 'GROUP_KEY', senderId: senderPseudonym ?? userId, senderDeviceKey };
            // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim WAJIB ikut relay:
            // tanpa ini penerima menyimpan receiver state tanpa `signingKeyV2`,
            // lalu pesan grup `sigV:2` gagal "Missing sender signing key v2".
@@ -806,7 +804,7 @@ export async function handleKeySync(
                    createdAt: groupKeyAt,
                    // [docs/28 Tier 4] Device.id target disimpan TER-SEAL; server
                    // membukanya kembali saat relay/catch-up (openMessageForClient).
-                   content: await sealSystemContentDeviceKeys(JSON.stringify({ type: 'GROUP_KEY', key: encryptedKey, senderDeviceKey, senderSigningKey, ...(typeof senderSigningKeyV2 === 'string' && senderSigningKeyV2 ? { senderSigningKeyV2 } : {}), targetDeviceKey: targetDeviceId, ...(typeof (data as { targetDeviceKey?: unknown }).targetDeviceKey === 'string' && (data as { targetDeviceKey?: string }).targetDeviceKey ? { targetIdentityKey: (data as { targetDeviceKey?: string }).targetDeviceKey } : {}), ...(adminToken ? { adminToken: true } : {}) })),
+                   content: await sealSystemContentDeviceKeys(JSON.stringify({ type: 'GROUP_KEY', key: encryptedKey, senderDeviceKey, ...(typeof senderSigningKeyV2 === 'string' && senderSigningKeyV2 ? { senderSigningKeyV2 } : {}), targetDeviceKey: targetDeviceId, ...(typeof (data as { targetDeviceKey?: unknown }).targetDeviceKey === 'string' && (data as { targetDeviceKey?: string }).targetDeviceKey ? { targetIdentityKey: (data as { targetDeviceKey?: string }).targetDeviceKey } : {}), ...(adminToken ? { adminToken: true } : {}) })),
                    expiresAt: new Date(groupKeyAt.getTime() + 7 * 24 * 60 * 60 * 1000)
                  }
                });

@@ -54,6 +54,60 @@ worker, klien, server, dan gate `check-pq-only`.
 - Server tetap tidak memegang plaintext maupun identitas; log KT hanya menerima
   material publik.
 
+## Tindak lanjut — jalur tanda tangan v1 dihapus
+
+`group_ratchet_decrypt`/`group_decrypt_skipped` masih menerima
+`senderSigningPublicKey` + `signatureVersion` opsional walau tidak ada produsen
+`sigV: 1` lagi. Jalur itu dihapus: worker/proxy hanya menerima
+`senderSigningKeyV2` (wajib) dan memverifikasi ML-DSA-65 domain `GROUP`, tanpa
+cabang `signatureVersion ?? 1` yang bisa meloloskan Ed25519. Resolusi
+`senderSigningKey` Ed25519 (receiver state + fallback `fetchPreKeyBundles`) ikut
+dihapus karena hanya dipakai untuk parameter tersebut — satu jalur fetch bundle
+per pesan grup hilang. `store/verification.ts` membuang flag `migrated` yang
+tidak pernah `true` (tidak ada migrasi format lama sejak purge).
+
+Wire `sigV` di envelope tetap ditulis `2` dan tetap divalidasi `!== 2` di
+penerima: itu penanda satu-satunya format, bukan jalur kedua.
+
+Verifikasi: web `tsc -b` (0), `oxlint src` (0 error; 177 warning, turun dari
+180), `vitest run src/lib/__tests__/groupV4Signature.test.ts` (4/4 lulus).
+Tidak dijalankan: suite penuh, e2e, uji browser.
+
+## Tindak lanjut — pembawa `senderSigningKey` (Ed25519) dihapus
+
+Sisa jalur kedua setelah verifikasi v1 hilang: `senderSigningKey` Ed25519 masih
+ditulis ke receiver state (`GroupRatchetState.signingKey`) dan diteruskan di
+seluruh envelope distribusi grup, padahal tidak ada pembaca verifikasi lagi.
+Semua dihapus:
+
+- **Receiver state:** field `signingKey` dibuang dari `GroupRatchetState`
+  (`types/crypto-common.ts`) dan dari baca/tulis/arsip/list `keychainDb.ts`;
+  `handleGroupKeyDistribution` tidak lagi menerima `senderSigningKey`, tidak
+  menghitung `effectiveSigningKey`, dan tidak menulisnya ke state (termasuk
+  jalur replay era sama). `resolveDeviceSigningKeys` kini hanya mengembalikan
+  `signingKeyV2`.
+- **Envelope distribusi:** `groupMailbox` (`ss`), `transportClient`
+  (`session:new_key`, `emitGroupKeyDistribution`, `emitGroupKeyFulfillment`),
+  `socketListeners`, `messagePipeline`, `store/message`, dan
+  `ReceiveKeyPayload` tidak lagi membawa/meneruskan field itu.
+- **Server:** `group:fulfilled_key` tidak lagi menyalin `senderSigningKey` ke
+  relay `session:new_key` maupun ke `content` SYSTEM (field ini hanya
+  forwarding publik, tidak pernah dibaca server); `SystemMessagePayload` di
+  `@nyx/shared` ikut dibersihkan.
+- **Tes:** fixture `groupMailbox`/`keychainDbPersistence`/`realtimeHandlers`/
+  `senderIdentity` tidak lagi memuat field tersebut. Mock `@utils/crypto` di
+  `groupMailbox.test.ts` melengkapi `getMyPqIdentityKeyB64` (sebelumnya tidak
+  ada sehingga filter hint perangkat membuang semua envelope — dua tes merah
+  yang tidak terkait perubahan ini).
+- Dokumen `docs/04`, `docs/16`, `docs/26`, `docs/28` diperbarui: sumber
+  verifikasi grup adalah `signingKeyV2` dari envelope v4, bukan field Ed25519.
+
+Verifikasi: `pnpm --filter @nyx/shared run build` (0), web `tsc -b` (0),
+`oxlint src` (0 error / 177 warning), server `tsc --noEmit` (0);
+`vitest run groupMailbox + keychainDbPersistence + groupV4Signature` (29/29);
+server `tsx --test realtimeHandlers + senderIdentity` (45/45). Tidak
+dijalankan: suite penuh, e2e, uji browser.
+
 ## Verifikasi
 
 `pnpm --filter @nyx/shared run build`, `prisma generate` + server `tsc`, web

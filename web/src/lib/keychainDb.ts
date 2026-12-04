@@ -310,11 +310,6 @@ export interface GroupReceiverState {
   // [V2 2026-10-02 — RENCANA #2] Kunci metadata era (at-rest terenkripsi).
   metadataKey?: string;
   skippedKeys?: Record<string, string>;
-  // [T2 FIX #9 2026-09-28] Public signing key pengirim, diikat SEJAK distribusi
-  // kunci (pola libsignal SenderKeyState: sender_signing_key tersimpan di state
-  // penerima). Sumber utama verifikasi signature pesan grup — menghapus
-  // ketergantungan decrypt pada pseudonymMap/bundle API (chicken-and-egg).
-  signingKey?: string;
   // [PQ v4 Fase 1.5] Public signing key ML-DSA pengirim, diikat sejak
   // distribusi kunci (bila pengirim memakai tanda tangan v2).
   signingKeyV2?: string;
@@ -454,7 +449,6 @@ export async function getGroupReceiverState(conversationId: string, senderId: st
             ? (await decryptValueAtRest(record.state.metadataKey)) ?? undefined
             : undefined,
         skippedKeys: await decryptSkippedKeysAtRest(record.state.skippedKeys),
-        signingKey: record.state.signingKey,
         // [PQ v4 Fase 1.5 — BUGFIX 2026-10-20] Field ini dulu TIDAK ikut
         // dibaca/ditulis di lapisan Dexie, sehingga kunci verifikasi ML-DSA
         // yang sudah terikat saat distribusi hilang setiap kali state dibaca →
@@ -482,7 +476,6 @@ export async function saveGroupReceiverState(state: GroupReceiverState): Promise
             senderId: state.senderId,
             skippedKeys: await encryptSkippedKeysAtRest(state.skippedKeys),
             // Public key — tidak sensitif (bukan private), simpan plaintext.
-            signingKey: state.signingKey,
             signingKeyV2: state.signingKeyV2,
             senderKeyId: state.senderKeyId
           }
@@ -529,7 +522,6 @@ export async function archiveGroupReceiverState(state: GroupReceiverState): Prom
           metadataKey: state.metadataKey ? await encryptValueAtRest(state.metadataKey) : undefined,
           senderId: state.senderId,
           skippedKeys: await encryptSkippedKeysAtRest(state.skippedKeys),
-          signingKey: state.signingKey,
           signingKeyV2: state.signingKeyV2,
           senderKeyId: state.senderKeyId,
           archivedAt: Date.now()
@@ -1183,7 +1175,6 @@ export async function listGroupReceiverStates(
             ? (await decryptValueAtRest(record.state.metadataKey)) ?? undefined
             : undefined,
         skippedKeys: await decryptSkippedKeysAtRest(record.state.skippedKeys ?? {}),
-        signingKey: record.state.signingKey,
         signingKeyV2: record.state.signingKeyV2,
         senderKeyId: record.state.senderKeyId,
         archivedAt: (record.state as { archivedAt?: number }).archivedAt

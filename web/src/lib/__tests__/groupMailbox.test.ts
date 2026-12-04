@@ -38,6 +38,9 @@ const storeReceivedSessionKey = vi.fn<(...args: unknown[]) => Promise<void>>(asy
 vi.mock('@utils/crypto', () => ({
   storeReceivedSessionKey: (...args: unknown[]) => storeReceivedSessionKey(...args),
   getMyEncryptionKeyPair: async () => ({ publicKey: new Uint8Array(32) }),
+  // Filter hint perangkat di `processGroupMailbox` membandingkan `envelope.t`
+  // dengan identity key perangkat ini.
+  getMyPqIdentityKeyB64: async () => 'MY_DEVICE_KEY',
 }));
 
 vi.mock('@lib/sodiumInitializer', () => ({
@@ -184,7 +187,6 @@ describe('processGroupMailbox', () => {
       ...(target ? { t: target } : {}),
       sp: 'sender-pseudonym',
       sd: 'sender-device',
-      ss: 'sender-signing',
       ss2: 'sender-signing-v2',
     }) as string;
   }
@@ -213,7 +215,6 @@ describe('processGroupMailbox', () => {
       type: 'GROUP_KEY',
       senderId: 'sender-pseudonym',
       senderDeviceKey: 'sender-device',
-      senderSigningKey: 'sender-signing',
       senderSigningKeyV2: 'sender-signing-v2',
     });
 
@@ -236,7 +237,7 @@ describe('processGroupMailbox', () => {
         kind: 'KEY_ENVELOPE',
         tag: await deriveMailboxTag('MY_TOKEN'),
         payload: encodeMailboxPayload({
-          k: 'sealed-era3', t: 'MY_DEVICE_KEY', sp: 'pseudo-admin', sd: 'dev-admin', ss: 'sig',
+          k: 'sealed-era3', t: 'MY_DEVICE_KEY', sp: 'pseudo-admin', sd: 'dev-admin',
         })!,
         createdAt: '2026-11-15T00:00:00.000Z',
       }],
@@ -254,7 +255,6 @@ describe('processGroupMailbox', () => {
       type: 'GROUP_KEY',
       senderId: 'pseudo-admin',
       senderDeviceKey: 'dev-admin',
-      senderSigningKey: 'sig',
       senderSigningKeyV2: undefined,
     });
   });

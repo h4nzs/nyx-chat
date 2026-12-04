@@ -169,7 +169,6 @@ export const useVerificationStore = create<VerificationState>((set) => ({
   loadInitialStatus: async (conversations) => {
     const initialStatus: Record<string, boolean> = {};
     const stored = await loadStoredVerifications();
-    let migrated = false;
 
     for (const convo of conversations) {
       // [P2 NORMALISASI] getParticipantUserId (dulu p.id && p.userId ganda —
@@ -187,8 +186,6 @@ export const useVerificationStore = create<VerificationState>((set) => ({
         }
       }
     }
-
-    if (migrated) await persistStoredVerifications(stored);
 
     const identityAlerts = await collectIdentityAlerts(conversations);
     const identityKtUnavailable = await collectKtUnavailable(conversations);
