@@ -64,7 +64,7 @@ import { planDeviceLogoutKick } from '../utils/logoutKick.js'
 // [docs/30 §30.12 WS-H] Attestation yang DITOLAK harus terlihat tanpa membaca log:
 // `root_not_trusted` = bundle root operator ketinggalan, `rejected`/`accepted` =
 // laju penolakan (ops/prometheus/alerts.yml grup `nyx-attestation`).
-import { ATTESTATION_REGISTRATION, LEGACY_V1_USAGE, OHTTP_OPS, incCounter } from '../utils/metrics.js'
+import { ATTESTATION_REGISTRATION, OHTTP_OPS, incCounter } from '../utils/metrics.js'
 // [docs/35 Fase 3] Token carriage OHTTP (umur 120 detik, scope allowlist).
 import { OHTTP_TOKEN_TTL_SEC, signOhttpToken } from '../utils/ohttpToken.js'
 import { isOhttpEnabled } from '../ohttp/config.js'
@@ -105,7 +105,7 @@ import { parseCredentialTransports, toBase64UrlCredentialId } from '../utils/web
 import { Buffer } from 'buffer'
 import { redisClient } from '../lib/redis.js'
 // ✅ FIX: Import tipe JWT Payload dari shared
-import { TransportOpCode, CRYPTO_VERSION_V2, ML_DSA_65_PUBLIC_KEY_BYTES, PQ_V2_DOMAINS } from '@nyx/shared'
+import { TransportOpCode, ML_DSA_65_PUBLIC_KEY_BYTES, PQ_V2_DOMAINS } from '@nyx/shared'
 import { verifyMlDsaSignature } from '../utils/mlDsa.js'
 // [LINK] Notifikasi permintaan tautan ke perangkat lama (relay yang sama dengan
 // semua event KEY_SYNC lain — WSS maupun WebTransport).
@@ -315,10 +315,8 @@ router.post('/register', authLimiter, zodValidate({
     usernameHash: z.string().min(10),
     password: z.string().min(8).max(128),
     encryptedProfile: z.string().optional(),
-    publicKey: validateKey(32),
-    pqPublicKey: validateKey(1216).optional(),
-    signingKey: validateKey(32),
-    signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES).optional(),
+    pqPublicKey: validateKey(1216),
+    signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES),
     encryptedPrivateKeys: z.string().optional(),
     deviceName: z.string().optional(),
     turnstileToken: z.string().optional(),
@@ -336,7 +334,7 @@ router.post('/register', authLimiter, zodValidate({
 }),
 async (req, res, next) => {
   try {
-    const { usernameHash, password, encryptedProfile, publicKey, pqPublicKey, signingKey, signingKeyV2, encryptedPrivateKeys, deviceName, turnstileToken } = req.body
+    const { usernameHash, password, encryptedProfile, pqPublicKey, signingKeyV2, encryptedPrivateKeys, deviceName, turnstileToken } = req.body
 
     const isHuman = await verifyTurnstileToken(turnstileToken || '')
     if (!isHuman) throw new ApiError(400, 'Bot detected. Please try again or reload page.')
@@ -498,14 +496,8 @@ async (req, res, next) => {
           : undefined,
         devices: {
           create: {
-            // FIX 1: Safe Buffer conversion for optional inputs
-            publicKey: Buffer.from(publicKey, 'base64url'),
-            pqPublicKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : null,
-            signingKey: Buffer.from(signingKey, 'base64url'),
-            ...(signingKeyV2 && {
-              signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
-              cryptoVersion: CRYPTO_VERSION_V2
-            }),
+            pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
+            signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
             encryptedPrivateKey: encryptedPrivateKeys ? Buffer.from(encryptedPrivateKeys, 'utf8') : null,
             // [docs/28 Tier 1.5] label & anchor perangkat tidak pernah plaintext.
             nameSealed: await sealAtRest(deviceName || 'Primary Device'),
@@ -532,8 +524,8 @@ async (req, res, next) => {
     // (search key ter-hash, tanpa identitas).
     void publishKeyTransparencyEntry({
       usernameHash,
-      pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : new Uint8Array(0),
-      signingKeyV2: signingKeyV2 ? Buffer.from(signingKeyV2, 'base64url') : null,
+      pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
+      signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
       keyVersion: KT_KEY_VERSION_REGISTRATION,
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
     });
@@ -561,16 +553,15 @@ router.post('/login', authLimiter, zodValidate({
   body: z.object({
     usernameHash: z.string().min(10),
     password: z.string().min(8),
-    publicKey: validateKey(32).optional(),
     pqPublicKey: validateKey(1216).optional(),
-    signingKey: validateKey(32).optional(),
+    signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES).optional(),
     encryptedPrivateKey: z.string().optional(),
     deviceName: z.string().optional(),
     deviceId: z.string().optional()
   })
 }),async (req, res, next) => {
   try {
-    const { usernameHash, password, publicKey, pqPublicKey, signingKey, encryptedPrivateKey, deviceName } = req.body
+    const { usernameHash, password, pqPublicKey, signingKeyV2, encryptedPrivateKey, deviceName } = req.body
     const explicitDeviceId = req.body.deviceId;
     const fingerprint = indexDeviceFingerprint(req.headers['x-nyx-fingerprint']);
     const _iid = req.headers['x-nyx-installation-id'];
@@ -609,7 +600,7 @@ router.post('/login', authLimiter, zodValidate({
     let activeEncryptedPrivateKey = '';
     let identityChanged = false;
 
-    if (publicKey && signingKey && encryptedPrivateKey) {
+    if (pqPublicKey && signingKeyV2 && encryptedPrivateKey) {
       let device = null;
       
       if (explicitDeviceId) {
@@ -622,7 +613,7 @@ router.post('/login', authLimiter, zodValidate({
         device = await prisma.device.findFirst({
           where: {
             userId: user.id,
-            publicKey: Buffer.from(publicKey, 'base64url')
+            pqPublicKey: Buffer.from(pqPublicKey, 'base64url')
           }
         });
       }
@@ -643,9 +634,8 @@ router.post('/login', authLimiter, zodValidate({
                 fingerprint: fingerprint || device.fingerprint,
                 installationTag: installationId ? deviceInstallationTag(installationId) : device.installationTag,
                 // Update keys in case they were regenerated locally
-                publicKey: Buffer.from(publicKey, 'base64url'),
-                pqPublicKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : device.pqPublicKey,
-                signingKey: Buffer.from(signingKey, 'base64url'), 
+                pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
+                signingKeyV2: Buffer.from(signingKeyV2, 'base64url'), 
                 encryptedPrivateKey: Buffer.from(encryptedPrivateKey, 'utf8'), 
                 nameSealed: await sealAtRest(deviceName || getGenericDeviceName(req.headers['user-agent']))
               }
@@ -654,9 +644,8 @@ router.post('/login', authLimiter, zodValidate({
           device = await prisma.device.create({
             data: {
               userId: user.id,
-              publicKey: Buffer.from(publicKey, 'base64url'),
-              pqPublicKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : null,
-              signingKey: Buffer.from(signingKey, 'base64url'),
+              pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
+              signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
               encryptedPrivateKey: Buffer.from(encryptedPrivateKey, 'utf8'),
               nameSealed: await sealAtRest(deviceName || getGenericDeviceName(req.headers['user-agent'])),
               fingerprint: fingerprint || null,
@@ -672,8 +661,8 @@ router.post('/login', authLimiter, zodValidate({
       // sendiri: `usernameHash` dari body dipakai `identifierLookupCandidates`
       // untuk menemukan akun ini, dan password sudah diverifikasi di atas.
       identityChanged = identityKeysChanged(previousIdentity, {
-        pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : null,
-        signingKeyV2: previousIdentity?.signingKeyV2 ?? undefined,
+        pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
+        signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
       });
       // Perangkat baru (belum ada barisnya) atau kunci identitas yang berubah
       // mengubah record PIR (snapshot memakai device terakhir).
@@ -685,8 +674,8 @@ router.post('/login', authLimiter, zodValidate({
         void publishIdentityKeyChange({
           userId: user.id,
           usernameHash,
-          pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : null,
-          signingKeyV2: previousIdentity?.signingKeyV2 ?? null,
+          pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
+          signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
         });
       }
 
@@ -969,10 +958,8 @@ router.post('/recover', authLimiter, zodValidate({
     identifier: z.string().min(10),
     newPassword: z.string().min(8),
     newEncryptedKeys: z.string(),
-    publicKey: validateKey(32),
-    pqPublicKey: validateKey(1216).optional(),
-    signingKey: validateKey(32),
-    signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES).optional(),
+    pqPublicKey: validateKey(1216),
+    signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES),
     // [PQ-only 2026-10-23] `signature` (Ed25519) masih diterima bentuknya agar
     // klien lama tidak kena 400 schema, tetapi TIDAK diverifikasi.
     signature: z.string().optional(),
@@ -982,7 +969,7 @@ router.post('/recover', authLimiter, zodValidate({
   })
 }), async (req, res, next) => {
   try {
-    const { identifier: usernameHash, newPassword, newEncryptedKeys, publicKey, pqPublicKey, signingKey, signingKeyV2, signatureV2, timestamp, nonce } = req.body;
+    const { identifier: usernameHash, newPassword, newEncryptedKeys, pqPublicKey, signingKeyV2, signatureV2, timestamp, nonce } = req.body;
 
     const now = Date.now();
     if (Math.abs(now - timestamp) > 5 * 60 * 1000) throw new ApiError(400, "Recovery request expired.");
@@ -1010,8 +997,7 @@ router.post('/recover', authLimiter, zodValidate({
 
     const { getSodium } = await import('../lib/sodium.js');
     const sodium = await getSodium();
-    const pqKeyStr = pqPublicKey || "";
-    const messageString = `${usernameHash}:${timestamp}:${nonce}:${newPassword}:${newEncryptedKeys}:${publicKey}:${pqKeyStr}:${signingKey}`;
+    const messageString = `${usernameHash}:${timestamp}:${nonce}:${newPassword}:${newEncryptedKeys}:${pqPublicKey}:${signingKeyV2}`;
     const messageBytes = Buffer.from(messageString, 'utf-8');
     // [PQ v2 Fase 1.5 langkah 9] Pemulihan bisa ditandatangani ML-DSA (v1 tetap diterima).
     let signatureV2Bytes: Uint8Array | null = null;
@@ -1047,8 +1033,8 @@ router.post('/recover', authLimiter, zodValidate({
 
     if (!isValid) throw new ApiError(401, "Cryptographic signature verification failed.");
 
-    if (!publicKey || !signingKey || !newEncryptedKeys) {
-      throw new ApiError(400, 'Missing required cryptographic keys or encrypted private keys.');
+    if (!newEncryptedKeys) {
+      throw new ApiError(400, 'Missing required encrypted private keys.');
     }
 
     const passwordHash = await hashPassword(newPassword);
@@ -1068,14 +1054,8 @@ router.post('/recover', authLimiter, zodValidate({
         prisma.device.create({ 
           data: {
             userId: user.id,
-            // FIX 4: Safe buffer conversion for Recovery creation
-            publicKey: Buffer.from(publicKey, 'base64url'),
-            pqPublicKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : null,
-            signingKey: Buffer.from(signingKey, 'base64url'),
-            ...(signingKeyV2 && {
-              signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
-              cryptoVersion: CRYPTO_VERSION_V2
-            }),
+            pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
+            signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
             encryptedPrivateKey: newEncryptedKeys ? Buffer.from(newEncryptedKeys, 'utf8') : null,
             nameSealed: recoveredDeviceNameSealed,
             fingerprint: fingerprint || null,
@@ -1090,8 +1070,8 @@ router.post('/recover', authLimiter, zodValidate({
     // dengan peringatan — server tidak bisa menurunkan search key dari pepper.
     void publishKeyTransparencyEntry({
       usernameHash,
-      pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : new Uint8Array(0),
-      signingKeyV2: signingKeyV2 ? Buffer.from(signingKeyV2, 'base64url') : null,
+      pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
+      signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
       keyVersion: KT_KEY_VERSION_RECOVERY,
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
     });
@@ -1136,10 +1116,8 @@ const linkSealer: LinkingSealer = { seal: sealAtRest, open: openAtRest };
 router.post('/link/claim', authLimiter, zodValidate({
   body: z.object({
     token: z.string().regex(LINK_TOKEN_PATTERN),
-    publicKey: validateKey(32),
-    pqPublicKey: validateKey(1216).optional(),
-    signingKey: validateKey(32),
-    signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES).optional(),
+    pqPublicKey: validateKey(1216),
+    signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES),
     encryptedPrivateKey: z.string().min(1),
     deviceName: z.string().max(64).optional(),
     // [SEC 2026-12-03] MAC rahasia QR atas kunci publik di atas. Server tidak
@@ -1149,11 +1127,7 @@ router.post('/link/claim', authLimiter, zodValidate({
   })
 }), async (req, res, next) => {
   try {
-    const { token, publicKey, pqPublicKey, signingKey, signingKeyV2, encryptedPrivateKey, deviceName, linkTag } = req.body;
-    // [docs/35 Fase 8 residual] Perangkat baru tanpa kunci verifikasi ML-DSA =
-    // klien v1 yang masih menautkan device; penghapusan fallback ini harus
-    // menunggu angka ini nol.
-    if (!signingKeyV2) incCounter(LEGACY_V1_USAGE, { path: 'device-link' });
+    const { token, pqPublicKey, signingKeyV2, encryptedPrivateKey, deviceName, linkTag } = req.body;
 
     // Token sekali pakai: dibakar walaupun langkah berikutnya gagal. Tanpa ini,
     // token yang sempat terlihat (mis. screenshot QR) bisa dipakai ulang.
@@ -1171,10 +1145,8 @@ router.post('/link/claim', authLimiter, zodValidate({
       userId: owner.userId,
       requestDeviceId: owner.deviceId,
       deviceName: deviceName || undefined,
-      publicKey,
-      pqPublicKey: pqPublicKey || undefined,
-      signingKey,
-      signingKeyV2: signingKeyV2 || undefined,
+      pqPublicKey,
+      signingKeyV2,
       encryptedPrivateKey,
       fingerprint: indexDeviceFingerprint(req.headers['x-nyx-fingerprint']),
       installationTag: newDeviceInstallationId ? deviceInstallationTag(newDeviceInstallationId) : null,
@@ -1189,14 +1161,12 @@ router.post('/link/claim', authLimiter, zodValidate({
         data: {
           pendingId,
           deviceName: deviceName || 'Perangkat baru',
-          publicKey,
           // [docs/40] Kunci X-Wing perangkat baru WAJIB sampai ke perangkat lama:
           // arsip riwayat diseal ke kunci ini (`pq_box_seal_v2`). Tanpa field
           // ini, perangkat lama tidak punya tujuan untuk kunci arsip dan fitur
           // riwayat tidak mungkin jalan. Kunci publik, bukan rahasia.
-          ...(pqPublicKey ? { pqPublicKey } : {}),
-          signingKey,
-          ...(signingKeyV2 ? { signingKeyV2 } : {}),
+          pqPublicKey,
+          signingKeyV2,
           // Token dibutuhkan perangkat lama untuk mencari rahasia `s` milik QR
           // yang dipakai (token hanya diketahui perangkat lama + server).
           linkToken: token,
@@ -1260,15 +1230,8 @@ router.post('/link/approve', requireAuth, zodValidate({
     const device = await prisma.device.create({
       data: {
         userId: pending.userId,
-        publicKey: Buffer.from(pending.publicKey, 'base64url'),
-        pqPublicKey: pending.pqPublicKey ? Buffer.from(pending.pqPublicKey, 'base64url') : null,
-        signingKey: Buffer.from(pending.signingKey, 'base64url'),
-        ...(pending.signingKeyV2
-          ? {
-              signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url'),
-              cryptoVersion: CRYPTO_VERSION_V2,
-            }
-          : {}),
+        pqPublicKey: Buffer.from(pending.pqPublicKey, 'base64url'),
+        signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url'),
         encryptedPrivateKey: Buffer.from(pending.encryptedPrivateKey, 'utf8'),
         nameSealed: await sealAtRest(pending.deviceName || 'Linked Device'),
         // Binding milik PERANGKAT BARU (dikumpulkan saat claim).
@@ -1305,10 +1268,8 @@ router.post('/link/approve', requireAuth, zodValidate({
         void publishIdentityKeyChange({
           userId: pending.userId,
           usernameHash: owner.usernameHash,
-          pqIdentityKey: pending.pqPublicKey ? Buffer.from(pending.pqPublicKey, 'base64url') : null,
-          ...(pending.signingKeyV2
-            ? { signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url') }
-            : {}),
+          pqIdentityKey: Buffer.from(pending.pqPublicKey, 'base64url'),
+          signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url'),
         });
       }
     } catch (ktError) {

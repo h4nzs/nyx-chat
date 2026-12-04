@@ -26,10 +26,9 @@ export type BurnerMessage = {
 interface BurnerState {
   hostDeviceId: string | null;
   hostPqPk: string | null;
-  hostClassicalPk: string | null;
   hostUserId: string | null;
   
-  activeSessions: Record<string, { drState: BurnerDoubleRatchetState | null; guestClassicalPk: string | null; burnerVersion?: number }>;
+  activeSessions: Record<string, { drState: BurnerDoubleRatchetState | null }>;
   
   messages: BurnerMessage[];
   isInitialized: boolean;
@@ -181,7 +180,6 @@ export const BURNER_TERMINATED_MESSAGE = 'This secure session has been terminate
 const initialState: BurnerState = {
   hostDeviceId: null,
   hostPqPk: null,
-  hostClassicalPk: null,
   hostUserId: null,
   activeSessions: {},
   messages: [],
@@ -225,12 +223,10 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
 
   initializeFromHash: async (hash: string) => {
     try {
-      // Hash format: #<RoomID>_<HostDeviceID>_<HostPQPublicKey>_<HostClassicalPublicKey>_<HostUserId>
-      // Wait, let's include HostUserId so we can route it.
-      // Let's assume hash format is: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>:<HostClassicalPublicKey>
+      // Hash format: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>
       const cleanHash = hash.replace('#', '');
       const parts = cleanHash.split(':');
-      if (parts.length < 5) {
+      if (parts.length < 4) {
         throw new Error('Invalid burner link format.');
       }
       
@@ -238,10 +234,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       const hostUserId = parts[1] ?? '';
       const hostDeviceId = parts[2] ?? '';
       const hostPqPk = parts[3] ?? '';
-      const hostClassicalPk = parts[4] ?? '';
-      // [PQ-only 2026-10-23] Burner v1 (X25519 || X-Wing) dihapus. Link lama
-      // tanpa penanda `2` tetap diproses sebagai v2 — tidak ada jalur klasik.
-      const usePqV2 = true;
 
       // [BURNER 2026-10-18] GERBANG DESTROY. Dulu satu-satunya tanda "room
       // sudah dihancurkan" adalah event realtime `burner:terminated`; kalau
@@ -281,12 +273,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       }
       if (status?.host) {
         const linkPqPk = decodeURIComponent(hostPqPk);
-        const linkClassicalPk = decodeURIComponent(hostClassicalPk);
-        if (
-          status.host.deviceId !== hostDeviceId
-          || status.host.pqPk !== linkPqPk
-          || status.host.classicalPk !== linkClassicalPk
-        ) {
+        if (status.host.deviceId !== hostDeviceId || status.host.pqPk !== linkPqPk) {
           set({ error: 'This burner link does not match the host session on the server.', isInitialized: true });
           return;
         }
@@ -295,20 +282,11 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       const sodium = await getSodiumLib();
       // Ensure we safely decode URL-encoded base64 components
       const safePqPk = decodeURIComponent(hostPqPk);
-      const safeClassicalPk = decodeURIComponent(hostClassicalPk);
-      
-      const hostClassicalPkBytes = sodium.from_base64(safeClassicalPk, sodium.base64_variants.URLSAFE_NO_PADDING);
       const hostPqPkBytes = sodium.from_base64(safePqPk, sodium.base64_variants.URLSAFE_NO_PADDING);
 
       // Initialize Guest Double Ratchet State
-      const initResult = await worker_burner_dr_init_guest({
-        hostClassicalPk: hostClassicalPkBytes,
-        hostPqPk: hostPqPkBytes,
-        pqOnly: usePqV2
-      });
+      const initResult = await worker_burner_dr_init_guest({ hostPqPk: hostPqPkBytes });
       const stateFromWorker = initResult.state;
-      const guestPk = initResult.guestClassicalPk;
-      const burnerVersion = initResult.burnerVersion ?? (usePqV2 ? 2 : 1);
       // Extract ct for propagation (ignoring strict TS errors here as instructed)
       const ct = (initResult as Record<string, unknown>).ct || (initResult as Record<string, unknown>).savedCt || "";
 
@@ -316,10 +294,9 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         hostUserId,
         hostDeviceId,
         hostPqPk,
-        hostClassicalPk,
         activeSessions: {
           ...state.activeSessions,
-          [roomId]: { drState: stateFromWorker, guestClassicalPk: guestPk, ct, burnerVersion }
+          [roomId]: { drState: stateFromWorker, ct }
         },
         isInitialized: true,
         error: null
@@ -374,11 +351,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         
         const payload = {
           header: { ...header, ct: state.savedCt || "" },
-          ciphertext: ciphertextB64,
-          guestClassicalPk: session.guestClassicalPk || "",
-          // [PQ v2 Fase 1.8] Penanda versi agar host menginisialisasi ratchet
-          // dengan root key X-Wing saja (tanpa X25519) pada sesi v2.
-          burnerVersion: session.burnerVersion ?? 1
+          ciphertext: ciphertextB64
         };
 
         const socket = transportClient;
@@ -467,15 +440,12 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
     if (localStorage.getItem('burned_' + roomId)) return; // Reject zombie messages
 
     await withRoomLock(roomId, async () => {
-      const session = get().activeSessions[roomId] || { drState: null, guestClassicalPk: null };
+      const session = get().activeSessions[roomId] || { drState: null };
       let state = session.drState;
-      let guestPkState = session.guestClassicalPk;
 
       try {
         const payload = JSON.parse(cipherString);
-        const { header, ciphertext: ciphertextB64, guestClassicalPk } = payload;
-        // [PQ-only 2026-10-23] Semua sesi burner adalah v2 (X-Wing murni).
-        const incomingBurnerVersion = 2;
+        const { header, ciphertext: ciphertextB64 } = payload;
 
         const sodium = await getSodiumLib();
 
@@ -503,15 +473,8 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         }
 
         if (!state) {
-          if (guestClassicalPk || incomingBurnerVersion === 2) {
-            const { getMyEncryptionKeyPair } = await import('../utils/crypto');
-            const myDeviceKeys = await getMyEncryptionKeyPair(); // Host classical
-            const authStore = useAuthStore.getState();
-            const myPqKeys = await authStore.getPqEncryptionKeyPair(); // Host PQ
-
-            const guestPkBytes = guestClassicalPk
-              ? sodium.from_base64(guestClassicalPk, sodium.base64_variants.URLSAFE_NO_PADDING)
-              : new Uint8Array(0);
+          {
+            const myPqKeys = await useAuthStore.getState().getPqEncryptionKeyPair(); // Host PQ
             const ctStr = String((header as Record<string, unknown>).ct);
             if (!ctStr) {
                 throw new Error('KEM Ciphertext missing');
@@ -520,21 +483,14 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
             
             const { worker_burner_dr_init_host } = await import('../lib/crypto-worker-proxy');
             const initRes = await worker_burner_dr_init_host({
-               hostClassicalSk: myDeviceKeys.privateKey,
                hostPqSk: myPqKeys.privateKey,
-               guestClassicalPk: guestPkBytes,
                savedCt: savedCtBytes,
-               pqOnly: incomingBurnerVersion === 2
             });
             
             state = initRes.state;
-            guestPkState = guestClassicalPk || null;
             
             // Try decrypting again with new state
             decryptionResult = await tryDecrypt(state);
-          } else {
-             console.error("[Burner] Cannot recover session: Missing guest public key.");
-             return; 
           }
         }
 
@@ -545,7 +501,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         set(s => ({
           activeSessions: {
             ...s.activeSessions,
-            [roomId]: { ...s.activeSessions[roomId], drState: newState, guestClassicalPk: guestPkState, burnerVersion: incomingBurnerVersion }
+            [roomId]: { ...s.activeSessions[roomId], drState: newState }
           }
         }));
 
@@ -701,24 +657,17 @@ export async function generateBurnerLink(): Promise<string> {
   if (!currentDevice) throw new Error("Could not determine current device ID");
   const myDeviceId = currentDevice.id;
 
-  const { getMyEncryptionKeyPair } = await import('../utils/crypto');
-  const myDeviceKeys = await getMyEncryptionKeyPair(); // Classical X25519
   const myPqKeys = await authStore.getPqEncryptionKeyPair();
-
   const myPqPkB64 = sodium.to_base64(myPqKeys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-  const b64Classical = sodium.to_base64(myDeviceKeys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
 
   // [AUDIT PASS 16] Room dibuat SERVER supaya host bisa diikat dan hanya host
   // yang boleh destroy. Body membawa perangkat + kunci publik; userId diambil
   // server dari sesi, tidak pernah dari permintaan ini.
   const { roomId } = await api<{ roomId: string }>('/api/burner/rooms', {
     method: 'POST',
-    body: JSON.stringify({ deviceId: myDeviceId, pqPk: myPqPkB64, classicalPk: b64Classical }),
+    body: JSON.stringify({ deviceId: myDeviceId, pqPk: myPqPkB64 }),
   });
 
-  // Link format: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>:<HostClassicalPublicKey>[:<BurnerVersion>]
-  // [PQ v2 Fase 1.8] Bagian ke-6 `2` = burner v2 (X-Wing saja). Guest build
-  // lama hanya membaca 5 bagian pertama sehingga tetap kompatibel.
-  const linkPqVersion = 2;
-  return `${window.location.origin}/drop/#${roomId}:${myUserId}:${myDeviceId}:${encodeURIComponent(myPqPkB64)}:${encodeURIComponent(b64Classical)}:${linkPqVersion}`;
+  // Link format: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>
+  return `${window.location.origin}/drop/#${roomId}:${myUserId}:${myDeviceId}:${encodeURIComponent(myPqPkB64)}`;
 }

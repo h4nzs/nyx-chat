@@ -80,15 +80,13 @@ export default function RestorePage() {
 
           // 2. Generate keys & Sign Payload locally
           const {
-            encryptionPublicKeyB64,
             pqEncryptionPublicKeyB64,
-            signingPublicKeyB64,
             signingPublicKeyV2B64,
             encryptedPrivateKeys,
             signatureV2B64
           } = await recoverAccountWithSignature(trimmedPhrase, password, effectiveIdentifier, timestamp, nonce);
 
-          if (!encryptedPrivateKeys || !signatureV2B64 || !encryptionPublicKeyB64 || !pqEncryptionPublicKeyB64 || !signingPublicKeyB64 || !signingPublicKeyV2B64) {
+          if (!encryptedPrivateKeys || !signatureV2B64 || !pqEncryptionPublicKeyB64 || !signingPublicKeyV2B64) {
             throw new Error(t('auth:restore.error_payload'));
           }
 
@@ -106,9 +104,7 @@ export default function RestorePage() {
               identifier: effectiveIdentifier,
               newPassword: password,
               newEncryptedKeys: encryptedPrivateKeys,
-              publicKey: encryptionPublicKeyB64,
               pqPublicKey: pqEncryptionPublicKeyB64,
-              signingKey: signingPublicKeyB64,
               signingKeyV2: signingPublicKeyV2B64,
               signatureV2: signatureV2B64,
               timestamp,

@@ -363,21 +363,15 @@ function exportPublicKey(publicKey: Uint8Array): string {
 }
 
 async function storePrivateKeys(keys: {
-  encryption: Uint8Array,
-  pqEncryption?: Uint8Array,
-  signing: Uint8Array,
-  signedPreKey: Uint8Array,
-  pqSignedPreKey?: Uint8Array,
-  signingV2?: Uint8Array,
+  pqEncryption: Uint8Array,
+  pqSignedPreKey: Uint8Array,
+  signingV2: Uint8Array,
   masterSeed?: Uint8Array
 }, password: string): Promise<string> {
   const privateKeysObj = {
-    encryption: sodium.to_base64(keys.encryption, sodium.base64_variants[B64_VARIANT]),
-    pqEncryption: keys.pqEncryption ? sodium.to_base64(keys.pqEncryption, sodium.base64_variants[B64_VARIANT]) : undefined,
-    signing: sodium.to_base64(keys.signing, sodium.base64_variants[B64_VARIANT]),
-    signedPreKey: sodium.to_base64(keys.signedPreKey, sodium.base64_variants[B64_VARIANT]),
-    pqSignedPreKey: keys.pqSignedPreKey ? sodium.to_base64(keys.pqSignedPreKey, sodium.base64_variants[B64_VARIANT]) : undefined,
-    signingV2: keys.signingV2 ? sodium.to_base64(keys.signingV2, sodium.base64_variants[B64_VARIANT]) : undefined,
+    pqEncryption: sodium.to_base64(keys.pqEncryption, sodium.base64_variants[B64_VARIANT]),
+    pqSignedPreKey: sodium.to_base64(keys.pqSignedPreKey, sodium.base64_variants[B64_VARIANT]),
+    signingV2: sodium.to_base64(keys.signingV2, sodium.base64_variants[B64_VARIANT]),
     masterSeed: keys.masterSeed ? sodium.to_base64(keys.masterSeed, sodium.base64_variants[B64_VARIANT]) : undefined,
   };
 
@@ -397,18 +391,15 @@ async function storePrivateKeys(keys: {
 }
 
 type RetrievedKeys = {
-  encryption: Uint8Array,
-  pqEncryption?: Uint8Array,
-  signing: Uint8Array,
-  signedPreKey: Uint8Array,
-  pqSignedPreKey?: Uint8Array,
-  signingV2?: Uint8Array,
+  pqEncryption: Uint8Array,
+  pqSignedPreKey: Uint8Array,
+  signingV2: Uint8Array,
   masterSeed?: Uint8Array
 };
 
 type RetrieveKeysResult =
   | { success: true; keys: RetrievedKeys }
-  | { success: false; reason: 'incorrect_password' | 'legacy_bundle' | 'keys_not_found' | 'decryption_failed' | 'app_secret_missing' };
+  | { success: false; reason: 'incorrect_password' | 'incomplete_bundle' | 'keys_not_found' | 'decryption_failed' | 'app_secret_missing' };
 
 async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: string): Promise<RetrieveKeysResult> {
     let kek: Uint8Array | null = null;
@@ -456,8 +447,13 @@ async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: s
         ? JSON.parse(privateKeysRaw) 
         : privateKeysRaw;
 
-      const keys = privateKeysObj as { encryption: string; pqEncryption?: string; signing: string; signedPreKey: string; pqSignedPreKey?: string; signingV2?: string; masterSeed?: string };
-      if (!keys.signedPreKey || !keys.pqEncryption || !keys.pqSignedPreKey) return { success: false, reason: 'legacy_bundle' };
+      const keys = privateKeysObj as { pqEncryption?: string; pqSignedPreKey?: string; signingV2?: string; masterSeed?: string };
+      // Bentuk lengkap yang ditulis kode ini sendiri: identitas X-Wing +
+      // kunci verifikasi ML-DSA. Bundel tanpa ketiganya bukan bundel yang bisa
+      // dipakai — pulihkan dari recovery phrase, jangan diterjemahkan.
+      if (!keys.pqEncryption || !keys.pqSignedPreKey || !keys.signingV2) {
+        return { success: false, reason: 'incomplete_bundle' };
+      }
 
       const b64_v = sodium.base64_variants[B64_VARIANT];
       const b64_fallback = sodium.base64_variants.ORIGINAL;
@@ -474,12 +470,9 @@ async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: s
       return {
         success: true,
         keys: {
-          encryption: safeFromB64(keys.encryption)!,
-          pqEncryption: safeFromB64(keys.pqEncryption),
-          signing: safeFromB64(keys.signing)!,
-          signedPreKey: safeFromB64(keys.signedPreKey)!,
-          pqSignedPreKey: safeFromB64(keys.pqSignedPreKey),
-          signingV2: safeFromB64(keys.signingV2),
+          pqEncryption: safeFromB64(keys.pqEncryption)!,
+          pqSignedPreKey: safeFromB64(keys.pqSignedPreKey)!,
+          signingV2: safeFromB64(keys.signingV2)!,
           masterSeed: safeFromB64(keys.masterSeed),
         }
       };
@@ -645,11 +638,11 @@ export type WorkerMessage =
   | { type: 'spqr_ratchet_encrypt'; payload: { serializedState: CryptoBuffer; plaintext: string | CryptoBuffer }; id: string }
   | { type: 'spqr_ratchet_decrypt'; payload: { serializedState: CryptoBuffer; frames: CryptoBuffer[]; ciphertext: CryptoBuffer }; id: string }
   | { type: 'group_init_sender_key'; payload: void; id: string }
-  | { type: 'group_ratchet_encrypt'; payload: { serializedState: GroupRatchetState; plaintext: string | CryptoBuffer; signingPrivateKey: CryptoBuffer; signingV2PrivateKey?: CryptoBuffer }; id: string }
+  | { type: 'group_ratchet_encrypt'; payload: { serializedState: GroupRatchetState; plaintext: string | CryptoBuffer; signingV2PrivateKey: CryptoBuffer }; id: string }
   | { type: 'group_ratchet_decrypt'; payload: { serializedState: GroupRatchetState; header: GroupRatchetHeader; ciphertext: CryptoBuffer; signature: string; senderSigningPublicKey: CryptoBuffer; signatureVersion?: number; senderSigningKeyV2?: CryptoBuffer }; id: string }
   | { type: 'group_decrypt_skipped'; payload: { mk: string; headerN: number; ciphertext: CryptoBuffer; signature: string; senderSigningPublicKey: CryptoBuffer; signatureVersion?: number; senderSigningKeyV2?: CryptoBuffer }; id: string }
-  | { type: 'burner_dr_init_guest'; payload: { hostClassicalPk: CryptoBuffer; hostPqPk: CryptoBuffer; pqOnly?: boolean }; id: string }
-  | { type: 'burner_dr_init_host'; payload: { guestClassicalPk: CryptoBuffer; hostClassicalSk: CryptoBuffer; savedCt: CryptoBuffer; hostPqSk: CryptoBuffer; pqOnly?: boolean }; id: string }
+  | { type: 'burner_dr_init_guest'; payload: { hostPqPk: CryptoBuffer }; id: string }
+  | { type: 'burner_dr_init_host'; payload: { savedCt: CryptoBuffer; hostPqSk: CryptoBuffer }; id: string }
   | { type: 'burner_dr_encrypt'; payload: { state: BurnerDoubleRatchetState; plaintext: string | CryptoBuffer }; id: string }
   | { type: 'burner_dr_decrypt'; payload: { state: BurnerDoubleRatchetState; header: BurnerDoubleRatchetHeader; ciphertext: CryptoBuffer }; id: string }
   | { type: 'xchacha_seal'; payload: { keyB64: string; plaintext: string }; id: string }
@@ -689,26 +682,17 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const { password } = payload;
         const masterSeed = sodium.randombytes_buf(32);
         const stretchedSeed = await _stretchSeed(masterSeed);
-        const encryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("encryption")));
         const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const signingSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing")));
-        const signedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signed-pre-key")));
         const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
         const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
         
-        const encryptionKeyPair = sodium.crypto_box_seed_keypair(encryptionSeed);
         const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const signingKeyPair = sodium.crypto_sign_seed_keypair(signingSeed);
-        const signedPreKeyPair = sodium.crypto_box_seed_keypair(signedPreKeySeed);
         const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
         const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
         
         try {
           const encryptedPrivateKeys = await storePrivateKeys({
-            encryption: encryptionKeyPair.privateKey,
             pqEncryption: pqEncryptionKeyPair.privateKey,
-            signing: signingKeyPair.privateKey,
-            signedPreKey: signedPreKeyPair.privateKey,
             pqSignedPreKey: pqSignedPreKeyPair.privateKey,
             signingV2: signingV2KeyPair.secretKey,
             masterSeed: masterSeed
@@ -717,9 +701,8 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const phrase = entropyToMnemonic(masterSeed, wordlist);
           
           result = {
-              encryptionPublicKeyB64: exportPublicKey(encryptionKeyPair.publicKey),
               pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
-              signingPublicKeyB64: exportPublicKey(signingKeyPair.publicKey),
+              pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
               signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
               encryptedPrivateKeys,
               phrase
@@ -727,16 +710,10 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         } finally {
           sodium.memzero(masterSeed);
           sodium.memzero(stretchedSeed);
-          sodium.memzero(encryptionSeed);
           sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(signingSeed);
-          sodium.memzero(signedPreKeySeed);
           sodium.memzero(pqSignedPreKeySeed);
           sodium.memzero(signingV2Seed);
-          sodium.memzero(encryptionKeyPair.privateKey);
           sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(signingKeyPair.privateKey);
-          sodium.memzero(signedPreKeyPair.privateKey);
           sodium.memzero(pqSignedPreKeyPair.privateKey);
           sodium.memzero(signingV2KeyPair.secretKey);
         }
@@ -1171,51 +1148,35 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const masterSeed = mnemonicToEntropy(phrase, wordlist);
         const stretchedSeed = await _stretchSeed(masterSeed);
 
-        const encryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("encryption")));
         const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const signingSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing")));
-        const signedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signed-pre-key")));
         const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
         const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
         
-        const encryptionKeyPair = sodium.crypto_box_seed_keypair(encryptionSeed);
         const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const signingKeyPair = sodium.crypto_sign_seed_keypair(signingSeed);
-        const signedPreKeyPair = sodium.crypto_box_seed_keypair(signedPreKeySeed);
         const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
         const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
         
         try {
           const encryptedPrivateKeys = await storePrivateKeys({
-            encryption: encryptionKeyPair.privateKey,
             pqEncryption: pqEncryptionKeyPair.privateKey,
-            signing: signingKeyPair.privateKey,
-            signedPreKey: signedPreKeyPair.privateKey,
             pqSignedPreKey: pqSignedPreKeyPair.privateKey,
             signingV2: signingV2KeyPair.secretKey,
             masterSeed: masterSeed
           }, password);
 
           result = {
-            encryptionPublicKeyB64: exportPublicKey(encryptionKeyPair.publicKey),
             pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
-            signingPublicKeyB64: exportPublicKey(signingKeyPair.publicKey),
+            pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
             signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
             encryptedPrivateKeys,
           };
         } finally {
           sodium.memzero(masterSeed);
           sodium.memzero(stretchedSeed);
-          sodium.memzero(encryptionSeed);
           sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(signingSeed);
-          sodium.memzero(signedPreKeySeed);
           sodium.memzero(pqSignedPreKeySeed);
           sodium.memzero(signingV2Seed);
-          sodium.memzero(encryptionKeyPair.privateKey);
           sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(signingKeyPair.privateKey);
-          sodium.memzero(signedPreKeyPair.privateKey);
           sodium.memzero(pqSignedPreKeyPair.privateKey);
           sodium.memzero(signingV2KeyPair.secretKey);
         }
@@ -1226,37 +1187,26 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const masterSeed = mnemonicToEntropy(phrase, wordlist);
         const stretchedSeed = await _stretchSeed(masterSeed);
 
-        const encryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("encryption")));
         const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const signingSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing")));
-        const signedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signed-pre-key")));
         const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
         const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
         
-        const encryptionKeyPair = sodium.crypto_box_seed_keypair(encryptionSeed);
         const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const signingKeyPair = sodium.crypto_sign_seed_keypair(signingSeed);
-        const signedPreKeyPair = sodium.crypto_box_seed_keypair(signedPreKeySeed);
         const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
         const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
         
         try {
           const encryptedPrivateKeys = await storePrivateKeys({
-            encryption: encryptionKeyPair.privateKey,
             pqEncryption: pqEncryptionKeyPair.privateKey,
-            signing: signingKeyPair.privateKey,
-            signedPreKey: signedPreKeyPair.privateKey,
             pqSignedPreKey: pqSignedPreKeyPair.privateKey,
             signingV2: signingV2KeyPair.secretKey,
             masterSeed: masterSeed
           }, newPassword);
 
-          const pubEnc = exportPublicKey(encryptionKeyPair.publicKey);
           const pubPqEnc = exportPublicKey(pqEncryptionKeyPair.publicKey);
-          const pubSign = exportPublicKey(signingKeyPair.publicKey);
-          const pqKeyStr = pubPqEnc || "";
+          const signingKeyV2B64 = exportPublicKey(signingV2KeyPair.publicKey);
           
-          const messageString = `${identifier}:${timestamp}:${nonce}:${newPassword}:${encryptedPrivateKeys}:${pubEnc}:${pqKeyStr}:${pubSign}`;
+          const messageString = `${identifier}:${timestamp}:${nonce}:${newPassword}:${encryptedPrivateKeys}:${pubPqEnc}:${signingKeyV2B64}`;
           const messageBytes = new TextEncoder().encode(messageString);
           // [PQ-only 2026-10-23] Tanda tangan pemulihan hanya ML-DSA (domain
           // RECOVERY). Ed25519 dihapus bersama jalur verifikasi v1 di server.
@@ -1264,26 +1214,19 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           sodium.memzero(messageBytes);
 
           result = {
-            encryptionPublicKeyB64: pubEnc,
             pqEncryptionPublicKeyB64: pubPqEnc,
-            signingPublicKeyB64: pubSign,
-            signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
+            pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
+            signingPublicKeyV2B64: signingKeyV2B64,
             encryptedPrivateKeys,
             signatureV2B64: sodium.to_base64(signatureV2, sodium.base64_variants.URLSAFE_NO_PADDING)
           };
         } finally {
           sodium.memzero(masterSeed);
           sodium.memzero(stretchedSeed);
-          sodium.memzero(encryptionSeed);
           sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(signingSeed);
-          sodium.memzero(signedPreKeySeed);
           sodium.memzero(pqSignedPreKeySeed);
           sodium.memzero(signingV2Seed);
-          sodium.memzero(encryptionKeyPair.privateKey);
           sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(signingKeyPair.privateKey);
-          sodium.memzero(signedPreKeyPair.privateKey);
           sodium.memzero(pqSignedPreKeyPair.privateKey);
           sodium.memzero(signingV2KeyPair.secretKey);
         }
@@ -1429,26 +1372,17 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       case 'reEncryptBundleFromMasterKey': {
         const { masterKey, newPassword } = payload;
         const stretchedSeed = await _stretchSeed(masterKey instanceof Uint8Array ? masterKey : new Uint8Array(masterKey));
-        const encryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("encryption")));
         const pqEncryptionSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-encryption")));
-        const signingSeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing")));
-        const signedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signed-pre-key")));
         const pqSignedPreKeySeed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("pq-signed-pre-key")));
         const signingV2Seed = sodium.crypto_generichash(32, stretchedSeed, new Uint8Array(new TextEncoder().encode("signing-v2")));
 
-        const encryptionKeyPair = sodium.crypto_box_seed_keypair(encryptionSeed);
         const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqEncryptionSeed);
-        const signingKeyPair = sodium.crypto_sign_seed_keypair(signingSeed);
-        const signedPreKeyPair = sodium.crypto_box_seed_keypair(signedPreKeySeed);
         const pqSignedPreKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqSignedPreKeySeed);
         const signingV2KeyPair = mlDsaKeygen(signingV2Seed);
 
         try {
           const encryptedPrivateKeys = await storePrivateKeys({
-            encryption: encryptionKeyPair.privateKey,
             pqEncryption: pqEncryptionKeyPair.privateKey,
-            signing: signingKeyPair.privateKey,
-            signedPreKey: signedPreKeyPair.privateKey,
             pqSignedPreKey: pqSignedPreKeyPair.privateKey,
             signingV2: signingV2KeyPair.secretKey,
             masterSeed: masterKey instanceof Uint8Array ? masterKey : new Uint8Array(masterKey),
@@ -1456,23 +1390,17 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
           result = {
             encryptedPrivateKeys,
-            encryptionPublicKeyB64: exportPublicKey(encryptionKeyPair.publicKey),
             pqEncryptionPublicKeyB64: exportPublicKey(pqEncryptionKeyPair.publicKey),
-            signingPublicKeyB64: exportPublicKey(signingKeyPair.publicKey),
+            pqSignedPreKeyPublicKeyB64: exportPublicKey(pqSignedPreKeyPair.publicKey),
             signingPublicKeyV2B64: exportPublicKey(signingV2KeyPair.publicKey),
           };
         } finally {
           try { sodium.memzero(masterKey); } catch {}
           sodium.memzero(stretchedSeed);
-          sodium.memzero(encryptionSeed);          sodium.memzero(pqEncryptionSeed);
-          sodium.memzero(signingSeed);
-          sodium.memzero(signedPreKeySeed);
+          sodium.memzero(pqEncryptionSeed);
           sodium.memzero(pqSignedPreKeySeed);
           sodium.memzero(signingV2Seed);
-          sodium.memzero(encryptionKeyPair.privateKey);
           sodium.memzero(pqEncryptionKeyPair.privateKey);
-          sodium.memzero(signingKeyPair.privateKey);
-          sodium.memzero(signedPreKeyPair.privateKey);
           sodium.memzero(pqSignedPreKeyPair.privateKey);
           sodium.memzero(signingV2KeyPair.secretKey);
         }
@@ -1536,7 +1464,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const masterSeedBytes = new Uint8Array(masterSeed);
         const storageKey = sodium.crypto_generichash(32, masterSeedBytes, new Uint8Array(new TextEncoder().encode("otpk-storage")));
         
-        const batch: Array<{ keyId: number, publicKey: string, pqPublicKey: string, encryptedPrivateKey: Uint8Array }> = [];
+        const batch: Array<{ keyId: number, pqPublicKey: string, encryptedPrivateKey: Uint8Array }> = [];
         for (let i = 0; i < count; i++) {
           const keyId = startId + i;
           
@@ -1551,9 +1479,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           new DataView(idBytes.buffer).setUint32(0, keyId, true);
           seedInput.set(idBytes, masterSeedBytes.length + 4);
 
-          const keySeed = sodium.crypto_generichash(32, seedInput, null);
-          const keyPair = sodium.crypto_box_seed_keypair(keySeed);
-          
           // Generate PQ keypair
           const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4);
           pqSeedInput.set(masterSeedBytes);
@@ -1566,7 +1491,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           // NOTE: Array.from (number[]) wajib — JSON.stringify(Uint8Array) menghasilkan
           // objek {"0":..} yang tidak kompatibel dengan parser di sisi x3dh_recipient.
           const privateKeysJson = JSON.stringify({
-            classical: Array.from(keyPair.privateKey),
             pq: Array.from(pqKeyPair.privateKey)
           });
           const privateKeysBytes = new TextEncoder().encode(privateKeysJson);
@@ -1582,13 +1506,10 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           
           batch.push({
             keyId,
-            publicKey: sodium.to_base64(keyPair.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING),
             pqPublicKey: sodium.to_base64(pqKeyPair.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING),
             encryptedPrivateKey: combined
           });
           
-          sodium.memzero(keySeed);
-          sodium.memzero(keyPair.privateKey);
           sodium.memzero(pqKeySeed);
           sodium.memzero(pqKeyPair.privateKey);
           sodium.memzero(privateKeysBytes);
@@ -2029,15 +1950,14 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'group_ratchet_encrypt': {
-        const { serializedState, plaintext, signingPrivateKey, signingV2PrivateKey } = payload;
+        const { serializedState, plaintext, signingV2PrivateKey } = payload;
         const CKBytes = b64ToBytes(serializedState.CK);
         if (!CKBytes) throw new Error("Invalid Group Chain Key");
         const plaintextBytes = typeof plaintext === 'string' ? new TextEncoder().encode(plaintext) : new Uint8Array(plaintext);
 
         let newCK: Uint8Array | null = null;
         let mk: Uint8Array | null = null;
-        const signingKeyBytes = new Uint8Array(signingPrivateKey);
-        const signingV2KeyBytes = signingV2PrivateKey ? new Uint8Array(signingV2PrivateKey) : null;
+        const signingV2KeyBytes = new Uint8Array(signingV2PrivateKey);
         
         try {
             [newCK, mk] = await kdfChain(CKBytes);
@@ -2064,9 +1984,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
             // [PQ-only 2026-10-23] Tanda tangan v4 WAJIB ML-DSA-65; jalur
             // Ed25519 (`sigV: 1`) dihapus.
-            if (!signingV2KeyBytes) {
-                throw new Error('Group ratchet encrypt: signingKeyV2 wajib (PQ-only)');
-            }
             const signature = mlDsaSign(dataToSign, signingV2KeyBytes, PQ_V2_DOMAINS.GROUP);
 
             result = {
@@ -2081,7 +1998,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             if (CKBytes) sodium.memzero(CKBytes);
             if (newCK) sodium.memzero(newCK);
             if (mk) sodium.memzero(mk);
-            if (signingKeyBytes) sodium.memzero(signingKeyBytes);
             if (signingV2KeyBytes) sodium.memzero(signingV2KeyBytes);
             if (plaintextBytes) sodium.memzero(plaintextBytes); 
         }
@@ -2220,7 +2136,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       case 'burner_dr_init_guest': {
         // [PQ-only 2026-10-23] Burner v1 (X25519 || X-Wing) dihapus; root key
         // murni X-Wing dan `pqOnly` tidak lagi dibaca.
-        const { hostPqPk } = payload as { hostClassicalPk?: CryptoBuffer; hostPqPk: CryptoBuffer; pqOnly?: boolean };
+        const { hostPqPk } = payload;
         const hPQPK = new Uint8Array(hostPqPk);
 
         const pqKeypair = sodium.crypto_kem_xwing_keypair();
@@ -2239,7 +2155,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             Ns: 0, Nr: 0, PN: 0
           };
 
-          result = { state, guestClassicalPk: '', burnerVersion: 2 };
+          result = { state };
 
           sodium.memzero(KDF);
           sodium.memzero(pqResult.sharedSecret);
@@ -2252,7 +2168,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
       case 'burner_dr_init_host': {
         // [PQ-only 2026-10-23] Sisi host juga X-Wing murni.
-        const { savedCt, hostPqSk } = payload as { guestClassicalPk?: CryptoBuffer; hostClassicalSk?: CryptoBuffer; savedCt: CryptoBuffer; hostPqSk: CryptoBuffer; pqOnly?: boolean };
+        const { savedCt, hostPqSk } = payload;
         const ct = new Uint8Array(savedCt);
         const hPQSK = new Uint8Array(hostPqSk);
 
@@ -2272,7 +2188,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             skippedKeys: {}
           };
 
-          result = { state, burnerVersion: 2 };
+          result = { state };
 
           sodium.memzero(KDF);
           sodium.memzero(pqSharedSecret);

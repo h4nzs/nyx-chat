@@ -34,7 +34,7 @@ export async function resolveCanonicalProfileIdentity(conversationId: string, ra
 }
 import {
   decryptMessage,
-  getMyEncryptionKeyPair,
+  getMyPqIdentityKeyB64,
   deriveSessionKeyAsRecipient,
   storeRatchetStateSecurely,
   retrieveRatchetStateSecurely
@@ -397,7 +397,6 @@ export async function decryptMessageObject(
                         throw new Error('X3DH v2: kunci verifikasi inisiator tidak cocok dengan bundle peer');
                     }
 
-                    const myIdentityKeyPair = await getMyEncryptionKeyPair();
                     const { getPqEncryptionKeyPair, getPqSignedPreKeyPair } = useAuthStore.getState();
 
                     const myPqIdentityKeyPair = await getPqEncryptionKeyPair();
@@ -724,7 +723,7 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                               try {
                                   const bundle = await fetchPreKeyBundle(senderId);
                                   
-                                  if (existingKey && bundle.identityKey !== existingKey) {
+                                  if (existingKey && bundle.pqIdentityKey !== existingKey) {
                                       // The sender has finished uploading their new keys!
                                       // Establish a new session proactively so we have their new identity key cached
                                       await establishSessionFromPreKeyBundle(bundle, senderId);
@@ -770,10 +769,8 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
 
               if (data.type === 'GROUP_KEY_DISTRIBUTION' || data.type === 'GROUP_KEY') {
                   try {
-                      const { getMyEncryptionKeyPair, getSodiumLib, storeReceivedSessionKey } = await import('@utils/crypto');
-                      const sodium = await getSodiumLib();
-                      const { publicKey } = await getMyEncryptionKeyPair();
-                      const myIdentityKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+                      const { getMyPqIdentityKeyB64, storeReceivedSessionKey } = await import('@utils/crypto');
+                      const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
 
                       // Abaikan paket distribusi jika secara eksplisit ditujukan untuk perangkat lain
                       if (data.targetDeviceKey && data.targetDeviceKey !== myIdentityKeyB64) {

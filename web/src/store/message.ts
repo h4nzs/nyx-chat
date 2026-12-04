@@ -21,7 +21,7 @@ import {
   encryptFile, 
   ensureGroupSession,
   establishSessionFromPreKeyBundle, 
-  getMyEncryptionKeyPair, 
+  getMyPqIdentityKeyB64, 
   deriveSessionKeyAsRecipient,
   storeRatchetStateSecurely,
   retrieveRatchetStateSecurely,
@@ -1887,10 +1887,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                       }
                       console.debug('[Offline Sync] Memproses Kunci Distribusi untuk conversation:', message.conversationId || payload.conversationId);
 
-                      const { getMyEncryptionKeyPair, getSodiumLib } = await import('@utils/crypto');
-                      const sodium = await getSodiumLib();
-                      const { publicKey } = await getMyEncryptionKeyPair();
-                      const myIdentityKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+                      const { getMyPqIdentityKeyB64 } = await import('@utils/crypto');
+                      const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
 
                       const myId = useAuthStore.getState().user?.id;
                       const myDistributions = payload.distributions?.filter((d: { targetUserId?: string; userId: string; encryptedKey?: string; key?: string; senderDeviceKey?: string; targetDeviceKey?: string; }) => 
@@ -1945,13 +1943,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                         let myIdentityKeyB64: string | null = null;
                         if (targetKey || targetIdentityKey) {
                             try {
-                                const [{ getMyEncryptionKeyPair }, { getSodium }] = await Promise.all([
-                                    import('@utils/crypto'),
-                                    import('@lib/sodiumInitializer')
-                                ]);
-                                const sodium = await getSodium();
-                                const { publicKey } = await getMyEncryptionKeyPair();
-                                myIdentityKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+                                const { getMyPqIdentityKeyB64 } = await import('@utils/crypto');
+                                myIdentityKeyB64 = await getMyPqIdentityKeyB64();
                             } catch {
                                 myIdentityKeyB64 = null;
                             }
@@ -2271,10 +2264,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               try {
                 const payload = JSON.parse(message.content || '{}') as SystemMessagePayload;
                 if (payload.type === 'GROUP_KEY_DISTRIBUTION' || payload.type === 'GROUP_KEY') {
-                  const { getMyEncryptionKeyPair, getSodiumLib, storeReceivedSessionKey } = await import('@utils/crypto');
-                  const sodium = await getSodiumLib();
-                  const { publicKey } = await getMyEncryptionKeyPair();
-                  const myIdentityKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+                  const { getMyPqIdentityKeyB64, storeReceivedSessionKey } = await import('@utils/crypto');
+                  const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
                   const myId = useAuthStore.getState().user?.id;
                   const myDistributions = payload.distributions?.filter((d: { targetUserId?: string; userId: string; encryptedKey?: string; key?: string; senderDeviceKey?: string; targetDeviceKey?: string; }) =>
                       (d.targetUserId === myId || d.userId === myId) &&
@@ -2773,10 +2764,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               cleanUpOptimisticBubble(); // ✅ Bersihkan
               try {
                   const gk = silentPayload.groupKey;
-                  const { getMyEncryptionKeyPair, getSodiumLib, storeReceivedSessionKey } = await import('@utils/crypto');
-                  const sodium = await getSodiumLib();
-                  const { publicKey } = await getMyEncryptionKeyPair();
-                  const myIdentityKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+                  const { getMyPqIdentityKeyB64, storeReceivedSessionKey } = await import('@utils/crypto');
+                  const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
                   // Abaikan paket yang ditujukan untuk perangkat lain.
                   if (gk.targetDeviceKey && gk.targetDeviceKey !== myIdentityKeyB64) {
                       return null;

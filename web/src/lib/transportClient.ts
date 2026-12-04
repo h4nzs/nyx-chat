@@ -1065,8 +1065,8 @@ export async function emitGroupKeyRequest(conversationId: string, targetSenderId
   const state = useAuthStore.getState();
   const myId = state.user?.id;
   
-  const { getEncryptionKeyPair } = state;
-  const { publicKey } = await getEncryptionKeyPair();
+  const { getPqEncryptionKeyPair } = state;
+  const { publicKey } = await getPqEncryptionKeyPair();
   const { getSodiumLib, resolvePseudonymToUserId } = await import('../utils/crypto');
   const sodium = await getSodiumLib();
   const myPublicKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);

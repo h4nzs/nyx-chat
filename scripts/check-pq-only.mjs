@@ -10,10 +10,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..');
 const baselinePath = path.join(here, 'pq-only-baseline.json');
 const exceptionsPath = path.join(here, 'pq-only-exceptions.json');
-// `hybrid-v2-identity` = primitif klasik yang masih DIBUTUHKAN oleh format v2
-// yang frozen (identitas X25519 yang diikat transkrip X3DH v2) atau oleh kolom
-// bundle/DB yang belum nullable. Bukan jalur baca v1.
-const EXCEPTION_TIERS = new Set(['legacy-v1-fallback', 'tier-b', 'hybrid-v2-identity']);
+// Pass-19 Bagian C: tidak ada lagi primitif klasik di jalur kripto, jadi tier
+// `hybrid-v2-identity` dihapus. Tier yang tersisa hanya untuk kode legacy.
+const EXCEPTION_TIERS = new Set(['legacy-v1-fallback', 'tier-b']);
 
 const ROOTS = ['web/src', 'server/src', 'packages/shared/src'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', '__tests__', 'target', 'vendor']);

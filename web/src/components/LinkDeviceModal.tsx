@@ -49,9 +49,7 @@ interface PendingLink {
    * dialamatkan dan opsi riwayat harus disembunyikan, bukan gagal diam-diam.
    */
   pqPublicKey?: string;
-  signingKey?: string;
   signingKeyV2?: string;
-  publicKey?: string;
   /** Token QR yang dipakai claim — kunci pencarian rahasia `s`. */
   token?: string;
   /**
@@ -163,8 +161,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
         pendingId?: unknown;
         deviceName?: unknown;
         pqPublicKey?: unknown;
-        publicKey?: unknown;
-        signingKey?: unknown;
         signingKeyV2?: unknown;
         linkToken?: unknown;
         linkTag?: unknown;
@@ -176,8 +172,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
         : t('settings:sessions_page.link_unknown_device');
       const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
       const pqPublicKey = str(data.pqPublicKey);
-      const publicKey = str(data.publicKey);
-      const signingKey = str(data.signingKey);
       const signingKeyV2 = str(data.signingKeyV2);
       const token = str(data.linkToken);
       const linkTag = str(data.linkTag);
@@ -190,14 +184,12 @@ export default function LinkDeviceModal({ onClose }: Props) {
         const tagOk = Boolean(
           secret &&
           token &&
-          publicKey &&
-          signingKey &&
+          pqPublicKey &&
+          signingKeyV2 &&
           linkTag &&
           (await verifyLinkTag(secret, {
             token,
-            publicKey,
             pqPublicKey,
-            signingKey,
             signingKeyV2,
           }, linkTag))
         );
@@ -207,8 +199,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
             pendingId,
             deviceName,
             ...(pqPublicKey ? { pqPublicKey } : {}),
-            ...(publicKey ? { publicKey } : {}),
-            ...(signingKey ? { signingKey } : {}),
             ...(signingKeyV2 ? { signingKeyV2 } : {}),
             ...(token ? { token } : {}),
             ...(linkTag ? { tag: linkTag } : {}),
@@ -262,10 +252,8 @@ export default function LinkDeviceModal({ onClose }: Props) {
             linkSecret: item.token ? secretsRef.current.get(item.token) : undefined,
             transcript: {
               token: item.token ?? '',
-              publicKey: item.publicKey ?? '',
-              pqPublicKey: item.pqPublicKey,
-              signingKey: item.signingKey ?? '',
-              signingKeyV2: item.signingKeyV2,
+              pqPublicKey: item.pqPublicKey ?? '',
+              signingKeyV2: item.signingKeyV2 ?? '',
             },
             linkTag: item.tag ?? '',
             onProgress: (label) => setHistoryPhase(label === 'ready' ? null : label),

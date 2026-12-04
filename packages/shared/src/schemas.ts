@@ -62,19 +62,16 @@ export const ParticipantSchema = z.object({
   userId: UserIdSchema.optional(),
   user: z.object({
     id: UserIdSchema,
-    publicKey: z.string().optional(),
     pqPublicKey: z.string().optional(),
-    signingKey: z.string().optional(),
+    signingKeyV2: z.string().nullable().optional(),
   }).passthrough().optional(),
   encryptedProfile: Base64StringSchema.nullable().optional(),
-  publicKey: z.string().optional(),
   pqPublicKey: z.string().optional(),
-  signingKey: z.string().optional(),
+  signingKeyV2: z.string().nullable().optional(),
   devices: z.array(z.object({
     id: z.string(),
-    publicKey: z.string(),
     pqPublicKey: z.string().nullable().optional(),
-    signingKey: z.string().optional()
+    signingKeyV2: z.string().nullable().optional()
   })).optional(),
   role: z.enum(["ADMIN", "MEMBER", "admin", "member"]),
   isPinned: z.boolean().optional()

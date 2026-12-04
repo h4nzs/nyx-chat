@@ -153,7 +153,7 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
   };
 
   const handleVerifySecurity = async () => {
-    if (!user?.publicKey) {
+    if (!user?.pqPublicKey) {
       setError(t('modals:user_info.errors.no_keys'));
       return;
     }
@@ -161,22 +161,21 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
     try {
       const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy');
       const { computeSafetyNumberParts } = await import('@utils/safetyNumber');
-      const { getEncryptionKeyPair, getPqEncryptionKeyPair, getSigningPrivateKey } = useAuthStore.getState();
+      const { getPqEncryptionKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
 
-      const keyPair = await getEncryptionKeyPair();
-      if (!keyPair || !keyPair.publicKey) {
+      const pqKeyPair = await getPqEncryptionKeyPair();
+      if (!pqKeyPair || !pqKeyPair.publicKey) {
         throw new Error(t('modals:user_info.errors.my_key_missing'));
       }
-      
-      const pqKeyPair = await getPqEncryptionKeyPair().catch(() => null);
-      const mySigningKey = await getSigningPrivateKey();
+      const signingV2 = await getSigningV2KeyPair();
+      if (!signingV2 || !signingV2.publicKey) {
+        throw new Error(t('modals:user_info.errors.my_key_missing'));
+      }
 
-      // FIXED: user as ProfileUser
       const { myPublicKeyCombined, theirPublicKeyCombined } = await computeSafetyNumberParts(
-        keyPair.publicKey,
-        pqKeyPair?.publicKey || null,
-        mySigningKey,
-        user as ProfileUser & { publicKey: string }
+        pqKeyPair.publicKey,
+        signingV2.publicKey,
+        user
       );
 
       const sn = await generateSafetyNumber(myPublicKeyCombined, theirPublicKeyCombined);
@@ -305,7 +304,7 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
       }}
           isVerified={isAlreadyVerified}
           hasPeerPQ={!!user.pqPublicKey}
-          hasPeerSigning={!!user.signingKey}
+          hasPeerSigning={!!user.signingKeyV2}
         />
       )}
     </>

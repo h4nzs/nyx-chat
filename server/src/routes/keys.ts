@@ -40,13 +40,10 @@ import {
 import {
   buildBundleV2Message,
   BUNDLE_V2_FIELD_LENGTHS,
-  CRYPTO_VERSION_V2,
   ML_DSA_65_SIGNATURE_BYTES,
   PQ_V2_DOMAINS,
 } from '@nyx/shared'
 import { verifyMlDsaSignature } from '../utils/mlDsa.js'
-// [docs/35 Fase 8 residual] Penghitung pemakaian jalur v1 (tanpa identitas).
-import { LEGACY_V1_USAGE, incCounter } from '../utils/metrics.js'
 
 // === Kuota harian konsumsi OTPK per pasangan (requester, target) ===
 // Lua INCR+EXPIRE atomik — pola yang sama dengan limiter lain di repo.
@@ -76,9 +73,7 @@ router.post(
   requireAuth,
   zodValidate({
     body: z.object({
-      identityKey: z.string().regex(base64UrlRegex, 'Invalid identity key format'),
       pqIdentityKey: z.string().regex(base64UrlRegex, 'Invalid pq identity key format'),
-      signingKey: z.string().regex(base64UrlRegex, 'Invalid signing key format'),
       // [Temuan #2] Salinan encryptedPrivateKey terbaru — sinkron dengan bundle
       // yang diupload. Opsional di skema agar client lama tidak rusak; handler
       // tetap menimpa kolom device setiap kali field dikirim.
@@ -89,15 +84,10 @@ router.post(
       // Opsional: klien lama tetap jalan, rotasinya tidak tercatat (`no_identifier`).
       usernameHash: z.string().regex(base64UrlRegex, 'Invalid identifier format').optional(),
       signedPreKey: z.object({
-        key: z.string().regex(base64UrlRegex, 'Invalid pre-key format'),
         pqKey: z.string().regex(base64UrlRegex, 'Invalid pq pre-key format'),
-        signature: z.string().regex(base64UrlRegex, 'Invalid signature format')
       }),
-      // [docs/35 Fase 1.3] Material bundle v2 (opsional agar klien lama tetap jalan).
-      // Bila `signingKeyV2` ADA, `signatureV2` wajib — diverifikasi di handler.
-      signingKeyV2: z.string().regex(base64UrlRegex, 'Invalid v2 signing key format').optional(),
-      signatureV2: z.string().regex(base64UrlRegex, 'Invalid v2 signature format').optional(),
-      cryptoVersion: z.number().int().min(1).max(2).optional()
+      signingKeyV2: z.string().regex(base64UrlRegex, 'Invalid v2 signing key format'),
+      signatureV2: z.string().regex(base64UrlRegex, 'Invalid v2 signature format')
     })
   }),
   async (req, res, next) => {
@@ -113,69 +103,38 @@ router.post(
       // `identityKey('cache:keys:bundle', userId)` melempar
       // "identityKey is not a function" dan cache pre-key TIDAK pernah
       // di-invalidate (peer menerima bundle basi sampai TTL 1 jam habis).
-      const {
-        identityKey: identityKeyB64,
-        pqIdentityKey,
-        signedPreKey,
-        signingKey,
-        signingKeyV2,
-        signatureV2,
-        usernameHash
-      } = req.body;
+      const { pqIdentityKey, signedPreKey, signingKeyV2, signatureV2, usernameHash } = req.body;
 
-      // [docs/35 Fase 1.3] Verifikasi bundle v2 SEBELUM menyentuh DB. Kehadiran
-      // salah satu field v2 mewajibkan keduanya; server hanya menyimpan setelah
-      // tanda tangan ML-DSA-65 atas seluruh material kunci terbukti sah.
-      let v2Bundle: { signingKeyV2: Buffer<ArrayBuffer>; signatureV2: Buffer<ArrayBuffer>; cryptoVersion: number } | null = null;
-      if (signingKeyV2 !== undefined || signatureV2 !== undefined) {
-        if (!signingKeyV2 || !signatureV2) {
-          throw new ApiError(400, 'Bundle v2 tidak lengkap.');
-        }
-        const identityBuf = Buffer.from(identityKeyB64, 'base64url');
-        const pqIdentityBuf = pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null;
-        const signedPreKeyBuf = Buffer.from(signedPreKey.key, 'base64url');
-        const pqSignedPreKeyBuf = signedPreKey.pqKey ? Buffer.from(signedPreKey.pqKey, 'base64url') : null;
-        const signingKeyV2Buf = Buffer.from(signingKeyV2, 'base64url');
-        const signatureV2Buf = Buffer.from(signatureV2, 'base64url');
-        if (
-          identityBuf.length !== BUNDLE_V2_FIELD_LENGTHS.identityKey ||
-          !pqIdentityBuf ||
-          pqIdentityBuf.length !== BUNDLE_V2_FIELD_LENGTHS.pqIdentityKey ||
-          signedPreKeyBuf.length !== BUNDLE_V2_FIELD_LENGTHS.signedPreKey ||
-          !pqSignedPreKeyBuf ||
-          pqSignedPreKeyBuf.length !== BUNDLE_V2_FIELD_LENGTHS.pqSignedPreKey ||
-          signingKeyV2Buf.length !== BUNDLE_V2_FIELD_LENGTHS.signingKeyV2 ||
-          signatureV2Buf.length !== ML_DSA_65_SIGNATURE_BYTES
-        ) {
-          throw new ApiError(400, 'Ukuran material bundle v2 tidak valid.');
-        }
-        const message = buildBundleV2Message({
-          identityKey: identityBuf,
-          pqIdentityKey: pqIdentityBuf,
-          signedPreKey: signedPreKeyBuf,
-          pqSignedPreKey: pqSignedPreKeyBuf,
-          signingKeyV2: signingKeyV2Buf,
-        });
-        if (
-          !verifyMlDsaSignature({
-            signature: signatureV2Buf,
-            message,
-            publicKey: signingKeyV2Buf,
-            domain: PQ_V2_DOMAINS.BUNDLE,
-          })
-        ) {
-          throw new ApiError(400, 'Tanda tangan bundle v2 tidak valid.');
-        }
-        v2Bundle = {
-          signingKeyV2: signingKeyV2Buf,
-          signatureV2: signatureV2Buf,
-          cryptoVersion: CRYPTO_VERSION_V2,
-        };
+      // [docs/35 Fase 1.3] Verifikasi bundle v2 SEBELUM menyentuh DB: server
+      // hanya menyimpan setelah tanda tangan ML-DSA-65 atas seluruh material
+      // kunci terbukti sah.
+      const pqIdentityBuf = Buffer.from(pqIdentityKey, 'base64url');
+      const pqSignedPreKeyBuf = Buffer.from(signedPreKey.pqKey, 'base64url');
+      const signingKeyV2Buf = Buffer.from(signingKeyV2, 'base64url');
+      const signatureV2Buf = Buffer.from(signatureV2, 'base64url');
+      if (
+        pqIdentityBuf.length !== BUNDLE_V2_FIELD_LENGTHS.pqIdentityKey ||
+        pqSignedPreKeyBuf.length !== BUNDLE_V2_FIELD_LENGTHS.pqSignedPreKey ||
+        signingKeyV2Buf.length !== BUNDLE_V2_FIELD_LENGTHS.signingKeyV2 ||
+        signatureV2Buf.length !== ML_DSA_65_SIGNATURE_BYTES
+      ) {
+        throw new ApiError(400, 'Ukuran material bundle v2 tidak valid.');
       }
-
-      // Bundle tanpa material v2 = klien v1 masih mempublikasikan pre-key.
-      // Selama angka ini bergerak, `signatureV2`/jalur v1 belum boleh dihapus.
-      if (!v2Bundle) incCounter(LEGACY_V1_USAGE, { path: 'prekey-bundle' });
+      const message = buildBundleV2Message({
+        pqIdentityKey: pqIdentityBuf,
+        pqSignedPreKey: pqSignedPreKeyBuf,
+        signingKeyV2: signingKeyV2Buf,
+      });
+      if (
+        !verifyMlDsaSignature({
+          signature: signatureV2Buf,
+          message,
+          publicKey: signingKeyV2Buf,
+          domain: PQ_V2_DOMAINS.BUNDLE,
+        })
+      ) {
+        throw new ApiError(400, 'Tanda tangan bundle v2 tidak valid.');
+      }
 
       // [docs/30 §30.5 WS-A] Material identitas SEBELUM update — dasar keputusan
       // "kunci benar-benar berubah" (upload ulang bundle yang sama bukan rotasi).
@@ -199,35 +158,24 @@ router.post(
         await tx.preKeyBundle.upsert({
           where: { deviceId },
           update: {
-            identityKey: Buffer.from(identityKeyB64, 'base64url'),
-            pqIdentityKey: pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null,
-            key: Buffer.from(signedPreKey.key, 'base64url'),
-            pqKey: signedPreKey.pqKey ? Buffer.from(signedPreKey.pqKey, 'base64url') : null,
-            signature: Buffer.from(signedPreKey.signature, 'base64url'),
-            ...(v2Bundle ? { signatureV2: v2Bundle.signatureV2 } : {})
+            pqIdentityKey: pqIdentityBuf,
+            pqKey: pqSignedPreKeyBuf,
+            signatureV2: signatureV2Buf,
           },
           create: {
             deviceId,
-            identityKey: Buffer.from(identityKeyB64, 'base64url'),
-            pqIdentityKey: pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null,
-            key: Buffer.from(signedPreKey.key, 'base64url'),
-            pqKey: signedPreKey.pqKey ? Buffer.from(signedPreKey.pqKey, 'base64url') : null,
-            signature: Buffer.from(signedPreKey.signature, 'base64url'),
-            ...(v2Bundle ? { signatureV2: v2Bundle.signatureV2 } : {})
+            pqIdentityKey: pqIdentityBuf,
+            pqKey: pqSignedPreKeyBuf,
+            signatureV2: signatureV2Buf,
           }
         });
 
-        // 3. Perbarui Identitas Perangkat (Konversi aman dari base64 ke Buffer)
+        // 3. Perbarui identitas perangkat (satu identitas PQ per perangkat).
         await tx.device.update({
           where: { id: deviceId },
           data: {
-            ...(identityKeyB64 !== undefined && { publicKey: Buffer.from(identityKeyB64, 'base64url') }),
-            ...(pqIdentityKey !== undefined && { pqPublicKey: pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null }),
-            ...(signingKey !== undefined && { signingKey: Buffer.from(signingKey, 'base64url') }),
-            // [docs/35 Fase 1.3] Material v2 (ML-DSA-65) — hanya ditulis bila
-            // upload membawa bundle v2 yang sudah lolos verifikasi; upload v1
-            // tidak menurunkan (menghapus) material v2 yang sudah ada.
-            ...(v2Bundle && { signingKeyV2: v2Bundle.signingKeyV2, cryptoVersion: v2Bundle.cryptoVersion }),
+            pqPublicKey: pqIdentityBuf,
+            signingKeyV2: signingKeyV2Buf,
             // [Temuan #2] Sinkronkan salinan encryptedPrivateKey server SETIAP
             // upload bundle — mencegah login blind di device baru menerima
             // bundle basi dari identitas lama.
@@ -241,15 +189,15 @@ router.post(
       // log (kegagalannya fail-visible lewat `nyx_kt_writes_total{result}`).
       if (
         identityKeysChanged(previousIdentity, {
-          pqIdentityKey: pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null,
-          signingKeyV2: v2Bundle?.signingKeyV2
+          pqIdentityKey: pqIdentityBuf,
+          signingKeyV2: signingKeyV2Buf,
         })
       ) {
         void publishIdentityKeyChange({
           userId: authUser.id,
           usernameHash,
-          pqIdentityKey: pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null,
-          signingKeyV2: v2Bundle?.signingKeyV2 ?? null
+          pqIdentityKey: pqIdentityBuf,
+          signingKeyV2: signingKeyV2Buf,
         });
       }
 
@@ -278,8 +226,7 @@ router.post(
     body: z.object({
       keys: z.array(z.object({
         keyId: z.number(),
-        publicKey: z.string().regex(base64UrlRegex, 'Must be base64url'),
-        pqPublicKey: z.string().regex(base64UrlRegex, 'Must be base64url').optional()
+        pqPublicKey: z.string().regex(base64UrlRegex, 'Must be base64url'),
       })).min(1).max(100)
     })
   }),
@@ -293,11 +240,10 @@ router.post(
       const { keys } = req.body;
 
       await prisma.oneTimePreKey.createMany({
-        data: keys.map((k: { keyId: number; publicKey: string; pqPublicKey?: string }) => ({
+        data: keys.map((k: { keyId: number; pqPublicKey: string }) => ({
           deviceId,
           keyId: k.keyId,
-          publicKey: Buffer.from(k.publicKey, 'base64url'),
-          pqPublicKey: k.pqPublicKey ? Buffer.from(k.pqPublicKey, 'base64url') : null
+          pqPublicKey: Buffer.from(k.pqPublicKey, 'base64url'),
         })),
         skipDuplicates: true
       })
@@ -462,7 +408,7 @@ router.post(
       if (missingUserIds.length > 0) {
         const devices = await prisma.device.findMany({
           where: { userId: { in: missingUserIds } },
-          select: { id: true, userId: true, publicKey: true, pqPublicKey: true, signingKey: true, signingKeyV2: true }
+          select: { id: true, userId: true, pqPublicKey: true, signingKeyV2: true }
         });
 
         const dbResults = new Map<string, Record<string, unknown>[]>();
@@ -471,8 +417,6 @@ router.post(
         }
 
         for (const device of devices) {
-          if (!device.signingKey || !device.publicKey) continue;
-
           const bundle = toPublicDeviceBundle(device);
 
           const arr = dbResults.get(device.userId) || [];
@@ -557,8 +501,6 @@ router.post(
         });
 
         for (const device of devices) {
-          if (!device.signingKey || !device.publicKey) continue;
-
           const template = toDeviceTemplate(device) as unknown as Record<string, unknown>;
 
           // Cache individually
@@ -629,14 +571,10 @@ router.get(
 
       const initiatorRecord = await prisma.sessionKey.findFirst({
         where: { conversationId, sessionId, isInitiator: true },
-        include: { device: { select: { id: true, publicKey: true, signingKey: true } } }
+        include: { device: { select: { id: true, signingKeyV2: true } } }
       })
 
-      if (!initiatorRecord?.device?.publicKey) {
-        return res.status(404).json({ error: "Initiator's public key could not be found." })
-      }
-
-      if (!initiatorRecord.device.signingKey) {
+      if (!initiatorRecord?.device?.signingKeyV2) {
         return res.status(404).json({ error: "Initiator's signing key could not be found." })
       }
 
@@ -644,7 +582,7 @@ router.get(
         // FIX 5: Konversi encryptedKey ke Base64
         encryptedKey: Buffer.isBuffer(keyRecord.encryptedKey) || keyRecord.encryptedKey instanceof Uint8Array ? Buffer.from(keyRecord.encryptedKey).toString('base64url') : String(keyRecord.encryptedKey),
         initiatorCiphertextsStr: Buffer.from(keyRecord.initiatorCiphertexts!).toString('base64url'),
-        initiatorSigningKey: Buffer.from(initiatorRecord.device.signingKey).toString('base64url')
+        initiatorSigningKeyV2: Buffer.from(initiatorRecord.device.signingKeyV2).toString('base64url')
       })
     } catch (e) { next(e) }
   }

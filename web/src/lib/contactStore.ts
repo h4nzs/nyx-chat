@@ -116,7 +116,7 @@ async function decryptRow(row: ContactRow): Promise<ContactRecord | null> {
             userId: parsed.userId,
             conversationId: typeof parsed.conversationId === 'string' ? parsed.conversationId : null,
             encryptedProfile: typeof parsed.encryptedProfile === 'string' ? parsed.encryptedProfile : null,
-            publicKey: typeof parsed.publicKey === 'string' ? parsed.publicKey : undefined,
+            pqPublicKey: typeof parsed.pqPublicKey === 'string' ? parsed.pqPublicKey : undefined,
             firstSeenAt: typeof parsed.firstSeenAt === 'number' ? parsed.firstSeenAt : rowUpdatedAt,
             lastSeenAt: typeof parsed.lastSeenAt === 'number' ? parsed.lastSeenAt : rowUpdatedAt,
             alias: typeof parsed.alias === 'string' ? parsed.alias : undefined,
@@ -170,7 +170,7 @@ export async function upsertContact(input: {
     userId: string;
     conversationId?: string | null;
     encryptedProfile?: string | null;
-    publicKey?: string;
+    pqPublicKey?: string;
     alias?: string;
     blocked?: boolean;
 }): Promise<void> {
@@ -187,7 +187,7 @@ export async function upsertContact(input: {
         // conversationId: pertahankan yang lama bila input tidak membawa baru.
         conversationId: input.conversationId ?? prev?.conversationId ?? null,
         encryptedProfile: input.encryptedProfile ?? prev?.encryptedProfile ?? null,
-        publicKey: input.publicKey ?? prev?.publicKey,
+        pqPublicKey: input.pqPublicKey ?? prev?.pqPublicKey,
         alias: input.alias ?? prev?.alias,
         blocked: input.blocked ?? prev?.blocked ?? false,
         firstSeenAt: prev?.firstSeenAt ?? now,
@@ -337,7 +337,7 @@ export async function seedContactsFromConversations(conversations: Conversation[
                 userId: uid,
                 conversationId: conv.id,
                 encryptedProfile: p.encryptedProfile ?? null,
-                publicKey: p.publicKey,
+                pqPublicKey: p.pqPublicKey,
             });
         }
     }

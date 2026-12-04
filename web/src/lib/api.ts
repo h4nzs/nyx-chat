@@ -382,19 +382,14 @@ export function handleApiError(e: unknown): string {
 
 export interface PreKeyBundle {
   deviceId: string;
-  identityKey: string;
-  pqIdentityKey?: string;
-  signingKey: string;
-  signingKeyV2?: string | null;
+  pqIdentityKey: string;
+  signingKeyV2: string;
   signedPreKey: {
-    key: string;
-    pqKey?: string;
-    signature: string;
+    pqKey: string;
   };
   oneTimePreKey?: {
     keyId: number;
-    key: string;
-    pqKey?: string;
+    pqKey: string;
   };
 }
 

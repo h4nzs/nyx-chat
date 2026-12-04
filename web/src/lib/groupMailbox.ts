@@ -255,13 +255,8 @@ const MAX_PAGES_PER_TICK = 5;
 /** Identity key (base64url) perangkat ini, untuk memilih envelope yang benar. */
 async function getMyDeviceIdentityKey (): Promise<string | undefined> {
   try {
-    const [{ getMyEncryptionKeyPair }, { getSodium }] = await Promise.all([
-      import('@utils/crypto'),
-      import('@lib/sodiumInitializer'),
-    ]);
-    const sodium = await getSodium();
-    const { publicKey } = await getMyEncryptionKeyPair();
-    return sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+    const { getMyPqIdentityKeyB64 } = await import('@utils/crypto');
+    return await getMyPqIdentityKeyB64();
   } catch {
     return undefined;
   }

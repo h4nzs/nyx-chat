@@ -45,12 +45,9 @@ import { createNodeSqliteDriver } from './lib/nodeSqliteDriver';
 interface FixtureDevice {
   id: string;
   userId: string;
-  publicKeyB64: string;
-  pqPublicKeyB64: string | null;
-  signingKeyB64: string;
+  pqPublicKeyB64: string;
   signingKeyV2B64: string;
   encryptedPrivateKeyB64: string;
-  cryptoVersion: number;
 }
 
 interface FixtureConversation {
@@ -175,13 +172,13 @@ async function seedDevice(device: DrillDevice, fixture: Fixture): Promise<void> 
   for (const [index, drv] of fixture.devices.entries()) {
     await device.kv.put({
       key: `id:${drv.userId}`,
-      value: { userId: drv.userId, key: drv.publicKeyB64 },
+      value: { userId: drv.userId, key: drv.pqPublicKeyB64 },
     });
     await device.kv.put({
       key: `pk:${1000 + index}`,
       value: {
         keyId: 1000 + index,
-        pqPublicKey: drv.pqPublicKeyB64 == null ? null : b64(drv.pqPublicKeyB64),
+        pqPublicKey: b64(drv.pqPublicKeyB64),
         encryptedPrivateKey: sealed(drv.encryptedPrivateKeyB64),
       },
     });

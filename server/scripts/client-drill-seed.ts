@@ -93,12 +93,9 @@ async function main(): Promise<void> {
         userId: USER_ID,
         nameSealed: sealed(`device-${marker}-name`),
         fingerprint: `drill-fingerprint-${marker}`,
-        publicKey: bytes(32, marker),
-        pqPublicKey: bytes(32, 0x40 + marker),
-        signingKey: bytes(32, 0x80 + marker),
-        signingKeyV2: bytes(32, 0xc0 + marker),
+        pqPublicKey: bytes(1216, 0x40 + marker),
+        signingKeyV2: bytes(1952, 0xc0 + marker),
         encryptedPrivateKey: bytes(64, marker),
-        cryptoVersion: 2,
       },
     });
   }

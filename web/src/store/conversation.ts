@@ -1090,9 +1090,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
 
       // Check for cryptographic or membership changes
       const hasCryptoChanged = 
-        (userDetails.publicKey !== undefined && userDetails.publicKey !== existingParticipant.publicKey) ||
         (userDetails.pqPublicKey !== undefined && userDetails.pqPublicKey !== existingParticipant.pqPublicKey) ||
-        (userDetails.signingKey !== undefined && userDetails.signingKey !== existingParticipant.signingKey) ||
         (userDetails.devices !== undefined && JSON.stringify(userDetails.devices) !== JSON.stringify(existingParticipant.devices)) ||
         (role !== undefined && role !== existingParticipant.role);
 
@@ -1436,7 +1434,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
                     // Store Session Key
                     shadowVault.savePqDrSession({
                         conversationId,
-                        peerClassicalPk: bundle.identityKey,
+                        peerClassicalPk: bundle.pqIdentityKey,
                         peerDeviceId: bundle.deviceId,
                         version: 1,
                         negotiationStatus: 'ESTABLISHED',

@@ -621,7 +621,6 @@ export async function handleKeySync(
                  conversationId,
                  requesterId: userId,
                  sessionId,
-                 requesterPublicKey: meDevice?.publicKey ? Buffer.from(meDevice.publicKey).toString('base64url') : undefined,
                  requesterPqPublicKey: meDevice?.pqPublicKey ? Buffer.from(meDevice.pqPublicKey).toString('base64url') : undefined,
                  requesterDeviceId: deviceId
              });
@@ -710,7 +709,7 @@ export async function handleKeySync(
          if (targetDeviceKey) {
              try {
                  const dev = await ctx.prisma.device.findFirst({
-                     where: { publicKey: Buffer.from(targetDeviceKey, 'base64url') },
+                     where: { pqPublicKey: Buffer.from(targetDeviceKey, 'base64url') },
                      select: { userId: true }
                  });
                  if (dev?.userId) fulfillerId = dev.userId;
@@ -727,17 +726,16 @@ export async function handleKeySync(
              const me = await ctx.prisma.user.findUnique({ where: { id: userId }, include: { devices: { where: { id: deviceId } } } });
              const meDevice = me?.devices[0];
 
-             if (meDevice?.publicKey && meDevice?.pqPublicKey) {
+             if (meDevice?.pqPublicKey) {
                  await emitEventToUser(ctx, fulfillerId, 'group:fulfill_key_request', {
                      conversationId,
                      requesterId: userId,
-                     requesterPublicKey: Buffer.from(meDevice.publicKey).toString('base64url'),
                      requesterPqPublicKey: Buffer.from(meDevice.pqPublicKey).toString('base64url'),
                      requesterDeviceId: deviceId,
                      targetDeviceKey
                  });
              } else {
-                 await emitEventToUser(ctx, userId, "group:key_request_failed", { conversationId, reason: "Missing classical or PQ public key" });
+                 await emitEventToUser(ctx, userId, "group:key_request_failed", { conversationId, reason: "Missing PQ public key" });
              }
          }
          break;

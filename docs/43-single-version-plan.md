@@ -161,7 +161,7 @@ Sisa klasik-saja:
 | `web/src/lib/privacyPass.ts` | Blind RSA (RFC 9474) | **selesai diganti 2026-11-27** — token acak + komitmen (§43.4.1) |
 | OHTTP/HPKE `VITE_OHTTP_*` | KEM P-256 | **hybrid X-Wing (X25519 + ML-KEM-768) selesai 2026-11-27**; P-256 tetap fallback |
 | `PreKeyBundle.pqSignature` | Ed25519 | **dihapus 2026-12-03** — field mati (tidak pernah dibaca jalur v2); autentikasi bundle ada di `signatureV2` (ML-DSA-65). Hemat ±4,4 KB per bundle |
-| Identitas perangkat klasik (`Device.publicKey`/`signingKey`, bundle `identityKey`/`key`/`signature`) | X25519/Ed25519 | **pass-19, belum dikerjakan** — rencana & peta berkas di `docs/audit/pass-19/00-scope.md` dan §43.4.2 |
+| Identitas perangkat klasik (`Device.publicKey`/`signingKey`, bundle `identityKey`/`key`/`signature`) | X25519/Ed25519 | **dihapus di pass-19 Bagian C (2026-12-04)** — identitas perangkat kini X-Wing + ML-DSA-65 saja; gate `check-pq-only` 0 berkas. Lihat `docs/audit/pass-19/00-scope.md`, `03-security-review-c.md`, §43.4.2 |
 
 ### 43.4.2 Sisa identitas klasik perangkat (pass-19)
 

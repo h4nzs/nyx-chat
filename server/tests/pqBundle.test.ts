@@ -11,7 +11,6 @@ import {
   mlDsaKeygen,
   mlDsaSign,
   PQ_V2_DOMAINS,
-  X25519_PUBLIC_KEY_BYTES,
   XWING_PUBLIC_KEY_BYTES,
 } from '@nyx/shared';
 import { verifyMlDsaSignature } from '../src/utils/mlDsa.js';
@@ -21,9 +20,7 @@ const { publicKey, secretKey } = mlDsaKeygen(seed);
 
 function fields() {
   return {
-    identityKey: new Uint8Array(X25519_PUBLIC_KEY_BYTES).fill(1),
     pqIdentityKey: new Uint8Array(XWING_PUBLIC_KEY_BYTES).fill(2),
-    signedPreKey: new Uint8Array(X25519_PUBLIC_KEY_BYTES).fill(3),
     pqSignedPreKey: new Uint8Array(XWING_PUBLIC_KEY_BYTES).fill(4),
     signingKeyV2: publicKey,
   };
@@ -35,7 +32,7 @@ test('bundle v2: pesan kanonik deterministik dan terpengaruh setiap field', () =
   assert.deepEqual(a, b);
 
   const changed = fields();
-  changed.identityKey = new Uint8Array(X25519_PUBLIC_KEY_BYTES).fill(9);
+  changed.pqIdentityKey = new Uint8Array(XWING_PUBLIC_KEY_BYTES).fill(9);
   assert.notDeepEqual(buildBundleV2Message(changed), a);
 });
 
@@ -56,7 +53,7 @@ test('bundle v2: domain lain / pesan lain / kunci lain ditolak', () => {
     verifyMlDsaSignature({ signature, message, publicKey, domain: PQ_V2_DOMAINS.HANDSHAKE }),
     false
   );
-  const otherMessage = buildBundleV2Message({ ...fields(), signedPreKey: new Uint8Array(32).fill(8) });
+  const otherMessage = buildBundleV2Message({ ...fields(), pqSignedPreKey: new Uint8Array(XWING_PUBLIC_KEY_BYTES).fill(8) });
   assert.equal(
     verifyMlDsaSignature({ signature, message: otherMessage, publicKey, domain: PQ_V2_DOMAINS.BUNDLE }),
     false

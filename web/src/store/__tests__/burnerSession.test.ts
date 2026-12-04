@@ -24,10 +24,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const ROOM = 'burner_test1234';
-const HASH = `#${ROOM}:host_1:hostdev:${encodeURIComponent('pqpk')}:${encodeURIComponent('clpk')}`;
+const HASH = `#${ROOM}:host_1:hostdev:${encodeURIComponent('pqpk')}`;
 // Bundle yang disimpan server saat room dibuat (POST /api/burner/rooms). Guest
 // membandingkannya dengan link; nilai di sini harus sama dengan bagian HASH.
-const HOST_BUNDLE = { deviceId: 'hostdev', pqPk: 'pqpk', classicalPk: 'clpk' };
+const HOST_BUNDLE = { deviceId: 'hostdev', pqPk: 'pqpk' };
 
 // Semua state mock di-hoist: factory `vi.mock` dijalankan sebelum body modul,
 // jadi variabel biasa belum terinisialisasi saat factory dipanggil.
@@ -105,7 +105,7 @@ function seedSession() {
     hostDeviceId: 'hostdev',
     hostPqPk: 'pqpk',
     hostClassicalPk: 'clpk',
-    activeSessions: { [ROOM]: { drState: DR_STATE, guestClassicalPk: 'guestpk' } },
+    activeSessions: { [ROOM]: { drState: DR_STATE } },
     messages: [],
     isInitialized: true,
     error: null,
@@ -231,7 +231,7 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
 
   it('status server hidup → sesi guest benar-benar diinisialisasi', async () => {
     h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
-    h.initGuest.mockResolvedValue({ state: DR_STATE, guestClassicalPk: 'guestpk' });
+    h.initGuest.mockResolvedValue({ state: DR_STATE });
 
     await useBurnerStore.getState().initializeFromHash(HASH);
 
@@ -266,38 +266,23 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
 });
 
 describe('burner v2 (PQ-only) — gerbang VITE_PQ_V2 diabaikan', () => {
-  const HASH_V2 = `${HASH}:2`;
-
-  it('link v2 → initGuest dipanggil pqOnly:true, sesi bertanda v2', async () => {
-    vi.stubEnv('VITE_PQ_V2', '1');
+  it('link PQ → initGuest hanya menerima hostPqPk (tanpa kunci klasik)', async () => {
     h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
-    h.initGuest.mockResolvedValue({ state: DR_STATE, guestClassicalPk: '', burnerVersion: 2 });
+    h.initGuest.mockResolvedValue({ state: DR_STATE });
 
-    await useBurnerStore.getState().initializeFromHash(HASH_V2);
+    await useBurnerStore.getState().initializeFromHash(HASH);
 
-    expect(h.initGuest).toHaveBeenCalledWith(expect.objectContaining({ pqOnly: true }));
-    expect(useBurnerStore.getState().activeSessions[ROOM]?.burnerVersion).toBe(2);
-    vi.unstubAllEnvs();
+    const arg = h.initGuest.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined;
+    expect(arg && 'hostPqPk' in arg).toBe(true);
+    expect(arg && 'hostClassicalPk' in arg).toBe(false);
+    expect(useBurnerStore.getState().activeSessions[ROOM]?.drState).toBe(DR_STATE);
   });
 
-  it('link v2 + VITE_PQ_V2 mati → tetap v2 (PQ-only, bukan fallback v1)', async () => {
-    vi.stubEnv('VITE_PQ_V2', '');
-    h.api.mockResolvedValue({ roomId: ROOM, terminated: false, host: HOST_BUNDLE });
-    h.initGuest.mockResolvedValue({ state: DR_STATE, guestClassicalPk: '', burnerVersion: 2 });
-
-    await useBurnerStore.getState().initializeFromHash(HASH_V2);
-
-    const arg = h.initGuest.mock.calls.at(-1)?.[0] as { pqOnly?: boolean } | undefined;
-    expect(arg?.pqOnly).toBe(true);
-    expect(useBurnerStore.getState().activeSessions[ROOM]?.burnerVersion).toBe(2);
-    vi.unstubAllEnvs();
-  });
-
-  it('guest sesi v2 → payload menyertakan burnerVersion:2', async () => {
+  it('guest sesi PQ → payload tanpa kunci klasik/versi', async () => {
     useBurnerStore.setState({
       hostUserId: 'host_1',
       hostDeviceId: 'hostdev',
-      activeSessions: { [ROOM]: { drState: DR_STATE, guestClassicalPk: '', burnerVersion: 2 } },
+      activeSessions: { [ROOM]: { drState: DR_STATE } },
       messages: [],
       isInitialized: true,
       error: null,
@@ -308,7 +293,7 @@ describe('burner v2 (PQ-only) — gerbang VITE_PQ_V2 diabaikan', () => {
     expect(result).toEqual({ ok: true });
     const sent = lastBurnerEvent();
     const inner = JSON.parse(sent.data.ciphertext as string);
-    expect(inner.burnerVersion).toBe(2);
-    expect(inner.guestClassicalPk).toBe('');
+    expect(inner.burnerVersion).toBeUndefined();
+    expect(inner.guestClassicalPk).toBeUndefined();
   });
 });

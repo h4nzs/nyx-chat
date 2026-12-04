@@ -102,17 +102,14 @@ export const decryptWithKey = async (keyBytes: CryptoBuffer, encryptedString: st
 
 // Define the type locally since the original file is gone.
 export type RetrievedKeys = {
-  encryption: Uint8Array;
-  pqEncryption?: Uint8Array;
-  signing: Uint8Array;
-  signedPreKey: Uint8Array;
-  pqSignedPreKey?: Uint8Array;
-  signingV2?: Uint8Array;
+  pqEncryption: Uint8Array;
+  pqSignedPreKey: Uint8Array;
+  signingV2: Uint8Array;
   masterSeed?: Uint8Array;
 };
 export type RetrieveKeysResult =
   | { success: true; keys: RetrievedKeys }
-  | { success: false; reason: 'incorrect_password' | 'legacy_bundle' | 'keys_not_found' | 'decryption_failed' | 'app_secret_missing' };
+  | { success: false; reason: 'incorrect_password' | 'incomplete_bundle' | 'keys_not_found' | 'decryption_failed' | 'app_secret_missing' };
 
 
 export async function getRecoveryPhrase(encryptedDataStr: string, password: string): Promise<string> {
@@ -120,9 +117,8 @@ export async function getRecoveryPhrase(encryptedDataStr: string, password: stri
 }
 
 export async function registerAndGenerateKeys(password: string): Promise<{
-  encryptionPublicKeyB64: string;
   pqEncryptionPublicKeyB64: string;
-  signingPublicKeyB64: string;
+  pqSignedPreKeyPublicKeyB64: string;
   signingPublicKeyV2B64: string;
   encryptedPrivateKeys: string;
   phrase: string;
@@ -131,26 +127,24 @@ export async function registerAndGenerateKeys(password: string): Promise<{
 }
 
 export async function generateNewKeys(password: string): Promise<{
-    encryptionPublicKeyB64: string;
     pqEncryptionPublicKeyB64: string;
-    signingPublicKeyB64: string;
+    pqSignedPreKeyPublicKeyB64: string;
     signingPublicKeyV2B64: string;
     encryptedPrivateKeys: string;
 }> {
-  const { encryptionPublicKeyB64, pqEncryptionPublicKeyB64, signingPublicKeyB64, signingPublicKeyV2B64, encryptedPrivateKeys } = await sendToWorker<{
-    encryptionPublicKeyB64: string;
+  const { pqEncryptionPublicKeyB64, pqSignedPreKeyPublicKeyB64, signingPublicKeyV2B64, encryptedPrivateKeys } = await sendToWorker<{
     pqEncryptionPublicKeyB64: string;
-    signingPublicKeyB64: string;
+    pqSignedPreKeyPublicKeyB64: string;
     signingPublicKeyV2B64: string;
     encryptedPrivateKeys: string;
+    phrase: string;
   }>('registerAndGenerateKeys', { password });
-  return { encryptionPublicKeyB64, pqEncryptionPublicKeyB64, signingPublicKeyB64, signingPublicKeyV2B64, encryptedPrivateKeys };
+  return { pqEncryptionPublicKeyB64, pqSignedPreKeyPublicKeyB64, signingPublicKeyV2B64, encryptedPrivateKeys };
 }
 
 export async function restoreFromPhrase(phrase: string, password: string): Promise<{
-  encryptionPublicKeyB64: string,
   pqEncryptionPublicKeyB64: string,
-  signingPublicKeyB64: string,
+  pqSignedPreKeyPublicKeyB64: string,
   signingPublicKeyV2B64: string,
   encryptedPrivateKeys: string,
 }> {
@@ -164,12 +158,10 @@ export async function recoverAccountWithSignature(
   timestamp: number,
   nonce: string
 ): Promise<{
-  encryptionPublicKeyB64: string,
   pqEncryptionPublicKeyB64: string,
-  signingPublicKeyB64: string,
+  pqSignedPreKeyPublicKeyB64: string,
   signingPublicKeyV2B64: string,
   encryptedPrivateKeys: string,
-  signatureB64: string,
   signatureV2B64: string
 }> {
   return sendToWorker('recoverAccountWithSignature', { phrase, newPassword, identifier, timestamp, nonce });
@@ -197,8 +189,8 @@ export async function hashUsername(username: string): Promise<string> {
 
 export async function reEncryptBundleFromMasterKey(masterKey: Uint8Array, newPassword: string): Promise<{
   encryptedPrivateKeys: string;
-  encryptionPublicKeyB64: string;
-  signingPublicKeyB64: string;
+  pqEncryptionPublicKeyB64: string;
+  pqSignedPreKeyPublicKeyB64: string;
   signingPublicKeyV2B64: string;
 }> {
   return sendToWorker('reEncryptBundleFromMasterKey', { masterKey: asBuffer(masterKey), newPassword });
@@ -210,12 +202,9 @@ export async function retrievePrivateKeys(encryptedDataStr: string, password:str
       return {
         ...result,
         keys: {
-          encryption: new Uint8Array(result.keys.encryption),
-          pqEncryption: result.keys.pqEncryption ? new Uint8Array(result.keys.pqEncryption) : undefined,
-          signing: new Uint8Array(result.keys.signing),
-          signedPreKey: new Uint8Array(result.keys.signedPreKey),
-          pqSignedPreKey: result.keys.pqSignedPreKey ? new Uint8Array(result.keys.pqSignedPreKey) : undefined,
-          signingV2: result.keys.signingV2 ? new Uint8Array(result.keys.signingV2) : undefined,
+          pqEncryption: new Uint8Array(result.keys.pqEncryption),
+          pqSignedPreKey: new Uint8Array(result.keys.pqSignedPreKey),
+          signingV2: new Uint8Array(result.keys.signingV2),
           masterSeed: result.keys.masterSeed ? new Uint8Array(result.keys.masterSeed) : undefined,
         }
       };
@@ -525,14 +514,12 @@ export async function groupInitSenderKey(): Promise<{ senderKeyB64: string; chai
 export async function groupRatchetEncrypt(
   serializedState: GroupRatchetState,
   plaintext: string | CryptoBuffer,
-  signingPrivateKey: CryptoBuffer,
-  signingV2PrivateKey?: CryptoBuffer
+  signingV2PrivateKey: CryptoBuffer
 ): Promise<{ state: GroupRatchetState, header: GroupRatchetHeader, ciphertext: Uint8Array, signature: string, signatureVersion: number, mk: Uint8Array }> {
   return sendToWorker<{ state: GroupRatchetState, header: GroupRatchetHeader, ciphertext: ArrayBuffer, signature: string, signatureVersion: number, mk: ArrayBuffer }>('group_ratchet_encrypt', { 
     serializedState, 
     plaintext: typeof plaintext === 'string' ? plaintext : asBuffer(plaintext),
-    signingPrivateKey: asBuffer(signingPrivateKey),
-    ...(signingV2PrivateKey ? { signingV2PrivateKey: asBuffer(signingV2PrivateKey) } : {})
+    signingV2PrivateKey: asBuffer(signingV2PrivateKey)
   }).then(res => ({
       ...res,
       ciphertext: asU8(res.ciphertext),
@@ -589,30 +576,20 @@ export async function groupDecryptSkipped(
 import type { BurnerDoubleRatchetState, BurnerDoubleRatchetHeader } from '../workers/crypto.worker';
 
 export function worker_burner_dr_init_guest(payload: {
-  hostClassicalPk: CryptoBuffer;
   hostPqPk: CryptoBuffer;
-  pqOnly?: boolean;
-}): Promise<{ state: BurnerDoubleRatchetState; guestClassicalPk: string; burnerVersion: number }> {
-  return sendToWorker<{ state: BurnerDoubleRatchetState; guestClassicalPk: string; burnerVersion: number }>('burner_dr_init_guest', {
-    hostClassicalPk: asBuffer(payload.hostClassicalPk),
-    hostPqPk: asBuffer(payload.hostPqPk),
-    ...(payload.pqOnly ? { pqOnly: true } : {})
+}): Promise<{ state: BurnerDoubleRatchetState }> {
+  return sendToWorker<{ state: BurnerDoubleRatchetState }>('burner_dr_init_guest', {
+    hostPqPk: asBuffer(payload.hostPqPk)
   });
 }
 
 export function worker_burner_dr_init_host(payload: {
-  guestClassicalPk: CryptoBuffer;
-  hostClassicalSk: CryptoBuffer;
   savedCt: CryptoBuffer;
   hostPqSk: CryptoBuffer;
-  pqOnly?: boolean;
-}): Promise<{ state: BurnerDoubleRatchetState; burnerVersion: number }> {
-  return sendToWorker<{ state: BurnerDoubleRatchetState; burnerVersion: number }>('burner_dr_init_host', {
-    guestClassicalPk: asBuffer(payload.guestClassicalPk),
-    hostClassicalSk: asBuffer(payload.hostClassicalSk),
+}): Promise<{ state: BurnerDoubleRatchetState }> {
+  return sendToWorker<{ state: BurnerDoubleRatchetState }>('burner_dr_init_host', {
     savedCt: asBuffer(payload.savedCt),
-    hostPqSk: asBuffer(payload.hostPqSk),
-    ...(payload.pqOnly ? { pqOnly: true } : {})
+    hostPqSk: asBuffer(payload.hostPqSk)
   });
 }
 

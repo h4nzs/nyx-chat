@@ -78,7 +78,7 @@ async function collectSources(): Promise<import('../pir/snapshot.js').PirRecordS
       devices: {
         orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }],
         take: 1,
-        select: { publicKey: true, pqPublicKey: true, signingKey: true },
+        select: { pqPublicKey: true, signingKeyV2: true },
       },
     },
   });

@@ -1,12 +1,1 @@
-{
-  "web/src/store/auth.ts": {
-    "tier": "hybrid-v2-identity",
-    "rationale": "Identitas X25519 (`crypto_scalarmult_base`) masih diturunkan untuk field bundle/Device klasik saat keygen. Sejak pass-19 transkrip handshake v2 mengikat `responderPqIdentityKey` (X-Wing), jadi X25519 tidak lagi berperan di handshake; `crypto_sign_detached` tersisa adalah tanda tangan signed-prekey klasik (`PreKeyBundle.signature`).",
-    "removalGate": "Hapus bersama kolom `PreKeyBundle.signature`/`key`, `Device.publicKey`/`signingKey`, dan field bundle klasik di Bagian C pass-19 (`docs/audit/pass-19/00-scope.md`)."
-  },
-  "web/src/workers/crypto.worker.ts": {
-    "tier": "hybrid-v2-identity",
-    "rationale": "`crypto_sign_seed_keypair` masih menurunkan pasangan kunci Ed25519 dari seed perangkat saat keygen/recovery. Setelah cutover PQ-only kunci ini tidak menandatangani apa pun (tanda tangan grup, prekey, dan recovery sudah ML-DSA), tetapi `signingKey` masih bagian dari bundle/Device yang kontraknya belum nullable.",
-    "removalGate": "Hapus setelah `signingKey` keluar dari bundle v2 dan kolom Device/bundle, plus migrasi seed perangkat yang ada (format at-rest tidak boleh berubah diam-diam)."
-  }
-}
+{}

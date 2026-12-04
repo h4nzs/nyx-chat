@@ -26,31 +26,20 @@ const SECRET = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const OTHER_SECRET = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE';
 const TRANSCRIPT: DeviceLinkTranscript = {
   token: 'a'.repeat(64),
-  publicKey: 'cHVibGljLWtleQ',
   pqPublicKey: 'cHEta2V5',
-  signingKey: 'c2lnbmluZy1rZXk',
   signingKeyV2: 'c2lnbmluZy1rZXktdjI',
 };
 
 describe('encodeLinkTranscript', () => {
-  it('memakai bentuk kanonik: domain, versi, token, lalu kunci berurutan', () => {
+  it('memakai bentuk kanonik: domain, versi, token, lalu identitas PQ', () => {
     expect(encodeLinkTranscript(TRANSCRIPT)).toBe(
       [
         'nyx-link-tag-v1',
         '1',
         TRANSCRIPT.token,
-        TRANSCRIPT.publicKey,
         TRANSCRIPT.pqPublicKey,
-        TRANSCRIPT.signingKey,
         TRANSCRIPT.signingKeyV2,
       ].join('\n'),
-    );
-  });
-
-  it('kunci opsional yang hilang menjadi field kosong (tidak menggeser field lain)', () => {
-    const withoutOptional = { ...TRANSCRIPT, pqPublicKey: undefined, signingKeyV2: undefined };
-    expect(encodeLinkTranscript(withoutOptional)).toBe(
-      [ 'nyx-link-tag-v1', '1', TRANSCRIPT.token, TRANSCRIPT.publicKey, '', TRANSCRIPT.signingKey, '' ].join('\n'),
     );
   });
 });
@@ -90,7 +79,7 @@ describe('computeLinkTag / verifyLinkTag', () => {
     await expect(verifyLinkTag(SECRET, TRANSCRIPT, 'not-a-tag')).resolves.toBe(false);
     // Transkrip berbeda (server mengirim kunci lain) → tag yang sama ditolak.
     await expect(
-      verifyLinkTag(SECRET, { ...TRANSCRIPT, publicKey: 'bGFpbg' }, tag),
+      verifyLinkTag(SECRET, { ...TRANSCRIPT, signingKeyV2: 'bGFpbg' }, tag),
     ).resolves.toBe(false);
   });
 

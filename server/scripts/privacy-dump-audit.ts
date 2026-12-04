@@ -146,8 +146,8 @@ async function runLive(): Promise<number> {
         nameSealed: await sealAtRest(deviceName),
         fingerprint: 'peppered-fingerprint-placeholder',
         installationTag: deviceInstallationTag(installRaw),
-        publicKey: Buffer.from('identity-key'),
-        signingKey: Buffer.from('signing-key'),
+        pqPublicKey: Buffer.alloc(1216, 0x11),
+        signingKeyV2: Buffer.alloc(1952, 0x22),
       },
     });
     await prisma.pushSubscription.create({

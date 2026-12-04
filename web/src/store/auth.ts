@@ -80,41 +80,25 @@ export async function setupAndUploadPreKeyBundle() {
   try {
     const { getSodiumLib } = await import('@utils/crypto');
     
-    const { getSigningPrivateKey, getEncryptionKeyPair, getSignedPreKeyPair, getPqEncryptionKeyPair, getPqSignedPreKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
+    const { getPqEncryptionKeyPair, getPqSignedPreKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
 
     const sodium = await getSodiumLib();
-    const signingPrivateKey = await getSigningPrivateKey();
-    const { publicKey: identityKey } = await getEncryptionKeyPair();
-    const { publicKey: signedPreKey } = await getSignedPreKeyPair();
     const { publicKey: pqIdentityKey } = await getPqEncryptionKeyPair();
     const { publicKey: pqSignedPreKey } = await getPqSignedPreKeyPair();
 
-    const identityKeyB64 = sodium.to_base64(identityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
     const pqIdentityKeyB64 = sodium.to_base64(pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-    const signingPublicKey = signingPrivateKey.slice(32);
-
-    const signature = sodium.crypto_sign_detached(signedPreKey, signingPrivateKey);
 
     // [docs/35 Fase 1.3] Bundle v2 — autentikasi ML-DSA-65 atas seluruh material
-    // kunci. Bundle lama (pra-v2) tidak punya `signingV2`, jadi field v2 hanya
-    // dikirim bila tersedia; server tetap menerima bundle v1 apa adanya.
+    // kunci; satu-satunya identitas perangkat.
     const signingV2Keys = await getSigningV2KeyPair();
-    const bundleV2 = signingV2Keys
-      ? (() => {
-          const signingKeyV2B64 = sodium.to_base64(signingV2Keys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-          const message = buildBundleV2Message({
-            identityKey,
-            pqIdentityKey,
-            signedPreKey,
-            pqSignedPreKey,
-            signingKeyV2: signingV2Keys.publicKey,
-          });
-          return { signingKeyV2B64, message, secretKey: signingV2Keys.secretKey };
-        })()
-      : null;
-    const signatureV2 = bundleV2
-      ? await workerMlDsaSign(bundleV2.message, bundleV2.secretKey, PQ_V2_DOMAINS.BUNDLE)
-      : null;
+    if (!signingV2Keys) throw new Error('Kunci verifikasi ML-DSA perangkat tidak tersedia.');
+    const signingKeyV2B64 = sodium.to_base64(signingV2Keys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+    const message = buildBundleV2Message({
+      pqIdentityKey,
+      pqSignedPreKey,
+      signingKeyV2: signingV2Keys.publicKey,
+    });
+    const signatureV2 = await workerMlDsaSign(message, signingV2Keys.secretKey, PQ_V2_DOMAINS.BUNDLE);
 
     // [Temuan #2] Kirim salinan encryptedPrivateKey terbaru bersama bundle —
     // tanpa ini, rotasi kunci membiarkan kolom device di server memegang bundle
@@ -128,22 +112,13 @@ export async function setupAndUploadPreKeyBundle() {
     const ktIdentifier = await getKtIdentifier();
 
     const bundle = {
-      identityKey: identityKeyB64,
       pqIdentityKey: pqIdentityKeyB64,
-      signingKey: sodium.to_base64(signingPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING),
+      signingKeyV2: signingKeyV2B64,
+      signatureV2: sodium.to_base64(signatureV2, sodium.base64_variants.URLSAFE_NO_PADDING),
       ...(ktIdentifier ? { usernameHash: ktIdentifier } : {}),
       ...(encryptedPrivateKeys ? { encryptedPrivateKeys } : {}),
-      ...(bundleV2 && signatureV2
-        ? {
-            signingKeyV2: bundleV2.signingKeyV2B64,
-            signatureV2: sodium.to_base64(signatureV2, sodium.base64_variants.URLSAFE_NO_PADDING),
-            cryptoVersion: CRYPTO_VERSION_V2,
-          }
-        : {}),
       signedPreKey: {
-        key: sodium.to_base64(signedPreKey, sodium.base64_variants.URLSAFE_NO_PADDING),
         pqKey: sodium.to_base64(pqSignedPreKey, sodium.base64_variants.URLSAFE_NO_PADDING),
-        signature: sodium.to_base64(signature, sodium.base64_variants.URLSAFE_NO_PADDING),
       },
     };
     await authFetch("/api/keys/prekey-bundle", {
@@ -202,10 +177,7 @@ type Actions = {
   
   logout: () => Promise<void>;
   emergencyLogout: () => Promise<void>; // Nuclear Option
-  getEncryptionKeyPair: () => Promise<{ publicKey: Uint8Array, privateKey: Uint8Array }>;
   getPqEncryptionKeyPair: () => Promise<{ publicKey: Uint8Array, privateKey: Uint8Array }>;
-  getSigningPrivateKey: () => Promise<Uint8Array>;
-  getSignedPreKeyPair: () => Promise<{ publicKey: Uint8Array, privateKey: Uint8Array }>;
   getPqSignedPreKeyPair: () => Promise<{ publicKey: Uint8Array, privateKey: Uint8Array }>;
   getSigningV2KeyPair: () => Promise<{ publicKey: Uint8Array, secretKey: Uint8Array } | undefined>;
   getMasterSeed: () => Promise<Uint8Array | undefined>;
@@ -598,9 +570,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       set({ isInitializingCrypto: true });
 
       try {
-        let newPublicKey: string | undefined = undefined;
         let newPqPublicKey: string | undefined = undefined;
-        let newSigningKey: string | undefined = undefined;
+        let newSigningKeyV2: string | undefined = undefined;
         let newEncryptedPrivateKey: string | undefined = undefined;
 
         // Cek apakah user sudah punya kunci lokal (misal: Device lama tapi sesi expired)
@@ -618,13 +589,10 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
                 const sodium = await getSodiumLib();
                 
                 // Regenerate public keys from decrypted private keys for server sync
-                const encryptionPublicKey = sodium.crypto_scalarmult_base(result.keys.encryption);
-                const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(result.keys.pqEncryption!);
-                const signingPublicKeyBytes = result.keys.signing.slice(32);
+                const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(result.keys.pqEncryption);
                 
-                newPublicKey = sodium.to_base64(encryptionPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
                 newPqPublicKey = sodium.to_base64(pqEncryptionKeyPair.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-                newSigningKey = sodium.to_base64(signingPublicKeyBytes, sodium.base64_variants.URLSAFE_NO_PADDING);
+                newSigningKeyV2 = sodium.to_base64(mlDsaGetPublicKey(result.keys.signingV2), sodium.base64_variants.URLSAFE_NO_PADDING);
                 newEncryptedPrivateKey = localEncryptedKeys;
             } else {
                 throw new Error("Invalid password for local keys. Please recover your account.");
@@ -640,13 +608,10 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
                 const { getSodiumLib } = await import('@utils/crypto');
                 const sodium = await getSodiumLib();
                 
-                const encryptionPublicKey = sodium.crypto_scalarmult_base(result.keys.encryption);
-                const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(result.keys.pqEncryption!);
-                const signingPublicKeyBytes = result.keys.signing.slice(32);
+                const pqEncryptionKeyPair = sodium.crypto_kem_xwing_seed_keypair(result.keys.pqEncryption);
                 
-                newPublicKey = sodium.to_base64(encryptionPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
                 newPqPublicKey = sodium.to_base64(pqEncryptionKeyPair.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-                newSigningKey = sodium.to_base64(signingPublicKeyBytes, sodium.base64_variants.URLSAFE_NO_PADDING);
+                newSigningKeyV2 = sodium.to_base64(mlDsaGetPublicKey(result.keys.signingV2), sodium.base64_variants.URLSAFE_NO_PADDING);
                 newEncryptedPrivateKey = localEncryptedKeys;
             } else {
                 throw new Error("Failed to read restored keys. Please restore your account again.");
@@ -668,9 +633,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
               password,
               deviceName: getDeviceName(),
               deviceId: existingDeviceId,
-              publicKey: newPublicKey,
               pqPublicKey: newPqPublicKey,
-              signingKey: newSigningKey,
+              signingKeyV2: newSigningKeyV2,
               encryptedPrivateKey: newEncryptedPrivateKey
           }),
         });
@@ -778,9 +742,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       try {
         const { registerAndGenerateKeys, retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
         const {
-          encryptionPublicKeyB64,
           pqEncryptionPublicKeyB64,
-          signingPublicKeyB64,
           signingPublicKeyV2B64,
           encryptedPrivateKeys,
           phrase
@@ -803,10 +765,8 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
               usernameHash,
               password,
               encryptedProfile,
-              publicKey: encryptionPublicKeyB64,
               pqPublicKey: pqEncryptionPublicKeyB64,
-              signingKey: signingPublicKeyB64,
-              ...(signingPublicKeyV2B64 ? { signingKeyV2: signingPublicKeyV2B64 } : {}),
+              signingKeyV2: signingPublicKeyV2B64,
               encryptedPrivateKeys,
               deviceName: getDeviceName(),
               turnstileToken,
@@ -1100,17 +1060,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         return undefined;
       }
     },
-    async getSigningPrivateKey() {
-      const keys = await retrieveAndCacheKeys();
-      return keys.signing;
-    },
-    async getEncryptionKeyPair() {
-      const keys = await retrieveAndCacheKeys();
-      const { getSodiumLib } = await import('@utils/crypto');
-      const sodium = await getSodiumLib();
-      const publicKey = sodium.crypto_scalarmult_base(keys.encryption);
-      return { publicKey, privateKey: keys.encryption };
-    },
     async getPqEncryptionKeyPair() {
       const keys = await retrieveAndCacheKeys();
       const { getSodiumLib } = await import('@utils/crypto');
@@ -1118,13 +1067,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
       if (!keys.pqEncryption) throw new Error("PQ Encryption key missing");
       const kp = sodium.crypto_kem_xwing_seed_keypair(keys.pqEncryption);
       return kp;
-    },
-    async getSignedPreKeyPair() {
-      const keys = await retrieveAndCacheKeys();
-      const { getSodiumLib } = await import('@utils/crypto');
-      const sodium = await getSodiumLib();
-      const publicKey = sodium.crypto_scalarmult_base(keys.signedPreKey);
-      return { publicKey, privateKey: keys.signedPreKey };
     },
     async getPqSignedPreKeyPair() {
       const keys = await retrieveAndCacheKeys();

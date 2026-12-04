@@ -84,8 +84,8 @@ export default function KeyManagementPage() {
             // 2. Generate New Keys
             const {
               encryptedPrivateKeys,
-              encryptionPublicKeyB64,
-              signingPublicKeyB64,
+              pqEncryptionPublicKeyB64,
+              signingPublicKeyV2B64,
             } = await generateNewKeys(password);
             
             // 3. Save the new keys locally

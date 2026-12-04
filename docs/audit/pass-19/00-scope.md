@@ -1,9 +1,11 @@
 # Pass 19 — Cakupan: menghapus identitas klasik perangkat
 
-Status: **sebagian**. Langkah 1 (`pqSignature`) dan **Bagian A+B** (transkrip
-X-Wing + nilai log KT baru, oracle/worker/proxy/klien/server) sudah dieksekusi;
-Bagian C (sisa identitas klasik) belum. Rencana di bawah adalah
-urutan yang harus dijalankan dalam satu pass, bukan tambal-sulam.
+Status: **selesai (2026-12-04)**. Langkah 1 (`pqSignature`), **Bagian A+B**
+(transkrip X-Wing + nilai log KT baru, oracle/worker/proxy/klien/server), dan
+**Bagian C** (skema, kontrak shared, vault/keygen, seal, burner, safety number,
+gate) sudah dieksekusi. Catatan review keamanan Bagian C:
+[`03-security-review-c.md`](./03-security-review-c.md). Rencana di bawah tinggal
+sebagai catatan urutan kerja, bukan pekerjaan tersisa.
 
 **Rencana eksekusi rinci (diverifikasi ke kode, menggantikan urutan kasar di
 bawah): [`01-execution-plan.md`](./01-execution-plan.md).** Koreksi yang sudah

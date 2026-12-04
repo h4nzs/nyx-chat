@@ -393,3 +393,18 @@ tautan burner 4 bagian diterima, 5 dan 6 bagian ditolak; vault tanpa
 - Mengubah `HANDSHAKE_V2_VERSION` atau ukuran/padding wire.
 - Menulis ulang vektor v1 `tools/dr-oracle` (material uji ratchet beku).
 - Menambah penanda skema/versi untuk data yang tidak pernah ada.
+
+## Status eksekusi (2026-12-04)
+
+Bagian C selesai dalam satu paket (tipe bersama berubah): skema Prisma, kontrak
+`@nyx/shared` (`pqBundle`, `types`, `schemas`), server (routes/utils/scripts),
+worker keygen/OTPK/burner/ratchet grup, proxy, auth store, `utils/crypto.ts`,
+safety number, device linking/tag, burner klien+server, contact store, UI, dan
+gate. `scripts/pq-only-baseline.json` dan `pq-only-exceptions.json` kini `{}`;
+tier `hybrid-v2-identity` dihapus dari `scripts/check-pq-only.mjs`.
+
+Matriks terarah yang dijalankan sebelum commit (bukan suite penuh): shared
+build; `prisma generate` + server `tsc`; web `tsc`; `go vet` + `-check` (tanpa
+drift); `check-pq-only` (0 berkas); `check:status`; `lint` (0 error); build web
++ server; tes terdampak server (10 berkas) dan web (10 berkas). Catatan review
+keamanan: [`03-security-review-c.md`](./03-security-review-c.md).

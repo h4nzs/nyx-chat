@@ -395,8 +395,8 @@ test('wiring: registrasi (keyVersion 1) + pemulihan (keyVersion 2), fire-and-for
       'updatedAtDay = bucket harian'
     );
     // Material publik saja: kunci yang benar-benar disimpan di device.
-    assert.match(call, /pqIdentityKey: pqPublicKey \? Buffer\.from\(pqPublicKey, 'base64url'\)/);
-    assert.match(call, /signingKeyV2: signingKeyV2 \? Buffer\.from\(signingKeyV2, 'base64url'\) : null,/);
+    assert.match(call, /pqIdentityKey: Buffer\.from\(pqPublicKey, 'base64url'\),/);
+    assert.match(call, /signingKeyV2: Buffer\.from\(signingKeyV2, 'base64url'\),/);
     assert.doesNotMatch(
       call,
       /userId|passwordHash|encryptedPrivateKey|fingerprint|installationTag|req\.ip/,
@@ -451,9 +451,9 @@ test('wiring: jalur yang menimpa Device.publicKey = 3 tertulis + 1 dikecualikan 
   };
   walk(srcRoot);
 
-  // Pola yang dipakai SELURUH jalur tulis kunci identitas saat ini.
-  // `(?!d\.publicKey)` menyisihkan serializer bacaan di `utils/mappers.ts`.
-  const writePattern = /publicKey: Buffer\.from\((?!d\.publicKey)/;
+  // Pola yang dipakai SELURUH jalur tulis kunci identitas saat ini: kunci
+  // verifikasi ML-DSA (`signingKeyV2`) — identitas klasik sudah tidak ada.
+  const writePattern = /signingKeyV2: Buffer\.from\(/;
   const readSrc = (file: string) => readFileSync(join(srcRoot, file), 'utf8');
   const writers = sources
     .filter((file) => writePattern.test(readFileSync(file, 'utf8')))
@@ -462,14 +462,14 @@ test('wiring: jalur yang menimpa Device.publicKey = 3 tertulis + 1 dikecualikan 
 
   assert.deepEqual(
     writers,
-    ['network/realtimeHandlers.ts', 'routes/auth.ts', 'routes/keys.ts', 'routes/users.ts'],
+    ['routes/auth.ts', 'routes/users.ts'],
     'jalur baru yang menimpa kunci identitas: tentukan dulu status log-nya (docs/32 §32.7 poin 2)'
   );
 
-  // Bukan penulisan: pencarian device berdasarkan kunci (`where: { publicKey: ... }`).
+  // Bukan penulisan: pencarian device berdasarkan kunci PQ (`where: { pqPublicKey: ... }`).
   assert.match(
     readSrc('network/realtimeHandlers.ts'),
-    /where: \{ publicKey: Buffer\.from\(/,
+    /where: \{ pqPublicKey: Buffer\.from\(/,
     'realtimeHandlers hanya mencari device dengan kunci itu, bukan menimpanya'
   );
 

@@ -406,9 +406,8 @@ const base64UrlRegex = /^[A-Za-z0-9_-]+$/
 router.put('/me/keys',
   zodValidate({
     body: z.object({
-      publicKey: z.string().min(43).max(256).regex(base64UrlRegex, { message: 'Invalid public key format.' }),
       pqPublicKey: validateKey(1216),
-      signingKey: z.string().min(43).max(256).regex(base64UrlRegex, { message: 'Invalid signing key format.' }),
+      signingKeyV2: validateKey(1952),
       // [docs/30 §30.5 WS-A] Identifier mentah Argon2id (base64url 32 byte) untuk
       // entri log saat kunci identitas berubah; opsional (klien lama tetap jalan).
       usernameHash: z.string().regex(base64UrlRegex, { message: 'Invalid identifier format.' }).optional()
@@ -423,7 +422,7 @@ router.put('/me/keys',
       const deviceId = authUser.deviceId;
       if (!deviceId) throw new ApiError(400, 'Device ID missing from session.')
 
-      const { publicKey, pqPublicKey, signingKey, encryptedPrivateKeys, usernameHash } = req.body
+      const { pqPublicKey, signingKeyV2, encryptedPrivateKeys, usernameHash } = req.body
 
       // [docs/30 §30.5 WS-A] Material identitas SEBELUM update — dasar keputusan
       // "kunci benar-benar berubah" (upload ulang yang sama bukan rotasi).
@@ -441,9 +440,8 @@ router.put('/me/keys',
       await prisma.device.update({
         where: { id: deviceId },
         data: {
-            publicKey: Buffer.from(publicKey, 'base64url'),
             pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
-            signingKey: Buffer.from(signingKey, 'base64url'),
+            signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
             encryptedPrivateKey: encryptedPrivateKeys ? Buffer.from(encryptedPrivateKeys, 'utf8') : undefined,
             fingerprint: fingerprint || undefined,
             // [docs/28 Tier 1.5] anchor disimpan sebagai TAG (bukan nilai mentah).
@@ -467,14 +465,14 @@ router.put('/me/keys',
       if (
         identityKeysChanged(previousIdentity, {
           pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
-          signingKeyV2: previousIdentity?.signingKeyV2 ?? undefined,
+          signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
         })
       ) {
         void publishIdentityKeyChange({
           userId,
           usernameHash,
           pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
-          signingKeyV2: previousIdentity?.signingKeyV2 ?? null,
+          signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
         })
       }
 
@@ -656,7 +654,7 @@ router.get('/search', searchIpLimiter, searchLimiter, async (req, res, next) => 
       // deterministik dengan createdAt supaya pemilihan device stabil.
       orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }], 
           take: 1, 
-          select: { publicKey: true, pqPublicKey: true, signingKey: true } 
+          select: { pqPublicKey: true, signingKeyV2: true } 
         } 
       }
     })
@@ -668,9 +666,8 @@ router.get('/search', searchIpLimiter, searchLimiter, async (req, res, next) => 
         encryptedProfile: user.encryptedProfile,
         isVerified: user.isVerified,
         hasCompletedOnboarding: user.hasCompletedOnboarding,
-        publicKey: latestDevice?.publicKey ? Buffer.from(latestDevice.publicKey).toString('base64url') : null,
         pqPublicKey: latestDevice?.pqPublicKey ? Buffer.from(latestDevice.pqPublicKey).toString('base64url') : null,
-        signingKey: latestDevice?.signingKey ? Buffer.from(latestDevice.signingKey).toString('base64url') : null
+        signingKeyV2: latestDevice?.signingKeyV2 ? Buffer.from(latestDevice.signingKeyV2).toString('base64url') : null
       }
     });
     
@@ -700,7 +697,7 @@ router.get('/:id', async (req, res, next) => {
       // deterministik dengan createdAt supaya pemilihan device stabil.
       orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }],
           take: 1,
-          select: { publicKey: true, pqPublicKey: true, signingKey: true }
+          select: { pqPublicKey: true, signingKeyV2: true }
         }
       }
     })
@@ -712,9 +709,8 @@ router.get('/:id', async (req, res, next) => {
       encryptedProfile: user.encryptedProfile,
       isVerified: user.isVerified,
       hasCompletedOnboarding: user.hasCompletedOnboarding,
-      publicKey: latestDevice?.publicKey ? Buffer.from(latestDevice.publicKey).toString('base64url') : null,
       pqPublicKey: latestDevice?.pqPublicKey ? Buffer.from(latestDevice.pqPublicKey).toString('base64url') : null,
-      signingKey: latestDevice?.signingKey ? Buffer.from(latestDevice.signingKey).toString('base64url') : null
+      signingKeyV2: latestDevice?.signingKeyV2 ? Buffer.from(latestDevice.signingKeyV2).toString('base64url') : null
     })
   } catch (error) { next(error) }
 })

@@ -71,11 +71,9 @@ export interface PendingDeviceLink {
   userId: string;
   requestDeviceId: string;
   deviceName?: string;
-  publicKey: string;
-  pqPublicKey?: string;
-  signingKey: string;
-  /** [PQ v2 Fase 1.5 langkah 9] Kunci verifikasi ML-DSA perangkat baru. */
-  signingKeyV2?: string;
+  /** Identitas perangkat baru: X-Wing + ML-DSA-65, tidak ada kunci klasik. */
+  pqPublicKey: string;
+  signingKeyV2: string;
   encryptedPrivateKey: string;
   /**
    * Binding hardware PERANGKAT BARU (sudah ter-index/ter-tag server) — diambil
@@ -128,20 +126,17 @@ function parsePending(raw: string | null): PendingDeviceLink | null {
   const obj = parseObject(raw);
   if (!obj) return null;
   const userId = nonEmptyString(obj.userId);
-  const publicKey = nonEmptyString(obj.publicKey);
-  const signingKey = nonEmptyString(obj.signingKey);
+  const pqPublicKey = nonEmptyString(obj.pqPublicKey);
+  const signingKeyV2 = nonEmptyString(obj.signingKeyV2);
   const encryptedPrivateKey = nonEmptyString(obj.encryptedPrivateKey);
   const linkTag = nonEmptyString(obj.linkTag);
-  if (!userId || !publicKey || !signingKey || !encryptedPrivateKey || !linkTag) return null;
-  const signingKeyV2 = nonEmptyString(obj.signingKeyV2);
+  if (!userId || !pqPublicKey || !signingKeyV2 || !encryptedPrivateKey || !linkTag) return null;
   return {
     userId,
     requestDeviceId: nonEmptyString(obj.requestDeviceId) ?? '',
     deviceName: nonEmptyString(obj.deviceName) ?? undefined,
-    publicKey,
-    pqPublicKey: nonEmptyString(obj.pqPublicKey) ?? undefined,
-    signingKey,
-    ...(signingKeyV2 ? { signingKeyV2 } : {}),
+    pqPublicKey,
+    signingKeyV2,
     encryptedPrivateKey,
     fingerprint: nonEmptyString(obj.fingerprint) ?? undefined,
     installationTag: nonEmptyString(obj.installationTag) ?? null,

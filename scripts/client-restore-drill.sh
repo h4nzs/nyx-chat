@@ -133,12 +133,9 @@ SELECT json_build_object(
   'devices', (
     SELECT coalesce(json_agg(row_to_json(d)), '[]'::json) FROM (
       SELECT id, "userId",
-             encode("publicKey", 'base64')  AS "publicKeyB64",
-             CASE WHEN "pqPublicKey" IS NULL THEN NULL ELSE encode("pqPublicKey", 'base64') END AS "pqPublicKeyB64",
-             encode("signingKey", 'base64') AS "signingKeyB64",
-             CASE WHEN "signingKeyV2" IS NULL THEN NULL ELSE encode("signingKeyV2", 'base64') END AS "signingKeyV2B64",
-             CASE WHEN "encryptedPrivateKey" IS NULL THEN NULL ELSE encode("encryptedPrivateKey", 'base64') END AS "encryptedPrivateKeyB64",
-             "cryptoVersion"
+             encode("pqPublicKey", 'base64') AS "pqPublicKeyB64",
+             encode("signingKeyV2", 'base64') AS "signingKeyV2B64",
+             CASE WHEN "encryptedPrivateKey" IS NULL THEN NULL ELSE encode("encryptedPrivateKey", 'base64') END AS "encryptedPrivateKeyB64"
       FROM "Device"
     ) d)
 );

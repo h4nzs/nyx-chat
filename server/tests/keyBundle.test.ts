@@ -47,100 +47,83 @@ test('toOptionalBase64Url: null/undefined → null, nilai → base64url', () => 
   assert.equal(toOptionalBase64Url(B('x')), B('x').toString('base64url'));
 });
 
-test('toDeviceTemplate memetakan seluruh field termasuk signed pre-key', () => {
+test('toDeviceTemplate memetakan identitas PQ + signed pre-key PQ', () => {
   const template = toDeviceTemplate({
     id: 'dev-1',
-    publicKey: B('pk'),
     pqPublicKey: B('pqpk'),
-    signingKey: B('sk'),
+    signingKeyV2: B('skv2'),
     preKeyBundle: {
-      key: B('spk'),
       pqKey: B('pqspk'),
-      signature: B('sig'),
+      signatureV2: B('sig'),
     },
   });
 
   assert.deepEqual(template, {
     id: 'dev-1',
-    identityKey: B('pk').toString('base64url'),
     pqIdentityKey: B('pqpk').toString('base64url'),
-    signingKey: B('sk').toString('base64url'),
-    signingKeyV2: null,
-    signedPreKey: {
-      key: B('spk').toString('base64url'),
-      pqKey: B('pqspk').toString('base64url'),
-      signature: B('sig').toString('base64url'),
-    },
+    signingKeyV2: B('skv2').toString('base64url'),
+    signedPreKey: { pqKey: B('pqspk').toString('base64url') },
   });
 });
 
-test('toDeviceTemplate: pq opsional null & preKeyBundle null → null', () => {
+test('toDeviceTemplate: preKeyBundle null → signedPreKey null', () => {
   const template = toDeviceTemplate({
     id: 'dev-2',
-    publicKey: 'pk-b64',
-    pqPublicKey: null,
-    signingKey: 'sk-b64',
+    pqPublicKey: 'pq-b64',
+    signingKeyV2: 'skv2-b64',
     preKeyBundle: null,
   });
 
-  assert.equal(template.pqIdentityKey, null);
   assert.equal(template.signedPreKey, null);
-  assert.equal(template.identityKey, 'pk-b64');
+  assert.equal(template.pqIdentityKey, 'pq-b64');
+  assert.equal(template.signingKeyV2, 'skv2-b64');
 });
 
 const TEMPLATE = {
   id: 'dev-9',
-  identityKey: 'idk',
   pqIdentityKey: 'pqidk',
-  signingKey: 'sk',
-  signedPreKey: { key: 'spk', pqKey: 'pqspk', signature: 'sig' },
+  signingKeyV2: 'skv2',
+  signedPreKey: { pqKey: 'pqspk' },
 };
 
-test('toOneTimePreKey: biner → base64url, string apa adanya, pq null tetap null', () => {
+test('toOneTimePreKey: biner → base64url, string apa adanya', () => {
   const mapped = toOneTimePreKey({
     id: 'otpk-1',
     keyId: 7,
-    publicKey: B('otpk-key'),
     pqPublicKey: new Uint8Array(B('otpk-pq')),
   });
   assert.deepEqual(mapped, {
     keyId: 7,
-    key: B('otpk-key').toString('base64url'),
     pqKey: B('otpk-pq').toString('base64url'),
   });
 
   // Baris yang sudah base64url (string) tidak di-encode ulang.
-  assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, publicKey: 'abc-_', pqPublicKey: null }).key, 'abc-_');
-  assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, publicKey: B('k'), pqPublicKey: null }).pqKey, null);
-  assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, publicKey: B('k'), pqPublicKey: undefined }).pqKey, null);
-  // Perilaku lama dipertahankan apa adanya (cek falsy): string kosong → `null`,
-  // sedangkan `Buffer(0)` tetap truthy → base64url dari nol byte = `''`.
-  assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, publicKey: B('k'), pqPublicKey: '' }).pqKey, null);
-  assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, publicKey: B('k'), pqPublicKey: Buffer.alloc(0) }).pqKey, '');
+  assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, pqPublicKey: 'abc-_' }).pqKey, 'abc-_');
+  // Cek falsy dipertahankan: `Buffer(0)` → base64url dari nol byte = `''`.
+  assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, pqPublicKey: Buffer.alloc(0) }).pqKey, '');
 });
 
 test('toPreKeyBundle: OTPK disertakan bila ada, field-nya hilang bila habis', () => {
   const withOtpk = toPreKeyBundle(TEMPLATE, {
     id: 'otpk-1',
     keyId: 3,
-    publicKey: B('otpk'),
-    pqPublicKey: null,
+    pqPublicKey: B('otpk'),
   });
-  assert.deepEqual(withOtpk.oneTimePreKey, { keyId: 3, key: B('otpk').toString('base64url'), pqKey: null });
+  assert.deepEqual(withOtpk.oneTimePreKey, { keyId: 3, pqKey: B('otpk').toString('base64url') });
   assert.equal(withOtpk.deviceId, 'dev-9');
-  assert.equal(withOtpk.signedPreKey?.key, 'spk');
+  assert.equal(withOtpk.signedPreKey?.pqKey, 'pqspk');
 
   // Habis (null/undefined) → bundle tetap sah TANPA field `oneTimePreKey`,
   // bukan `null` (klien memeriksa keberadaan field-nya).
   for (const empty of [null, undefined]) {
     const bundle = toPreKeyBundle(TEMPLATE, empty);
     assert.ok(!('oneTimePreKey' in bundle), 'field tidak boleh muncul saat OTPK habis');
-    assert.equal(bundle.identityKey, 'idk');
+    assert.equal(bundle.pqIdentityKey, 'pqidk');
   }
 });
 
 test('requireBundleDevice: pilih yang pertama, dua kondisi 404 dibedakan', () => {
-  const device = { id: 'dev-1', publicKey: B('pk'), signingKey: B('sk') };
+  const device = { id: 'dev-1', pqPublicKey: B('pqpk'), signingKeyV2: B('skv2') };
   // Prisma sudah mengurutkan (lastActiveAt desc, createdAt desc) — util hanya
   // mengambil yang pertama, jadi urutan itu yang menentukan.
   assert.equal(requireBundleDevice([device]), device);
@@ -153,14 +136,14 @@ test('requireBundleDevice: pilih yang pertama, dua kondisi 404 dibedakan', () =>
     }
   );
   assert.throws(
-    () => requireBundleDevice([{ id: 'dev-2', publicKey: null, signingKey: B('sk') }]),
+    () => requireBundleDevice([{ id: 'dev-2', pqPublicKey: null, signingKeyV2: B('skv2') }]),
     (error: unknown) => {
       const apiError = error as { status?: number; message?: string };
       return apiError.status === 404 && apiError.message === 'Device identity not fully initialized.';
     }
   );
   assert.throws(
-    () => requireBundleDevice([{ id: 'dev-3', publicKey: B('pk'), signingKey: null }]),
+    () => requireBundleDevice([{ id: 'dev-3', pqPublicKey: B('pqpk'), signingKeyV2: null }]),
     (error: unknown) => (error as { status?: number }).status === 404
   );
 });
@@ -219,17 +202,14 @@ test('[docs/35 Fase 4] wiring keys.ts: mode read kembali TANPA menghapus OTPK', 
 test('toPublicDeviceBundle memakai deviceId dan tanpa signed pre-key', () => {
   const bundle = toPublicDeviceBundle({
     id: 'dev-3',
-    publicKey: B('pk'),
-    pqPublicKey: null,
-    signingKey: B('sk'),
+    pqPublicKey: B('pqpk'),
+    signingKeyV2: B('skv2'),
   });
 
   assert.deepEqual(bundle, {
     deviceId: 'dev-3',
-    identityKey: B('pk').toString('base64url'),
-    pqIdentityKey: null,
-    signingKey: B('sk').toString('base64url'),
-    signingKeyV2: null,
+    pqIdentityKey: B('pqpk').toString('base64url'),
+    signingKeyV2: B('skv2').toString('base64url'),
   });
   assert.ok(!('signedPreKey' in bundle));
   assert.ok(!('id' in bundle));

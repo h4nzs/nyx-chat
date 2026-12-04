@@ -20,9 +20,8 @@ export interface PirRecordSource {
   hasCompletedOnboarding: boolean;
   oprfIndex: string | null;
   device?: {
-    publicKey: Uint8Array | null;
     pqPublicKey: Uint8Array | null;
-    signingKey: Uint8Array | null;
+    signingKeyV2: Uint8Array | null;
   } | null;
 }
 
@@ -38,9 +37,8 @@ export function pirRecordBody(source: PirRecordSource): Uint8Array {
     encryptedProfile: source.encryptedProfile,
     isVerified: source.isVerified,
     hasCompletedOnboarding: source.hasCompletedOnboarding,
-    publicKey: base64url(source.device?.publicKey),
     pqPublicKey: base64url(source.device?.pqPublicKey),
-    signingKey: base64url(source.device?.signingKey),
+    signingKeyV2: base64url(source.device?.signingKeyV2),
   };
   return new Uint8Array(Buffer.from(JSON.stringify(record), 'utf8'));
 }

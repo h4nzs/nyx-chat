@@ -202,10 +202,8 @@ export async function encryptGroupMetadata(
   const myId = useAuthStore.getState().user?.id;
   if (!myId) throw new Error("Cannot encrypt metadata: User not authenticated");
 
-  const { publicKey } = await getMyEncryptionKeyPair();
   const sodium = await getSodiumLib();
-  const myDeviceKey = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-  const signingPriv = await useAuthStore.getState().getSigningPrivateKey();
+  const myDeviceKey = await getMyPqIdentityKeyB64();
 
   // [V2 — RENCANA #2] METADATA KELUAR DARI CHAIN: dienkripsi XChaCha dengan
   // kunci metadata era (dibawa SenderKeyDistributionMessage v2 per member) dan
@@ -646,19 +644,15 @@ export async function deleteMessageKeySecurely(messageId: string): Promise<void>
 
 export interface PreKeyBundle {
   deviceId: string;
-  identityKey: string;
-  pqIdentityKey?: string; // NEW
-  signingKey: string;
-  signingKeyV2?: string | null;
+  /** Identitas perangkat X-Wing (1.216 B) — satu-satunya identitas. */
+  pqIdentityKey: string;
+  signingKeyV2: string;
   signedPreKey: {
-    key: string;
-    pqKey?: string; // NEW
-    signature: string;
+    pqKey: string;
   };
   oneTimePreKey?: {
     keyId: number;
-    key: string;
-    pqKey?: string; // NEW
+    pqKey: string;
   };
 }
 
@@ -682,7 +676,7 @@ export const fetchPreKeyBundle = async (userId: string): Promise<PreKeyBundle> =
   try {
       const bundle = await authFetch<PreKeyBundle>(`/api/keys/prekey-bundle/${userId}`);
       
-      if (!bundle || !bundle.identityKey) {
+      if (!bundle || !bundle.pqIdentityKey) {
            throw new Error(`No pre-key bundles found for user ${userId}`);
       }
       return bundle;
@@ -913,8 +907,10 @@ export async function getSodiumLib() {
 
 // --- User Key Management ---
 
-export async function getMyEncryptionKeyPair(): Promise<{ publicKey: Uint8Array; privateKey: Uint8Array }> {
-  return useAuthStore.getState().getEncryptionKeyPair();
+export async function getMyPqIdentityKeyB64(): Promise<string> {
+  const sodium = await getSodiumLib();
+  const { publicKey } = await useAuthStore.getState().getPqEncryptionKeyPair();
+  return sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
 }
 
 // --- Session Ratcheting and Key Retrieval ---
@@ -939,8 +935,7 @@ async function sealSessionKeyForParticipants(
   keys: Array<{ deviceId: string; encryptedKey: string; encryptedKeyBase64: string; isInitiator: boolean }>;
 }> {
   const sodium = await getSodiumLib();
-  const { publicKey: myPublicKey } = await getMyEncryptionKeyPair();
-  const myIdentityKeyB64 = sodium.to_base64(myPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+  const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
   const myId = useAuthStore.getState().user?.id;
 
   const sessionId = sodium.to_hex(sodium.randombytes_buf(16));
@@ -954,18 +949,10 @@ async function sealSessionKeyForParticipants(
       // perlu baris server). Pembuatan percakapan memakai `includeSelf: true`:
       // baris `issuedByServer` untuk perangkat pembuat adalah bukti peserta yang
       // dibutuhkan ratchet berikutnya (audit pass 4 N4-02).
-      if (!options.includeSelf && uId === myId && bundle.identityKey === myIdentityKeyB64) continue;
+      if (!options.includeSelf && uId === myId && bundle.pqIdentityKey === myIdentityKeyB64) continue;
 
-      const theirPublicKey = sodium.from_base64(bundle.identityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-      const theirPqPublicKey = bundle.pqIdentityKey
-        ? sodium.from_base64(bundle.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING)
-        : null;
-      if (!theirPqPublicKey) {
-        console.warn(`Skipping device ${bundle.deviceId} for user ${uId}: Missing PQ key`);
-        continue;
-      }
-
-      const encryptedKey = await sealForDevice(sessionKey, theirPqPublicKey, theirPublicKey);
+      const theirPqPublicKey = sodium.from_base64(bundle.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+      const encryptedKey = await sealForDevice(sessionKey, theirPqPublicKey);
       keys.push({
         deviceId: bundle.deviceId,
         encryptedKey: sodium.to_base64(encryptedKey, sodium.base64_variants.URLSAFE_NO_PADDING),
@@ -1105,10 +1092,7 @@ export async function ensureGroupSession(
 
       const sodium = await getSodiumLib();
       const { groupInitSenderKey } = await getWorkerProxy();
-      const { publicKey: myPublicKey } = await getMyEncryptionKeyPair();
-      const myIdentityKeyB64 = sodium.to_base64(myPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-      const signingPriv = await useAuthStore.getState().getSigningPrivateKey();
-      const mySigningKeyB64 = sodium.to_base64(signingPriv.slice(32), sodium.base64_variants.URLSAFE_NO_PADDING);
+      const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
 
       // [V2 — RENCANA #1/#2] Era baru = chainKey + chainId RANDOM 64-bit +
       // metadataKey 256-bit (metadata keluar dari chain).
@@ -1116,7 +1100,7 @@ export async function ensureGroupSession(
 
       const myId = useAuthStore.getState().user?.id;
       const missingKeys: string[] = [];
-      const targetsForDistribution: Array<{ userId: string; deviceId?: string; identityKey: string; pqIdentityKey: string }> = [];
+      const targetsForDistribution: Array<{ userId: string; deviceId?: string; pqIdentityKey: string }> = [];
 
       const userIdsToFetch: string[] = [];
       for (const p of participants) {
@@ -1145,7 +1129,7 @@ export async function ensureGroupSession(
           }
           
           for (const bundle of bundles) {
-              if (uId === myId && bundle.identityKey === myIdentityKeyB64) {
+              if (uId === myId && bundle.pqIdentityKey === myIdentityKeyB64) {
                   continue;
               }
 
@@ -1174,18 +1158,8 @@ export async function ensureGroupSession(
                   }, 6000);
               }
 
-              const theirPublicKey = sodium.from_base64(bundle.identityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-              const theirPqPublicKey = bundle.pqIdentityKey ? sodium.from_base64(bundle.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING) : new Uint8Array(0);
+              const theirPqPublicKey = sodium.from_base64(bundle.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
               
-              if (theirPqPublicKey.length === 0) {
-                  console.warn(`Skipping device ${bundle.deviceId} for user ${uId} due to missing PQ Identity Key.`);
-                  continue;
-              }
-
-              if (theirPublicKey.length !== 32) {
-                  console.error(`Invalid classical public key length for device ${bundle.deviceId}: expected 32, got ${theirPublicKey.length}`);
-                  continue;
-              }
               if (theirPqPublicKey.length !== sodium.crypto_kem_xwing_PUBLICKEYBYTES) {
                   console.error(`Invalid PQ public key length for device ${bundle.deviceId}: expected ${sodium.crypto_kem_xwing_PUBLICKEYBYTES}, got ${theirPqPublicKey.length}`);
                   continue;
@@ -1193,19 +1167,17 @@ export async function ensureGroupSession(
               targetsForDistribution.push({
                   userId: uId,
                   deviceId: bundle.deviceId,
-                  identityKey: bundle.identityKey,
-                  pqIdentityKey: bundle.pqIdentityKey!
+                  pqIdentityKey: bundle.pqIdentityKey
               });
           }
       }
 
       // Self round-trip test using MY keys
       try {
-          const { privateKey: myPriv, publicKey: myPub } = await getMyEncryptionKeyPair();
           const myPqKeys = await useAuthStore.getState().getPqEncryptionKeyPair();
           const testPt = sodium.from_string('roundtrip_test_payload');
-          const testCt = await sealForDevice(testPt, myPqKeys.publicKey, myPub);
-          const testDec = await openSealedForDevice(testCt, myPqKeys.privateKey, myPriv);
+          const testCt = await sealForDevice(testPt, myPqKeys.publicKey);
+          const testDec = await openSealedForDevice(testCt, myPqKeys.privateKey);
           const testDecStr = sodium.to_string(testDec);
       } catch (rtErr) {
           console.error("Self round-trip FAILED with exception:", rtErr);
@@ -1259,12 +1231,6 @@ export async function ensureGroupSession(
           eraCK: senderKeyB64,
           chainId: chainIdB64,
           metadataKey: metadataKeyB64,
-          // [AUDIT FIX 2026-10-05] signingKey WAJIB di self state juga —
-          // decryptGroupMetadata v2 menuntut record.signingKey untuk verifikasi
-          // blob; tanpa ini dekripsi metadata SENDIRI selalu gagal "signing key
-          // pengirim belum terikat ke state" (log 12:02:21, chainId 8BSwIoS9M_8
-          // = blob era-2 milik A dibaca ulang oleh A).
-          signingKey: mySigningKeyB64,
           // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA kita sendiri — dipakai saat
           // dekripsi ulang pesan/metadata KITA sendiri dengan `sigV:2`.
           signingKeyV2: await getMySigningKeyV2B64()
@@ -1321,16 +1287,13 @@ async function getMySigningKeyV2B64(): Promise<string | undefined> {
 export async function sendGroupSenderKeyDistribution(
   conversationId: string,
   senderState: { CK: string; N: number; initialCK?: string; chainId?: string; metadataKey?: string },
-  targets: Array<{ userId: string; deviceId?: string; identityKey: string; pqIdentityKey: string }>,
+  targets: Array<{ userId: string; deviceId?: string; pqIdentityKey: string }>,
   // [T1] override pseudonym untuk createGroup (peta belum ada di store).
   opts: { senderIdOverride?: string; forcePairwiseUserIds?: ReadonlySet<string> } = {}
 ): Promise<Array<Record<string, unknown>>> {
   if (!targets.length) return [];
   const sodium = await getSodiumLib();
-  const { publicKey: myPublicKey } = await getMyEncryptionKeyPair();
-  const myIdentityKeyB64 = sodium.to_base64(myPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-  const signingPriv = await useAuthStore.getState().getSigningPrivateKey();
-  const mySigningKeyB64 = sodium.to_base64(signingPriv.slice(32), sodium.base64_variants.URLSAFE_NO_PADDING);
+  const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
 
   // [docs/43 §43.3.2] Envelope grup hanya v4, jadi kunci verifikasi ML-DSA kita
   // WAJIB ada: penerima mengikatnya ke receiver state agar verifikasi `sigV:2`
@@ -1368,17 +1331,16 @@ export async function sendGroupSenderKeyDistribution(
 
   const distributionKeys: Array<Record<string, unknown>> = [];
   for (const t of targets) {
-    if (t.identityKey === myIdentityKeyB64) continue;
+    if (t.pqIdentityKey === myIdentityKeyB64) continue;
     try {
       const encryptedKey = await sealForDevice(
         packed,
-        sodium.from_base64(t.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING),
-        sodium.from_base64(t.identityKey, sodium.base64_variants.URLSAFE_NO_PADDING)
+        sodium.from_base64(t.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING)
       );
       distributionKeys.push({
         userId: t.userId,
         targetDeviceId: t.deviceId,
-        targetDeviceKey: t.identityKey,
+        targetDeviceKey: t.pqIdentityKey,
         key: sodium.to_base64(encryptedKey, sodium.base64_variants.URLSAFE_NO_PADDING),
         type: 'GROUP_KEY',
         // [docs/28 Tier 4 + legacy purge] pseudonym wajib — tidak ada lagi
@@ -1386,7 +1348,6 @@ export async function sendGroupSenderKeyDistribution(
         // (server akan menolak/menyegel) daripada membocorkan userId.
         senderId: opts.senderIdOverride ?? (await ensureMyPseudonym(conversationId)),
         senderDeviceKey: myIdentityKeyB64,
-        senderSigningKey: mySigningKeyB64,
         senderSigningKeyV2: mySigningKeyV2B64
       });
     } catch (e) {
@@ -1571,8 +1532,8 @@ async function resolveDeviceSigningKeys(
     if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.value;
 
     const pick = (list: PreKeyBundle[] | undefined) => {
-        const match = (list || []).find(b => b.identityKey === senderDeviceKey);
-        return match ? { signingKey: match.signingKey, signingKeyV2: match.signingKeyV2 ?? undefined } : {};
+        const match = (list || []).find(b => b.pqIdentityKey === senderDeviceKey);
+        return match ? { signingKeyV2: match.signingKeyV2 } : {};
     };
     const isEmpty = (v: { signingKey?: string; signingKeyV2?: string }) => !v.signingKey && !v.signingKeyV2;
 
@@ -1635,7 +1596,6 @@ export async function handleGroupKeyDistribution(
     // ada bila pengirim v2 aktif).
     senderSigningKeyV2?: string
 ): Promise<{ chainId: string; replay: boolean } | undefined> {
-  const { privateKey: classicalPrivateKey } = await getMyEncryptionKeyPair();
   const { privateKey: pqPrivateKey } = await useAuthStore.getState().getPqEncryptionKeyPair();
   const sodium = await getSodiumLib();
 
@@ -1653,7 +1613,7 @@ export async function handleGroupKeyDistribution(
           }
       }
 
-      senderKeyBytes = await openSealedForDevice(encryptedKeyBytes, pqPrivateKey, classicalPrivateKey);
+      senderKeyBytes = await openSealedForDevice(encryptedKeyBytes, pqPrivateKey);
   } catch (e) {
       console.error('[Crypto] FATAL: Gagal unseal Sender Key:', e);
       throw new Error('DECRYPTION_FAILED');
@@ -1984,14 +1944,13 @@ export async function redistributeCurrentGroupKey(
     return 0;
   }
 
-  const targets: Array<{ userId: string; deviceId?: string; identityKey: string; pqIdentityKey: string }> = [];
+  const targets: Array<{ userId: string; deviceId?: string; pqIdentityKey: string }> = [];
   for (const uId of userIds) {
     for (const bundle of (bundlesMap[uId] || [])) {
       targets.push({
         userId: uId,
         deviceId: bundle.deviceId,
-        identityKey: bundle.identityKey,
-        pqIdentityKey: bundle.pqIdentityKey!
+        pqIdentityKey: bundle.pqIdentityKey
       });
     }
   }
@@ -2166,8 +2125,7 @@ async function doEncryptMessage(
           };
       }
 
-      const { publicKey } = await getMyEncryptionKeyPair();
-      const myPublicKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+      const myPublicKeyB64 = await getMyPqIdentityKeyB64();
       // [DR PROTOCOL 2026-10-05 — ACK RATCHET] ackKem = KEMr kita (chain peer
       // yang sudah kita step) — diterima peer lewat payload TERENKRIPSI (AEAD
       // otentik); dipakai peer untuk memutuskan omit-ct di header berikutnya.
@@ -2324,11 +2282,8 @@ async function doEncryptMessage(
 
   if (!senderState) throw new Error(`No sender key available for conversation ${conversationId}.`);
   
-  const signingPrivateKey = await useAuthStore.getState().getSigningPrivateKey();
-  
   const myId = useAuthStore.getState().user?.id;
-  const { publicKey } = await getMyEncryptionKeyPair();
-  const myPublicKeyB64 = sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+  const myPublicKeyB64 = await getMyPqIdentityKeyB64();
 
   // [T1] Di dalam payload terenkripsi, identitas pengirim tetap userId penuh
   // (dipakai penerima untuk resolve profile). YANG DIKIRIM KE SERVER (wrapper
@@ -2350,7 +2305,6 @@ async function doEncryptMessage(
   const result = await groupRatchetEncrypt(
       { CK: senderState.CK, N: senderState.N },
       sealedPayload,
-      signingPrivateKey,
       signingV2Keys.secretKey
   );
   
@@ -2598,9 +2552,9 @@ async function doDecryptMessage(
                  const bundles = (senderUserId ? bundlesMap[senderUserId] : undefined) || [];
                  
                  // Temukan perangkat yang public key-nya cocok dengan senderDeviceKey
-                 const deviceBundle = bundles.find(b => b.identityKey === senderDeviceKey);
+                 const deviceBundle = bundles.find(b => b.pqIdentityKey === senderDeviceKey);
                  if (deviceBundle) {
-                     keyToUse = deviceBundle.signingKey;
+                     keyToUse = deviceBundle.signingKeyV2;
                  }
 
                  // [T1 FIX 2026-09-28 #2] FALLBACK: semua-participant (bypass resolve
@@ -2621,9 +2575,9 @@ async function doDecryptMessage(
                          const allBundles = await fetchPreKeyBundles(participantUserIds);
                          for (const uid of participantUserIds) {
                              const list = allBundles[uid] || [];
-                             const match = list.find(b => b.identityKey === senderDeviceKey);
-                             if (match?.signingKey) {
-                                 keyToUse = match.signingKey;
+                             const match = list.find(b => b.pqIdentityKey === senderDeviceKey);
+                             if (match?.signingKeyV2) {
+                                 keyToUse = match.signingKeyV2;
                                  break;
                              }
                          }
@@ -2641,7 +2595,7 @@ async function doDecryptMessage(
                 console.warn("Cannot fallback to current device signing key for a message sent from our other device.");
             } else {
                 const conversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);                 const sender = conversation?.participants.find(p => getParticipantUserId(p) === senderUserId) as Participant | undefined;
-                keyToUse = sender?.signingKey || sender?.user?.signingKey;
+                keyToUse = sender?.signingKeyV2 || sender?.user?.signingKeyV2 || undefined;
             }
         }
         
@@ -2916,14 +2870,12 @@ async function doDecryptMessage(
  */
 async function sealAdminTokenEnvelope(
   adminToken: string,
-  theirPqPublicKey: string,
-  theirPublicKey: string
+  theirPqPublicKey: string
 ): Promise<string> {
   const sodium = await getSodiumLib();
   const sealed = await sealForDevice(
     new TextEncoder().encode(JSON.stringify({ adminToken })),
-    sodium.from_base64(theirPqPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING),
-    sodium.from_base64(theirPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING)
+    sodium.from_base64(theirPqPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING)
   );
   return sodium.to_base64(sealed, sodium.base64_variants.URLSAFE_NO_PADDING);
 }
@@ -2941,9 +2893,7 @@ export async function distributeAdminToken(
   const token = adminToken ?? getMyAdminToken(conversationId);
   if (!token) throw new Error('No admin capability token available to distribute');
 
-  const sodium = await getSodiumLib();
-  const { publicKey: myPublicKey } = await getMyEncryptionKeyPair();
-  const myIdentityKeyB64 = sodium.to_base64(myPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+  const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
 
   const bundlesMap = await fetchPreKeyBundles([targetUserId]);
   const bundles = bundlesMap[targetUserId] || [];
@@ -2952,7 +2902,7 @@ export async function distributeAdminToken(
   for (const bundle of bundles) {
     if (!bundle.pqIdentityKey) continue;
     try {
-      const encryptedKey = await sealAdminTokenEnvelope(token, bundle.pqIdentityKey, bundle.identityKey);
+      const encryptedKey = await sealAdminTokenEnvelope(token, bundle.pqIdentityKey);
       const { transportClient } = await import('@lib/transportClient');
       transportClient.sendEvent('group:fulfilled_key', {
         requesterId: targetUserId,
@@ -2980,11 +2930,10 @@ async function tryReceiveAdminToken(payload: ReceiveKeyPayload): Promise<string 
   if (!conversationId || !encryptedKey) return null;
 
   const sodium = await getSodiumLib();
-  const { privateKey: classicalPrivateKey } = await getMyEncryptionKeyPair();
   const { privateKey: pqPrivateKey } = await useAuthStore.getState().getPqEncryptionKeyPair();
   try {
     const sealed = sodium.from_base64(encryptedKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-    const opened = await openSealedForDevice(sealed, pqPrivateKey, classicalPrivateKey);
+    const opened = await openSealedForDevice(sealed, pqPrivateKey);
     const parsed = JSON.parse(new TextDecoder().decode(opened)) as { adminToken?: string };
     if (!parsed.adminToken) return null;
     const { storeMyAdminToken } = await import('@lib/groupPseudonyms');
@@ -3183,7 +3132,7 @@ interface ReceiveKeyPayload {
 }
 
 export async function fulfillGroupKeyRequest(payload: GroupFulfillRequestPayload): Promise<void> {
-  const { conversationId, requesterId, requesterPublicKey: requesterPublicKeyB64, requesterPqPublicKey: requesterPqPublicKeyB64 } = payload;
+  const { conversationId, requesterId, requesterPqPublicKey: requesterPqPublicKeyB64 } = payload;
   const conversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);
   if (!conversation) return;
   // Opaque Mailbox: server returns empty participants, skip participant validation
@@ -3191,7 +3140,7 @@ export async function fulfillGroupKeyRequest(payload: GroupFulfillRequestPayload
   const bundlesMap = await fetchPublicKeys([requesterId]);
   const targetDevices = bundlesMap[requesterId] || [];
 
-  const isMatched = !requesterPublicKeyB64 || targetDevices.some(d => d.identityKey === requesterPublicKeyB64 || d.identityKey === payload.requesterDeviceId);
+  const isMatched = !requesterPqPublicKeyB64 || targetDevices.some(d => d.pqIdentityKey === requesterPqPublicKeyB64 || d.deviceId === payload.requesterDeviceId);
   if (!isMatched && targetDevices.length > 0) {
       console.warn("Group key fulfillment: Provided keys do not perfectly match registered device keys. Bypassing strict validation as requester is a valid participant.");
   }
@@ -3207,8 +3156,7 @@ export async function fulfillGroupKeyRequest(payload: GroupFulfillRequestPayload
       .map(d => ({
           userId: requesterId,
           deviceId: d.deviceId,
-          identityKey: d.identityKey,
-          pqIdentityKey: d.pqIdentityKey!
+          pqIdentityKey: d.pqIdentityKey
       }));
   // Permintaan langsung = jalur realtime; mailbox bisa menargetkan token baru
   // yang justru belum diketahui peminta (akar kegagalan anggota hasil re-add).
@@ -3218,7 +3166,7 @@ export async function fulfillGroupKeyRequest(payload: GroupFulfillRequestPayload
 }
 
 export async function fulfillKeyRequest(payload: FulfillRequestPayload): Promise<void> {
-  const { conversationId, sessionId, requesterId, requesterPublicKey: requesterPublicKeyB64, requesterPqPublicKey: requesterPqPublicKeyB64 } = payload;
+  const { conversationId, sessionId, requesterId, requesterPqPublicKey: requesterPqPublicKeyB64 } = payload;
   const key = await retrieveSessionKeySecurely(conversationId, sessionId);
   if (!key) return;
 
@@ -3231,7 +3179,7 @@ export async function fulfillKeyRequest(payload: FulfillRequestPayload): Promise
   const userObj = requester.user || requester;
   const targetDevices = userObj.devices || requester.devices || [];
 
-  const isMatched = targetDevices.some(d => d.publicKey === requesterPublicKeyB64 && d.pqPublicKey === requesterPqPublicKeyB64);
+  const isMatched = targetDevices.some(d => d.pqPublicKey === requesterPqPublicKeyB64);
   if (!isMatched) {
       console.warn("Session key fulfillment: Provided keys do not match any registered device keys for requester. Aborting.");
       return;
@@ -3239,11 +3187,10 @@ export async function fulfillKeyRequest(payload: FulfillRequestPayload): Promise
 
   const sodium = await getSodiumLib();
 
-  const requesterPublicKey = sodium.from_base64(requesterPublicKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
   if (!requesterPqPublicKeyB64) return;
   const requesterPqPublicKey = sodium.from_base64(requesterPqPublicKeyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
   
-  const encryptedKeyForRequester = await sealForDevice(key, requesterPqPublicKey, requesterPublicKey);
+  const encryptedKeyForRequester = await sealForDevice(key, requesterPqPublicKey);
 
   emitSessionKeyFulfillment({
     requesterId,
@@ -3281,9 +3228,7 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
     const myId = useAuthStore.getState().user?.id;
     const senderUserId = resolvePseudonymToUserId(conversationId, senderId) ?? senderId;
     if (senderDeviceKey) {
-        const { publicKey: myDevicePub } = await getMyEncryptionKeyPair();
-        const sodiumForSkip = await getSodiumLib();
-        const myDeviceKeyB64 = sodiumForSkip.to_base64(myDevicePub, sodiumForSkip.base64_variants.URLSAFE_NO_PADDING);
+        const myDeviceKeyB64 = await getMyPqIdentityKeyB64();
         if (senderDeviceKey === myDeviceKeyB64) {
             console.debug(`[storeReceivedSessionKey] Skipping own-device GROUP_KEY distribution for conv=${conversationId}`);
             return;

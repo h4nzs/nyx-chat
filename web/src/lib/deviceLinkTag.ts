@@ -46,10 +46,8 @@ export const LINK_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export interface DeviceLinkTranscript {
   /** Token QR yang dipakai claim (hex 64) — mengikat tag ke satu tautan. */
   token: string;
-  publicKey: string;
-  pqPublicKey?: string;
-  signingKey: string;
-  signingKeyV2?: string;
+  pqPublicKey: string;
+  signingKeyV2: string;
 }
 
 /** Tag tidak bisa dihitung/diverifikasi (input rusak) — selalu fail-closed. */
@@ -75,19 +73,16 @@ function decodeSecret(sodium: Awaited<ReturnType<typeof getSodium>>, secretB64: 
 }
 
 /**
- * Transkrip kanonik. Pemisah `\n` + field kosong untuk kunci yang tidak ada
- * memastikan dua perangkat menghitung byte yang sama, dan `signingKeyV2` yang
- * hilang tidak bisa "bergeser" menjadi field lain.
+ * Transkrip kanonik. Pemisah `\n` memastikan dua perangkat menghitung byte yang
+ * sama; identitas = X-Wing + ML-DSA-65, tidak ada kunci klasik.
  */
 export function encodeLinkTranscript(transcript: DeviceLinkTranscript): string {
   return [
     LINK_TAG_DOMAIN,
     LINK_TAG_TRANSCRIPT_VERSION,
     transcript.token,
-    transcript.publicKey,
-    transcript.pqPublicKey ?? '',
-    transcript.signingKey,
-    transcript.signingKeyV2 ?? '',
+    transcript.pqPublicKey,
+    transcript.signingKeyV2,
   ].join('\n');
 }
 

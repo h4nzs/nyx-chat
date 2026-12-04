@@ -135,7 +135,7 @@ describe('serializeContactBundle', () => {
 
     it('serialize → parse round-trip mempertahankan field', () => {
         const rec: ContactRecord = {
-            userId: 'u1', conversationId: 'conv1', encryptedProfile: 'ep', publicKey: 'pk',
+            userId: 'u1', conversationId: 'conv1', encryptedProfile: 'ep', pqPublicKey: 'pk', signingKeyV2: null,
             firstSeenAt: 100, lastSeenAt: 200, alias: 'Budi', blocked: false
         };
         const parsed = parseContactBundle(serializeContactBundle([rec]))!;

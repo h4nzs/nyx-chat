@@ -384,9 +384,8 @@ const TEST_PQ_KEY = Buffer.from(new Uint8Array(1216).fill(7)).toString('base64')
 const LINK_SECRET = 'A'.repeat(43);
 const transcriptFor = (pqPublicKey: string): DeviceLinkTranscript => ({
   token: 'a'.repeat(64),
-  publicKey: 'cHVibGljLWtleQ',
   pqPublicKey,
-  signingKey: 'c2lnbmluZy1rZXk',
+  signingKeyV2: 'c2lnbmluZy1rZXktdjI',
 });
 const tagFor = (pqPublicKey: string) => computeLinkTag(LINK_SECRET, transcriptFor(pqPublicKey));
 

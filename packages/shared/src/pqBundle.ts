@@ -8,24 +8,16 @@
 // urutan/encode field wajib identik. Setiap field diawali prefix panjang u32 BE
 // agar tidak ambigu bila ukuran kunci berubah di masa depan. Domain separation
 // dilakukan lewat ML-DSA context `PQ_V2_DOMAINS.BUNDLE`, bukan di sini.
-import {
-  ML_DSA_65_PUBLIC_KEY_BYTES,
-  X25519_PUBLIC_KEY_BYTES,
-  XWING_PUBLIC_KEY_BYTES,
-} from './cryptoSuite.js';
+import { ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from './cryptoSuite.js';
 
 export interface BundleV2SigningFields {
-  identityKey: Uint8Array;
   pqIdentityKey: Uint8Array;
-  signedPreKey: Uint8Array;
   pqSignedPreKey: Uint8Array;
   signingKeyV2: Uint8Array;
 }
 
 export const BUNDLE_V2_FIELD_LENGTHS = {
-  identityKey: X25519_PUBLIC_KEY_BYTES,
   pqIdentityKey: XWING_PUBLIC_KEY_BYTES,
-  signedPreKey: X25519_PUBLIC_KEY_BYTES,
   pqSignedPreKey: XWING_PUBLIC_KEY_BYTES,
   signingKeyV2: ML_DSA_65_PUBLIC_KEY_BYTES,
 } as const;
@@ -38,9 +30,7 @@ function pushField(out: number[], bytes: Uint8Array): void {
 
 export function buildBundleV2Message(fields: BundleV2SigningFields): Uint8Array {
   const out: number[] = [];
-  pushField(out, fields.identityKey);
   pushField(out, fields.pqIdentityKey);
-  pushField(out, fields.signedPreKey);
   pushField(out, fields.pqSignedPreKey);
   pushField(out, fields.signingKeyV2);
   return Uint8Array.from(out);

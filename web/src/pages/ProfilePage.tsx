@@ -71,8 +71,8 @@ export default function ProfilePage() {
     },
     { 
       label: t('settings:profile_page.encryption_protocol'), 
-      value: profileUser?.publicKey ? t('settings:profile_page.active') : t('settings:profile_page.inactive', 'INACTIVE'), 
-      color: profileUser?.publicKey ? 'text-accent' : 'text-red-500', 
+      value: profileUser?.pqPublicKey ? t('settings:profile_page.active') : t('settings:profile_page.inactive', 'INACTIVE'), 
+      color: profileUser?.pqPublicKey ? 'text-accent' : 'text-red-500', 
       icon: FiKey 
     },
     { 
@@ -239,7 +239,7 @@ export default function ProfilePage() {
                 {t('settings:profile_page.public_key')}
               </h3>
               <div className="font-mono text-[11px] leading-relaxed text-text-secondary break-all bg-black/5 dark:bg-black/20 p-4 rounded-lg border border-black/5 dark:border-white/5 shadow-neu-pressed dark:shadow-neu-pressed-dark">
-                {profileUser.publicKey || t('common:profile.key_not_generated')}
+                {profileUser.pqPublicKey || t('common:profile.key_not_generated')}
               </div>
               {isMe && (
                 <div className="mt-4 flex gap-4">

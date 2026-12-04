@@ -53,7 +53,7 @@ router.post('/rooms', requireAuth, generalLimiter, async (req, res, next) => {
     if (!req.user) throw new ApiError(401, 'Authentication required.');
 
     const host = parseBurnerHostInput(req.body);
-    if (!host) throw new ApiError(400, 'deviceId, pqPk, and classicalPk are required.');
+    if (!host) throw new ApiError(400, 'deviceId and pqPk are required.');
 
     // Perangkat harus milik akun ini. Tanpa pemeriksaan ini room bisa diikat ke
     // perangkat akun lain, dan guest akan mengenkripsi ke kunci yang bukan milik
@@ -93,7 +93,7 @@ router.get('/:roomId/status', requireAuth, async (req, res, next) => {
       roomId,
       terminated,
       host: bundle
-        ? { deviceId: bundle.deviceId, pqPk: bundle.pqPk, classicalPk: bundle.classicalPk }
+        ? { deviceId: bundle.deviceId, pqPk: bundle.pqPk }
         : null,
     });
   } catch (e) {

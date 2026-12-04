@@ -5,7 +5,7 @@ import { ApiError } from '../utils/errors.js'
 import { zodValidate } from '../utils/validate.js'
 import { emitEventToUsers, emitEventToUser } from '../network/redisBridge.js'
 import { redisClient } from '../lib/redis.js'
-import { hoistConvoKeys, toConversation, asConversationId, asUserId, type RawConversationData } from '../utils/mappers.js'
+import { hoistConvoKeys, toConversation, asConversationId, asUserId, type RawConversationData, type HoistedConversation } from '../utils/mappers.js'
 import { hashCredentialToken } from '../utils/atRestSecrets.js'
 // [docs/37 §37.3.1] Epoch + TTL token grup; rotasi memakai helper yang sama
 // dengan `POST /api/groups/:id/epoch` supaya semantiknya tidak bercabang.
@@ -367,7 +367,7 @@ router.post('/:id/participants', async (req, res, next) => {
   // encryptedMetadata TERKINI agar anggota baru langsung bisa decrypt tanpa
   // fetch ulang (dulu kosong → "Unknown Group" sampai offline sync).
   const currentConv = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { encryptedMetadata: true, groupEpoch: true } });
-  const safeConv = toConversation({ id: conversationId, isGroup: true, encryptedMetadata: currentConv?.encryptedMetadata ?? undefined, createdAt: new Date(), updatedAt: new Date() } as unknown as RawConversationData);
+  const safeConv = toConversation({ id: conversationId, isGroup: true, encryptedMetadata: currentConv?.encryptedMetadata ?? undefined, createdAt: new Date(), updatedAt: new Date() } as unknown as HoistedConversation);
   safeConv.participants = [];
 
   // [T3b TOKEN-FIRST] Membership rows for the NEW members: token-keyed

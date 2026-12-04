@@ -82,9 +82,8 @@ const pending: PendingDeviceLink = {
   userId: 'user-1',
   requestDeviceId: 'device-old',
   deviceName: 'Pixel 9',
-  publicKey: 'pub-new',
   pqPublicKey: 'pq-new',
-  signingKey: 'sign-new',
+  signingKeyV2: 'sign-new',
   encryptedPrivateKey: 'enc-new',
   // Binding hardware perangkat BARU (dikumpulkan saat claim, bukan saat approve).
   fingerprint: 'fp-new-device',
@@ -177,9 +176,9 @@ test('approve oleh user lain ditolak; approve benar menyimpan deviceId', async (
   assert.equal(await getLinkState(store, pendingId), 'approved');
 });
 
-test('signingKeyV2 perangkat baru ikut tersimpan di pending dan terbaca kembali', async () => {
+test('kunci PQ perangkat baru ikut tersimpan di pending dan terbaca kembali', async () => {
   const store = makeStore();
-  const withV2: PendingDeviceLink = { ...pending, signingKeyV2: 'v2-pub' };
+  const withV2: PendingDeviceLink = { ...pending, pqPublicKey: 'pq-lain' };
   const pendingId = await createPendingLink(store, sealer, withV2);
   assert.deepEqual(await readPendingLink(store, sealer, pendingId), withV2);
   assert.deepEqual(await approvePendingLink(store, sealer, pendingId, 'user-1', 'dev-new'), { pending: withV2, deviceId: 'dev-new' });

@@ -13,7 +13,6 @@ import {
 } from './storage/appStorage';
 import type { Message, Conversation } from '@store/conversation';
 import { getSodium } from '@lib/sodiumInitializer';
-import { getMyEncryptionKeyPair } from '@utils/crypto';
 import { asMessageId, asConversationId, asUserId } from '@nyx/shared';
 import type { StoryId } from '@nyx/shared';
 // [docs/29 §5.5/§7.3] bucket waktu + seal metadata lokal (vault).
@@ -77,10 +76,12 @@ async function deleteConversationMessageRows(conversationId: string): Promise<vo
 // --- CRYPTO ENGINE FOR IRON VAULT ---
 // Kunci vault (deterministik dari identity private key) di-cache per sesi —
 // sebelumnya di-derive ulang (crypto_generichash) di SETIAP encrypt/decrypt pesan.
+// [PQ-only 2026-12-04] Akar kunci = private key X-Wing perangkat, satu-satunya
+// identity key yang tersisa.
 let vaultKeyCache: { key: Uint8Array; privateKeyRef: Uint8Array } | null = null;
 
 const getVaultKey = async () => {
-  const { privateKey } = await getMyEncryptionKeyPair();
+  const { privateKey } = await (await import('@store/auth')).useAuthStore.getState().getPqEncryptionKeyPair();
   if (!privateKey) {
     vaultKeyCache = null;
     throw new Error("Vault locked: Identity key not found in memory.");

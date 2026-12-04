@@ -69,18 +69,16 @@ type VerificationState = {
 export const computeFingerprint = async (peer: PeerSecurityInfo) => {
   try {
       const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy');
-      const { getEncryptionKeyPair, getPqEncryptionKeyPair, getSigningPrivateKey } = useAuthStore.getState();
+      const { getPqEncryptionKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
 
-      const keyPair = await getEncryptionKeyPair();
-      if (!keyPair || !keyPair.publicKey) return peer.publicKey;
-
-      const pqKeyPair = await getPqEncryptionKeyPair().catch(() => null);
-      const mySigningKey = await getSigningPrivateKey();
+      const pqKeyPair = await getPqEncryptionKeyPair();
+      if (!pqKeyPair || !pqKeyPair.publicKey) return null;
+      const signingV2 = await getSigningV2KeyPair();
+      if (!signingV2 || !signingV2.publicKey) return null;
 
       const { myPublicKeyCombined, theirPublicKeyCombined } = await computeSafetyNumberParts(
-        keyPair.publicKey,
-        pqKeyPair?.publicKey || null,
-        mySigningKey,
+        pqKeyPair.publicKey,
+        signingV2.publicKey,
         peer
       );
 
@@ -179,17 +177,11 @@ export const useVerificationStore = create<VerificationState>((set) => ({
       const myId = useAuthStore.getState().user?.id;
       const participant = convo.participants.find(p => getParticipantUserId(p) !== myId);
       const peer = participant?.user;
-      if (peer && peer.publicKey) {
+      if (peer && peer.pqPublicKey) {
         const storedKey = stored[convo.id];
         if (storedKey) {
-          const fingerprint = await computeFingerprint(peer as import('@utils/safetyNumber').PeerSecurityInfo);
+          const fingerprint = await computeFingerprint(peer);
           if (storedKey === fingerprint) {
-            initialStatus[convo.id] = true;
-          } else if (fingerprint && storedKey === peer.publicKey) {
-            // Upgrade bentuk lama (kunci mentah, bukan fingerprint) → tetap
-            // terverifikasi, tapi disimpan dalam bentuk fingerprint.
-            stored[convo.id] = fingerprint;
-            migrated = true;
             initialStatus[convo.id] = true;
           }
         }

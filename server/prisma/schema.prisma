@@ -90,13 +90,10 @@ model Device {
   // bekerja karena klien selalu mengirim nilai mentahnya.
   installationTag String?
 
-  // Identitas Kriptografi (Pindahan dari tabel User)
-  publicKey           Bytes // Encryption/Identity Key
-  pqPublicKey         Bytes? // NEW: PQ Identity Key (ML-KEM)
-  signingKey          Bytes // Verification Key
-  signingKeyV2        Bytes? // ML-DSA-65 verification key (cryptoVersion 2)
+  // Identitas Kriptografi: satu identitas per perangkat (X-Wing + ML-DSA-65).
+  pqPublicKey         Bytes // X-Wing identity key (1.216 B)
+  signingKeyV2        Bytes // ML-DSA-65 verification key (1.952 B)
   encryptedPrivateKey Bytes?
-  cryptoVersion       Int     @default(1)
 
   createdAt    DateTime @default(now())
   // [docs/28 Tier 2 — B4] Dipotong ke 15 menit (deviceActivityBucket()) supaya
@@ -118,11 +115,10 @@ model Device {
 }
 
 model OneTimePreKey {
-  id          String   @id @default(uuid())
+  id          String @id @default(uuid())
   keyId       Int
   deviceId    String // Diubah dari userId
-  publicKey   Bytes // Classical
-  pqPublicKey Bytes? // NEW: Post-Quantum
+  pqPublicKey Bytes // X-Wing one-time pre-key
   // [docs/28 Tier 2 — 2.4] `createdAt` DIHAPUS: baris OTPK sudah dihapus atomik
   // tepat saat dipakai (keys.ts: DELETE ... RETURNING), jadi tak ada riwayat
   // waktu. Urutan "paling tua dulu" kini memakai `keyId` (monotonik per batch)
@@ -135,14 +131,10 @@ model OneTimePreKey {
 }
 
 model PreKeyBundle {
-  id            Int    @id @default(autoincrement())
-  identityKey   Bytes // Device's long-term public identity key
-  pqIdentityKey Bytes? // NEW: PQ long-term public identity key
-  key           Bytes // The public part of the signed pre-key
-  pqKey         Bytes? // NEW: PQ signed pre-key
-  signature     Bytes // Signature of the 'key'
-  signatureV2   Bytes? // ML-DSA-65 signature over bundle v2
-  cryptoVersion Int    @default(1)
+  id            Int   @id @default(autoincrement())
+  pqIdentityKey Bytes // X-Wing long-term identity key
+  pqKey         Bytes // X-Wing signed pre-key
+  signatureV2   Bytes // ML-DSA-65 signature over the bundle v2 transcript
 
   deviceId String @unique // Diubah dari userId
   device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)

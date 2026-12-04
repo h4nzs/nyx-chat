@@ -1,72 +1,56 @@
 import { getSodium } from '@lib/sodiumInitializer';
 
+/**
+ * [PQ-only 2026-12-04] Safety number = identitas perangkat X-Wing (1.216 B) +
+ * kunci verifikasi ML-DSA-65 (1.952 B). Tidak ada komponen X25519/Ed25519:
+ * identitas klasik sudah tidak ada di bundle, jadi tidak ada bentuk transcript
+ * kedua yang perlu dinormalisasi.
+ */
 export interface PeerSecurityInfo {
-  publicKey: string;
   pqPublicKey?: string;
-  signingKey?: string;
+  signingKeyV2?: string | null;
+}
+
+async function concat(parts: Uint8Array[]): Promise<Uint8Array> {
+  const total = parts.reduce((acc, p) => acc + p.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
 }
 
 export async function computeSafetyNumberParts(
-  myIdentityKey: Uint8Array,
-  myPqIdentityKey: Uint8Array | null,
-  mySigningKey: Uint8Array,
+  myPqIdentityKey: Uint8Array,
+  mySigningV2Key: Uint8Array,
   peer: PeerSecurityInfo
 ) {
   const sodium = await getSodium();
-  
-  // My Parts
-  const myParts = [myIdentityKey];
-  if (myPqIdentityKey) myParts.push(myPqIdentityKey);
-  
-  let normalizedMySigningKey: Uint8Array;
-  if (mySigningKey.length === 64) {
-    normalizedMySigningKey = mySigningKey.slice(32);
-  } else if (mySigningKey.length === 32) {
-    normalizedMySigningKey = mySigningKey;
-  } else {
-    throw new Error(`Invalid mySigningKey length: expected 32 or 64, got ${mySigningKey.length}`);
-  }
-  myParts.push(normalizedMySigningKey);
-  
-  const myTotalLen = myParts.reduce((acc: number, p: Uint8Array) => acc + p.length, 0);
-  const myPublicKeyCombined = new Uint8Array(myTotalLen);
-  let myOffset = 0;
-  for (const part of myParts) {
-    myPublicKeyCombined.set(part, myOffset);
-    myOffset += part.length;
+
+  if (!peer.pqPublicKey || !peer.signingKeyV2) {
+    throw new Error('Peer belum mengunggah kunci PQ lengkap');
   }
 
-  // Their Parts
-  const theirX25519PubKey = sodium.from_base64(peer.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-  const theirPqPubKey = peer.pqPublicKey 
-      ? sodium.from_base64(peer.pqPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING) 
-      : null;
-  const theirSigningPubKeyRaw = peer.signingKey 
-      ? sodium.from_base64(peer.signingKey, sodium.base64_variants.URLSAFE_NO_PADDING) 
-      : new Uint8Array(0);
+  const theirPqIdentityKey = sodium.from_base64(peer.pqPublicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
+  const theirSigningV2Key = sodium.from_base64(peer.signingKeyV2, sodium.base64_variants.URLSAFE_NO_PADDING);
 
-  let normalizedTheirSigningKey: Uint8Array;
-  if (theirSigningPubKeyRaw.length === 64) {
-    normalizedTheirSigningKey = theirSigningPubKeyRaw.slice(32);
-  } else if (theirSigningPubKeyRaw.length === 32) {
-    normalizedTheirSigningKey = theirSigningPubKeyRaw;
-  } else if (theirSigningPubKeyRaw.length === 0) {
-    normalizedTheirSigningKey = theirSigningPubKeyRaw; // Allow empty for legacy/fallback cases if necessary, though ideally it should be present.
-  } else {
-    throw new Error(`Invalid peer signingKey length: expected 32 or 64, got ${theirSigningPubKeyRaw.length}`);
+  if (myPqIdentityKey.length !== sodium.crypto_kem_xwing_PUBLICKEYBYTES) {
+    throw new Error(`Invalid myPqIdentityKey length: ${myPqIdentityKey.length}`);
   }
-      
-  const theirParts = [theirX25519PubKey];
-  if (theirPqPubKey) theirParts.push(theirPqPubKey);
-  theirParts.push(normalizedTheirSigningKey);
-  
-  const theirTotalLen = theirParts.reduce((acc: number, p: Uint8Array) => acc + p.length, 0);
-  const theirPublicKeyCombined = new Uint8Array(theirTotalLen);
-  let theirOffset = 0;
-  for (const part of theirParts) {
-    theirPublicKeyCombined.set(part, theirOffset);
-    theirOffset += part.length;
+  if (mySigningV2Key.length !== sodium.crypto_sign_ml_dsa_65_PUBLICKEYBYTES) {
+    throw new Error(`Invalid mySigningV2Key length: ${mySigningV2Key.length}`);
+  }
+  if (theirPqIdentityKey.length !== sodium.crypto_kem_xwing_PUBLICKEYBYTES) {
+    throw new Error(`Invalid peer pqPublicKey length: ${theirPqIdentityKey.length}`);
+  }
+  if (theirSigningV2Key.length !== sodium.crypto_sign_ml_dsa_65_PUBLICKEYBYTES) {
+    throw new Error(`Invalid peer signingKeyV2 length: ${theirSigningV2Key.length}`);
   }
 
-  return { myPublicKeyCombined, theirPublicKeyCombined };
+  return {
+    myPublicKeyCombined: await concat([myPqIdentityKey, mySigningV2Key]),
+    theirPublicKeyCombined: await concat([theirPqIdentityKey, theirSigningV2Key]),
+  };
 }

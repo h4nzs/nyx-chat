@@ -40,9 +40,8 @@ export type ProfileUser = {
   username?: string;
   avatarUrl?: string | null;
   encryptedProfile?: string | null;
-  publicKey?: string;
   pqPublicKey?: string;
-  signingKey?: string;
+  signingKeyV2?: string | null;
   isVerified?: boolean;
   subscriptionTier?: SubscriptionTier;
 };
@@ -149,19 +148,15 @@ export type Participant = {
   userId?: UserId;
   user?: { 
       id: UserId; 
-      publicKey?: string; 
       pqPublicKey?: string; 
-      signingKey?: string; 
       signingKeyV2?: string | null;
-      devices?: { id: string; publicKey: string; signingKey?: string; signingKeyV2?: string | null; pqPublicKey?: string | null }[];
+      devices?: { id: string; pqPublicKey?: string | null; signingKeyV2?: string | null }[];
       [key: string]: unknown 
   };
   encryptedProfile?: string | null;
-  publicKey?: string;
   pqPublicKey?: string;
-  signingKey?: string;
   signingKeyV2?: string | null;
-  devices?: { id: string; publicKey: string; signingKey?: string; signingKeyV2?: string | null; pqPublicKey?: string | null }[];
+  devices?: { id: string; pqPublicKey?: string | null; signingKeyV2?: string | null }[];
   name?: string;
   username?: string;
   avatarUrl?: string | null;
@@ -380,8 +375,9 @@ export type ContactRecord = {
   conversationId: string | null;
   /** Ciphertext profile peer (dipakai ulang tanpa harus fetch /users/:id). */
   encryptedProfile?: string | null;
-  /** Device identity key peer (publik, untuk pencocokan). */
-  publicKey?: string;
+  /** Device identity key peer (X-Wing publik, untuk pencocokan). */
+  pqPublicKey?: string;
+  signingKeyV2?: string | null;
   firstSeenAt: number;
   lastSeenAt: number;
   /** Alias lokal (mis. profile cache) — pilihan UX, bukan data kripto. */
@@ -451,7 +447,8 @@ export function parseContactBundle(raw: string): ContactBundle | null {
         userId: rec.userId,
         conversationId: typeof rec.conversationId === 'string' ? rec.conversationId : null,
         encryptedProfile: typeof rec.encryptedProfile === 'string' ? rec.encryptedProfile : null,
-        publicKey: typeof rec.publicKey === 'string' ? rec.publicKey : undefined,
+        pqPublicKey: typeof rec.pqPublicKey === 'string' ? rec.pqPublicKey : undefined,
+        signingKeyV2: typeof rec.signingKeyV2 === 'string' ? rec.signingKeyV2 : null,
         firstSeenAt: typeof rec.firstSeenAt === 'number' ? rec.firstSeenAt : Date.now(),
         lastSeenAt: typeof rec.lastSeenAt === 'number' ? rec.lastSeenAt : Date.now(),
         alias: typeof rec.alias === 'string' ? rec.alias : undefined,
@@ -465,32 +462,25 @@ export function parseContactBundle(raw: string): ContactBundle | null {
 }
 
 export interface ISignedPreKey {
-  key: string;
-  pqKey: string | null;
-  signature: string;
+  pqKey: string;
 }
 
 export interface IOneTimePreKey {
   keyId: number;
-  key: string;
-  pqKey: string | null;
+  pqKey: string;
 }
 
 export interface IDeviceTemplate {
   id: string;
-  identityKey: string;
-  pqIdentityKey: string | null;
-  signingKey: string;
-  signingKeyV2?: string | null;
+  pqIdentityKey: string;
+  signingKeyV2: string;
   signedPreKey: ISignedPreKey | null;
 }
 
 export interface IPreKeyBundle {
   deviceId: string;
-  identityKey: string;
-  pqIdentityKey: string | null;
-  signingKey: string;
-  signingKeyV2?: string | null;
+  pqIdentityKey: string;
+  signingKeyV2: string;
   signedPreKey: ISignedPreKey | null;
   oneTimePreKey?: IOneTimePreKey;
 }

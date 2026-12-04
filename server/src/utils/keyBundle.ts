@@ -32,34 +32,27 @@ export function toOptionalBase64Url(value: unknown): string | null {
 
 export interface DeviceTemplateSource {
   id: string;
-  publicKey: unknown;
   pqPublicKey: unknown;
-  signingKey: unknown;
-  signingKeyV2?: unknown;
+  signingKeyV2: unknown;
   preKeyBundle: {
-    key: unknown;
     pqKey: unknown;
-    signature: unknown;
+    signatureV2: unknown;
   } | null;
 }
 
 /**
  * Bentuk `IDeviceTemplate` yang dikirim ke klien (termasuk signed pre-key).
- * Pemanggil bertanggung jawab memastikan `publicKey` & `signingKey` ada
- * (route sudah menyaring perangkat yang belum terinisialisasi).
+ * Pemanggil bertanggung jawab memastikan identitas PQ ada (route sudah
+ * menyaring perangkat yang belum terinisialisasi).
  */
 export function toDeviceTemplate(device: DeviceTemplateSource): IDeviceTemplate {
   return {
     id: device.id,
-    identityKey: toBase64Url(device.publicKey),
-    pqIdentityKey: toOptionalBase64Url(device.pqPublicKey),
-    signingKey: toBase64Url(device.signingKey),
-    signingKeyV2: toOptionalBase64Url(device.signingKeyV2),
+    pqIdentityKey: toBase64Url(device.pqPublicKey),
+    signingKeyV2: toBase64Url(device.signingKeyV2),
     signedPreKey: device.preKeyBundle
       ? {
-          key: toBase64Url(device.preKeyBundle.key),
-          pqKey: toOptionalBase64Url(device.preKeyBundle.pqKey),
-          signature: toBase64Url(device.preKeyBundle.signature),
+          pqKey: toBase64Url(device.preKeyBundle.pqKey),
         }
       : null,
   };
@@ -73,7 +66,6 @@ export function toDeviceTemplate(device: DeviceTemplateSource): IDeviceTemplate 
 export interface OneTimePreKeyRow {
   id: string;
   keyId: number;
-  publicKey: unknown;
   pqPublicKey: unknown;
 }
 
@@ -88,11 +80,7 @@ export interface OneTimePreKeyRow {
 export function toOneTimePreKey(row: OneTimePreKeyRow): IOneTimePreKey {
   return {
     keyId: row.keyId,
-    key: toBase64Url(row.publicKey),
-    // Sengaja cek falsy (bukan `toOptionalBase64Url`): itu perilaku lama yang
-    // dipertahankan apa adanya — nilai kosong (`''`, `Buffer(0)`) berarti
-    // "tidak ada pq key" dan harus jadi `null`, bukan string kosong.
-    pqKey: row.pqPublicKey ? toBase64Url(row.pqPublicKey) : null,
+    pqKey: toBase64Url(row.pqPublicKey),
   };
 }
 
@@ -127,10 +115,8 @@ export function parseOtpkMode(value: unknown): OtpkMode {
 export function toPreKeyBundle(template: IDeviceTemplate, otpk?: OneTimePreKeyRow | null): IPreKeyBundle {
   const bundle: IPreKeyBundle = {
     deviceId: template.id,
-    identityKey: template.identityKey,
     pqIdentityKey: template.pqIdentityKey,
-    signingKey: template.signingKey,
-    signingKeyV2: template.signingKeyV2 ?? null,
+    signingKeyV2: template.signingKeyV2,
     signedPreKey: template.signedPreKey,
   };
   if (otpk) bundle.oneTimePreKey = toOneTimePreKey(otpk);
@@ -145,14 +131,14 @@ export function toPreKeyBundle(template: IDeviceTemplate, otpk?: OneTimePreKeyRo
  * memutuskan **kode errornya**: tidak ada perangkat vs perangkat yang belum
  * punya identitas adalah dua kondisi berbeda yang harus bisa dibedakan klien.
  */
-export function requireBundleDevice<T extends { signingKey: unknown; publicKey: unknown }>(
+export function requireBundleDevice<T extends { signingKeyV2: unknown; pqPublicKey: unknown }>(
   devices: T[]
 ): T {
   if (devices.length === 0) {
     throw new ApiError(404, 'User does not have any active devices.');
   }
   const device = devices[0]!;
-  if (!device.signingKey || !device.publicKey) {
+  if (!device.signingKeyV2 || !device.pqPublicKey) {
     throw new ApiError(404, 'Device identity not fully initialized.');
   }
   return device;
@@ -164,16 +150,12 @@ export function requireBundleDevice<T extends { signingKey: unknown; publicKey: 
  */
 export function toPublicDeviceBundle(device: {
   id: string;
-  publicKey: unknown;
   pqPublicKey: unknown;
-  signingKey: unknown;
-  signingKeyV2?: unknown;
+  signingKeyV2: unknown;
 }): Record<string, unknown> {
   return {
     deviceId: device.id,
-    identityKey: toBase64Url(device.publicKey),
-    pqIdentityKey: toOptionalBase64Url(device.pqPublicKey),
-    signingKey: toBase64Url(device.signingKey),
-    signingKeyV2: toOptionalBase64Url(device.signingKeyV2),
+    pqIdentityKey: toBase64Url(device.pqPublicKey),
+    signingKeyV2: toBase64Url(device.signingKeyV2),
   };
 }

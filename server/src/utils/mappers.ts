@@ -40,10 +40,9 @@ export interface PrismaUserProfileInput {
   id: string;
   usernameHash?: string | null; // Sesuai schema baru
   encryptedProfile?: string | null;
-  publicKey?: string | null;
   pqPublicKey?: string | null;
-  signingKey?: string | null;
-  devices?: { id: string; publicKey: string; pqPublicKey?: string | null; signingKey: string }[] | null;
+  signingKeyV2?: string | null;
+  devices?: { id: string; pqPublicKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }[] | null;
 }
 export interface PrismaParticipantInput {
   id: string;
@@ -91,16 +90,14 @@ export type UserWithDevices = PrismaUserProfileInput;
 
 export interface HoistedDevice {
   id: string;
-  publicKey: string;
-  pqPublicKey: string | null;
-  signingKey: string;
+  pqPublicKey: string;
+  signingKeyV2: string;
 }
 
 export interface HoistedUser extends Omit<UserWithDevices, 'devices'> {
   devices?: HoistedDevice[] | null;
-  publicKey?: string | null;
   pqPublicKey?: string | null;
-  signingKey?: string | null;
+  signingKeyV2?: string | null;
 }
 
 export function hoistKeys(user: UserWithDevices): HoistedUser {
@@ -108,18 +105,16 @@ export function hoistKeys(user: UserWithDevices): HoistedUser {
   
   const mappedDevices = user.devices.map(d => ({
     ...d,
-    publicKey: Buffer.from(d.publicKey).toString('base64url'),
-    pqPublicKey: d.pqPublicKey ? Buffer.from(d.pqPublicKey).toString('base64url') : null,
-    signingKey: Buffer.from(d.signingKey).toString('base64url')
+    pqPublicKey: d.pqPublicKey ? Buffer.from(d.pqPublicKey as Uint8Array).toString('base64url') : '',
+    signingKeyV2: d.signingKeyV2 ? Buffer.from(d.signingKeyV2 as Uint8Array).toString('base64url') : ''
   }));
 
   const primaryDevice = mappedDevices[0];
   return {
     ...user,
     devices: mappedDevices,
-    publicKey: primaryDevice?.publicKey,
     pqPublicKey: primaryDevice?.pqPublicKey,
-    signingKey: primaryDevice?.signingKey
+    signingKeyV2: primaryDevice?.signingKeyV2
   };
 }
 
@@ -147,7 +142,7 @@ export const toMinimalProfile = (user: PrismaUserProfileInput): MinimalProfile =
   encryptedProfile: user.encryptedProfile,
 });
 
-export const toParticipant = (p: PrismaParticipantInput): Participant => ({
+export const toParticipant = (p: HoistedParticipant): Participant => ({
   // Frontend butuh `id` yang merepresentasikan User ID, bukan Participant ID!
   id: asUserId(p.userId || p.user?.id || p.id),
   userId: asUserId(p.userId || p.user?.id || p.id),
@@ -155,9 +150,8 @@ export const toParticipant = (p: PrismaParticipantInput): Participant => ({
   isPinned: p.isPinned ?? false,
   // Hapus name/username/avatarUrl yang tidak aman, klien akan mendekripsi encryptedProfile
   encryptedProfile: p.user?.encryptedProfile ?? undefined,
-  publicKey: p.user?.publicKey ?? undefined,
   pqPublicKey: p.user?.pqPublicKey ?? undefined,
-  signingKey: p.user?.signingKey ?? undefined,
+  signingKeyV2: p.user?.signingKeyV2 ?? undefined,
   devices: p.user?.devices ?? undefined,
 });
 
@@ -169,7 +163,7 @@ const safeDate = (d: unknown): string => {
   return Number.isNaN(parsed.getTime()) ? new Date(0).toISOString() : parsed.toISOString();
 };
 
-export const toConversation = (conv: PrismaConversationInput): Conversation => ({
+export const toConversation = (conv: HoistedConversation): Conversation => ({
   id: asConversationId(conv.id),
   isGroup: conv.isGroup ?? (conv.type === 'GROUP'), 
   encryptedMetadata: conv.encryptedMetadata ?? undefined,

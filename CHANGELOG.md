@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## 🔐 Identitas klasik perangkat dihapus: satu identitas PQ (2026-12-04)
+
+**Satu perangkat kini punya satu identitas: X-Wing untuk KEM dan ML-DSA-65
+untuk tanda tangan.** `Device.publicKey`/`signingKey`/`cryptoVersion`,
+`PreKeyBundle.identityKey`/`key`/`signature`, dan
+`OneTimePreKey.publicKey` hilang dari skema Prisma, kontrak `@nyx/shared`,
+worker, klien, dan server; bundle menjadi
+`{pqIdentityKey, signingKeyV2, signedPreKey:{pqKey}}` + OTPK `{keyId,pqKey}`.
+Ikut dibersihkan: aksesor kunci klasik di auth store, `sealForDevice` (kini
+X-Wing murni, tanpa parameter klasik), akar kunci vault (dari private key
+X-Wing), tanda tangan ratchet grup (hanya ML-DSA-65), safety number (kanonik
+1.216 B + 1.952 B), tautan burner 4 bagian tanpa `burnerVersion`, dan
+`classicalPk` pada bundle host burner. Gate `check-pq-only` sekarang 0 berkas
+dengan baseline dan exceptions `{}`; tier `hybrid-v2-identity` dihapus. Catatan
+review keamanan: `docs/audit/pass-19/03-security-review-c.md`.
+
 ## 🪶 Bundle pre-key lebih kecil: `pqSignature` dibuang (2026-12-03)
 
 **Field tanda tangan yang tidak pernah dibaca jalur v2 dihapus dari DB, kontrak

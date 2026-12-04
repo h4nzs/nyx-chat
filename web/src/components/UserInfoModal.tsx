@@ -91,7 +91,7 @@ export default function UserInfoModal() {
   };
 
   const handleVerifySecurity = async () => {
-    if (!user?.publicKey) {
+    if (!user?.pqPublicKey) {
       setError(t('modals:user_info.errors.no_keys'));
       return;
     }
@@ -99,22 +99,21 @@ export default function UserInfoModal() {
     try {
       const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy');
       const { computeSafetyNumberParts } = await import('@utils/safetyNumber');
-      const { getEncryptionKeyPair, getPqEncryptionKeyPair, getSigningPrivateKey } = useAuthStore.getState();
+      const { getPqEncryptionKeyPair, getSigningV2KeyPair } = useAuthStore.getState();
 
-      const keyPair = await getEncryptionKeyPair();
-      if (!keyPair || !keyPair.publicKey) {
+      const pqKeyPair = await getPqEncryptionKeyPair();
+      if (!pqKeyPair || !pqKeyPair.publicKey) {
         throw new Error(t('modals:user_info.errors.my_key_missing'));
       }
-      
-      const pqKeyPair = await getPqEncryptionKeyPair().catch(() => null);
-      const mySigningKey = await getSigningPrivateKey();
+      const signingV2 = await getSigningV2KeyPair();
+      if (!signingV2 || !signingV2.publicKey) {
+        throw new Error(t('modals:user_info.errors.my_key_missing'));
+      }
 
-      // FIXED: Removed 'any' and explicitly cast to ProfileUser
       const { myPublicKeyCombined, theirPublicKeyCombined } = await computeSafetyNumberParts(
-        keyPair.publicKey,
-        pqKeyPair?.publicKey || null,
-        mySigningKey,
-        user as ProfileUser & { publicKey: string }
+        pqKeyPair.publicKey,
+        signingV2.publicKey,
+        user as ProfileUser
       );
 
       const sn = await generateSafetyNumber(myPublicKeyCombined, theirPublicKeyCombined);
@@ -326,7 +325,7 @@ export default function UserInfoModal() {
           userName={profile.name}
           onClose={() => setShowSafetyModal(false)}
           onVerify={() => {
-            if (activeId && user.publicKey) {
+            if (activeId && user.pqPublicKey) {
               // [docs/29 §7.2] verifikasi = menerima kunci baru (hard gate kirim).
               setVerified(activeId, safetyNumber, String(user.id));
             }
@@ -334,7 +333,7 @@ export default function UserInfoModal() {
           }}
           isVerified={isAlreadyVerified}
           hasPeerPQ={!!user.pqPublicKey}
-          hasPeerSigning={!!user.signingKey}
+          hasPeerSigning={!!user.signingKeyV2}
         />
       )}
     </>

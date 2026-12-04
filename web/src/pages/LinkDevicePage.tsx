@@ -214,18 +214,14 @@ export default function LinkDevicePage() {
       // tidak punya `s` sehingga tidak bisa memalsukan tag untuk kunci lain.
       const linkTag = await computeLinkTag(linkSecret, {
         token,
-        publicKey: keys.encryptionPublicKeyB64,
         pqPublicKey: keys.pqEncryptionPublicKeyB64,
-        signingKey: keys.signingPublicKeyB64,
-        ...(keys.signingPublicKeyV2B64 ? { signingKeyV2: keys.signingPublicKeyV2B64 } : {}),
+        signingKeyV2: keys.signingPublicKeyV2B64,
       });
 
       const { pendingId } = await claimDeviceLink({
         token,
-        publicKey: keys.encryptionPublicKeyB64,
         pqPublicKey: keys.pqEncryptionPublicKeyB64,
-        signingKey: keys.signingPublicKeyB64,
-        ...(keys.signingPublicKeyV2B64 ? { signingKeyV2: keys.signingPublicKeyV2B64 } : {}),
+        signingKeyV2: keys.signingPublicKeyV2B64,
         encryptedPrivateKey: keys.encryptedPrivateKeys,
         deviceName: getDeviceName(),
         linkTag,

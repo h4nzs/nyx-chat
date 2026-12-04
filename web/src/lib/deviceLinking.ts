@@ -43,11 +43,10 @@ export type DeviceLinkState = 'pending' | 'approved' | 'expired';
 
 export interface DeviceLinkClaimInput {
   token: string;
-  publicKey: string;
-  pqPublicKey?: string;
-  signingKey: string;
-  /** [PQ v2 Fase 1.5 langkah 9] Kunci verifikasi ML-DSA perangkat baru. */
-  signingKeyV2?: string;
+  /** Identitas perangkat X-Wing (1.216 B) — satu-satunya identitas. */
+  pqPublicKey: string;
+  /** Kunci verifikasi ML-DSA-65 perangkat baru. */
+  signingKeyV2: string;
   encryptedPrivateKey: string;
   deviceName?: string;
   /** MAC rahasia QR atas kunci publik di atas (wajib; server tidak bisa membuatnya). */

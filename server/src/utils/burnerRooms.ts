@@ -61,7 +61,6 @@ export interface BurnerHostBundle {
   userId: string
   deviceId: string
   pqPk: string
-  classicalPk: string
 }
 
 const BUNDLE_USER_ID_MAX = 64
@@ -76,7 +75,6 @@ function isBundleString(value: unknown, max: number): value is string {
 export interface BurnerHostInput {
   deviceId: string
   pqPk: string
-  classicalPk: string
 }
 
 /**
@@ -88,11 +86,10 @@ export interface BurnerHostInput {
  */
 export function parseBurnerHostInput(value: unknown): BurnerHostInput | null {
   if (!value || typeof value !== 'object') return null
-  const { deviceId, pqPk, classicalPk } = value as Partial<BurnerHostInput>
+  const { deviceId, pqPk } = value as Partial<BurnerHostInput>
   if (!isBundleString(deviceId, BUNDLE_DEVICE_ID_MAX)) return null
   if (!isBundleString(pqPk, BUNDLE_KEY_MAX)) return null
-  if (!isBundleString(classicalPk, BUNDLE_KEY_MAX)) return null
-  return { deviceId, pqPk, classicalPk }
+  return { deviceId, pqPk }
 }
 
 export async function encodeBurnerHost(bundle: BurnerHostBundle): Promise<string> {
@@ -108,14 +105,12 @@ export async function decodeBurnerHost(sealed: string | null | undefined): Promi
     if (
       isBundleString(parsed.userId, BUNDLE_USER_ID_MAX)
       && isBundleString(parsed.deviceId, BUNDLE_DEVICE_ID_MAX)
-      && isBundleString(parsed.pqPk, BUNDLE_KEY_MAX)
-      && isBundleString(parsed.classicalPk, BUNDLE_KEY_MAX)
+      &&       isBundleString(parsed.pqPk, BUNDLE_KEY_MAX)
     ) {
       return {
         userId: parsed.userId,
         deviceId: parsed.deviceId,
         pqPk: parsed.pqPk,
-        classicalPk: parsed.classicalPk,
       }
     }
   } catch {
