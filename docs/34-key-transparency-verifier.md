@@ -314,11 +314,9 @@ config KT (N7-04).
    sekarang: unit/properti (**86 test** di sembilan berkas KT, termasuk
    `ktBundleProofV2.test.ts` dan `keyTransparencyV2.test.ts`) + jalur hidup manual
    (`docs/32` §32.8).
-7. **Backfill populasi v2** — akun lama tidak bisa diturunkan `searchKey`-nya
-   dari DB. `KT_V2_BACKFILL_ON_LOGIN=1` (opt-in) memakai `usernameHash` yang
-   dikirim saat login untuk menulis entri v2; hanya perangkat ber-`signingKeyV2`
-   (ML-DSA-65) yang ikut, perangkat lama dilewati sampai rotasi. Ini jembatan
-   menuju cutover baca, bukan cutover itu sendiri.
+7. **Backfill populasi v2 — tidak ada.** Pra-launch tidak punya akun pra-v2,
+   jadi jalur `backfillKtV2IdentityOnLogin` (dan flag `KT_V2_BACKFILL_ON_LOGIN`)
+   dihapus di pass-19, bukan dibiarkan sebagai jembatan.
 
 ## 34.6c Auditor + gossip (landed 2026-10-14)
 

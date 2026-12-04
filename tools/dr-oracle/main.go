@@ -71,6 +71,7 @@ const (
 	handshakeMagic     = 0x4E // 'N' — HANDSHAKE_MAGIC
 	handshakeVersion   = 0x01
 	xwingCiphertextLen = 1120 // X_WING_CT_SIZE
+	xwingPKLen         = 1216 // XWING_PUBLIC_KEY_BYTES
 	x25519PKLen        = 32
 	paddingBlockSize   = 8192 // PADDING_BLOCK_SIZE
 	aeadFinalOverhead  = 24 + 16
@@ -602,20 +603,21 @@ func lengthPrefixed(fields ...[]byte) []byte {
 	return out
 }
 
-// handshakeV2Transcript: [signingKeyV2(1952)][responderIdentityKey(32)][ctId][ctSpk][ctOtpk?]
+// handshakeV2Transcript: [signingKeyV2(1952)][responderPqIdentityKey(1216)][ctId][ctSpk][ctOtpk?]
 // — HARUS sama persis dengan `buildHandshakeV2Transcript` (packages/shared/src/pqHandshake.ts).
-func handshakeV2Transcript(initiatorSigningKeyV2, responderIdentityKey, ctID, ctSPK, ctOTPK []byte) []byte {
+// Identitas penerima yang diikat adalah kunci X-Wing yang menjadi target `ctId`.
+func handshakeV2Transcript(initiatorSigningKeyV2, responderPqIdentityKey, ctID, ctSPK, ctOTPK []byte) []byte {
 	if len(initiatorSigningKeyV2) != mlDsa65PublicKeyLen {
 		panic("transkrip v2: signingKeyV2 panjang salah")
 	}
-	if len(responderIdentityKey) != x25519PKLen {
-		panic("transkrip v2: responderIdentityKey panjang salah")
+	if len(responderPqIdentityKey) != xwingPKLen {
+		panic("transkrip v2: responderPqIdentityKey panjang salah")
 	}
 	otpk := ctOTPK
 	if otpk == nil {
 		otpk = []byte{}
 	}
-	return lengthPrefixed(initiatorSigningKeyV2, responderIdentityKey, ctID, ctSPK, otpk)
+	return lengthPrefixed(initiatorSigningKeyV2, responderPqIdentityKey, ctID, ctSPK, otpk)
 }
 
 // serializeHandshakeV2: [magic][version][flags][pad][ctId][ctSpk][ctOtpk?][signature].
@@ -645,7 +647,6 @@ func serializeHandshakeV2(ctID, ctSPK, ctOTPK, signature []byte) []byte {
 }
 
 type x3dhV2Recipient struct {
-	IdentityKey    keyPair `json:"identityKey"`
 	PqIdentityKey  keyPair `json:"pqIdentityKey"`
 	PqSignedPreKey keyPair `json:"pqSignedPreKey"`
 	OtpkPq         keyPair `json:"otpkPq,omitempty"`
@@ -673,7 +674,6 @@ func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 	aliceSeed := seedFor(name + "/alice-signing-v2")
 	aliceSigning := mlDsaFromSeed(aliceSeed)
 
-	bobIdentityPub, bobIdentityPriv := x25519FromSeed(seedFor(name + "/bob-identity"))
 	bobPqIDPub, bobPqIDPriv := xwingFromSeed(seedFor(name + "/bob-pq-identity"))
 	bobPqSpkPub, bobPqSpkPriv := xwingFromSeed(seedFor(name + "/bob-pq-spk"))
 	otpkPqPub, otpkPqPriv := xwingFromSeed(seedFor(name + "/bob-pq-otpk"))
@@ -689,7 +689,7 @@ func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 	}
 
 	sessionKey := blake2bKeyed(32, bytes.Join(secrets, nil), nil)
-	transcript := handshakeV2Transcript(aliceSigning.publicKey, bobIdentityPub, ctID, ctSPK, ctOTPK)
+	transcript := handshakeV2Transcript(aliceSigning.publicKey, bobPqIDPub, ctID, ctSPK, ctOTPK)
 	signature := mlDsaSign(aliceSigning.privateKey, transcript)
 	blob := serializeHandshakeV2(ctID, ctSPK, ctOTPK, signature)
 
@@ -715,7 +715,6 @@ func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 		AliceSigningV2PublicKey: b64(aliceSigning.publicKey),
 		AliceSigningV2Seed:      b64(aliceSeed),
 		Bob: x3dhV2Recipient{
-			IdentityKey:    keyPair{PublicKey: b64(bobIdentityPub), PrivateKey: b64(bobIdentityPriv)},
 			PqIdentityKey:  keyPair{PublicKey: b64(bobPqIDPub), PrivateKey: b64(bobPqIDPriv)},
 			PqSignedPreKey: keyPair{PublicKey: b64(bobPqSpkPub), PrivateKey: b64(bobPqSpkPriv)},
 		},

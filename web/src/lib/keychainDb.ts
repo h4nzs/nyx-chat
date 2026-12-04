@@ -945,17 +945,6 @@ export async function getProfileKey(userId: string): Promise<string | undefined>
   return record?.key;
 }
 
-export async function savePeerIdentityKey(userId: string, keyB64: string): Promise<void> {
-  return enqueueWrite(async () => {
-      await putIdentityRow(`ID_PUB_${userId}`, keyB64);
-  });
-}
-
-export async function getPeerIdentityKey(userId: string): Promise<string | undefined> {
-  const record = await getIdentityRow(`ID_PUB_${userId}`);
-  return record?.key;
-}
-
 /** Hapus cache kunci identitas (dipakai restore backup sebelum impor ulang). */
 export async function clearIdentityKeys(): Promise<void> {
   return enqueueWrite(async () => {

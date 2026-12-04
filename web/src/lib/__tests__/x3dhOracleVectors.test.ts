@@ -34,7 +34,6 @@ interface X3dhV2Vector {
   note: string;
   aliceSigningV2PublicKey: string;
   bob: {
-    identityKey: KeyPairJson;
     pqIdentityKey: KeyPairJson;
     pqSignedPreKey: KeyPairJson;
     otpkPq?: KeyPairJson;
@@ -45,11 +44,13 @@ interface X3dhV2Vector {
 
 const x3dhV2Vectors = vectors.x3dhV2 as unknown as X3dhV2Vector[];
 
-async function recipientV2SessionKey(vector: X3dhV2Vector, overrides?: { blob?: Uint8Array; signingKeyV2?: Uint8Array }) {
+async function recipientV2SessionKey(
+  vector: X3dhV2Vector,
+  overrides?: { blob?: Uint8Array; signingKeyV2?: Uint8Array; pqIdentityKey?: Uint8Array }
+) {
   const payload: Record<string, unknown> = {
-    myIdentityKey: b64uToBytes(vector.bob.identityKey.publicKey),
     myPqIdentityKey: {
-      publicKey: b64uToBytes(vector.bob.pqIdentityKey.publicKey),
+      publicKey: overrides?.pqIdentityKey ?? b64uToBytes(vector.bob.pqIdentityKey.publicKey),
       privateKey: b64uToBytes(vector.bob.pqIdentityKey.privateKey),
     },
     myPqSignedPreKey: {
@@ -91,6 +92,16 @@ describe('oracle lintas-implementasi — X3DH v2 (X-Wing murni + ML-DSA-65)', ()
     // Header v2 = 4 byte; byte pertama ctId berada tepat setelah header.
     blob[4] = blob[4]! ^ 0x01;
     await expect(recipientV2SessionKey(vector, { blob })).rejects.toThrow(/tanda tangan inisiator/i);
+  });
+
+  it('kontrol negatif: identitas PQ penerima lain → tanda tangan ditolak', async () => {
+    // Private key tetap milik Bob; hanya kunci publik yang diklaim berbeda.
+    // Transkrip mengikat kunci X-Wing penerima, jadi tanda tangan tidak cocok
+    // sebelum satu pun decapsulasi dijalankan.
+    const vector = x3dhV2Vectors[0]!;
+    await expect(
+      recipientV2SessionKey(vector, { pqIdentityKey: new Uint8Array(1216).fill(0x5a) })
+    ).rejects.toThrow(/tanda tangan inisiator/i);
   });
 
   it('blob ber-OTPK tanpa kunci OTPK lokal → GAGAL keras', async () => {

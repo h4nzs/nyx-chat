@@ -62,12 +62,12 @@ const {
   getLastOtpkId,
   getMessageKey,
   getOneTimePreKey,
-  getPeerIdentityKey,
   getPendingHeader,
+  getProfileKey,
   putPqDrSessionRow,
   saveCachedGroupParticipants,
   saveGroupReceiverState,
-  savePeerIdentityKey,
+  saveProfileKey,
   storeMessageKey,
   storeOneTimePreKey,
   storePendingHeader,
@@ -98,11 +98,11 @@ describe('tabel keychain residual di KeyStore SQLite', () => {
   });
 
   it('identityKeys bisa dibaca dan dibersihkan tanpa Dexie', async () => {
-    await savePeerIdentityKey('peer-1', 'pub-key');
-    expect(await getPeerIdentityKey('peer-1')).toBe('pub-key');
+    await saveProfileKey('user-1', 'profile-key');
+    expect(await getProfileKey('user-1')).toBe('profile-key');
 
     await clearIdentityKeys();
-    expect(await getPeerIdentityKey('peer-1')).toBeUndefined();
+    expect(await getProfileKey('user-1')).toBeUndefined();
   });
 
   it('pendingHeaders menyimpan JSON dan bisa dihapus', async () => {

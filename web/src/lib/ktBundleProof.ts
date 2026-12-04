@@ -78,10 +78,6 @@ import {
 
 /** Prefix tipe search key di log KT (`shared.UsernameHashPrefix`, docs/32). */
 export const KT_SEARCH_PREFIX = 0x75;
-/** Versi format nilai log NYX yang dipahami modul ini. */
-export const KT_VALUE_VERSION = 1;
-/** Panjang nilai log v1: 1+1+32+1216+32+4. */
-export const KT_VALUE_BYTES = 1286;
 /** Jeda minimum antar percobaan saat KT tidak tersedia (ms). */
 export const KT_UNAVAILABLE_BACKOFF_MS = 5 * 60 * 1000;
 /** Umur maksimum konfirmasi KT yang dianggap masih segar (ms). */
@@ -100,9 +96,7 @@ export interface KtVerdict {
   reason?: string;
   /** `keyVersion` dari nilai log yang terverifikasi. */
   keyVersion?: number;
-  /** `identityKey` di log (hex) saat status `mismatch`. */
-  logIdentityKey?: string;
-  /** `pqIdentityKey` di log (hex) saat mismatch kunci PQ. */
+  /** `pqIdentityKey` (X-Wing) di log (hex) saat status `mismatch`. */
   logPqIdentityKey?: string;
   /** `signingKeyV2` (ML-DSA-65) di log (hex) saat mismatch kunci tanda tangan PQ. */
   logSigningKeyV2?: string;
@@ -142,17 +136,14 @@ export interface KtBundleCheckInput {
   userId: string;
   /** Username peer (login name). `undefined`/kosong → `unknown-subject`. */
   username?: string | null;
-  /** `identityKey` dari prekey bundle (base64url). */
-  identityKey: string;
   /**
-   * `pqIdentityKey` (X-Wing) dari prekey bundle (base64url). Nilai log v1/v2
-   * sudah memuatnya sejak awal — membandingkannya menutup celah lama di mana
-   * hanya `identityKey` X25519 yang dicek.
+   * `pqIdentityKey` (X-Wing) dari prekey bundle (base64url) — satu-satunya
+   * identitas yang dibandingkan, karena nilai log hanya memuat identitas PQ.
    */
-  pqIdentityKey?: string | null;
+  pqIdentityKey: string;
   /**
-   * `signingKeyV2` (ML-DSA-65) dari prekey bundle (base64url). Hanya ada pada
-   * nilai log v2; membandingkannya mengikat kunci tanda tangan PQ ke log.
+   * `signingKeyV2` (ML-DSA-65) dari prekey bundle (base64url). Membandingkannya
+   * mengikat kunci tanda tangan PQ ke log.
    */
   signingKeyV2?: string | null;
   now?: Date | number;
@@ -176,10 +167,8 @@ export interface KtBundleDeps {
 export interface ParsedKtValue {
   version: number;
   keyVersion: number;
-  identityKey: Uint8Array;
   pqIdentityKey: Uint8Array;
-  signingKey: Uint8Array;
-  signingKeyV2?: Uint8Array;
+  signingKeyV2: Uint8Array;
   updatedAtDay: number;
 }
 
@@ -224,7 +213,7 @@ export function ktSearchKeyFromUsernameHash(usernameHashB64Url: string): Uint8Ar
 }
 
 /**
- * Urai nilai log NYX (`docs/32`): versi 1 (1286 B) atau versi 2 (3238 B, + `signingKeyV2`).
+ * Urai nilai log NYX (`docs/32`, `nyx-kt-value-v2` = 3174 B).
  * Delegasi ke kodek bersama agar web/server memakai tata letak yang sama.
  */
 export function parseKtValue(value: Uint8Array): ParsedKtValue {
@@ -723,49 +712,27 @@ export async function checkBundleAgainstKeyTransparency(
     // mengambil head ringkas. Kegagalannya tidak mengubah verdict di bawah.
     if (!getLocalAnchor()) await refreshKtAnchor(deps.fetchHead);
 
-    let served: Uint8Array;
+    let servedPq: Uint8Array;
     try {
-      served = base64UrlToBytes(input.identityKey);
+      servedPq = base64UrlToBytes(input.pqIdentityKey);
     } catch {
-      return { status: 'unavailable', reason: 'identityKey bundle bukan base64url' };
+      return { status: 'unavailable', reason: 'pqIdentityKey bundle bukan base64url' };
     }
 
-    if (!bytesEqual(parsed.identityKey, served)) {
-      log('kt.key-mismatch', {
+    if (!bytesEqual(parsed.pqIdentityKey, servedPq)) {
+      log('kt.pq-key-mismatch', {
         userId: input.userId,
-        logIdentityKey: bytesToHex(parsed.identityKey),
+        logPqIdentityKey: bytesToHex(parsed.pqIdentityKey),
         keyVersion: parsed.keyVersion,
       });
       return {
         status: 'mismatch',
         keyVersion: parsed.keyVersion,
-        logIdentityKey: bytesToHex(parsed.identityKey),
+        logPqIdentityKey: bytesToHex(parsed.pqIdentityKey),
       };
     }
 
-    if (input.pqIdentityKey) {
-      let servedPq: Uint8Array;
-      try {
-        servedPq = base64UrlToBytes(input.pqIdentityKey);
-      } catch {
-        return { status: 'unavailable', reason: 'pqIdentityKey bundle bukan base64url' };
-      }
-      if (!bytesEqual(parsed.pqIdentityKey, servedPq)) {
-        log('kt.pq-key-mismatch', {
-          userId: input.userId,
-          logPqIdentityKey: bytesToHex(parsed.pqIdentityKey),
-          keyVersion: parsed.keyVersion,
-        });
-        return {
-          status: 'mismatch',
-          keyVersion: parsed.keyVersion,
-          logIdentityKey: bytesToHex(parsed.identityKey),
-          logPqIdentityKey: bytesToHex(parsed.pqIdentityKey),
-        };
-      }
-    }
-
-    if (input.signingKeyV2 && parsed.signingKeyV2) {
+    if (input.signingKeyV2) {
       let servedV2: Uint8Array;
       try {
         servedV2 = base64UrlToBytes(input.signingKeyV2);
@@ -781,7 +748,7 @@ export async function checkBundleAgainstKeyTransparency(
         return {
           status: 'mismatch',
           keyVersion: parsed.keyVersion,
-          logIdentityKey: bytesToHex(parsed.identityKey),
+          logPqIdentityKey: bytesToHex(parsed.pqIdentityKey),
           logSigningKeyV2: bytesToHex(parsed.signingKeyV2),
         };
       }

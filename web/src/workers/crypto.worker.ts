@@ -630,9 +630,9 @@ export type WorkerMessage =
   | { type: 'encrypt_session_key'; payload: { sessionKey: CryptoBuffer; masterSeed: CryptoBuffer }; id: string }
   | { type: 'decrypt_session_key'; payload: { encryptedKey: CryptoBuffer; masterSeed: CryptoBuffer }; id: string }
   | { type: 'generate_otpk_batch'; payload: { count: number; startId: number; masterSeed: CryptoBuffer }; id: string }
-  | { type: 'x3dh_v2_initiator'; payload: { mySigningV2: { publicKey: CryptoBuffer; secretKey: CryptoBuffer }; theirIdentityKey: CryptoBuffer; theirPqIdentityKey: CryptoBuffer; theirPqSignedPreKey: CryptoBuffer; theirPqOneTimePreKey?: CryptoBuffer }; id: string }
-  | { type: 'x3dh_v2_recipient'; payload: { myIdentityKey: CryptoBuffer; myPqIdentityKey: SodiumKeyPair; myPqSignedPreKey: SodiumKeyPair; theirSigningKeyV2: CryptoBuffer; initiatorCiphertexts: CryptoBuffer; myPqOneTimePreKey?: CryptoBuffer }; id: string }
-  | { type: 'x3dh_v2_recipient_regenerate'; payload: { keyId: number; masterSeed: CryptoBuffer; myIdentityKey: CryptoBuffer; myPqIdentityKey: SodiumKeyPair; myPqSignedPreKey: SodiumKeyPair; theirSigningKeyV2: CryptoBuffer; initiatorCiphertexts: CryptoBuffer }; id: string }
+  | { type: 'x3dh_v2_initiator'; payload: { mySigningV2: { publicKey: CryptoBuffer; secretKey: CryptoBuffer }; theirPqIdentityKey: CryptoBuffer; theirPqSignedPreKey: CryptoBuffer; theirPqOneTimePreKey?: CryptoBuffer }; id: string }
+  | { type: 'x3dh_v2_recipient'; payload: { myPqIdentityKey: SodiumKeyPair; myPqSignedPreKey: SodiumKeyPair; theirSigningKeyV2: CryptoBuffer; initiatorCiphertexts: CryptoBuffer; myPqOneTimePreKey?: CryptoBuffer }; id: string }
+  | { type: 'x3dh_v2_recipient_regenerate'; payload: { keyId: number; masterSeed: CryptoBuffer; myPqIdentityKey: SodiumKeyPair; myPqSignedPreKey: SodiumKeyPair; theirSigningKeyV2: CryptoBuffer; initiatorCiphertexts: CryptoBuffer }; id: string }
   | { type: 'dr_init_alice'; payload: { sk: CryptoBuffer; theirPqSignedPreKeyPublic: CryptoBuffer }; id: string }
   | { type: 'dr_init_bob'; payload: { sk: CryptoBuffer; myPqSignedPreKey: SodiumKeyPair }; id: string }
   | { type: 'dr_ratchet_encrypt'; payload: { serializedState: DoubleRatchetState; plaintext: string | CryptoBuffer }; id: string }
@@ -889,7 +889,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'x3dh_v2_initiator': {
-        const { mySigningV2, theirIdentityKey, theirPqIdentityKey, theirPqSignedPreKey, theirPqOneTimePreKey } = payload;
+        const { mySigningV2, theirPqIdentityKey, theirPqSignedPreKey, theirPqOneTimePreKey } = payload;
 
         const secrets: Uint8Array[] = [];
 
@@ -919,7 +919,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
         const transcript = buildHandshakeV2Transcript({
           initiatorSigningKeyV2: new Uint8Array(mySigningV2.publicKey),
-          responderIdentityKey: new Uint8Array(theirIdentityKey),
+          responderPqIdentityKey: new Uint8Array(theirPqIdentityKey),
           ctId,
           ctSpk,
           ctOtpk,
@@ -935,14 +935,14 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'x3dh_v2_recipient': {
-        const { myIdentityKey, myPqIdentityKey, myPqSignedPreKey, theirSigningKeyV2, initiatorCiphertexts, myPqOneTimePreKey } = payload;
+        const { myPqIdentityKey, myPqSignedPreKey, theirSigningKeyV2, initiatorCiphertexts, myPqOneTimePreKey } = payload;
 
         const theirSigningKeyV2Bytes = new Uint8Array(theirSigningKeyV2);
         const parsed = deserializeHandshakeV2(new Uint8Array(initiatorCiphertexts));
 
         const transcript = buildHandshakeV2Transcript({
           initiatorSigningKeyV2: theirSigningKeyV2Bytes,
-          responderIdentityKey: new Uint8Array(myIdentityKey),
+          responderPqIdentityKey: new Uint8Array(myPqIdentityKey.publicKey ?? []),
           ctId: parsed.ctId,
           ctSpk: parsed.ctSpk,
           ctOtpk: parsed.ctOtpk,
@@ -976,7 +976,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'x3dh_v2_recipient_regenerate': {
-        const { keyId, masterSeed, myIdentityKey, myPqIdentityKey, myPqSignedPreKey, theirSigningKeyV2, initiatorCiphertexts } = payload;
+        const { keyId, masterSeed, myPqIdentityKey, myPqSignedPreKey, theirSigningKeyV2, initiatorCiphertexts } = payload;
 
         const masterSeedBytes = new Uint8Array(masterSeed);
         const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4);
@@ -999,7 +999,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
           const transcript = buildHandshakeV2Transcript({
             initiatorSigningKeyV2: theirSigningKeyV2Bytes,
-            responderIdentityKey: new Uint8Array(myIdentityKey),
+            responderPqIdentityKey: new Uint8Array(myPqIdentityKey.publicKey ?? []),
             ctId: parsed.ctId,
             ctSpk: parsed.ctSpk,
             ctOtpk: parsed.ctOtpk,

@@ -1222,7 +1222,6 @@ Perannya hari ini:
 | Restart `nyx-kt-auditor-v2` setelah log hidup (bila unit auditor `enabled`) | `deploy.yml` |
 | Simpan binary sebelumnya sebagai `nyx-kt-query-v2.prev` | `deploy.yml` |
 | Isi `KT_V2_SERVER_URL` / `KT_QUERY_URL` / `KT_SNAPSHOT_DIR` di `/root/nyx-app/.env`, lalu `pm2 restart nyx-api` | **owner ops, sekali** (deploy mengisi `KT_V2_SERVER_URL` sendiri) |
-| Backfill akun lama (`KT_V2_BACKFILL_ON_LOGIN=1`) | **owner ops, manual** — search key tidak dapat diturunkan dari database |
 
 Aturan yang tidak boleh dilanggar:
 

@@ -29,12 +29,12 @@
  * di `db.kvStore` — bukan localStorage (dulu verifikasi tidak ditandatangani dan
  * gampang dibersihkan skrip/konsol), dan bukan tabel `identityKeys` plaintext
  * (dump profil browser tidak boleh memuat daftar "siapa bicara dengan siapa").
- * Nilai lama dari `ID_PUB_*` dibaca sebagai tepat satu pin awal (migrasi tanpa
- * memunculkan warning palsu), lalu tidak ditulis lagi.
+ * Tidak ada jalur baca pin lama `ID_PUB_*`: pra-launch tanpa pin yang pernah
+ * dibuat, jadi blob ini satu-satunya sumber pin.
  */
 
 import { getKvStore } from './storage/appKv';
-import { decryptValueAtRest, encryptValueAtRest, getPeerIdentityKey } from './keychainDb';
+import { decryptValueAtRest, encryptValueAtRest } from './keychainDb';
 import { KT_CONFIRMATION_TTL_MS } from './ktBundleProof';
 
 const KV_KEY = 'nyx_peer_identity_v1';
@@ -110,11 +110,6 @@ export interface ObserveOptions {
    */
   username?: string | null;
   /**
-   * `pqIdentityKey` (X-Wing) peer dari bundle (base64url). Diteruskan ke
-   * verifikasi log KT supaya kunci PQ ikut dibandingkan, bukan hanya `identityKey`.
-   */
-  pqIdentityKey?: string | null;
-  /**
    * `signingKeyV2` (ML-DSA-65) peer dari bundle (base64url). Bila nilai log v2
    * dan bundle menyediakannya, kunci tanda tangan PQ ikut dibandingkan.
    */
@@ -125,10 +120,9 @@ export interface ObserveOptions {
   checkKeyTransparency?: (input: {
     userId: string;
     username?: string | null;
-    identityKey: string;
-    pqIdentityKey?: string | null;
+    pqIdentityKey: string;
     signingKeyV2?: string | null;
-  }) => Promise<{ status: string; keyVersion?: number; logIdentityKey?: string; reason?: string }>;
+  }) => Promise<{ status: string; keyVersion?: number; logPqIdentityKey?: string; reason?: string }>;
   /** Hook test: waktu sekarang. */
   now?: number;
 }
@@ -166,34 +160,9 @@ async function saveMap(map: Record<string, PeerIdentityTrust>): Promise<void> {
   }
 }
 
-/** Pin legacy (plaintext `ID_PUB_<userId>` di tabel identityKeys). */
-async function legacyTrustedKey(peerId: string): Promise<string | undefined> {
-  try {
-    const row = await getPeerIdentityKey(peerId);
-    return row ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Pin identitas peer; `undefined` = belum pernah melihat peer ini. */
 export async function getPeerIdentityTrust(peerId: string): Promise<PeerIdentityTrust | undefined> {
-  const map = await loadMap();
-  const record = map[peerId];
-  if (record) return record;
-
-  const legacy = await legacyTrustedKey(peerId);
-  if (!legacy) return undefined;
-  // Belum ada record baru → adopsi pin lama apa adanya (jangan bikin warning
-  // palsu hanya karena format penyimpanan berpindah).
-  return await enqueue(async () => {
-    const current = await loadMap();
-    if (current[peerId]) return current[peerId]!;
-    const adopted: PeerIdentityTrust = { trustedKey: legacy, firstSeenAt: 0 };
-    current[peerId] = adopted;
-    await saveMap(current);
-    return adopted;
-  });
+  return (await loadMap())[peerId];
 }
 
 /**
@@ -212,18 +181,17 @@ export async function getPeerIdentityTrust(peerId: string): Promise<PeerIdentity
  */
 export async function observePeerIdentityKey(
   peerId: string,
-  identityKey: string,
+  pqIdentityKey: string,
   options: ObserveOptions = {}
 ): Promise<IdentityObservation> {
-  if (!peerId || !identityKey) return { status: 'unchanged' };
+  if (!peerId || !pqIdentityKey) return { status: 'unchanged' };
 
   const now = options.now ?? Date.now();
   const existing = await getPeerIdentityTrust(peerId);
 
   const kt = await checkLog({
     peerId,
-    identityKey,
-    pqIdentityKey: options.pqIdentityKey,
+    pqIdentityKey,
     signingKeyV2: options.signingKeyV2,
     username: options.username,
     resolveUsername: options.resolveUsername,
@@ -243,25 +211,25 @@ export async function observePeerIdentityKey(
         const map = await loadMap();
         if (map[peerId]) return;
         map[peerId] = {
-          trustedKey: identityKey,
+          trustedKey: pqIdentityKey,
           firstSeenAt: now,
-          pendingKey: identityKey,
+          pendingKey: pqIdentityKey,
           changedAt: now,
-          ktMismatch: { servedKey: identityKey, logKey: kt.logIdentityKey ?? '', at: now },
+          ktMismatch: { servedKey: pqIdentityKey, logKey: kt.logPqIdentityKey ?? '', at: now },
           ktLastVerdict: 'mismatch',
           ktCheckedAt: now,
         };
         await saveMap(map);
       });
       emitKtVerdict(peerId);
-      return { status: 'changed', trustedKey: identityKey, pendingKey: identityKey, source: 'kt' };
+      return { status: 'changed', trustedKey: pqIdentityKey, pendingKey: pqIdentityKey, source: 'kt' };
     }
 
     await enqueue(async () => {
       const map = await loadMap();
       if (map[peerId]) return;
       map[peerId] = {
-        trustedKey: identityKey,
+        trustedKey: pqIdentityKey,
         firstSeenAt: now,
         ...(kt.verdict === 'confirmed'
           ? { ktVerifiedAt: now, ktKeyVersion: kt.keyVersion, ktCheckedAt: now }
@@ -277,12 +245,12 @@ export async function observePeerIdentityKey(
     return { status: 'new' };
   }
 
-  if (existing.trustedKey === identityKey && kt.verdict !== 'mismatch') {
+  if (existing.trustedKey === pqIdentityKey && kt.verdict !== 'mismatch') {
     if (existing.pendingKey || existing.ktMismatch) {
       await enqueue(async () => {
         const map = await loadMap();
         const rec = map[peerId];
-        if (!rec || rec.trustedKey !== identityKey) return;
+        if (!rec || rec.trustedKey !== pqIdentityKey) return;
         // Pertentangan KT TIDAK hilang sendiri: user harus menerimanya lewat
         // `acceptPendingPeerIdentity` — kecuali log kini sudah MENGONFIRMASI
         // kunci itu (`confirmed`), artinya pertentangannya selesai sendiri.
@@ -304,10 +272,10 @@ export async function observePeerIdentityKey(
     const rec = map[peerId] ?? { trustedKey, firstSeenAt: now };
     // Pin lama tetap utuh — hanya pendingKey yang bergerak.
     rec.trustedKey = trustedKey;
-    rec.pendingKey = identityKey;
+    rec.pendingKey = pqIdentityKey;
     rec.changedAt = now;
     if (fromKt) {
-      rec.ktMismatch = { servedKey: identityKey, logKey: kt.logIdentityKey ?? '', at: now };
+      rec.ktMismatch = { servedKey: pqIdentityKey, logKey: kt.logPqIdentityKey ?? '', at: now };
     } else if (kt.verdict === 'confirmed') {
       // Log kini mengonfirmasi kunci yang sedang menunggu penerimaan: tidak ada
       // lagi pertentangan, jadi tandanya dibuang. Gate kirim TIDAK ikut terbuka —
@@ -317,7 +285,7 @@ export async function observePeerIdentityKey(
     map[peerId] = rec;
     await saveMap(map);
   });
-  return { status: 'changed', trustedKey, pendingKey: identityKey, source: fromKt ? 'kt' : 'tofu' };
+  return { status: 'changed', trustedKey, pendingKey: pqIdentityKey, source: fromKt ? 'kt' : 'tofu' };
 }
 
 /**
@@ -327,19 +295,18 @@ export async function observePeerIdentityKey(
  */
 async function checkLog(input: {
   peerId: string;
-  identityKey: string;
-  pqIdentityKey?: string | null;
+  pqIdentityKey: string;
   signingKeyV2?: string | null;
   username?: string | null;
   resolveUsername?: ObserveOptions['resolveUsername'];
   existing?: PeerIdentityTrust;
   now: number;
   check?: ObserveOptions['checkKeyTransparency'];
-}): Promise<{ verdict: string | null; keyVersion?: number; logIdentityKey?: string }> {
+}): Promise<{ verdict: string | null; keyVersion?: number; logPqIdentityKey?: string }> {
   // Sudah dikonfirmasi log untuk kunci yang sama dan masih segar → tak perlu
   // memanggil log lagi (verifikasi adalah operasi jaringan + WASM + Argon2id).
   const fresh =
-    input.existing?.trustedKey === input.identityKey &&
+    input.existing?.trustedKey === input.pqIdentityKey &&
     typeof input.existing?.ktVerifiedAt === 'number' &&
     input.now - (input.existing.ktVerifiedAt as number) < KT_CONFIRMATION_TTL_MS;
   if (fresh) return { verdict: null };
@@ -356,14 +323,13 @@ async function checkLog(input: {
     const verdict = await check({
       userId: input.peerId,
       username,
-      identityKey: input.identityKey,
       pqIdentityKey: input.pqIdentityKey,
       signingKeyV2: input.signingKeyV2,
     });
     return {
       verdict: verdict.status,
       keyVersion: verdict.keyVersion,
-      logIdentityKey: verdict.logIdentityKey,
+      logPqIdentityKey: verdict.logPqIdentityKey,
     };
   } catch (error) {
     // Verifikasi tidak boleh memblokir pengiriman karena bug lokal.

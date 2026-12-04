@@ -181,7 +181,6 @@ services:
       KT_V2_SERVER_URL: http://kt-query:8088
       KT_QUERY_URL: http://kt-query:8089
       KT_SNAPSHOT_DIR: /kt-snapshots
-      KT_V2_BACKFILL_ON_LOGIN: "1"
       METRICS_PORT: "9464"
     volumes:
       - uploads:/app/server/uploads

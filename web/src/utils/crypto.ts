@@ -1151,8 +1151,7 @@ export async function ensureGroupSession(
 
               // [docs/29 §7.2] observasi pin (tidak menimpa pin yang dipercaya).
               const { observePeerIdentityKey } = await import('@lib/peerIdentityTrust');
-              const observation = await observePeerIdentityKey(uId, bundle.identityKey, {
-                  pqIdentityKey: bundle.pqIdentityKey,
+              const observation = await observePeerIdentityKey(uId, bundle.pqIdentityKey ?? '', {
                   signingKeyV2: bundle.signingKeyV2,
               });
               if (observation.status === 'changed') {
@@ -3016,9 +3015,7 @@ export async function establishSessionFromPreKeyBundle(
   // perubahan berikutnya masih terdeteksi dan pin yang diverifikasi user tidak
   // hilang setelah peringatan pertama.
   const { observePeerIdentityKey } = await import('@lib/peerIdentityTrust');
-  const newIdentityKeyB64 = preKeyBundle.identityKey;
-  const observation = await observePeerIdentityKey(peerUserId, newIdentityKeyB64, {
-      pqIdentityKey: preKeyBundle.pqIdentityKey,
+  const observation = await observePeerIdentityKey(peerUserId, preKeyBundle.pqIdentityKey, {
       signingKeyV2: preKeyBundle.signingKeyV2,
   });
   const identityChanged = observation.status === 'changed';
@@ -3035,8 +3032,6 @@ export async function establishSessionFromPreKeyBundle(
       throw new Error('IDENTITY_CHANGED: kunci identitas peer berubah dan belum diterima user');
   }
   
-  const theirIdentityKey = sodium.from_base64(preKeyBundle.identityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-
   const theirPqIdentityKey = sodium.from_base64(preKeyBundle.pqIdentityKey, sodium.base64_variants.URLSAFE_NO_PADDING);
   const theirPqSignedPreKey = sodium.from_base64(preKeyBundle.signedPreKey.pqKey, sodium.base64_variants.URLSAFE_NO_PADDING);
 
@@ -3068,7 +3063,6 @@ export async function establishSessionFromPreKeyBundle(
 
   const v2Result = await worker_x3dh_v2_initiator({
     mySigningV2: { publicKey: signingV2.publicKey, secretKey: signingV2.secretKey },
-    theirIdentityKey: new Uint8Array(theirIdentityKey),
     theirPqIdentityKey: new Uint8Array(theirPqIdentityKey),
     theirPqSignedPreKey: new Uint8Array(theirPqSignedPreKey),
     theirPqOneTimePreKey: theirPqOneTimePreKey ? new Uint8Array(theirPqOneTimePreKey) : undefined,
@@ -3085,7 +3079,6 @@ export async function establishSessionFromPreKeyBundle(
 }
 
 export async function deriveSessionKeyAsRecipient(
-  myIdentityKeyPair: { publicKey: Uint8Array, privateKey: Uint8Array },
   myPqIdentityKeyPair: { publicKey: Uint8Array, privateKey: Uint8Array },
   myPqSignedPreKeyPair: { publicKey: Uint8Array, privateKey: Uint8Array },
   initiatorCiphertextsInput: string | Uint8Array,
@@ -3111,7 +3104,6 @@ export async function deriveSessionKeyAsRecipient(
       throw new Error("X3DH v2: kunci verifikasi inisiator (signingKeyV2) tidak tersedia");
     }
     const theirSigningKeyV2 = sodium.from_base64(initiatorSigningKeyV2, sodium.base64_variants.URLSAFE_NO_PADDING);
-    const myIdentityPublicKey = new Uint8Array(myIdentityKeyPair.publicKey);
 
     if (otpkId !== undefined) {
       const masterSeed = await getMasterSeedOrThrow();
@@ -3126,7 +3118,6 @@ export async function deriveSessionKeyAsRecipient(
         const regenerated = await worker_x3dh_v2_recipient_regenerate({
           keyId: otpkId,
           masterSeed,
-          myIdentityKey: myIdentityPublicKey,
           myPqIdentityKey: myPqIdentityKeyPair,
           myPqSignedPreKey: myPqSignedPreKeyPair,
           theirSigningKeyV2,
@@ -3141,7 +3132,6 @@ export async function deriveSessionKeyAsRecipient(
 
     const { worker_x3dh_v2_recipient } = await getWorkerProxy();
     const sessionKeyV2 = await worker_x3dh_v2_recipient({
-      myIdentityKey: myIdentityPublicKey,
       myPqIdentityKey: myPqIdentityKeyPair,
       myPqSignedPreKey: myPqSignedPreKeyPair,
       theirSigningKeyV2,
@@ -3417,14 +3407,11 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
                         }
                     }
                 }
-                const { getEncryptionKeyPair, getSignedPreKeyPair, getPqEncryptionKeyPair, getPqSignedPreKeyPair } = useAuthStore.getState();
-                const myIdentityKeyPair = await getEncryptionKeyPair();
-                const mySignedPreKeyPair = await getSignedPreKeyPair();
+                const { getPqEncryptionKeyPair, getPqSignedPreKeyPair } = useAuthStore.getState();
                 const myPqIdentityKeyPair = await getPqEncryptionKeyPair();
                 const myPqSignedPreKeyPair = await getPqSignedPreKeyPair();
 
                 newSessionKey = await deriveSessionKeyAsRecipient(
-                    myIdentityKeyPair,
                     myPqIdentityKeyPair,
                     myPqSignedPreKeyPair,
                     initiatorCiphertextsStr,

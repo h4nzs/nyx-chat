@@ -88,7 +88,6 @@ import {
 } from '../utils/keyTransparency.js'
 // [docs/30 §30.5 WS-A] Rotasi kunci identitas di jalur login → entri log KT.
 import {
-  backfillKtV2IdentityOnLogin,
   identityKeysChanged,
   publishIdentityKeyChange
 } from '../utils/ktIdentityLog.js'
@@ -533,9 +532,7 @@ async (req, res, next) => {
     // (search key ter-hash, tanpa identitas).
     void publishKeyTransparencyEntry({
       usernameHash,
-      identityKey: Buffer.from(publicKey, 'base64url'),
-      pqIdentityKey: Buffer.from(pqPublicKey ?? '', 'base64url'),
-      signingKey: Buffer.from(signingKey, 'base64url'),
+      pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : new Uint8Array(0),
       signingKeyV2: signingKeyV2 ? Buffer.from(signingKeyV2, 'base64url') : null,
       keyVersion: KT_KEY_VERSION_REGISTRATION,
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
@@ -634,7 +631,7 @@ router.post('/login', authLimiter, zodValidate({
       // "kunci benar-benar berubah": login normal mengirim kunci yang SAMA, jadi
       // hanya regenerasi kunci lokal yang menghasilkan entri log.
       const previousIdentity = device
-        ? { publicKey: device.publicKey, signingKey: device.signingKey, signingKeyV2: device.signingKeyV2 }
+        ? { pqPublicKey: device.pqPublicKey, signingKeyV2: device.signingKeyV2 }
         : null;
 
       if (device) {
@@ -675,8 +672,7 @@ router.post('/login', authLimiter, zodValidate({
       // sendiri: `usernameHash` dari body dipakai `identifierLookupCandidates`
       // untuk menemukan akun ini, dan password sudah diverifikasi di atas.
       identityChanged = identityKeysChanged(previousIdentity, {
-        identityKey: Buffer.from(publicKey, 'base64url'),
-        signingKey: Buffer.from(signingKey, 'base64url'),
+        pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : null,
         signingKeyV2: previousIdentity?.signingKeyV2 ?? undefined,
       });
       // Perangkat baru (belum ada barisnya) atau kunci identitas yang berubah
@@ -689,9 +685,7 @@ router.post('/login', authLimiter, zodValidate({
         void publishIdentityKeyChange({
           userId: user.id,
           usernameHash,
-          identityKey: Buffer.from(publicKey, 'base64url'),
           pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : null,
-          signingKey: Buffer.from(signingKey, 'base64url'),
           signingKeyV2: previousIdentity?.signingKeyV2 ?? null,
         });
       }
@@ -741,27 +735,6 @@ router.post('/login', authLimiter, zodValidate({
           // We must force the client into the recovery flow to establish a new device identity.
           activeDeviceId = '';
           activeEncryptedPrivateKey = '';
-      }
-    }
-
-    // [docs/34 §34.6] Populasi v2 untuk akun lama, opt-in. Hanya bila kunci
-    // tidak berubah (rotasi sudah menulis v2 sendiri) dan perangkat punya
-    // ML-DSA-65; login sudah membuktikan kepemilikan identifier.
-    if (
-      !identityChanged &&
-      activeDeviceId &&
-      process.env.KT_V2_BACKFILL_ON_LOGIN === '1' &&
-      process.env.KT_V2_SERVER_URL
-    ) {
-      const activeDevice = user.devices.find((d) => d.id === activeDeviceId);
-      if (activeDevice?.signingKeyV2?.length) {
-        void backfillKtV2IdentityOnLogin({
-          usernameHash,
-          identityKey: activeDevice.publicKey,
-          pqIdentityKey: activeDevice.pqPublicKey,
-          signingKey: activeDevice.signingKey,
-          signingKeyV2: activeDevice.signingKeyV2,
-        });
       }
     }
 
@@ -1117,9 +1090,7 @@ router.post('/recover', authLimiter, zodValidate({
     // dengan peringatan — server tidak bisa menurunkan search key dari pepper.
     void publishKeyTransparencyEntry({
       usernameHash,
-      identityKey: Buffer.from(publicKey, 'base64url'),
-      pqIdentityKey: Buffer.from(pqPublicKey ?? '', 'base64url'),
-      signingKey: Buffer.from(signingKey, 'base64url'),
+      pqIdentityKey: pqPublicKey ? Buffer.from(pqPublicKey, 'base64url') : new Uint8Array(0),
       signingKeyV2: signingKeyV2 ? Buffer.from(signingKeyV2, 'base64url') : null,
       keyVersion: KT_KEY_VERSION_RECOVERY,
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
@@ -1334,9 +1305,7 @@ router.post('/link/approve', requireAuth, zodValidate({
         void publishIdentityKeyChange({
           userId: pending.userId,
           usernameHash: owner.usernameHash,
-          identityKey: Buffer.from(pending.publicKey, 'base64url'),
           pqIdentityKey: pending.pqPublicKey ? Buffer.from(pending.pqPublicKey, 'base64url') : null,
-          signingKey: Buffer.from(pending.signingKey, 'base64url'),
           ...(pending.signingKeyV2
             ? { signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url') }
             : {}),

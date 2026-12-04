@@ -17,7 +17,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const kvStore = new Map<string, { key: string; value: unknown }>();
-const identityKeys = new Map<string, { userId: string; key: string }>();
 const conversationState = { conversations: [] as unknown[] };
 const authState = { user: { id: 'me' } as { id: string } | null };
 
@@ -41,8 +40,6 @@ vi.mock('@lib/keychainDb', () => ({
     decryptValueAtRest: vi.fn(async (stored: string) =>
         stored.startsWith('ENC1:') ? Buffer.from(stored.slice(5), 'base64').toString('utf8') : null
     ),
-    // Pin legacy dibaca lewat helper keychain (KeyStore SQLite).
-    getPeerIdentityKey: vi.fn(async (userId: string) => identityKeys.get(`ID_PUB_${userId}`)?.key),
 }));
 
 vi.mock('@store/conversation', () => ({
@@ -83,7 +80,6 @@ const KEY_B = 'identity-key-B';
 beforeEach(async () => {
     await clearPeerIdentityTrust();
     kvStore.clear();
-    identityKeys.clear();
     conversationState.conversations = [];
     authState.user = { id: 'me' };
 });
@@ -157,12 +153,6 @@ describe('pin identitas peer (TOFU)', () => {
         expect(await hasPendingPeerIdentityChange(PEER)).toBe(false);
     });
 
-    it('pin legacy plaintext (ID_PUB_*) diadopsi tanpa warning palsu', async () => {
-        identityKeys.set(`ID_PUB_${PEER}`, { userId: `ID_PUB_${PEER}`, key: KEY_A });
-        expect(await observePeerIdentityKey(PEER, KEY_A)).toEqual({ status: 'unchanged' });
-        expect((await getPeerIdentityTrust(PEER))?.trustedKey).toBe(KEY_A);
-    });
-
     it('gate percakapan 1:1: peer dengan pending change diblokir, grup diabaikan', async () => {
         await observePeerIdentityKey(PEER, KEY_A);
         await observePeerIdentityKey(PEER, KEY_B);
@@ -191,7 +181,7 @@ describe('pin identitas peer vs log Key Transparency', () => {
     const mismatchCheck = vi.fn(async () => ({
         status: 'mismatch',
         keyVersion: 2,
-        logIdentityKey: LOG_KEY,
+        logPqIdentityKey: LOG_KEY,
     }));
 
     it('mismatch pada kontak pertama memblokir kirim + tercatat (bukan pin diam-diam)', async () => {

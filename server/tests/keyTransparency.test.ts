@@ -54,9 +54,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(join(here, p), 'utf8');
 
 const USERNAME_HASH = new Uint8Array(32).fill(0x5a);
-const IDENTITY_KEY = new Uint8Array(32).fill(0x11);
 const PQ_KEY = new Uint8Array(1216).fill(0x22);
-const SIGNING_KEY = new Uint8Array(32).fill(0x33);
 /** Verification key ML-DSA-65 (1952 byte) — wajib ada untuk nilai log v2. */
 const SIGNING_KEY_V2 = new Uint8Array(1952).fill(0x77);
 const USERNAME_HASH_B64 = Buffer.from(USERNAME_HASH).toString('base64url');
@@ -98,9 +96,7 @@ function buildUpdateResponse(treeSize: bigint, vrfProofLength: number): Uint8Arr
 function validInput(overrides: Partial<Parameters<typeof buildKtLogEntry>[0]> = {}) {
   return {
     usernameHash: USERNAME_HASH_B64,
-    identityKey: IDENTITY_KEY,
     pqIdentityKey: PQ_KEY,
-    signingKey: SIGNING_KEY,
     signingKeyV2: SIGNING_KEY_V2,
     keyVersion: 1,
     updatedAtDay: 20_100,
@@ -193,10 +189,9 @@ test('search key & nilai log v2', () => {
   assert.equal(decoded.version, 2);
   assert.equal(decoded.keyVersion, 7);
   assert.equal(decoded.updatedAtDay, 20_145);
-  assert.deepEqual(Array.from(decoded.identityKey), Array.from(IDENTITY_KEY));
   assert.deepEqual(Array.from(decoded.pqIdentityKey.subarray(0, 4)), [0x22, 0x22, 0x22, 0x22]);
   assert.equal(decoded.pqIdentityKey.length, 1216);
-  assert.deepEqual(Array.from(decoded.signingKeyV2!), Array.from(SIGNING_KEY_V2));
+  assert.deepEqual(Array.from(decoded.signingKeyV2), Array.from(SIGNING_KEY_V2));
 });
 
 test('buildKtLogEntry: entri tidak membocorkan identitas selain search key', () => {
@@ -265,7 +260,7 @@ test('penulis: idempoten, tidak melempar, dan fail-visible', async () => {
   // Perubahan kunci (nilai berbeda, versi sama) WAJIB tetap ditulis — inilah
   // yang membuat rotasi kunci terlihat di log.
   const rotated = buildKtLogEntry(
-    validInput({ identityKey: new Uint8Array(32).fill(0x44), updatedAtDay: 20_101 })
+    validInput({ pqIdentityKey: new Uint8Array(1216).fill(0x44), updatedAtDay: 20_101 })
   );
   const afterRotation = await commitKeyTransparencyEntry(rotated, { transport: okTransport, now: 3_000 });
   assert.equal(afterRotation.ok, true);
@@ -343,9 +338,7 @@ test('jalur pemulihan: bentuk ter-pepper dilewati dengan alasan yang bisa dibeda
     },
   };
   const entry = {
-    identityKey: IDENTITY_KEY,
     pqIdentityKey: PQ_KEY,
-    signingKey: SIGNING_KEY,
     signingKeyV2: SIGNING_KEY_V2,
     keyVersion: 2,
     updatedAtDay: 20_100,
@@ -402,8 +395,8 @@ test('wiring: registrasi (keyVersion 1) + pemulihan (keyVersion 2), fire-and-for
       'updatedAtDay = bucket harian'
     );
     // Material publik saja: kunci yang benar-benar disimpan di device.
-    assert.match(call, /identityKey: Buffer\.from\(publicKey, 'base64url'\),/);
-    assert.match(call, /signingKey: Buffer\.from\(signingKey, 'base64url'\),/);
+    assert.match(call, /pqIdentityKey: pqPublicKey \? Buffer\.from\(pqPublicKey, 'base64url'\)/);
+    assert.match(call, /signingKeyV2: signingKeyV2 \? Buffer\.from\(signingKeyV2, 'base64url'\) : null,/);
     assert.doesNotMatch(
       call,
       /userId|passwordHash|encryptedPrivateKey|fingerprint|installationTag|req\.ip/,

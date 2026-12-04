@@ -173,7 +173,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
     return { deps, saved, fetchProof };
   }
 
-  const logIdentityKey = (): string => bytesToBase64Url(fixture.value.slice(2, 34));
+  const logPqIdentityKey = (): string => bytesToBase64Url(fixture.value.slice(2, 2 + 1216));
 
   it('bukti v2 sah → confirmed, state tersimpan, pin ABI 2 ditulis', async () => {
     const { deps, saved } = makeDeps();
@@ -182,7 +182,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       {
         userId: 'peer-alice',
         username: 'alice',
-        identityKey: logIdentityKey(),
+        pqIdentityKey: logPqIdentityKey(),
         now: fixture.json.verifyNowMs,
       },
       deps
@@ -205,14 +205,14 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       {
         userId: 'peer-alice',
         username: 'alice',
-        identityKey: bytesToBase64Url(new Uint8Array(32).fill(0x99)),
+        pqIdentityKey: bytesToBase64Url(new Uint8Array(1216).fill(0x99)),
         now: fixture.json.verifyNowMs,
       },
       deps
     );
 
     expect(verdict.status).toBe('mismatch');
-    expect(verdict.logIdentityKey).toBe('02'.repeat(32));
+    expect(verdict.logPqIdentityKey).toBe('02'.repeat(1216));
     expect(verdict.keyVersion).toBe(2);
   });
 
@@ -227,7 +227,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       {
         userId: 'peer-alice',
         username: 'alice',
-        identityKey: logIdentityKey(),
+        pqIdentityKey: logPqIdentityKey(),
         now: fixture.json.verifyNowMs,
       },
       deps
@@ -247,7 +247,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       {
         userId: 'peer-alice',
         username: 'alice',
-        identityKey: logIdentityKey(),
+        pqIdentityKey: logPqIdentityKey(),
         now: fixture.json.verifyNowMs,
       },
       deps
@@ -277,7 +277,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       {
         userId: 'peer-alice',
         username: 'alice',
-        identityKey: logIdentityKey(),
+        pqIdentityKey: logPqIdentityKey(),
         now: fixture.json.verifyNowMs,
       },
       deps
@@ -294,7 +294,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       {
         userId: 'peer-alice',
         username: 'alice',
-        identityKey: logIdentityKey(),
+        pqIdentityKey: logPqIdentityKey(),
         now: fixture.json.verifyNowMs,
       },
       first.deps
@@ -314,7 +314,7 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       {
         userId: 'peer-alice',
         username: 'alice',
-        identityKey: logIdentityKey(),
+        pqIdentityKey: logPqIdentityKey(),
         now: fixture.json.verifyNowMs,
       },
       deps

@@ -1201,7 +1201,6 @@ bagian ini dinyalakan dan diuji.
 | OHTTP | `OHTTP_ENABLED` kosong; klien `VITE_OHTTP_ENABLED` kosong | pasangan kunci (`ohttp-key:generate`), relay proses terpisah, `OHTTP_INTERNAL_TOKEN` sama di API+relay | Klien tidak punya fallback HTTP biasa; relay mati = pencarian mati, bukan "lambat" |
 | KT baca | `KT_QUERY_URL` kosong | `nyx-kt-query-v2` + config ABI 2 | `/api/keys/kt/*` 503; semua verdict `unavailable`, banner muncul (fail-closed, bukan diam) |
 | KT tulis | `KT_V2_SERVER_URL` kosong | penulis gRPC v2 + `KT_V2_SERVER_URL` | Rotasi kunci tidak ter-audit; monitor tidak bisa "active" |
-| KT backfill | `KT_V2_BACKFILL_ON_LOGIN` kosong | flag `=1` setelah penulis hidup | Akun pra-v2 tidak pernah masuk log sampai login berikutnya |
 | Push notification | `VAPID_SUBJECT/PUBLIC/PRIVATE` kosong | ketiganya di `server/.env` (deploy hanya meneruskan `VITE_VAPID_PUBLIC_KEY` dari secret, `deploy.yml:70`) | Server mencatat "push disabled"; UI tetap ada dan gagal diam-diam saat subscribe |
 | Gerbang versi klien | `MIN_CLIENT_VERSION` kosong; `CLIENT_VERSION_REQUIRE_MUTATIONS` kosong | angka versi setelah populasi klien stabil | Mengunci klien lama dari mengirim pesan; jangan dinyalakan sebelum metrik 426 terlihat |
 | Anti-abuse registrasi | `ABUSE_REGISTRATION_GUARD=off`, `ABUSE_REQUIRE_ATTESTATION=off` | guard `on`/`shadow`, bundle root attestation, keputusan `ALLOW_*` | `shadow` dulu; `on` bisa menolak perangkat tanpa authenticator |

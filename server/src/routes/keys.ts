@@ -181,7 +181,7 @@ router.post(
       // "kunci benar-benar berubah" (upload ulang bundle yang sama bukan rotasi).
       const previousIdentity = await prisma.device.findUnique({
         where: { id: deviceId },
-        select: { publicKey: true, signingKey: true, signingKeyV2: true }
+        select: { pqPublicKey: true, signingKeyV2: true }
       });
 
       // [Temuan #2] Validasi ulang payload encrypted keys (defense in depth;
@@ -241,17 +241,14 @@ router.post(
       // log (kegagalannya fail-visible lewat `nyx_kt_writes_total{result}`).
       if (
         identityKeysChanged(previousIdentity, {
-          identityKey: Buffer.from(identityKeyB64, 'base64url'),
-          signingKey: Buffer.from(signingKey, 'base64url'),
+          pqIdentityKey: pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null,
           signingKeyV2: v2Bundle?.signingKeyV2
         })
       ) {
         void publishIdentityKeyChange({
           userId: authUser.id,
           usernameHash,
-          identityKey: Buffer.from(identityKeyB64, 'base64url'),
           pqIdentityKey: pqIdentityKey ? Buffer.from(pqIdentityKey, 'base64url') : null,
-          signingKey: Buffer.from(signingKey, 'base64url'),
           signingKeyV2: v2Bundle?.signingKeyV2 ?? null
         });
       }

@@ -30,11 +30,10 @@
  *
  * Sifat lain mengikuti penulis registrasi/pemulihan: **tidak pernah melempar**
  * (jalur respons tidak boleh gagal karena log), fail-visible lewat metrik + log
- * tanpa identitas, dan hanya material publik yang masuk log (`identityKey`,
- * `pqIdentityKey`, `signingKey`, label alur, bucket harian).
+ * tanpa identitas, dan hanya material publik yang masuk log
+ * (`pqIdentityKey`, `signingKeyV2`, label alur, bucket harian).
  */
 
-import { ML_DSA_65_PUBLIC_KEY_BYTES } from '@nyx/shared';
 import { incCounter, KT_WRITES } from './metrics.js';
 import { dayBucket } from './temporalBucket.js';
 import { identifierLookupCandidates } from './atRestSecrets.js';
@@ -58,10 +57,9 @@ export interface IdentityKeyChangeInput {
    * menemukan akun, jadi kepemilikannya terbukti oleh login itu sendiri).
    */
   usernameHash?: string | null;
-  identityKey?: Uint8Array | null;
+  /** Identitas X-Wing perangkat (1.216 B) — wajib untuk menulis entri. */
   pqIdentityKey?: Uint8Array | null;
-  signingKey?: Uint8Array | null;
-  /** Verification key ML-DSA-65; bila ada, entri ditulis sebagai nilai log v2. */
+  /** Verification key ML-DSA-65 (1.952 B) — wajib untuk menulis entri. */
   signingKeyV2?: Uint8Array | null;
   /** Label alur; default `KT_KEY_VERSION_ROTATION`. */
   keyVersion?: number;
@@ -101,8 +99,8 @@ export async function publishIdentityKeyChange(
   input: IdentityKeyChangeInput,
   deps: IdentityKeyChangeDeps = {}
 ): Promise<KtCommitResult> {
-  const { identityKey, signingKey } = input;
-  if (!identityKey?.length || !signingKey?.length) {
+  const { pqIdentityKey, signingKeyV2 } = input;
+  if (!pqIdentityKey?.length || !signingKeyV2?.length) {
     incCounter(KT_WRITES, { result: 'invalid' });
     console.warn('[KT] Perubahan kunci identitas dilewati: kunci wajib tidak lengkap.');
     return { ok: false, reason: 'IDENTITY_KEYS_MISSING' };
@@ -143,10 +141,8 @@ export async function publishIdentityKeyChange(
   return publishKeyTransparencyEntry(
     {
       usernameHash: raw,
-      identityKey,
-      pqIdentityKey: input.pqIdentityKey ?? new Uint8Array(0),
-      signingKey,
-      signingKeyV2: input.signingKeyV2 ?? null,
+      pqIdentityKey,
+      signingKeyV2,
       keyVersion: input.keyVersion ?? KT_KEY_VERSION_ROTATION,
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
     },
@@ -161,72 +157,17 @@ export async function publishIdentityKeyChange(
  */
 export function identityKeysChanged(
   before:
-    | { publicKey?: Uint8Array | null; signingKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }
+    | { pqPublicKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }
     | null
     | undefined,
-  after: { identityKey?: Uint8Array | null; signingKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }
+  after: { pqIdentityKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }
 ): boolean {
-  if (!before?.publicKey?.length || !before.signingKey?.length) return true; // belum ada identitas tercatat
-  const sameIdentity =
-    Buffer.from(before.publicKey).equals(Buffer.from(after.identityKey ?? new Uint8Array(0)));
-  const sameSigning =
-    Buffer.from(before.signingKey).equals(Buffer.from(after.signingKey ?? new Uint8Array(0)));
-  // Kunci v2 belum tentu ada di kedua sisi (bundle legacy): hanya dianggap
-  // berubah bila salah satu sisi benar-benar membawa material v2.
-  const sameV2 =
-    !before.signingKeyV2?.length && !after.signingKeyV2?.length
-      ? true
-      : Buffer.from(before.signingKeyV2 ?? new Uint8Array(0)).equals(
-          Buffer.from(after.signingKeyV2 ?? new Uint8Array(0))
-        );
-  return !(sameIdentity && sameSigning && sameV2);
-}
-
-
-/**
- * Backfill v2 pada login (opsional, `KT_V2_BACKFILL_ON_LOGIN=1`).
- *
- * Akun yang mendaftar sebelum log v2 ada tidak pernah masuk v2; cutover baca
- * tidak bisa dilakukan selama populasi v2 tertinggal. Login membuktikan
- * kepemilikan identifier dan membawa kunci perangkat saat ini, jadi entri
- * registrasi bisa ditulis **hanya ke v2**. Nilai v2 wajib punya ML-DSA-65
- * (`signingKeyV2`); perangkat lama tanpa kunci itu dilewati — mereka harus
- * rotasi ke v2 dulu. Update KT idempoten per `(searchKey, keyVersion, value)`,
- * jadi login berulang tidak menambah daun baru.
- */
-export interface KtV2BackfillInput {
-  usernameHash: string;
-  identityKey: Uint8Array;
-  pqIdentityKey?: Uint8Array | null;
-  signingKey: Uint8Array;
-  signingKeyV2: Uint8Array;
-}
-
-export interface KtV2BackfillDeps {
-  transport?: KtTransport;
-  now?: number;
-}
-
-export async function backfillKtV2IdentityOnLogin(
-  input: KtV2BackfillInput,
-  deps: KtV2BackfillDeps = {}
-): Promise<KtCommitResult> {
-  if (input.signingKeyV2.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
-    return { ok: false, reason: 'V2_SIGNING_KEY_INVALID' };
-  }
-  if (!process.env.KT_V2_SERVER_URL && !deps.transport) {
-    return { ok: false, skipped: 'DISABLED' };
-  }
-  return publishKeyTransparencyEntry(
-    {
-      usernameHash: input.usernameHash,
-      identityKey: input.identityKey,
-      pqIdentityKey: input.pqIdentityKey ?? new Uint8Array(0),
-      signingKey: input.signingKey,
-      signingKeyV2: input.signingKeyV2,
-      keyVersion: KT_KEY_VERSION_REGISTRATION,
-      updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
-    },
-    { transport: deps.transport, now: deps.now }
+  if (!before?.pqPublicKey?.length || !before.signingKeyV2?.length) return true; // belum ada identitas tercatat
+  const samePq = Buffer.from(before.pqPublicKey).equals(
+    Buffer.from(after.pqIdentityKey ?? new Uint8Array(0))
   );
+  const sameSigningV2 = Buffer.from(before.signingKeyV2).equals(
+    Buffer.from(after.signingKeyV2 ?? new Uint8Array(0))
+  );
+  return !(samePq && sameSigningV2);
 }

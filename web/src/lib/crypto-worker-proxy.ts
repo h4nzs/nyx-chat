@@ -292,7 +292,6 @@ export function worker_pq_box_seal_v2_open(combinedPayload: CryptoBuffer, pqPriv
 
 export function worker_x3dh_v2_initiator(payload: {
     mySigningV2: { publicKey: CryptoBuffer, secretKey: CryptoBuffer },
-    theirIdentityKey: CryptoBuffer,
     theirPqIdentityKey: CryptoBuffer,
     theirPqSignedPreKey: CryptoBuffer,
     theirPqOneTimePreKey?: CryptoBuffer
@@ -302,7 +301,6 @@ export function worker_x3dh_v2_initiator(payload: {
         publicKey: asBuffer(payload.mySigningV2.publicKey),
         secretKey: asBuffer(payload.mySigningV2.secretKey),
       },
-      theirIdentityKey: asBuffer(payload.theirIdentityKey),
       theirPqIdentityKey: asBuffer(payload.theirPqIdentityKey),
       theirPqSignedPreKey: asBuffer(payload.theirPqSignedPreKey),
       theirPqOneTimePreKey: payload.theirPqOneTimePreKey ? asBuffer(payload.theirPqOneTimePreKey) : undefined
@@ -313,8 +311,7 @@ export function worker_x3dh_v2_initiator(payload: {
 }
 
 export function worker_x3dh_v2_recipient(payload: {
-    myIdentityKey: CryptoBuffer,
-    myPqIdentityKey: SodiumKeyPair,
+    myPqIdentityKey: { publicKey: CryptoBuffer, privateKey: CryptoBuffer },
     myPqSignedPreKey: SodiumKeyPair,
     theirSigningKeyV2: CryptoBuffer,
     initiatorCiphertexts: Uint8Array,
@@ -323,8 +320,10 @@ export function worker_x3dh_v2_recipient(payload: {
     const transfer: Transferable[] = [payload.initiatorCiphertexts.buffer];
 
     return sendToWorker<ArrayBuffer>('x3dh_v2_recipient', {
-      myIdentityKey: asBuffer(payload.myIdentityKey),
-      myPqIdentityKey: { privateKey: asBuffer(payload.myPqIdentityKey.privateKey) },
+      myPqIdentityKey: {
+        publicKey: asBuffer(payload.myPqIdentityKey.publicKey),
+        privateKey: asBuffer(payload.myPqIdentityKey.privateKey),
+      },
       myPqSignedPreKey: { privateKey: asBuffer(payload.myPqSignedPreKey.privateKey) },
       theirSigningKeyV2: asBuffer(payload.theirSigningKeyV2),
       initiatorCiphertexts: payload.initiatorCiphertexts,
@@ -335,8 +334,7 @@ export function worker_x3dh_v2_recipient(payload: {
 export function worker_x3dh_v2_recipient_regenerate(payload: {
     keyId: number,
     masterSeed: CryptoBuffer,
-    myIdentityKey: CryptoBuffer,
-    myPqIdentityKey: { privateKey: Uint8Array },
+    myPqIdentityKey: { publicKey: Uint8Array, privateKey: Uint8Array },
     myPqSignedPreKey: { privateKey: Uint8Array },
     theirSigningKeyV2: CryptoBuffer,
     initiatorCiphertexts: Uint8Array
@@ -346,8 +344,10 @@ export function worker_x3dh_v2_recipient_regenerate(payload: {
     return sendToWorker<ArrayBuffer>('x3dh_v2_recipient_regenerate', {
         keyId: payload.keyId,
         masterSeed: asBuffer(payload.masterSeed),
-        myIdentityKey: asBuffer(payload.myIdentityKey),
-        myPqIdentityKey: { privateKey: asBuffer(payload.myPqIdentityKey.privateKey) },
+        myPqIdentityKey: {
+          publicKey: asBuffer(payload.myPqIdentityKey.publicKey),
+          privateKey: asBuffer(payload.myPqIdentityKey.privateKey),
+        },
         myPqSignedPreKey: { privateKey: asBuffer(payload.myPqSignedPreKey.privateKey) },
         theirSigningKeyV2: asBuffer(payload.theirSigningKeyV2),
         initiatorCiphertexts: payload.initiatorCiphertexts

@@ -42,7 +42,7 @@
 
 import http2 from 'node:http2';
 import { createHash } from 'node:crypto';
-import { encodeKtValueV2, ML_DSA_65_PUBLIC_KEY_BYTES } from '@nyx/shared';
+import { encodeKtValueV2, ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from '@nyx/shared';
 
 import { incCounter, setGauge, KT_WRITES, KT_LAST_SUCCESS } from './metrics.js';
 
@@ -337,13 +337,11 @@ export function createGrpcKtTransport(input: { endpoint: string; timeoutMs?: num
 export interface KtLogEntryInput {
   /** usernameHash dari klien: base64url dari 32 byte. */
   usernameHash: string;
-  identityKey: Uint8Array;
+  /** Identitas X-Wing (1.216 B). **Wajib**: nilai log hanya memuat identitas PQ. */
   pqIdentityKey: Uint8Array;
-  signingKey: Uint8Array;
   /**
-   * Verification key ML-DSA-65 (`nyx-pq-v2`). **Wajib**: nilai log hanya
-   * ditulis dalam format v2 sehingga verifier mengikat kunci tanda tangan PQ,
-   * bukan hanya X25519. Tanpa kunci ini entri dilewati
+   * Verification key ML-DSA-65 (`nyx-pq-v2`). **Wajib**: verifier mengikat
+   * kunci tanda tangan PQ. Tanpa kunci ini entri dilewati
    * (`KT_V2_SIGNING_KEY_INVALID`, dihitung `result="invalid"`).
    */
   signingKeyV2?: Uint8Array | null;
@@ -402,10 +400,18 @@ export function buildKtLogEntry(input: KtLogEntryInput): KtLogEntry {
   // sengaja TIDAK lagi ditulis sebagai fallback — pohon v1 sudah mati, jadi
   // entri tanpa kunci v2 lebih baik dilewati terlihat daripada menulis ke
   // format yang tidak bisa diverifikasi siapa pun.
+  if (input.pqIdentityKey.length !== XWING_PUBLIC_KEY_BYTES) {
+    throw new Error('KT_V2_PQ_IDENTITY_INVALID');
+  }
   if (!input.signingKeyV2 || input.signingKeyV2.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
     throw new Error('KT_V2_SIGNING_KEY_INVALID');
   }
-  const value = encodeKtValueV2({ ...input, signingKeyV2: input.signingKeyV2 });
+  const value = encodeKtValueV2({
+    pqIdentityKey: input.pqIdentityKey,
+    signingKeyV2: input.signingKeyV2,
+    keyVersion: input.keyVersion,
+    updatedAtDay: input.updatedAtDay,
+  });
   return { searchKey, value, keyVersion: input.keyVersion, entryTag: ktEntryTag(searchKey) };
 }
 

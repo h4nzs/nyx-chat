@@ -1,8 +1,8 @@
 # Pass 19 — Cakupan: menghapus identitas klasik perangkat
 
-Status: **sebagian**. Langkah 1 (bukti byte terbesar) selesai; sisanya belum
-dikerjakan karena mengubah transkrip handshake dan format nilai log KT
-sekaligus, yang membatalkan vektor lintas-implementasi. Rencana di bawah adalah
+Status: **sebagian**. Langkah 1 (`pqSignature`) dan **Bagian A+B** (transkrip
+X-Wing + nilai log KT baru, oracle/worker/proxy/klien/server) sudah dieksekusi;
+Bagian C (sisa identitas klasik) belum. Rencana di bawah adalah
 urutan yang harus dijalankan dalam satu pass, bukan tambal-sulam.
 
 **Rencana eksekusi rinci (diverifikasi ke kode, menggantikan urutan kasar di
@@ -91,14 +91,26 @@ dikecilkan.
   `/initial-session` (kembalikan `initiatorSigningKeyV2`).
 - `server/src/routes/users.ts` — `PUT /me/keys` (zod + update + log KT).
 - `server/src/routes/auth.ts` — `POST /register` (zod + `devices.create` + log
-  KT) dan re-sync kunci saat login.
+  KT), re-sync kunci saat login, dan **hapus** blok opt-in
+  `KT_V2_BACKFILL_ON_LOGIN` (ikut `docker-compose.yml`, `scripts/check-status.mjs`,
+  `STATUS.md`, docs/10/34/36/43).
+- `server/src/network/realtimeHandlers.ts` (identitas perangkat 624/713/730),
+  `server/src/utils/deviceLinking.ts` (pending link 32 B), dan
+  `server/src/pir/snapshot.ts` + `server/src/jobs/pirSnapshot.ts` (rekaman PIR
+  memuat `publicKey`/`signingKey`) — ikut berubah; lihat C8 di
+  `01-execution-plan.md`.
 - `server/src/utils/ktIdentityLog.ts` — `IdentityKeyChangeInput` hanya
   `pqIdentityKey` + `signingKeyV2`; `identityKeysChanged` membandingkan
-  keduanya.
+  keduanya; `backfillKtV2IdentityOnLogin` **dihapus di commit yang sama** — ia
+  memanggil `publishKeyTransparencyEntry` bentuk lama, jadi membiarkannya
+  membuat `tsc` gagal.
 - `server/src/utils/keyTransparency.ts` — `KtLogEntryInput` tanpa
   `identityKey`/`signingKey`; `encodeKtValueV2` bentuk baru.
-- `server/scripts/{kt-v2-drill-entries,audit-v1-residuals,client-drill-seed}.ts`
-  — konstruksi nilai/bundle uji ikut bentuk baru.
+- `server/scripts/{kt-v2-drill-entries,client-drill-seed}.ts` +
+  `web/scripts/client-restore-drill.ts` / `scripts/client-restore-drill.sh` —
+  konstruksi nilai/bundle uji ikut bentuk baru. `audit-v1-residuals.ts`
+  **dihapus** (konsep Device v1 tidak ada lagi), bersama
+  `server/tests/legacyV1Metrics.test.ts` dan counter `LEGACY_V1_USAGE`.
 
 ### Klien — kripto
 - `web/src/workers/crypto.worker.ts` — `registerAndGenerateKeys` tidak lagi
@@ -106,9 +118,12 @@ dikecilkan.
   `retrievePrivateKeys` hanya `pqEncryption`/`pqSignedPreKey`/`signingV2`/
   `masterSeed`; `generate_otpk_batch` hanya X-Wing; `x3dh_v2_*` memakai
   `responderPqIdentityKey`; `burner_dr_init_*` tanpa `hostClassicalPk`.
-- `web/src/store/auth.ts` — upload bundle PQ-only; aksesornya disederhanakan
-  (tidak ada `getEncryptionKeyPair`/`getSigningPrivateKey`/`getSignedPreKeyPair`
-  klasik; gunakan pasangan X-Wing + `getSigningV2KeyPair`).
+- `web/src/store/auth.ts` — upload bundle PQ-only; aksesornya **dihapus**
+  (`getEncryptionKeyPair`/`getSigningPrivateKey`/`getSignedPreKeyPair`, termasuk
+  wrapper `getMyEncryptionKeyPair` di `utils/crypto.ts:916`) dan semua pemanggil
+  dikonversi (C8). `shadowVaultDb.getVaultKey` (kunci vault dari private key
+  klasik) dan `groupMailbox` (identitas perangkat) wajib pilih akar PQ secara
+  sadar — bukan penggantian nama.
 - `web/src/utils/crypto.ts` — `PreKeyBundle` tanpa field klasik;
   `establishSessionFromPreKeyBundle` mengirim `responderPqIdentityKey`;
   `sealAdminTokenEnvelope`/`openSealedForDevice` menjadi X-Wing murni
@@ -189,6 +204,18 @@ pnpm run lint
   bundle dan penyimpanan, bukan di pesan.
 
 ## Yang sudah selesai di pass ini
+
+**Bagian A+B (2026-12-04).** Transkrip handshake v2 kini mengikat
+`responderPqIdentityKey` (1.216 B); nilai log KT menjadi 3.174 B tanpa field
+klasik; `backfillKtV2IdentityOnLogin` + flag `KT_V2_BACKFILL_ON_LOGIN` dihapus;
+vektor oracle dan fixture KT diregenerasi (`go run . -write`, `kt-v2-fixtures`).
+Handler `x3dh_v2_*` tidak lagi menerima identitas klasik; pin peer dan verdict
+KT hanya membandingkan kunci PQ (`logPqIdentityKey`).
+
+`PeerIdentityTrust` hanya membaca blob `nyx_peer_identity_v1`. Jalur baca pin
+lama `ID_PUB_*` (`legacyTrustedKey`) dan helper `savePeerIdentityKey`/
+`getPeerIdentityKey` dihapus; tabel `identityKeys` tinggal menyimpan kunci
+profil (`saveProfileKey`) dan ikut jalur backup/wipe.
 
 `PreKeyBundle.pqSignature` dihapus dari skema, kontrak `@nyx/shared`, respons
 server (`keyBundle.ts`), validasi/upsert `routes/keys.ts`, tipe API klien, dan

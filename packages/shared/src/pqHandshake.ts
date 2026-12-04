@@ -30,8 +30,8 @@
 import {
   ML_DSA_65_PUBLIC_KEY_BYTES,
   ML_DSA_65_SIGNATURE_BYTES,
-  X25519_PUBLIC_KEY_BYTES,
   XWING_CIPHERTEXT_BYTES,
+  XWING_PUBLIC_KEY_BYTES,
 } from './cryptoSuite.js';
 
 /** Magic byte handshake NYX ('N'), sama dengan v1. */
@@ -153,19 +153,20 @@ export function deserializeHandshakeV2(buffer: Uint8Array): HandshakeV2Parsed {
  */
 export function buildHandshakeV2Transcript(input: {
   initiatorSigningKeyV2: Uint8Array;
-  responderIdentityKey: Uint8Array;
+  /** Identitas X-Wing penerima — kunci yang menjadi target `ctId`, bukan kunci lain. */
+  responderPqIdentityKey: Uint8Array;
   ctId: Uint8Array;
   ctSpk: Uint8Array;
   ctOtpk?: Uint8Array;
 }): Uint8Array {
   assertLength('initiatorSigningKeyV2', input.initiatorSigningKeyV2, ML_DSA_65_PUBLIC_KEY_BYTES);
-  assertLength('responderIdentityKey', input.responderIdentityKey, X25519_PUBLIC_KEY_BYTES);
+  assertLength('responderPqIdentityKey', input.responderPqIdentityKey, XWING_PUBLIC_KEY_BYTES);
   assertLength('ctId', input.ctId, HANDSHAKE_V2_CT_BYTES);
   assertLength('ctSpk', input.ctSpk, HANDSHAKE_V2_CT_BYTES);
   if (input.ctOtpk) assertLength('ctOtpk', input.ctOtpk, HANDSHAKE_V2_CT_BYTES);
   return concatLengthPrefixed([
     input.initiatorSigningKeyV2,
-    input.responderIdentityKey,
+    input.responderPqIdentityKey,
     input.ctId,
     input.ctSpk,
     input.ctOtpk ?? new Uint8Array(0),

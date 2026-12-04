@@ -66,17 +66,17 @@ test.describe('Aplikasi di bawah COOP/COEP', () => {
       const keychain = await import('/src/lib/keychainDb.ts');
       await keychain.storeOneTimePreKey(99, Uint8Array.from([1, 2, 3, 250]), 'pq-public');
       await keychain.storeMessageKey('opfs-msg-key', Uint8Array.from([4, 5, 6]));
-      await keychain.savePeerIdentityKey('opfs-keychain-peer', 'pub-key');
+      await keychain.saveProfileKey('opfs-keychain-peer', 'pub-key');
       return {
         preKey: Array.from((await keychain.getOneTimePreKey(99)) ?? []),
         messageKey: Array.from((await keychain.getMessageKey('opfs-msg-key')) ?? []),
-        peerKey: (await keychain.getPeerIdentityKey('opfs-keychain-peer')) ?? null,
+        profileKey: (await keychain.getProfileKey('opfs-keychain-peer')) ?? null,
       };
     });
     expect(keychainBefore).toEqual({
       preKey: [1, 2, 3, 250],
       messageKey: [4, 5, 6],
-      peerKey: 'pub-key',
+      profileKey: 'pub-key',
     });
 
     const appRowsBefore = await page.evaluate(async () => {
@@ -193,12 +193,12 @@ test.describe('Aplikasi di bawah COOP/COEP', () => {
       return {
         preKey: Array.from((await keychain.getOneTimePreKey(99)) ?? []),
         messageKey: Array.from((await keychain.getMessageKey('opfs-msg-key')) ?? []),
-        peerKey: (await keychain.getPeerIdentityKey('opfs-keychain-peer')) ?? null,
+        profileKey: (await keychain.getProfileKey('opfs-keychain-peer')) ?? null,
       };
     }), { timeout: 60_000 }).toEqual({
       preKey: [1, 2, 3, 250],
       messageKey: [4, 5, 6],
-      peerKey: 'pub-key',
+      profileKey: 'pub-key',
     });
     await expect.poll(async () => page.evaluate(async () => {
       // @ts-ignore — path absolut Vite dev server (runtime-only)

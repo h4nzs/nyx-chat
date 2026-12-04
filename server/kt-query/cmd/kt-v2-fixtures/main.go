@@ -72,8 +72,11 @@ func searchKey(b byte) []byte {
 	return out
 }
 
+// logValue: nilai log adalah opaque bagi lapisan KT; panjangnya mengikuti
+// format NYX `nyx-kt-value-v2` terkini (version|keyVersion|pqIdentityKey(1216)|
+// signingKeyV2(1952)|day = 3174 byte).
 func logValue(version byte) []byte {
-	out := make([]byte, 3238)
+	out := make([]byte, 3174)
 	for i := range out {
 		out[i] = version
 	}

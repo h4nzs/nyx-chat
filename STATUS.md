@@ -38,7 +38,6 @@
 | `OHTTP_ENABLED` | mati | relay/gateway OHTTP tidak dipasang; klien OHTTP gagal, tanpa fallback HTTP biasa |
 | `KT_QUERY_URL` | kosong | `/api/keys/kt/*` 503; semua verdict KT `unavailable` (TOFU), banner muncul |
 | `KT_V2_SERVER_URL` | kosong | tidak ada penulisan log KT v2; rotasi kunci tidak ter-audit |
-| `KT_V2_BACKFILL_ON_LOGIN` | mati | akun pra-v2 tidak masuk log saat login |
 | `VITE_OHTTP_ENABLED` | mati | pencarian user dikirim langsung ke API (IP terlihat API/edge) |
 | `VITE_PIR_ENABLED` | mati | pencarian memakai jalur OPRF+basis data langsung, bukan PIR |
 | `VITE_PIR_OPRF_ENABLED` | mati | identifier mentah dipakai sebagai query (bukan index OPRF) |

@@ -116,8 +116,8 @@ Ini bukan "catatan kaki" — semuanya membatasi klaim keamanan:
   harian (~24 jam); rebuild manual tetap ada. Jangan klaim produksi.
 - **KT v1 sudah dipensiunkan** (`docs/38`, 2026-10-28): satu-satunya log adalah
   KT v2 (ML-DSA-65) dan baca sudah cutover ke v2; `KT_SERVER_URL` sisa hanya
-  memicu satu peringatan boot. Backfill login opt-in (`KT_V2_BACKFILL_ON_LOGIN=1`)
-  tetap ada untuk perangkat ber-ML-DSA-65.
+  memicu satu peringatan boot. Tidak ada backfill login: pra-launch tidak punya
+  akun pra-v2 (jalur `backfillKtV2IdentityOnLogin` dihapus di pass-19).
 - **Tier B** tetap hybrid/classical (lihat §36.2).
 - **Blind RSA dan anonymous issuance sudah dihapus 2026-10-23**; group auth
   sekarang token-first. Kredensial PQ (BRaccoon/blind UOV) belum ada dan belum

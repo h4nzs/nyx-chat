@@ -75,13 +75,13 @@ describe('pqHandshake v2 — transkrip tanda tangan', () => {
   it('mengikat kedua identitas + ciphertext: tanda tangan valid hanya pada transkrip identik', () => {
     const initiator = mlDsaKeygen(new Uint8Array(32).fill(7));
     const initiatorPub = mlDsaGetPublicKey(initiator.secretKey);
-    const responderIdentity = new Uint8Array(32).fill(9);
+    const responderIdentity = new Uint8Array(1216).fill(9);
     const ctId = ct(0x33);
     const ctSpk = ct(0x44);
 
     const transcript = buildHandshakeV2Transcript({
       initiatorSigningKeyV2: initiatorPub,
-      responderIdentityKey: responderIdentity,
+      responderPqIdentityKey: responderIdentity,
       ctId,
       ctSpk,
     });
@@ -91,7 +91,7 @@ describe('pqHandshake v2 — transkrip tanda tangan', () => {
 
     const tamperedSpk = buildHandshakeV2Transcript({
       initiatorSigningKeyV2: initiatorPub,
-      responderIdentityKey: responderIdentity,
+      responderPqIdentityKey: responderIdentity,
       ctId,
       ctSpk: ct(0x45),
     });
@@ -99,7 +99,7 @@ describe('pqHandshake v2 — transkrip tanda tangan', () => {
 
     const otherResponder = buildHandshakeV2Transcript({
       initiatorSigningKeyV2: initiatorPub,
-      responderIdentityKey: new Uint8Array(32).fill(8),
+      responderPqIdentityKey: new Uint8Array(1216).fill(8),
       ctId,
       ctSpk,
     });
@@ -115,7 +115,7 @@ describe('pqHandshake v2 — transkrip tanda tangan', () => {
     const pub = mlDsaGetPublicKey(key.secretKey);
     const base = {
       initiatorSigningKeyV2: pub,
-      responderIdentityKey: new Uint8Array(32).fill(2),
+      responderPqIdentityKey: new Uint8Array(1216).fill(2),
       ctId: ct(1),
       ctSpk: ct(2),
     };

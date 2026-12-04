@@ -1,8 +1,8 @@
 # Pass 19 — Rencana eksekusi: transkrip X-Wing + nilai log KT
 
-Status: **rencana, revisi 2 (2026-12-03)**. Belum ada kode yang diubah di luar
-langkah 1 (`pqSignature`, commit `c082e1ab`). Revisi 2 adalah tinjauan ulang di
-bawah aturan greenfield: semua penanda versi/skema yang hanya berguna untuk
+Status: **Bagian A+B dieksekusi (2026-12-04)**; Bagian C (sisa identitas
+klasik) belum. Langkah 1 (`pqSignature`, commit `c082e1ab`) sudah lebih dulu.
+Revisi 2 adalah tinjauan ulang di bawah aturan greenfield: semua penanda versi/skema yang hanya berguna untuk
 membaca data lama **dicabut** dari rencana. Dokumen ini menggantikan urutan kerja
 kasar di `00-scope.md` dengan langkah yang sudah diverifikasi ke kode saat ini
 (baris/nama fungsi nyata).
@@ -150,13 +150,26 @@ Padding 8 KB tidak disentuh.
   **Hapus** cabang "v2 belum tentu ada di kedua sisi" — kedua sisi selalu
   membawa `signingKeyV2` setelah pass ini, jadi perbandingan menjadi lugas
   (tidak sama = rotasi).
-- `backfillKtV2IdentityOnLogin` **tidak di-porting**: ia ada untuk akun yang
-  mendaftar sebelum log v2 hidup, dan akun seperti itu tidak pernah ada di
-  greenfield. Penghapusan (beserta `KT_V2_BACKFILL_ON_LOGIN` di `routes/auth.ts`,
-  `docker-compose.yml`, `scripts/check-status.mjs`, `STATUS.md`, docs/10, 36, 43)
-  dikerjakan sebagai commit terpisah setelah pass-19 supaya commit protokol ini
-  tetap satu tema. Sampai itu terjadi, fungsinya **tidak boleh** dipanggil:
-  parameter bentuk lamanya hilang di pass ini.
+- `backfillKtV2IdentityOnLogin` **dihapus di commit ini**, bukan di commit
+  terpisah: ia memanggil `publishKeyTransparencyEntry` dengan
+  `identityKey`/`signingKey` yang hilang di B2, jadi membiarkannya berarti tree
+  tidak lolos `tsc`. Ia juga hanya ada untuk akun yang mendaftar sebelum log v2
+  hidup — akun seperti itu tidak pernah ada di greenfield. Satu paket, tanpa
+  sisa referensi:
+  - `ktIdentityLog.ts`: fungsi + `KtV2BackfillInput` + `KtV2BackfillDeps` +
+    komentar bloknya (baris ±186–232); `publishKeyTransparencyEntry` di import
+    tetap dipakai `publishIdentityKeyChange`.
+  - `routes/auth.ts`: import (baris ±91) dan blok `if` opt-in di login
+    (±751–768, termasuk `KT_V2_BACKFILL_ON_LOGIN` dan `KT_V2_SERVER_URL`).
+  - `server/tests/ktIdentityLog.test.ts`: dua tes backfill (±377–415) dan tes
+    wiring yang mengunci pemanggilannya (±418–424). Penggantinya satu assertion
+    negatif: `assert.doesNotMatch(auth, /backfillKtV2IdentityOnLogin|
+    KT_V2_BACKFILL_ON_LOGIN/)`, supaya jalur itu tidak diam-diam kembali.
+  - Flag: `docker-compose.yml:184`; `scripts/check-status.mjs` entri
+    `PRIVACY_SWITCHES` (±101) **bersamaan** dengan baris `STATUS.md:41` —
+    `check:status` gagal bila hanya salah satu sisi yang hilang.
+  - Dokumentasi: docs/10 §10.15 (baris ±1225), docs/34 butir 7 (±318),
+    docs/36 (±119), docs/43 tabel flag (baris KT backfill).
 
 ### B4. Pembanding klien — `web/src/lib/ktBundleProof.ts` + `peerIdentityTrust.ts`
 
@@ -170,9 +183,10 @@ Padding 8 KB tidak disentuh.
   rekaman pertama yang pernah ada di greenfield sudah berisi kunci PQ, jadi tidak
   ada kasus "pin lama" yang perlu diabaikan. `ktMismatch.servedKey/logKey` juga
   berisi PQ.
-- `getPeerIdentityTrust` tetap apa adanya; cabang adopsi `ID_PUB_*`
-  (`legacyTrustedKey`) tidak diubah di pass ini. Ia jalur baca lama tanpa penulis
-  baru — kandidat penghapusan pass berikutnya (lihat "Yang tidak perlu").
+- `getPeerIdentityTrust` hanya membaca blob KV. Adopsi pin `ID_PUB_*`
+  (`legacyTrustedKey`) **sudah dihapus** sebelum pass ini, bersama
+  `savePeerIdentityKey`/`getPeerIdentityKey` di `keychainDb.ts` dan tes
+  adopsinya; tabel `identityKeys` kini tidak menyimpan pin peer lagi.
 
 ### B5. `web/src/lib/messagePipeline.ts`, `server/src/routes/{keys,users,auth}.ts`
 
@@ -189,7 +203,8 @@ Padding 8 KB tidak disentuh.
 
 ## Bagian C — sisa identitas klasik (satu paket)
 
-Semua harus masuk commit yang sama karena tipe bersama berubah.
+**Belum dieksekusi.** Semua harus masuk commit yang sama karena tipe bersama
+berubah; tabel C8 di bawah adalah daftar temuannya, sudah disisir ke kode.
 
 1. **Skema** `server/prisma/schema.prisma`: `Device` buang `publicKey`,
    `signingKey`, `cryptoVersion`; `pqPublicKey`/`signingKeyV2` wajib.
@@ -202,7 +217,10 @@ Semua harus masuk commit yang sama karena tipe bersama berubah.
    `recoverAccount*`, `reEncryptBundleFromMasterKey` berhenti menurunkan
    `encryption`/`signing`/`signedPreKey` klasik. `storePrivateKeys` /
    `retrievePrivateKeys` hanya `pqEncryption`, `pqSignedPreKey`, `signingV2`,
-   `masterSeed`.
+   `masterSeed`. **Aksesor pasangan klasik di `store/auth.ts` ikut dihapus**
+   (`getEncryptionKeyPair`/`getSignedPreKeyPair`/`getSigningPrivateKey`, deklarasi
+   205–210 + implementasi 1103–1136) dan wrapper `getMyEncryptionKeyPair`
+   (`utils/crypto.ts:916`). Ini akar `tsc`: ±30 pemanggil (C8 baris 1).
    **Tanpa tag versi.** Sebagai gantinya, satu validasi bentuk di
    `retrievePrivateKeys`: setelah `JSON.parse`, tolak objek yang tidak memuat
    `pqEncryption`/`pqSignedPreKey`/`signingV2` dengan pesan "pulihkan dari
@@ -230,16 +248,75 @@ Semua harus masuk commit yang sama karena tipe bersama berubah.
      `classicalPk` dari body `POST /api/burner/rooms` serta respons status.
      Payload pesan burner tidak lagi membawa `burnerVersion`; host menginisialisasi
      ratchet X-Wing tanpa syarat.
-   - `deviceLinking.ts`, `linkHistory*`, `peerIdentityTrust`, `transportClient.ts`
-     (`senderDeviceKey`), UI profil.
+   - `deviceLinking.ts`, `linkHistory*`, `peerIdentityTrust`, UI profil.
+   - `transportClient.ts`: bukan hanya `senderDeviceKey` — event map
+     `session:request_key`/`group:fulfill_key_request` (127/132) dan
+     `emitGroupKeyRequest` (1068) membawa `requesterPublicKey` klasik yang dipakai
+     server sebagai kunci perangkat; ganti ke kunci PQ (C8 baris 2).
 6. **Server**: `keyBundle.ts`, `mappers.ts`, `routes/keys|users|auth`,
-   `ktIdentityLog.ts`, `keyTransparency.ts`, skrip drill
-   (`kt-v2-drill-entries`, `audit-v1-residuals`, `client-drill-seed`),
-   `sim/up.sh` dan skrip shell yang menyalin `publicKey`.
+   `ktIdentityLog.ts`, `keyTransparency.ts`, **`network/realtimeHandlers.ts`**,
+   **`utils/deviceLinking.ts`**, **`pir/snapshot.ts` + `jobs/pirSnapshot.ts`**,
+   **`utils/metrics.ts` (`LEGACY_V1_USAGE`)**, skrip drill
+   (`kt-v2-drill-entries`, `client-drill-seed`, `client-restore-drill.ts/.sh`),
+   `sim/up.sh` dan skrip shell yang menyalin `publicKey`. `audit-v1-residuals`
+   **dihapus**, bukan disesuaikan: konsep "Device v1" tidak ada lagi.
 7. **Gate**: `scripts/pq-only-baseline.json` → `{}` dan
    `scripts/pq-only-exceptions.json` → `{}`; hapus tier `hybrid-v2-identity`
    dari `EXCEPTION_TIERS` di `scripts/check-pq-only.mjs`. Target keluaran:
    `Guard PQ-only lulus (0 berkas ...)`.
+
+### C8. Sisir ulang 2026-12-04 — ketergantungan yang belum tercatat
+
+Bagian A–C hanya menyebut berkas yang jelas memakai field klasik. Sisir ulang ke
+kode menemukan jalur yang **memakai tipe/parameter yang hilang di pass ini
+tetapi belum masuk daftar** — semuanya menggagalkan `tsc` atau mematikan fitur:
+
+| # | Jalur | Titik sentuh | Akibat bila ditinggal |
+|---|---|---|---|
+| 1 | Aksesor kunci klasik | `store/auth.ts` 205–210/1103–1136; `utils/crypto.ts:916` | ±30 pemanggil gagal `tsc` |
+| 2 | Kunci publik klasik sebagai **identitas perangkat** di jalur kunci realtime | `server/network/realtimeHandlers.ts` 624, 713 (`device.findFirst({ where: { publicKey } })`), 730–734; `utils/crypto.ts` 3166–3256 (`requesterPublicKey`, `sealForDevice(key, pq, classical)`, match `d.identityKey`); `lib/socketListeners.ts` 489–503; `lib/transportClient.ts` 127/132/1068; tes `lib/__tests__/socketListeners.test.ts` 406/414 dan `server/tests/realtimeHandlers.test.ts:43` | Fitur berhenti, bukan sekadar tsc: permintaan kunci sesi/grup tidak bisa merutekan atau menyegel |
+| 3 | Konsumen bundle `identityKey` | `utils/crypto.ts` 1119, 1197, 1325, 1576, 1616; `store/message.ts` 1890/1948/2274/2776; `store/burner.ts` 507/704 | Distribusi kunci grup + burner memakai field yang hilang |
+| 4 | Penautan perangkat (QR) masih mewajibkan kunci klasik | `server/routes/auth.ts` `/link/claim` zod 32 B + `/link/approve` create + counter `LEGACY_V1_USAGE`; `server/utils/deviceLinking.ts` 74–144; `web/pages/LinkDevicePage.tsx` 219/227, `components/LinkDeviceModal.tsx:267`, `store/auth.ts:808`, `lib/deviceLinkTag.ts:51`, `lib/deviceLinking.ts:48`, `packages/shared/src/socket.ts` 165–166/230 | Link/restore perangkat mati; pending link menolak payload PQ-only |
+| 5 | PIR snapshot | `server/pir/snapshot.ts` 23–43, `server/jobs/pirSnapshot.ts:81`, `server/tests/pirSnapshotJob.test.ts:34` | `select` kolom terhapus → tsc; rekaman shard berubah isi |
+| 6 | Kontrak & skrip | `web/src/lib/api.ts` 385–387 (`/public-keys`); `web/scripts/client-restore-drill.ts:53` + `scripts/client-restore-drill.sh:141`; `server/prisma/schema.prisma` `PreKeyBundle.cryptoVersion` (145) & `Device.cryptoVersion` (99) | Tipe respons klien + drill gagal; `db push` harus menjatuhkan kolom |
+
+Rincian pemanggil aksesor klasik (baris 1) yang wajib dikonversi, bukan
+dibiarkan: `utils/crypto.ts` 205, 208, 942, 1108, 1110, 1205, 1331, 1333, 1639,
+2328, 3420–3422; `store/verification.ts` 72–78; `components/UserInfoPanel.tsx`
+164–172; `components/UserInfoModal.tsx` 102–110; `lib/shadowVaultDb.ts:83`;
+`lib/groupMailbox.ts:258`; `lib/transportClient.ts` 1068–1069;
+`lib/messagePipeline.ts` 401; `store/message.ts` 1890/1948/2274/2776;
+`store/burner.ts` 507/704; `store/auth.ts` 83–88 & 140 (`cryptoVersion` di body
+bundle). Tes yang memalsukan aksesornya:
+`store/__tests__/{clearMessagesPreserveVault,offlineQueueGuard,sendMessageWatchdog}.test.ts`,
+`lib/__tests__/{shadowVaultOrderIndex,linkHistoryMessages,groupMailbox}.test.ts`.
+
+Tiga hal di jalur itu **bukan penggantian nama** dan wajib masuk catatan review
+keamanan:
+
+- `shadowVaultDb.getVaultKey()` menurunkan kunci vault dari private key klasik
+  (`crypto_generichash(32, privateKey)`). Akar baru harus dipilih sadar (private
+  key X-Wing atau `masterSeed`), bukan "pakai aksesor PQ" begitu saja; nilai
+  vault lama tidak dapat dibaca lagi dan itu sah pra-launch.
+- `groupMailbox` memakai kunci publik klasik sebagai identitas perangkat untuk
+  memilih envelope; penggantinya harus kunci PQ yang sama dengan yang dipakai
+  `storeReceivedSessionKey` mencocokkan envelope, kalau tidak mailbox mengambil
+  item yang salah secara diam-diam.
+- `sealForDevice(key, pq, classical)` menjadi X-Wing murni (`pq_box_seal_v2`),
+  sama seperti `sealAdminTokenEnvelope`; pemeriksaan kewajiban field di
+  `socketListeners` ikut disederhanakan ke kunci PQ saja.
+
+Kontrak runtime yang tidak menggagalkan `tsc` tetapi harus ikut dirapikan:
+`packages/shared/src/schemas.ts` `ParticipantSchema` (masih menerima
+`publicKey`/`signingKey`) dan `cryptoSuite.ts` `CRYPTO_VERSION_V1` +
+`describeCryptoSuite` yang tidak punya pemakai — hapus bila `rg` mengonfirmasi
+kosong, jangan bawa label versi ke UI.
+
+Tes yang belum tercatat dan wajib berubah:
+`server/tests/{realtimeHandlers,pirSnapshotJob,keyTransparency}` (assertion wiring
+405–406 & 449 menyebut `identityKey`/`Device.publicKey`), `keyBundle`,
+`server/tests/legacyV1Metrics.test.ts` (dihapus bersama `LEGACY_V1_USAGE`), dan
+`web/src/lib/__tests__/{socketListeners,deviceLinking,pqHandshake}`.
 
 ## Yang **tidak** perlu ditambahkan (greenfield)
 
@@ -249,8 +326,9 @@ Semua harus masuk commit yang sama karena tipe bersama berubah.
 | Prefix `pq-identity-v1:` pada fingerprint | **dibatalkan** | Tidak ada fingerprint lama; cabang pembanding lama justru dihapus. |
 | Tag `v: 2` pada vault perangkat | **dibatalkan** | Tidak ada vault lama; cukup validasi kelengkapan field. |
 | Penanda `3` pada tautan burner | **dibatalkan** | Cukup satu bentuk tautan (4 bagian); penanda versi mengundang parser kedua. |
-| `backfillKtV2IdentityOnLogin` di-porting | **dihapus** (commit terpisah) | Akun pra-v2 tidak pernah ada. |
-| Adopsi pin `ID_PUB_*` (`legacyTrustedKey`) | **tidak disentuh** di pass-19 | Jalur baca lama tanpa penulis baru; kandidat pass berikutnya. |
+| `backfillKtV2IdentityOnLogin` di-porting | **dihapus di commit pass-19** (bukan commit terpisah) | Akun pra-v2 tidak pernah ada, dan pemanggilnya memakai `publishKeyTransparencyEntry` bentuk lama → tree gagal `tsc`. |
+| Adopsi pin `ID_PUB_*` (`legacyTrustedKey`) | **sudah dihapus** (sebelum pass-19) | Tidak ada pin lama di greenfield; jalur baca kedua dibuang bersama tesnya. |
+| Dua kunci perangkat (klasik + PQ) di jalur kunci realtime | **dibatalkan** | Kunci PQ mengambil peran identitas perangkat sepenuhnya; menyisakan `requesterPublicKey` klasik = jalur kedua yang harus disegel |
 
 ## Urutan eksekusi (satu commit, gate per langkah)
 
@@ -261,9 +339,10 @@ Semua harus masuk commit yang sama karena tipe bersama berubah.
 2  tools/dr-oracle (A2) → go vet ./... && go run . -write && go run . -check
 3  crypto.worker.ts + crypto-worker-proxy.ts (A3, A4, C3)
 4  web/src/utils/crypto.ts + messagePipeline.ts + transportClient.ts (A4, C4)
-5  server routes/utils/skrip (B2, B3, B5, C6)
-6  permukaan identitas klien (B4, C5)
-7  gate + docs + CHANGELOG + ledger
+5  server routes/utils/skrip (B2, B3, B5, C6, C8 baris 2/4/5) — termasuk hapus
+   backfillKtV2IdentityOnLogin + flag KT_V2_BACKFILL_ON_LOGIN
+6  permukaan identitas klien + aksesor (B4, C5, C8 baris 1/2/3)
+7  gate + docs (STATUS.md, docs/10, 34, 36, 43) + CHANGELOG + ledger
 ```
 
 Langkah 1–6 belum bisa `tsc` hijau sampai semuanya selesai; jangan commit di
@@ -278,13 +357,20 @@ pnpm --filter @nyx/shared run build                       # 0
 (cd tools/dr-oracle && go vet ./... && go run . -check)   # OK, tanpa drift
 pnpm -r --if-present run test                             # termasuk 4 tes oracle
 node scripts/check-pq-only.mjs                            # "0 berkas", Tier A 0
+pnpm run check:status                                     # 0 (baris STATUS.md ikut hilang)
+! rg -q 'KT_V2_BACKFILL_ON_LOGIN|backfillKtV2IdentityOnLogin' \
+    server/src server/tests scripts docker-compose.yml     # tanpa sisa referensi
+! rg -q 'getEncryptionKeyPair|getSigningPrivateKey|getSignedPreKeyPair|getPeerIdentityKey|legacyTrustedKey|ID_PUB_|cryptoVersion' \
+    web/src server/src server/scripts web/scripts scripts   # hanya nama PQ/baru
+                                                           # (komentar riwayat dicabut juga)
 pnpm run lint                                             # 0 error
 pnpm -r run build                                         # web: tsc -b && vite build
 ```
 
 Tes yang wajib berubah dan wajib lulus: `pqHandshake`, `x3dhOracleVectors`,
 `x3dhOracleInterop`, `deviceLinkTag`, `linkHistory`, `burnerV2RootKey`,
-`server/tests/{pqBundle,keyBundle,ktIdentityLog,keyTransparency}`, klien
+`server/tests/{pqBundle,keyBundle,ktIdentityLog,keyTransparency}` (di
+`ktIdentityLog`: tes backfill/wiring diganti assertion negatif di B3), klien
 `ktBundleProofV2` + `peerIdentityTrust`. Tambahan yang wajib:
 tautan burner 4 bagian diterima, 5 dan 6 bagian ditolak; vault tanpa
 `pqEncryption`/`signingV2` ditolak dengan pesan restore; safety number menolak

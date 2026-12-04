@@ -367,8 +367,7 @@ export async function decryptMessageObject(
                             }
                             // [docs/29 §7.2] observasi pin — pin yang dipercaya tidak ditimpa.
                             const { observePeerIdentityKey } = await import('@lib/peerIdentityTrust');
-                            const observation = await observePeerIdentityKey(peerId, bundle.identityKey, {
-                                pqIdentityKey: bundle.pqIdentityKey,
+                            const observation = await observePeerIdentityKey(peerId, bundle.pqIdentityKey ?? '', {
                                 signingKeyV2: bundle.signingKeyV2,
                             });
                             if (observation.status === 'changed') {
@@ -405,7 +404,6 @@ export async function decryptMessageObject(
                     const myPqSignedPreKeyPair = await getPqSignedPreKeyPair();
 
                     const sessionKey = await deriveSessionKeyAsRecipient(
-                        myIdentityKeyPair,
                         myPqIdentityKeyPair,
                         myPqSignedPreKeyPair,
                         initiatorCiphertexts,

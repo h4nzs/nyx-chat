@@ -40,7 +40,6 @@ import {
   clearKtDedupeForTests,
 } from '../src/utils/keyTransparency.js';
 import {
-  backfillKtV2IdentityOnLogin,
   identityKeysChanged,
   publishIdentityKeyChange,
 } from '../src/utils/ktIdentityLog.js';
@@ -65,8 +64,6 @@ const KT_LIVE_WRITE =
 
 const USERNAME_HASH = new Uint8Array(32).fill(0x5a);
 const USERNAME_HASH_B64 = Buffer.from(USERNAME_HASH).toString('base64url');
-const IDENTITY_KEY = new Uint8Array(32).fill(0x11);
-const SIGNING_KEY = new Uint8Array(32).fill(0x33);
 const SIGNING_KEY_V2 = new Uint8Array(ML_DSA_65_PUBLIC_KEY_BYTES).fill(0x44);
 const PQ_KEY = new Uint8Array(1216).fill(0x22);
 
@@ -142,9 +139,8 @@ test('rotasi: identifier milik akun lain ditolak + fail-visible (identifier_mism
     {
       userId: 'user-a',
       usernameHash: USERNAME_HASH_B64,
-      identityKey: IDENTITY_KEY,
       pqIdentityKey: PQ_KEY,
-      signingKey: SIGNING_KEY,
+      signingKeyV2: SIGNING_KEY_V2,
     },
     {
       transport,
@@ -167,9 +163,7 @@ test('rotasi: identifier cocok → entri keyVersion rotasi, material publik saja
     {
       userId: 'user-a',
       usernameHash: USERNAME_HASH_B64,
-      identityKey: IDENTITY_KEY,
       pqIdentityKey: PQ_KEY,
-      signingKey: SIGNING_KEY,
       signingKeyV2: SIGNING_KEY_V2,
     },
     {
@@ -187,10 +181,8 @@ test('rotasi: identifier cocok → entri keyVersion rotasi, material publik saja
   const value = parseKtValueBytes(valueFromRequest(state.values[0]!));
   assert.equal(value.version, 2, 'hanya nilai log v2 yang ditulis');
   assert.equal(value.keyVersion, KT_KEY_VERSION_ROTATION, 'label rotasi, bukan 1/2');
-  assert.deepEqual([...value.identityKey], [...IDENTITY_KEY]);
   assert.deepEqual([...value.pqIdentityKey], [...PQ_KEY]);
-  assert.deepEqual([...value.signingKey], [...SIGNING_KEY]);
-  assert.deepEqual([...value.signingKeyV2!], [...SIGNING_KEY_V2]);
+  assert.deepEqual([...value.signingKeyV2], [...SIGNING_KEY_V2]);
   assert.ok(value.updatedAtDay > 20_000, 'bucket harian (bukan 0 dan bukan epoch detik)');
   assert.equal(metricCount('ok'), 1);
 });
@@ -201,7 +193,7 @@ test('rotasi: tanpa identifier (klien lama) dilewati dengan alasan yang bisa dib
   const { state, transport } = fakeTransport();
 
   const result = await publishIdentityKeyChange(
-    { userId: 'user-a', identityKey: IDENTITY_KEY, pqIdentityKey: PQ_KEY, signingKey: SIGNING_KEY },
+    { userId: 'user-a', pqIdentityKey: PQ_KEY, signingKeyV2: SIGNING_KEY_V2 },
     { transport, lookupStoredIdentifier: async () => pepperedIdentifier(USERNAME_HASH_B64) }
   );
 
@@ -217,7 +209,7 @@ test('rotasi: kunci wajib tidak lengkap → invalid (tidak menulis nilai yang sa
   const { state, transport } = fakeTransport();
 
   const result = await publishIdentityKeyChange(
-    { userId: 'user-a', usernameHash: USERNAME_HASH_B64, identityKey: IDENTITY_KEY, signingKey: null },
+    { userId: 'user-a', usernameHash: USERNAME_HASH_B64, pqIdentityKey: null, signingKeyV2: SIGNING_KEY_V2 },
     { transport, lookupStoredIdentifier: async () => USERNAME_HASH_B64 }
   );
 
@@ -235,9 +227,7 @@ test('rotasi: tanpa KT_V2_SERVER_URL dan tanpa transport → no-op (bukan error)
     const result = await publishIdentityKeyChange({
       userId: 'user-a',
       usernameHash: USERNAME_HASH_B64,
-      identityKey: IDENTITY_KEY,
       pqIdentityKey: PQ_KEY,
-      signingKey: SIGNING_KEY,
       signingKeyV2: SIGNING_KEY_V2,
     });
     assert.deepEqual(result, { ok: false, skipped: 'DISABLED' });
@@ -248,52 +238,65 @@ test('rotasi: tanpa KT_V2_SERVER_URL dan tanpa transport → no-op (bukan error)
 
 /**
  * [docs/38] Perangkat tanpa ML-DSA-65 tidak lagi ditulis sebagai nilai v1:
- * entri dilewati terlihat (`result="invalid"`), bukan masuk ke format yang tidak
- * bisa diverifikasi siapa pun. Ini juga menjelaskan kenapa akun pra-PQ butuh
- * rotasi dulu sebelum bisa di-backfill.
+ * entri dilewati terlihat, bukan masuk ke format yang tidak bisa diverifikasi
+ * siapa pun. Kunci hilang = material wajib tidak lengkap (`IDENTITY_KEYS_MISSING`);
+ * kunci dengan panjang salah = bentuk nilai log ditolak (`KT_V2_SIGNING_KEY_INVALID`).
+ * Dua alasan berbeda supaya metrik bisa membedakan "perangkat belum rotasi" dari
+ * "input cacat".
  */
-test('rotasi: tanpa kunci ML-DSA-65 → invalid, bukan nilai v1', async () => {
+test('rotasi: tanpa/keliru kunci ML-DSA-65 → invalid, bukan nilai v1', async () => {
   resetMetricsForTests();
   clearKtDedupeForTests();
   const { state, transport } = fakeTransport();
+  const lookupStoredIdentifier = async () => pepperedIdentifier(USERNAME_HASH_B64);
 
-  const result = await publishIdentityKeyChange(
+  const missing = await publishIdentityKeyChange(
     {
       userId: 'user-a',
       usernameHash: USERNAME_HASH_B64,
-      identityKey: IDENTITY_KEY,
       pqIdentityKey: PQ_KEY,
-      signingKey: SIGNING_KEY,
       signingKeyV2: null,
     },
-    { transport, lookupStoredIdentifier: async () => pepperedIdentifier(USERNAME_HASH_B64) }
+    { transport, lookupStoredIdentifier }
   );
+  assert.equal(missing.ok, false);
+  assert.equal(missing.reason, 'IDENTITY_KEYS_MISSING');
 
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'KT_V2_SIGNING_KEY_INVALID');
+  const wrongLength = await publishIdentityKeyChange(
+    {
+      userId: 'user-a',
+      usernameHash: USERNAME_HASH_B64,
+      pqIdentityKey: PQ_KEY,
+      signingKeyV2: new Uint8Array(32),
+    },
+    { transport, lookupStoredIdentifier }
+  );
+  assert.equal(wrongLength.ok, false);
+  assert.equal(wrongLength.reason, 'KT_V2_SIGNING_KEY_INVALID');
   assert.equal(state.calls, 0, 'tidak ada penulisan ke log');
-  assert.equal(metricCount('invalid'), 1);
+  assert.equal(metricCount('invalid'), 2);
 });
 
 test('identityKeysChanged: upload ulang yang sama bukan rotasi', () => {
-  const before = { publicKey: IDENTITY_KEY, signingKey: SIGNING_KEY };
+    const before = { pqPublicKey: PQ_KEY, signingKeyV2: SIGNING_KEY_V2 };
   assert.equal(
-    identityKeysChanged(before, { identityKey: IDENTITY_KEY, signingKey: SIGNING_KEY }),
+    identityKeysChanged(before, { pqIdentityKey: PQ_KEY, signingKeyV2: SIGNING_KEY_V2 }),
     false,
     'material identik → tidak ada entri log'
   );
   assert.equal(
-    identityKeysChanged(before, { identityKey: new Uint8Array(32).fill(0x44), signingKey: SIGNING_KEY }),
+    identityKeysChanged(before, { pqIdentityKey: new Uint8Array(1216).fill(0x44), signingKeyV2: SIGNING_KEY_V2 }),
     true,
-    'kunci identitas berubah'
+    'kunci identitas PQ berubah'
   );
+
   assert.equal(
-    identityKeysChanged(before, { identityKey: IDENTITY_KEY, signingKey: new Uint8Array(32).fill(0x44) }),
+    identityKeysChanged(before, { pqIdentityKey: PQ_KEY, signingKeyV2: new Uint8Array(ML_DSA_65_PUBLIC_KEY_BYTES).fill(0x45) }),
     true,
     'kunci tanda tangan berubah'
   );
   assert.equal(
-    identityKeysChanged(null, { identityKey: IDENTITY_KEY, signingKey: SIGNING_KEY }),
+    identityKeysChanged(null, { pqIdentityKey: PQ_KEY, signingKeyV2: SIGNING_KEY_V2 }),
     true,
     'belum ada identitas tercatat → entri pertama'
   );
@@ -311,15 +314,13 @@ test('live: entri rotasi masuk ke binary KT (opt-in NYX_KT_LIVE_WRITE=1)', { ski
   const hash = new Uint8Array(32);
   for (let i = 0; i < hash.length; i++) hash[i] = (i * 13 + (Date.now() % 251)) & 0xff;
   const usernameHash = Buffer.from(hash).toString('base64url');
-  const rotated = new Uint8Array(32).fill(0x77);
+  const rotated = new Uint8Array(1216).fill(0x77);
 
   const result = await publishIdentityKeyChange(
     {
       userId: 'user-a',
       usernameHash,
-      identityKey: rotated,
-      pqIdentityKey: PQ_KEY,
-      signingKey: SIGNING_KEY,
+      pqIdentityKey: rotated,
       signingKeyV2: SIGNING_KEY_V2,
     },
     { lookupStoredIdentifier: async () => pepperedIdentifier(usernameHash) }
@@ -372,54 +373,16 @@ test('wiring: tiga jalur rotasi memanggil penulis log (fire-and-forget)', () => 
 });
 
 
-test('backfill login: hanya menulis v2 dengan nilai ML-DSA-65 dan label registrasi', async () => {
-  clearKtDedupeForTests();
-  const v2 = fakeTransport();
-  const signingKeyV2 = new Uint8Array(ML_DSA_65_PUBLIC_KEY_BYTES).fill(0x44);
 
-  const result = await backfillKtV2IdentityOnLogin(
-    {
-      usernameHash: USERNAME_HASH_B64,
-      identityKey: IDENTITY_KEY,
-      pqIdentityKey: PQ_KEY,
-      signingKey: SIGNING_KEY,
-      signingKeyV2,
-    },
-    { transport: v2.transport, now: 42_000 }
-  );
-
-  assert.equal(result.ok, true, `backfill v2 gagal: ${result.reason ?? 'unknown'}`);
-  assert.equal(v2.state.calls, 1);
-  const value = parseKtValueBytes(valueFromRequest(v2.state.values[0]!));
-  assert.equal(value.version, 2);
-  assert.equal(value.keyVersion, KT_KEY_VERSION_REGISTRATION);
-  assert.deepEqual(Array.from(value.signingKeyV2 ?? []), Array.from(signingKeyV2));
-  clearKtDedupeForTests();
-});
-
-test('backfill login: perangkat tanpa ML-DSA-65 dilewati, bukan menulis nilai v1 ke v2', async () => {
-  clearKtDedupeForTests();
-  const v2 = fakeTransport();
-  const result = await backfillKtV2IdentityOnLogin(
-    {
-      usernameHash: USERNAME_HASH_B64,
-      identityKey: IDENTITY_KEY,
-      pqIdentityKey: PQ_KEY,
-      signingKey: SIGNING_KEY,
-      signingKeyV2: new Uint8Array(32),
-    },
-    { transport: v2.transport }
-  );
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'V2_SIGNING_KEY_INVALID');
-  assert.equal(v2.state.calls, 0);
-});
-
-
-test('wiring: login memanggil backfill v2 secara opt-in dan fire-and-forget', () => {
+/**
+ * Jalur lama `backfillKtV2IdentityOnLogin` dihapus di pass-19 (pra-launch tanpa
+ * akun pra-v2). Guard ini memastikan jalur itu tidak diam-diam kembali: tidak
+ * ada fungsi maupun flag-nya, sehingga nilai log hanya ditulis dengan bentuk
+ * baru oleh jalur registrasi/pemulihan/rotasi.
+ */
+test('wiring: tidak ada jalur backfill login (dihapus di pass-19)', () => {
   const auth = read('../src/routes/auth.ts');
-  assert.match(auth, /backfillKtV2IdentityOnLogin\(/, 'login harus memanggil backfill v2');
-  assert.match(auth, /void backfillKtV2IdentityOnLogin\(/, 'backfill tidak boleh menahan login');
-  assert.match(auth, /KT_V2_BACKFILL_ON_LOGIN/, 'backfill harus opt-in');
-  assert.doesNotMatch(auth, /await backfillKtV2IdentityOnLogin\(/);
+  assert.doesNotMatch(auth, /backfillKtV2IdentityOnLogin|KT_V2_BACKFILL_ON_LOGIN/);
+  const log = read('../src/utils/ktIdentityLog.ts');
+  assert.doesNotMatch(log, /backfillKtV2IdentityOnLogin|KtV2Backfill/);
 });
