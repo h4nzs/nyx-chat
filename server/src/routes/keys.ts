@@ -352,7 +352,7 @@ router.get(
             FOR UPDATE SKIP LOCKED
             LIMIT 1
           )
-          RETURNING id, "keyId", "publicKey", "pqPublicKey"
+          RETURNING id, "keyId", "pqPublicKey"
         `.then((res: unknown) => (Array.isArray(res) && res.length > 0 ? res[0] : null) as OneTimePreKeyRow | null);
       } catch (dbError) {
         console.error('[DB] Failed to consume OTPK:', dbError);
@@ -529,7 +529,7 @@ router.post(
                   FOR UPDATE SKIP LOCKED
                   LIMIT 1
                 )
-                RETURNING id, "keyId", "publicKey", "pqPublicKey"
+                RETURNING id, "keyId", "pqPublicKey"
               `.then((res: unknown) => (Array.isArray(res) && res.length > 0 ? res[0] : null) as OneTimePreKeyRow | null);
             } catch (e) {}
 

@@ -181,6 +181,15 @@ test('wiring keys.ts: kuota dicek sebelum OTPK dikonsumsi (fail-closed)', () => 
   assert.ok(!source.includes('Buffer.isBuffer(otpk.publicKey)'), 'ekspresi biner inline harus dihapus dari rute');
 });
 
+test('wiring keys.ts: kedua raw SQL OTPK hanya RETURNING kolom yang masih ada', () => {
+  // Pass-19 menghapus `OneTimePreKey.publicKey`. Raw SQL tidak dicek tsc, dan
+  // error-nya ditelan `catch` — kolom hantu membuat OTPK tidak pernah
+  // terkonsumsi (bundle selalu terkirim tanpa forward secrecy tambahan).
+  const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/routes/keys.ts'), 'utf8');
+  assert.equal(source.includes('RETURNING id, "keyId", "publicKey"'), false);
+  assert.equal(source.split('RETURNING id, "keyId", "pqPublicKey"').length - 1, 2);
+});
+
 test('[docs/35 Fase 4] parseOtpkMode: default consume, hanya `read` yang melewati konsumsi', () => {
   assert.equal(parseOtpkMode(undefined), 'consume', 'klien lama tidak berubah');
   assert.equal(parseOtpkMode('consume'), 'consume');
