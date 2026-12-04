@@ -36,9 +36,12 @@ WHITE = "#ffffff"
 
 # Rasio lubang terhadap lebar X. Ambang putus keempat lengan X ada di 0.17
 # (diuji lewat pelabelan komponen pada render 600 px — 0.16 masih menyisakan
-# 3 bagian). 0.20 memberi jarak yang lebih lega dari ambang itu.
-HOLE_WORDMARK = 0.20
-HOLE_ICON = 0.20
+# 3 bagian). 0.24 dipakai supaya lubang menutup persilangan secara tegas:
+# sisa lengan horizontal (37.3) hampir sama dengan vertikal (35.6), jadi
+# void-nya terbaca simetris. Di atas 0.26 lengan menyusut jadi potongan
+# pendek dan serif terminal X kehilangan porsi visualnya.
+HOLE_WORDMARK = 0.24
+HOLE_ICON = 0.24
 
 
 def load_font(tmp: Path) -> tuple[TTFont, float]:

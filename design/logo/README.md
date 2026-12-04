@@ -36,12 +36,14 @@ boleh muncul di titik temu X — kalau dipakai di tempat lain, idenya hilang.
 - Lubang: lingkaran berpusat di titik tengah bbox tinta glyph X (diukur ulang
   terhadap pusat persilangan sebenarnya: selisih hanya 0,18 × 1,45 px, jadi
   bbox sudah cukup akurat).
-  - wordmark dan ikon sama-sama `r = 0,20 × lebar X` (≈ 28,7 px)
+  - wordmark dan ikon sama-sama `r = 0,24 × lebar X` (≈ 34,4 px)
   - angka ini bukan pilihan estetis: pelabelan komponen pada render 600 px
     menunjukkan ambang putus keempat lengan X ada di rasio 0,17 (0,16 masih
-    menyisakan tiga bagian). 0,20 memberi jarak yang lega dari ambang itu, bukan garis
-    rambut — lubangnya menutup seluruh persilangan sehingga keempat lengan
-    benar-benar terpisah.
+    menyisakan tiga bagian). 0,24 menjaga jarak dari ambang itu sekaligus
+    menutup persilangan secara simetris — sisa lengan horizontal (37,3 px)
+    hampir sama dengan vertikal (35,6 px), jadi void terbaca sebagai satu
+    bentuk, bukan detail kecil yang tanggung. Di atas 0,26 lengan menyusut
+    jadi potongan pendek dan serif terminal X kehilangan porsi visualnya.
 
 Lubang dibentuk lewat `<mask>`, bukan boolean, karena glyph serif Fraunces
 punya kontur yang saling menumpuk di persilangan — `fill-rule="evenodd"` akan
