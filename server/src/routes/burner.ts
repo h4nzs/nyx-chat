@@ -31,6 +31,7 @@ import {
   isValidBurnerRoomId,
   newBurnerRoomId,
   parseBurnerHostInput,
+  toBurnerHostStatus,
 } from '../utils/burnerRooms.js';
 
 const router = Router();
@@ -78,8 +79,10 @@ router.post('/rooms', requireAuth, generalLimiter, async (req, res, next) => {
 
 /**
  * Status room + ikatan host. `host` mengembalikan nilai yang SAMA dengan yang
- * sudah dibawa link (deviceId + kunci publik), jadi guest bisa menolak link
- * yang kuncinya tidak cocok dengan room di server tanpa ada data baru terbuka.
+ * sudah dibawa link (userId + deviceId + kunci publik), jadi guest bisa menolak
+ * link yang identitasnya tidak cocok dengan room di server. `userId` ikut
+ * dikembalikan karena link juga membawanya; tanpa pembanding ini penyerang bisa
+ * membuat room dengan kunci miliknya lalu menempelkan userId korban di link.
  * Baris host hilang/kedaluwarsa → `host: null` (pemanggil fail-closed).
  */
 router.get('/:roomId/status', requireAuth, async (req, res, next) => {
@@ -92,9 +95,7 @@ router.get('/:roomId/status', requireAuth, async (req, res, next) => {
     res.json({
       roomId,
       terminated,
-      host: bundle
-        ? { deviceId: bundle.deviceId, pqPk: bundle.pqPk }
-        : null,
+      host: toBurnerHostStatus(bundle),
     });
   } catch (e) {
     next(e);

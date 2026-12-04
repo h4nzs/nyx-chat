@@ -30,7 +30,13 @@ import path from 'node:path';
 import { TransportOpCode } from '@nyx/shared';
 import { handleKeySync, type RealtimeContext } from '../src/network/realtimeHandlers.js';
 import { sealIdentity } from '../src/utils/redisIdentity.js';
-import { burnerHostKey, burnerTerminatedKey, encodeBurnerHost, isValidBurnerRoomId } from '../src/utils/burnerRooms.js';
+import {
+  burnerHostKey,
+  burnerTerminatedKey,
+  encodeBurnerHost,
+  isValidBurnerRoomId,
+  toBurnerHostStatus,
+} from '../src/utils/burnerRooms.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const readSrc = (p: string) => readFileSync(path.join(here, p), 'utf8');
@@ -38,7 +44,6 @@ const readSrc = (p: string) => readFileSync(path.join(here, p), 'utf8');
 const ROOM = 'burner_a1b2c3';
 const HOST_DEVICE = 'hdev';
 const HOST_PQ_PK = 'pq-pk-b64';
-const HOST_CLASSICAL_PK = 'cl-pk-b64';
 
 interface FakeState {
   keys: Map<string, string>;
@@ -59,7 +64,6 @@ async function seedHost(
       userId,
       deviceId: HOST_DEVICE,
       pqPk: HOST_PQ_PK,
-      classicalPk: HOST_CLASSICAL_PK,
     }),
   );
 }
@@ -134,6 +138,14 @@ test('isValidBurnerRoomId: hanya bentuk room yang dibuat klien yang diterima', (
   assert.equal(isValidBurnerRoomId('burner_' + 'a'.repeat(65)), false);
   assert.equal(isValidBurnerRoomId(undefined), false);
   assert.equal(isValidBurnerRoomId(42), false);
+});
+
+test('status host membawa userId dari bundle server (bukan dari link/payload)', () => {
+  assert.deepEqual(
+    toBurnerHostStatus({ userId: 'host_1', deviceId: HOST_DEVICE, pqPk: HOST_PQ_PK }),
+    { userId: 'host_1', deviceId: HOST_DEVICE, pqPk: HOST_PQ_PK },
+  );
+  assert.equal(toBurnerHostStatus(null), null);
 });
 
 test('route status di-mount di app (/api/burner) dan memakai key terminated yang sama dengan handler', () => {

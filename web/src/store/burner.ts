@@ -124,9 +124,9 @@ export async function ensureBurnerTransport(opts: { forceNewToken?: boolean } = 
  */
 /** Ikatan host yang disimpan server saat room dibuat (lihat `POST /api/burner/rooms`). */
 interface BurnerRoomHost {
+  userId: string;
   deviceId: string;
   pqPk: string;
-  classicalPk: string;
 }
 
 interface BurnerRoomStatus {
@@ -226,7 +226,9 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       // Hash format: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>
       const cleanHash = hash.replace('#', '');
       const parts = cleanHash.split(':');
-      if (parts.length < 4) {
+      // Satu bentuk: tepat 4 bagian. Bagian ke-5/6 (format lama) bukan link
+      // yang sah — menerimanya berarti mempertahankan parser kedua tanpa pembaca.
+      if (parts.length !== 4) {
         throw new Error('Invalid burner link format.');
       }
       
@@ -264,7 +266,8 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       // publik sebagai teks biasa, jadi tanpa pembanding di server siapa pun
       // bisa menyusun link yang mengaku host lain — korban lalu mengenkripsi
       // pesannya ke kunci milik penyerang. Server menyimpan bundle host saat
-      // room dibuat; guest menolak link yang tidak cocok.
+      // room dibuat; guest menolak link yang userId/deviceId/kuncinya tidak
+      // cocok dengan bundle itu.
       // `status === null` (server tak terjangkau / token guest kedaluwarsa)
       // tidak memblokir masuk, sama seperti gerbang destroy di atas.
       if (status && !status.host) {
@@ -273,7 +276,11 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       }
       if (status?.host) {
         const linkPqPk = decodeURIComponent(hostPqPk);
-        if (status.host.deviceId !== hostDeviceId || status.host.pqPk !== linkPqPk) {
+        if (
+          status.host.userId !== hostUserId
+          || status.host.deviceId !== hostDeviceId
+          || status.host.pqPk !== linkPqPk
+        ) {
           set({ error: 'This burner link does not match the host session on the server.', isInitialized: true });
           return;
         }

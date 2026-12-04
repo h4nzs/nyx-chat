@@ -92,6 +92,16 @@ export function parseBurnerHostInput(value: unknown): BurnerHostInput | null {
   return { deviceId, pqPk }
 }
 
+/**
+ * Bentuk yang boleh dilihat guest di `GET /:roomId/status`. Semua nilai sudah
+ * ada di link; `userId` ikut supaya klien bisa menolak link yang menempelkan
+ * identitas host lain ke room milik penyerang.
+ */
+export function toBurnerHostStatus(bundle: BurnerHostBundle | null): BurnerHostBundle | null {
+  if (!bundle) return null
+  return { userId: bundle.userId, deviceId: bundle.deviceId, pqPk: bundle.pqPk }
+}
+
 export async function encodeBurnerHost(bundle: BurnerHostBundle): Promise<string> {
   return sealAtRest(JSON.stringify(bundle))
 }

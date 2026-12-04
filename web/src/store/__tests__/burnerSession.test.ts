@@ -27,7 +27,7 @@ const ROOM = 'burner_test1234';
 const HASH = `#${ROOM}:host_1:hostdev:${encodeURIComponent('pqpk')}`;
 // Bundle yang disimpan server saat room dibuat (POST /api/burner/rooms). Guest
 // membandingkannya dengan link; nilai di sini harus sama dengan bagian HASH.
-const HOST_BUNDLE = { deviceId: 'hostdev', pqPk: 'pqpk' };
+const HOST_BUNDLE = { userId: 'host_1', deviceId: 'hostdev', pqPk: 'pqpk' };
 
 // Semua state mock di-hoist: factory `vi.mock` dijalankan sebelum body modul,
 // jadi variabel biasa belum terinisialisasi saat factory dipanggil.
@@ -104,7 +104,6 @@ function seedSession() {
     hostUserId: 'host_1',
     hostDeviceId: 'hostdev',
     hostPqPk: 'pqpk',
-    hostClassicalPk: 'clpk',
     activeSessions: { [ROOM]: { drState: DR_STATE } },
     messages: [],
     isInitialized: true,
@@ -238,6 +237,35 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
     expect(useBurnerStore.getState().error).toBeNull();
     expect(useBurnerStore.getState().activeSessions[ROOM]).toBeTruthy();
     expect(useBurnerStore.getState().hostUserId).toBe('host_1');
+  });
+
+  it('userId di link berbeda dari bundle server → ditolak sebelum initGuest', async () => {
+    // Skenario: penyerang membuat room dengan device+kunci miliknya, lalu
+    // menempelkan userId korban di link. deviceId/pqPk cocok, tetapi identitas
+    // host tetap harus milik pembuat room.
+    h.api.mockResolvedValue({
+      roomId: ROOM,
+      terminated: false,
+      host: { ...HOST_BUNDLE, userId: 'victim_1' },
+    });
+
+    await useBurnerStore.getState().initializeFromHash(HASH);
+
+    expect(useBurnerStore.getState().error).toBe('This burner link does not match the host session on the server.');
+    expect(h.initGuest).not.toHaveBeenCalled();
+  });
+
+  it('link 5/6 bagian (format lama) ditolak sebelum menyentuh jaringan', async () => {
+    const legacy5 = `${HASH}:clpk`;
+    const legacy6 = `${HASH}:clpk:1`;
+
+    await useBurnerStore.getState().initializeFromHash(legacy5);
+    expect(useBurnerStore.getState().error).toBe('Invalid or expired burner link.');
+
+    await useBurnerStore.getState().initializeFromHash(legacy6);
+    expect(useBurnerStore.getState().error).toBe('Invalid or expired burner link.');
+    expect(h.api).not.toHaveBeenCalled();
+    expect(h.initGuest).not.toHaveBeenCalled();
   });
 
   it('bundle host di server berbeda dari link → ditolak sebelum initGuest', async () => {

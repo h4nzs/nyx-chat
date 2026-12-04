@@ -39,10 +39,13 @@ worker, klien, server, dan gate `check-pq-only`.
    `{token, pqPublicKey, signingKeyV2}`; perangkat lama menolak klaim yang
    `pqPublicKey`/`signingKeyV2`-nya tidak cocok, dan server tetap tidak bisa
    membuat tag (tidak memegang rahasia QR).
-8. **Burner.** Tautan 4 bagian `#roomId:hostUserId:hostDeviceId:pqPk`; guest
-   membandingkan `deviceId` + `pqPk` dengan baris host di server. Ikatan host
-   tidak melemah: `pqPk` adalah kunci yang benar-benar dipakai X-Wing, dan
-   `classicalPk` yang dulu ikut dibandingkan tidak lagi dipakai untuk apa pun.
+8. **Burner.** Tautan tepat 4 bagian `#roomId:hostUserId:hostDeviceId:pqPk`;
+   parser menolak 5/6 bagian (format lama). Guest membandingkan `userId`,
+   `deviceId`, dan `pqPk` dengan baris host di server — `userId` wajib ikut,
+   karena tanpa itu penyerang bisa membuat room dengan kunci miliknya lalu
+   menempelkan userId korban di link. Ikatan host tidak melemah: `pqPk` adalah
+   kunci yang benar-benar dipakai X-Wing, dan `classicalPk` yang dulu ikut
+   dibandingkan tidak lagi dipakai untuk apa pun.
    Worker burner sudah sejak sebelumnya hanya membaca `hostPqPk`/`hostPqSk`,
    jadi menghapus field klasik di klien tidak mengubah wire.
 
