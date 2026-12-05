@@ -1,7 +1,8 @@
 # `deploy/sim` — lingkungan simulasi penuh (staging-like) di satu host
 
 Stack ini menyalakan **semua** layanan NYX dengan topologi yang sama seperti
-deployment: web (Vite dev) di belakang nginx, API, **relay WSS (`nyx-relay`)
+deployment: web (Vite dev atau bundle produksi, lihat *Mode web* di bawah) di
+belakang nginx, API, **relay WSS (`nyx-relay`)
 proses terpisah dan tiga relay OHTTP (satu jalur umum + satu per share PIR)**,
 sidecar WebTransport (QUIC/UDP), dua sidecar XOR-PIR, log KT v2 + auditor,
 Postgres, Redis, dan coturn. API
@@ -44,6 +45,34 @@ CORS, `COOKIE_DOMAIN=localhost`, dan socket.io ke origin API (nginx → `relay`)
 ikut diuji. Suite E2E tetap same-origin (`localhost:8080`) karena global setup-nya
 memakai port itu.
 
+## Mode web: `dev` vs `prod`
+
+Satu service `web`, dua image, dipilih lewat `SIM_WEB_MODE`:
+
+```bash
+bash scripts/sim/up.sh                      # dev (default): Vite dev server
+SIM_WEB_MODE=prod bash scripts/sim/up.sh    # prod: vite build + nginx statis
+```
+
+| Mode | Image | Isi | Untuk |
+|---|---|---|---|
+| `dev` (default) | `nyx-sim-web:dev` | Vite dev server, `/src/...` bisa diimpor | `scripts/sim/e2e.sh`, debug cepat |
+| `prod` | `nyx-sim-web:prod` | `vite build` (minify/tree-shake), service worker, disajikan nginx | tes manual seperti pengguna sungguhan |
+
+Keduanya mendengarkan port `5173` di jaringan Compose, jadi `nginx` `edge`
+tetap menembak `web:5173` tanpa tahu mode mana yang aktif. Nama image berbeda
+per mode supaya berganti mode tidak menimpa image lain.
+
+Di mode `prod` semua `VITE_*` **dibakar saat build** (build arg dari
+`docker-compose.yml`); `SIM_TRANSPORT_CERT_HASH` sudah tersedia karena `up.sh`
+menghitung pin sertifikat sebelum `build web`. Konsekuensi yang perlu diingat:
+
+- suite E2E **tidak bisa** memakai mode prod — spec mengimpor `/src/...`;
+  `scripts/sim/e2e.sh` selalu memaksa `SIM_WEB_MODE=dev`;
+- service worker dari build prod bisa menyajikan aset lama setelah Anda
+  berganti mode/kode. Lakukan hard reload atau *Clear site data* di
+  DevTools saat berpindah dari prod ke dev (dan sebaliknya).
+
 ## Host-group (mirip tier 5-host)
 
 Setiap service diberi label `nyx.host` yang menyatakan host perannya di
@@ -70,7 +99,7 @@ shard masing-masing.
 | Rahasia acak | `.sim/env` (0600, gitignored) | DB, JWT/CSRF/CHAT, pepper, token internal OHTTP/PIR, TURN; kunci yang hilang dari env lama dilengkapi otomatis tanpa mengganti nilai yang sudah dipakai |
 | Kunci VAPID | `.sim/env` | dibuat sekali untuk server + `VITE_VAPID_PUBLIC_KEY`; push tetap nonaktif di build dev |
 | Kunci gateway OHTTP | `.sim/env` | P-256 **dan** X-Wing (hybrid), dibuat sekali; rotasi = hapus baris `OHTTP_*` lalu `up.sh` |
-| Kunci manifest PIR | `.sim/pir-keys/{a,b}.key` + `.sim/env` | ML-DSA-65 deterministik untuk simulasi |
+| Kunci manifest PIR | `.sim/pir-keys/{a,b}.key` + `.sim/env` | ML-DSA-65 deterministik per peran (`a` dan `b` memakai kunci berbeda) |
 | Sertifikat WebTransport | volume `sidecar-certs` | Self-signed, hash di-pin ke build web |
 | Config + kunci KT v2 | volume `ktdata` | Dibuat `nyx-kt-v2-init`; **tidak** pernah lewat CI |
 
@@ -110,15 +139,18 @@ dipublikasikan ke host pada `up.sh` biasa. Klien mencapai relay WSS lewat nginx
 
 ## Perbedaan yang disengaja dari produksi
 
-- **Aplikasi dilayani Vite dev server, bukan bundle produksi.** Suite E2E
+- **Default `web` adalah Vite dev server, bukan bundle produksi.** Suite E2E
   mengimpor modul sumber (`await import('/src/lib/…')` di dalam
-  `page.evaluate`), jadi container `web` menjalankan `vite` dan nginx hanya
+  `page.evaluate`), jadi mode `dev` menjalankan `vite` dan nginx hanya
   mem-proxy `/` ke `web:5173`. Konsekuensinya `VITE_*` dibaca saat start
   (bukan dibakar), dan minify/tree-shake tidak diuji di stack — itu tugas
-  `vite build` + job `build` di CI. Yang diuji stack adalah integrasi layanan
-  nyata: API, coturn, WebTransport, OHTTP, PIR, KT, dan isolasi jaringan.
-- **Sertifikat WebTransport self-signed dan di-pin.** Stack memakai Vite dev,
-  jadi `VITE_TRANSPORT_CERT_HASH` dibaca saat start. Tanpa pin, browser menolak
+  `vite build` + job `build` di CI. Untuk tes manual terhadap bundle
+  produksi, jalankan `SIM_WEB_MODE=prod bash scripts/sim/up.sh` (lihat
+  *Mode web*); yang tetap diuji stack adalah integrasi layanan nyata: API,
+  coturn, WebTransport, OHTTP, PIR, KT, dan isolasi jaringan.
+- **Sertifikat WebTransport self-signed dan di-pin.** Mode `dev` membaca
+  `VITE_TRANSPORT_CERT_HASH` saat start; mode `prod` membakarnya sebagai build
+  arg. Tanpa pin, browser menolak
   QUIC self-signed. Build produksi mengabaikan pin ini dan memakai sertifikat
   CA publik.
 - **nginx me-resolve upstream lewat DNS Docker** (`resolver 127.0.0.11` +

@@ -22,10 +22,12 @@ mkdirSync(outDir, { recursive: true });
 const result: Record<string, { publicKey: string; file: string }> = {};
 
 for (const id of ['a', 'b']) {
-  // Satu kunci untuk dua role: `keyId` (sha256 kunci publik) ikut dibandingkan
-  // `pirManifestsAgree`, jadi dua kunci berbeda = `PIR_DESYNC` di klien. Klien
-  // hanya boleh mengabaikan `keyId` bila kelak tiap operator punya kunci sendiri.
-  const seed = createHash('sha256').update('nyx-pir-e2e-key').digest();
+  // Satu seed deterministik per role: dua proses (webServer & worker) harus
+  // menurunkan pasangan kunci yang sama, tetapi server A dan B memakai kunci
+  // berbeda seperti dua operator PIR sungguhan. `pirManifestsAgree` sengaja
+  // tidak membandingkan `keyId` supaya perbedaan kunci ini tidak terbaca
+  // sebagai split-view.
+  const seed = createHash('sha256').update(`nyx-pir-e2e-key:${id}`).digest();
   const { publicKey } = mlDsaKeygen(seed);
   const file = path.join(outDir, `${id}.key`);
   writeFileSync(file, seed.toString('hex'), { mode: 0o600 });

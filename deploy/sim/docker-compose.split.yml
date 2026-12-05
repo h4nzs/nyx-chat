@@ -20,6 +20,11 @@ services:
       # socket.io handshake berasal dari origin aplikasi, bukan origin API.
       CORS_ORIGIN: http://app.localhost:8080
   web:
+    build:
+      # Mode prod membakar VITE_API_URL saat build; tanpa argumen ini bundle
+      # produksi tetap menembak same-origin walau `environment` di bawah diubah.
+      args:
+        VITE_API_URL: http://api.localhost:8081/api
     environment:
       VITE_API_URL: http://api.localhost:8081/api
   edge:

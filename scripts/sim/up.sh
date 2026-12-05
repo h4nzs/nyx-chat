@@ -76,6 +76,19 @@ set -a
 . "$ENV_FILE"
 set +a
 
+# Mode lapisan web. `dev` = Vite dev server (satu-satunya yang bisa dipakai
+# suite E2E, karena spec mengimpor `/src/...`); `prod` = bundle `vite build`
+# yang disajikan nginx, untuk tes manual seperti pengguna sungguhan.
+WEB_MODE="${SIM_WEB_MODE:-dev}"
+case "$WEB_MODE" in
+  dev|prod) ;;
+  *)
+    echo "❌ SIM_WEB_MODE harus 'dev' atau 'prod' (diberikan: $WEB_MODE)" >&2
+    exit 1
+    ;;
+esac
+export SIM_WEB_MODE="$WEB_MODE"
+
 # Nilai selalu dikutip tunggal: JSON (kunci PIR) dan hash aman, dan compose
 # env_file membuang kutipnya. Tanpa kutip, `source .sim/env` gagal pada `{`.
 set_env() {
@@ -170,7 +183,18 @@ fi
 
 # --- Kunci tanda tangan manifest PIR (ML-DSA-65) -----------------------------
 mkdir -p "$SIM_DIR/pir-keys"
-if [[ -z "${SIM_PIR_MANIFEST_KEYS:-}" || -z "${PIR_SIGNING_KEYS:-}" ]]; then
+# Kunci A dan B harus berbeda (dua operator PIR memverifikasi manifest dengan
+# kunci pin masing-masing). Build lama sempat memakai satu seed untuk dua
+# peran; nilai seperti itu di `.sim/env` dideteksi di sini dan diregenerasi.
+pir_keys_shared() {
+  [[ -n "${SIM_PIR_MANIFEST_KEYS:-}" ]] || return 1
+  SIM_PIR_MANIFEST_KEYS="$SIM_PIR_MANIFEST_KEYS" node -e '
+    let parsed;
+    try { parsed = JSON.parse(process.env.SIM_PIR_MANIFEST_KEYS); } catch { process.exit(0); }
+    process.exit(parsed && parsed.a && parsed.b && parsed.a === parsed.b ? 0 : 1);
+  '
+}
+if [[ -z "${SIM_PIR_MANIFEST_KEYS:-}" || -z "${PIR_SIGNING_KEYS:-}" ]] || pir_keys_shared; then
   echo "🔐 Membuat kunci manifest PIR..."
   # Target mount HARUS berbeda dari `/keys:ro` milik service `server`;
   # duplicate mount ke path yang sama membuat opsi `:ro` menang dan keygen
@@ -291,12 +315,17 @@ fi
 echo ""
 echo "✅ Stack simulasi hidup:"
 if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
-  echo "   app        http://app.localhost:8080  (Vite dev; tanpa /api)"
+  echo "   app        http://app.localhost:8080  (tanpa /api)"
   echo "   API        http://api.localhost:8081/api"
   echo "   mode       SPLIT-ORIGIN (mirip app.* / api.* produksi)"
 else
   echo "   app        http://localhost:8080"
   echo "   API        http://localhost:8080/api"
+fi
+if [[ "$WEB_MODE" == "prod" ]]; then
+  echo "   web        bundle produksi (vite build + nginx statis)"
+else
+  echo "   web        Vite dev (modul /src untuk E2E; bukan bundle produksi)"
 fi
 echo "   WebTransport UDP 33333 (pin $CERT_HASH)"
 echo "   WSS relay  internal :4001 via nginx /socket.io"

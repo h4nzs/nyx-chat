@@ -24,6 +24,8 @@ cd "$ROOT"
 export SIM_PIR_CLIENT=1
 export NYX_E2E_PIR=1
 export SIM_E2E_PORTS=1
+# Suite E2E mengimpor `/src/...`; mode prod (bundle) tidak memilikinya.
+export SIM_WEB_MODE=dev
 
 # up.sh memakai override port loopback (SIM_E2E_PORTS) supaya Postgres/Redis
 # sudah terbuka sejak container pertama kali dibuat.

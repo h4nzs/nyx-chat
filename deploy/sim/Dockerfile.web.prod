@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1.7
+# Web stack simulasi MODE PRODUKSI: `vite build` + nginx statis.
+#
+# Dipakai untuk tes manual terhadap bundle yang benar-benar dikirim ke
+# pengguna (minify/tree-shake, service worker, CSP produksi). Suite E2E tetap
+# memakai `Dockerfile.web.dev` karena spec mengimpor `/src/...` yang tidak ada
+# setelah build. Pilih lewat `SIM_WEB_MODE=prod bash scripts/sim/up.sh`.
+#
+# Semua VITE_* dibakar saat build, jadi nilainya masuk sebagai build arg dari
+# docker-compose.yml (yang membaca `.sim/env`). Container ini mendengarkan
+# port 5173 agar nginx `edge` tidak perlu tahu mode mana yang aktif.
+FROM node:24-bookworm-slim AS build
+
+RUN npm install -g pnpm@11.4.0
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/shared/package.json packages/shared/
+COPY web/package.json web/
+RUN pnpm install --frozen-lockfile
+
+COPY packages ./packages
+COPY web ./web
+# `@nyx/shared` dikonsumsi dari dist/.
+RUN pnpm --filter @nyx/shared run build
+
+ARG VITE_API_URL=/api
+ARG VITE_APP_SECRET=
+ARG VITE_TRANSPORT_URL=https://localhost:33333
+ARG VITE_TRANSPORT_CERT_HASH=
+ARG VITE_VAPID_PUBLIC_KEY=
+ARG VITE_WSS_TRANSPORTS=websocket
+ARG VITE_OHTTP_ENABLED=1
+ARG VITE_OHTTP_TOKEN_MODE=on
+ARG VITE_PIR_ENABLED=1
+ARG VITE_PIR_OPRF_ENABLED=1
+ARG VITE_PIR_MANIFEST_KEYS=
+ARG VITE_PIR_RELAYS=
+ARG VITE_TURNSTILE_SITE_KEY=
+
+ENV VITE_API_URL=${VITE_API_URL} \
+    VITE_APP_SECRET=${VITE_APP_SECRET} \
+    VITE_TRANSPORT_URL=${VITE_TRANSPORT_URL} \
+    VITE_TRANSPORT_CERT_HASH=${VITE_TRANSPORT_CERT_HASH} \
+    VITE_VAPID_PUBLIC_KEY=${VITE_VAPID_PUBLIC_KEY} \
+    VITE_WSS_TRANSPORTS=${VITE_WSS_TRANSPORTS} \
+    VITE_OHTTP_ENABLED=${VITE_OHTTP_ENABLED} \
+    VITE_OHTTP_TOKEN_MODE=${VITE_OHTTP_TOKEN_MODE} \
+    VITE_PIR_ENABLED=${VITE_PIR_ENABLED} \
+    VITE_PIR_OPRF_ENABLED=${VITE_PIR_OPRF_ENABLED} \
+    VITE_PIR_MANIFEST_KEYS=${VITE_PIR_MANIFEST_KEYS} \
+    VITE_PIR_RELAYS=${VITE_PIR_RELAYS} \
+    VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY}
+
+# Script paket = `tsc -b && vite build`, sama dengan build produksi di CI.
+RUN pnpm --filter nyx-web run build
+
+FROM nginx:1.27-alpine
+COPY deploy/sim/web-prod.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/web/dist /usr/share/nginx/html
+EXPOSE 5173
+# Image nginx tidak punya Node; wget busybox cukup untuk probe statis.
+HEALTHCHECK --interval=5s --timeout=3s --retries=20 \
+  CMD wget -q -O /dev/null http://127.0.0.1:5173/ || exit 1

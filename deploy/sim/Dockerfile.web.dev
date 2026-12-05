@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Web stack simulasi: Vite DEV server, bukan bundle produksi.
+# Web stack simulasi MODE DEV: Vite dev server, bukan bundle produksi.
 #
 # Suite E2E memeriksa perilaku internal lewat `await import('/src/...')`
 # (pqCapability, transportClient, api, appStorage, sqliteMessages, store/auth,
@@ -8,6 +8,9 @@
 # port 5173. Konsekuensi yang disengaja (dicatat di deploy/sim/README.md):
 # minify/tree-shake bundle tidak diuji di sini — itu tugas `vite build` di CI —
 # dan nilai VITE_* dibaca saat start, bukan dibakar ke bundle.
+#
+# Untuk tes manual terhadap bundle produksi pakai `Dockerfile.web.prod`
+# (`SIM_WEB_MODE=prod bash scripts/sim/up.sh`).
 FROM node:24-bookworm-slim
 
 RUN npm install -g pnpm@11.4.0
@@ -25,4 +28,9 @@ RUN pnpm --filter @nyx/shared run build
 
 WORKDIR /app/web
 EXPOSE 5173
+# Image ini node slim (tanpa wget/curl), jadi healthcheck memakai fetch bawaan
+# Node. Ditaruh di Dockerfile supaya mode dev/prod bisa punya probe berbeda
+# (image prod berbasis nginx, tanpa Node).
+HEALTHCHECK --interval=5s --timeout=3s --retries=20 \
+  CMD node -e "fetch('http://127.0.0.1:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["pnpm", "exec", "vite", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]

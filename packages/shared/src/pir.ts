@@ -263,7 +263,7 @@ export function parsePirManifest(raw: unknown): PirManifest {
   };
 }
 
-function manifestFields(manifest: PirManifest, withOperator: boolean): string {
+function manifestFields(manifest: PirManifest, withOperator: boolean, withKeyId = true): string {
   const fields = [
     manifest.suite,
     String(manifest.shard),
@@ -273,8 +273,10 @@ function manifestFields(manifest: PirManifest, withOperator: boolean): string {
     String(manifest.epoch),
     String(manifest.entryCount),
     manifest.dbRoot,
-    manifest.keyId,
   ];
+  // Urutan `keyId` lalu `operator` dipertahankan supaya byte yang ditandatangani
+  // tidak berubah saat `withKeyId` dimatikan untuk perbandingan antar-server.
+  if (withKeyId) fields.push(manifest.keyId);
   if (withOperator) fields.push(manifest.operator);
   return MANIFEST_DOMAIN + fields.join('|');
 }
@@ -285,11 +287,15 @@ export function pirManifestMessage(manifest: PirManifest): Uint8Array {
 }
 
 /**
- * Dua server dianggap sepakat bila semua field kecuali `operator` sama.
- * `keyId` ikut dibandingkan: kunci berbeda berarti operator berbeda.
+ * Dua server dianggap sepakat bila semua field kecuali `operator` dan `keyId`
+ * sama. `keyId` dikecualikan karena diturunkan dari kunci penanda tangan dan
+ * tiap operator PIR memakai kunci sendiri; klien sudah memverifikasi manifest
+ * masing-masing dengan kunci yang di-pin per server. `keyId` tetap ikut di byte
+ * yang ditandatangani (`pirManifestMessage`) dan tetap dicocokkan dengan kunci
+ * penanda tangan di sisi server.
  */
 export function pirManifestsAgree(a: PirManifest, b: PirManifest): boolean {
-  return manifestFields(a, false) === manifestFields(b, false);
+  return manifestFields(a, false, false) === manifestFields(b, false, false);
 }
 
 /**

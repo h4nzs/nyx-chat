@@ -116,6 +116,12 @@ describe('pir manifest', () => {
 
     const c = manifest({ operator: 'nyx-b', epoch: 4 });
     expect(pirManifestsAgree(a, c)).toBe(false);
+
+    // Tiap operator PIR memakai kunci tanda tangan sendiri: `keyId` tetap ikut
+    // ditandatangani, tetapi tidak boleh membuat kedua server dianggap desync.
+    const d = manifest({ operator: 'nyx-b', keyId: 'c'.repeat(64) });
+    expect(pirManifestsAgree(a, d)).toBe(true);
+    expect(pirManifestMessage(a)).not.toEqual(pirManifestMessage(d));
   });
 
   it('binds dbRoot to slot order and size', () => {

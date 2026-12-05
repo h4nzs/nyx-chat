@@ -418,11 +418,32 @@ services:
   web:
     build:
       context: .
-      dockerfile: deploy/sim/Dockerfile.web
+      # Dua mode, satu service supaya `edge` tetap menembak `web:5173`:
+      #   dev  → Vite dev server (dipakai suite E2E; modul `/src/...` ada)
+      #   prod → bundle `vite build` + nginx statis (tes manual pengguna)
+      # Pilih lewat `SIM_WEB_MODE=prod bash scripts/sim/up.sh`.
+      dockerfile: deploy/sim/Dockerfile.web.${SIM_WEB_MODE:-dev}
+      # VITE_* dibakar saat build di mode prod; di mode dev nilai ini diabaikan
+      # dan `environment` di bawah yang dipakai (Vite dev membacanya saat start).
+      args:
+        VITE_API_URL: /api
+        VITE_APP_SECRET: ${SIM_APP_SECRET:-nyx-sim-app-secret-not-for-prod}
+        VITE_TRANSPORT_URL: https://localhost:33333
+        VITE_TRANSPORT_CERT_HASH: ${SIM_TRANSPORT_CERT_HASH:-}
+        VITE_VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+        VITE_WSS_TRANSPORTS: websocket
+        VITE_OHTTP_ENABLED: "1"
+        VITE_OHTTP_TOKEN_MODE: "on"
+        VITE_PIR_ENABLED: ${SIM_PIR_CLIENT:-1}
+        VITE_PIR_OPRF_ENABLED: ${SIM_PIR_CLIENT:-1}
+        VITE_PIR_MANIFEST_KEYS: "${SIM_PIR_MANIFEST_KEYS:-}"
+        VITE_PIR_RELAYS: "${SIM_PIR_RELAYS:-}"
+        VITE_TURNSTILE_SITE_KEY: ${SIM_TURNSTILE_SITE_KEY:-}
+    # Nama image per mode: berganti mode tidak menimpa image mode lain.
+    image: nyx-sim-web:${SIM_WEB_MODE:-dev}
     labels: *host-core
-    # Vite dev server, bukan bundle produksi: suite E2E mengimpor `/src/...`
-    # di dalam page.evaluate, yang tidak ada setelah `vite build`. Karena itu
-    # nilai VITE_* dibaca saat container start, bukan dibakar saat build.
+    # Mode dev membaca VITE_* saat container start; mode prod sudah membakarnya
+    # saat build (environment ini tidak berpengaruh, tetapi tidak berbahaya).
     environment:
         VITE_API_URL: /api
         VITE_APP_SECRET: ${SIM_APP_SECRET:-nyx-sim-app-secret-not-for-prod}
@@ -443,20 +464,11 @@ services:
     depends_on:
       server:
         condition: service_healthy
-    # Image web adalah node slim (tanpa wget/curl), jadi healthcheck memakai
-    # fetch bawaan Node — pola yang sama dengan service `server`.
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-      interval: 5s
-      timeout: 3s
-      retries: 20
+    # Probe didefinisikan di Dockerfile tiap mode: dev memakai fetch Node,
+    # prod memakai wget di image nginx (tanpa Node).
     networks: [edge]
 
-  # Edge nginx: satu origin untuk aplikasi (Vite dev di `web:5173`) + API,
+  # Edge nginx: satu origin untuk aplikasi (web dev/prod di `web:5173`) + API,
   # relay OHTTP, dan socket.io. Header COOP/COEP dipasang di sini, bukan di
   # container web, supaya perilaku sama dengan deployment selfhost.
   edge:
