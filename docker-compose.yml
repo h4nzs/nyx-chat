@@ -118,7 +118,13 @@ services:
     labels: *host-core
     working_dir: /app/server
     # Prisma 7 menghapus `--skip-generate` (opsi tak dikenal = exit 1).
-    command: ["pnpm", "exec", "prisma", "db", "push"]
+    # `--accept-data-loss` WAJIB di sini: volume `pgdata` bertahan antar-`up`,
+    # jadi begitu schema berubah `db push` berhenti dengan exit 1 dan server,
+    # relay, serta ketiga relay OHTTP tidak pernah start (gejala: stack hanya
+    # berisi postgres/redis/sidecar/PIR/KT). DB ini eksplisit sekali-pakai —
+    # bukti: consent `ephemeral simulation database` di bawah. Jangan tiru flag
+    # ini di deploy produksi.
+    command: ["pnpm", "exec", "prisma", "db", "push", "--accept-data-loss"]
     environment:
       DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx

@@ -11,6 +11,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 COMPOSE=(docker compose -f "$ROOT/docker-compose.yml")
+# Sama seperti up.sh: `${SIM_*}` hanya benar bila dibaca dari `.sim/env`.
+if [[ -f "$ROOT/.sim/env" ]]; then
+  COMPOSE+=(--env-file "$ROOT/.sim/env")
+fi
 if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
   COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.split.yml")
 fi

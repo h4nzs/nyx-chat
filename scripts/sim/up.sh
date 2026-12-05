@@ -20,6 +20,14 @@ mkdir -p "$SIM_DIR"
 chmod 700 "$SIM_DIR"
 
 COMPOSE=(docker compose -f "$ROOT/docker-compose.yml")
+# Interpolasi `${SIM_*}` di compose HARUS berasal dari `.sim/env` — file yang sama
+# yang dibaca service `server`/`relay`. Tanpa `--env-file`, compose memakai default
+# "not-for-prod" bawaannya: JWT sidecar ≠ JWT API (WebTransport ditolak), cert hash
+# kosong (WT jatuh diam-diam ke WSS), kunci manifest PIR kosong (klien PIR mati),
+# dan `/admin/rebuild` ditolak token admin yang berbeda.
+if [[ -f "$ENV_FILE" ]]; then
+  COMPOSE+=(--env-file "$ENV_FILE")
+fi
 # Harness E2E membutuhkan port loopback Postgres/Redis untuk reset DB di host.
 if [[ "${SIM_E2E_PORTS:-0}" == "1" ]]; then
   COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.e2e.yml")

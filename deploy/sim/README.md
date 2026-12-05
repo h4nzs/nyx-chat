@@ -21,6 +21,17 @@ bash scripts/sim/e2e.sh       # Playwright penuh terhadap stack
 
 Aplikasi: <http://localhost:8080> (API same-origin di `/api`).
 
+Kalau Anda memanggil compose sendiri (bukan lewat skrip), **wajib** menyertakan
+`--env-file .sim/env`:
+
+```bash
+docker compose -f docker-compose.yml --env-file .sim/env ps
+```
+
+Tanpa itu `${SIM_*}` jatuh ke default `not-for-prod` bawaan compose: JWT sidecar
+≠ JWT API, cert hash WebTransport kosong, kunci manifest PIR hilang, dan token
+admin PIR berbeda. Stack tetap "hidup", tetapi WebTransport/PIR diam-diam mati.
+
 Profil split-origin (meniru `app.*` / `api.*` produksi, docs/10 §10.20):
 
 ```bash
