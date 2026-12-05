@@ -169,6 +169,5 @@ const tiers = Object.values(exceptions).reduce((counts, entry) => {
 }, {});
 console.log(
   `Guard PQ-only lulus (${Object.keys(actual).length} berkas legacy/exception; ` +
-    `Tier A baru: 0; Tier B: ${tiers['tier-b'] ?? 0}; legacy v1: ${tiers['legacy-v1-fallback'] ?? 0}; ` +
-    `hybrid v2 identity: ${tiers['hybrid-v2-identity'] ?? 0}).`
+    `Tier A baru: 0; Tier B: ${tiers['tier-b'] ?? 0}; legacy v1: ${tiers['legacy-v1-fallback'] ?? 0}).`
 );

@@ -2,7 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 import { createWithEqualityFn } from "zustand/traditional";
-import { buildBundleV2Message, CRYPTO_VERSION_V2, MinimalUserSchema, mlDsaGetPublicKey, PQ_V2_DOMAINS } from '@nyx/shared';
+import { buildBundleV2Message, MinimalUserSchema, mlDsaGetPublicKey, PQ_V2_DOMAINS } from '@nyx/shared';
 import { authFetch, api } from "@lib/api";
 // [docs/30 §30.12 WS-H] Attestation perangkat untuk akun baru.
 import {

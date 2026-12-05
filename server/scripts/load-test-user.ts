@@ -115,9 +115,10 @@ async function main() {
     create: {
       id: LOAD_DEVICE_ID,
       userId: user.id,
-      publicKey: randomBytes(32),
-      signingKey: randomBytes(32),
-      pqPublicKey: null,
+      // Satu identitas per perangkat: panjang harus persis X-Wing (1.216 B)
+      // dan ML-DSA-65 (1.952 B); tidak ada kunci klasik lagi di skema.
+      pqPublicKey: randomBytes(1216),
+      signingKeyV2: randomBytes(1952),
       encryptedPrivateKey: Buffer.from('k6-load-test-no-private-key', 'utf8'),
     },
     select: { id: true },

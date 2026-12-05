@@ -13,9 +13,10 @@
  *      `cmd/shared/constants.go` + `cmd/kt-server/util.go`), dan karena
  *      usernameHash NYX adalah keluaran Argon2id 64MB (bukan nomor telepon),
  *      log tidak menjadi kamus baru.
- *   2. **Nilai log (format NYX v1)** — kanonik, tetap (frozen), didokumentasikan
- *      di `docs/32`: versi, keyVersion, identityKey, pqIdentityKey, signingKey,
- *      dan bucket waktu harian. Tidak ada userId, IP, atau nama.
+ *   2. **Nilai log (format NYX v2, 3.174 B)** — kanonik, tetap (frozen),
+ *      didokumentasikan di `docs/34`: versi, keyVersion, pqIdentityKey (1.216
+ *      B), signingKeyV2 (1.952 B), dan bucket waktu harian. Tidak ada userId,
+ *      IP, atau nama.
  *   3. **Transport gRPC tanpa dependensi**: satu unary call
  *      `kt_test.KeyTransparencyTestService/Update` lewat HTTP/2 (`node:http2`),
  *      dengan framing gRPC 5 byte dan pemeriksaan `grpc-status`. Ditulis tangan

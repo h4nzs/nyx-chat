@@ -1,7 +1,7 @@
 # Pass 19 — Rencana eksekusi: transkrip X-Wing + nilai log KT
 
-Status: **Bagian A+B dieksekusi (2026-12-04)**; Bagian C (sisa identitas
-klasik) belum. Langkah 1 (`pqSignature`, commit `c082e1ab`) sudah lebih dulu.
+Status: **selesai (A+B+C, 2026-12-04; penyisiran akhir 2026-12-05)**.
+Langkah 1 (`pqSignature`, commit `c082e1ab`) sudah lebih dulu.
 Revisi 2 adalah tinjauan ulang di bawah aturan greenfield: semua penanda versi/skema yang hanya berguna untuk
 membaca data lama **dicabut** dari rencana. Dokumen ini menggantikan urutan kerja
 kasar di `00-scope.md` dengan langkah yang sudah diverifikasi ke kode saat ini
@@ -203,8 +203,9 @@ Padding 8 KB tidak disentuh.
 
 ## Bagian C — sisa identitas klasik (satu paket)
 
-**Belum dieksekusi.** Semua harus masuk commit yang sama karena tipe bersama
-berubah; tabel C8 di bawah adalah daftar temuannya, sudah disisir ke kode.
+**Sudah dieksekusi (2026-12-04)**, seluruhnya dalam satu paket karena tipe
+bersama berubah; tabel C8 di bawah adalah daftar temuannya, sudah disisir ke
+kode.
 
 1. **Skema** `server/prisma/schema.prisma`: `Device` buang `publicKey`,
    `signingKey`, `cryptoVersion`; `pqPublicKey`/`signingKeyV2` wajib.
@@ -408,3 +409,36 @@ build; `prisma generate` + server `tsc`; web `tsc`; `go vet` + `-check` (tanpa
 drift); `check-pq-only` (0 berkas); `check:status`; `lint` (0 error); build web
 + server; tes terdampak server (10 berkas) dan web (10 berkas). Catatan review
 keamanan: [`03-security-review-c.md`](./03-security-review-c.md).
+
+## Penyisiran akhir pasca-CI (2026-12-05)
+
+Pemeriksaan ulang rencana ke kode setelah Bagian A–C di-commit menemukan sisa
+kecil di luar daftar C8; semuanya dirapikan:
+
+- `packages/shared/src/cryptoSuite.ts`: `CRYPTO_VERSION_V1`,
+  `CryptoSuiteDescriptor`, dan `describeCryptoSuite` (deskriptor `nyx-v1`
+  X25519/Ed25519) dihapus — `rg` mengonfirmasi tidak ada pemakai. Ini butir C8
+  yang belum dieksekusi. `CRYPTO_VERSION_V2`/`PQ_V2_PRIMITIVES` tetap (satu
+  suite, masih diekspor).
+- `web/src/store/auth.ts`: import `CRYPTO_VERSION_V2` yang tertinggal setelah
+  `cryptoVersion` keluar dari body bundle dihapus.
+- `PqDrSessionRecord` (`web/src/lib/storage/types.ts`), `store/conversation.ts`,
+  dan tes `keychainResidualSqlite`: field `peerClassicalPk` (tulis-saja, tidak
+  pernah dibaca) dihapus; identitas peer sesi PQ-DR tidak lagi dinamai klasik.
+- `server/scripts/load-test-user.ts`: pembuatan device load test masih menulis
+  `publicKey`/`signingKey` dan `pqPublicKey: null`, yang sudah ditolak skema.
+  Kini `pqPublicKey`/`signingKeyV2` dengan panjang X-Wing/ML-DSA. Skrip ini di
+  luar `include` tsconfig server, jadi `tsc` CI tidak menangkapnya.
+- `server/src/utils/keyTransparency.ts`: komentar header masih menyebut nilai
+  log v1 (`identityKey`/`signingKey`); diperbarui ke bentuk v2 3.174 B
+  (`docs/34`). `docs/32` §32.2 sengaja tetap sebagai catatan desain era v1
+  (banner di atas dokumen menyatakannya).
+- Komentar `web/src/lib/peerIdentityTrust.ts` masih mencontohkan
+  `bundle.identityKey`/`savePeerIdentityKey` (keduanya sudah tidak ada);
+  diganti nama field PQ saat ini tanpa mengubah perilaku.
+- Ringkasan `scripts/check-pq-only.mjs` masih mencetak `hybrid v2 identity: 0`
+  untuk tier yang sudah dihapus; label itu dibuang dari keluaran gate.
+
+Tidak ada butir rencana lain yang tersisa: schema, kontrak `@nyx/shared`,
+worker/proxy, server, permukaan identitas, gate, dan dokumen sudah sesuai
+Bagian A–C di atas.

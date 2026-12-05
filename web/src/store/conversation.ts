@@ -1434,7 +1434,6 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
                     // Store Session Key
                     shadowVault.savePqDrSession({
                         conversationId,
-                        peerClassicalPk: bundle.pqIdentityKey,
                         peerDeviceId: bundle.deviceId,
                         version: 1,
                         negotiationStatus: 'ESTABLISHED',

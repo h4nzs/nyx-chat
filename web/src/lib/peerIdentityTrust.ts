@@ -9,8 +9,8 @@
  * recipient, protokol-reset poll) membandingkan kunci identitas peer dengan
  * `ID_PUB_<userId>` lalu **langsung menimpanya**:
  *
- *     if (existing && existing !== bundle.identityKey) { warning(...) }
- *     await savePeerIdentityKey(uid, bundle.identityKey)   // ← pin hilang
+ *     if (existing && existing !== bundle.pqIdentityKey) { warning(...) }
+ *     // lalu pin langsung ditimpa tanpa persetujuan user   // ← pin hilang
  *
  * Konsekuensinya: setelah peringatan pertama, pin sudah jadi kunci penyerang,
  * sehingga perubahan berikutnya tidak lagi memicu warning dan `safety number`

@@ -144,7 +144,6 @@ export interface PqDrSessionRecord {
   id: string;
   conversationId: string;
   state: BurnerDoubleRatchetState;
-  peerClassicalPk: string | null;
   peerDeviceId: string | null;
   version: number;
   negotiationStatus: 'INITIATED' | 'ESTABLISHED' | 'FAILED';

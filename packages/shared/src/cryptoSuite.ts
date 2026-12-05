@@ -3,7 +3,6 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 export const PQ_V2_SUITE = 'nyx-pq-v2';
-export const CRYPTO_VERSION_V1 = 1;
 export const CRYPTO_VERSION_V2 = 2;
 
 export const ML_DSA_65_ALGORITHM = 'ML-DSA-65';
@@ -43,26 +42,3 @@ export const PQ_V2_PRIMITIVES = {
   hash: 'BLAKE2b-256',
 } as const;
 
-export interface CryptoSuiteDescriptor {
-  suite: string;
-  cryptoVersion: number;
-  kem: string;
-  signature: string;
-}
-
-export function describeCryptoSuite(cryptoVersion: number): CryptoSuiteDescriptor {
-  if (cryptoVersion === CRYPTO_VERSION_V2) {
-    return {
-      suite: PQ_V2_SUITE,
-      cryptoVersion: CRYPTO_VERSION_V2,
-      kem: XWING_ALGORITHM,
-      signature: ML_DSA_65_ALGORITHM,
-    };
-  }
-  return {
-    suite: 'nyx-v1',
-    cryptoVersion: CRYPTO_VERSION_V1,
-    kem: 'X25519+X-Wing',
-    signature: 'Ed25519',
-  };
-}
