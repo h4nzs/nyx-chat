@@ -1028,6 +1028,7 @@ export default function SettingsPage() {
         {/* 8. EMERGENCY EJECT (Logout) */}
         <div className="col-span-1 md:col-span-12 mt-8 mb-10 space-y-4">
           <button
+            type="button"
             onClick={handleLogout}
             className="
               group w-full relative overflow-hidden rounded-xl p-6

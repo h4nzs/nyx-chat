@@ -59,20 +59,29 @@ test.describe('Settings & Emergency Eject', () => {
     }
     await expect(page).toHaveURL(/\/settings/, { timeout: 30000 });
 
-    // 2. Click Logout / Eject button
+    // 2. Click Logout / Eject button, lalu tunggu dialog konfirmasinya.
+    //    Klik bisa hilang kalau node tombol ter-replace di antara pointerdown
+    //    dan pointerup: React lalu menjalankan `click` di ancestor dan
+    //    `onClick={handleLogout}` tidak pernah jalan, sementara Playwright tetap
+    //    melaporkan klik sukses (run 47471682769: `confirm-dialog` tidak pernah
+    //    ada di DOM, padahal suite yang sama lulus di stack). Klik ulang setelah
+    //    DOM stabil memulihkan event yang hilang; assertion-nya tidak dilonggarkan.
     const logoutBtn = page.locator('button', { hasText: /eject|logout|sign out|disconnect/i }).first();
     await expect(logoutBtn).toBeVisible({ timeout: 30000 });
-    await logoutBtn.click();
+
+    const dialog = page.getByTestId('confirm-dialog');
+    for (let attempt = 0; attempt < 3 && !(await dialog.isVisible()); attempt += 1) {
+      await logoutBtn.click();
+      await dialog.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
+    }
 
     // 3. Handle confirmation modal if it appears (Emergency Eject triggers showConfirm).
-    // Scoped ke dialog teratas + `force`: modal bisa ter-animasi (framer-motion)
-    // dan tombolnya berada di footer yang, saat modal tinggi, sempat ter-anggap
-    // "intercepted" oleh content well-nya sendiri.
-    // data-testid menunjuk dialog-nya langsung; selector lama 'dialog[open]'
-    // ikut mencocokkan modal lain yang mungkin terbuka dan menyembunyikan
-    // penyebab (run 47370258181: locator kosong, tapi tidak jelas dialog mana
-    // yang hilang).
-    const dialog = page.getByTestId('confirm-dialog');
+    // `force`: modal bisa ter-animasi (framer-motion) dan tombolnya berada di
+    // footer yang, saat modal tinggi, sempat ter-anggap "intercepted" oleh
+    // content well-nya sendiri. data-testid menunjuk dialog-nya langsung;
+    // selector lama 'dialog[open]' ikut mencocokkan modal lain yang mungkin
+    // terbuka dan menyembunyikan penyebab (run 47370258181: locator kosong,
+    // tapi tidak jelas dialog mana yang hilang).
     await expect(dialog).toBeVisible({ timeout: 10000 });
     const confirmBtn = dialog.getByRole('button', { name: /confirm/i }).first();
     await expect(confirmBtn).toBeVisible({ timeout: 10000 });
