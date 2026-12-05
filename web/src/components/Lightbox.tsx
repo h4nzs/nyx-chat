@@ -5,6 +5,7 @@ import { decryptFile } from '@utils/crypto';
 import { useKeychainStore } from '@store/keychain';
 import { useMessageStore } from '@store/message';
 import { toAbsoluteUrl } from '@utils/url';
+import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions';
 import { Spinner } from './Spinner';
 import { useTranslation } from 'react-i18next';
 import { FiDownload, FiX } from 'react-icons/fi';
@@ -19,6 +20,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null);
+  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null);
   const lastKeychainUpdate = useKeychainStore(s => s.lastUpdated);
   const isMountedRef = useRef(true);
   const hasDecryptedSuccessfully = useRef(false);
@@ -88,6 +90,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
             if (isMounted) {
+                setImageDims(await readImageDimensions(cachedUrl));
                 setDecryptedUrl(cachedUrl);
                 setIsLoading(false);
                 hasDecryptedSuccessfully.current = true;
@@ -137,6 +140,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           const { setCachedBlobUrl } = await import('@utils/blobCache');
           setCachedBlobUrl(rawFileKey, objectUrl);
 
+          setImageDims(await readImageDimensions(objectUrl));
           setDecryptedUrl(objectUrl);
           hasDecryptedSuccessfully.current = true;
         }
@@ -215,6 +219,8 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           ) : (
             <img loading="lazy" decoding="async"
               src={decryptedUrl} 
+              width={imageDims?.width}
+              height={imageDims?.height}
               alt={message.fileName || t('media.lightbox_view')} 
               className={`object-contain max-w-full max-h-[90vh] select-none shadow-2xl rounded-lg ${message.fileType === 'image/svg+xml' ? 'bg-black/5 dark:bg-white/5 p-4' : ''}`} 
               onError={() => { setError(t('media.load_failed')); setIsLoading(false); }} 

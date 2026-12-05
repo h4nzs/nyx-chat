@@ -308,7 +308,11 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
        finalUrl = finalUrl.replace('http://', 'https://');
     }
 
-    const hash = certificateHash || (import.meta.env.PROD ? undefined : import.meta.env.VITE_TRANSPORT_CERT_HASH);
+    // Pin sertifikat self-signed dipakai bila diset — termasuk di build
+    // produksi (stack simulasi membakar hash dari `.sim/env`). Deployment
+    // produksi tidak menyetel VITE_TRANSPORT_CERT_HASH, jadi nilainya
+    // undefined dan browser memakai trust CA biasa.
+    const hash = certificateHash || import.meta.env.VITE_TRANSPORT_CERT_HASH;
     
     // 2. Get Device Identity for Hardware Binding (Lapis 2 Security)
     let deviceIdentity: string | undefined = undefined;
@@ -1019,7 +1023,7 @@ export const transportClient = new NyxWebTransportClient();
 export function connectSocket() {
   if (transportClient.connected || transportClient.connecting) return;
   const token = useAuthStore.getState().accessToken || '';
-  const certHash = import.meta.env.PROD ? undefined : import.meta.env.VITE_TRANSPORT_CERT_HASH;
+  const certHash = import.meta.env.VITE_TRANSPORT_CERT_HASH;
   transportClient.connect('', token, certHash);
 }
 

@@ -71,7 +71,15 @@ menghitung pin sertifikat sebelum `build web`. Konsekuensi yang perlu diingat:
   `scripts/sim/e2e.sh` selalu memaksa `SIM_WEB_MODE=dev`;
 - service worker dari build prod bisa menyajikan aset lama setelah Anda
   berganti mode/kode. Lakukan hard reload atau *Clear site data* di
-  DevTools saat berpindah dari prod ke dev (dan sebaliknya).
+  DevTools saat berpindah dari prod ke dev (dan sebaliknya);
+- **state browser terikat ke akun, bukan ke stack.** Vault SQLite/IndexedDB
+  disegel dengan `masterSeed` akun. Kalau stack dibangun ulang (DB kosong)
+  atau Anda berganti mode/akun di origin yang sama, baris lama tidak bisa
+  didekripsi (`Kunci database SQLite tidak dapat dibuka`, `ciphertext cannot
+  be decrypted using that key`) dan pre-key bundle gagal diunggah. Sebelum
+  mendaftar akun baru, hapus site data `localhost:8080` (IndexedDB, OPFS,
+  localStorage, sessionStorage, service worker, cookie) atau pakai
+  profil/incognito bersih.
 
 ## Host-group (mirip tier 5-host)
 

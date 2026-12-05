@@ -153,6 +153,7 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
           enterKeyHint={isRegister ? 'done' : 'go'}
           minLength={8}
           required
+          aria-describedby={isRegister ? `${formId}-password-constraints` : undefined}
           className={`w-full px-4 py-3 pr-12 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
             isFocused.password 
               ? 'shadow-neu-pressed dark:shadow-neu-pressed-dark' 
@@ -166,6 +167,11 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
           onFocus={() => setIsFocused({...isFocused, password: true})}
           onBlur={() => setIsFocused({...isFocused, password: false})}
         />
+        {isRegister && (
+          <p id={`${formId}-password-constraints`} className="sr-only">
+            {t('auth:validation.password_length')}
+          </p>
+        )}
         <button
           type="button"
           onClick={() => setShowPassword((visible) => !visible)}

@@ -44,7 +44,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       }
 
       return (
-        <div className="min-h-screen w-full flex flex-col items-center justify-center bg-bg-main p-6 text-center text-text-primary">
+        <div className="min-h-dvh w-full flex flex-col items-center justify-center bg-bg-main p-6 text-center text-text-primary">
           <div className="max-w-md w-full flex flex-col items-center space-y-8 animate-in fade-in zoom-in duration-500">
             
             {/* Error Icon */}

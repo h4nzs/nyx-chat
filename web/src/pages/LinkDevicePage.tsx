@@ -240,7 +240,7 @@ export default function LinkDevicePage() {
     phase === 'claiming' || phase === 'waiting' || phase === 'finishing' || phase === 'importing';
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-bg-main p-4">
+    <div className="min-h-dvh flex items-center justify-center bg-bg-main p-4">
       <div className="w-full max-w-md bg-bg-surface rounded-2xl p-8 shadow-2xl border border-text-secondary/10">
         <div className="flex items-center gap-3 mb-6">
           <div className="w-12 h-12 rounded-lg bg-accent flex items-center justify-center text-white">

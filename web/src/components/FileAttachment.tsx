@@ -10,6 +10,7 @@ import { useKeychainStore } from '@store/keychain';
 import { useConversationStore } from '@store/conversation';
 import { FiAlertTriangle, FiFile, FiDownload, FiMusic, FiVideo, FiImage, FiRefreshCw } from 'react-icons/fi';
 import { transportClient, emitSessionKeyRequest } from '@lib/transportClient';
+import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions';
 import { useTranslation } from 'react-i18next';
 
 pdfjs.GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`;
@@ -31,6 +32,7 @@ interface FileAttachmentProps {
 export default function FileAttachment({ message, isOwn }: FileAttachmentProps) {
   const { t } = useTranslation(['chat', 'common']);
   const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null);
+  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null);
   const [status, setStatus] = useState<'idle' | 'decrypting' | 'waiting' | 'error' | 'success'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -66,6 +68,15 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
     let isMounted = true;
     let retryTimeout: NodeJS.Timeout;
 
+    // Ukuran intrinsik diukur sebelum URL dipasang supaya ruang gambar sudah
+    // benar pada render pertama (atribut width/height) — tanpa CLS.
+    const wantsDimensions = (message.fileType || '').startsWith('image/');
+    const attachUrl = async (url: string | null) => {
+      if (!isMounted) return;
+      setImageDims(wantsDimensions && url ? await readImageDimensions(url) : null);
+      if (isMounted) setDecryptedUrl(url);
+    };
+
     const handleDecryption = async () => {
       if (!message.fileUrl) {
         if (isMounted) setStatus('error');
@@ -75,7 +86,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       // Local optimistic preview bypass (do not decrypt unencrypted local blob URLs)
       if (message.optimistic && message.fileUrl.startsWith('blob:')) {
           if (isMounted) {
-              setDecryptedUrl(message.fileUrl);
+              await attachUrl(message.fileUrl);
               setStatus('success');
               hasDecryptedSuccessfully.current = true;
           }
@@ -88,7 +99,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       if (!isEncrypted) {
         const absoluteUrl = toAbsoluteUrl(message.fileUrl);
         if (isMounted) {
-          setDecryptedUrl(absoluteUrl || null);
+          await attachUrl(absoluteUrl || null);
           setStatus('success');
           hasDecryptedSuccessfully.current = true; 
         }
@@ -111,7 +122,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             const cachedUrl = getCachedBlobUrl(rawFileKey);
             if (cachedUrl) {
                 if (isMounted) {
-                    setDecryptedUrl(cachedUrl);
+                    await attachUrl(cachedUrl);
                     setStatus('success');
                     hasDecryptedSuccessfully.current = true;
                 }
@@ -199,7 +210,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             setCachedBlobUrl(rawFileKey, objectUrl);
           }
 
-          setDecryptedUrl(objectUrl);
+          await attachUrl(objectUrl);
           setStatus('success');
           hasDecryptedSuccessfully.current = true;
         }
@@ -326,6 +337,8 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         <div className="mt-1 border rounded overflow-hidden max-h-64">
           <img loading="lazy" decoding="async"
             src={decryptedUrl} 
+            width={imageDims?.width}
+            height={imageDims?.height}
             alt={message.fileName || t('chat:media.image_alt', 'Image attachment')} 
             className="w-full h-auto object-contain max-h-64"
             onError={(e) => {

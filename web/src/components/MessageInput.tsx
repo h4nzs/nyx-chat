@@ -577,7 +577,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
           <button type="button" onClick={handleCancelRecording} aria-label={t('input.cancel_voice')} className="p-3 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-500/10 transition-all flex-shrink-0"><FiTrash2 size={20} /></button>
           <div className="flex-1 bg-bg-main shadow-neu-pressed dark:shadow-neu-pressed-dark rounded-full h-12 flex items-center px-4 md:px-6 gap-3 min-w-0">
              <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_red] flex-shrink-0"></div>
-             <span className="font-mono text-sm md:text-lg text-text-primary tracking-widest flex-shrink-0">{new Date(recordingTime * 1000).toISOString().substr(14, 5)}</span>
+             <span className="font-mono text-sm md:text-lg text-text-primary tracking-widest flex-shrink-0">{new Date(recordingTime * 1000).toISOString().slice(14, 19)}</span>
              <span className="hidden md:inline text-xs text-text-secondary uppercase tracking-wider ml-auto truncate">{t('input.recording_state')}</span>
           </div>
           <button type="button" onClick={handleStopRecording} aria-label={t('input.send_voice')} className="p-3 rounded-full bg-accent text-white shadow-neu-icon hover:scale-110 active:scale-95 transition-all flex-shrink-0"><FiSend size={20} /></button>

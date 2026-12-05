@@ -60,7 +60,7 @@ The sidecar hardcodes magic numbers for CHAFF/AUTH (`0x00`), ACK (`0x06`), KICK 
 ## 8.7 Certificate pinning (dev)
 
 - Local runs generate a self-signed cert and print its SHA-256 hash in the startup banner.
-- Copy the printed hash into `web/.env` as `VITE_TRANSPORT_CERT_HASH`; the browser pins it via `serverCertificateHashes` (only in dev — prod relies on CA trust through `rt.nyx-app.my.id`).
+- Copy the printed hash into `web/.env` as `VITE_TRANSPORT_CERT_HASH`; the browser pins it via `serverCertificateHashes`. Pinning is driven by the variable itself, not the build mode: a production build that sets it (the sim stack does) pins the self-signed cert, while real production leaves it unset and relies on CA trust through `rt.nyx-app.my.id`.
 - Regenerating the cert requires updating the hash in `web/.env` (and the `e2e-chrome` CI job does this automatically by parsing the banner).
 
 ## 8.8 Deployment

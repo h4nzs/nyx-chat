@@ -17,6 +17,7 @@ import type { User } from '@store/auth';
 import type { Conversation } from '@store/conversation';
 
 import { toAbsoluteUrl } from '@utils/url';
+import { formatClock, formatMonthDay } from '@utils/date';
 
 import { FiUsers, FiSearch, FiSettings, FiLogOut, FiUser, FiMaximize2, FiSlash, FiTrash2, FiEye, FiEyeOff, FiLock, FiZap } from 'react-icons/fi';
 import { BiQrScan } from 'react-icons/bi';
@@ -231,14 +232,14 @@ const ConversationItem = memo(function ConversationItem({
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const messageDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
-    // Use Intl.DateTimeFormat for better localization support
+    // Formatter di-cache per locale (lihat utils/date) — jangan dibuat per render.
     if (messageDate.getTime() === today.getTime()) {
-        return new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit' }).format(date);
+        return formatClock(date, i18n.language);
     }
     if (messageDate.getTime() === yesterday.getTime()) {
         return t('common:time.yesterday', 'Yesterday');
     }
-    return new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' }).format(date);
+    return formatMonthDay(date, i18n.language);
   }, [i18n.language, t]);
   const renderPreviewText = () => {
     if (!conversation.lastMessage) return t('chat:messages.no_messages_yet', 'No messages yet');

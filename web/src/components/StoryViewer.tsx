@@ -8,6 +8,7 @@ import { useMessageStore } from '@store/message';
 import { useConversationStore } from '@store/conversation';
 import { decryptFile } from '@utils/crypto';
 import { api } from '@lib/api';
+import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions';
 import toast from 'react-hot-toast';
 import type { UserId } from '@nyx/shared';
 import { getParticipantUserId } from '@nyx/shared';
@@ -48,6 +49,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
 
   const profile = useUserProfile(targetUser as { id: string });
   const [mediaBlobUrl, setMediaBlobUrl] = useState<string | null>(null);
+  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null);
   const mediaBlobUrlRef = useRef<string | null>(null);
   const [replyText, setReplyText] = useState('');
 
@@ -67,6 +69,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
     // karena sudah dikelola oleh blobCache.
     mediaBlobUrlRef.current = null;
     setMediaBlobUrl(null);
+    setImageDims(null);
 
     if (!currentStory) return;
 
@@ -86,9 +89,11 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
           const cachedUrl = getCachedBlobUrl(rawFileKey);
           if (cachedUrl) {
               if (isActive) {
+                  const isVideoStory = !!currentStory.decryptedData.mimeType?.startsWith('video/');
+                  if (!isVideoStory) setImageDims(await readImageDimensions(cachedUrl));
                   setMediaBlobUrl(cachedUrl);
                   mediaBlobUrlRef.current = cachedUrl;
-                  if (!currentStory.decryptedData.mimeType?.startsWith('video/')) {
+                  if (!isVideoStory) {
                       setIsMediaReady(true);
                   }
               }
@@ -125,6 +130,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
             // Jika gambar, langsung ready. 
             // Jika video, biarkan false sampai onLoadedMetadata di-trigger oleh <video>
             if (!currentStory.decryptedData.mimeType?.startsWith('video/')) {
+               setImageDims(await readImageDimensions(url));
                setIsMediaReady(true);
             }
           }
@@ -332,7 +338,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
                     }}
                  />
               ) : (
-                 <img loading="lazy" decoding="async" src={mediaBlobUrl} alt={t('common:defaults.story')} className="w-full h-full object-contain" />
+                 <img loading="lazy" decoding="async" src={mediaBlobUrl} width={imageDims?.width} height={imageDims?.height} alt={t('common:defaults.story')} className="w-full h-full object-contain" />
               )
             ) : currentStory.decryptedData.mediaUrl ? (
               // Loading state while decrypting

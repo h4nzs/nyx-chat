@@ -128,7 +128,7 @@ export default function KeyManagementPage() {
   };
 
   return (
-    <div className="min-h-screen bg-bg-main flex flex-col items-center justify-center p-4 sm:p-8">
+    <div className="min-h-dvh bg-bg-main flex flex-col items-center justify-center p-4 sm:p-8">
       
       {/* Back Button */}
       <div className="w-full max-w-2xl mb-8">

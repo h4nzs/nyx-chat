@@ -244,8 +244,6 @@
   html, body, #root {
     @apply h-dvh min-h-dvh text-text-primary;
     background-color: hsl(var(--bg-main));
-    /* Fallback for older browsers not supporting dvh */
-    min-height: 100vh; 
   }
 
   body {
@@ -366,6 +364,13 @@
 
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
+}
+
+/* Feedback invalid setelah interaksi user (bukan saat halaman dimuat);
+   pasangkan dengan pesan error/aria-describedby di komponen form. */
+:where(input, textarea, select):user-invalid {
+  border-color: hsl(var(--destructive));
+  outline-color: hsl(var(--destructive));
 }
 
 /* Native modal: browser handles focus containment, inert background and top layer. */

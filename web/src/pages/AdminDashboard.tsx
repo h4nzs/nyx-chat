@@ -88,13 +88,13 @@ export default function AdminDashboard() {
   if (user?.role !== 'ADMIN') return null;
 
   if (!metrics) return (
-    <div className="flex items-center justify-center h-screen bg-bg-main text-text-secondary font-mono animate-pulse">
+    <div className="flex items-center justify-center h-dvh bg-bg-main text-text-secondary font-mono animate-pulse">
       INITIALIZING SYSTEM LINK...
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-bg-main text-text-primary p-8 font-mono overflow-y-auto">
+    <div className="min-h-dvh bg-bg-main text-text-primary p-8 font-mono overflow-y-auto">
       <div className="flex items-center justify-between mb-6 border-b border-text-secondary/10 pb-4">
         <h1 className="text-2xl text-accent tracking-widest font-bold">
           NYX MISSION CONTROL

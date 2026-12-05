@@ -11,8 +11,9 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png" />
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f0f2f5">
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a">
+    <!-- Satu meta; boot-theme.js + App.tsx menyesuaikan dengan tema tersimpan. -->
+    <meta name="theme-color" content="#0f172a">
+    <script src="/boot-theme.js"></script>
 
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -22,10 +23,12 @@
     <!-- No third-party font request: NYX uses the system UI stack. -->
 
     <style>
-      /* Dark mode default background to prevent white flash */
+      /* Warna awal mengikuti tema tersimpan (dipasang boot-theme.js); media
+         query hanya fallback bila JS diblokir. */
       body { background-color: #f0f2f5; margin: 0; padding: 0; }
+      html[data-boot-theme='dark'] body { background-color: #0f172a; }
       @media (prefers-color-scheme: dark) {
-        body { background-color: #0f172a; }
+        html:not([data-boot-theme]) body { background-color: #0f172a; }
       }
       
       /* Loader Styles */
@@ -59,8 +62,9 @@
         letter-spacing: 0.05em;
         animation: pulse 2s infinite;
       }
+      html[data-boot-theme='dark'] .loading-text { color: #94a3b8; } /* Slate-400 */
       @media (prefers-color-scheme: dark) {
-        .loading-text { color: #94a3b8; } /* Slate-400 */
+        html:not([data-boot-theme]) .loading-text { color: #94a3b8; }
       }
       @keyframes spin { 100% { transform: rotate(360deg); } }
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }

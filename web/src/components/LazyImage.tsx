@@ -7,6 +7,7 @@ import { toAbsoluteUrl } from '@utils/url';
 import { Spinner } from './Spinner';
 import { FiAlertTriangle, FiImage, FiRefreshCw, FiDownload } from 'react-icons/fi';
 import { transportClient, } from '@lib/transportClient'; 
+import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions';
 import { useTranslation } from 'react-i18next';
 
 interface LazyImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
@@ -25,6 +26,9 @@ export default function LazyImage({
   const [decryptionStatus, setDecryptionStatus] = useState<DecryptionStatus>('pending');
   const [error, setError] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  // Ukuran intrinsik dipakai untuk mengunci rasio kotak SEBELUM gambar tampil
+  // (atribut width/height + aspect-ratio) → tidak ada CLS saat dekripsi selesai.
+  const [dims, setDims] = useState<ImageDimensions | null>(null);
   const [retryCount, setRetryCount] = useState(0); 
   
   // ✅ OPTIMASI 1: Kunci agar tidak re-download berkali-kali!
@@ -57,6 +61,7 @@ export default function LazyImage({
       setError(null);
       setDecryptionStatus('pending');
       setImageUrl(null);
+      setDims(null);
     }
 
     // Jika sudah sukses untuk sidik jari ini, JANGAN eksekusi ulang!
@@ -75,6 +80,7 @@ export default function LazyImage({
       // Local optimistic preview bypass (do not decrypt unencrypted local blob URLs)
       if (message.optimistic && message.fileUrl.startsWith('blob:')) {
           if (isMounted) {
+              setDims(await readImageDimensions(message.fileUrl));
               setImageUrl(message.fileUrl);
               setDecryptionStatus('succeeded');
               hasDecryptedSuccessfully.current = true;
@@ -88,6 +94,7 @@ export default function LazyImage({
       if (!isEncrypted) {
         if (isMounted) {
           const absoluteUrl = toAbsoluteUrl(message.fileUrl);
+          setDims(absoluteUrl ? await readImageDimensions(absoluteUrl) : null);
           setImageUrl(absoluteUrl || null);
           setDecryptionStatus('succeeded');
           hasDecryptedSuccessfully.current = true;
@@ -117,6 +124,7 @@ export default function LazyImage({
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
             if (isMounted) {
+                setDims(await readImageDimensions(cachedUrl));
                 setImageUrl(cachedUrl);
                 setDecryptionStatus('succeeded');
                 hasDecryptedSuccessfully.current = true;
@@ -160,6 +168,7 @@ export default function LazyImage({
           const { setCachedBlobUrl } = await import('@utils/blobCache');
           setCachedBlobUrl(rawFileKey, objectUrl);
 
+          setDims(await readImageDimensions(objectUrl));
           setImageUrl(objectUrl);
           setDecryptionStatus('succeeded');
           hasDecryptedSuccessfully.current = true; // KUNCI!
@@ -229,7 +238,10 @@ export default function LazyImage({
   };
 
   return (
-    <div className={`group relative overflow-hidden bg-gray-100 dark:bg-gray-800 rounded-lg flex items-center justify-center min-w-[200px] min-h-[150px] ${className || ''}`}>
+    <div
+      className={`group relative overflow-hidden bg-gray-100 dark:bg-gray-800 rounded-lg flex items-center justify-center min-w-[200px] min-h-[150px] ${className || ''}`}
+      style={dims ? { aspectRatio: `${dims.width} / ${dims.height}` } : undefined}
+    >
       {renderOverlay()}
       {imageUrl ? (
         <>
@@ -237,6 +249,8 @@ export default function LazyImage({
             ref={imgRef}
             src={imageUrl}
             alt={alt || t('media.image_alt')}
+            width={dims?.width}
+            height={dims?.height}
             className={`w-full h-full transition-opacity duration-300 ${decryptionStatus === 'succeeded' ? 'opacity-100' : 'opacity-0'} ${message.fileType === 'image/svg+xml' ? 'object-contain bg-black/5 dark:bg-white/5 p-2' : 'object-cover'}`}
             {...props}
           />
@@ -245,7 +259,7 @@ export default function LazyImage({
                 href={imageUrl}
                 download={message.fileName || 'image'}
                 aria-label={t('media.download')}
-                className="absolute top-2 right-2 p-1.5 bg-black/40 hover:bg-black/60 text-white/80 hover:text-white rounded-full backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all z-20 active:scale-95"
+                className="absolute top-2 right-2 p-1.5 bg-black/40 hover:bg-black/60 text-white/80 hover:text-white rounded-full backdrop-blur-md opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-all z-20 active:scale-95"
                 onClick={(e) => e.stopPropagation()}
              >
                 <FiDownload size={16} />

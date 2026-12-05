@@ -166,6 +166,14 @@ describe('wiring store auth — identifier disimpan & dilampirkan', () => {
     expect(saves.length, 'dua jalur: login + register').toBe(2)
     expect(source).toMatch(/await saveKtIdentifier\(usernameHash, res\.user\.id\)/)
     expect(source).toMatch(/await clearKtIdentifier\(\)/)
+    // Register: nilai disegel dengan masterSeed, jadi penyimpanan harus terjadi
+    // setelah kunci privat didekripsi — kalau tidak, identifier dilewati diam-diam.
+    const register = source.slice(
+      source.indexOf('registerAndGeneratePhrase: async'),
+      source.indexOf('return { phrase, userId: res.user.id };')
+    )
+    expect(register.indexOf('await saveKtIdentifier(usernameHash, res.user.id);'))
+      .toBeGreaterThan(register.indexOf('retrievePrivateKeys(encryptedPrivateKeys, password)'))
     // lockApp memanggil clearKeys() (slot auto-unlock) — identifier TIDAK ikut
     // dibuang di sana; disimpan agar unlock tanpa login ulang tetap bisa menulis log.
     const lockApp = source.slice(source.indexOf('lockApp: async () => {'), source.indexOf('setDecryptedKeys: async'));

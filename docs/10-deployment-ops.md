@@ -297,7 +297,7 @@ tidak ada port KT yang boleh publik.
 |---|---|
 | `VITE_API_URL` | Origin REST API |
 | `VITE_TRANSPORT_URL` | Origin WebTransport (mis. `https://rt.nyx-app.my.id:33333`); kosong = diturunkan dari `VITE_API_URL` **hanya bila absolut**. Dengan `VITE_API_URL` relatif, WebTransport dilewati dan klien langsung memakai WSS (§10.20) |
-| `VITE_TRANSPORT_CERT_HASH` | Pin sertifikat sidecar untuk **dev/localhost** (produksi memakai trust CA `rt.nyx-app.my.id`) |
+| `VITE_TRANSPORT_CERT_HASH` | Pin sertifikat sidecar. Dipakai bila variabel ini diset — dev/localhost dan build produksi stack simulasi; produksi sungguhan membiarkannya kosong sehingga memakai trust CA `rt.nyx-app.my.id` |
 | `VITE_TURNSTILE_SITE_KEY` | Situs Turnstile — satu-satunya secret yang di-assert `deploy.yml` |
 | `VITE_VAPID_PUBLIC_KEY` | Kunci publik Web Push |
 | `VITE_APP_SECRET` | Secret aplikasi klien (diambil dari secrets CI saat build) |

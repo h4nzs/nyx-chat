@@ -1263,7 +1263,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           });
           const hashBytes = new Uint8Array(hashHex.length / 2);
           for (let i = 0; i < hashBytes.length; i++) {
-            hashBytes[i] = parseInt(hashHex.substr(i * 2, 2), 16);
+            hashBytes[i] = parseInt(hashHex.slice(i * 2, i * 2 + 2), 16);
           }
           result = sodium.to_base64(hashBytes, sodium.base64_variants.ORIGINAL);
         } finally {

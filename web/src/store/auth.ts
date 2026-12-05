@@ -835,10 +835,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         // [FIX #5] identitas harus ter-set SEBELUM menulis auto-unlock key —
         // di register, user belum ada di store/localStorage saat titik ini.
         setAutoUnlockIdentity(res.user.id);
-        // [docs/30 §30.5 WS-A] Simpan identifier mentah untuk lampiran log di
-        // upload bundle berikutnya. userId eksplisit: `pendingIdentity` di atas
-        // milik auto-unlock key dan tidak boleh dikonsumsi oleh pemanggil lain.
-        await saveKtIdentifier(usernameHash, res.user.id);
         await saveEncryptedKeys(encryptedPrivateKeys);
         await saveDeviceAutoUnlockKey(password);
         await setDeviceAutoUnlockReady(true);
@@ -848,6 +844,16 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           const result = await retrievePrivateKeys(encryptedPrivateKeys, password);
           if (result.success) privateKeysCache = result.keys;
         } catch (_e) {}
+
+        // [docs/30 §30.5 WS-A] Simpan identifier mentah untuk lampiran log di
+        // upload bundle berikutnya. userId eksplisit: `pendingIdentity` di atas
+        // milik auto-unlock key dan tidak boleh dikonsumsi oleh pemanggil lain.
+        // Harus SETELAH `retrievePrivateKeys`: `saveKtIdentifier` menyegel nilai
+        // dengan masterSeed, dan di register masterSeed baru ada setelah kunci
+        // privat didekripsi — kalau dipanggil lebih awal, identifier dilewati
+        // diam-diam (`AtRestSealUnavailableError`) dan bundle pertama tidak
+        // membawa `usernameHash`.
+        await saveKtIdentifier(usernameHash, res.user.id);
 
         set({ user: res.user, accessToken: res.accessToken, loginGeneration: get().loginGeneration + 1 });
         localStorage.setItem("user", JSON.stringify(res.user));

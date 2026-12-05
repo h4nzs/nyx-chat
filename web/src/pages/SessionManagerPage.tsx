@@ -182,7 +182,7 @@ export default function SessionManagerPage() {
   };
 
   return (
-    <div className="min-h-screen bg-bg-main flex flex-col items-center p-4">
+    <div className="min-h-dvh bg-bg-main flex flex-col items-center p-4">
       
       {/* Header */}
       <div className="w-full max-w-3xl mb-8 mt-4 flex items-center justify-between">
