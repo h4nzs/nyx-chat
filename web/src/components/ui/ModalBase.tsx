@@ -9,9 +9,11 @@ interface ModalBaseProps {
   title: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Penanda stabil untuk E2E; jangan dipakai untuk styling. */
+  testId?: string;
 }
 
-const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children, footer }) => {
+const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children, footer, testId }) => {
   const { t } = useTranslation('common');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -81,6 +83,7 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      data-testid={testId}
       {...({ closedby: 'any' } as Record<string, string>)}
       className="nyx-modal m-auto w-[calc(100%_-_2rem)] max-w-md max-h-[90vh] overflow-hidden rounded-2xl border border-black/10 bg-bg-main p-0 text-text-primary shadow-neu-flat-light dark:border-white/10 dark:shadow-neu-flat-dark"
       onCancel={(event) => {

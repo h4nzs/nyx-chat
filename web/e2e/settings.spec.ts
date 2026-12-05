@@ -68,7 +68,12 @@ test.describe('Settings & Emergency Eject', () => {
     // Scoped ke dialog teratas + `force`: modal bisa ter-animasi (framer-motion)
     // dan tombolnya berada di footer yang, saat modal tinggi, sempat ter-anggap
     // "intercepted" oleh content well-nya sendiri.
-    const dialog = page.locator('dialog[open]').last();
+    // data-testid menunjuk dialog-nya langsung; selector lama 'dialog[open]'
+    // ikut mencocokkan modal lain yang mungkin terbuka dan menyembunyikan
+    // penyebab (run 47370258181: locator kosong, tapi tidak jelas dialog mana
+    // yang hilang).
+    const dialog = page.getByTestId('confirm-dialog');
+    await expect(dialog).toBeVisible({ timeout: 10000 });
     const confirmBtn = dialog.getByRole('button', { name: /confirm/i }).first();
     await expect(confirmBtn).toBeVisible({ timeout: 10000 });
     await confirmBtn.click({ force: true });

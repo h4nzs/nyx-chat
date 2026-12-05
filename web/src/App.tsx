@@ -52,7 +52,12 @@ import { ClientVersionRequiredPage } from './pages/ClientVersionRequiredPage';
 import { reportKtAvailable, reportKtUnavailable } from './lib/ktAvailability';
 import { api } from './lib/api';
 
-const ConfirmModal = lazy(() => import('@components/ConfirmModal'));
+// ConfirmModal sengaja statis, bukan lazy: dialog konfirmasi 54 baris ini
+// tidak layak jadi chunk sendiri, dan selama ia lazy jalur `showConfirm` ->
+// Suspense -> ModalBase punya satu titik gagal yang tidak terlihat dari state
+// (E2E stack: klik eject sukses tapi tidak ada dialog yang ter-mount).
+import ConfirmModal from '@components/ConfirmModal';
+
 const UserInfoModal = lazy(() => import('@components/UserInfoModal'));
 const PasswordPromptModal = lazy(() => import('@components/PasswordPromptModal'));
 const ChatInfoModal = lazy(() => import('@components/ChatInfoModal'));
@@ -65,7 +70,6 @@ const SystemInitModal = lazy(() => import('@components/SystemInitModal'));
 // [MODAL-PRELOAD] Preload semua chunk modal saat idle agar Suspense tidak pernah
 // suspend di jalur normal — chunk sudah di-cache jauh sebelum modal pertama dibuka.
 preloadOnIdle([
-  () => import('@components/ConfirmModal'),
   () => import('@components/UserInfoModal'),
   () => import('@components/PasswordPromptModal'),
   () => import('@components/ChatInfoModal'),
@@ -802,7 +806,7 @@ const AppContent = () => {
               navigasi global di dalam dirinya */}
           <CommandPalette />
         </ModalSuspense>
-        <ModalSuspense>{isConfirmOpen && <ConfirmModal />}</ModalSuspense>
+        {isConfirmOpen && <ConfirmModal />}
         <ModalSuspense>{isProfileModalOpen && <UserInfoModal />}</ModalSuspense>
         <ModalSuspense>{isPasswordPromptOpen && <PasswordPromptModal />}</ModalSuspense>
         <ModalSuspense>{isChatInfoModalOpen && <ChatInfoModal />}</ModalSuspense>

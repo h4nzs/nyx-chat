@@ -21,6 +21,7 @@ const ConfirmModal = () => {
       isOpen={isConfirmOpen}
       onClose={hideConfirm}
       title={confirmTitle}
+      testId="confirm-dialog"
       footer={(
         <>
           <button
