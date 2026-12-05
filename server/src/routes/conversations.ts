@@ -26,7 +26,12 @@ import type { Conversation } from '@nyx/shared'
 // `utils/conversationSchemas.ts`: `zodValidate` mengganti `req.body` dengan
 // hasil parse, dan skema lokal (non-passthrough) di sini dulu membuang
 // `adminSecretHash` sebelum handler membacanya → SETIAP pembuatan grup 400.
-import { createConversationBodySchema } from '../utils/conversationSchemas.js'
+import {
+  addParticipantsBodySchema,
+  createConversationBodySchema,
+  removeParticipantBodySchema,
+  updateConversationDetailsBodySchema,
+} from '../utils/conversationSchemas.js'
 // [AUDIT PASS 4 — N4-01] Jalur pembuatan satu-satunya penulis anchor
 // `issuedByServer`, jadi `initialSession` divalidasi dengan aturan guard ratchet
 // (cap, base64, dan pemilik perangkat harus peserta).
@@ -325,10 +330,10 @@ router.get('/:id', async (req, res, next) => {
 })
 
 // UPDATE group conversation details (Opaque)
-router.put('/:id/details', async (req, res, next) => {
+router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySchema }), async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
-    const { id } = req.params
+    const { id } = req.params as { id: string }
     const { encryptedMetadata } = req.body
 
     // [docs/30 WS-G(4)] Gate token grup + capability admin (urutan & kode status
@@ -353,8 +358,8 @@ router.put('/:id/details', async (req, res, next) => {
 // OPAQUE MAILBOX: Member management is handled P2P by clients via encrypted messages.
 // These endpoints now just broadcast the intent to the room.
 
-router.post('/:id/participants', async (req, res, next) => {
-  const { id: conversationId } = req.params;
+router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }), async (req, res, next) => {
+  const { id: conversationId } = req.params as { id: string };
   const { userIds } = req.body;
 
   // [docs/30 WS-G(4)] 404 conversation hilang → 403 tanpa/salah X-Group-Token.
@@ -399,8 +404,8 @@ router.post('/:id/participants', async (req, res, next) => {
   res.status(201).json([]);
 });
 
-router.delete('/:id/participants/:userId', async (req, res, next) => {
-  const { id: conversationId, userId } = req.params;
+router.delete('/:id/participants/:userId', zodValidate({ body: removeParticipantBodySchema }), async (req, res, next) => {
+  const { id: conversationId, userId } = req.params as { id: string; userId: string };
 
   // [docs/30 WS-G(4)] Kick = pencabutan akses, bukan sekadar mutasi anggota:
   // hanya capability admin, dan token grup dirotasi agar anggota yang dikeluarkan

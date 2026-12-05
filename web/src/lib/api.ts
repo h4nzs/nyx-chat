@@ -54,7 +54,6 @@ let csrfTokenPromise: Promise<string> | null = null;
 // (server tak merespons, jaringan setengah mati) menunggu tanpa batas — UI
 // nyangkut tanpa pesan error dan offline queue terasa mati.
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-const UPLOAD_TIMEOUT_MS = 120_000; // upload lampiran bisa besar → lebih longgar
 const CSRF_TIMEOUT_MS = 10_000;
 
 export interface ApiRequestOptions extends RequestInit {
@@ -401,70 +400,4 @@ export async function getPreKeyBundle(userId: string): Promise<PreKeyBundle> {
   const firstBundle = userBundles[0];
   if (!firstBundle) throw new Error("User has no active devices");
   return firstBundle;
-}
-
-// Upload menggunakan XMLHttpRequest native (untuk Progress Bar)
-export async function apiUpload<T = unknown>({
-  path,
-  formData,
-  onUploadProgress,
-}: {
-  path: string;
-  formData: FormData;
-  onUploadProgress: (progress: number) => void;
-}): Promise<T> {
-  try {
-    const csrfToken = await getCsrfToken().catch(() => "");
-    const installationId = await getClientInstallationId();
-
-    const data = await new Promise<T>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', API_URL + path);
-      xhr.withCredentials = true; // Kirim Cookie
-      xhr.timeout = UPLOAD_TIMEOUT_MS; // [ROBUSTNESS] upload tak boleh menggantung selamanya
-      xhr.setRequestHeader('CSRF-Token', csrfToken);
-      xhr.setRequestHeader('x-nyx-installation-id', installationId);
-      // [R2 2026-10-15] Sama seperti jalur `fetch` — upload juga membawa versi
-      // build, supaya klien tua tidak lolos gerbang hanya karena memakai jalur ini.
-      xhr.setRequestHeader(CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE);
-      xhr.upload.onprogress = (e) => {
-        const progress = Math.round((e.loaded * 100) / (e.total || 1));
-        onUploadProgress(progress);
-      };
-      xhr.ontimeout = () => reject(new ApiError(0, `Upload timeout setelah ${UPLOAD_TIMEOUT_MS / 1000}s`));
-      xhr.onload = () => {
-        let parsed: unknown = null;
-        try {
-          parsed = JSON.parse(xhr.responseText || 'null');
-        } catch (_e) {
-          parsed = null;
-        }
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(parsed as T);
-        } else {
-          const body = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as Record<string, unknown>;
-          const message = (typeof body.error === 'string' ? body.error : undefined)
-            ?? (typeof body.message === 'string' ? body.message : undefined)
-            ?? xhr.statusText;
-          reject(new ApiError(xhr.status, message || 'Upload failed', body));
-        }
-      };
-      xhr.onerror = () => reject(new ApiError(0, 'Network error during upload'));
-      xhr.send(formData);
-    });
-    return data;
-  } catch (error) {
-    if (error instanceof ApiError) {
-      // [R2] Paritas dengan jalur `fetch`: upload juga bisa ditolak gerbang versi.
-      if (error.status === 426) {
-        reportClientVersionRejection(error.details);
-      }
-      // Handle 429 di upload juga
-      if (error.status === 429) {
-        toast.error(apiErrorToastText(error), { icon: '⏳', style: { background: '#fee2e2', color: '#b91c1c' } });
-      }
-      throw error;
-    }
-    throw error;
-  }
 }

@@ -89,6 +89,16 @@ test('POST /conversations: key asing & payload tidak sah tetap ditolak/dibuang',
     ...clientBody,
     deliveryTokens: { [PEER]: 123 },
   }), 'nilai token non-string ditolak');
+
+  // [AUDIT fan-out] Body 1 MB tidak boleh berubah menjadi ribuan upsert/event.
+  assert.throws(() => createConversationBodySchema.parse({
+    ...clientBody,
+    userIds: Array.from({ length: 501 }, (_, i) => `user${i}`),
+  }), 'daftar userId melebihi 500 ditolak');
+  assert.throws(() => createConversationBodySchema.parse({
+    ...clientBody,
+    userIds: ['../../etc/passwd'],
+  }), 'bentuk userId divalidasi');
 });
 
 test('POST /conversations: route memakai skema bersama (wiring teruji)', () => {

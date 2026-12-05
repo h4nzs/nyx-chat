@@ -316,6 +316,13 @@ test('T1: chat_message grup dengan senderPseudonym tersimpan dengan pseudonym, b
           update: async () => ({ messageSeq: 1 }),
         };
       }
+      // [AUDIT message authz] Grup hanya boleh menulis bila punya baris
+      // keanggotaan; fake ini mensimulasikan anggota sah u-real.
+      if (prop === 'userHiddenConversation') {
+        return {
+          findMany: async () => [{ userId: await sealAtRest('u-real') }],
+        };
+      }
       if (prop === '$transaction') return async (arg: unknown) => {
         if (typeof arg === 'function') return (arg as (tx: unknown) => unknown)(ctx.prisma);
         return Promise.all(arg as Promise<unknown>[]);

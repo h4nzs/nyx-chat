@@ -59,10 +59,10 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 |---|---|---|
 | GET | `/me` | Own profile (opaque encryptedProfile) |
 | PUT | `/me` | Update `{encryptedProfile?, autoDestructDays?}` → returns updated user + emits `user:updated` |
-| PUT | `/me/keys` | Update device public keys: `{pqPublicKey, signingKeyV2, usernameHash?}` (invalidates key caches). `usernameHash?` = identifier mentah Argon2id untuk entri log KT saat kunci berubah (`docs/32` §32.7) |
+| PUT | `/me/keys` | Update device public keys: `{pqPublicKey, signingKeyV2, encryptedPrivateKeys?, usernameHash?}` (invalidates key caches). `encryptedPrivateKeys?` = salinan bundle kunci privat terenkripsi password; `usernameHash?` = identifier mentah Argon2id untuk entri log KT saat kunci berubah (`docs/32` §32.7) |
 | POST | `/me/complete-onboarding` | Set `hasCompletedOnboarding` |
 | POST | `/me/logout` | Revoke own refresh token, clear cookies |
-| DELETE | `/me` | Delete account (+ R2 files `{fileKeys}`) → KICK |
+| DELETE | `/me` | Delete account (`{password}`) → hapus semua objek R2 lewat ledger `UploadedObject` + backup awan, lalu KICK. Daftar key tidak lagi diterima dari klien |
 | GET | `/me/devices` | List own devices |
 | DELETE | `/me/devices/:deviceId` | Remove a device |
 | GET | `/me/blocked` | List blocked users |
@@ -145,10 +145,10 @@ ada handler yang menulis/membaca `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/` | Create story (encrypted payload, expiresAt) |
+| POST | `/` | Create story. Body `{encryptedPayload (≤256 KB), mediaObjectKey?}`; `mediaObjectKey` harus dimiliki user (ledger R2). Kuota 20 story/24 jam per akun |
 | GET | `/:id` | Fetch story |
 | GET | `/user/:userId` | List a user's active stories |
-| DELETE | `/:id` | Delete story |
+| DELETE | `/:id` | Delete story + objek R2 medianya |
 
 ## uploads — `/api/uploads`
 
@@ -210,6 +210,7 @@ Event realtime terkait (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `burn
 |---|---|---|
 | GET | `/system-status` | VPS metrics (RAM/CPU/uptime) — `requireAuth` + `requireAdmin` |
 | GET | `/banned-users` | List banned users |
+| GET | `/reports?limit=` | Operator report console: membuka detail laporan ter-seal (pelapor/terlapor/judul/isi), max 100 |
 | POST | `/ban` | Ban user (invalidates ban cache, KICKs) |
 | POST | `/unban` | Unban (invalidates ban cache) |
 
@@ -217,8 +218,8 @@ Event realtime terkait (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `burn
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/` | Report a bug → Discord webhook |
-| POST | `/user` | Report a user → Discord webhook |
+| POST | `/` | Report a bug `{title, description}`. Detail disimpan ter-seal; Discord menerima reportId opaque saja |
+| POST | `/user` | Report a user `{reportedUserId, reason?}`. Detail disimpan ter-seal; Discord menerima reportId opaque saja |
 
 ## system — `/api/system`
 

@@ -33,7 +33,7 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 | `previews.ts` | Link preview fetch / image proxy |
 | `subscriptions.ts` | NOWPayments webhook (HMAC verified, constant-time) — crypto-only |
 | `admin.ts` | Admin console: status, ban/unban |
-| `reports.ts` | Report user/bug (Discord webhook) |
+| `reports.ts` | Report user/bug (detail ter-seal di DB; Discord hanya reportId) |
 | `system.ts` | `/status` (VPS metrics) |
 | `wellKnown.ts` | RFC 9727 API catalog + OAuth/OIDC/MCP discovery docs |
 | `ohttp.ts` | OHTTP relay + gateway (`/api/ohttp/config`, `/relay`, `/gateway`), hanya dipasang bila `OHTTP_ENABLED=1` |

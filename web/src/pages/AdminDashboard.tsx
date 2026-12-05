@@ -22,6 +22,18 @@ interface BannedUser {
   banReason: string;
 }
 
+// [AUDIT laporan] Detail dibuka server-side (ter-seal) hanya untuk role admin;
+// Discord tidak pernah menerima identitas pelapor/terlapor.
+interface AdminReport {
+  id: string;
+  kind: 'USER' | 'BUG';
+  createdAt: string;
+  reporterId: string | null;
+  reportedUserId: string | null;
+  title: string | null;
+  details: string | null;
+}
+
 export default function AdminDashboard() {
   const { t } = useTranslation('admin');
   const { user } = useAuthStore(useShallow(s => ({ user: s.user })));
@@ -32,6 +44,7 @@ export default function AdminDashboard() {
     storage: { totalSizeMB: string; totalFiles: string };
   } | null>(null);
   const [bannedUsers, setBannedUsers] = useState<BannedUser[]>([]);
+  const [reports, setReports] = useState<AdminReport[]>([]);
   const [isBanModalOpen, setIsBanModalOpen] = useState(false);
   const { showConfirm } = useModalStore(useShallow(s => ({ showConfirm: s.showConfirm })));
 
@@ -52,9 +65,16 @@ export default function AdminDashboard() {
       .catch((err) => console.error("Failed to load banned users", err));
   };
 
+  const loadReports = () => {
+    authFetch<{ reports: AdminReport[] }>('/api/admin/reports')
+      .then((res) => setReports(res.reports))
+      .catch((err) => console.error("Failed to load reports", err));
+  };
+
   const loadAllData = () => {
     loadMetrics();
     loadBannedUsers();
+    loadReports();
   };
 
   useEffect(() => {
@@ -203,6 +223,36 @@ export default function AdminDashboard() {
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Laporan abuse/bug — satu-satunya tempat identitas dibuka. */}
+          <div className="mt-8 bg-bg-surface rounded-xl border border-text-secondary/10 shadow-lg overflow-hidden">
+            <div className="p-4 border-b border-text-secondary/10 bg-black/5 dark:bg-white/5">
+              <h3 className="font-bold text-sm tracking-wider">REPORTS ({reports.length})</h3>
+            </div>
+            <div className="max-h-[420px] overflow-y-auto divide-y divide-text-secondary/10">
+              {reports.length === 0 ? (
+                <p className="p-6 text-center text-text-secondary text-sm">No reports</p>
+              ) : (
+                reports.map(report => (
+                  <article key={report.id} className="p-4 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                      <span className={`px-2 py-0.5 rounded font-bold ${report.kind === 'USER' ? 'bg-red-500/10 text-red-400' : 'bg-yellow-500/10 text-yellow-500'}`}>
+                        {report.kind}
+                      </span>
+                      <span>{new Date(report.createdAt).toLocaleString()}</span>
+                      <span className="font-mono opacity-60">{report.id}</span>
+                    </div>
+                    {report.title && <p className="font-bold">{report.title}</p>}
+                    <p className="text-sm whitespace-pre-wrap break-words">{report.details}</p>
+                    <div className="text-xs text-text-secondary font-mono flex flex-wrap gap-x-4 gap-y-1">
+                      <span>Reporter: {report.reporterId ?? '—'}</span>
+                      {report.reportedUserId && <span>Reported: {report.reportedUserId}</span>}
+                    </div>
+                  </article>
+                ))
+              )}
             </div>
           </div>
       </>

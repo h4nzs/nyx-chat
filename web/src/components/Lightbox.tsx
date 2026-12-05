@@ -86,11 +86,13 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
 
       try {
         // 0. CHECK GLOBAL RAM CACHE (INSTANT)
-        const { getCachedBlobUrl, setCachedBlobUrl } = await import('@utils/blobCache');
+        const { getCachedBlobUrl } = await import('@utils/blobCache');
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
             if (isMounted) {
-                setImageDims(await readImageDimensions(cachedUrl));
+                const dims = await readImageDimensions(cachedUrl);
+                if (!isMounted) return;
+                setImageDims(dims);
                 setDecryptedUrl(cachedUrl);
                 setIsLoading(false);
                 hasDecryptedSuccessfully.current = true;
@@ -135,12 +137,17 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
 
         if (isMounted) {
           objectUrl = URL.createObjectURL(decryptedBlob);
-          
-          // SAVE TO GLOBAL CACHE
+
+          const dims = await readImageDimensions(objectUrl);
+          if (!isMounted) return;
+
+          // SAVE TO GLOBAL CACHE — setelah pengukuran, supaya cleanup yang
+          // berjalan selama await tidak me-revoke URL yang sudah ada di cache.
           const { setCachedBlobUrl } = await import('@utils/blobCache');
+          if (!isMounted) return;
           setCachedBlobUrl(rawFileKey, objectUrl);
 
-          setImageDims(await readImageDimensions(objectUrl));
+          setImageDims(dims);
           setDecryptedUrl(objectUrl);
           hasDecryptedSuccessfully.current = true;
         }

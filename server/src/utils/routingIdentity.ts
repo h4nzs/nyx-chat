@@ -241,6 +241,8 @@ export interface SealedOwnedRowsPrisma {
   userHiddenConversation: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
   story: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
   blockedUser: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
+  // [AUDIT laporan] Reporter/reported tersimpan ter-seal (tanpa FK).
+  report: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
 }
 
 export async function purgeSealedUserRows(
@@ -254,6 +256,12 @@ export async function purgeSealedUserRows(
   await prisma.story.deleteMany({ where: { authorTag: { in: candidates } } })
   await prisma.blockedUser.deleteMany({
     where: { OR: [{ blockerTag: { in: candidates } }, { blockedTag: { in: candidates } }] },
+  })
+  // Laporan yang menyebut user ini (sebagai pelapor ATAU terlapor) ikut hilang:
+  // detailnya sudah tidak bisa ditindak setelah akunnya tidak ada, dan menyimpan
+  // pasangan ter-seal setelah penghapusan melanggar janji "hapus jejak".
+  await prisma.report.deleteMany({
+    where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] },
   })
 }
 

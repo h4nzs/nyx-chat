@@ -1015,8 +1015,9 @@ senyap kalau tidak dipantau** — karena itu metriknya wajib ada di dashboard.
 **Pembersihan basis data.** Cron `jobs/systemSweeper.ts` (00:00) dan endpoint
 manual `POST /api/admin/cleanup` (header `x-admin-key`) menjalankan **kode yang
 sama** (`jobs/cleanup.ts`): refresh token kadaluarsa/revoked, session key
-kadaluarsa/basi (> 30 hari), dead-man's switch (akun dorman + baris ter-sealnya),
-langganan jatuh tempo → FREE, story kadaluarsa. Setiap langkah diisolasi: satu
+kadaluarsa/basi (> 30 hari), dead-man's switch (akun dorman, baris ter-sealnya,
+lampiran R2 lewat ledger, dan backup `.nyxbak`), langganan jatuh tempo → FREE,
+story kadaluarsa (media R2 dihapus sebelum barisnya). Setiap langkah diisolasi: satu
 tabel yang gagal tidak menahan langkah lain, dan kegagalannya dilaporkan per
 langkah.
 
@@ -1745,9 +1746,10 @@ dari UI nyata (daftar akun baru → kolom pencarian → hasil tampil) berhasil:
 {status="tagged"} 36`, **tanpa** satu pun request langsung ke
 `/api/users/search` maupun `/api/pir/*` (manifest dan query seluruhnya di dalam
 amplop `message/ohttp-req`). Dua jebakan yang ditemukan saat menyiapkan ini:
-(1) **kunci manifest kedua role harus sama** — klien membandingkan `keyId`, jadi
-dua pasangan ML-DSA berbeda = `PIR_DESYNC` walau `dbRoot` identik (lihat
-`scripts/pir-e2e-keys.ts`); (2) rebuild terjadwal saat query berjalan bisa
+(1) **setiap role harus memakai kunci manifest sendiri** — klien memverifikasi
+tiap manifest dengan kunci yang di-pin per server dan tidak membandingkan
+`keyId`; satu kunci untuk dua role membuat satu kunci menandatangani keduanya
+(lihat `scripts/pir-e2e-keys.ts`); (2) rebuild terjadwal saat query berjalan bisa
 membuat epoch A/B berbeda sesaat — jalankan `pir:snapshot` sebelum menguji, atau
 ulangi pencarian (klien fail-closed, bukan hasil salah).
 

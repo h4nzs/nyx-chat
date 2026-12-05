@@ -94,7 +94,7 @@ Both fail silently on error and degrade to plain on-demand loading. When adding 
 |---|---|
 | `VITE_API_URL` | REST API origin (dev: `http://localhost:4000`) |
 | `VITE_TRANSPORT_URL` | WebTransport origin (dev: `http://localhost:33333`) |
-| `VITE_TRANSPORT_CERT_HASH` | SHA-256 pin for the sidecar cert (dev) |
+| `VITE_TRANSPORT_CERT_HASH` | SHA-256 pin for the sidecar cert (dev and sim prod; empty in real production) |
 | `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key |
 | `VITE_VAPID_PUBLIC_KEY` | Web Push VAPID |
 | `INDEXNOW_API_KEY` | Post-build SEO ping (optional) |

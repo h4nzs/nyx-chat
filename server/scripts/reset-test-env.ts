@@ -88,6 +88,9 @@ async function reset() {
       prisma.device.deleteMany(),
       prisma.authenticator.deleteMany(),
       prisma.blockedUser.deleteMany(),
+      // [AUDIT laporan/media purge] Tabel tanpa FK ke User.
+      prisma.report.deleteMany(),
+      prisma.uploadedObject.deleteMany(),
       prisma.user.deleteMany(),
     ]);
     

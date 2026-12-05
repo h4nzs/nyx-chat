@@ -6,10 +6,10 @@
  * [docs/42 WP2] Manifest shard PIR + kunci penanda tangan ML-DSA-65.
  *
  * Manifest adalah satu-satunya hal yang membuat dua server PIR bisa
- * dibandingkan: klien menolak (`PIR_DESYNC`) bila manifest A dan B berbeda
- * selain `operator`. Karena itu tanda tangan mencakup `operator` dan `keyId`,
- * sedangkan perbandingan antar-server memakai `pirManifestsAgree()` dari
- * `@nyx/shared`.
+ * dibandingkan: klien menolak (`PIR_DESYNC`) bila field data manifest A dan B
+ * berbeda. `operator` dan `keyId` memang berbeda per server dan dikecualikan
+ * dari perbandingan, tetapi keduanya tetap ikut ditandatangani. Perbandingan
+ * antar-server memakai `pirManifestsAgree()` dari `@nyx/shared`.
  *
  * Kunci tidak pernah dibuat otomatis di sini. Operator menyediakan berkas
  * (0600) berisi 32-byte seed atau secret key ML-DSA-65 penuh; kunci publik dan

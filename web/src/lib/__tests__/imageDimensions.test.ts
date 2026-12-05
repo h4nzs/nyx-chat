@@ -24,6 +24,18 @@ describe('readImageDimensions', () => {
     await expect(readImageDimensions('blob:broken')).resolves.toBeNull()
   })
 
+  it('gambar yang tidak pernah selesai → null setelah timeout', async () => {
+    class HangImage {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      decoding = ''
+      set src(_value: string) {}
+    }
+    vi.stubGlobal('Image', HangImage)
+
+    await expect(readImageDimensions('blob:hang', 10)).resolves.toBeNull()
+  })
+
   it('gambar termuat → ukuran intrinsik', async () => {
     class FakeImage {
       onload: (() => void) | null = null

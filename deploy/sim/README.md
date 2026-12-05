@@ -159,8 +159,8 @@ dipublikasikan ke host pada `up.sh` biasa. Klien mencapai relay WSS lewat nginx
 - **Sertifikat WebTransport self-signed dan di-pin.** Mode `dev` membaca
   `VITE_TRANSPORT_CERT_HASH` saat start; mode `prod` membakarnya sebagai build
   arg. Tanpa pin, browser menolak
-  QUIC self-signed. Build produksi mengabaikan pin ini dan memakai sertifikat
-  CA publik.
+  QUIC self-signed. Deployment produksi sungguhan membiarkan variabel ini kosong
+  dan memakai sertifikat CA publik.
 - **nginx me-resolve upstream lewat DNS Docker** (`resolver 127.0.0.11` +
   `proxy_pass` variabel). `docker compose up -d` yang hanya membuat ulang
   `server`/`web` memberi IP baru; tanpa ini edge yang tidak ikut dibuat ulang

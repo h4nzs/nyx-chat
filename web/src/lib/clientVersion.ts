@@ -6,7 +6,7 @@
  * [R2 2026-10-15] Satu sumber kebenaran untuk header versi klien.
  *
  * Kenapa modul terpisah, bukan konstanta di dalam `lib/api.ts`: ada beberapa
- * jalur REST yang **tidak** lewat `api()`/`apiUpload()` — alat WebMCP di
+ * jalur REST yang **tidak** lewat `api()` — alat WebMCP di
  * `main.tsx`, pembersihan sesi server di `nukeProtocol.ts`, dan proksi gambar di
  * `LinkPreviewCard.tsx`. Modul kecil tanpa dependensi membuat semuanya memakai
  * nilai yang sama tanpa risiko siklus impor (`nukeProtocol` ↔ `api` keduanya

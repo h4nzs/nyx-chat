@@ -223,11 +223,14 @@ Sekarang dua tombol di modul Data → Settings menutupnya:
 `backupRestore.ts`) dipakai jalur export **dan** restore, jadi arsip yang dibuat
 di satu tempat tidak bisa gagal dibuka karena beda aturan normalisasi.
 
-**Hapus saat akun dihapus.** `DELETE /api/users/me` (langkah 1b di
-`server/src/routes/users.ts`) menurunkan kunci objek lewat
-`deriveBackupObjectKey(env.backupKeySecret, userId)` lalu menghapusnya. Ini tidak
-opsional: kunci objek sengaja **tidak** memuat userId, jadi filter lampiran
-berbasis prefix `${userId}-` tidak pernah bisa menyapunya.
+**Hapus saat akun dihapus.** `purgeUserCloudObjects`
+(`server/src/utils/uploadsLedger.ts`) menghapus lampiran lewat ledger, lalu
+menurunkan kunci objek backup lewat `deriveBackupObjectKey(env.backupKeySecret,
+userId)` dan menghapusnya. Dipakai `DELETE /api/users/me` **dan** dead-man
+switch (`jobs/systemSweeper.ts`) supaya kedua jalur pemusnahan akun menyapu
+jumlah objek yang sama. Ini tidak opsional: kunci objek sengaja **tidak** memuat
+userId, jadi filter lampiran berbasis prefix `${userId}-` tidak pernah bisa
+menyapunya.
 
 **Hapus saat wipe.** `executeLocalWipe` memanggil `deleteCloudBackup()` **sebelum**
 `/api/auth/logout-all` (endpoint `DELETE` butuh sesi hidup; setelah logout objek di

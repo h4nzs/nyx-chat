@@ -5,6 +5,8 @@
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma.js';
 import { purgeSealedUserRows } from '../utils/routingIdentity.js';
+// [AUDIT media purge] Dead-man switch juga menghapus objek R2 lewat ledger.
+import { deleteObjectsAndForget, purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js';
 import { runCleanup } from './cleanup.js';
 import { runWithJobLock } from '../utils/jobLock.js';
 // [docs/30 WS-G] Metrik event-only untuk sweeper: durasi, hasil, jumlah baris
@@ -30,8 +32,11 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
   try {
     // Semua logika ada di `jobs/cleanup.ts` (satu implementasi, teruji perilaku);
     // di sini hanya pengikatan ke Prisma nyata, metrik, dan log.
+    const ledgerDb = prisma as unknown as UploadLedgerDb;
     const report = await runCleanup(prisma, {
       now,
+      purgeObjects: (userId) => purgeUserCloudObjects(ledgerDb, userId),
+      deleteObjects: (keys) => deleteObjectsAndForget(ledgerDb, keys),
       purgeUser: (userId) => purgeSealedUserRows(prisma, userId),
       log: (message) => console.log(message),
     });

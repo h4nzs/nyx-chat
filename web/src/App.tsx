@@ -51,6 +51,7 @@ import { ServerDownPage } from './pages/ServerDownPage'; // statis (bukan lazy):
 import { ClientVersionRequiredPage } from './pages/ClientVersionRequiredPage';
 import { reportKtAvailable, reportKtUnavailable } from './lib/ktAvailability';
 import { api } from './lib/api';
+import { applyDocumentTheme } from '@utils/theme';
 
 // ConfirmModal sengaja statis, bukan lazy: dialog konfirmasi 54 baris ini
 // tidak layak jadi chunk sendiri, dan selama ia lazy jalur `showConfirm` ->
@@ -678,13 +679,7 @@ const AppContent = () => {
   }, [user, hasRestoredKeys]);
 
   useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.remove('light', 'dark');
-    root.classList.add(theme);
-    root.dataset.accent = accent;
-    root.style.colorScheme = theme;
-    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (themeColor) themeColor.content = theme === 'dark' ? '#0f172a' : '#f0f2f5';
+    applyDocumentTheme(theme, accent);
   }, [theme, accent]);
 
   // 4. Visibility Change Handler

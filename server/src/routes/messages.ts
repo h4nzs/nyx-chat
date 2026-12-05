@@ -5,7 +5,7 @@ import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 import { sendJsonToUser } from '../network/redisBridge.js';
-import { TransportOpCode } from '@nyx/shared';
+import { TransportOpCode, MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared';
 import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js'
 import { ApiError } from '../utils/errors.js'
 import { deleteR2File } from '../utils/r2.js'
@@ -30,7 +30,15 @@ import { applyGroupReleaseJitter } from '../utils/releaseJitter.js'
 // pesan view-once supaya barisnya bisa dihapus saat semua membuka.
 import { recordViewOnceRecipients, type ViewOnceRecipientDb } from '../utils/viewOnceRecipients.js'
 // [AUDIT P18-03] Baca pesan wajib bukti peserta server (UHC/receipt/SessionKey).
-import { canReadConversation, type ReadableConversationDb } from '../utils/conversationParticipants.js'
+import {
+  canReadConversation,
+  filterConversationParticipants,
+  type ConversationParticipantDb,
+  type ReadableConversationDb,
+} from '../utils/conversationParticipants.js'
+// [AUDIT message authz] Bucket per akun untuk jalur REST (paritas realtime).
+import { consumeRestChatRateLimit } from '../utils/chatRateLimit.js'
+import { redisClient } from '../lib/redis.js'
 
 const router: Router = Router()
 router.use(requireAuth)
@@ -219,7 +227,9 @@ router.post('/', zodValidate({
     content: z.string().max(20000).optional().nullable(),
     sessionId: z.string().optional().nullable(),
     tempId: z.union([z.string(), z.number()]).optional(),
-    expiresIn: z.number().optional().nullable(),
+    // [AUDIT TTL] Maksimum 14 hari — sama dengan default store-and-forward.
+    // Nilai ekstrem/NaN ditolak di sini (400), bukan menjadi Invalid Date/500.
+    expiresIn: z.number().int().positive().max(MAX_MESSAGE_TTL_SECONDS).optional().nullable(),
     isViewOnce: z.boolean().optional(),
     // [AUDIT F-03] Blind-delete token WAJIB ikut jalur REST supaya pesan yang
     // dikirim lewat sini tetap bisa di-unsend/dihapus (paritas dengan jalur WT,
@@ -229,17 +239,24 @@ router.post('/', zodValidate({
     // ter-seal) dan pseudonym pengirim grup (opaque, tanpa userId).
     repliedToId: z.string().min(1).max(128).optional(),
     senderPseudonym: z.string().min(1).max(128).optional(),
-    // Cap sama dengan jalur WebTransport: mencegah amplifikasi relay via REST
-    targetRecipients: z.array(z.string()).max(500).optional(),
+    // Cap + bentuk ID sama dengan jalur WebTransport: mencegah amplifikasi
+    // relay dan string sampah yang lolos ke query.
+    targetRecipients: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(500).optional(),
     // [T3b] Delivery tokens (dual-write saat invite relay) — jalur REST fallback
     // [T3b] Key = userId, value = token (Zod 4: argumen pertama z.record = schema KEY).
-    targetDeliveryTokens: z.record(z.string().min(1), z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional()
+    targetDeliveryTokens: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional()
   }).refine(data => data.content, { message: "Message must contain content" })
 }), async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const senderId = req.user.id
     const { conversationId, content, sessionId, tempId, expiresIn, isViewOnce, deleteSecret, repliedToId, senderPseudonym } = req.body
+
+    // [AUDIT message authz] Bucket per akun sebelum menyentuh DB. Limiter umum
+    // per-IP tidak membatasi satu akun yang berpindah IP/proxy.
+    if (!await consumeRestChatRateLimit(redisClient, senderId)) {
+      return res.status(429).json({ error: 'CHAT_RATE_LIMIT' })
+    }
 
     // HITUNG TTL (Umur Pesan di Server)
     // Jika tidak ada expiresIn, set otomatis dihancurkan dalam 14 Hari (Store-and-Forward rules).
@@ -265,15 +282,36 @@ router.post('/', zodValidate({
       throw new ApiError(404, 'Conversation not found')
     }
 
+    // [AUDIT message authz] UUID bukan capability tulis. Tanpa gate ini siapa pun
+    // yang tahu conversationId bisa menyimpan pesan, dan anggota grup yang sudah
+    // di-kick tetap bisa menulis. 404 agar non-peserta tidak mendapat oracle.
+    const canWrite = await canReadConversation(
+      prisma as unknown as ReadableConversationDb,
+      conversationId,
+      senderId,
+    )
+    if (!canWrite) {
+      throw new ApiError(404, 'Conversation not found')
+    }
+
     // [AUDIT 2026-10-24] Cap penerima = aturan yang sama dengan jalur realtime
     // (`utils/guestPolicy.ts`): guest hanya boleh menyebut sedikit penerima,
     // karena identitasnya bisa dibuat berulang tanpa biaya. Diperiksa SEBELUM
     // insert supaya pesan yang tidak boleh direlay tidak tersimpan.
-    const targetRecipients = req.body.targetRecipients as string[] | undefined
+    const requestedRecipients = req.body.targetRecipients as string[] | undefined
     const recipientCap = maxRecipientsFor(senderId)
-    if (Array.isArray(targetRecipients) && targetRecipients.length > recipientCap) {
+    if (Array.isArray(requestedRecipients) && requestedRecipients.length > recipientCap) {
       throw new ApiError(400, `Too many recipients (max ${recipientCap})`)
     }
+    // [AUDIT message authz] Hanya relay ke peserta yang bisa dibuktikan server.
+    // Daftar dari klien tidak boleh dipakai untuk menyemprot id sembarang.
+    const targetRecipients = Array.isArray(requestedRecipients)
+      ? await filterConversationParticipants(
+          prisma as unknown as ConversationParticipantDb,
+          conversationId,
+          requestedRecipients,
+        )
+      : undefined
 
     // SIMPAN KE "KANTOR POS" SEMENTARA
     // [docs/28 Tier 2 — B1] seq atomik per-conversation (urutan tak lagi dari
@@ -423,14 +461,16 @@ router.delete('/:id', async (req, res, next) => {
           console.log('[R2] Deleting blind attachment:', sanitizeForLog(safeR2Key));
           try {
              await deleteR2File(safeR2Key);
+             // [AUDIT media purge] Objek sudah hilang; baris ledger-nya juga.
+             await prisma.uploadedObject.deleteMany({ where: { objectKey: safeR2Key } });
           } catch (err) {
              const errorMessage = err instanceof Error ? err.message : String(err);
              console.error('[R2] Failed to delete blind file:', sanitizeForLog(safeR2Key), ':', sanitizeForLog(errorMessage));
              // [AUDIT P18-02] Baris ciphertext sengaja TIDAK dihapus di sini:
              // melaporkan 500 sambil menghapus pesan adalah kehilangan data yang
-             // tak terlihat. Baris itu ikut `expiresAt` (≤14 hari); objek R2 yang
-             // yatim tidak bisa dicari server (r2Key hidup di dalam ciphertext),
-             // jadi sapuannya tetap lifecycle rule bucket (docs/09 §R2).
+             // tak terlihat. Baris ledger sengaja juga TIDAK dilepas (di atas),
+             // jadi purge akun / sweeper masih bisa menemukan blob yang gagal
+             // dihapus ini; lifecycle rule bucket tetap lapisan terakhir.
              return res.status(500).json({ error: 'Failed to delete file from storage' });
           }
        }

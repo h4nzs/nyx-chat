@@ -91,6 +91,9 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
   BlockedUser: [{ field: 'createdAt', ...ACTIVITY }],
   MessageViewOnceOpen: [{ field: 'openedAt', ...ACTIVITY }],
   MessageViewOnceRecipient: [{ field: 'createdAt', ...ACTIVITY }],
+  // [AUDIT media purge] Waktu unggah tidak diperlukan presisi (hanya untuk
+  // retensi/cleanup); potong seperti metadata aktivitas lain.
+  UploadedObject: [{ field: 'createdAt', ...ACTIVITY }],
 };
 
 /** Model yang waktu `expiresAt`-nya diturunkan di route, bukan di sini. */
@@ -110,6 +113,9 @@ export const TEMPORAL_EXCEPTIONS: Record<string, Record<string, string>> = {
   },
   Conversation: {
     groupTokenExpiresAt: 'diturunkan dari waktu rotasi era + TTL; memotongnya memisahkan TTL dari rotasi',
+  },
+  Report: {
+    createdAt: 'waktu laporan dipakai operator untuk menindak abuse; pelapor/terlapor tersimpan ter-seal, jadi presisi tidak mengidentifikasi user',
   },
 };
 

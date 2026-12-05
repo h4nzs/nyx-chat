@@ -28,11 +28,11 @@ export default function ReportBugModal({ onClose }: Props) {
     const toastId = toast.loading(t('modals:report.sending_toast'));
 
     try {
-      const deviceInfo = `${navigator.platform} - ${navigator.userAgent}`;
-
+      // [AUDIT laporan] Device info tidak lagi dikirim: server menyimpan detail
+      // laporan ter-seal dan webhook pihak ketiga hanya menerima id opaque.
       await api('/api/reports', {
         method: 'POST',
-        body: JSON.stringify({ title, description, deviceInfo })
+        body: JSON.stringify({ title, description })
       });
 
       toast.success(t('modals:report.success_bug'), { id: toastId });

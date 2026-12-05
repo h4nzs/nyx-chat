@@ -15,7 +15,8 @@
  *     lewat XOR-PIR dan memilih record yang `ix`-nya cocok; tidak ada filter
  *     yang perlu diunduh.
  *  3. Manifest shard — ditandatangani ML-DSA-65. Dua server harus menyajikan
- *     manifest yang sama (kecuali `operator`), atau klien menolak (`PIR_DESYNC`).
+ *     field data yang sama; `operator` dan `keyId` memang per server, jadi
+ *     keduanya dikecualikan dari perbandingan (`PIR_DESYNC` bila field data beda).
  *
  * Validasi di sini sengaja manual, bukan zod: modul ini dipakai di bundel prod
  * dengan CSP tanpa `unsafe-eval`, dan aturan "zod jitless" hanya berlaku pada

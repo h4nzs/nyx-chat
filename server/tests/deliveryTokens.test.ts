@@ -56,7 +56,7 @@ test('format token: 43-char base64url (256-bit), konsisten di shared & server sc
   const shared = read('../../packages/shared/src/schemas.ts');
   assert.match(
     shared,
-    /targetDeliveryTokens:\s*z\.record\(z\.string\(\)\.min\(1\),\s*z\.string\(\)\.regex\(\/\^\[A-Za-z0-9_-\]\{43\}\$\/\)\)/,
+    /targetDeliveryTokens:\s*z\.record\([^,]+,\s*z\.string\(\)\.regex\(\/\^\[A-Za-z0-9_-\]\{43\}\$\/\)\)/,
     'MessageSendPayloadSchema memvalidasi token 43-char'
   );
   const schemes = read('../src/utils/conversationSchemas.ts');

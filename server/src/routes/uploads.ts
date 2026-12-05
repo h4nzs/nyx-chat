@@ -13,6 +13,8 @@ import {
   resolveUploadPolicy,
   validateUploadSize,
 } from '../utils/uploadLimits.js'
+// [AUDIT media purge] Catat kepemilikan objek (key acak tanpa userId).
+import { registerUploadedObject, type UploadLedgerDb } from '../utils/uploadsLedger.js'
 
 const router: Router = Router()
 
@@ -93,6 +95,15 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
     // lampiran tidak mengaitkan seluruh file ke akun, dan jenis media hanya
     // diketahui klien. Kepemilikan dibuktikan token HMAC (bukan bentuk key).
     const key = buildObjectKey(targetFolder)
+
+    // [AUDIT media purge] Tanpa baris ini, hapus akun / dead-man switch tidak
+    // punya cara menemukan blob ini (key tidak memuat userId). Gagal mencatat =
+    // jangan terbitkan URL: objek tanpa pemilik akan abadi di bucket.
+    await registerUploadedObject(prisma as unknown as UploadLedgerDb, {
+      ownerId: req.user!.id,
+      objectKey: key,
+      folder: targetFolder,
+    })
 
     // [FIX] Force Content-Type to octet-stream because file is ENCRYPTED
     // We pass both urlTtl (link expiry) and deleteAt (file metadata expiry)

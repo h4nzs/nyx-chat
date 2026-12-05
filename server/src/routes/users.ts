@@ -36,7 +36,6 @@ import {
 } from '../utils/routingIdentity.js';
 // [docs/31 §31.6b] Kunci objek backup akun (HMAC tanpa userId) — dihapus saat
 // akun dihapus, lihat langkah 1b di DELETE /me.
-import { deriveBackupObjectKey } from '../utils/backupObject.js';
 // [docs/35 Fase 4d] Snapshot PIR dibangun dari baris User + Device: setiap
 // penulisan yang terlihat di pencarian menandai generasi supaya job interval
 // (3 menit) membangun ulang, bukan menunggu cron harian.
@@ -44,6 +43,12 @@ import { markPirSnapshotDirty } from '../pir/dirty.js';
 // [docs/30 §30.5 WS-A] Rotasi kunci identitas → entri log KT (verifikasi kepemilikan identifier).
 import { identityKeysChanged, publishIdentityKeyChange } from '../utils/ktIdentityLog.js';
 import { evaluateSearchOprf, isSearchOprfEnabled } from '../utils/searchOprf.js';
+// [AUDIT media purge] Ledger objek R2: hapus lampiran berdasarkan kepemilikan
+// server, bukan daftar key dari klien.
+import { purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js';
+// [AUDIT me/keys] Payload encryptedPrivateKeys wajib divalidasi + benar-benar
+// ditulis (dulu skema membuang field-nya sehingga update diam-diam hilang).
+import { toEncryptedPrivateKeyPatch, validateEncryptedPrivateKeysPayload } from '../utils/encryptedKeysSync.js';
 
 const router: Router = Router()
 router.use(requireAuth)
@@ -408,6 +413,10 @@ router.put('/me/keys',
     body: z.object({
       pqPublicKey: validateKey(1216),
       signingKeyV2: validateKey(1952),
+      // [AUDIT me/keys] Salinan bundle kunci privat terenkripsi password.
+      // Sebelumnya handler membacanya tetapi skema tidak mendaftarkannya, jadi
+      // zod membuang field dan kolom device tidak pernah berubah.
+      encryptedPrivateKeys: z.string().min(1).max(100_000).optional(),
       // [docs/30 §30.5 WS-A] Identifier mentah Argon2id (base64url 32 byte) untuk
       // entri log saat kunci identitas berubah; opsional (klien lama tetap jalan).
       usernameHash: z.string().regex(base64UrlRegex, { message: 'Invalid identifier format.' }).optional()
@@ -423,6 +432,7 @@ router.put('/me/keys',
       if (!deviceId) throw new ApiError(400, 'Device ID missing from session.')
 
       const { pqPublicKey, signingKeyV2, encryptedPrivateKeys, usernameHash } = req.body
+      const encryptedKeysPayload = validateEncryptedPrivateKeysPayload(encryptedPrivateKeys)
 
       // [docs/30 §30.5 WS-A] Material identitas SEBELUM update — dasar keputusan
       // "kunci benar-benar berubah" (upload ulang yang sama bukan rotasi).
@@ -442,7 +452,7 @@ router.put('/me/keys',
         data: {
             pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
             signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
-            encryptedPrivateKey: encryptedPrivateKeys ? Buffer.from(encryptedPrivateKeys, 'utf8') : undefined,
+            ...(encryptedKeysPayload ? toEncryptedPrivateKeyPatch(encryptedKeysPayload) : {}),
             fingerprint: fingerprint || undefined,
             // [docs/28 Tier 1.5] anchor disimpan sebagai TAG (bukan nilai mentah).
             installationTag: installationId ? deviceInstallationTag(installationId) : undefined
@@ -494,14 +504,13 @@ router.post('/me/complete-onboarding', async (req, res, next) => {
 // DELETE account (Me)
 router.delete('/me', zodValidate({
   body: z.object({
-    password: z.string(),
-    fileKeys: z.array(z.string()).optional()
+    password: z.string()
   })
 }), async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const userId = req.user.id
-    const { password, fileKeys } = req.body
+    const { password } = req.body
 
     const user = await prisma.user.findUnique({ where: { id: userId } })
     if (!user) throw new ApiError(404, 'User not found')
@@ -509,32 +518,17 @@ router.delete('/me', zodValidate({
     const ok = await verifyPassword(password, user.passwordHash)
     if (!ok) throw new ApiError(401, 'Invalid password')
 
-    // 1. Delete R2 files if any
-    if (fileKeys && fileKeys.length > 0) {
-      const { deleteR2Files } = await import('../utils/r2.js')
-      // Correctly filter keys that belong to this user. 
-      // Key format: folder/userId-nanoid.ext
-      const userFileKeys = fileKeys.filter((k: string) => {
-        const parts = k.split('/');
-        const fileName = parts.length > 1 ? parts[1] : parts[0];
-        return !!fileName && fileName.startsWith(`${userId}-`);
-      });
-
-      if (userFileKeys.length > 0) {
-        await deleteR2Files(userFileKeys).catch(err => console.error('[R2] Cleanup failed:', err))
-      }
-    }
-
-    // 1b. [docs/31 §31.6b] Hapus objek backup awan milik akun.
-    // Attachment punya prefix `${userId}-` sehingga ikut daftar `fileKeys`,
-    // tetapi kunci backup sengaja TIDAK memuat userId (HMAC) — jadi ia tidak
-    // akan pernah tercakup filter di atas dan harus dihapus eksplisit. Tanpa
-    // langkah ini salinan terenkripsi tetap tinggal di R2 setelah akun dihapus.
-    {
-      const { deleteR2Files } = await import('../utils/r2.js')
-      const backupKey = deriveBackupObjectKey(env.backupKeySecret, userId)
-      await deleteR2Files([backupKey]).catch(err => console.error('[R2] Backup cleanup failed:', err))
-    }
+    // 1. [AUDIT media purge] Hapus SEMUA objek awan milik akun: lampiran lewat
+    // ledger + backup `.nyxbak` (key HMAC tanpa userId). Dulu klien mengirim
+    // `fileKey` (kunci dekripsi) dan server menyaring nama berprefix
+    // `${userId}-` — filter yang tidak pernah cocok lagi sejak key objek
+    // menjadi `<folder>/<uuid>`, dan daftar dari klien tidak lengkap untuk 1:1
+    // (senderId null).
+    //
+    // Sengaja TIDAK ditelan: bila R2 gagal, akun belum dihapus dan user bisa
+    // mengulang. Menghapus akun lebih dulu akan menghilangkan satu-satunya
+    // pemetaan kepemilikan objek dan meninggalkan blob yatim selamanya.
+    await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
 
     // 2. Bersihkan tabel milik user yang TIDAK lagi punya FK cascade
     // [docs/28 D8/D9]: Story (authorTag) & BlockedUser (blockerTag/blockedTag).

@@ -61,16 +61,20 @@ import {
   recordViewOnceRecipients,
   type ViewOnceRecipientDb,
 } from '../utils/viewOnceRecipients.js';
-import { upsertMembership, type MembershipPrisma } from '../utils/routingIdentity.js';
+import { tagCandidates, upsertMembership, type MembershipPrisma } from '../utils/routingIdentity.js';
 // [AUDIT 2026-10-31 — F-02/F-11] Otorisasi tulis baris SYSTEM lewat realtime.
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js';
 // [AUDIT PASS 2 — REG-2/N-02] Bukti peserta di-scope PER percakapan (bukan
 // union peer global, yang kosong untuk 1:1 dan untuk pembuat grup).
 import {
+  canReadConversation,
   filterConversationParticipants,
   isConversationParticipant,
   type ConversationParticipantDb,
+  type ReadableConversationDb,
 } from '../utils/conversationParticipants.js';
+// [AUDIT media purge] Unsend juga memusnahkan blob R2, bukan hanya baris DB.
+import { deleteR2File } from '../utils/r2.js';
 import { applyGroupReleaseJitter } from '../utils/releaseJitter.js';
 // [docs/28 Tier 4] identitas pengirim at-rest: pseudonym klien dipakai apa
 // adanya, selain itu userId disimpan TER-SEAL dan dibuka lagi di jalur baca.
@@ -304,14 +308,17 @@ export async function handleChatMessage(
     return;
   }
 
-  const { conversationId, content, sessionId, tempId, expiresAt, isViewOnce, pushPayloads, repliedToId, targetRecipients, deleteSecret, senderPseudonym, targetDeliveryTokens } = validatedPayload;
+  const { conversationId, content, sessionId, tempId, expiresAt, isViewOnce, pushPayloads, repliedToId, deleteSecret, senderPseudonym, targetDeliveryTokens } = validatedPayload;
+  // `targetRecipients` asli dari payload dipakai sebagai kandidat; daftar yang
+  // benar-benar direlay diturunkan di bawah dari bukti peserta server.
+  const rawTargetRecipients = validatedPayload.targetRecipients;
 
   // [AUDIT 2026-10-24] Cap penerima diperiksa SEBELUM insert: pesan yang tidak
   // boleh direlay tidak perlu disimpan (dulu >500 tersimpan lalu hanya dapat
   // ACK error). Guest dibatasi lebih ketat — burner = satu lawan bicara.
   const recipientCap = maxRecipientsFor(userId);
-  if (Array.isArray(targetRecipients) && targetRecipients.length > recipientCap) {
-    console.warn('[Security] User', sanitizeForLog(userId), 'attempted to send message to', targetRecipients.length, 'recipients (max', recipientCap, ')');
+  if (Array.isArray(rawTargetRecipients) && rawTargetRecipients.length > recipientCap) {
+    console.warn('[Security] User', sanitizeForLog(userId), 'attempted to send message to', rawTargetRecipients.length, 'recipients (max', recipientCap, ')');
     if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: `Too many recipients (max ${recipientCap})` });
     return;
   }
@@ -352,6 +359,31 @@ export async function handleChatMessage(
       if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: "Conversation not found" });
       return;
     }
+
+    // [AUDIT message authz] Bukti peserta SEBELUM insert. Sebelumnya hanya
+    // keberadaan conversation yang diperiksa, sehingga siapa pun yang tahu id
+    // percakapan bisa menulis, dan anggota grup yang sudah di-kick tetap bisa
+    // mengirim. ACK error (bukan hening) supaya klien berhenti retry.
+    const canWrite = await canReadConversation(
+      ctx.prisma as unknown as ReadableConversationDb,
+      conversationId,
+      userId,
+    ).catch(() => false);
+    if (!canWrite) {
+      if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: "Conversation not found" });
+      return;
+    }
+
+    // [AUDIT message authz] Saring target relay ke peserta percakapan yang bisa
+    // dibuktikan server. Tanpa ini satu payload bisa menyemprot event ke 500 id
+    // sembarang (amplifikasi relay + spam).
+    const targetRecipients = Array.isArray(rawTargetRecipients)
+      ? await filterConversationParticipants(
+          ctx.prisma as unknown as ConversationParticipantDb,
+          conversationId,
+          rawTargetRecipients,
+        ).catch(() => [] as string[])
+      : undefined;
 
     // [docs/28 Tier 2 — B1] Urutan pesan ditetapkan server lewat seq atomik
     // per-conversation. `reserveMessageSeq` + `create` berada dalam SATU
@@ -614,6 +646,21 @@ export async function handleKeySync(
          if (!await ctx.checkRateLimit(userId, 'session_request_key', 20, 60)) return;
 
          if (targetId) {
+             // [AUDIT session:request_key] `targetId` datang dari payload; tanpa
+             // bukti peserta event permintaan kunci bisa dikirim ke id sembarang
+             // (spam + membocorkan aktivitas ke orang yang tidak berhubungan).
+             // Requester juga harus peserta percakapan yang disebut.
+             const participantDb = ctx.prisma as unknown as ConversationParticipantDb;
+             const [requesterIsParticipant, targetIsParticipant] = await Promise.all([
+               isConversationParticipant(participantDb, conversationId, userId).catch(() => false),
+               isConversationParticipant(participantDb, conversationId, targetId).catch(() => false),
+             ]);
+             if (!requesterIsParticipant || !targetIsParticipant) {
+               console.warn('[Security] session:request_key ditolak — requester/target bukan peserta:', sanitizeForLog(userId));
+               await emitEventToUser(ctx, userId, 'session:request_key_failed', { sessionId, targetId: 'UNAUTHORIZED', reason: 'Not a conversation participant' });
+               break;
+             }
+
              const me = await ctx.prisma.user.findUnique({ where: { id: userId }, include: { devices: { where: { id: deviceId } } } });
              const meDevice = me?.devices[0];
 
@@ -890,10 +937,10 @@ export async function handleKeySync(
        }
 
         case 'message:unsend': {
-          const { messageId, conversationId, targetRecipients, deleteSecret } = data as { messageId: string, conversationId: string, targetRecipients?: string[], deleteSecret?: string };
+          const { messageId, conversationId, targetRecipients, deleteSecret, r2Key } = data as { messageId: string, conversationId: string, targetRecipients?: string[], deleteSecret?: string, r2Key?: string };
           if (!messageId || !conversationId) return;
           const msg = await ctx.prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true, senderId: true, deleteSecret: true } });
-          if (!msg || msg.conversationId !== conversationId) return;
+          if (msg && msg.conversationId !== conversationId) return;
 
           // Authorization: pengirim pesan ATAU pemegang deleteSecret (blind auth) yang boleh unsend.
           // Pesan 1:1 disimpan dengan senderId null (Opaque Mailbox), jadi proof via deleteSecret.
@@ -901,25 +948,56 @@ export async function handleKeySync(
           // isSender tidak bisa dipakai untuk grup; deleteSecret-only (keputusan 26.7.2).
           // [docs/28 Tier 4] bandingkan dengan nilai yang sudah DIBUKA (jalur
           // fallback lama menyimpan userId ter-seal).
-          const openedSenderId = await openSenderId(msg.senderId);
-          const isSender = openedSenderId !== null && openedSenderId === userId;
-          const hasValidSecret = typeof deleteSecret === 'string' && !!msg.deleteSecret && credentialTokenMatches(msg.deleteSecret, deleteSecret);
-          if (!isSender && !hasValidSecret) {
-            console.warn('[Security] Unauthorized unsend attempt by', sanitizeForLog(userId), 'for message', sanitizeForLog(messageId));
-            return;
+          let openedSenderId: string | null = null;
+          if (msg) {
+            openedSenderId = await openSenderId(msg.senderId);
+            const isSender = openedSenderId !== null && openedSenderId === userId;
+            const hasValidSecret = typeof deleteSecret === 'string' && !!msg.deleteSecret && credentialTokenMatches(msg.deleteSecret, deleteSecret);
+            if (!isSender && !hasValidSecret) {
+              console.warn('[Security] Unauthorized unsend attempt by', sanitizeForLog(userId), 'for message', sanitizeForLog(messageId));
+              return;
+            }
           }
           // [T1] deletedBy pada notifikasi = pseudonym bila ada (jangan bocorkan
           // akun pengirim unsend ke penerima).
           const deletedBy = openedSenderId ?? userId;
 
-          await ctx.prisma.message.delete({ where: { id: messageId } });
+          // [AUDIT media purge] Hapus blob R2 lewat ledger (kepemilikan server).
+          // Jalur REST `DELETE /api/messages/:id` sudah melakukan ini untuk
+          // klien online; handler ini menutup unsend yang diantrekan offline.
+          if (msg && typeof r2Key === 'string' && r2Key.length > 0) {
+            const owned = await ctx.prisma.uploadedObject.findFirst({
+              where: { objectKey: r2Key, ownerTag: { in: await tagCandidates(userId) } },
+              select: { id: true },
+            }).catch(() => null);
+            if (owned) {
+              try {
+                await deleteR2File(r2Key);
+                // Baris ledger hanya dilepas setelah objek benar-benar hilang;
+                // kalau R2 gagal, purge akun masih bisa menemukan blob ini.
+                await ctx.prisma.uploadedObject.deleteMany({ where: { objectKey: r2Key } }).catch(() => {});
+              } catch (e) {
+                console.warn('[R2] unsend delete failed:', sanitizeForLog(String(e)));
+              }
+            }
+          }
+
+          // deleteMany: idempoten — REST bisa sudah lebih dulu menghapus baris.
+          await ctx.prisma.message.deleteMany({ where: { id: messageId } });
 
          // Notify recipients about the unsend (Opaque Mailbox: explicit targetRecipients from client)
-         const recipients = Array.isArray(targetRecipients) && targetRecipients.length > 0
+         const requested = Array.isArray(targetRecipients) && targetRecipients.length > 0
            ? targetRecipients
            : (openedSenderId ? [openedSenderId] : []);
-         for (const targetId of recipients) {
-           if (typeof targetId === 'string' && targetId !== userId) {
+         const participants = new Set(
+           await filterConversationParticipants(
+             ctx.prisma as unknown as ConversationParticipantDb,
+             conversationId,
+             requested,
+           ).catch(() => [] as string[])
+         );
+         for (const targetId of requested) {
+           if (typeof targetId === 'string' && targetId !== userId && participants.has(targetId)) {
              await emitEventToUser(ctx, targetId, 'message:deleted_remotely', { messageId, conversationId, deletedBy });
            }
          }

@@ -225,6 +225,25 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
       // 1. Hapus dari UI dan Local Vault secara instan
       removeMessage(message.conversationId, message.id);
 
+      // Metadata lampiran: URL objek + token kepemilikan dari presign.
+      let r2Key: string | undefined;
+      let keyToken: string | undefined;
+      let targetUrl = message.fileUrl;
+      try {
+          if (message.content && message.content.startsWith('{')) {
+              const metadata = JSON.parse(message.content) as { url?: string; keyToken?: string };
+              if (metadata.url) targetUrl = metadata.url;
+              keyToken = metadata.keyToken;
+          }
+      } catch (_e) {}
+      if (targetUrl && !targetUrl.startsWith('blob:')) {
+          try {
+              r2Key = new URL(targetUrl).pathname.substring(1) || undefined;
+          } catch (e) {
+              console.error("Failed to parse file URL for deletion:", e);
+          }
+      }
+
       // Hanya kirim instruksi hapus ke server dan lawan bicara JIKA ini pesan milik kita
       if (mine) {
           // 2. E2EE TOMBSTONE: Selalu enqueue agar terkirim saat online kembali
@@ -234,33 +253,28 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
               isSilent: true
           });
 
-          // 3. Beritahu Server untuk memusnahkannya (jika pesan masih nyangkut/belum dibaca) — hanya jika connected
-const socket = transportClient;
-if (socket?.connected) {
-    const targetRecipients = participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
-    transportClient.sendEvent("message:unsend", { messageId: message.id, conversationId: message.conversationId, targetRecipients, deleteSecret: message.deleteSecret });
-}
-      }
-
-      // 4. Bersihkan file dari Cloudflare R2 (Storage) jika ini adalah file gambar/media
-      let query = '';
-      let targetUrl = message.fileUrl;
-      try {
-          if (message.content && message.content.startsWith('{')) {
-              const metadata = JSON.parse(message.content);
-              if (metadata.url) targetUrl = metadata.url;
+          // 3. Beritahu Server untuk memusnahkan baris + blob (online).
+          // [AUDIT media purge] Rute `/api/uploads/file` tidak ada; jalur yang
+          // benar adalah `DELETE /api/messages/:id` dengan token kepemilikan
+          // objek (pola yang sama dengan hapus multi-pesan di store).
+          if (transportClient?.connected) {
+              const targetRecipients = participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
+              transportClient.sendEvent("message:unsend", {
+                  messageId: message.id,
+                  conversationId: message.conversationId,
+                  targetRecipients,
+                  deleteSecret: message.deleteSecret,
+                  r2Key,
+              });
           }
-      } catch (e) {}
 
-      if (targetUrl && !targetUrl.startsWith('blob:')) {
-          try {
-              const url = new URL(targetUrl);
-              const key = url.pathname.substring(1);
-              if (key) query = `?r2Key=${encodeURIComponent(key)}`;
-              // Panggil API hanya untuk hapus objek storage, bukan hapus pesan DB
-              api(`/api/uploads/file${query}`, { method: 'DELETE' }).catch(() => {});
-          } catch (e) {
-              console.error("Failed to parse file URL for deletion:", e);
+          if (r2Key) {
+              let query = `?r2Key=${encodeURIComponent(r2Key)}`;
+              if (keyToken) query += `&r2KeyToken=${encodeURIComponent(keyToken)}`;
+              api(`/api/messages/${message.id}${query}`, {
+                  method: 'DELETE',
+                  headers: message.deleteSecret ? { 'X-Delete-Token': message.deleteSecret } : undefined,
+              }).catch(() => {});
           }
       }
     });

@@ -319,7 +319,7 @@ test('CORS: nama header versi di klien web == yang dibaca server', () => {
   const literal = /CLIENT_VERSION_HEADER\s*=\s*'([^']+)'/.exec(webSrc);
   assert.ok(literal, 'CLIENT_VERSION_HEADER tidak ditemukan di web/src/lib/clientVersion.ts');
   assert.equal(literal[1], CLIENT_VERSION_HEADER);
-  // Header yang benar-benar dikirim (dipakai `api()`/`apiUpload()` dan jalur
+  // Header yang benar-benar dikirim (dipakai `api()` dan jalur
   // fetch mandiri) harus lolos preflight — bukan cuma dibaca middleware.
   assert.equal(readAllowedHeaders().includes(literal[1]), true);
 });

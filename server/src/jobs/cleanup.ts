@@ -99,6 +99,9 @@ export interface CleanupDb {
     deleteMany(args?: unknown): Promise<{ count: number }>;
   };
   story: {
+    // [AUDIT media purge] Key media dibaca SEBELUM baris dihapus supaya blob
+    // R2 milik story kedaluwarsa ikut hilang, bukan hanya baris DB-nya.
+    findMany(args?: unknown): Promise<Array<{ mediaObjectKey: string | null }>>;
     deleteMany(args?: unknown): Promise<{ count: number }>;
   };
   // [docs/37 §37.3.2] Mailbox grup: item lewat TTL dihapus job harian.
@@ -112,6 +115,10 @@ export interface CleanupOptions {
   now?: Date;
   /** Bersihkan baris ter-seal milik akun sebelum akunnya dihapus (docs/28 D8/D9). */
   purgeUser?: (userId: string) => Promise<void>;
+  /** [AUDIT media purge] Hapus objek R2 milik akun (ledger) sebelum baris DB. */
+  purgeObjects?: (userId: string) => Promise<unknown>;
+  /** [AUDIT media purge] Hapus objek R2 untuk story kedaluwarsa. */
+  deleteObjects?: (keys: string[]) => Promise<unknown>;
   /** Pencatat: default no-op (test tidak ingin noise, produksi memakai console). */
   log?: (message: string) => void;
 }
@@ -199,6 +206,9 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     for (const user of candidates) {
       if (!isDeadManSwitchDue(user, now)) continue;
       try {
+        // Objek dulu, baris kemudian: kegagalan R2 harus membuat percobaan
+        // berikutnya masih bisa menemukan objeknya (ledger belum dihapus).
+        if (options.purgeObjects) await options.purgeObjects(user.id);
         await purgeUser(user.id);
         await db.user.deleteMany({ where: { id: user.id } });
         report.accounts += 1;
@@ -229,8 +239,19 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     if (deleted.count > 0) log(`[Cleanup] ${deleted.count} item mailbox grup kadaluarsa dihapus.`);
   });
 
-  // 5. Story kadaluarsa: hapus fisik (dulu menumpuk selamanya; audit temuan #9).
+  // 5. Story kadaluarsa: hapus media R2 lalu barisnya (dulu hanya baris DB,
+  // sehingga blob terenkripsi tetap bisa diunduh dari bucket).
   await step('story', async () => {
+    if (options.deleteObjects) {
+      const expired = await db.story.findMany({
+        where: { expiresAt: { lte: now } },
+        select: { mediaObjectKey: true },
+      });
+      const keys = expired
+        .map((row) => row.mediaObjectKey)
+        .filter((key): key is string => typeof key === 'string' && key.length > 0);
+      if (keys.length > 0) await options.deleteObjects(keys);
+    }
     const deleted = await db.story.deleteMany({ where: { expiresAt: { lte: now } } });
     report.stories = deleted.count;
     if (deleted.count > 0) log(`[Cleanup] ${deleted.count} story kadaluarsa dihapus.`);

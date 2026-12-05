@@ -100,6 +100,7 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
       const storyKey = await generateStoryKey();
       
       let mediaUrl: string | undefined = undefined;
+      let mediaObjectKey: string | undefined = undefined;
       let mimeType: string | undefined = undefined;
       let fileKey: string | undefined = undefined;
 
@@ -131,6 +132,9 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
 
         await fetch(presignedRes.uploadUrl, { method: 'PUT', body: encryptedBlob, headers: { 'Content-Type': 'application/octet-stream' } });
         mediaUrl = presignedRes.publicUrl;
+        // [AUDIT media purge] Server menyimpan key objek agar hapus/expiry story
+        // bisa menghapus blob R2 (bukan hanya baris DB).
+        mediaObjectKey = presignedRes.key;
       }
 
       toast.loading(i18n.t('common:story_encrypting', 'Encrypting...'), { id: toastId });
@@ -139,7 +143,7 @@ export const useStoryStore = createWithEqualityFn<StoryState>((set, get) => ({
 
       const response = await api<Story>('/api/stories', {
         method: 'POST',
-        body: JSON.stringify({ encryptedPayload })
+        body: JSON.stringify({ encryptedPayload, mediaObjectKey })
       });
 
       // Save our own key so we can view our own stories

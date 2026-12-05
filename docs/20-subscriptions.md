@@ -30,8 +30,8 @@ flowchart LR
 
 ## 20.3 Reports & admin
 
-- `POST /api/reports/user` and `POST /api/reports` forward to Discord webhooks ("NYX Watchdog" / "NYX Reporter").
-- **Admin console** (`/admin-console`, `AdminDashboard`): `GET /api/admin/system-status` (VPS/DB/R2 metrics), `banned-users`, `ban`/`unban`.
+- `POST /api/reports/user` and `POST /api/reports` store report detail **ter-seal** in `Report`; the Discord webhook receives only the opaque `reportId`, kind, and time (no userId, no device info).
+- **Admin console** (`/admin-console`, `AdminDashboard`): `GET /api/admin/system-status` (VPS/DB/R2 metrics), `banned-users`, `reports`, `ban`/`unban`.
 
 ## 20.4 Files to know
 

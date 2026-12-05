@@ -482,6 +482,10 @@ model Story {
   id               String   @id @default(uuid())
   authorTag        String
   encryptedPayload String   @db.Text
+  // [AUDIT media purge] Key objek R2 media story (null bila story teks saja).
+  // Disimpan server-side supaya hapus manual & expiry bisa menghapus blob,
+  // bukan hanya baris DB. Tanpa userId (key acak dari presign).
+  mediaObjectKey   String?
   // [docs/43 §43.16.3] tanpa @default(now()): diisi `messageTimeBucket()`,
   // dan `expiresAt` = createdAt kasar + 24 jam (selisih tidak membocorkan presisi).
   createdAt        DateTime
@@ -489,4 +493,43 @@ model Story {
 
   @@index([authorTag])
   @@index([expiresAt])
+}
+
+// [AUDIT media purge] Kepemilikan objek R2. Ditulis saat presign, dibaca saat
+// akun dihapus / dead-man switch / story kedaluwarsa. Key tidak memuat userId,
+// jadi tanpa ledger ini server tidak punya cara menemukan lampiran milik akun.
+model UploadedObject {
+  id        String   @id @default(uuid())
+  // Tag TER-SEAL (sama dengan routing identity): dump DB tidak memetakan
+  // lampiran ke userId. Tanpa FK — pembersihan eksplisit lewat
+  // `purgeUserObjects` (utils/uploadsLedger.ts).
+  ownerTag  String
+  objectKey String   @unique
+  folder    String
+  createdAt DateTime @default(now())
+
+  @@index([ownerTag])
+  @@index([createdAt])
+}
+
+// [AUDIT laporan] Detail laporan abuse/bug disimpan TER-SEAL di server.
+// Discord hanya menerima id opaque + jenis + waktu; pemetaan identitas tidak
+// pernah keluar ke pihak ketiga. Operator membuka detail lewat endpoint admin.
+model Report {
+  id             String     @id @default(uuid())
+  kind           ReportKind
+  reporterSealed String
+  reportedSealed String?
+  titleSealed    String?    @db.Text
+  detailsSealed  String     @db.Text
+  createdAt      DateTime   @default(now())
+
+  @@index([createdAt])
+  @@index([reporterSealed])
+  @@index([reportedSealed])
+}
+
+enum ReportKind {
+  USER
+  BUG
 }

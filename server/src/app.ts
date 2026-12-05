@@ -17,6 +17,8 @@ import { prisma } from "./lib/prisma.js";
 import { redisClient } from "./lib/redis.js";
 import { checkReadiness } from "./utils/readiness.js";
 import { purgeSealedUserRows } from "./utils/routingIdentity.js";
+// [AUDIT media purge] Cleanup manual memakai jalur objek R2 yang sama dengan cron.
+import { deleteObjectsAndForget, purgeUserCloudObjects, type UploadLedgerDb } from "./utils/uploadsLedger.js";
 import { authorizeAdminCleanup } from "./utils/adminCleanupAuth.js";
 import { runCleanup } from "./jobs/cleanup.js";
 import { ADMIN_CLEANUP, incCounter } from "./utils/metrics.js";
@@ -344,7 +346,10 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
   }
 
   try {
+    const ledgerDb = prisma as unknown as UploadLedgerDb;
     const report = await runCleanup(prisma, {
+      purgeObjects: (userId) => purgeUserCloudObjects(ledgerDb, userId),
+      deleteObjects: (keys) => deleteObjectsAndForget(ledgerDb, keys),
       purgeUser: (userId) => purgeSealedUserRows(prisma, userId),
       log: (message) => console.log(message),
     });

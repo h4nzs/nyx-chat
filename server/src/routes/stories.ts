@@ -8,8 +8,18 @@ import { identityTag } from '../utils/redisIdentity.js';
 // [docs/43 §43.16.3] waktu story dibulatkan; `expiresAt` diturunkan dari nilai
 // kasar yang SAMA supaya selisihnya tidak membocorkan createdAt presisi.
 import { messageTimeBucket } from '../utils/temporalBucket.js';
+// [AUDIT story] Batas payload + kuota 24 jam; media story ikut dihapus dari R2.
+import { z } from 'zod';
+import { zodValidate } from '../utils/validate.js';
+import { isValidObjectKey } from '../utils/uploadLimits.js';
+import { deleteObjectsAndForget, type UploadLedgerDb } from '../utils/uploadsLedger.js';
 
 const router = express.Router();
+
+/** Payload story terenkripsi maksimum (string base64url). */
+export const STORY_MAX_PAYLOAD_BYTES = 256 * 1024;
+/** Kuota pembuatan story per akun per 24 jam. */
+export const STORY_CREATE_DAILY_LIMIT = 20;
 
 // ============================================================================
 // [P3 2026-10-05] Enforcement story:
@@ -79,13 +89,46 @@ function toClientStory(
 }
 
 // Create a new story
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireAuth, zodValidate({
+  body: z.object({
+    // Body global 1 MB saja tidak cukup: satu akun bisa membanjiri DB/R2 dengan
+    // ratusan story 1 MB yang bertahan 24 jam. Batas ini adalah batas konten
+    // (media sudah terenkripsi, jadi tidak ada lagi pembesaran di server).
+    encryptedPayload: z.string().min(1).max(STORY_MAX_PAYLOAD_BYTES),
+    // Key objek media (dikirim klien dari presign). Server memverifikasi
+    // kepemilikan lewat ledger, lalu menyimpannya supaya hapus/expiry bisa
+    // menghapus blob — bukan hanya baris DB.
+    mediaObjectKey: z.string().max(255).optional(),
+  })
+}), async (req, res) => {
   try {
-    const { encryptedPayload } = req.body;
+    const { encryptedPayload, mediaObjectKey } = req.body;
     const userId = req.user!.id;
 
-    if (typeof encryptedPayload !== 'string') {
-      return res.status(400).json({ error: 'encryptedPayload must be a string' });
+    // Kuota 24 jam per akun (atomik Lua, pola yang sama dengan rate limit lain).
+    // Key tanpa tanggal: jendela bergulir dari story pertama, bukan reset tengah
+    // malam UTC yang bisa memberi 40 story dalam 24 jam.
+    const quotaKey = `rl:story-create:${identityTag(userId)}`;
+    try {
+      const count = Number(await redisClient.eval(RATE_LIMIT_LUA, { keys: [quotaKey], arguments: ['86400'] }));
+      if (count > STORY_CREATE_DAILY_LIMIT) {
+        return res.status(429).json({ error: 'STORY_RATE_LIMIT' });
+      }
+    } catch (_e) {
+      // Redis down → fail-open (ketersediaan > pembatasan).
+    }
+
+    if (mediaObjectKey !== undefined) {
+      if (!isValidObjectKey(mediaObjectKey)) {
+        return res.status(400).json({ error: 'Invalid mediaObjectKey' });
+      }
+      const owned = await prisma.uploadedObject.findFirst({
+        where: { objectKey: mediaObjectKey, ownerTag: { in: await tagCandidates(userId) } },
+        select: { id: true },
+      });
+      if (!owned) {
+        return res.status(403).json({ error: 'Media object not owned by user' });
+      }
     }
 
     const createdAt = messageTimeBucket();
@@ -96,6 +139,7 @@ router.post('/', requireAuth, async (req, res) => {
         // [docs/28 D8] penulis disimpan ter-seal, bukan FK userId.
         authorTag: await storyAuthorTag(userId),
         encryptedPayload,
+        mediaObjectKey: mediaObjectKey ?? null,
         createdAt,
         expiresAt,
       },
@@ -195,6 +239,13 @@ router.delete('/:id', requireAuth, async (req, res) => {
     const isOwner = myTags.includes(story.authorTag);
     if (!isOwner) {
       return res.status(403).json({ error: 'Unauthorized to delete this story' });
+    }
+
+    // [AUDIT media purge] Media dulu, baris kemudian. Kalau R2 gagal, story
+    // tetap ada dan user bisa mengulang — jangan laporkan sukses sambil
+    // meninggalkan blob yang tidak bisa ditemukan lagi.
+    if (story.mediaObjectKey) {
+      await deleteObjectsAndForget(prisma as unknown as UploadLedgerDb, [story.mediaObjectKey]);
     }
 
     await prisma.story.delete({ where: { id } });

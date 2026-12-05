@@ -73,8 +73,12 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
     const wantsDimensions = (message.fileType || '').startsWith('image/');
     const attachUrl = async (url: string | null) => {
       if (!isMounted) return;
-      setImageDims(wantsDimensions && url ? await readImageDimensions(url) : null);
-      if (isMounted) setDecryptedUrl(url);
+      const dims = wantsDimensions && url ? await readImageDimensions(url) : null;
+      // Lampiran bisa berganti saat pengukuran berjalan; jangan menimpa
+      // dimensi/URL milik render baru.
+      if (!isMounted) return;
+      setImageDims(dims);
+      setDecryptedUrl(url);
     };
 
     const handleDecryption = async () => {
@@ -204,13 +208,17 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         if (isMounted) {
           objectUrl = URL.createObjectURL(decryptedBlob);
 
-          // SAVE TO GLOBAL CACHE
+          await attachUrl(objectUrl);
+          if (!isMounted) return;
+
+          // SAVE TO GLOBAL CACHE — setelah pengukuran, supaya cleanup yang
+          // berjalan selama await tidak me-revoke URL yang sudah ada di cache.
           if (rawFileKey) {
             const { setCachedBlobUrl } = await import('@utils/blobCache');
+            if (!isMounted) return;
             setCachedBlobUrl(rawFileKey, objectUrl);
           }
 
-          await attachUrl(objectUrl);
           setStatus('success');
           hasDecryptedSuccessfully.current = true;
         }

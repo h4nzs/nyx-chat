@@ -149,6 +149,12 @@ test('PIR config: kunci manifest wajib untuk setiap server dan harus ML-DSA-65',
   short.PIR_MANIFEST_KEYS = JSON.stringify(shortKeys);
   assert.throws(() => loadPirConfig(short), /ML-DSA-65/);
 
+  const duplicate = envFor(config);
+  const duplicateKeys = JSON.parse(duplicate.PIR_MANIFEST_KEYS!) as Record<string, string>;
+  duplicateKeys.b = duplicateKeys.a;
+  duplicate.PIR_MANIFEST_KEYS = JSON.stringify(duplicateKeys);
+  assert.throws(() => loadPirConfig(duplicate), /sama dengan server a/);
+
   const noSigning = envFor(config);
   delete noSigning.PIR_SIGNING_KEYS;
   assert.throws(() => loadPirConfig(noSigning), /PIR_SIGNING_KEYS/);

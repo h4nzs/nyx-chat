@@ -216,12 +216,19 @@ test('purgeSealedUserRows: bersihkan keanggotaan ber-seal, story, dan block', as
         return { count: 2 };
       },
     },
+    report: {
+      deleteMany: async ({ where }) => {
+        calls.push('report');
+        assert.ok(Array.isArray((where as { OR?: unknown[] }).OR), 'laporan dicari via OR pelapor/terlapor');
+        return { count: 1 };
+      },
+    },
   };
 
   await purgeSealedUserRows(prisma, 'u-han');
 
   assert.deepEqual(rows.map((r) => r.id), ['row-2'], 'baris user lain tidak ikut terhapus');
-  assert.deepEqual(calls, ['membership', 'story', 'blockedUser']);
+  assert.deepEqual(calls, ['membership', 'story', 'blockedUser', 'report']);
 });
 
 test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversation', () => {

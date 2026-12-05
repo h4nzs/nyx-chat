@@ -92,6 +92,10 @@ router.post('/nowpayments-webhook', async (req: Request, res: Response, next: Ne
   // Bila update DB gagal setelah penanda idempotensi dipegang, penanda dilepas
   // lagi di `catch` bawah supaya retry NOWPayments berikutnya tetap bisa masuk.
   let reservedKey: string | null = null;
+  // [AUDIT webhook] Penanda idempotensi hanya boleh dilepas bila update DB BELUM
+  // terjadi. Kalau DB sudah commit lalu publish realtime gagal, retry
+  // NOWPayments tidak boleh menambah 30 hari lagi.
+  let committed = false;
   try {
     // [AUDIT 2026-10-24] Fail-closed: tanpa secret, HMAC-SHA512 dihitung dengan
     // kunci kosong — nilai yang bisa dihitung siapa pun, jadi siapa pun bisa
@@ -186,12 +190,21 @@ router.post('/nowpayments-webhook', async (req: Request, res: Response, next: Ne
           subscriptionExpiresAt: expiresAt
         }
       });
+      // Pembayaran SUDAH tercatat. Mulai titik ini kegagalan apa pun tidak boleh
+      // melepas penanda idempotensi.
+      committed = true;
 
-      // Emit real-time update
-      await emitEventToUser(userId, 'subscription_updated', {
-        tier: SubscriptionTier.SUBSCRIBER,
-        expiresAt: expiresAt.toISOString()
-      });
+      // Emit real-time update — best-effort. Klien akan menyegarkan status dari
+      // `GET /me` pada koneksi berikutnya, jadi kegagalan publish bukan alasan
+      // menjawab 500 dan memicu retry pembayaran.
+      try {
+        await emitEventToUser(userId, 'subscription_updated', {
+          tier: SubscriptionTier.SUBSCRIBER,
+          expiresAt: expiresAt.toISOString()
+        });
+      } catch (error) {
+        console.warn('[Subscription] Gagal publish subscription_updated:', error);
+      }
 
       // Clear rate limit keys from Redis
       const key = `sandbox:msg:${userId}`;
@@ -208,9 +221,11 @@ router.post('/nowpayments-webhook', async (req: Request, res: Response, next: Ne
 
     res.status(200).json({ message: 'OK' });
   } catch (error) {
-    // Lepas penanda: kalau tidak, pembayaran yang sudah dibayar tapi gagal
-    // tersimpan akan dianggap "sudah diproses" selamanya oleh retry berikutnya.
-    if (reservedKey) await redisClient.del(reservedKey).catch(() => {});
+    // Lepas penanda HANYA bila update DB belum commit: kalau tidak, pembayaran
+    // yang sudah dibayar tapi gagal tersimpan akan dianggap "sudah diproses"
+    // selamanya oleh retry berikutnya. Sebaliknya, melepas setelah commit
+    // membuat satu pembayaran memperpanjang langganan berkali-kali.
+    if (reservedKey && !committed) await redisClient.del(reservedKey).catch(() => {});
     console.error('[NOWPayments Webhook Error]:', error);
     next(error); // Return 500
   }

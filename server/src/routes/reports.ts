@@ -3,106 +3,94 @@ import { requireAuth } from '../middleware/auth.js'
 import { env } from '../config.js'
 import { generalLimiter } from '../middleware/rateLimiter.js'
 import { prisma } from '../lib/prisma.js'
+import { z } from 'zod'
+import { zodValidate } from '../utils/validate.js'
+import { sealAtRest } from '../utils/atRestSecrets.js'
+import { buildDiscordReportPayload, type ReportKind } from '../utils/reportDiscord.js'
 
 const router: Router = Router()
 
-router.post('/user', generalLimiter, requireAuth, async (req, res) => {
+/**
+ * Kirim notifikasi opaque ke Discord (best-effort).
+ *
+ * Kegagalan webhook TIDAK boleh menggagalkan laporan: detailnya sudah tersimpan
+ * di server, dan pengguna tidak bisa memperbaiki Discord dari aplikasi.
+ */
+async function notifyDiscord(reportId: string, kind: ReportKind, timestamp: Date): Promise<void> {
+  const webhookUrl = env.discordReportWebhookUrl
+  if (!webhookUrl) {
+    console.warn('⚠️ DISCORD_REPORT_WEBHOOK_URL is not set. Report stored without notification.')
+    return
+  }
+  try {
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildDiscordReportPayload({ reportId, kind, timestamp })),
+    })
+    if (!response.ok) {
+      console.warn('[Reports] Discord webhook responded', response.status)
+    }
+  } catch (error) {
+    console.warn('[Reports] Discord webhook failed:', error instanceof Error ? error.message : 'unknown')
+  }
+}
+
+router.post('/user', generalLimiter, requireAuth, zodValidate({
+  body: z.object({
+    reportedUserId: z.string().min(1).max(64),
+    reason: z.string().max(2000).optional(),
+  })
+}), async (req, res, next) => {
   try {
     const { reportedUserId, reason } = req.body
     const reporter = req.user!
 
-    if (!env.discordReportWebhookUrl) {
-        console.warn('⚠️ DISCORD_REPORT_WEBHOOK_URL is not set.')
-        return res.json({ success: true })
-    }
-
-    const discordPayload = {
-      username: 'NYX Watchdog',
-      embeds: [{
-        title: "🚨 USER REPORT",
-        color: 16711680, // Merah Darah
-        fields: [
-          { name: "Reporter", value: `ID: \`${reporter.id}\``, inline: true },
-          { name: "Reported User", value: `ID: \`${reportedUserId}\``, inline: true },
-          { name: "Reason", value: reason || 'No reason provided' },
-        ],
-        timestamp: new Date().toISOString(),
-      }]
-    }
-
-    await fetch(env.discordReportWebhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(discordPayload)
+    // Detail disimpan TER-SEAL: dump DB tidak memuat pasangan
+    // "pelapor → terlapor" dalam bentuk identitas.
+    const report = await prisma.report.create({
+      data: {
+        kind: 'USER',
+        reporterSealed: await sealAtRest(reporter.id),
+        reportedSealed: await sealAtRest(reportedUserId),
+        detailsSealed: await sealAtRest(reason?.trim() || 'No reason provided'),
+      },
+      select: { id: true, createdAt: true },
     })
 
-    res.json({ success: true })
+    await notifyDiscord(report.id, 'USER', report.createdAt)
+    res.json({ success: true, reportId: report.id })
   } catch (error) {
-    console.error('Failed to report user:', error)
-    res.status(500).json({ error: 'Failed to send report' })
+    next(error)
   }
 })
 
-router.post('/', generalLimiter, requireAuth, async (req, res, _next) => {
+router.post('/', generalLimiter, requireAuth, zodValidate({
+  body: z.object({
+    title: z.string().min(1).max(200),
+    description: z.string().min(1).max(10_000),
+    // Info perangkat sengaja tidak lagi diterima: tidak ada gunanya bagi
+    // operator dan hanya menambah PII. Field dari klien lama dibuang oleh zod.
+  })
+}), async (req, res, next) => {
   try {
-    const { title, description, deviceInfo } = req.body
-    const user = req.user! // Dari middleware requireAuth
+    const { title, description } = req.body
+    const user = req.user!
 
-    // Jika URL Webhook belum diset, log error di server tapi jangan bikin user error
-    if (!env.discordReportWebhookUrl) {
-      console.warn('⚠️ DISCORD_REPORT_WEBHOOK_URL is not set. Report not sent.')
-      return res.json({ success: true, message: 'Report received (simulation)' })
-    }
-
-    // Format Payload untuk Discord Webhook
-    const discordPayload = {
-      username: 'NYX Reporter',
-      avatar_url: 'https://cdn-icons-png.flaticon.com/512/4961/4961759.png', // Ikon Bug
-      embeds: [
-        {
-          title: `🐛 New Bug Report: ${title}`,
-          description,
-          color: 15158332, // Warna Merah (Decimal)
-          fields: [
-            {
-              name: '👤 User',
-              value: `ID: \`${user.id}\``,
-              inline: true
-            },
-            {
-              name: '📱 Device Info',
-              value: `\`${deviceInfo || 'Unknown'}\``,
-              inline: false
-            },
-            {
-              name: '🕒 Time',
-              value: new Date().toLocaleString(),
-              inline: true
-            }
-          ],
-          footer: {
-            text: 'NYX System • Report Module'
-          }
-        }
-      ]
-    }
-
-    // Kirim ke Discord
-    const response = await fetch(env.discordReportWebhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(discordPayload)
+    const report = await prisma.report.create({
+      data: {
+        kind: 'BUG',
+        reporterSealed: await sealAtRest(user.id),
+        titleSealed: await sealAtRest(title),
+        detailsSealed: await sealAtRest(description),
+      },
+      select: { id: true, createdAt: true },
     })
 
-    if (!response.ok) {
-      throw new Error(`Discord API Error: ${response.statusText}`)
-    }
-
-    res.json({ success: true, message: 'Report sent successfully' })
+    await notifyDiscord(report.id, 'BUG', report.createdAt)
+    res.json({ success: true, message: 'Report sent successfully', reportId: report.id })
   } catch (error) {
-    console.error('Failed to send report:', error)
-    // Tetap return 200 ke user biar UX bagus, tapi kita log errornya di server
-    res.json({ success: true, message: 'Report logged locally' })
+    next(error)
   }
 })
 

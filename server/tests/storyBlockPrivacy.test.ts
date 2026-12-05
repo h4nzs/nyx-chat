@@ -96,6 +96,13 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
         return { count: 3 };
       },
     },
+    // [AUDIT laporan] Detail laporan ter-seal ikut dibersihkan saat akun hilang.
+    report: {
+      deleteMany: async ({ where }) => {
+        calls.push({ model: 'report', where });
+        return { count: 4 };
+      },
+    },
   };
 
   await purgeSealedUserRows(fake, 'u-han');
@@ -118,6 +125,11 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
     calls[2],
     { model: 'blockedUser', where: { OR: [{ blockerTag: { in: candidates } }, { blockedTag: { in: candidates } }] } },
     'block dihapus di KEDUA arah relasi'
+  );
+  assert.deepEqual(
+    calls[3],
+    { model: 'report', where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] } },
+    'laporan (pelapor ATAU terlapor) ikut dihapus'
   );
 });
 
@@ -196,6 +208,26 @@ test('D8/D9: dead man’s switch juga membersihkan baris milik user', () => {
 
   const sweeper = read('../src/jobs/systemSweeper.ts');
   assert.match(sweeper, /purgeUser: \(userId\) => purgeSealedUserRows\(prisma, userId\)/, 'sweeper menyuntik pembersih nyata');
+});
+
+test('story: payload/kuota dibatasi dan media terikat ke ledger R2', () => {
+  const stories = read('../src/routes/stories.ts');
+
+  assert.match(stories, /STORY_MAX_PAYLOAD_BYTES = 256 \* 1024/, 'payload maksimum 256 KB');
+  assert.match(
+    stories,
+    /encryptedPayload: z\.string\(\)\.min\(1\)\.max\(STORY_MAX_PAYLOAD_BYTES\)/,
+    'batas payload ditegakkan lewat Zod, bukan typeof saja'
+  );
+  assert.match(stories, /STORY_CREATE_DAILY_LIMIT = 20/, 'kuota 20 story/24 jam');
+  assert.match(stories, /rl:story-create:\$\{identityTag\(userId\)\}/, 'bucket per akun (tag, bukan userId)');
+  assert.match(stories, /count > STORY_CREATE_DAILY_LIMIT/, 'kuota diperiksa sebelum insert');
+  assert.match(stories, /uploadedObject\.findFirst\(/, 'media story harus dimiliki user (ledger)');
+  assert.match(
+    stories,
+    /deleteObjectsAndForget\(prisma as unknown as UploadLedgerDb, \[story\.mediaObjectKey\]\)/,
+    'hapus story menghapus blob R2, bukan hanya baris DB'
+  );
 });
 
 test('D8/D9: nilai NULL/plaintext tidak melempar, tapi juga tidak dikenali', async () => {

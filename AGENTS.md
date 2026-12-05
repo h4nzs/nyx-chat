@@ -139,7 +139,7 @@ menambah jalur pembaca/penulis kedua.
 
 ## Frontend gotchas
 
-- Single REST client: `web/src/lib/api.ts` (`api`, `authFetch`, `apiUpload`). `api-client.ts` was deleted — don't recreate.
+- Single REST client: `web/src/lib/api.ts` (`api`, `authFetch`). `api-client.ts` was deleted — don't recreate.
 - i18n: locales in `web/public/locales/{en,es,id,pt-BR}` (7 namespaces, `load: 'languageOnly'`). Every key must exist in ALL 4 languages or console spam shows `missingKey`; add new keys to all four.
 - App.tsx: global modals are `React.lazy` + render-on-demand; Virtuoso `itemContent` reads messages via a ref (keep `messages` out of its deps — that caused mass re-renders).
 - Login/new-device flow: `hasRestoredKeys` gates routing (ProtectedRoute). Never add unconditional `navigate("/chat")` after login — routing must follow `hasRestoredKeys` so the recovery modal isn't bypassed.

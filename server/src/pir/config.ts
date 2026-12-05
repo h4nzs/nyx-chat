@@ -123,6 +123,7 @@ function parseManifestKeys(
     throw new Error('PIR: PIR_MANIFEST_KEYS harus object');
   }
   const keys = new Map<string, Uint8Array>();
+  const seen = new Map<string, string>();
   for (const server of servers) {
     const value = (parsed as Record<string, unknown>)[server.id];
     if (typeof value !== 'string' || value.trim() === '') {
@@ -134,6 +135,18 @@ function parseManifestKeys(
         `PIR: kunci manifest ${server.id} harus ${ML_DSA_65_PUBLIC_KEY_BYTES} byte ML-DSA-65`,
       );
     }
+    // Satu kunci untuk dua server = satu penanda tangan untuk kedua manifest.
+    // `keyId` tidak lagi dibandingkan antar-server, jadi duplikat ini tidak akan
+    // terdeteksi klien; gagalkan boot di sini.
+    const fingerprint = Buffer.from(bytes).toString('hex');
+    const duplicate = seen.get(fingerprint);
+    if (duplicate) {
+      throw new Error(
+        `PIR: kunci manifest server ${server.id} sama dengan server ${duplicate}; ` +
+          'setiap server harus memakai kunci sendiri',
+      );
+    }
+    seen.set(fingerprint, server.id);
     keys.set(server.id, bytes);
   }
   return keys;

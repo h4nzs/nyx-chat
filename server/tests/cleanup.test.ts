@@ -29,6 +29,7 @@ interface Recorder {
   sessionKeyWhere?: Where;
   subscriptionWhere?: Where;
   storyWhere?: Where;
+  storyFindWhere?: Where;
   mailboxWhere?: Where;
   userFindWhere?: Where;
   deletedUserIds: string[];
@@ -41,6 +42,7 @@ interface FakeOptions {
   users?: Array<{ id: string; lastActiveDay: Date; autoDestructDays: number | null }>;
   subscriptions?: number;
   stories?: number;
+  storyMedia?: Array<{ mediaObjectKey: string | null }>;
   mailboxItems?: number;
   purgeFailsFor?: string[];
   failStep?: 'refresh_token' | 'session_key' | 'subscription' | 'story' | 'group_mailbox';
@@ -88,6 +90,11 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
       },
     },
     story: {
+      async findMany(args) {
+        if (options.failStep === 'story') throw new Error('story table tidak ada');
+        rec.storyFindWhere = args.where as Where;
+        return options.storyMedia ?? [];
+      },
       async deleteMany(args) {
         if (options.failStep === 'story') throw new Error('story table tidak ada');
         rec.storyWhere = args.where as Where;
@@ -149,6 +156,69 @@ test('runCleanup: story kadaluarsa dihapus fisik', async () => {
 
   assert.equal(report.stories, 4);
   assert.deepEqual(rec.storyWhere, { expiresAt: { lte: NOW } });
+});
+
+test('runCleanup: story kedaluwarsa menghapus objek R2 sebelum baris DB', async () => {
+  const { db, rec } = makeDb({
+    stories: 2,
+    storyMedia: [
+      { mediaObjectKey: 'misc/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+      { mediaObjectKey: null },
+      { mediaObjectKey: 'misc/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
+    ],
+  });
+  const deletedObjects: string[][] = [];
+  const order: string[] = [];
+  const report = await runCleanup(db, {
+    now: NOW,
+    deleteObjects: async (keys) => { order.push('objects'); deletedObjects.push(keys); },
+  });
+
+  assert.equal(report.stories, 2);
+  assert.deepEqual(rec.storyFindWhere, { expiresAt: { lte: NOW } });
+  assert.deepEqual(deletedObjects, [[
+    'misc/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'misc/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  ]], 'hanya key yang ada yang dihapus');
+  assert.deepEqual(order, ['objects']);
+});
+
+test('runCleanup: tanpa media, langkah story tidak memanggil R2', async () => {
+  const { db } = makeDb({ stories: 1, storyMedia: [{ mediaObjectKey: null }] });
+  let called = 0;
+  await runCleanup(db, { now: NOW, deleteObjects: async () => { called += 1; } });
+  assert.equal(called, 0);
+});
+
+test('runCleanup: dead man switch menghapus objek R2 SEBELUM baris ter-seal', async () => {
+  const due = { id: 'user-due', lastActiveDay: new Date('2026-09-01T00:00:00.000Z'), autoDestructDays: 30 };
+  const { db } = makeDb({ users: [due] });
+  const order: string[] = [];
+
+  await runCleanup(db, {
+    now: NOW,
+    purgeObjects: async () => { order.push('objects'); },
+    purgeUser: async () => { order.push('sealed-rows'); },
+  });
+
+  assert.deepEqual(order, ['objects', 'sealed-rows'],
+    'ledger R2 harus dihapus dulu; kalau R2 gagal, pemetaan objek tidak hilang');
+});
+
+test('runCleanup: kegagalan R2 menahan penghapusan akun untuk retry', async () => {
+  const users = [{ id: 'user-r2-fail', lastActiveDay: new Date('2026-08-01T00:00:00.000Z'), autoDestructDays: 7 }];
+  const { db, rec } = makeDb({ users });
+  let purged = false;
+  const report = await runCleanup(db, {
+    now: NOW,
+    purgeObjects: async () => { throw new Error('R2 down'); },
+    purgeUser: async () => { purged = true; },
+  });
+
+  assert.equal(report.accounts, 0);
+  assert.equal(purged, false, 'baris ter-seal tidak dihapus sebelum objek berhasil');
+  assert.deepEqual(rec.deletedUserIds, [], 'akun tidak dihapus saat media belum bersih');
+  assert.match(report.errors[0]!, /^account: R2 down$/);
 });
 
 test('runCleanup: dead man switch hanya untuk akun yang lewat tenggat', async () => {

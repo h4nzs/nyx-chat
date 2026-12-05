@@ -80,7 +80,9 @@ export default function LazyImage({
       // Local optimistic preview bypass (do not decrypt unencrypted local blob URLs)
       if (message.optimistic && message.fileUrl.startsWith('blob:')) {
           if (isMounted) {
-              setDims(await readImageDimensions(message.fileUrl));
+              const dims = await readImageDimensions(message.fileUrl);
+              if (!isMounted) return;
+              setDims(dims);
               setImageUrl(message.fileUrl);
               setDecryptionStatus('succeeded');
               hasDecryptedSuccessfully.current = true;
@@ -94,7 +96,9 @@ export default function LazyImage({
       if (!isEncrypted) {
         if (isMounted) {
           const absoluteUrl = toAbsoluteUrl(message.fileUrl);
-          setDims(absoluteUrl ? await readImageDimensions(absoluteUrl) : null);
+          const dims = absoluteUrl ? await readImageDimensions(absoluteUrl) : null;
+          if (!isMounted) return;
+          setDims(dims);
           setImageUrl(absoluteUrl || null);
           setDecryptionStatus('succeeded');
           hasDecryptedSuccessfully.current = true;
@@ -124,7 +128,9 @@ export default function LazyImage({
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
             if (isMounted) {
-                setDims(await readImageDimensions(cachedUrl));
+                const dims = await readImageDimensions(cachedUrl);
+                if (!isMounted) return;
+                setDims(dims);
                 setImageUrl(cachedUrl);
                 setDecryptionStatus('succeeded');
                 hasDecryptedSuccessfully.current = true;
@@ -163,12 +169,17 @@ export default function LazyImage({
 
         if (isMounted) {
           objectUrl = URL.createObjectURL(decryptedBlob);
-          
-          // SAVE TO GLOBAL CACHE
+
+          const dims = await readImageDimensions(objectUrl);
+          if (!isMounted) return;
+
+          // SAVE TO GLOBAL CACHE — setelah pengukuran, supaya cleanup yang
+          // berjalan selama await tidak me-revoke URL yang sudah ada di cache.
           const { setCachedBlobUrl } = await import('@utils/blobCache');
+          if (!isMounted) return;
           setCachedBlobUrl(rawFileKey, objectUrl);
 
-          setDims(await readImageDimensions(objectUrl));
+          setDims(dims);
           setImageUrl(objectUrl);
           setDecryptionStatus('succeeded');
           hasDecryptedSuccessfully.current = true; // KUNCI!
@@ -259,7 +270,7 @@ export default function LazyImage({
                 href={imageUrl}
                 download={message.fileName || 'image'}
                 aria-label={t('media.download')}
-                className="absolute top-2 right-2 p-1.5 bg-black/40 hover:bg-black/60 text-white/80 hover:text-white rounded-full backdrop-blur-md opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-all z-20 active:scale-95"
+                className="absolute top-2 right-2 p-1.5 bg-black/40 hover:bg-black/60 text-white/80 hover:text-white rounded-full backdrop-blur-md opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 transition-all z-20 active:scale-95"
                 onClick={(e) => e.stopPropagation()}
              >
                 <FiDownload size={16} />

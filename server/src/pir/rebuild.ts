@@ -6,10 +6,10 @@
  * [docs/42 WP5] Builder artefak per shard + pengiriman ke setiap server.
  *
  * Manifest tiap server ditandatangani dengan kunci **server itu** dan memakai
- * `operator` = id server, sehingga A dan B berbeda hanya pada dua hal itu —
- * persis yang dibandingkan klien (`pirManifestsAgree`). `dbRoot` harus identik
- * antar-server; kalau tidak, berarti penempatan cuckoo tidak deterministik dan
- * build dibatalkan sebelum satu byte pun dikirim.
+ * `operator` = id server. `operator` dan `keyId` berbeda antar-server dan
+ * dikecualikan dari perbandingan klien (`pirManifestsAgree`); yang harus sama
+ * adalah field data, terutama `dbRoot`. Kalau `dbRoot` berbeda, penempatan
+ * cuckoo tidak deterministik dan build dibatalkan sebelum satu byte pun dikirim.
  *
  * Tanpa Prisma/Redis: pengumpulan user disuntikkan lewat `deps.collect`.
  */

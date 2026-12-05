@@ -108,20 +108,35 @@ test('ukuran pecahan dipotong ke bilangan bulat', () => {
 test('akun dihapus → objek backup awan ikut dihapus (sebelum baris user dihapus)', () => {
   const here = path.dirname(fileURLToPath(import.meta.url))
   const users = readFileSync(path.join(here, '../src/routes/users.ts'), 'utf8')
+  const sweeper = readFileSync(path.join(here, '../src/jobs/systemSweeper.ts'), 'utf8')
+  const ledger = readFileSync(path.join(here, '../src/utils/uploadsLedger.ts'), 'utf8')
   const backupRoute = readFileSync(path.join(here, '../src/routes/backup.ts'), 'utf8')
 
+  // Satu helper dipakai DELETE /me DAN dead-man switch: lampiran lewat ledger,
+  // backup lewat kunci HMAC. Kalau salah satu jalur lupa memanggilnya, jejak
+  // awan tetap ada setelah akun "dihancurkan".
   assert.match(
     users,
-    /deriveBackupObjectKey\(env\.backupKeySecret, userId\)/,
-    'DELETE /me harus menurunkan kunci objek backup akun'
+    /purgeUserCloudObjects\(prisma as unknown as UploadLedgerDb, userId\)/,
+    'DELETE /me harus memakai purge objek awan bersama'
   )
   assert.match(
-    users,
-    /deleteR2Files\(\[backupKey\]\)/,
-    'DELETE /me harus menghapus objek backup (bukan hanya lampiran)'
+    sweeper,
+    /purgeUserCloudObjects\(ledgerDb, userId\)/,
+    'dead-man switch harus memakai purge objek awan bersama'
+  )
+  assert.match(
+    ledger,
+    /deriveBackupObjectKey\(env\.backupKeySecret, userId\)/,
+    'helper harus menurunkan kunci objek backup akun'
+  )
+  assert.match(
+    ledger,
+    /deleteObjects\(\[deriveBackupObjectKey\(env\.backupKeySecret, userId\)\]\)/,
+    'helper harus menghapus objek backup (bukan hanya lampiran)'
   )
 
-  const cleanupIndex = users.indexOf('deleteR2Files([backupKey])')
+  const cleanupIndex = users.indexOf('await purgeUserCloudObjects(')
   const deleteUserIndex = users.indexOf('prisma.user.delete({ where: { id: userId } })')
   assert.ok(cleanupIndex >= 0 && deleteUserIndex >= 0, 'kedua langkah harus ada')
   assert.ok(cleanupIndex < deleteUserIndex, 'hapus backup sebelum baris user dihapus')

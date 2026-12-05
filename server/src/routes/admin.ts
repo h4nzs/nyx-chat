@@ -9,7 +9,7 @@ import { env } from '../config.js';
 import { redisClient } from '../lib/redis.js';
 import { emitEventToUser, sendJsonToUser } from '../network/redisBridge.js';
 import { TransportOpCode } from '@nyx/shared';
-import { atRestStatus } from '../utils/atRestSecrets.js';
+import { atRestStatus, openAtRest } from '../utils/atRestSecrets.js';
 
 const router = Router();
 
@@ -85,6 +85,33 @@ router.get('/banned-users', requireAuth, requireAdmin, async (req, res) => {
     res.json(bannedUsers);
   } catch (_error) {
     res.status(500).json({ error: 'Failed to fetch banned users' });
+  }
+});
+
+// 1.6 Operator report console — satu-satunya tempat identitas laporan dibuka.
+// Discord hanya menerima reportId opaque; detail (termasuk pelapor/terlapor)
+// hidup ter-seal di DB dan dibuka di sini untuk role admin.
+router.get('/reports', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const parsed = Number(req.query.limit);
+    const take = Number.isFinite(parsed) ? Math.min(Math.max(Math.trunc(parsed), 1), 100) : 50;
+    const rows = await prisma.report.findMany({
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+    const reports = await Promise.all(rows.map(async (row) => ({
+      id: row.id,
+      kind: row.kind,
+      createdAt: row.createdAt,
+      reporterId: await openAtRest(row.reporterSealed),
+      reportedUserId: await openAtRest(row.reportedSealed),
+      title: await openAtRest(row.titleSealed),
+      details: await openAtRest(row.detailsSealed),
+    })));
+    res.json({ reports });
+  } catch (error) {
+    console.error('Failed to list reports:', error);
+    res.status(500).json({ error: 'Failed to list reports' });
   }
 });
 

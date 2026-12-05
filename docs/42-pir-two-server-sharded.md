@@ -50,7 +50,7 @@ berkolusi**. Satu di antaranya jujur.
   sebagai "tidak ditemukan". `ix` yang tidak cocok bukan tamper — itu slot milik
   kunci lain, dan klien lanjut ke kandidat berikutnya.
 - **Deteksi epoch desync / split-view** antar-server: manifest kedua server harus
-  identik dan bertanda tangan.
+  identik pada field data dan bertanda tangan (`operator`/`keyId` per server).
 
 **Tidak dijamin (tulis apa adanya):**
 
@@ -150,7 +150,10 @@ dependensi `server` dan `web`; tidak ada algoritma klasik baru):
 Aturan klien:
 
 1. Verifikasi tanda tangan A dan B dengan kunci yang di-pin saat build/konfigurasi.
-2. `A.manifest == B.manifest` (semua field kecuali `operator`). Beda = `PIR_DESYNC`.
+2. `A.manifest == B.manifest` untuk semua field data (`suite`, `shard`,
+   `shardCount`, `slotCount`, `recordBytes`, `epoch`, `entryCount`, `dbRoot`).
+   `operator` dan `keyId` boleh berbeda karena tiap server memakai kunci
+   sendiri; keduanya tetap ditandatangani. Beda field data = `PIR_DESYNC`.
 3. `epoch` tidak boleh turun dari yang terakhir dilihat klien (disimpan di
    `localStorage`, ringan) — mencegah rollback snapshot.
 

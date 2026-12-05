@@ -93,16 +93,26 @@ export const ConversationUiSchema = ConversationSchema.extend({
   }).optional()
 }).passthrough();
 
+/** [AUDIT TTL] Umur maksimum pesan store-and-forward — sama dengan default. */
+export const MAX_MESSAGE_TTL_SECONDS = 14 * 24 * 60 * 60
+
+/** Bentuk ID pengguna yang boleh masuk daftar target (uuid/nanoid). */
+const userIdShape = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+
 export const MessageSendPayloadSchema = z.object({
   conversationId: z.string().min(1),
   content: z.string().min(1),
   sessionId: z.string().optional(),
   tempId: z.number().int().optional(),
-  expiresAt: z.string().datetime().optional(),
+  // [AUDIT TTL] Tolak expiresAt di luar 14 hari (dan nilai tak terparse).
+  expiresAt: z.string().datetime().refine((value) => {
+    const ms = Date.parse(value)
+    return Number.isFinite(ms) && ms <= Date.now() + MAX_MESSAGE_TTL_SECONDS * 1000
+  }, { message: `expiresAt exceeds maximum TTL (${MAX_MESSAGE_TTL_SECONDS}s)` }).optional(),
   pushPayloads: z.record(z.string(), z.string()).optional(),
   repliedToId: z.string().optional(),
   isViewOnce: z.boolean().optional(),
-  targetRecipients: z.array(z.string()).max(500).optional(), // Hard limit of 500 recipients
+  targetRecipients: z.array(userIdShape).max(500).optional(), // Hard limit of 500 recipients
   deleteSecret: z.string().optional(),
   // [T1 GROUP PSEUDONYMS] Opaque per-group sender id (doc 26.2). Group senders
   // supply this instead of letting the server bind the authenticated userId;
@@ -112,7 +122,7 @@ export const MessageSendPayloadSchema = z.object({
   // messages so the server can register (conversation, token) rows for offline
   // discovery without learning the roster beyond routing rows.
   // [T3b] Key = userId, value = token (Zod 4: argumen pertama z.record = schema KEY).
-  targetDeliveryTokens: z.record(z.string().min(1), z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional()
+  targetDeliveryTokens: z.record(userIdShape, z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional()
 });
 
 export const IncomingMessageSchema = z.object({

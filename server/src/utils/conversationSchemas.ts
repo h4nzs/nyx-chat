@@ -2,6 +2,15 @@ import { z } from 'zod'
 
 const DELIVERY_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
 
+/** Bentuk ID yang diterima (uuid/nanoid aman); mencegah string sampah ke query. */
+export const userIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Invalid user id')
+
+/**
+ * [AUDIT fan-out] Batas anggota per mutasi. Body global 1 MB bisa memuat
+ * puluhan ribu id; tanpa cap satu request memicu ribuan upsert + event.
+ */
+export const MAX_CONVERSATION_PARTICIPANTS = 500
+
 /**
  * Skema body untuk membuat percakapan (`POST /api/conversations`).
  *
@@ -55,12 +64,16 @@ export const initialSessionSchema = z.object({
 export const createConversationBodySchema = conversationSchema
   .pick({ isGroup: true, encryptedMetadata: true })
   .extend({
-    userIds: z.array(z.string()).min(1),
+    userIds: z.array(userIdSchema).min(1).max(MAX_CONVERSATION_PARTICIPANTS),
     initialSession: initialSessionSchema.optional(),
     // [T3b] Map userId -> delivery token, issued client-side by the creator.
     // NOTE Zod 4: argumen pertama z.record = schema KEY (userId), jadi harus
     // string biasa — `deliveryTokenSchema` hanya untuk VALUE (token 43-char, 256-bit).
-    deliveryTokens: z.record(z.string().min(1), deliveryTokenSchema).optional(),
+    deliveryTokens: z.record(userIdSchema, deliveryTokenSchema)
+      .refine((map) => Object.keys(map).length <= MAX_CONVERSATION_PARTICIPANTS, {
+        message: `too many delivery tokens (max ${MAX_CONVERSATION_PARTICIPANTS})`,
+      })
+      .optional(),
     // [26.9 RBAC] SHA-256 hex dari admin capability token buatan creator.
     // Sengaja hanya `z.string()`: pemeriksaan bentuk (64-hex lowercase) tetap di
     // handler agar pesan errornya spesifik ("Invalid adminSecretHash format"),
@@ -68,3 +81,25 @@ export const createConversationBodySchema = conversationSchema
     // permintaan yang benar-benar tidak mengirimkannya.
     adminSecretHash: z.string().optional(),
   })
+
+/** Body `POST /api/conversations/:id/participants`. */
+export const addParticipantsBodySchema = z.object({
+  userIds: z.array(userIdSchema).min(1).max(MAX_CONVERSATION_PARTICIPANTS),
+  deliveryTokens: z.record(userIdSchema, deliveryTokenSchema)
+    .refine((map) => Object.keys(map).length <= MAX_CONVERSATION_PARTICIPANTS, {
+      message: `too many delivery tokens (max ${MAX_CONVERSATION_PARTICIPANTS})`,
+    })
+    .optional(),
+  targetRecipients: z.array(userIdSchema).max(MAX_CONVERSATION_PARTICIPANTS).optional(),
+})
+
+/** Body `PUT /api/conversations/:id/details`. */
+export const updateConversationDetailsBodySchema = z.object({
+  encryptedMetadata: z.string().nullable().optional(),
+  targetRecipients: z.array(userIdSchema).max(MAX_CONVERSATION_PARTICIPANTS).optional(),
+})
+
+/** Body `DELETE /api/conversations/:id/participants/:userId` (boleh tanpa body). */
+export const removeParticipantBodySchema = z.object({
+  targetRecipients: z.array(userIdSchema).max(MAX_CONVERSATION_PARTICIPANTS).optional(),
+}).optional()

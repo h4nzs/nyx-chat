@@ -28,7 +28,7 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 | `previews.ts` | `/api/previews` | `POST /` (link preview), `GET /image` (proxy) |
 | `subscriptions.ts` | `/api/subscriptions` | `create-crypto-transaction`, `nowpayments-webhook` (crypto-only) |
 | `admin.ts` | `/api/admin` | `system-status`, `banned-users`, `ban`/`unban` |
-| `reports.ts` | `/api/reports` | `user`, `POST /` (bug) |
+| `reports.ts` | `/api/reports` | `user`, `POST /` (bug); detail ter-seal, webhook opaque |
 | `system.ts` | `/api/system` | `status` |
 | `wellKnown.ts` | `/.well-known` | `api-catalog`, `openid-configuration`, `oauth-*`, `mcp/server-card.json`, `agent-skills/index.json` |
 | `groups.ts` | `/api/groups` | `POST /sync` (token di body, tanpa cookie/JWT — satu-satunya jalur tulis yang boleh lewat OHTTP), mailbox/epoch, `tokens` |

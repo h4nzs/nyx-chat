@@ -90,7 +90,9 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
           if (cachedUrl) {
               if (isActive) {
                   const isVideoStory = !!currentStory.decryptedData.mimeType?.startsWith('video/');
-                  if (!isVideoStory) setImageDims(await readImageDimensions(cachedUrl));
+                  const dims = isVideoStory ? null : await readImageDimensions(cachedUrl);
+                  if (!isActive) return;
+                  if (dims) setImageDims(dims);
                   setMediaBlobUrl(cachedUrl);
                   mediaBlobUrlRef.current = cachedUrl;
                   if (!isVideoStory) {
@@ -130,7 +132,9 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
             // Jika gambar, langsung ready. 
             // Jika video, biarkan false sampai onLoadedMetadata di-trigger oleh <video>
             if (!currentStory.decryptedData.mimeType?.startsWith('video/')) {
-               setImageDims(await readImageDimensions(url));
+               const dims = await readImageDimensions(url);
+               if (!isActive) return;
+               if (dims) setImageDims(dims);
                setIsMediaReady(true);
             }
           }

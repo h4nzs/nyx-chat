@@ -32,7 +32,6 @@ import { generateProfileKey, encryptProfile, minePoW, getRecoveryPhrase } from '
 import ModalBase from '../components/ui/ModalBase';
 import { setupBiometricUnlock, setupBiometricUnlockWithExistingCredentials, browserSupportsWebAuthn, hasAnyBioVault } from '@lib/biometricUnlock';
 import { getDeviceAutoUnlockKey, getEncryptedKeys, setPanicPassword } from '@lib/keyStorage';
-import { useMessageStore } from '@store/message';
 import ImageCropperModal from '../components/ImageCropperModal';
 import SubscriptionModal from '../components/SubscriptionModal';
 import { estimateDailyCoverBytes } from '@lib/coverTraffic';
@@ -178,21 +177,12 @@ export default function SettingsPage() {
     
     setIsDeleting(true);
     try {
-        const messagesMap = useMessageStore.getState().messages;
-        const fileKeys: string[] = [];
-        
-        Object.values(messagesMap).flat().forEach((msg: Record<string, unknown>) => {
-            if (msg.senderId === user?.id && msg.fileKey) {
-                fileKeys.push(String(msg.fileKey));
-            }
-        });
-
+        // [AUDIT media purge] Server menghapus lampiran berdasarkan ledger
+        // kepemilikan objek, bukan daftar dari klien (`fileKey` adalah kunci
+        // dekripsi, bukan key objek R2).
         await api('/api/users/me', {
             method: 'DELETE',
-            body: JSON.stringify({
-                password: deletePassword,
-                fileKeys
-            })
+            body: JSON.stringify({ password: deletePassword })
         });
 
         await executeLocalWipe();
