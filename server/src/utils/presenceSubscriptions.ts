@@ -26,6 +26,9 @@
 /** Batas langganan per klien — mencegah satu klien menahan ribuan entri. */
 export const MAX_PRESENCE_SUBSCRIPTIONS = 1000;
 
+/** Ukuran batch fan-out presence (kirim paralel berbatas). */
+const PRESENCE_FANOUT_BATCH = 50;
+
 /** subscriber (klien) → peer yang ia langgani. */
 const subscriptions = new Map<string, Set<string>>();
 /** peer → klien yang berlangganan dirinya (indeks balik untuk fan-out). */
@@ -103,13 +106,24 @@ export async function notifyPresenceWatchers(
 ): Promise<number> {
   const targets = presenceWatchersOf(peerId);
   let sent = 0;
-  for (const target of targets) {
-    try {
-      await send(target);
-      sent += 1;
-    } catch {
-      // best-effort: presence bukan jalur kritis
-    }
+  // [AUDIT 2026-12-06] Kirim paralel berbatas. Sebelumnya `for … await` serial:
+  // satu event menahan rantai sampai ratusan milidetik pada klien dengan banyak
+  // kontak (batas langganan 1000), di jalur yang dipanggil tiap perubahan status.
+  for (let i = 0; i < targets.length; i += PRESENCE_FANOUT_BATCH) {
+    const batch = targets.slice(i, i + PRESENCE_FANOUT_BATCH);
+    const results = await Promise.all(
+      batch.map(async (target) => {
+        try {
+          await send(target);
+          return 1;
+        } catch {
+          // best-effort: presence bukan jalur kritis, satu target gagal tidak
+          // menghentikan batch/sisanya.
+          return 0;
+        }
+      })
+    );
+    for (const ok of results) sent += ok;
   }
   return sent;
 }

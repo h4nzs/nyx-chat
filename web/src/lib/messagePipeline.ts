@@ -214,7 +214,11 @@ export async function decryptMessageObject(
                     // [UI AUDIT 2026-10-05] Keyed REAL userId (dulu pseudonym di
                     // grup v2 → profileKey tak pernah ketemu saat dekripsi profil).
                     const canonicalId = await resolveCanonicalProfileIdentity(String(finalMessage.conversationId), String(finalMessage.senderId || ''));
-                    await saveProfileKey(canonicalId, profileKeyToSave).catch(() => {});
+                    // [AUDIT 2026-12-06] Best-effort, tapi jangan tanpa jejak: dulu
+                    // `catch(() => {})` membuat pesan berakhir `waiting_for_key`
+                    // tanpa satu pun alasan yang bisa dilacak.
+                    await saveProfileKey(canonicalId, profileKeyToSave).catch((e: unknown) =>
+                        console.warn('[pipeline] simpan kunci profil gagal', e));
                     delete parsed.profileKey;
                 }
                             delete parsed.senderId;
@@ -227,7 +231,8 @@ export async function decryptMessageObject(
                                     const innerParsed = JSON.parse(plainText);
                                     if (isPlainObject(innerParsed) && innerParsed.profileKey) {
                                         const { saveProfileKey } = await import('@lib/keychainDb');
-                                        await saveProfileKey(finalMessage.senderId || '', String(innerParsed.profileKey)).catch(() => {});
+                                        await saveProfileKey(finalMessage.senderId || '', String(innerParsed.profileKey)).catch((e: unknown) =>
+                                            console.warn('[pipeline] simpan kunci profil (dalam pesan) gagal', e));
                                         delete innerParsed.profileKey;
                                         if (innerParsed.text !== undefined && Object.keys(innerParsed).length === 1) {
                                             plainText = String(innerParsed.text);

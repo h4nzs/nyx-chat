@@ -403,7 +403,12 @@ router.post('/', zodValidate({
                         tokenEpoch: conversation.groupEpoch ?? 0
                     }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
                 }
-                await sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage);
+                // [AUDIT 2026-12-06] 201 sudah terkirim sebelum blok ini; publish
+                // yang gagal dulu dilempar ke `catch` luar → `next(error)` setelah
+                // header terkirim ("Cannot set headers after they are sent") dan
+                // pengirim tidak pernah tahu relay gagal. Relay kini best-effort.
+                await sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage)
+                    .catch((e: unknown) => console.warn('[OpaqueMailbox] relay penerima gagal:', e));
             }
         }));
     }

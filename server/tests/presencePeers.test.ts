@@ -24,6 +24,11 @@ import {
   type PresenceMembershipClient,
 } from '../src/utils/presencePeers.js';
 import { clearAtRestSecretCacheForTests, sealAtRest } from '../src/utils/atRestSecrets.js';
+import {
+  clearAllPresenceSubscriptions,
+  notifyPresenceWatchers,
+  subscribePresence,
+} from '../src/utils/presenceSubscriptions.js';
 
 async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<T> {
   const prev = process.env.NYX_AT_REST_PEPPER;
@@ -181,4 +186,33 @@ test('D14 wiring: roster global tidak lagi dikirim ke klien / di-broadcast', () 
   assert.match(bridge, /sRem\('online_users', identityTag\(userId\)\)/, 'keluar online_users memakai tag');
   assert.doesNotMatch(handlers, /sAdd\('online_users', userId\)/, 'regresi D14: userId asli di SET online_users');
   assert.doesNotMatch(bridge, /sRem\('online_users', userId\)/, 'regresi D14: userId asli di SET online_users');
+});
+
+test('fan-out presence: dikirim paralel berbatas, satu target gagal tidak menghentikan sisanya', async () => {
+  clearAllPresenceSubscriptions();
+  try {
+    const watchers = Array.from({ length: 120 }, (_, i) => `watcher-${i}`);
+    for (const watcher of watchers) subscribePresence(watcher, ['peer-1']);
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const called: string[] = [];
+    const sent = await notifyPresenceWatchers('peer-1', async (target) => {
+      called.push(target);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      // Biarkan seluruh batch mulai sebelum ada yang selesai.
+      await Promise.resolve();
+      await Promise.resolve();
+      inFlight -= 1;
+      if (target === 'watcher-7') throw new Error('penerima mati');
+    });
+
+    assert.equal(sent, 119, 'semua target kecuali yang gagal tetap dikirimi');
+    assert.deepEqual(called.sort(), [...watchers].sort());
+    assert.ok(maxInFlight > 1, 'pengiriman tidak boleh serial (dulu satu event menahan rantai await)');
+    assert.ok(maxInFlight <= 50, `batch harus dibatasi (maks 50 paralel), dapat ${maxInFlight}`);
+  } finally {
+    clearAllPresenceSubscriptions();
+  }
 });

@@ -97,6 +97,15 @@ async function main() {
     } catch {
       // Gateway may not have been attached — nothing to drain.
     }
+    // [AUDIT 2026-12-06] Lepas liveness klaim frame supaya worker baru langsung
+    // mengambil alih perangkat, bukan menunggu heartbeat kedaluwarsa.
+    try {
+      const { stopUpstreamLiveness } = await import('./network/upstreamOwnership.js')
+      const { redisClient } = await import('./lib/redis.js')
+      await stopUpstreamLiveness(redisClient)
+    } catch {
+      // Redis sudah tutup / tidak terjangkau — heartbeat akan kedaluwarsa sendiri.
+    }
     stopMetricsServer()
     httpServer.close(() => process.exit(0))
     // Hard exit fallback if keep-alive connections refuse to drop.

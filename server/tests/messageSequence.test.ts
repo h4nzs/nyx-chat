@@ -52,8 +52,13 @@ test('B1: dua pemanggil bersamaan mendapat seq berbeda (tidak ada tabrakan)', as
 
 test('B1: parseMessageCursor — seq numerik', () => {
   assert.deepEqual(parseMessageCursor('42'), { kind: 'seq', seq: 42 });
-  assert.deepEqual(parseMessageCursor('0'), { kind: 'seq', seq: 0 });
   assert.deepEqual(parseMessageCursor('  7 '), { kind: 'seq', seq: 7 });
+});
+
+test('B1: parseMessageCursor — seq 0 bukan kursor sah (halaman pertama, bukan halaman kosong)', () => {
+  // Dulu '0' lolos menjadi `seq < 0` → daftar kosong; seq dimulai dari 1.
+  assert.deepEqual(parseMessageCursor('0'), { kind: 'none' });
+  assert.deepEqual(parseMessageCursor('000'), { kind: 'none' });
 });
 
 test('B1: parseMessageCursor — kursor ISO date ditolak (legacy dibuang)', () => {

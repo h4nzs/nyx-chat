@@ -13,6 +13,9 @@ import { deviceInstallationTag, pepperedIdentifier } from '../utils/atRestSecret
 // member SET yang perlu di-routing memakai nilai ter-seal.
 import { identityKey, identityTag, sealIdentity } from '../utils/redisIdentity.js';
 import { notifyPresenceWatchers, clearPresenceSubscriptions } from '../utils/presenceSubscriptions.js';
+// [AUDIT 2026-12-06] Klaim frame per perangkat: semua worker menerima salinan
+// channel `nyx:upstream:*` yang sama, jadi tanpa klaim satu frame dikerjakan N kali.
+import { claimUpstreamFrame, releaseUpstreamOwner, startUpstreamLiveness } from './upstreamOwnership.js';
 import type { MessageSendPayload, ServerToClientEvents, ClientToServerEvents, RawServerMessage, KeyRequestPayload, KeyFulfillmentPayload, GroupKeyRequestPayload, DistributeKeysPayload, PushSubscribePayload } from '@nyx/shared';
 import { handleChatMessage, handleKeySync, handlePresence, handleWebRtcRelay, type RealtimeContext } from './realtimeHandlers.js';
 // [docs/30 WS-G] Metrik event-only: label hanya enum pendek (opcode/reason),
@@ -79,6 +82,9 @@ export async function connectRelayPublishClient(): Promise<void> {
 
 export async function initializeRedisBridge() {
   await Promise.all([pubClient.connect(), subClient.connect()]);
+  // [AUDIT 2026-12-06] Heartbeat worker SEBELUM berlangganan: klaim frame
+  // memeriksa heartbeat pemilik, jadi worker ini harus sudah terdaftar hidup.
+  startUpstreamLiveness(redisClient);
   console.log('🌐 Redis Bridge initialized and connected.');
 
   // [ROBUSTNESS] Channel invalidasi cache active-device (login/logout di satu
@@ -99,6 +105,16 @@ export async function initializeRedisBridge() {
     try {
       const opCode = parseInt(channel.split(':').pop() || '0', 10);
       const data = JSON.parse(message) as { user_id: string; device_id: string; op_code: number; payload: string; msgId?: string };
+
+      // [AUDIT 2026-12-06] Satu frame = satu worker. Ambil kepemilikan perangkat
+      // sebelum kerja DB; worker lain berhenti di sini (ACK/relay tetap lewat
+      // `nyx:downstream`, jadi pengiriman ke socket tidak berubah).
+      if (typeof data.device_id === 'string' && data.device_id) {
+        if (!(await claimUpstreamFrame(redisClient, data.device_id))) {
+          incCounter(RELAY_OPS, { op: relayOpLabel(opCode), result: 'skipped' });
+          return;
+        }
+      }
 
       await handleUpstreamMessage(data.user_id, data.device_id, opCode, data.payload);
     } catch {
@@ -282,7 +298,9 @@ async function handleUpstreamMessage(userId: string, deviceId: string, opCode: n
       await handleKeySync(realtimeCtx, userId, deviceId, payload as { event: string, msgId: string, data: Record<string, unknown> }, msgId);
       break;
     case 99: // DISCONNECT
-      await handleDisconnect(userId);
+      // [AUDIT 2026-12-06] Sertakan deviceId: klaim frame perangkat ini dilepas
+      // supaya worker lain bisa langsung mengambil alih.
+      await handleDisconnect(userId, deviceId);
       break;
     case 0x00: // AUTH (Lapis 1 & 2 Security: Session & Hardware Binding)
       try {
@@ -377,7 +395,7 @@ async function handleUpstreamMessage(userId: string, deviceId: string, opCode: n
   }
   }
 
-  async function handleDisconnect(userId: string) {
+  async function handleDisconnect(userId: string, deviceId?: string) {
   // [docs/28 Tier 1.5 / D14] `online_users` menyimpan TAG (bukan userId asli).
   const wasOnline = await pubClient.sRem('online_users', identityTag(userId));
 
@@ -408,6 +426,9 @@ async function handleUpstreamMessage(userId: string, deviceId: string, opCode: n
   } catch (e) {
     console.error('[RedisBridge] Room cleanup error:', e);
   }
+
+  // [AUDIT 2026-12-06] Lepas kepemilikan frame perangkat ini.
+  if (deviceId) await releaseUpstreamOwner(redisClient, deviceId);
   }
 
 /**

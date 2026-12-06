@@ -60,9 +60,12 @@ export function parseMessageCursor(raw: unknown): ParsedCursor {
   if (!value) return { kind: 'none' };
 
   // Numerik murni → seq. Wajib aman sebagai integer; seq dimulai dari 1.
+  // [AUDIT 2026-12-06] `0` BUKAN kursor sah: dulu ia lolos dan menjadi
+  // `seq < 0`, sehingga klien yang mengirim `before=0` menerima halaman kosong
+  // (terlihat seperti "tidak ada pesan") alih-alih halaman pertama.
   if (/^\d+$/.test(value)) {
     const seq = parseInt(value, 10);
-    if (Number.isSafeInteger(seq)) return { kind: 'seq', seq };
+    if (Number.isSafeInteger(seq) && seq > 0) return { kind: 'seq', seq };
   }
 
   return { kind: 'none' };
