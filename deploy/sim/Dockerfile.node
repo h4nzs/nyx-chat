@@ -18,7 +18,15 @@ COPY packages/shared/package.json packages/shared/
 COPY server/package.json server/
 COPY web/package.json web/
 COPY marketing/package.json marketing/
-RUN pnpm install --frozen-lockfile
+# `--trust-lockfile` (pnpm >= 11.3) mematikan verifikasi ulang kebijakan
+# supply-chain untuk setiap entri lockfile. Lockfile ini sudah lolos verifikasi
+# saat `pnpm install` di host/CI; mengulanginya di dalam image berarti menembak
+# metadata registry ~1400 kali, dan di jaringan yang tidak stabil proses itu
+# berakhir `ERR_PNPM_MINIMUM_RELEASEAGE_VIOLATION` setelah belasan menit.
+# Cache mount store: build ulang tidak mengunduh ulang tarball, dan keenam
+# service yang memakai Dockerfile ini berbagi satu store.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
+    pnpm install --frozen-lockfile --store-dir /pnpm-store --trust-lockfile
 
 COPY packages/shared ./packages/shared
 COPY server/tsconfig.json server/prisma.config.ts server/package.json ./server/

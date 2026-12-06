@@ -114,6 +114,19 @@ shard masing-masing.
 Build pertama beberapa menit (Rust sidecar + PIR, Go KT, Node, Vite). Berikutnya
 memakai cache layer.
 
+Dua hal yang membuat build pertama tahan jaringan buruk (jangan dihapus):
+
+- `pnpm install` di `Dockerfile.node` / `Dockerfile.web.{dev,prod}` memakai
+  `--trust-lockfile`. Tanpa itu pnpm memverifikasi ulang kebijakan
+  supply-chain untuk ~1400 entri lockfile dengan menembak metadata registry
+  satu per satu; di jaringan yang lambat ini berakhir
+  `ERR_PNPM_MINIMUM_RELEASEAGE_VIOLATION` setelah belasan menit walau lockfile
+  valid. Lockfile sudah diverifikasi `pnpm install` di host/CI.
+- Store pnpm ada di BuildKit cache mount (`id=pnpm-store`) yang dibagi keenam
+  service Node, jadi tarball diunduh sekali dan bertahan antar build
+  (`docker builder prune` menghapusnya).
+
+
 ## Port
 
 | Port | Layanan | Eksposur |

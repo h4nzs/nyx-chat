@@ -19,7 +19,9 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/
 COPY web/package.json web/
-RUN pnpm install --frozen-lockfile
+# `--trust-lockfile` + cache mount: lihat alasan di deploy/sim/Dockerfile.node.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
+    pnpm install --frozen-lockfile --store-dir /pnpm-store --trust-lockfile
 
 COPY packages ./packages
 COPY web ./web
