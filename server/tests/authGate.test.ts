@@ -25,6 +25,7 @@ import {
   type TokenGateDb,
   type TokenGateRedis,
 } from '../src/utils/authGate.js';
+import { identityKey } from '../src/utils/redisIdentity.js';
 
 type FakeRedis = TokenGateRedis & { store: Map<string, string>; getThrows?: boolean };
 
@@ -70,6 +71,19 @@ test('jti yang sudah di-revoke ditolak 401 tanpa menyentuh DB', async () => {
   assert.equal(gate.ok, false);
   assert.equal(gate.ok === false && gate.status, 401);
   assert.equal(db.calls, 0, 'blacklist saja sudah cukup');
+});
+
+test('access token yang terbit sebelum recovery ditolak lewat watermark', async () => {
+  const key = identityKey('tokens_revoked_after', 'u1');
+  const redis = fakeRedis({ store: { [key]: '1700000100' } });
+  const db = fakeDb(null);
+
+  const old = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_099 }, { redis, db });
+  assert.equal(old.ok, false);
+  assert.equal(old.ok === false && old.status, 401);
+
+  const fresh = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_100 }, { redis, db });
+  assert.equal(fresh.ok, true, 'token yang terbit pada detik recovery tidak ikut mati');
 });
 
 test('status ban dari cache ditolak 403 tanpa query DB', async () => {

@@ -18,6 +18,7 @@ import type { PrismaClient } from '@prisma/client';
 import {
   TransportOpCode,
   MessageSendPayloadSchema,
+  PushSubscribePayloadSchema,
 } from '@nyx/shared';
 import type {
   MessageSendPayload,
@@ -26,7 +27,6 @@ import type {
   KeyFulfillmentPayload,
   GroupKeyRequestPayload,
   DistributeKeysPayload,
-  PushSubscribePayload,
 } from '@nyx/shared';
 import crypto from 'crypto';
 import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js';
@@ -35,6 +35,10 @@ import { reserveMessageSeq, type SeqPrismaClient } from '../utils/messageSequenc
 // [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
 import { messageTimeBucket } from '../utils/temporalBucket.js';
 import { sendPushNotification } from '../utils/sendPushNotification.js';
+import {
+  isAllowedPushEndpoint,
+  PUSH_MAX_SUBSCRIPTIONS_PER_DEVICE,
+} from '../utils/pushEndpoint.js';
 import { sanitizeForLog } from '../utils/logger.js';
 import { safeEqualStrings } from '../utils/validate.js';
 import { getSodium } from '../lib/sodium.js';
@@ -194,6 +198,8 @@ async function emitEventToUser(
 // Ini BUKAN regression source saat Redis mati: `createCheckRateLimit` fail-open
 // (docs → utils/redisResilience.ts), jadi outage Redis tetap meloloskan trafik.
 export const CHAT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const;
+/** Batas query/pengiriman push serentak untuk satu pesan grup. */
+const GROUP_PUSH_CONCURRENCY = 8;
 export const ACK_RATE_LIMIT = { limit: 240, windowSeconds: 60 } as const;
 /** Presence non-subscribe (user:active/away, typing:*). Subscribe punya bucket sendiri. */
 export const PRESENCE_RATE_LIMIT = { limit: 30, windowSeconds: 60 } as const;
@@ -406,7 +412,10 @@ export async function handleChatMessage(
         // [docs/28 Tier 1.2] routing identity ter-seal (lihat util-nya).
         await upsertMembership(ctx.prisma as unknown as MembershipPrisma, {
           userId: targetId, conversationId, token: targetToken,
-          tokenEpoch: conversation.groupEpoch ?? 0
+          tokenEpoch: conversation.groupEpoch ?? 0,
+          // Token dari pesan = undangan, bukan otoritas rotasi. Hanya token
+          // yang diterbitkan jalur grup resmi boleh mengganti baris lama.
+          createOnly: true,
         });
         roster?.add(targetId);
       }
@@ -514,28 +523,25 @@ export async function handleChatMessage(
     // Relay to target recipients explicitly passed by the sender (Opaque Mailbox routing)
     // Cap penerima sudah diperiksa SEBELUM insert (lihat atas).
     if (Array.isArray(targetRecipients)) {
-        // PARALEL: publish ke semua penerima sekaligus (sebelumnya sequential per recipient)
-        await Promise.all(targetRecipients.map(async (targetIdRaw) => {
-            const targetId = String(targetIdRaw);
-            await ctx.sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage);
+        const recipients = [...new Set(targetRecipients.map((targetId) => String(targetId)))];
+        // [AUDIT group fan-out] Satu publish downstream. Relay WT/WSS memecah
+        // daftar ini ke sesi lokal; Redis tidak lagi menerima N frame identik.
+        await ctx.broadcastToUsers(recipients, TransportOpCode.CHAT_MESSAGE, safeMessage);
 
-            if (targetId !== userId) {
-                sendPushNotification(targetId, {
+        // Push tetap per penerima (provider push tidak punya multicast), tetapi
+        // pencarian subscription dibatasi per batch agar 500 anggota tidak
+        // menjadi 500 query DB serentak.
+        const pushTargets = recipients.filter((targetId) => targetId !== userId);
+        for (let start = 0; start < pushTargets.length; start += GROUP_PUSH_CONCURRENCY) {
+            await Promise.all(pushTargets.slice(start, start + GROUP_PUSH_CONCURRENCY).map(async (targetId) => {
+                await sendPushNotification(targetId, {
                     type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
                     // Server-only: menjadi token opaque di payload, tidak ikut dikirim.
                     conversationId,
                     data: { pushPayloadMap: pushPayloads || undefined }
                 }).catch((e: unknown) => { console.error("[RedisBridge] Failed to send push notification:", e); });
-
-                // Register this conversation for the target recipient so they can discover it later
-                // (Critical for new users who have never synced this conversation before)
-                // [T3b TOKEN-FIRST] Membership row kunci token (issuer = pengirim);
-                // userId disertai HANYA untuk routing (push, sweeper). Pesan tanpa
-                // token untuk target tidak membuat baris — discovery = possession.
-                // Baris sudah ditulis SEBELUM saringan penerima (lihat blok upsert
-                // di atas) supaya undangan token-first tidak dibuang filter.
-            }
-        }));
+            }));
+        }
     }
   } catch (error) {
     console.error('Failed to handle chat message:', error);
@@ -1152,8 +1158,14 @@ export async function handleKeySync(
        }
 
        case 'push:subscribe': {
-         const { endpoint, keys } = data as PushSubscribePayload;
-         if (!endpoint || !keys?.p256dh || !keys?.auth) return;
+         // [AUDIT push SSRF] Body berasal dari klien: parse bentuknya, batasi
+         // frekuensinya, lalu tolak endpoint di luar provider push yang dikenal.
+         const parsedSubscription = PushSubscribePayloadSchema.safeParse(data);
+         if (!parsedSubscription.success) return;
+         const { endpoint, keys } = parsedSubscription.data;
+         if (!isAllowedPushEndpoint(endpoint)) return;
+         if (!await ctx.checkRateLimit(userId, 'push_subscribe', 5, 60)) return;
+
          // [docs/28 Tier 1.5 / D10] endpoint FCM/APNs = identifier perangkat →
          // disimpan TER-SEAL (deterministik) supaya uniqueness & upsert tetap
          // bekerja, tetapi dump tidak memuat endpoint aslinya.
@@ -1163,14 +1175,29 @@ export async function handleKeySync(
          const endpointSealed = await sealAtRest(endpoint);
          const existingSubscription = await ctx.prisma.pushSubscription.findFirst({
            where: { endpointSealed },
-           select: { id: true },
+           select: { id: true, deviceId: true, device: { select: { userId: true } } },
          });
          if (existingSubscription) {
+           // Jangan pindahkan endpoint milik akun lain ke perangkat penyerang.
+           if (existingSubscription.device?.userId !== userId) return;
            await ctx.prisma.pushSubscription.update({
              where: { id: existingSubscription.id },
              data: { p256dh: keys.p256dh, auth: keys.auth, deviceId },
            });
          } else {
+           // Batas per perangkat: buang langganan paling tua agar pengguna yang
+           // mengganti browser tetap bisa mendaftar tanpa membuat baris tak terbatas.
+           const count = await ctx.prisma.pushSubscription.count({ where: { deviceId } });
+           if (count >= PUSH_MAX_SUBSCRIPTIONS_PER_DEVICE) {
+             const oldest = await ctx.prisma.pushSubscription.findFirst({
+               where: { deviceId },
+               orderBy: { createdAt: 'asc' },
+               select: { id: true },
+             });
+             if (oldest) {
+               await ctx.prisma.pushSubscription.delete({ where: { id: oldest.id } }).catch(() => {});
+             }
+           }
            await ctx.prisma.pushSubscription.create({
              data: { endpointSealed, p256dh: keys.p256dh, auth: keys.auth, deviceId },
            });

@@ -184,7 +184,18 @@ export async function pirSearch(oprfIndexHex: string): Promise<UserSearchHit | n
     } catch {
       throw new PirError('PIR_TAMPERED', 'record gagal diverifikasi');
     }
-    if (decoded.status === 'ok') return toHit(decoded.body);
+    if (decoded.status === 'ok') {
+      notePirRoundTrip();
+      return toHit(decoded.body);
+    }
   }
+  notePirRoundTrip();
   return null;
+}
+
+/** Bukti untuk panel Privacy Self-Check; kegagalan impor tidak pernah fatal. */
+function notePirRoundTrip(): void {
+  void import('./privacyEvidence')
+    .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('pir'))
+    .catch(() => {});
 }

@@ -95,6 +95,11 @@ export interface MembershipLookup {
  * Memakai findFirst + nilai kanonik (bukan upsert compound-unique) supaya baris
  * yang sudah ada ter-upgrade di tempat, bukan bikin duplikat — `tokenHash`
  * unik, jadi duplikat akan gagal tanpa jejak yang jelas.
+ *
+ * `createOnly` dipakai jalur pesan: `targetDeliveryTokens` dari klien adalah
+ * undangan untuk anggota baru, **bukan** otoritas rotasi token. Tanpa flag ini
+ * pengirim mana pun (atau klien dengan state epoch lama) bisa menimpa token
+ * anggota lain dan mengeluarkannya dari sync/mailbox grup.
  */
 export async function upsertMembership(
   prisma: MembershipPrisma,
@@ -104,6 +109,7 @@ export async function upsertMembership(
     token: string
     tokenEpoch?: number
     expiresAt?: Date
+    createOnly?: boolean
   }
 ): Promise<void> {
   const candidates = await routingCandidates(input.userId)
@@ -117,6 +123,7 @@ export async function upsertMembership(
   const expiresAt = input.expiresAt ?? memberTokenExpiry()
 
   if (existing?.id) {
+    if (input.createOnly) return
     await prisma.userHiddenConversation.update({
       where: { id: existing.id },
       data: { tokenHash, tokenEpoch, expiresAt },

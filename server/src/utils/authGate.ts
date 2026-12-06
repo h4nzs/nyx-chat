@@ -20,9 +20,13 @@
  */
 
 /** Klaim minimum yang dibutuhkan gerbang ini. */
+import { identityKey } from './redisIdentity.js'
+
 export interface TokenGatePayload {
   id: string;
   jti?: string;
+  /** Waktu terbit JWT (detik) — dipakai watermark revokasi akun. */
+  iat?: number;
 }
 
 /** Irisan klien Redis yang dipakai (cukup untuk fake di test). */
@@ -109,6 +113,23 @@ export async function evaluateTokenGate (
       }
     } catch {
       console.warn('[Auth] Redis unavailable — skipping token blacklist check');
+    }
+  }
+
+  // 1b. [AUDIT recovery] Semua access token yang diterbitkan sebelum recovery
+  // harus mati, termasuk token yang JTI-nya tidak bisa dienumerasi. Watermark
+  // ini diset saat recovery dan hidup hanya selama umur access token.
+  if (typeof payload.iat === 'number') {
+    try {
+      const revokedAfter = await deps.redis.get(
+        identityKey('tokens_revoked_after', payload.id),
+      );
+      const revokedAt = revokedAfter ? Number(revokedAfter) : Number.NaN;
+      if (Number.isFinite(revokedAt) && payload.iat < revokedAt) {
+        return { ok: false, status: 401, error: 'Token revoked. Please login again.' };
+      }
+    } catch {
+      console.warn('[Auth] Redis unavailable — skipping session revocation watermark');
     }
   }
 

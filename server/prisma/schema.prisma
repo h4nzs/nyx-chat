@@ -507,9 +507,16 @@ model UploadedObject {
   objectKey String   @unique
   folder    String
   createdAt DateTime @default(now())
+  // [AUDIT media retention] Kapan blob harus dihapus. Null = objek permanen
+  // (avatar, lampiran biasa). Baris dengan nilai ini disapu cleanup setelah
+  // objeknya dihapus; baris null TIDAK boleh dibuang selama objek masih ada.
+  // Metadata `delete-at` di R2 saja tidak cukup: lifecycle bucket tidak membaca
+  // metadata kustom.
+  deleteAt  DateTime?
 
   @@index([ownerTag])
   @@index([createdAt])
+  @@index([deleteAt])
 }
 
 // [AUDIT laporan] Detail laporan abuse/bug disimpan TER-SEAL di server.

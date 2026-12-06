@@ -120,6 +120,23 @@ export default function PrivacyStatusPage() {
                 )}
               </div>
             )}
+
+            {/* OHTTP/PIR: bukti round-trip nyata, bukan hanya saklar menyala. */}
+            {layer.id !== 'kt' && layer.params?.ageMs !== undefined && (
+              <p className="text-xs text-text-secondary mt-3">
+                {t('privacy_status.last_roundtrip', {
+                  when: new Date(Date.now() - Number(layer.params.ageMs)).toLocaleString(),
+                })}
+              </p>
+            )}
+
+            {/* `unknown` pada KT berarti belum ada kontak yang diperiksa —
+                tanpa keterangan ini, "unknown" terbaca seperti layanan mati. */}
+            {layer.id === 'kt' && layer.state === 'unknown' && (
+              <p className="text-xs text-text-secondary mt-3">
+                {t('privacy_status.kt_hint_unknown')}
+              </p>
+            )}
           </div>
         ))}
       </div>

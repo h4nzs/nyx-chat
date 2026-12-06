@@ -17,12 +17,14 @@ import {
   DELETE_OBJECT_BATCH,
   deleteObjectsAndForget,
   purgeUserObjects,
+  registerTransientObject,
   registerUploadedObject,
+  TRANSIENT_OBJECT_OWNER_TAG,
   type UploadLedgerDb,
 } from '../src/utils/uploadsLedger.js';
 import { routingIdentity } from '../src/utils/routingIdentity.js';
 
-interface Row { ownerTag: string; objectKey: string; folder: string }
+interface Row { ownerTag: string; objectKey: string; folder: string; deleteAt?: Date | null }
 
 function makeDb(rows: Row[]) {
   const created: Row[] = [];
@@ -70,6 +72,33 @@ test('registerUploadedObject menyimpan tag ter-seal, bukan userId', async () => 
   assert.equal(created.length, 1);
   assert.notEqual(created[0]!.ownerTag, 'u-han', 'dump DB tidak boleh memuat userId');
   assert.equal(created[0]!.ownerTag, await routingIdentity('u-han'), 'deterministik agar lookup tetap satu nilai');
+});
+
+test('registerUploadedObject menyimpan deleteAt untuk objek yang kedaluwarsa', async () => {
+  const { db, created } = makeDb([]);
+  const deleteAt = new Date('2026-12-13T00:00:00.000Z');
+  await registerUploadedObject(db, {
+    ownerId: 'u-han',
+    objectKey: 'attachments/expiring',
+    folder: 'attachments',
+    deleteAt,
+  });
+
+  assert.equal(created[0]!.deleteAt, deleteAt);
+});
+
+test('registerTransientObject memakai tag burner tanpa userId dan menyimpan expiry', async () => {
+  const { db, created } = makeDb([]);
+  const deleteAt = new Date('2026-12-13T00:00:00.000Z');
+  await registerTransientObject(db, {
+    objectKey: 'burner/transient',
+    folder: 'burner',
+    deleteAt,
+  });
+
+  assert.equal(created[0]!.ownerTag, TRANSIENT_OBJECT_OWNER_TAG);
+  assert.equal(created[0]!.deleteAt, deleteAt);
+  assert.doesNotMatch(created[0]!.ownerTag, /^ENC2:/, 'bukan tag akun');
 });
 
 test('purgeUserObjects menghapus objek dalam batch ≤1000 lalu baris ledger', async () => {

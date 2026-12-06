@@ -2,10 +2,8 @@ import os from 'os';
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { prisma } from '../lib/prisma.js';
-import { s3Client } from '../utils/r2.js';
+import { listR2Objects } from '../utils/r2.js';
 import { toBanReason } from '../utils/banReason.js';
-import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { env } from '../config.js';
 import { redisClient } from '../lib/redis.js';
 import { emitEventToUser, sendJsonToUser } from '../network/redisBridge.js';
 import { TransportOpCode } from '@nyx/shared';
@@ -38,10 +36,11 @@ router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
     let totalFiles = 0;
     let totalSize = 0;
     try {
-        const command = new ListObjectsV2Command({ Bucket: env.r2BucketName });
-        const r2Data = await s3Client.send(command);
-        totalFiles = r2Data.KeyCount || 0;
-        r2Data.Contents?.forEach(item => { totalSize += item.Size || 0; });
+        // [AUDIT] ListObjectsV2 hanya mengembalikan 1000 key per halaman; helper
+        // ini memaginasi penuh sehingga angka bucket besar tidak berhenti di 1000.
+        const objects = await listR2Objects('');
+        totalFiles = objects.length;
+        totalSize = objects.reduce((sum, item) => sum + (item.size ?? 0), 0);
     } catch (e) {
         console.error("R2 Metrics Error:", e);
     }

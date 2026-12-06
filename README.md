@@ -47,7 +47,7 @@ NYX runs its cryptographic engine inside a dedicated **Web Worker** (libsodium +
 To resist "Harvest Now, Decrypt Later" attacks, NYX operates in a **Mandatory Post-Quantum Mode** (classical-only downgrades are rejected):
 
 * **Key Exchange (PQX3DH):** classical X25519 combined with **ML-KEM-768 via the X-Wing construct** for asynchronous key agreement.
-* **1:1 Ratchet:** a hybrid Double Ratchet with PQ forward secrecy from the KEM step. A parallel **ratchet v2 built on Signal's SPQR (ML-KEM Braid)** adds **post-compromise security** on top; it is only used **after the peer proves it can read it**, and the v1 path stays frozen and readable. A kill switch stops sending v2 without ever breaking reading of v2 messages.
+* **1:1 Ratchet:** a hybrid Double Ratchet with PQ forward secrecy from the KEM step. The wire ratchet is **SPQR v2 (ML-KEM Braid)**, which adds **post-compromise security**. SPQR v2 is the only ratchet wire: there is no v1 fallback, version negotiation, or kill switch (`docs/43` §43.3.2).
 * **Groups:** client-side fan-out **Sender Key** ratchet (XChaCha20-Poly1305). Sender keys are distributed over per-device PQ-sealed channels (`pq_box_seal`), group metadata is kept out of the chain, and group senders appear under **pseudonyms**. The server only routes opaque blobs.
 * **Key Transparency (KT):** public keys are published to a Signal-style KT log. The client verifies **inclusion/consistency proofs in WebAssembly** before pinning a peer's key bundle, runs a **monitor loop** against its own entries, and shares tree heads through **gossip** to detect split-view attacks. An auditor service runs as a separate process (independent *process*, not independent organization — see [docs/34](docs/34-key-transparency-verifier.md)). An ML-DSA-65 log v2 is the **only** log now: the v1 writer, v1 service and ABI-1 verifier were retired on 2026-10-28 (`docs/38`), and the client accepts ABI 2 only.
 * **Hardware-Bound Local Vault:** master seed and recovery phrase are encrypted locally with **WebAuthn PRF (biometric binding)** stretched through Argon2id (128 MB memory cost). Keys at rest use a versioned `ENC1:` envelope.
@@ -62,7 +62,7 @@ To resist "Harvest Now, Decrypt Later" attacks, NYX operates in a **Mandatory Po
 | 1:1 ratchet | Double Ratchet (hybrid PQ) · SPQR ML-KEM Braid (v2) |
 | Groups | Sender-Key ratchet with PQ-sealed distribution |
 
-The wire/storage formats are **frozen** compatibility contracts — see [Crypto Protocol](docs/04-crypto-protocol.md).
+The wire/storage formats are documented in [Crypto Protocol](docs/04-crypto-protocol.md); this pre-launch branch keeps a single current version and does not maintain legacy readers (`docs/43`).
 
 ### Trust Tiers & Anti-Abuse (no PII)
 
@@ -208,7 +208,7 @@ NYX is designed for high-security, zero-trust deployments.
 * **Version gate:** the server can refuse clients that are too old (`MIN_CLIENT_VERSION` → `426 CLIENT_TOO_OLD`).
 * **Schema changes:** new columns require `prisma db push` to have run **before** new clients roll out.
 
-> **📦 Ops note — R2 lifecycle:** expiring messages are swept server-side, but their encrypted blobs are blind (the server cannot read `r2Key`). Configure a Cloudflare R2 **lifecycle rule** (e.g. delete objects older than 30 days) so orphaned encrypted blobs don't accumulate.
+> **📦 Ops note — R2 retention:** expiring uploads are deleted server-side by the daily sweeper using the `UploadedObject.deleteAt` ledger (`fileRetention` at presign time); the blob is removed before its ledger row. Permanent uploads (avatars, group images, normal attachments) have `deleteAt = NULL` and are removed by account purge. **Do not configure a blanket bucket-wide age rule** — it would delete live avatars and attachments. Scope any lifecycle rule to an explicit prefix with its own product policy.
 
 Upgrading from 2.x? 3.0.0 contains breaking changes (legacy data purge, new DB columns, rebuilt WASM artifacts) — read the top of [`CHANGELOG.md`](CHANGELOG.md) first.
 

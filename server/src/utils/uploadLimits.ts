@@ -94,6 +94,9 @@ export const UPLOAD_URL_TTL_DEFAULT_SECONDS = 5 * 60;
 /** Batas atas retensi objek (detik) — 30 hari. */
 export const UPLOAD_RETENTION_MAX_SECONDS = 30 * 24 * 60 * 60;
 
+/** Umur default lampiran burner: host room burner hidup 7 hari. */
+export const BURNER_ATTACHMENT_RETENTION_SECONDS = 7 * 24 * 60 * 60;
+
 /** Terima number atau string numerik; selain itu `null`. */
 function parseSeconds (raw: unknown): number | null {
   const parsed = typeof raw === 'number' ? raw : Number.parseInt(String(raw ?? ''), 10);
@@ -110,8 +113,8 @@ export function clampUploadUrlTtl (raw: unknown, fallbackSeconds = UPLOAD_URL_TT
 }
 
 /**
- * Clamp retensi objek ke [0, 30 hari]. `0`/negatif/tidak valid = tanpa retensi
- * eksplisit (objek mengikuti lifecycle bucket).
+ * Clamp retensi objek ke [0, 30 hari]. `0`/negatif/tidak valid = objek permanen
+ * (`deleteAt = NULL`); penghapusannya lewat purge akun, bukan lifecycle bucket.
  */
 export function clampFileRetentionSeconds (raw: unknown, fallbackSeconds = 0): number {
   const parsed = parseSeconds(raw);

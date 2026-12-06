@@ -84,7 +84,7 @@ router.get('/me', async (req, res, next) => {
             console.log(`[Auth] Subscription expired for user ${identityTag(userId)}. Downgrading to FREE.`);
             user = await prisma.user.update({
                 where: { id: userId },
-                data: { subscriptionTier: 'FREE' },
+                data: { subscriptionTier: 'FREE', subscriptionExpiresAt: null },
                 select: { id: true, usernameHash: true, shareId: true, role: true, encryptedProfile: true, isVerified: true, hasCompletedOnboarding: true, autoDestructDays: true, subscriptionTier: true, subscriptionExpiresAt: true }
             });
         } else if (daysLeft <= 7) {

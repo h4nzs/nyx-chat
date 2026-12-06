@@ -148,13 +148,25 @@ test('upsertMembership: baris plaintext lama tidak dikenali → baris baru ber-s
   assert.equal(created.tokenHash, hashGroupToken(TOKEN_2));
 });
 
-test('upsertMembership: pengulangan tidak menggandakan baris (determinisme seal)', async () => {
+test('upsertMembership: pengulangan resmi mengganti token (rotasi)', async () => {
   const { prisma, rows } = makeFake();
   await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_1 });
   await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_2 });
 
   assert.equal(rows.length, 1, 'sealed deterministik → findFirst menemukan baris yang sama');
   assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_2));
+});
+
+test('upsertMembership createOnly: token dari pesan tidak menimpa token anggota', async () => {
+  const { prisma, rows, log } = makeFake();
+  await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_1 });
+  await upsertMembership(prisma, {
+    userId: 'u-han', conversationId: 'c1', token: TOKEN_2, createOnly: true,
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'token lama harus bertahan');
+  assert.deepEqual(log, ['findFirst', 'create', 'findFirst'], 'tidak ada update');
 });
 
 test('findMembership/deleteMembership: mengenali baris sealed saja', async () => {

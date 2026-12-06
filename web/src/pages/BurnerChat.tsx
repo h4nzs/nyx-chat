@@ -173,7 +173,8 @@ export default function BurnerChat() {
               fileType: 'application/octet-stream',
               folder: 'attachments',
               fileSize: encryptedBlob.size,
-              fileRetention: 0
+              // Host room burner hidup 7 hari; lampiran tidak boleh lebih lama.
+              fileRetention: 7 * 24 * 60 * 60
           })
       });
 

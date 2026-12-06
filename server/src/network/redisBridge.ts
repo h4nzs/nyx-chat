@@ -167,10 +167,29 @@ export async function sendJsonToUser(targetUserId: string, opCode: TransportOpCo
 }
 
 /**
- * Broadcasts a message to multiple users.
+ * [AUDIT group fan-out] Satu frame `nyx:downstream` untuk banyak penerima.
+ *
+ * Relay (sidecar WebTransport / gateway WSS) yang memecah daftar ke sesi lokal.
+ * Ini menggantikan N publish Redis per anggota grup. `user_id` tetap diisi
+ * penerima pertama agar relay lama (yang belum mengenal `user_ids`) tidak
+ * gagal parse dan setidaknya mengirim ke satu penerima selama rolling deploy.
  */
 export async function broadcastToUsers(userIds: string[], opCode: TransportOpCode, data: unknown) {
-  await Promise.all(userIds.map(userId => sendJsonToUser(userId, opCode, data)));
+  const recipients = [...new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+  if (recipients.length === 0) return;
+  if (recipients.length === 1) {
+    await sendJsonToUser(recipients[0]!, opCode, data);
+    return;
+  }
+
+  const base64 = Buffer.from(JSON.stringify(data)).toString('base64');
+  await pubClient.publish('nyx:downstream', JSON.stringify({
+    user_id: recipients[0],
+    user_ids: recipients,
+    op_code: opCode,
+    is_datagram: false,
+    payload: base64,
+  }));
 }
 
 // 🔒 Single active device check (per-opcode) dengan cache lokal 60 detik.

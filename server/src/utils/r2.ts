@@ -116,8 +116,10 @@ export const putR2Object = async (key: string, body: Uint8Array, contentType = '
  * penuh: satu halaman hanya memuat 1000 kunci, dan retensi yang diam-diam
  * berhenti di halaman pertama adalah cara paling halus kehilangan riwayat.
  */
-export const listR2Objects = async (prefix: string): Promise<Array<{ key: string; lastModified?: Date }>> => {
-  const out: Array<{ key: string; lastModified?: Date }> = []
+export const listR2Objects = async (
+  prefix: string,
+): Promise<Array<{ key: string; lastModified?: Date; size?: number }>> => {
+  const out: Array<{ key: string; lastModified?: Date; size?: number }> = []
   let continuationToken: string | undefined
 
   do {
@@ -127,7 +129,9 @@ export const listR2Objects = async (prefix: string): Promise<Array<{ key: string
       ContinuationToken: continuationToken
     }))
     for (const object of page.Contents ?? []) {
-      if (object.Key) out.push({ key: object.Key, lastModified: object.LastModified })
+      if (object.Key) {
+        out.push({ key: object.Key, lastModified: object.LastModified, size: object.Size })
+      }
     }
     continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
   } while (continuationToken)

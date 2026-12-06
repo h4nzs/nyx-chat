@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TransportOpCode } from '@nyx/shared';
 import { handleChatMessage, handlePresence, handleKeySync, handleAck, handleWebRtcRelay, type RealtimeContext } from '../src/network/realtimeHandlers.js';
 import { conversationScopedTag, sealAtRest } from '../src/utils/atRestSecrets.js';
+import { env } from '../src/config.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -777,6 +778,76 @@ test('PARITY: handleChatMessage menegakkan bucket chat_message sebelum menyentuh
   assert.deepEqual(seen[0], ['u1', 'chat_message', 120, 60], 'bucket + angka sama untuk kedua transport');
   assert.equal(created, 0, 'limit tercapai → TIDAK boleh insert');
   assert.equal(calls.sendJsonToUser.length, 0, 'ditolak = hening (perilaku WSS yang dipertahankan)');
+});
+
+test('group relay: satu broadcast multicast, bukan satu publish per penerima', async () => {
+  const { ctx, calls } = makeCtx();
+  ctx.prisma = new Proxy(ctx.prisma as unknown as Record<string, unknown>, {
+    get(target, prop: string) {
+      if (prop === 'message') {
+        return {
+          findUnique: async () => null,
+          create: async ({ data }: { data: Record<string, unknown> }) => ({
+            id: 'm-group',
+            conversationId: 'c1',
+            createdAt: new Date().toISOString(),
+            type: 'USER',
+            isViewOnce: false,
+            sender: { id: 'u1', encryptedProfile: null },
+            ...data,
+          }),
+          update: async () => ({}),
+        };
+      }
+      if (prop === 'conversation') {
+        return {
+          findUnique: async () => ({ id: 'c1', isGroup: true }),
+          update: async () => ({ messageSeq: 1 }),
+        };
+      }
+      if (prop === 'userHiddenConversation') {
+        return {
+          findMany: async () => [
+            { userId: await sealAtRest('u1') },
+            { userId: await sealAtRest('p1') },
+            { userId: await sealAtRest('p2') },
+          ],
+        };
+      }
+      if (prop === '$transaction') return async (arg: unknown) => {
+        if (typeof arg === 'function') return (arg as (tx: unknown) => unknown)(ctx.prisma);
+        return Promise.all(arg as Promise<unknown>[]);
+      };
+      return (target as Record<string, unknown>)[prop];
+    },
+  }) as unknown as RealtimeContext['prisma'];
+
+  // Unit test tidak boleh menyentuh push/DB nyata; VAPID kosong membuat
+  // sendPushNotification langsung return.
+  const savedVapid = { pub: env.vapidPublicKey, priv: env.vapidPrivateKey };
+  env.vapidPublicKey = '';
+  env.vapidPrivateKey = '';
+  try {
+    await handleChatMessage(ctx, 'u1', 'd1', {
+      conversationId: 'c1',
+      content: 'sealed-payload',
+      tempId: 9,
+      targetRecipients: ['u1', 'p1', 'p2'],
+    } as never, 'ack-group');
+  } finally {
+    env.vapidPublicKey = savedVapid.pub;
+    env.vapidPrivateKey = savedVapid.priv;
+  }
+
+  assert.equal(calls.broadcastToUsers.length, 1, 'hanya satu publish downstream untuk grup');
+  const [recipients, opCode] = calls.broadcastToUsers[0]!;
+  assert.deepEqual(recipients, ['u1', 'p1', 'p2']);
+  assert.equal(opCode, TransportOpCode.CHAT_MESSAGE);
+  assert.equal(
+    calls.sendJsonToUser.filter((call) => call[0] === 'p1' || call[0] === 'p2').length,
+    0,
+    'penerima tidak boleh dikirimi frame individual lagi',
+  );
 });
 
 test('PARITY: handleAck menegakkan bucket message_ack_delivered', async () => {

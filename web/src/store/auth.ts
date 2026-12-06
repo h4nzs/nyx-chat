@@ -981,6 +981,11 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           const { clearKtStates } = await import('../lib/ktMonitoring');
           await clearKtStates();
           logoutMark('clearKtStates selesai');
+          // [AUDIT privacy evidence] Bukti round-trip adalah milik akun ini;
+          // akun berikutnya tidak boleh mewarisi status `active` dari cache/DB.
+          const { clearPrivacyEvidence } = await import('../lib/privacyEvidence');
+          await clearPrivacyEvidence();
+          logoutMark('clearPrivacyEvidence selesai');
           const { clearReconnectTimer } = await import('./connection');
           clearReconnectTimer();
           logoutMark('clearReconnectTimer selesai');

@@ -212,7 +212,9 @@
     "layer_kt_desc": "As chaves dos contatos são conferidas contra o log público e a prova é verificada neste dispositivo.",
     "kt_keys": "{{count}} chave(s) de contato verificada(s)",
     "kt_tree_size": "tamanho da árvore {{size}}",
-    "kt_last_verified": "última verificação {{when}}"
+    "kt_last_verified": "última verificação {{when}}",
+    "last_roundtrip": "última ida e volta {{when}}",
+    "kt_hint_unknown": "Nenhuma chave de contato foi verificada no registro neste dispositivo ainda. Abra uma conversa com um contato que tenha nome de usuário para iniciar a verificação."
   },
   "pro": {
     "subscription": "Assinatura",

@@ -64,5 +64,10 @@ export async function oprfSearchIndex(identifierHash: string): Promise<string> {
   }
   const evaluated = decodeBase64Url(response.evaluated, 'evaluated');
   if (evaluated.length !== 32) throw new Error('evaluated OPRF harus 32 byte');
-  return finalizeSearchOprfIndex(input, blind, evaluated);
+  const index = finalizeSearchOprfIndex(input, blind, evaluated);
+  // Bukti untuk panel Privacy Self-Check: OPRF benar-benar dievaluasi server.
+  void import('./privacyEvidence')
+    .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('oprf'))
+    .catch(() => {});
+  return index;
 }

@@ -6,6 +6,7 @@ import { getPresignedUploadUrl } from '../utils/r2.js'
 import { uploadLimiter } from '../middleware/rateLimiter.js'
 // [AUDIT 2026-10-24] Batas ukuran ditetapkan server (dan dikunci di presign).
 import {
+  BURNER_ATTACHMENT_RETENTION_SECONDS,
   buildObjectKey,
   clampFileRetentionSeconds,
   clampUploadUrlTtl,
@@ -14,7 +15,11 @@ import {
   validateUploadSize,
 } from '../utils/uploadLimits.js'
 // [AUDIT media purge] Catat kepemilikan objek (key acak tanpa userId).
-import { registerUploadedObject, type UploadLedgerDb } from '../utils/uploadsLedger.js'
+import {
+  registerTransientObject,
+  registerUploadedObject,
+  type UploadLedgerDb,
+} from '../utils/uploadsLedger.js'
 
 const router: Router = Router()
 
@@ -103,6 +108,7 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       ownerId: req.user!.id,
       objectKey: key,
       folder: targetFolder,
+      deleteAt,
     })
 
     // [FIX] Force Content-Type to octet-stream because file is ENCRYPTED
@@ -157,16 +163,26 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
     }
 
     // [AUDIT F-06] retensi burner juga dibatasi (TTL URL tetap 5 menit).
-    let deleteAt: Date | undefined;
-    const fileRetention = clampFileRetentionSeconds(req.body.fileRetention);
-    if (fileRetention > 0) {
-      deleteAt = new Date();
-      deleteAt.setSeconds(deleteAt.getSeconds() + fileRetention);
-    }
+    // Burner tidak punya akun pemilik, jadi retensi default harus positif:
+    // host room burner hidup 7 hari. Tanpa ini lampiran burner tidak pernah
+    // dihapus oleh ledger/lifecycle.
+    const requestedRetention = clampFileRetentionSeconds(req.body.fileRetention);
+    const fileRetention = requestedRetention > 0
+      ? requestedRetention
+      : BURNER_ATTACHMENT_RETENTION_SECONDS;
+    const deleteAt = new Date();
+    deleteAt.setSeconds(deleteAt.getSeconds() + fileRetention);
 
     // [docs/43 §43.16.2 T2] acak tanpa ekstensi; tidak ada penghapusan oleh
-    // klien di jalur burner sehingga tidak butuh token kepemilikan.
+    // klien di jalur burner sehingga tidak butuh token kepemilikan. Baris
+    // ledger transien tetap ditulis supaya cleanup bisa menghapus blob setelah
+    // retensi, bukan menggantungkan diri pada lifecycle bucket.
     const key = buildObjectKey('burner')
+    await registerTransientObject(prisma as unknown as UploadLedgerDb, {
+      objectKey: key,
+      folder: 'burner',
+      deleteAt,
+    })
     const uploadUrl = await getPresignedUploadUrl(key, 'application/octet-stream', clampUploadUrlTtl(300), sizeCheck.size, deleteAt)
 
     res.json({

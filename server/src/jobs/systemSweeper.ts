@@ -47,6 +47,7 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
       ['account', report.accounts],
       ['subscription', report.subscriptions],
       ['story', report.stories],
+      ['upload_expiry', report.uploadedObjects],
     ];
     for (const [kind, count] of perStep) {
       if (count > 0) incCounter(SWEEPER_DELETED, { kind }, count);

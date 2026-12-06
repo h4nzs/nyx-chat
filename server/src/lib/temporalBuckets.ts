@@ -117,6 +117,9 @@ export const TEMPORAL_EXCEPTIONS: Record<string, Record<string, string>> = {
   Report: {
     createdAt: 'waktu laporan dipakai operator untuk menindak abuse; pelapor/terlapor tersimpan ter-seal, jadi presisi tidak mengidentifikasi user',
   },
+  UploadedObject: {
+    deleteAt: 'batas retensi per objek harus sama dengan metadata delete-at yang ditandatangani saat presign; memotongnya mengubah janji retensi ke pengguna',
+  },
 };
 
 type Mode = 'create' | 'update';

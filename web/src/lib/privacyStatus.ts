@@ -20,6 +20,8 @@
  * dibuktikan lebih berbahaya daripada tidak ada panel sama sekali.
  */
 
+import type { PrivacyRoundTrips } from './privacyEvidence';
+
 export type PrivacyLayerId = 'e2ee' | 'ratchet' | 'ohttp' | 'search' | 'kt';
 
 export type PrivacyEvidence = 'active' | 'configured' | 'off' | 'unknown';
@@ -47,12 +49,28 @@ export interface PrivacyStatusInput {
   oprf: boolean;
   pir: boolean;
   kt?: PrivacyKtEvidence | null;
+  /** Bukti round-trip terakhir per lapisan (epoch ms), dari `privacyEvidence`. */
+  roundTrips?: PrivacyRoundTrips | null;
   /** Untuk test; default `Date.now()`. */
   now?: number;
 }
 
 /** Ambang "bukti masih segar" untuk ditampilkan di UI (tidak mengubah state). */
 export const KT_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Umur maksimum bukti round-trip sebelum turun kembali ke `configured`. Jalur
+ * yang terakhir terbukti seminggu lalu belum tentu masih hidup hari ini.
+ */
+export const ROUND_TRIP_FRESH_MS = KT_FRESH_MS;
+
+/** Status tertinggi yang boleh diklaim dari bukti round-trip tersimpan. */
+function withRoundTrip(at: number | undefined, now: number): Pick<PrivacyLayerStatus, 'state' | 'params'> {
+  if (at === undefined) return { state: 'configured' };
+  const ageMs = Math.max(0, now - at);
+  if (ageMs > ROUND_TRIP_FRESH_MS) return { state: 'configured' };
+  return { state: 'active', params: { ageMs } };
+}
 
 /**
  * Susun daftar status dari sumber yang sudah dikumpulkan. Fungsi murni: semua
@@ -72,8 +90,7 @@ export function buildPrivacyStatus(input: PrivacyStatusInput): PrivacyLayerStatu
 
   statuses.push({
     id: 'ohttp',
-    // Tidak ada bukti round-trip tersimpan; jangan lebih tinggi dari ini.
-    state: input.ohttp ? 'configured' : 'off',
+    ...(input.ohttp ? withRoundTrip(input.roundTrips?.ohttp, input.now ?? Date.now()) : { state: 'off' as const }),
   });
 
   // PIR tanpa OPRF mustahil (server menolak PIR_REQUIRES_OPRF) — konfigurasi
@@ -83,10 +100,21 @@ export function buildPrivacyStatus(input: PrivacyStatusInput): PrivacyLayerStatu
     : input.oprf
       ? 'configured'
       : 'off';
+  // [AUDIT privacy claim] Bila PIR aktif, OPRF saja bukan bukti pencarian
+  // privat lengkap: PIR yang menyembunyikan indeks. Bukti OPRF tidak boleh
+  // menaikkan status ke `active` saat sidecar PIR mati.
+  const searchRoundTrip = input.pir
+    ? input.roundTrips?.pir
+    : input.roundTrips?.oprf;
+  const searchEvidence: Pick<PrivacyLayerStatus, 'state' | 'params'> =
+    searchState === 'configured'
+      ? withRoundTrip(searchRoundTrip, input.now ?? Date.now())
+      : { state: searchState };
   statuses.push({
     id: 'search',
-    state: searchState,
-    params: { pir: input.pir ? 1 : 0, oprf: input.oprf ? 1 : 0 },
+    state: searchEvidence.state,
+    // Angka konfigurasi tetap tampil; `ageMs` hanya ada bila buktinya nyata.
+    params: { pir: input.pir ? 1 : 0, oprf: input.oprf ? 1 : 0, ...searchEvidence.params },
   });
 
   const kt = input.kt;
@@ -114,10 +142,11 @@ export interface PrivacyStatusDeps {
   oprfEnabled?: () => boolean;
   pirEnabled?: () => boolean;
   loadKt?: () => Promise<PrivacyKtEvidence | null>;
+  loadRoundTrips?: () => Promise<PrivacyRoundTrips>;
   now?: () => number;
 }
 
-/** Kumpulkan bukti nyata (Dexie + saklar runtime) lalu susun status. */
+/** Kumpulkan bukti nyata (SQLite + saklar runtime) lalu susun status. */
 export async function collectPrivacyStatus(
   deps: PrivacyStatusDeps = {}
 ): Promise<PrivacyLayerStatus[]> {
@@ -128,6 +157,8 @@ export async function collectPrivacyStatus(
     deps.oprfEnabled ?? (await import('./searchOprfClient')).oprfSearchEnabled;
   const pirEnabled = deps.pirEnabled ?? (await import('./pirClient')).pirEnabled;
   const loadKt = deps.loadKt ?? loadKtEvidence;
+  const loadRoundTrips =
+    deps.loadRoundTrips ?? (await import('./privacyEvidence')).loadPrivacyRoundTrips;
 
   return buildPrivacyStatus({
     ratchetSending: ratchetSending(),
@@ -135,6 +166,7 @@ export async function collectPrivacyStatus(
     oprf: oprfEnabled(),
     pir: pirEnabled(),
     kt: await loadKt(),
+    roundTrips: await loadRoundTrips(),
     now: (deps.now ?? Date.now)(),
   });
 }

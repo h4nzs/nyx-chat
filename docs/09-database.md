@@ -64,7 +64,7 @@ Everything user-generated is opaque: `Message.content`, `Conversation.encryptedM
 ## 9.5 Sweepers & retention
 
 - Messages: hard expiry at `expiresAt` or 14 days, whichever comes first (minute sweep, notified to clients).
-- Blobs in R2 are **blind** (server can't read keys) — configure an R2 lifecycle rule (e.g. delete after 30 days) so orphaned encrypted blobs don't accumulate.
+- Blobs in R2 are **blind** (server can't read keys). Expiring uploads (disappearing messages, view-once, burner) carry an expiry in the `UploadedObject.deleteAt` ledger column; the daily sweeper deletes the object first, then the row. Uploads without an expiry (avatars, group images, normal attachments) have `deleteAt = NULL` and are owned by the account-purge path, so **do not configure a blanket bucket-wide age rule** — it would delete live avatars and attachments. Any lifecycle rule must be scoped to an explicit prefix with its own product policy; never apply one to `avatars/`, `groups/`, or permanent `attachments/`.
 - Session keys / OTPKs: daily sweep.
 
 ## 9.6 Backup (prod VPS)

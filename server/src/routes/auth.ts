@@ -36,6 +36,7 @@ import {
   pepperedIdentifier,
   sealAtRest,
 } from '../utils/atRestSecrets.js'
+import { consumeRecoveryNonce } from '../utils/recoveryNonce.js'
 import { ensureUserShareId } from '../utils/userShareId.js'
 // [LINK 2026-10-18] State machine pairing perangkat lewat QR (token → pending →
 // approved → complete). Logikanya murni + bisa diuji tanpa Prisma/Redis.
@@ -977,16 +978,12 @@ router.post('/recover', authLimiter, zodValidate({
     // Kandidat kunci: [ter-pepper, nilai kiriman] — tahan terhadap klien yang
     // mengirim bentuk berbeda antara /recover/challenge dan /recover/verify
     // (bisa Argon2id mentah atau hash ter-pepper yang di-echo server).
-    let cachedNonce: string | null = null;
-    for (const candidate of identifierLookupCandidates(usernameHash)) {
-      const key = `recover_nonce:${candidate}`;
-      const value = await redisClient.get(key);
-      if (value) {
-        cachedNonce = value;
-        await redisClient.del(key);
-        break;
-      }
-    }
+    // [AUDIT recovery replay] GETDEL: baca + hapus atomik. Dua request paralel
+    // dengan nonce yang sama tidak boleh sama-sama lolos.
+    const cachedNonce = await consumeRecoveryNonce(
+      { getDel: (key) => redisClient.getDel(key) },
+      identifierLookupCandidates(usernameHash),
+    );
     if (!cachedNonce || cachedNonce !== nonce) throw new ApiError(401, "Invalid or expired recovery challenge.");
 
     const user = await prisma.user.findFirst({
@@ -1076,7 +1073,28 @@ router.post('/recover', authLimiter, zodValidate({
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
     });
 
+    // [AUDIT recovery] Putuskan sesi lama secara eksplisit. Device/refresh token
+    // sudah dihapus, tetapi access token lama masih ditandatangani dan socket
+    // lama masih hidup sampai perangkat baru connect. Watermark ini membunuh
+    // access token dengan `iat` sebelum recovery; KICK menutup socket lama.
+    try {
+      await redisClient.setEx(
+        identityKey('tokens_revoked_after', user.id),
+        16 * 60,
+        String(Math.floor(Date.now() / 1000)),
+      );
+    } catch (revokeErr) {
+      console.warn('[Auth] Failed to set recovery revocation watermark:', revokeErr);
+    }
+
     const tokens = await issueTokens(updatedUser, newDevice.id, req);    
+    try {
+      const { emitEventToUser, sendJsonToUser } = await import('../network/redisBridge.js');
+      await emitEventToUser(user.id, 'force_logout', { reason: 'account_recovered' });
+      await sendJsonToUser(user.id, TransportOpCode.KICK, { reason: 'ACCOUNT_RECOVERED' });
+    } catch (kickErr) {
+      console.error('[Auth] Failed to kick sessions after recovery:', kickErr);
+    }
     setAuthCookies(res, tokens);
     res.json({ message: "Account recovered successfully.", accessToken: tokens.access });
   } catch (e) { next(e); }
@@ -1411,7 +1429,9 @@ router.post('/ohttp-token', authLimiter, requireAuth, (req, res) => {
 })
 
 router.post('/logout', async (req, res) => {
-  const { endpoint } = req.body
+  // Express 5 leaves `req.body` undefined when the caller sends no JSON body;
+  // logout must still clear the cookie in that case.
+  const { endpoint } = req.body ?? {}
   if (endpoint) {
     // [docs/28 Tier 1.5 / D10] endpoint tersimpan TER-SEAL → lookup dengan seal.
     // [docs/43 §43.3.3] Satu format/kunci aktif: nilai deterministik tunggal.

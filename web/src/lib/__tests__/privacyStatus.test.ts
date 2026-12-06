@@ -13,6 +13,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  ROUND_TRIP_FRESH_MS,
   buildPrivacyStatus,
   collectPrivacyStatus,
   type PrivacyLayerStatus,
@@ -35,11 +36,30 @@ describe('buildPrivacyStatus', () => {
     ).toBe('active');
   });
 
-  it('OHTTP paling tinggi "configured" — tidak ada bukti round-trip tersimpan', () => {
+  it('OHTTP paling tinggi "configured" tanpa bukti round-trip tersimpan', () => {
     expect(byId(buildPrivacyStatus(base), 'ohttp').state).toBe('off');
     expect(byId(buildPrivacyStatus({ ...base, ohttp: true }), 'ohttp').state).toBe(
       'configured'
     );
+  });
+
+  it('OHTTP dengan bukti round-trip segar → active, umur dihitung', () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const layer = byId(
+      buildPrivacyStatus({ ...base, ohttp: true, roundTrips: { ohttp: now - 60_000 }, now }),
+      'ohttp'
+    );
+    expect(layer.state).toBe('active');
+    expect(layer.params).toEqual({ ageMs: 60_000 });
+  });
+
+  it('bukti round-trip yang sudah basi tidak boleh mengklaim active', () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const stale = now - ROUND_TRIP_FRESH_MS - 1;
+    expect(
+      byId(buildPrivacyStatus({ ...base, ohttp: true, roundTrips: { ohttp: stale }, now }), 'ohttp')
+        .state
+    ).toBe('configured');
   });
 
   it('PIR tanpa OPRF = konfigurasi mustahil → off (bukan aktif)', () => {
@@ -52,6 +72,36 @@ describe('buildPrivacyStatus', () => {
     const layer = byId(buildPrivacyStatus({ ...base, oprf: true, pir: true }), 'search');
     expect(layer.state).toBe('configured');
     expect(layer.params).toEqual({ pir: 1, oprf: 1 });
+  });
+
+  it('search menjadi active setelah ada bukti PIR di perangkat', () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const layer = byId(
+      buildPrivacyStatus({ ...base, oprf: true, pir: true, roundTrips: { pir: now - 5_000 }, now }),
+      'search'
+    );
+    expect(layer.state).toBe('active');
+    expect(layer.params).toEqual({ pir: 1, oprf: 1, ageMs: 5_000 });
+  });
+
+  it('PIR aktif tetapi hanya ada bukti OPRF → configured, bukan active', () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const layer = byId(
+      buildPrivacyStatus({ ...base, oprf: true, pir: true, roundTrips: { oprf: now - 5_000 }, now }),
+      'search'
+    );
+    expect(layer.state).toBe('configured');
+    expect(layer.params).toEqual({ pir: 1, oprf: 1 });
+  });
+
+  it('PIR dimatikan → bukti OPRF cukup untuk menyatakan search active', () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const layer = byId(
+      buildPrivacyStatus({ ...base, oprf: true, pir: false, roundTrips: { oprf: now - 5_000 }, now }),
+      'search'
+    );
+    expect(layer.state).toBe('active');
+    expect(layer.params).toEqual({ pir: 0, oprf: 1, ageMs: 5_000 });
   });
 
   it('KT tanpa bukti tersimpan → unknown', () => {
@@ -100,6 +150,7 @@ describe('collectPrivacyStatus', () => {
       oprfEnabled,
       pirEnabled,
       loadKt,
+      loadRoundTrips: async () => ({}),
       now: () => 42,
     });
 
@@ -120,6 +171,7 @@ describe('collectPrivacyStatus', () => {
       loadKt: async () => {
         throw new Error('IDB_BLOCKED');
       },
+      loadRoundTrips: async () => ({}),
       now: () => 0,
     }).catch(() => null);
 

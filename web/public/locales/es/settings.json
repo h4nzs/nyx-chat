@@ -212,7 +212,9 @@
     "layer_kt_desc": "Las claves de contacto se comparan con el registro público y la prueba se verifica en este dispositivo.",
     "kt_keys": "{{count}} clave(s) de contacto verificada(s)",
     "kt_tree_size": "tamaño del árbol {{size}}",
-    "kt_last_verified": "última verificación {{when}}"
+    "kt_last_verified": "última verificación {{when}}",
+    "last_roundtrip": "última ida y vuelta {{when}}",
+    "kt_hint_unknown": "Todavía no se ha comprobado ninguna clave de contacto contra el registro en este dispositivo. Abre un chat con un contacto que tenga nombre de usuario para iniciar la verificación."
   },
   "pro": {
     "subscription": "Suscripción",

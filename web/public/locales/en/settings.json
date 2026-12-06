@@ -212,7 +212,9 @@
     "layer_kt_desc": "Contact keys are checked against the public log, and the proof is verified on this device.",
     "kt_keys": "{{count}} contact key(s) verified",
     "kt_tree_size": "tree size {{size}}",
-    "kt_last_verified": "last verified {{when}}"
+    "kt_last_verified": "last verified {{when}}",
+    "last_roundtrip": "last round-trip {{when}}",
+    "kt_hint_unknown": "No contact key has been checked against the log on this device yet. Open a chat with a contact that has a username to trigger a verification."
   },
   "pro": {
     "subscription": "Subscription",

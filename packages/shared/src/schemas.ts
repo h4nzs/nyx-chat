@@ -295,9 +295,11 @@ export const KeyFulfillmentPayloadSchema = z.object({
 });
 
 export const PushSubscribePayloadSchema = z.object({
-  endpoint: z.string().min(1),
+  // [AUDIT push SSRF] Endpoint harus lolos allowlist provider di server.
+  // Batas panjang di sini mencegah body socket besar disegel lalu disimpan.
+  endpoint: z.string().min(1).max(2048),
   keys: z.object({
-    p256dh: z.string(),
-    auth: z.string()
+    p256dh: z.string().min(1).max(256),
+    auth: z.string().min(1).max(64)
   })
 });

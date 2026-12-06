@@ -130,6 +130,16 @@ export function collectTargets(registry: SocketRegistry, userId: string, deviceI
   return out;
 }
 
+/**
+ * [AUDIT group fan-out] Daftar user untuk satu frame downstream. Frame lama
+ * hanya punya `user_id`; frame multicast membawa `user_ids`. Nilai kosong/
+ * duplikat dibuang supaya satu socket tidak menerima salinan ganda.
+ */
+export function downstreamRecipients(userId: string, userIds?: string[]): string[] {
+  const source = Array.isArray(userIds) && userIds.length > 0 ? userIds : [userId];
+  return [...new Set(source.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+}
+
 export function removeSocketFromRegistry(registry: SocketRegistry, key: string, socket: Socket): void {
   const set = registry.get(key);
   if (!set) return;
@@ -521,24 +531,30 @@ export function attachWssGateway(httpServer: HttpServer): void {
       try {
         const env = JSON.parse(message) as {
           user_id: string;
+          user_ids?: string[];
           device_id?: string | null;
           op_code: number;
           payload: string;
         };
-        const { user_id, device_id, op_code, payload } = env;
+        const { user_id, user_ids, device_id, op_code, payload } = env;
         const json = JSON.parse(Buffer.from(payload, 'base64').toString('utf-8')) as Record<string, unknown>;
 
         // Pemetaan opcode → event + payload hidup di `wssDownstreamRoute()`
         // (murni, diuji perilaku). Loop ini hanya mengirim hasilnya.
-        const deliver = (sock: Socket) => {
-          const route = wssDownstreamRoute(op_code, json);
-          sock.emit(route.event, route.payload);
-        };
-
-        const targets = device_id
-          ? collectTargets(sockets, user_id, device_id)
-          : collectTargets(sockets, user_id);
-        for (const sock of targets) deliver(sock);
+        const route = wssDownstreamRoute(op_code, json);
+        const recipients = downstreamRecipients(user_id, user_ids);
+        const seenSockets = new Set<string>();
+        for (const recipient of recipients) {
+          const targets = device_id
+            ? collectTargets(sockets, recipient, device_id)
+            : collectTargets(sockets, recipient);
+          for (const sock of targets) {
+            // Satu socket hanya menerima satu salinan walau id muncul ganda.
+            if (seenSockets.has(sock.id)) continue;
+            seenSockets.add(sock.id);
+            sock.emit(route.event, route.payload);
+          }
+        }
       } catch (err) {
         console.error('[WS-Gateway] Failed to process downstream message:', err);
       }

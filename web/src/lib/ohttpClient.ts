@@ -149,6 +149,17 @@ let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, { resolve: (value: OhttpHttpResult) => void; reject: (error: Error) => void }>();
 
+/**
+ * Bukti untuk panel Privacy Self-Check: amplop ini benar-benar melewati relay.
+ * Impor dinamis (bukan statis) supaya modul bukti tidak ikut graf awal dan
+ * tidak membuat siklus dengan keychainDb; kegagalannya sengaja ditelan.
+ */
+function noteOhttpRoundTrip(): void {
+  void import('./privacyEvidence')
+    .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('ohttp'))
+    .catch(() => {});
+}
+
 function ensureWorker(): Worker {
   if (worker) return worker;
   worker = new Worker(new URL('../workers/ohttp.worker.ts', import.meta.url), { type: 'module' });
@@ -158,6 +169,7 @@ function ensureWorker(): Worker {
     if (!slot) return;
     pending.delete(message.id);
     if (message.ok) {
+      noteOhttpRoundTrip();
       slot.resolve({
         status: message.status,
         headers: message.headers,

@@ -39,6 +39,15 @@ export function buildPushPayload(
   };
 }
 
+/** Batas request push yang berjalan bersamaan; satu grup 500 anggota tidak
+ *  boleh membuat 500 koneksi TLS sekaligus. */
+const PUSH_SEND_CONCURRENCY = 8;
+
+/** Batas keras jumlah subscription yang dibaca per user. Penegakan utama ada
+ *  di `push:subscribe` (3 per perangkat); batas ini menjaga baris lama/stale
+ *  tidak mengubah satu pesan menjadi ribuan request. */
+const PUSH_MAX_SUBSCRIPTIONS_PER_USER = 20;
+
 export async function sendPushNotification(userId: string, payload: PushNotificationPayload) {
   if (!env.vapidPublicKey || !env.vapidPrivateKey) {
     return; // Do nothing if VAPID keys are missing
@@ -48,12 +57,13 @@ export async function sendPushNotification(userId: string, payload: PushNotifica
     const subscriptions = await prisma.pushSubscription.findMany({
       where: { device: { userId } },
       // [docs/28 Tier 1.5 / D10] endpoint tersimpan ter-seal.
-      select: { id: true, deviceId: true, p256dh: true, auth: true, endpointSealed: true }
+      select: { id: true, deviceId: true, p256dh: true, auth: true, endpointSealed: true },
+      take: PUSH_MAX_SUBSCRIPTIONS_PER_USER,
     });
     
     if (subscriptions.length === 0) return;
 
-    const notifications = subscriptions.map(async (sub) => {
+    const sendOne = async (sub: (typeof subscriptions)[number]) => {
       // Endpoint asli hanya dibutuhkan di sini (mengirim push) — dibuka saat itu.
       const endpoint = await openAtRest(sub.endpointSealed);
       if (!endpoint) return;
@@ -88,9 +98,15 @@ export async function sendPushNotification(userId: string, payload: PushNotifica
           console.error(`Error sending push notification for sub ${sub.id}: statusCode=${statusCode || 'unknown'}`);
         }
       }
-    });
+    };
 
-    await Promise.all(notifications);
+    for (let start = 0; start < subscriptions.length; start += PUSH_SEND_CONCURRENCY) {
+      await Promise.all(
+        subscriptions
+          .slice(start, start + PUSH_SEND_CONCURRENCY)
+          .map((subscription) => sendOne(subscription)),
+      );
+    }
   } catch (error) {
     console.error('Error broadcasting push notification:', error);
   }

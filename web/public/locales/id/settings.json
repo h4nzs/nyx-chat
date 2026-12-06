@@ -212,7 +212,9 @@
     "layer_kt_desc": "Kunci kontak diperiksa terhadap log publik, dan buktinya diverifikasi di perangkat ini.",
     "kt_keys": "{{count}} kunci kontak terverifikasi",
     "kt_tree_size": "tree size {{size}}",
-    "kt_last_verified": "terakhir {{when}}"
+    "kt_last_verified": "terakhir {{when}}",
+    "last_roundtrip": "round-trip terakhir {{when}}",
+    "kt_hint_unknown": "Belum ada kunci kontak yang diperiksa terhadap log di perangkat ini. Buka obrolan dengan kontak yang punya username untuk memicu verifikasi."
   },
   "pro": {
     "subscription": "Langganan",

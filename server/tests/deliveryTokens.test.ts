@@ -89,8 +89,10 @@ test('token-keyed rows di semua titik invite (create, invite REST, chat relay WT
   const handlers = read('../src/network/realtimeHandlers.ts');
 
   assert.match(conversationsRoute, /if \(!token\) return;/, 'create/invite: anggota tanpa token tidak didaftarkan');
-  assert.match(handlers, /if \(targetToken\)/, 'WT relay: row hanya saat token ada');
-  assert.match(messagesRoute, /if \(targetToken\)/, 'REST relay: row hanya saat token ada');
+  assert.match(handlers, /if \(!targetToken \|\| targetId === userId\) continue;/, 'WT relay: row hanya saat token ada');
+  assert.match(messagesRoute, /if \(!targetToken \|\| targetId === senderId\) continue;/, 'REST relay: row hanya saat token ada');
+  assert.match(handlers, /createOnly: true/, 'WT relay: token pesan hanya membuat baris baru');
+  assert.match(messagesRoute, /createOnly: true/, 'REST relay: token pesan hanya membuat baris baru');
 });
 
 test('token grup awal 43-char; rotasi memindahkan epoch semua baris anggota', () => {

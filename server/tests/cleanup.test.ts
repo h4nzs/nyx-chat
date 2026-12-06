@@ -19,7 +19,6 @@ import {
   runCleanup,
   REVOKED_REFRESH_TOKEN_RETENTION_MS,
   STALE_SESSION_KEY_MS,
-  UPLOAD_LEDGER_RETENTION_MS,
   type CleanupDb,
 } from '../src/jobs/cleanup.js';
 
@@ -32,6 +31,7 @@ interface Recorder {
   storyWhere?: Where;
   storyFindWhere?: Where;
   mailboxWhere?: Where;
+  ledgerFindWhere?: Where;
   ledgerWhere?: Where;
   userFindWhere?: Where;
   deletedUserIds: string[];
@@ -46,7 +46,7 @@ interface FakeOptions {
   stories?: number;
   storyMedia?: Array<{ mediaObjectKey: string | null }>;
   mailboxItems?: number;
-  ledgerRows?: number;
+  expiredObjectKeys?: string[];
   purgeFailsFor?: string[];
   failStep?: 'refresh_token' | 'session_key' | 'subscription' | 'story' | 'group_mailbox';
 }
@@ -93,9 +93,14 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
       },
     },
     uploadedObject: {
+      async findMany(args) {
+        rec.ledgerFindWhere = args.where as Where;
+        return (options.expiredObjectKeys ?? []).map((objectKey) => ({ objectKey }));
+      },
       async deleteMany(args) {
         rec.ledgerWhere = args.where as Where;
-        return { count: options.ledgerRows ?? 0 };
+        const keys = (args.where as { objectKey?: { in?: string[] } }).objectKey?.in ?? [];
+        return { count: keys.length };
       },
     },
     story: {
@@ -311,17 +316,29 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
   );
 });
 
-test('runCleanup: baris ledger objek R2 hanya dibuang setelah umur bucket (30 hari)', async () => {
-  const { db, rec } = makeDb({ ledgerRows: 7 });
-  const report = await runCleanup(db, { now: NOW });
-
-  assert.equal(report.uploadedObjects, 7);
-  // Ambang memakai waktu `now` yang disuntik, bukan jam dinding — sama dengan
-  // retensi objek di bucket (`UPLOAD_RETENTION_MAX_SECONDS`).
-  assert.deepEqual(rec.ledgerWhere, {
-    createdAt: { lte: new Date(NOW.getTime() - UPLOAD_LEDGER_RETENTION_MS) },
+test('runCleanup: objek ber-deleteAt dihapus fisik, bukan baris permanen', async () => {
+  const keys = ['attachments/expired-a', 'attachments/expired-b'];
+  const { db, rec } = makeDb({ expiredObjectKeys: keys });
+  const order: string[] = [];
+  const deleted: string[][] = [];
+  const report = await runCleanup(db, {
+    now: NOW,
+    deleteObjects: async (batch) => { order.push('objects'); deleted.push(batch); },
   });
-  assert.equal(UPLOAD_LEDGER_RETENTION_MS, 30 * 24 * 60 * 60 * 1000);
+
+  assert.equal(report.uploadedObjects, 2);
+  // Hanya objek dengan expiry yang disentuh; baris tanpa deleteAt = permanen.
+  assert.deepEqual(rec.ledgerFindWhere, { deleteAt: { not: null, lte: NOW } });
+  assert.deepEqual(deleted, [keys]);
+  assert.deepEqual(order, ['objects']);
+  assert.deepEqual(rec.ledgerWhere, { objectKey: { in: keys } });
+});
+
+test('runCleanup: objek kedaluwarsa tidak dihapus bila R2 deleter tidak tersedia', async () => {
+  const { db } = makeDb({ expiredObjectKeys: ['attachments/expired'] });
+  const report = await runCleanup(db, { now: NOW });
+  assert.equal(report.uploadedObjects, 0);
+  assert.match(report.errors[0]!, /^upload_expiry: object deleter tidak tersedia/);
 });
 
 test('isDeadManSwitchDue: batas tepat di tenggat belum dihancurkan', () => {

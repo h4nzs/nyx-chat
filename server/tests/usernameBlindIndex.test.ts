@@ -118,7 +118,9 @@ test('D6 wiring: register menyimpan ter-pepper, login/recovery/search pakai kand
   );
 
   assert.match(auth, /recover_nonce:\$\{pepperedIdentifier\(identifier\)\}/, 'nonce recovery di-key oleh index ter-pepper');
-  assert.match(auth, /for \(const candidate of identifierLookupCandidates\(usernameHash\)\)/, 'verify menerima bentuk legacy/echo');
+  assert.match(auth, /consumeRecoveryNonce\(/, 'verify memakai konsumsi nonce atomik');
+  assert.match(auth, /identifierLookupCandidates\(usernameHash\)/, 'verify menerima bentuk legacy/echo');
+  assert.match(auth, /getDel: \(key\) => redisClient\.getDel\(key\)/, 'nonce dibaca dan dihapus atomik (GETDEL)');
 
   assert.match(users, /\{ usernameHash: \{ in: identifierLookupCandidates\(q\) \} \}/, 'pencarian user memakai kandidat');
   assert.match(users, /oprfIndex: q/, 'pencarian juga mencocokkan index OPRF');

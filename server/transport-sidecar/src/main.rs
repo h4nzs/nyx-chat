@@ -24,9 +24,9 @@ use wtransport::{Connection, Endpoint, Identity, ServerConfig};
 // nyata (`cargo test`, `cargo run --release --bin fuzz-framing`). Kontrak
 // numeriknya tetap sinkron dengan `packages/shared/src/transport.ts`.
 use transport_sidecar::protocol::{
-    classify_inbound, hello_reply_frame, hello_reply_payload, kick_frame, parse_inbound_frame,
-    parse_transport_hello, InboundFrame, InboundHeader, ACK_OPCODE, FRAME_HEADER_BYTES,
-    HANDSHAKE_OPCODE, KICK_OPCODE, MAX_BIDI_PAYLOAD_BYTES,
+    classify_inbound, downstream_user_prefixes, hello_reply_frame, hello_reply_payload, kick_frame,
+    parse_inbound_frame, parse_transport_hello, InboundFrame, InboundHeader, ACK_OPCODE,
+    FRAME_HEADER_BYTES, HANDSHAKE_OPCODE, KICK_OPCODE, MAX_BIDI_PAYLOAD_BYTES,
 };
 use transport_sidecar::sessions::SessionTable;
 
@@ -100,10 +100,50 @@ struct UpstreamMessage {
 #[derive(Serialize, Deserialize, Debug)]
 struct DownstreamMessage {
     user_id: String,
+    /// [AUDIT group fan-out] Daftar penerima untuk satu publish Redis. Absen =
+    /// frame lama/1:1; `user_id` tetap dipakai agar kompatibel saat rolling.
+    #[serde(default)]
+    user_ids: Option<Vec<String>>,
     device_id: Option<String>,
     op_code: u8,
     is_datagram: bool,
     payload: String,
+}
+
+/// Kirim KICK: frame dulu, baru tutup koneksi. Bentuk frame hidup di
+/// `protocol::kick_frame` supaya sama untuk semua jalur downstream.
+fn spawn_kick(conn: Arc<Connection>, payload: Vec<u8>) {
+    tokio::spawn(async move {
+        let frame = kick_frame(&payload);
+        if let Ok(opening) = conn.open_uni().await {
+            if let Ok(mut stream) = opening.await {
+                let _ = stream.write_all(&frame).await;
+                let _ = stream.finish().await;
+            }
+        }
+        conn.close(1000u32.into(), b"Kicked by server");
+    });
+}
+
+/// Bungkus payload dengan header opcode+panjang lalu kirim lewat uni/datagram.
+fn spawn_downstream(conn: Arc<Connection>, op_code: u8, payload: Vec<u8>, is_datagram: bool) {
+    tokio::spawn(async move {
+        let mut frame = BytesMut::with_capacity(5 + payload.len());
+        frame.put_u8(op_code);
+        frame.put_u32(payload.len() as u32);
+        frame.put_slice(&payload);
+
+        if is_datagram {
+            let _ = conn.send_datagram(frame.freeze());
+        } else if let Ok(opening) = conn.open_uni().await {
+            tokio::spawn(async move {
+                if let Ok(mut stream) = opening.await {
+                    let _ = stream.write_all(&frame).await;
+                    let _ = stream.finish().await;
+                }
+            });
+        }
+    });
 }
 
 /// Key: `"user_id:device_id:session_uuid"`. Penggantian sesi per user
@@ -334,111 +374,28 @@ async fn main() -> Result<()> {
                 // perangkat sudah lepas (bukan kegagalan) dan itu dibedakan di metrik.
                 let mut delivered = 0usize;
 
-                if let Some(target_device) = down_msg.device_id {
-                    let prefix = format!("{}:{}:", down_msg.user_id, target_device);
+                // [AUDIT group fan-out] Satu frame dapat membawa `user_ids`;
+                // helper murni menangani dedupe dan fallback frame lama.
+                let prefixes = downstream_user_prefixes(
+                    &down_msg.user_id,
+                    down_msg.user_ids.as_deref(),
+                    down_msg.device_id.as_deref(),
+                );
+                for prefix in prefixes {
                     for (_, conn) in sessions_clone.matching_prefix(&prefix) {
                         delivered += 1;
-                        let op_code = down_msg.op_code;
-                        let payload_clone = payload_bytes.clone();
-
-                        if op_code == KICK_OPCODE {
-                            // [PARITY 2026-10-18 / audit D5] Bentuk frame hidup di
-                            // `protocol::kick_frame` (satu tempat, teruji). Frame dikirim
-                            // DULU, baru koneksi ditutup: klien butuh alasan terstruktur
-                            // (deviceId/reason) supaya force_logout jalan; penulisan
-                            // diselesaikan sebelum close agar frame tidak ter-reset.
-                            let conn_kick = conn.clone();
-                            let payload_kick = payload_clone.clone();
-                            tokio::spawn(async move {
-                                let frame = kick_frame(&payload_kick);
-                                if let Ok(opening) = conn_kick.open_uni().await {
-                                    if let Ok(mut stream) = opening.await {
-                                        let _ = stream.write_all(&frame).await;
-                                        let _ = stream.finish().await;
-                                    }
-                                }
-                                conn_kick.close(1000u32.into(), b"Kicked by server");
-                            });
+                        if down_msg.op_code == KICK_OPCODE {
+                            spawn_kick(conn.clone(), payload_bytes.clone());
                             continue;
                         }
-
                         metrics_downstream
-                            .add_bytes(Direction::Out, (5 + payload_clone.len()) as u64);
-                        tokio::spawn(async move {
-                            let mut frame = BytesMut::with_capacity(5 + payload_clone.len());
-                            frame.put_u8(op_code);
-                            frame.put_u32(payload_clone.len() as u32);
-                            frame.put_slice(&payload_clone);
-
-                            if down_msg.is_datagram {
-                                let _ = conn.send_datagram(frame.freeze());
-                            } else {
-                                if let Ok(opening) = conn.open_uni().await {
-                                    tokio::spawn(async move {
-                                        if let Ok(mut stream) = opening.await {
-                                            let _ = stream.write_all(&frame).await;
-                                            let _ = stream.finish().await;
-                                        }
-                                    });
-                                }
-                            }
-                        });
-                    }
-                    metrics_downstream.downstream(if delivered > 0 {
-                        DownstreamOutcome::Delivered
-                    } else {
-                        DownstreamOutcome::NoSession
-                    });
-                } else {
-                    // Broadcast to all devices of this user
-                    let prefix = format!("{}:", down_msg.user_id);
-                    for (_, conn) in sessions_clone.matching_prefix(&prefix) {
-                        delivered += 1;
-                        let op_code = down_msg.op_code;
-                        let payload_clone = payload_bytes.clone();
-
-                        if op_code == KICK_OPCODE {
-                            // [PARITY 2026-10-18 / audit D5] Bentuk frame hidup di
-                            // `protocol::kick_frame` (satu tempat, teruji). Frame dikirim
-                            // DULU, baru koneksi ditutup: klien butuh alasan terstruktur
-                            // (deviceId/reason) supaya force_logout jalan; penulisan
-                            // diselesaikan sebelum close agar frame tidak ter-reset.
-                            let conn_kick = conn.clone();
-                            let payload_kick = payload_clone.clone();
-                            tokio::spawn(async move {
-                                let frame = kick_frame(&payload_kick);
-                                if let Ok(opening) = conn_kick.open_uni().await {
-                                    if let Ok(mut stream) = opening.await {
-                                        let _ = stream.write_all(&frame).await;
-                                        let _ = stream.finish().await;
-                                    }
-                                }
-                                conn_kick.close(1000u32.into(), b"Kicked by server");
-                            });
-                            continue;
-                        }
-
-                        metrics_downstream
-                            .add_bytes(Direction::Out, (5 + payload_clone.len()) as u64);
-                        tokio::spawn(async move {
-                            let mut frame = BytesMut::with_capacity(5 + payload_clone.len());
-                            frame.put_u8(op_code);
-                            frame.put_u32(payload_clone.len() as u32);
-                            frame.put_slice(&payload_clone);
-
-                            if down_msg.is_datagram {
-                                let _ = conn.send_datagram(frame.freeze());
-                            } else {
-                                if let Ok(opening) = conn.open_uni().await {
-                                    tokio::spawn(async move {
-                                        if let Ok(mut stream) = opening.await {
-                                            let _ = stream.write_all(&frame).await;
-                                            let _ = stream.finish().await;
-                                        }
-                                    });
-                                }
-                            }
-                        });
+                            .add_bytes(Direction::Out, (5 + payload_bytes.len()) as u64);
+                        spawn_downstream(
+                            conn.clone(),
+                            down_msg.op_code,
+                            payload_bytes.clone(),
+                            down_msg.is_datagram,
+                        );
                     }
                 }
                 metrics_downstream.downstream(if delivered > 0 {

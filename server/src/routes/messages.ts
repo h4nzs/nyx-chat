@@ -331,12 +331,14 @@ router.post('/', zodValidate({
     if (Array.isArray(requestedRecipients)) {
       for (const targetId of requestedRecipients) {
         const targetToken = targetDeliveryTokens?.[targetId]
-        if (!targetToken || targetId === senderId) continue
+        if (!targetToken || targetId === senderId) continue;
         try {
           // [docs/28 Tier 1.2] routing identity ter-seal (nilai DB tidak lagi userId asli).
           await upsertMembership(prisma as unknown as MembershipPrisma, {
             userId: targetId, conversationId, token: targetToken,
-            tokenEpoch: conversation.groupEpoch ?? 0
+            tokenEpoch: conversation.groupEpoch ?? 0,
+            // Lihat realtimeHandlers: pesan hanya boleh membuat baris baru.
+            createOnly: true,
           })
         } catch (e) {
           // Tanpa baris ini penerima tidak akan pernah bisa membaca pesannya;
@@ -514,7 +516,7 @@ router.delete('/:id', async (req, res, next) => {
              // melaporkan 500 sambil menghapus pesan adalah kehilangan data yang
              // tak terlihat. Baris ledger sengaja juga TIDAK dilepas (di atas),
              // jadi purge akun / sweeper masih bisa menemukan blob yang gagal
-             // dihapus ini; lifecycle rule bucket tetap lapisan terakhir.
+             // dihapus ini; jangan mengandalkan lifecycle rule bucket.
              return res.status(500).json({ error: 'Failed to delete file from storage' });
           }
        }

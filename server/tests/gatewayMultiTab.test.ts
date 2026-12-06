@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   registerSocketInRegistry,
   collectTargets,
+  downstreamRecipients,
   removeSocketFromRegistry,
   type SocketRegistry,
 } from '../src/realtime/gateway.js';
@@ -38,6 +39,16 @@ test('registerSocketInRegistry: dua tab dengan key sama tidak saling menimpa', (
   assert.equal(targets.length, 2, 'kedua tab harus ada di registry (tidak ada yang ter-evict)');
   assert.ok(targets.includes(tabA), 'tab A masih terdaftar');
   assert.ok(targets.includes(tabB), 'tab B terdaftar');
+});
+
+test('downstreamRecipients: frame lama = satu user, multicast = daftar unik', () => {
+  assert.deepEqual(downstreamRecipients('u1'), ['u1']);
+  assert.deepEqual(
+    downstreamRecipients('ignored', ['u1', 'u2', 'u1', '', 'u3']),
+    ['u1', 'u2', 'u3'],
+  );
+  assert.deepEqual(downstreamRecipients('u1', []), ['u1'], 'daftar kosong fallback ke user_id');
+  assert.deepEqual(downstreamRecipients('', []), []);
 });
 
 test('collectTargets: targeting device_id persis menjangkau kedua tab (bukti tidak ada starvation)', () => {

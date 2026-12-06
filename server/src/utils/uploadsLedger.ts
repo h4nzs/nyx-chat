@@ -27,7 +27,7 @@ export const DELETE_OBJECT_BATCH = 1000
 export interface UploadLedgerDb {
   uploadedObject: {
     create(args: {
-      data: { ownerTag: string; objectKey: string; folder: string }
+      data: { ownerTag: string; objectKey: string; folder: string; deleteAt?: Date | null }
     }): Promise<unknown>
     findMany(args: {
       where: { ownerTag: { in: string[] } }
@@ -55,14 +55,42 @@ function batches<T>(items: T[], size = DELETE_OBJECT_BATCH): T[][] {
   return out
 }
 
+/** Tag tanpa identitas untuk presign burner (tidak ada akun pemilik). */
+export const TRANSIENT_OBJECT_OWNER_TAG = 'burner';
+
 /** Catat objek yang baru diterbitkan presign. Gagal = presign gagal (fail-closed). */
 export async function registerUploadedObject(
   db: UploadLedgerDb,
-  input: { ownerId: string; objectKey: string; folder: string }
+  input: { ownerId: string; objectKey: string; folder: string; deleteAt?: Date }
 ): Promise<void> {
   const [ownerTag] = await routingCandidates(input.ownerId)
   await db.uploadedObject.create({
-    data: { ownerTag: ownerTag!, objectKey: input.objectKey, folder: input.folder },
+    data: {
+      ownerTag: ownerTag!,
+      objectKey: input.objectKey,
+      folder: input.folder,
+      deleteAt: input.deleteAt ?? null,
+    },
+  })
+}
+
+/**
+ * Catat objek sementara tanpa akun (burner). Tetap memakai tabel/penyapu yang
+ * sama supaya objek burner tidak menggantungkan retensi pada lifecycle bucket.
+ * `ownerTag` konstan bukan identitas: semua burner berbagi satu nilai, dan
+ * penghapusan akun tidak menyentuhnya.
+ */
+export async function registerTransientObject(
+  db: UploadLedgerDb,
+  input: { objectKey: string; folder: string; deleteAt: Date }
+): Promise<void> {
+  await db.uploadedObject.create({
+    data: {
+      ownerTag: TRANSIENT_OBJECT_OWNER_TAG,
+      objectKey: input.objectKey,
+      folder: input.folder,
+      deleteAt: input.deleteAt,
+    },
   })
 }
 
