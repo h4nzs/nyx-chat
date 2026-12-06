@@ -115,9 +115,38 @@ function isCandidate(userId: unknown): userId is string {
 }
 
 /**
+ * Bukti keanggotaan TANPA menelan galat DB.
+ *
+ * Dipakai saringan penerima jalur tulis: galat di sini harus MENGGAGALKAN
+ * kirim. Dulu setiap galat runtuh menjadi `[]`, jadi pesan tetap tersimpan dan
+ * dijawab sukses padahal nol penerima direlay — tidak ada jejak untuk debug.
+ */
+async function proveParticipant(
+  db: ConversationParticipantDb,
+  conversationId: string,
+  userId: string
+): Promise<boolean> {
+  // 1. Baris keanggotaan (sealed userId, kandidat key ring).
+  const membership = await filterConversationMembers(db, conversationId, [userId])
+  if (membership.length > 0) return true
+
+  // 2. Receipt milik user ini di percakapan tersebut (tag opaque server).
+  const tag = conversationScopedTag(conversationId, userId)
+  const receipt = await db.messageStatus
+    .findFirst({ where: { userId: tag, message: { conversationId } }, select: { id: true } })
+  if (receipt !== null) return true
+
+  // 3. Session key perangkat user ini pada percakapan tersebut.
+  const sessionKey = await db.sessionKey
+    .findFirst({ where: { conversationId, device: { userId } }, select: { id: true } })
+  return sessionKey !== null
+}
+
+/**
  * Bukti keanggotaan untuk SATU user pada SATU percakapan.
  * Dipakai langsung oleh gate yang hanya punya satu kandidat
  * (`session:fulfill_response`, penerima `message:view_once_opened`).
+ * Fail-closed: galat DB berarti "bukan peserta".
  */
 export async function isConversationParticipant(
   db: ConversationParticipantDb,
@@ -125,50 +154,45 @@ export async function isConversationParticipant(
   userId: unknown
 ): Promise<boolean> {
   if (!isCandidate(userId) || !conversationId) return false
-
-  // 1. Baris keanggotaan (sealed userId, kandidat key ring).
-  const membership = await filterConversationMembers(db, conversationId, [userId]).catch(() => [] as string[])
-  if (membership.length > 0) return true
-
-  // 2. Receipt milik user ini di percakapan tersebut (tag opaque server).
-  const tag = conversationScopedTag(conversationId, userId)
-  const receipt = await db.messageStatus
-    .findFirst({ where: { userId: tag, message: { conversationId } }, select: { id: true } })
-    .catch(() => null)
-  if (receipt !== null) return true
-
-  // 3. Session key perangkat user ini pada percakapan tersebut.
-  const sessionKey = await db.sessionKey
-    .findFirst({ where: { conversationId, device: { userId } }, select: { id: true } })
-    .catch(() => null)
-  return sessionKey !== null
+  return proveParticipant(db, conversationId, userId).catch(() => false)
 }
 
 /**
  * Saring daftar target ke peserta percakapan yang disebut payload.
- * Satu query untuk semua target yang punya baris keanggotaan, lalu fallback
- * per-kandidat (dibatasi `MAX_PARTICIPANT_FALLBACK_CHECKS`) untuk sisanya.
+ * Satu query untuk semua target yang punya baris keanggotaan (atau roster yang
+ * sudah dibaca pemanggil), lalu fallback per-kandidat (dibatasi
+ * `MAX_PARTICIPANT_FALLBACK_CHECKS`) untuk sisanya.
+ *
+ * Galat DB DIBIARKAN naik — lihat `proveParticipant`.
  */
 export async function filterConversationParticipants(
   db: ConversationParticipantDb,
   conversationId: string,
-  userIds: unknown[]
+  userIds: unknown[],
+  provenMembers?: ReadonlySet<string>
 ): Promise<string[]> {
   const wanted = Array.from(new Set(userIds.filter(isCandidate)))
   if (wanted.length === 0 || !conversationId) return []
 
-  const members = new Set(
-    await filterConversationMembers(db, conversationId, wanted).catch(() => [] as string[])
-  )
-  const remaining = wanted
-    .filter((userId) => !members.has(userId))
-    .slice(0, MAX_PARTICIPANT_FALLBACK_CHECKS)
+  const members = provenMembers
+    ? new Set(wanted.filter((userId) => provenMembers.has(userId)))
+    : new Set(await filterConversationMembers(db, conversationId, wanted))
+
+  const remaining = wanted.filter((userId) => !members.has(userId))
+  const checked = remaining.slice(0, MAX_PARTICIPANT_FALLBACK_CHECKS)
+  if (checked.length < remaining.length) {
+    // Dulu pemotongan ini HENING: penerima di luar batas dibuang tanpa jejak.
+    // Sekarang terlihat di log (jumlah saja, tanpa identitas).
+    console.warn(
+      '[Authz] fallback peserta dipotong:',
+      remaining.length - checked.length,
+      'kandidat tidak diperiksa'
+    )
+  }
 
   const fallback = new Set<string>()
-  await Promise.all(remaining.map(async (userId) => {
-    if (await isConversationParticipant(db, conversationId, userId).catch(() => false)) {
-      fallback.add(userId)
-    }
+  await Promise.all(checked.map(async (userId) => {
+    if (await proveParticipant(db, conversationId, userId)) fallback.add(userId)
   }))
 
   return wanted.filter((userId) => members.has(userId) || fallback.has(userId))
@@ -183,17 +207,35 @@ export async function filterConversationParticipants(
  * bisa membaca pesan baru. 1:1 tetap memakai tiga bukti
  * (`isConversationParticipant`) karena memang tidak punya roster.
  */
+/** Petunjuk yang sudah dibaca pemanggil, untuk menghindari query yang sama dua kali. */
+export interface ConversationAccessHints {
+  /** `isGroup` yang sudah dibaca pemanggil (gate tidak perlu membaca Conversation lagi). */
+  isGroup?: boolean
+  /**
+   * Roster yang sudah dibaca pemanggil untuk percakapan ini. Untuk grup, gate
+   * memakainya langsung; untuk 1:1 tidak dipakai (bukti fallback tetap dicoba
+   * karena 1:1 memang tidak punya roster).
+   */
+  members?: ReadonlySet<string>
+}
+
 export async function canReadConversation(
   db: ReadableConversationDb,
   conversationId: string,
-  userId: unknown
+  userId: unknown,
+  hints: ConversationAccessHints = {}
 ): Promise<boolean> {
   if (!isCandidate(userId) || !conversationId) return false
-  const conversation = await db.conversation
-    .findUnique({ where: { id: conversationId }, select: { isGroup: true } })
-    .catch(() => null)
-  if (!conversation) return false
-  if (conversation.isGroup === true) {
+  let isGroup = hints.isGroup
+  if (isGroup === undefined) {
+    const conversation = await db.conversation
+      .findUnique({ where: { id: conversationId }, select: { isGroup: true } })
+      .catch(() => null)
+    if (!conversation) return false
+    isGroup = conversation.isGroup === true
+  }
+  if (isGroup === true) {
+    if (hints.members) return hints.members.has(userId)
     const members = await filterConversationMembers(db, conversationId, [userId]).catch(() => [] as string[])
     return members.length > 0
   }

@@ -328,3 +328,62 @@ test('filterConversationParticipants: input kosong tidak menyentuh DB', async ()
     assert.equal(calls.membership, 0);
   });
 });
+
+test('gate tulis: `isGroup` + roster dari pemanggil dipakai apa adanya', async () => {
+  await withPepper('p-write-hints', async () => {
+    const { db, calls } = await makeDb({ isGroup: true, members: ['u-a'] });
+    let conversationReads = 0;
+    const spy: ReadableConversationDb = {
+      ...db,
+      conversation: {
+        async findUnique (args) {
+          conversationReads += 1;
+          return db.conversation.findUnique(args);
+        },
+      },
+    };
+    const roster = new Set(['u-a']);
+
+    assert.equal(await canReadConversation(spy, 'c1', 'u-a', { isGroup: true, members: roster }), true);
+    // Anggota yang sudah di-kick tidak ada di roster → ditolak walau punya
+    // receipt/SessionKey lama (aturan grup).
+    assert.equal(await canReadConversation(spy, 'c1', 'u-kicked', { isGroup: true, members: roster }), false);
+    assert.equal(conversationReads, 0, 'isGroup dari pemanggil: Conversation tidak dibaca dua kali');
+    assert.equal(calls.membership, 0, 'roster dari pemanggil: keanggotaan tidak di-query dua kali');
+  });
+});
+
+test('saringan penerima melempar galat DB (bukan sukses tanpa penerima)', async () => {
+  await withPepper('p-participants-fail', async () => {
+    const { db } = await makeDb({ members: ['u-a'] });
+    const broken: ConversationParticipantDb = {
+      ...db,
+      userHiddenConversation: {
+        async findMany () { throw new Error('db down'); },
+      },
+    };
+
+    await assert.rejects(
+      filterConversationParticipants(broken, 'c1', ['u-a', 'u-b']),
+      /db down/,
+      'jalur tulis harus gagal terlihat, bukan 201 tanpa relay',
+    );
+    // Gate satu-kandidat tetap fail-closed (tanpa crash) untuk event realtime.
+    assert.equal(await isConversationParticipant(broken, 'c1', 'u-a'), false);
+  });
+});
+
+test('saringan penerima memakai roster pemanggil; hanya kandidat di luar roster di-query', async () => {
+  await withPepper('p-participants-reuse', async () => {
+    const { db, calls } = await makeDb({ members: ['u-stranger'] });
+    const allowed = await filterConversationParticipants(
+      db,
+      'c1',
+      ['u-a', 'u-stranger'],
+      new Set(['u-a']),
+    );
+
+    assert.deepEqual(allowed, ['u-a', 'u-stranger']);
+    assert.equal(calls.membership, 1, 'hanya kandidat di luar roster yang diperiksa');
+  });
+});

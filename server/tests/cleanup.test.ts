@@ -19,6 +19,7 @@ import {
   runCleanup,
   REVOKED_REFRESH_TOKEN_RETENTION_MS,
   STALE_SESSION_KEY_MS,
+  UPLOAD_LEDGER_RETENTION_MS,
   type CleanupDb,
 } from '../src/jobs/cleanup.js';
 
@@ -31,6 +32,7 @@ interface Recorder {
   storyWhere?: Where;
   storyFindWhere?: Where;
   mailboxWhere?: Where;
+  ledgerWhere?: Where;
   userFindWhere?: Where;
   deletedUserIds: string[];
   purgeCalls: string[];
@@ -44,6 +46,7 @@ interface FakeOptions {
   stories?: number;
   storyMedia?: Array<{ mediaObjectKey: string | null }>;
   mailboxItems?: number;
+  ledgerRows?: number;
   purgeFailsFor?: string[];
   failStep?: 'refresh_token' | 'session_key' | 'subscription' | 'story' | 'group_mailbox';
 }
@@ -87,6 +90,12 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
         if (options.failStep === 'group_mailbox') throw new Error('mailbox table tidak ada');
         rec.mailboxWhere = args.where as Where;
         return { count: options.mailboxItems ?? 0 };
+      },
+    },
+    uploadedObject: {
+      async deleteMany(args) {
+        rec.ledgerWhere = args.where as Where;
+        return { count: options.ledgerRows ?? 0 };
       },
     },
     story: {
@@ -286,10 +295,33 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
       subscriptions: report.subscriptions,
       stories: report.stories,
       mailboxItems: report.mailboxItems,
+      uploadedObjects: report.uploadedObjects,
       errors: report.errors,
     },
-    { refreshTokens: 0, sessionKeys: 0, accounts: 0, subscriptions: 0, stories: 0, mailboxItems: 0, errors: [] }
+    {
+      refreshTokens: 0,
+      sessionKeys: 0,
+      accounts: 0,
+      subscriptions: 0,
+      stories: 0,
+      mailboxItems: 0,
+      uploadedObjects: 0,
+      errors: [],
+    }
   );
+});
+
+test('runCleanup: baris ledger objek R2 hanya dibuang setelah umur bucket (30 hari)', async () => {
+  const { db, rec } = makeDb({ ledgerRows: 7 });
+  const report = await runCleanup(db, { now: NOW });
+
+  assert.equal(report.uploadedObjects, 7);
+  // Ambang memakai waktu `now` yang disuntik, bukan jam dinding — sama dengan
+  // retensi objek di bucket (`UPLOAD_RETENTION_MAX_SECONDS`).
+  assert.deepEqual(rec.ledgerWhere, {
+    createdAt: { lte: new Date(NOW.getTime() - UPLOAD_LEDGER_RETENTION_MS) },
+  });
+  assert.equal(UPLOAD_LEDGER_RETENTION_MS, 30 * 24 * 60 * 60 * 1000);
 });
 
 test('isDeadManSwitchDue: batas tepat di tenggat belum dihancurkan', () => {

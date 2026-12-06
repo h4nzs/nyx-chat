@@ -36,7 +36,8 @@ export type CleanupStep =
   | 'account'
   | 'subscription'
   | 'story'
-  | 'group_mailbox';
+  | 'group_mailbox'
+  | 'upload_ledger';
 
 export interface CleanupCounts {
   /** RefreshToken kadaluarsa / sudah di-revoke. */
@@ -51,6 +52,8 @@ export interface CleanupCounts {
   stories: number;
   /** [docs/37 §37.3.2] Item mailbox grup yang lewat TTL. */
   mailboxItems: number;
+  /** Baris ledger objek R2 yang objeknya sudah lewat umur bucket. */
+  uploadedObjects: number;
 }
 
 export interface CleanupReport extends CleanupCounts {
@@ -60,6 +63,13 @@ export interface CleanupReport extends CleanupCounts {
 
 /** Jendela "kunci sesi basi" — sama dengan versi lama (30 hari). */
 export const STALE_SESSION_KEY_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Umur baris ledger objek R2. Sama dengan batas retensi objek
+ * (`UPLOAD_RETENTION_MAX_SECONDS`) dan lifecycle bucket: setelah 30 hari
+ * objeknya sudah dihapus bucket, jadi barisnya hanya menunjuk key mati.
+ */
+export const UPLOAD_LEDGER_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * [BUGFIX 2026-10-18] Token refresh yang sudah di-revoke DIPERTAHANKAN selama
@@ -108,6 +118,11 @@ export interface CleanupDb {
   groupMailboxItem: {
     deleteMany(args?: unknown): Promise<{ count: number }>;
   };
+  // [AUDIT media purge] Ledger objek R2: baris basi dibersihkan di sini supaya
+  // tabel tidak mencatat SEMUA presign yang pernah diterbitkan.
+  uploadedObject: {
+    deleteMany(args?: unknown): Promise<{ count: number }>;
+  };
 }
 
 export interface CleanupOptions {
@@ -151,6 +166,7 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     subscriptions: 0,
     stories: 0,
     mailboxItems: 0,
+    uploadedObjects: 0,
     errors: [],
   };
 
@@ -255,6 +271,16 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     const deleted = await db.story.deleteMany({ where: { expiresAt: { lte: now } } });
     report.stories = deleted.count;
     if (deleted.count > 0) log(`[Cleanup] ${deleted.count} story kadaluarsa dihapus.`);
+  });
+
+  // 6. Ledger objek R2: presign yang tak pernah dipakai atau yang objeknya sudah
+  // dihapus lifecycle bucket meninggalkan baris selamanya. Setelah umur bucket,
+  // baris itu tidak lagi menunjuk blob hidup, jadi bisa dilepas.
+  await step('upload_ledger', async () => {
+    const staleBefore = new Date(now.getTime() - UPLOAD_LEDGER_RETENTION_MS);
+    const deleted = await db.uploadedObject.deleteMany({ where: { createdAt: { lte: staleBefore } } });
+    report.uploadedObjects = deleted.count;
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} baris ledger objek basi dihapus.`);
   });
 
   return report;

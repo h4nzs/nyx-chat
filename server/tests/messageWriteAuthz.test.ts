@@ -64,10 +64,18 @@ test('session:request_key hanya dilayani untuk peserta percakapan', () => {
 
 test('unsend memakai jalur yang ada (bukan /api/uploads/file) dan menghapus blob', () => {
   const item = read('../../web/src/components/MessageItem.tsx');
+  const store = read('../../web/src/store/message.ts');
   const handlers = read('../src/network/realtimeHandlers.ts');
 
   assert.doesNotMatch(item, /api\(`\/api\/uploads\/file/, 'endpoint yang tidak ada tidak boleh dipanggil');
-  assert.match(item, /api\(`\/api\/messages\/\$\{message\.id\}/, 'hapus memakai DELETE /api/messages/:id');
+  // Protokol hapus hidup di SATU tempat (helper store), dipakai hapus tunggal
+  // dan hapus massal — dulu dua salinan yang bisa melenceng.
+  assert.match(store, /api\(`\/api\/messages\/\$\{message\.id\}\$\{query\}`/, 'hapus memakai DELETE /api/messages/:id');
+  assert.match(item, /deleteMessageOnServer\(message, \{ attachmentOnly: true \}\)/, 'hapus tunggal memakai helper yang sama');
+  assert.match(store, /deleteMessageOnServer\(message\)\.catch/, 'hapus massal memakai helper yang sama');
   assert.match(handlers, /uploadedObject\.findFirst\(/, 'unsend realtime memverifikasi kepemilikan objek');
   assert.match(handlers, /message\.deleteMany\(/, 'hapus baris idempoten (REST bisa lebih dulu)');
+  // Baris yang sudah hilang tidak boleh menjadi izin: tanpa baris tidak ada
+  // deleteSecret untuk diperiksa.
+  assert.match(handlers, /if \(!msg\) return;/, 'unsend tanpa baris pesan ditolak');
 });

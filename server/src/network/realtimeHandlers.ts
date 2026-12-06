@@ -61,7 +61,13 @@ import {
   recordViewOnceRecipients,
   type ViewOnceRecipientDb,
 } from '../utils/viewOnceRecipients.js';
-import { tagCandidates, upsertMembership, type MembershipPrisma } from '../utils/routingIdentity.js';
+import {
+  filterConversationMembers,
+  tagCandidates,
+  upsertMembership,
+  type ConversationMembershipLookup,
+  type MembershipPrisma,
+} from '../utils/routingIdentity.js';
 // [AUDIT 2026-10-31 — F-02/F-11] Otorisasi tulis baris SYSTEM lewat realtime.
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js';
 // [AUDIT PASS 2 — REG-2/N-02] Bukti peserta di-scope PER percakapan (bukan
@@ -360,18 +366,50 @@ export async function handleChatMessage(
       return;
     }
 
+    // [AUDIT hot path] Satu query roster untuk pengirim + penerima yang diminta;
+    // gate dan saringan penerima memakai set yang sama (dulu gate membaca
+    // Conversation lagi + membership, lalu filter mengulang membership).
+    const roster = Array.isArray(rawTargetRecipients) && rawTargetRecipients.length > 0
+      ? new Set(await filterConversationMembers(
+          ctx.prisma as unknown as ConversationMembershipLookup,
+          conversationId,
+          [userId, ...rawTargetRecipients],
+        ))
+      : undefined;
+
     // [AUDIT message authz] Bukti peserta SEBELUM insert. Sebelumnya hanya
     // keberadaan conversation yang diperiksa, sehingga siapa pun yang tahu id
     // percakapan bisa menulis, dan anggota grup yang sudah di-kick tetap bisa
     // mengirim. ACK error (bukan hening) supaya klien berhenti retry.
+    // Galat DB tidak lagi ditelan menjadi "Conversation not found": jalur luar
+    // mengirim ACK error generik sehingga klien retry, bukan menyerah.
     const canWrite = await canReadConversation(
       ctx.prisma as unknown as ReadableConversationDb,
       conversationId,
       userId,
-    ).catch(() => false);
+      { isGroup: conversation.isGroup === true, members: roster },
+    );
     if (!canWrite) {
       if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: "Conversation not found" });
       return;
+    }
+
+    // [AUDIT membership-first] Baris keanggotaan ditulis SEBELUM saringan
+    // penerima: token delivery = undangan, dan filter yang berjalan lebih dulu
+    // membuang penerima baru sebelum barisnya sempat ada (pesan ter-ACK tanpa
+    // relay). Gagal menulis = throw ke catch luar → ACK error, bukan sukses
+    // tanpa delivery.
+    if (Array.isArray(rawTargetRecipients)) {
+      for (const targetId of rawTargetRecipients) {
+        const targetToken = targetDeliveryTokens?.[targetId];
+        if (!targetToken || targetId === userId) continue;
+        // [docs/28 Tier 1.2] routing identity ter-seal (lihat util-nya).
+        await upsertMembership(ctx.prisma as unknown as MembershipPrisma, {
+          userId: targetId, conversationId, token: targetToken,
+          tokenEpoch: conversation.groupEpoch ?? 0
+        });
+        roster?.add(targetId);
+      }
     }
 
     // [AUDIT message authz] Saring target relay ke peserta percakapan yang bisa
@@ -382,7 +420,8 @@ export async function handleChatMessage(
           ctx.prisma as unknown as ConversationParticipantDb,
           conversationId,
           rawTargetRecipients,
-        ).catch(() => [] as string[])
+          roster,
+        )
       : undefined;
 
     // [docs/28 Tier 2 — B1] Urutan pesan ditetapkan server lewat seq atomik
@@ -493,14 +532,8 @@ export async function handleChatMessage(
                 // [T3b TOKEN-FIRST] Membership row kunci token (issuer = pengirim);
                 // userId disertai HANYA untuk routing (push, sweeper). Pesan tanpa
                 // token untuk target tidak membuat baris — discovery = possession.
-                const targetToken = targetDeliveryTokens?.[targetId];
-                if (targetToken) {
-                    // [docs/28 Tier 1.2] routing identity ter-seal (lihat util-nya).
-                    upsertMembership(ctx.prisma as unknown as MembershipPrisma, {
-                        userId: targetId, conversationId, token: targetToken,
-                        tokenEpoch: conversation.groupEpoch ?? 0
-                    }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
-                }
+                // Baris sudah ditulis SEBELUM saringan penerima (lihat blok upsert
+                // di atas) supaya undangan token-first tidak dibuang filter.
             }
         }));
     }
@@ -939,8 +972,16 @@ export async function handleKeySync(
         case 'message:unsend': {
           const { messageId, conversationId, targetRecipients, deleteSecret, r2Key } = data as { messageId: string, conversationId: string, targetRecipients?: string[], deleteSecret?: string, r2Key?: string };
           if (!messageId || !conversationId) return;
+          // [FIX unsend tanpa baris] Baris yang sudah hilang (sweeper/REST lebih
+          // dulu) TIDAK boleh menjadi izin. Tanpa baris tidak ada deleteSecret
+          // yang bisa diperiksa, sehingga siapa pun yang masih tahu messageId +
+          // conversationId (mis. mantan anggota grup) bisa memerintahkan semua
+          // anggota menandai pesan itu terhapus. Notifikasi untuk kasus balapan
+          // itu milik `DELETE /api/messages/:id`, yang masih memegang
+          // deleteSecret pada saat yang sama.
           const msg = await ctx.prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true, senderId: true, deleteSecret: true } });
-          if (msg && msg.conversationId !== conversationId) return;
+          if (!msg) return;
+          if (msg.conversationId !== conversationId) return;
 
           // Authorization: pengirim pesan ATAU pemegang deleteSecret (blind auth) yang boleh unsend.
           // Pesan 1:1 disimpan dengan senderId null (Opaque Mailbox), jadi proof via deleteSecret.
@@ -948,24 +989,22 @@ export async function handleKeySync(
           // isSender tidak bisa dipakai untuk grup; deleteSecret-only (keputusan 26.7.2).
           // [docs/28 Tier 4] bandingkan dengan nilai yang sudah DIBUKA (jalur
           // fallback lama menyimpan userId ter-seal).
-          let openedSenderId: string | null = null;
-          if (msg) {
-            openedSenderId = await openSenderId(msg.senderId);
-            const isSender = openedSenderId !== null && openedSenderId === userId;
-            const hasValidSecret = typeof deleteSecret === 'string' && !!msg.deleteSecret && credentialTokenMatches(msg.deleteSecret, deleteSecret);
-            if (!isSender && !hasValidSecret) {
-              console.warn('[Security] Unauthorized unsend attempt by', sanitizeForLog(userId), 'for message', sanitizeForLog(messageId));
-              return;
-            }
+          const openedSenderId = await openSenderId(msg.senderId);
+          const isSender = openedSenderId !== null && openedSenderId === userId;
+          const hasValidSecret = typeof deleteSecret === 'string' && !!msg.deleteSecret && credentialTokenMatches(msg.deleteSecret, deleteSecret);
+          if (!isSender && !hasValidSecret) {
+            console.warn('[Security] Unauthorized unsend attempt by', sanitizeForLog(userId), 'for message', sanitizeForLog(messageId));
+            return;
           }
-          // [T1] deletedBy pada notifikasi = pseudonym bila ada (jangan bocorkan
-          // akun pengirim unsend ke penerima).
-          const deletedBy = openedSenderId ?? userId;
+          // [T1] deletedBy pada notifikasi = pseudonym bila ada. Tanpa pseudonym
+          // (1:1 sealed sender) nilainya DIBIARKAN kosong: dulu jatuh ke userId
+          // asli, tepat identitas yang sengaja tidak disimpan skema 1:1.
+          const deletedBy = openedSenderId ?? undefined;
 
           // [AUDIT media purge] Hapus blob R2 lewat ledger (kepemilikan server).
           // Jalur REST `DELETE /api/messages/:id` sudah melakukan ini untuk
           // klien online; handler ini menutup unsend yang diantrekan offline.
-          if (msg && typeof r2Key === 'string' && r2Key.length > 0) {
+          if (typeof r2Key === 'string' && r2Key.length > 0) {
             const owned = await ctx.prisma.uploadedObject.findFirst({
               where: { objectKey: r2Key, ownerTag: { in: await tagCandidates(userId) } },
               select: { id: true },

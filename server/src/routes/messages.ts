@@ -18,7 +18,12 @@ import { openMessageForClient, senderIdForStorage } from '../utils/senderIdentit
 // [AUDIT F-08] key objek R2 valid & kepemilikan dibuktikan token HMAC (T2).
 import { verifyObjectKeyToken } from '../utils/uploadLimits.js'
 import { env } from '../config.js'
-import { upsertMembership, type MembershipPrisma } from '../utils/routingIdentity.js'
+import {
+  filterConversationMembers,
+  upsertMembership,
+  type ConversationMembershipLookup,
+  type MembershipPrisma,
+} from '../utils/routingIdentity.js'
 // [docs/28 Tier 2 — B1] seq atomik per-conversation + parser kursor.
 import { reserveMessageSeq, parseMessageCursor, type SeqPrismaClient } from '../utils/messageSequence.js'
 // [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
@@ -282,27 +287,67 @@ router.post('/', zodValidate({
       throw new ApiError(404, 'Conversation not found')
     }
 
-    // [AUDIT message authz] UUID bukan capability tulis. Tanpa gate ini siapa pun
-    // yang tahu conversationId bisa menyimpan pesan, dan anggota grup yang sudah
-    // di-kick tetap bisa menulis. 404 agar non-peserta tidak mendapat oracle.
-    const canWrite = await canReadConversation(
-      prisma as unknown as ReadableConversationDb,
-      conversationId,
-      senderId,
-    )
-    if (!canWrite) {
-      throw new ApiError(404, 'Conversation not found')
-    }
-
     // [AUDIT 2026-10-24] Cap penerima = aturan yang sama dengan jalur realtime
     // (`utils/guestPolicy.ts`): guest hanya boleh menyebut sedikit penerima,
     // karena identitasnya bisa dibuat berulang tanpa biaya. Diperiksa SEBELUM
     // insert supaya pesan yang tidak boleh direlay tidak tersimpan.
     const requestedRecipients = req.body.targetRecipients as string[] | undefined
+    const targetDeliveryTokens = req.body.targetDeliveryTokens as Record<string, string> | undefined
     const recipientCap = maxRecipientsFor(senderId)
     if (Array.isArray(requestedRecipients) && requestedRecipients.length > recipientCap) {
       throw new ApiError(400, `Too many recipients (max ${recipientCap})`)
     }
+
+    // [AUDIT message authz] UUID bukan capability tulis. Tanpa gate ini siapa pun
+    // yang tahu conversationId bisa menyimpan pesan, dan anggota grup yang sudah
+    // di-kick tetap bisa menulis. 404 agar non-peserta tidak mendapat oracle.
+    //
+    // [AUDIT hot path] Satu query roster untuk pengirim + penerima yang diminta:
+    // gate grup memakainya langsung, dan saringan penerima di bawah memakainya
+    // lagi. Dulu gate membaca Conversation (untuk KEDUA kalinya) + membership,
+    // lalu filter mengulang query membership yang sama.
+    const roster = Array.isArray(requestedRecipients) && requestedRecipients.length > 0
+      ? new Set(await filterConversationMembers(
+          prisma as unknown as ConversationMembershipLookup,
+          conversationId,
+          [senderId, ...requestedRecipients],
+        ))
+      : undefined
+    const canWrite = await canReadConversation(
+      prisma as unknown as ReadableConversationDb,
+      conversationId,
+      senderId,
+      { isGroup: conversation.isGroup === true, members: roster },
+    )
+    if (!canWrite) {
+      throw new ApiError(404, 'Conversation not found')
+    }
+
+    // [AUDIT membership-first] Token delivery dari klien adalah undangan, jadi
+    // baris keanggotaan ditulis SEBELUM saringan penerima. Dulu filter berjalan
+    // lebih dulu sehingga penerima undangan token-first — yang barisnya baru
+    // dibuat di loop relay — dibuang filter: pesan dijawab 201 tanpa relay dan
+    // tanpa baris keanggotaan.
+    if (Array.isArray(requestedRecipients)) {
+      for (const targetId of requestedRecipients) {
+        const targetToken = targetDeliveryTokens?.[targetId]
+        if (!targetToken || targetId === senderId) continue
+        try {
+          // [docs/28 Tier 1.2] routing identity ter-seal (nilai DB tidak lagi userId asli).
+          await upsertMembership(prisma as unknown as MembershipPrisma, {
+            userId: targetId, conversationId, token: targetToken,
+            tokenEpoch: conversation.groupEpoch ?? 0
+          })
+        } catch (e) {
+          // Tanpa baris ini penerima tidak akan pernah bisa membaca pesannya;
+          // jawab gagal (503) daripada 201 tanpa delivery.
+          console.error('[OpaqueMailbox] gagal menulis keanggotaan penerima:', e)
+          throw new ApiError(503, 'CONVERSATION_MEMBERSHIP_UNAVAILABLE')
+        }
+        roster?.add(targetId)
+      }
+    }
+
     // [AUDIT message authz] Hanya relay ke peserta yang bisa dibuktikan server.
     // Daftar dari klien tidak boleh dipakai untuk menyemprot id sembarang.
     const targetRecipients = Array.isArray(requestedRecipients)
@@ -310,6 +355,7 @@ router.post('/', zodValidate({
           prisma as unknown as ConversationParticipantDb,
           conversationId,
           requestedRecipients,
+          roster,
         )
       : undefined
 
@@ -394,15 +440,8 @@ router.post('/', zodValidate({
                 // langsung fetch setelah event tiba. Dulu upsert fire-and-forget
                 // sehingga fetch pertama bisa 404.
                 // [T3b TOKEN-FIRST] Membership row kunci token; userId routing-only.
-                const targetDeliveryTokens = req.body.targetDeliveryTokens as Record<string, string> | undefined;
-                const targetToken = targetDeliveryTokens?.[targetId];
-                if (targetToken) {
-                    // [docs/28 Tier 1.2] routing identity ter-seal (nilai DB tidak lagi userId asli).
-                    await upsertMembership(prisma as unknown as MembershipPrisma, {
-                        userId: targetId, conversationId, token: targetToken,
-                        tokenEpoch: conversation.groupEpoch ?? 0
-                    }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
-                }
+                // Baris sudah ditulis SEBELUM saringan penerima (lihat blok upsert
+                // di atas) supaya undangan token-first tidak dibuang filter.
                 // [AUDIT 2026-12-06] 201 sudah terkirim sebelum blok ini; publish
                 // yang gagal dulu dilempar ke `catch` luar → `next(error)` setelah
                 // header terkirim ("Cannot set headers after they are sent") dan

@@ -105,19 +105,6 @@ router.post('/', requireAuth, zodValidate({
     const { encryptedPayload, mediaObjectKey } = req.body;
     const userId = req.user!.id;
 
-    // Kuota 24 jam per akun (atomik Lua, pola yang sama dengan rate limit lain).
-    // Key tanpa tanggal: jendela bergulir dari story pertama, bukan reset tengah
-    // malam UTC yang bisa memberi 40 story dalam 24 jam.
-    const quotaKey = `rl:story-create:${identityTag(userId)}`;
-    try {
-      const count = Number(await redisClient.eval(RATE_LIMIT_LUA, { keys: [quotaKey], arguments: ['86400'] }));
-      if (count > STORY_CREATE_DAILY_LIMIT) {
-        return res.status(429).json({ error: 'STORY_RATE_LIMIT' });
-      }
-    } catch (_e) {
-      // Redis down → fail-open (ketersediaan > pembatasan).
-    }
-
     if (mediaObjectKey !== undefined) {
       if (!isValidObjectKey(mediaObjectKey)) {
         return res.status(400).json({ error: 'Invalid mediaObjectKey' });
@@ -129,6 +116,24 @@ router.post('/', requireAuth, zodValidate({
       if (!owned) {
         return res.status(403).json({ error: 'Media object not owned by user' });
       }
+    }
+
+    // Kuota 24 jam per akun (atomik Lua, pola yang sama dengan rate limit lain).
+    // Key tanpa tanggal: jendela bergulir dari story pertama, bukan reset tengah
+    // malam UTC yang bisa memberi 40 story dalam 24 jam.
+    //
+    // Dihitung SETELAH validasi di atas: dulu INCR berjalan lebih dulu, sehingga
+    // request yang ditolak (key rusak / bukan milik user) tetap memakan satu dari
+    // 20 jatah — klien yang mengulang setelah memperbaiki unggahan terkunci
+    // sehari penuh.
+    const quotaKey = `rl:story-create:${identityTag(userId)}`;
+    try {
+      const count = Number(await redisClient.eval(RATE_LIMIT_LUA, { keys: [quotaKey], arguments: ['86400'] }));
+      if (count > STORY_CREATE_DAILY_LIMIT) {
+        return res.status(429).json({ error: 'STORY_RATE_LIMIT' });
+      }
+    } catch (_e) {
+      // Redis down → fail-open (ketersediaan > pembatasan).
     }
 
     const createdAt = messageTimeBucket();

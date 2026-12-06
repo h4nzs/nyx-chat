@@ -19,6 +19,7 @@ import { searchIpLimiter, searchLimiter } from '../middleware/rateLimiter.js'
 import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { ApiError } from '../utils/errors.js'
+import { sanitizeForLog } from '../utils/logger.js'
 import { asUserId, SEARCH_OPRF_SUITE, type UserId } from '@nyx/shared'
 import { AuthJwtPayload } from '../types/auth.js';
 import {
@@ -528,7 +529,15 @@ router.delete('/me', zodValidate({
     // Sengaja TIDAK ditelan: bila R2 gagal, akun belum dihapus dan user bisa
     // mengulang. Menghapus akun lebih dulu akan menghilangkan satu-satunya
     // pemetaan kepemilikan objek dan meninggalkan blob yatim selamanya.
-    await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
+    try {
+      await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
+    } catch (error) {
+      // Kode eksplisit supaya klien bisa membedakan "storage sedang tidak
+      // tersedia, coba lagi" dari "password salah" — sebelumnya keduanya 500
+      // generik, di momen paling buruk untuk produk privasi.
+      console.error('[Users] gagal menghapus objek awan saat hapus akun:', sanitizeForLog(String(error)))
+      throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
+    }
 
     // 2. Bersihkan tabel milik user yang TIDAK lagi punya FK cascade
     // [docs/28 D8/D9]: Story (authorTag) & BlockedUser (blockerTag/blockedTag).

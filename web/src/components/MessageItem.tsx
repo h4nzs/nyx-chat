@@ -3,7 +3,6 @@ import type { Message, Conversation, Participant, MessageStatus } from "@store/c
 import { useAuthStore } from "@store/auth";
 import { useMessageInputStore } from "@store/messageInput";
 import { transportClient, } from '@lib/transportClient';
-import { api } from "@lib/api";
 import { toAbsoluteUrl } from "@utils/url";
 import { useModalStore } from '@store/modal';
 import { motion } from 'framer-motion';
@@ -11,7 +10,7 @@ import clsx from 'clsx';
 import { FiRefreshCw, FiShield, FiCopy, FiTrash2, FiCornerUpLeft, FiClock, FiInfo, FiEdit2, FiCheckSquare, FiCheck, FiPaperclip, FiLock, FiAlertTriangle, FiMoreHorizontal } from 'react-icons/fi';
 import { getUserColor } from '@utils/color';
 import { FaCheck, FaCheckDouble } from 'react-icons/fa';
-import { useMessageStore } from '@store/message';
+import { useMessageStore, deleteMessageOnServer } from '@store/message';
 import { useShallow } from 'zustand/react/shallow';
 import toast from 'react-hot-toast';
 import MessageBubble from "./MessageBubble";
@@ -227,13 +226,11 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
 
       // Metadata lampiran: URL objek + token kepemilikan dari presign.
       let r2Key: string | undefined;
-      let keyToken: string | undefined;
       let targetUrl = message.fileUrl;
       try {
           if (message.content && message.content.startsWith('{')) {
               const metadata = JSON.parse(message.content) as { url?: string; keyToken?: string };
               if (metadata.url) targetUrl = metadata.url;
-              keyToken = metadata.keyToken;
           }
       } catch (_e) {}
       if (targetUrl && !targetUrl.startsWith('blob:')) {
@@ -268,14 +265,9 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
               });
           }
 
-          if (r2Key) {
-              let query = `?r2Key=${encodeURIComponent(r2Key)}`;
-              if (keyToken) query += `&r2KeyToken=${encodeURIComponent(keyToken)}`;
-              api(`/api/messages/${message.id}${query}`, {
-                  method: 'DELETE',
-                  headers: message.deleteSecret ? { 'X-Delete-Token': message.deleteSecret } : undefined,
-              }).catch(() => {});
-          }
+          // [AUDIT media purge] Satu helper dengan hapus massal di store, supaya
+          // protokol r2Key/r2KeyToken/X-Delete-Token tidak disalin dua kali.
+          deleteMessageOnServer(message, { attachmentOnly: true }).catch(() => {});
       }
     });
   };

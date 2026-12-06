@@ -513,6 +513,52 @@ const initialState: State = {
 // ✅ FIX: Use composite key `${conversationId}:${messageId}` to prevent race overwrites
 const pendingStatuses: Record<string, { conversationId: string; userId: string, status: string }> = {};
 
+/**
+ * Hapus pesan + blob lampirannya di server: satu jalur untuk hapus tunggal
+ * (`MessageItem`) dan hapus massal (`removeMessages`).
+ *
+ * Dulu blok ini disalin di dua tempat, jadi setiap perubahan protokol
+ * (`r2Key`/`r2KeyToken`/`X-Delete-Token`) harus dikerjakan dua kali — dan
+ * bug `apiUploads`/`file` muncul justru karena satu salinan tertinggal.
+ *
+ * `attachmentOnly`: hapus dari bubble hanya mengirim permintaan bila pesan
+ * memang punya lampiran (jalur tanpa lampiran sudah ditangani `message:unsend`).
+ */
+export async function deleteMessageOnServer(
+  message: Message,
+  options: { attachmentOnly?: boolean } = {},
+): Promise<void> {
+  let targetUrl = message.fileUrl;
+  let keyToken: string | undefined;
+  try {
+    if (message.content && message.content.startsWith('{')) {
+      const metadata = JSON.parse(message.content) as { url?: string; keyToken?: string };
+      if (metadata.url) targetUrl = metadata.url;
+      keyToken = metadata.keyToken;
+    }
+  } catch (_e) {}
+
+  let query = '';
+  if (targetUrl && !targetUrl.startsWith('blob:')) {
+    try {
+      const key = new URL(targetUrl).pathname.substring(1);
+      if (key) {
+        query = `?r2Key=${encodeURIComponent(key)}`;
+        // [docs/43 T2] kepemilikan key dibuktikan token dari presign.
+        if (keyToken) query += `&r2KeyToken=${encodeURIComponent(keyToken)}`;
+      }
+    } catch (_e) {
+      console.error("Failed to parse file URL for deletion:", _e);
+    }
+  }
+  if (options.attachmentOnly && !query) return;
+
+  await api(`/api/messages/${message.id}${query}`, {
+    method: 'DELETE',
+    headers: message.deleteSecret ? { 'X-Delete-Token': message.deleteSecret } : undefined,
+  });
+}
+
 export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) => ({
   ...initialState,
 
@@ -556,35 +602,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     // 1. Delete from Server (only if all are mine)
     if (allMine) {
         selectedMessages.forEach(message => {
-            let query = '';
-            let targetUrl = message.fileUrl;
-            let keyToken: string | undefined;
-            try {
-                if (message.content && message.content.startsWith('{')) {
-                    const metadata = JSON.parse(message.content) as { url?: string; keyToken?: string };
-                    if (metadata.url) targetUrl = metadata.url;
-                    keyToken = metadata.keyToken;
-                }
-            } catch (_e) {}
-
-            if (targetUrl && !targetUrl.startsWith('blob:')) {
-                try {
-                    const url = new URL(targetUrl);
-                    const key = url.pathname.substring(1);
-                    if (key) {
-                        query = `?r2Key=${encodeURIComponent(key)}`;
-                        // [docs/43 T2] kepemilikan key dibuktikan token dari presign.
-                        if (keyToken) query += `&r2KeyToken=${encodeURIComponent(keyToken)}`;
-                    }
-                } catch (_e) {
-                    console.error("Failed to parse file URL for deletion:", _e);
-                }
-            }
-
-            api(`/api/messages/${message.id}${query}`, { 
-                method: 'DELETE',
-                headers: message.deleteSecret ? { 'X-Delete-Token': message.deleteSecret } : undefined
-            }).catch((error) => {
+            deleteMessageOnServer(message).catch((error) => {
                 console.error(`Failed to delete message ${message.id} from server:`, error);
             });
         });
