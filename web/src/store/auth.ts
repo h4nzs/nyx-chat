@@ -667,9 +667,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           loginGeneration: get().loginGeneration + 1,
         });
         localStorage.setItem("user", JSON.stringify(res.user));
-        // [docs/30 §30.5 WS-A] Identifier mentah disimpan ter-seal (scoped per
-        // user) agar upload bundle bisa melampirkannya — lihat keyStorage.
-        await saveKtIdentifier(usernameHash, res.user.id);
 
         try {
           // [FIX] Identity Persistence
@@ -681,9 +678,10 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
           // 2. Only adopt server keys if we don't have local keys
           // This prevents overwriting existing IDB data on same device
           if (res.encryptedPrivateKey && !alreadyHasKeys) {
+            // Auto-unlock key + migrasi at-rest sengaja TIDAK di sini: keduanya
+            // butuh masterSeed, yang baru ada setelah `retrievePrivateKeys` di
+            // bawah. Ditulis sekali saja di jalur sukses dekripsi.
             await saveEncryptedKeys(res.encryptedPrivateKey);
-            await saveDeviceAutoUnlockKey(password);
-            await setDeviceAutoUnlockReady(true);
           }
 
           const hasKeysNow = await hasStoredKeys();
@@ -717,6 +715,15 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
               toast.error(i18n.t('errors:could_not_decrypt_your_stored_keys_pleas', 'Could not decrypt your stored keys. Please restore your account if the password has changed.'));
             }
           }
+
+          // [docs/30 §30.5 WS-A] Identifier mentah disimpan ter-seal (scoped per
+          // user) agar upload bundle bisa melampirkannya — lihat keyStorage.
+          // [BUG 2026-12-06] Harus SETELAH blok dekripsi di atas: `saveKtIdentifier`
+          // menyegel nilainya dengan masterSeed, jadi memanggilnya sebelum
+          // `retrievePrivateKeys` membuat identifier dilewati diam-diam
+          // (`AtRestSealUnavailableError`) dan mencetak peringatan di setiap
+          // login dari tab baru. Sama seperti jalur register.
+          await saveKtIdentifier(usernameHash, res.user.id);
 
           // NOW set hasRestoredKeys, so App.tsx connects socket only after crypto is ready
           set({ user: res.user, accessToken: res.accessToken, hasRestoredKeys: hasKeysNow, blockedUserIds: [] });
