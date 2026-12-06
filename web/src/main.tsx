@@ -14,6 +14,7 @@ import { setAuthFailureHandler } from '@lib/api';
 import { clientVersionHeaders } from '@lib/clientVersion';
 import { useAuthStore } from '@store/auth';
 import { installOtpkMidSessionRefill } from '@utils/crypto';
+import { installFormA11y } from '@lib/formA11y';
 
 // === WebMCP: Expose site tools to AI agents via the browser ===
 // See: https://webmachinelearning.github.io/webmcp/
@@ -199,6 +200,8 @@ async function bootstrap() {
   // [MID-SESSION REFILL] Pemicu refill OTPK saat user kembali ke tab —
   // pengaman kedua selain refill saat login (stok < 50 → isi ulang).
   installOtpkMidSessionRefill();
+  // Selaraskan `aria-invalid` dengan `:user-invalid` untuk semua form.
+  installFormA11y();
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <HelmetProvider>

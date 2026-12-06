@@ -179,13 +179,13 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
       title={t('modals:backup_restore.title', 'Restore dari Berkas Backup')}
     >
       <form onSubmit={handleRestore} className="space-y-5">
-        <p className="text-[11px] leading-relaxed text-text-secondary uppercase tracking-wider">
+        <p className="text-2xs leading-relaxed text-text-secondary uppercase tracking-wider">
           {t('modals:backup_restore.warning', 'Memulihkan arsip akan menimpa data lokal di perangkat ini.')}
         </p>
 
         {/* Pemilih berkas */}
         <div className="space-y-2">
-          <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary">
+          <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary">
             {t('modals:backup_restore.file_label', 'Berkas .nyxbak')}
           </span>
           <button
@@ -238,7 +238,7 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
 
         {/* Recovery phrase */}
         <div className="space-y-2">
-          <label htmlFor="backup-restore-phrase" className="text-[11px] font-bold uppercase tracking-widest text-text-secondary flex items-center gap-2">
+          <label htmlFor="backup-restore-phrase" className="text-2xs font-bold uppercase tracking-widest text-text-secondary flex items-center gap-2">
             <FiShield size={12} />
             {t('modals:backup_restore.phrase_label', 'Recovery phrase')}
           </label>
@@ -262,7 +262,7 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
         </div>
 
         {error && (
-          <p role="alert" className="text-[11px] font-bold uppercase tracking-wider text-red-500">
+          <p role="alert" className="text-2xs font-bold uppercase tracking-wider text-red-500">
             {error}
           </p>
         )}
@@ -272,7 +272,7 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
             <div className="h-1.5 w-full rounded-full bg-bg-main shadow-neu-concave overflow-hidden">
               <div className="h-full bg-accent transition-all duration-200" style={{ width: `${progress}%` }} />
             </div>
-            <p className="text-[11px] font-mono uppercase tracking-widest text-text-secondary text-center">
+            <p className="text-2xs font-mono uppercase tracking-widest text-text-secondary text-center">
               {t('modals:backup_restore.progress', 'Memulihkan... {{percent}}%', { percent: progress })}
             </p>
           </div>

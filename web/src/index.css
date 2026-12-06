@@ -73,6 +73,13 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-display: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
+  /* Teks mikro memakai rem, bukan px, supaya ikut OS text scale
+     (respect-os-text-scale). 0.6875rem = 11px, 0.5rem = 8px pada root 16px. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.35;
+  --text-3xs: 0.5rem;
+  --text-3xs--line-height: 1.2;
+
   /* Animations & Keyframes */
   --animate-fade-in: fadeIn 0.3s ease-out;
   --animate-fade-in-up: fadeInUp 0.3s ease-out;
@@ -256,6 +263,19 @@
     scrollbar-width: thin;
   }
 
+  /* Desktop: scrollbar yang muncul/hilang tidak boleh menggeser tata letak.
+     Mobile memakai overlay scrollbar, jadi gutter tidak perlu. */
+  @media (min-width: 768px) {
+    html {
+      scrollbar-gutter: stable;
+    }
+  }
+
+  /* Heading pendek lebih enak dibaca dengan baris seimbang. */
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
   @supports not (scrollbar-color: auto) {
     ::-webkit-scrollbar {
       width: 6px;
@@ -416,6 +436,15 @@ dialog.nyx-modal::backdrop {
   backdrop-filter: blur(8px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+/* Blur latar mahal di GPU lemah, dan tidak berguna bila user meminta
+   transparansi dikurangi atau berada di mode kontras paksa. */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  dialog.nyx-modal::backdrop {
+    backdrop-filter: none;
+    background: rgb(0 0 0 / 0.75);
+  }
 }
 
 dialog.nyx-modal[open] {

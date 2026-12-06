@@ -1,18 +1,21 @@
-import { useEffect, useState, memo } from "react";
+import { useEffect, useState, memo, lazy, Suspense } from "react";
 import { Message, MessageStatus } from "@store/conversation";
 import { useAuthStore } from "@store/auth";
 import { FiClock, FiEyeOff, FiCamera, FiVideo, FiMic, FiEye, FiVolumeX } from "react-icons/fi";
-import FileAttachment from "./FileAttachment";
 import LinkPreviewCard from "./LinkPreviewCard";
 import LazyImage from "./LazyImage";
 import { formatTime } from "@utils/date";
 import MarkdownMessage from "./MarkdownMessage";
-import VoiceMessagePlayer from "./VoiceMessagePlayer";
-import clsx from 'clsx'; 
+import clsx from 'clsx';
 import { useUserProfile } from '@hooks/useUserProfile';
 import { useSettingsStore } from '@store/settings';
 import { useMessageStore } from "@store/message";
 import { useTranslation } from 'react-i18next';
+
+// Lampiran & pemutar voice (~pdfjs + wavesurfer) hanya dibutuhkan saat bubble
+// benar-benar berisi berkas, jadi jangan ikut graf awal (lihat bundle budget).
+const FileAttachment = lazy(() => import("./FileAttachment"));
+const VoiceMessagePlayer = lazy(() => import("./VoiceMessagePlayer"));
 
 const ReplyQuote = ({ message }: { message: Message }) => {
   const profile = useUserProfile(message.sender as { id: string; encryptedProfile?: string | null });
@@ -157,7 +160,9 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                 {/* Rendering Konten Biasa */}
                 {isVoiceMessage && message.fileUrl && (
                   <div className="p-2 w-full max-w-[280px]">
-                    <VoiceMessagePlayer message={message} />
+                    <Suspense fallback={null}>
+                      <VoiceMessagePlayer message={message} />
+                    </Suspense>
                   </div>
                 )}
                 
@@ -172,7 +177,9 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                 )}
                 
                 {message.fileUrl && !isImage && !isVoiceMessage && (
-                  <FileAttachment message={message} isOwn={isOwn} />
+                  <Suspense fallback={null}>
+                    <FileAttachment message={message} isOwn={isOwn} />
+                  </Suspense>
                 )}
 
                 {/* Text Content */}
@@ -235,18 +242,18 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
         {message.isViewOnce && <FiEye size={12} className="opacity-70" />}
         {message.isSilent && <FiVolumeX size={12} className="opacity-60 text-text-secondary" title={t('messages.sent_silently')} />}
         {timeLeft && (
-          <span className="flex items-center gap-1 text-[11px] font-bold text-red-500 bg-red-500/10 px-1 rounded mr-1">
+          <span className="flex items-center gap-1 text-2xs font-bold text-red-500 bg-red-500/10 px-1 rounded mr-1">
             <FiClock size={10} /> {timeLeft}
           </span>
         )}
         {/* [docs/28 Tier 2 — B2] utamakan waktu presisi dari ciphertext (sentAt). */}
         <time
-          className="text-[11px] font-medium tracking-wide opacity-90"
+          className="text-2xs font-medium tracking-wide opacity-90"
           dateTime={message.sentAt ? new Date(message.sentAt).toISOString() : message.createdAt}
         >
           {formatTime(message.sentAt ? new Date(message.sentAt).toISOString() : message.createdAt)}
         </time>
-        {message.isEdited && <span className="opacity-70 italic text-[11px]">{t('messages.edited', '(edited)')}</span>}
+        {message.isEdited && <span className="opacity-70 italic text-2xs">{t('messages.edited', '(edited)')}</span>}
       </div>
     </div>
   );

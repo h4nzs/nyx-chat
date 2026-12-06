@@ -206,7 +206,7 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
           {isDesyncError && (
               <button 
                   onClick={() => useMessageStore.getState().repairSecureSession(message.conversationId, isGroup)}
-                  className="text-[11px] text-blue-500 hover:text-blue-400 font-bold bg-blue-500/10 hover:bg-blue-500/20 px-3 py-1.5 rounded-lg transition-colors uppercase tracking-wide"
+                  className="text-2xs text-blue-500 hover:text-blue-400 font-bold bg-blue-500/10 hover:bg-blue-500/20 px-3 py-1.5 rounded-lg transition-colors uppercase tracking-wide"
               >
                   {t('chat:messages.repair_session')}
               </button>
@@ -439,7 +439,7 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
           
           <div className={clsx("flex flex-col max-w-[85%] sm:max-w-[70%]", mine ? "items-end" : "items-start")}>
             {!mine && isGroup && profile.name && isFirstInSequence && (
-              <p className="text-[11px] font-bold mb-1 ml-1 user-color-name cursor-pointer hover:underline uppercase tracking-wide pointer-events-auto" style={{ '--user-color': getUserColor(message.senderId) } as React.CSSProperties}>
+              <p className="text-2xs font-bold mb-1 ml-1 user-color-name cursor-pointer hover:underline uppercase tracking-wide pointer-events-auto" style={{ '--user-color': getUserColor(message.senderId) } as React.CSSProperties}>
                 {profile.name || t('common:defaults.user')}
               </p>
             )}

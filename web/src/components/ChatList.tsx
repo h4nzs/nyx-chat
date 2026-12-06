@@ -84,7 +84,7 @@ const UserProfile = memo(function UserProfile() {
           </div>
           <div className="min-w-0">
             <p className="text-sm font-bold text-text-primary truncate group-hover:text-accent transition-colors">{profile.name}</p>
-            {user.isVerified && <span className="text-[11px] text-accent font-bold tracking-wider">{t('modals:user_info.verified', 'VERIFIED')}</span>}
+            {user.isVerified && <span className="text-2xs text-accent font-bold tracking-wider">{t('modals:user_info.verified', 'VERIFIED')}</span>}
           </div>
         </button>
 
@@ -351,13 +351,13 @@ const ConversationItem = memo(function ConversationItem({
                   {title}
                 </p>
                 {peerUser?.id === 'nyx_system_id' && (
-                  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-accent/20 text-accent border border-accent/30 leading-none flex-shrink-0">
+                  <span className="text-2xs font-bold px-1.5 py-0.5 rounded-full bg-accent/20 text-accent border border-accent/30 leading-none flex-shrink-0">
                     ADMIN
                   </span>
                 )}
               </div>
               {conversation.lastMessage && (
-                <p className="text-[11px] font-medium text-text-secondary flex-shrink-0">
+                <p className="text-2xs font-medium text-text-secondary flex-shrink-0">
                   {formatConversationTime(conversation.lastMessage.sentAt ? new Date(conversation.lastMessage.sentAt).toISOString() : conversation.lastMessage.createdAt)}
                 </p>
               )}
@@ -374,7 +374,7 @@ const ConversationItem = memo(function ConversationItem({
               {isUnread && (
                 <span className="
                   flex items-center justify-center min-w-[1.25rem] h-5 px-1.5
-                  bg-accent text-white text-[11px] font-bold
+                  bg-accent text-white text-2xs font-bold
                   rounded-full shadow-sm
                 ">
                   {conversation.unreadCount}

@@ -225,7 +225,7 @@ export default function LazyImage({
       return (
         <div className={`${baseClasses} bg-yellow-500/20 text-yellow-600 dark:text-yellow-400`}>
           <FiRefreshCw className="mb-1 text-xl animate-spin motion-reduce:animate-none" />
-          <span className="text-[11px] font-medium">{t('media.waiting_key')}</span>
+          <span className="text-2xs font-medium">{t('media.waiting_key')}</span>
         </div>
       );
     }
@@ -241,7 +241,7 @@ export default function LazyImage({
             }}
         >
           <FiAlertTriangle className="mb-1 text-xl" />
-          <span className="text-[11px] font-medium">{t('messages.failed_retry', 'Failed. Click to retry.')}</span>
+          <span className="text-2xs font-medium">{t('messages.failed_retry', 'Failed. Click to retry.')}</span>
         </button>
       );
     }

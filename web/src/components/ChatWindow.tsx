@@ -10,6 +10,7 @@ import { Spinner } from "./Spinner";
 import { useConversationStore, type Conversation, type Message } from "@store/conversation";
 import { useMessageStore } from '@store/message';
 import { useMessageInputStore } from '@store/messageInput';
+import { scrollBehavior } from '@lib/motion';
 import { getMyPseudonym } from '@utils/crypto';
 import { useMessageSearchStore } from '@store/messageSearch';
 import { usePresenceStore } from "@store/presence";
@@ -106,7 +107,7 @@ const IdentityChangeBanner = ({
         {peerId && (
           <button
             onClick={() => useModalStore.getState().openProfileModal(peerId)}
-            className="flex-shrink-0 px-3 py-1.5 rounded-lg bg-red-500 text-white text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all"
+            className="flex-shrink-0 px-3 py-1.5 rounded-lg bg-red-500 text-white text-2xs font-bold uppercase tracking-wider active:scale-95 transition-all"
           >
             {t('banners.identity_changed_action')}
           </button>
@@ -373,7 +374,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
     virtuosoRef.current?.scrollToIndex({
       index: messages.length - 1,
       align: 'end',
-      behavior: 'smooth'
+      behavior: scrollBehavior()
     });
   }, [messages.length]);
 
@@ -493,7 +494,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
       }
 
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         el.classList.add('ring-2', 'ring-accent', 'ring-offset-2', 'ring-offset-bg-main', 'scale-[1.02]', 'transition-all', 'duration-500', 'z-10');
         
         setTimeout(() => {
@@ -676,7 +677,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce [animation-delay:-0.15s]"></span>
                           <span className="w-1.5 h-1.5 bg-accent rounded-full animate-bounce"></span>
                         </div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">{t('header.typing')}</span>
+                        <span className="text-2xs font-bold uppercase tracking-wider text-text-secondary">{t('header.typing')}</span>
                       </div>
                     </motion.div>
                   )}

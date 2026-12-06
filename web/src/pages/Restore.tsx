@@ -171,7 +171,7 @@ export default function RestorePage() {
             {!isVerifyMode && (
               <div className="form-control">
                 <label className="label mb-2 block" htmlFor="restore-identifier">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.identifier')}</span>
+                  <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.identifier')}</span>
                 </label>
                 <input
                   id="restore-identifier"
@@ -192,7 +192,7 @@ export default function RestorePage() {
 
             <div className="form-control">
               <label className="label mb-2 block" htmlFor="restore-phrase">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.phrase')}</span>
+                <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary">{t('auth:restore.labels.phrase')}</span>
               </label>
               <textarea
                 id="restore-phrase"
@@ -209,7 +209,7 @@ export default function RestorePage() {
 
             <div className="form-control">
               <label className="label mb-2 block" htmlFor="restore-password">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary">
+                <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary">
                   {isVerifyMode ? t('auth:restore.verify.labels.password') : t('auth:restore.labels.new_password')}
                 </span>
               </label>
@@ -225,7 +225,7 @@ export default function RestorePage() {
                 required
               />
               {isVerifyMode && (
-                <p className="text-[11px] text-text-secondary mt-2 leading-relaxed italic">
+                <p className="text-2xs text-text-secondary mt-2 leading-relaxed italic">
                   * {t('auth:subtitles.login_desc')}
                 </p>
               )}

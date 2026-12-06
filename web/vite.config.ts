@@ -277,23 +277,14 @@ export default defineConfig(({ mode }) => {
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            // 1. CORE: Wajib ada, jarang berubah, cache abadi (Sangat Cepat)
-            if (id.includes('react/') || id.includes('react-dom') || id.includes('react-router-dom')) {
-              return 'core-react';
-            }
-            if (id.includes('zustand') || id.includes('idb')) {
-              return 'core-data';
-            }
-            if (id.includes('i18next')) {
-              return 'core-i18n';
-            }
+            // Urutan PENTING: paket fitur diperiksa SEBELUM aturan react generik.
+            // Path pnpm menyisipkan peer dep ke nama folder paket
+            // (`emoji-picker-react@4.22.2_react@19.3.0_react-dom@19.3.0/`), jadi
+            // `id.includes('react-dom')` ikut menangkap emoji-picker-react dan
+            // react-pdf lalu menaruhnya di `core-react` — chunk yang di-preload
+            // di halaman login. Hasilnya ~400 KB kode tak terpakai per kunjungan.
 
-            // 2. CRYPTO ENGINE: Berat, tapi vital untuk E2EE
-            if (id.includes('libsodium') || id.includes('hash-wasm')) {
-              return 'engine-crypto';
-            }
-
-            // 3. ISOLASI FITUR RAKSASA (Hanya didownload saat fitur dipakai)
+            // 1. ISOLASI FITUR RAKSASA (Hanya didownload saat fitur dipakai)
             if (id.includes('@simplewebauthn')) {
               return 'feature-passkey'; // Didownload SAAT tombol "Login with Passkey" diklik
             }
@@ -303,14 +294,34 @@ export default defineConfig(({ mode }) => {
             if (id.includes('wavesurfer.js')) {
               return 'feature-audio'; // Didownload SAAT memutar Voice Note
             }
-            if (id.includes('react-pdf')) {
-              return 'feature-pdf'; // Didownload SAAT membuka dokumen PDF
-            }
             if (id.includes('react-sketch-canvas') || id.includes('react-advanced-cropper') || id.includes('browser-image-compression')) {
               return 'feature-editor'; // Didownload SAAT membuat Stories / Edit Foto
             }
             if (id.includes('emoji-picker-react')) {
               return 'feature-emoji'; // Didownload SAAT membuka panel Emoji
+            }
+            // react-pdf + pdfjs-dist SENGAJA tidak punya aturan di sini. Memberi
+            // mereka nama grup membuat rolldown menarik chunk itu ke graf entry
+            // (`<link rel="modulepreload">` di index.html) walau satu-satunya
+            // importer adalah `FileAttachment` yang lazy. Tanpa aturan, pdfjs
+            // menempel di chunk async FileAttachment dan baru diunduh saat PDF
+            // dibuka. Jangan tambahkan kembali tanpa mengukur index.html.
+
+            // 2. CORE: Wajib ada, jarang berubah, cache abadi (Sangat Cepat).
+            // Cocokkan nama paket persis (`/node_modules/react/`), bukan substring.
+            if (/[\\/]node_modules[\\/](react|react-dom|react-router-dom|scheduler)[\\/]/.test(id)) {
+              return 'core-react';
+            }
+            if (id.includes('zustand') || id.includes('idb')) {
+              return 'core-data';
+            }
+            if (id.includes('i18next')) {
+              return 'core-i18n';
+            }
+
+            // 3. CRYPTO ENGINE: Berat, tapi vital untuk E2EE
+            if (id.includes('libsodium') || id.includes('hash-wasm')) {
+              return 'engine-crypto';
             }
             
             // Catatan: react-icons dan framer-motion sengaja TIDAK KITA MASUKKAN ke manualChunks.

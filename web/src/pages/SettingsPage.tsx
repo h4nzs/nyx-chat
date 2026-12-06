@@ -524,9 +524,9 @@ export default function SettingsPage() {
                   {/* ID (Read Only) */}
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
-                       <p className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.anonymous_id')}</p>
+                       <p className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.anonymous_id')}</p>
                        {user.isVerified ? (
-                         <span className="text-[11px] bg-emerald-500/10 text-emerald-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1">
+                         <span className="text-2xs bg-emerald-500/10 text-emerald-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1">
                            <FiShield size={10} /> {t('settings:identity.verified')}
                          </span>
                        ) : (
@@ -544,7 +544,7 @@ export default function SettingsPage() {
                          <button 
                            type="button"
                            onClick={() => setShowUpgradeModal(true)}
-                           className="text-[11px] bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 hover:bg-yellow-500/20 transition-colors"
+                           className="text-2xs bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 px-2 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 hover:bg-yellow-500/20 transition-colors"
                          >
                            <FiLock size={10} /> {t('settings:identity.sandboxed')}
                          </button>
@@ -555,14 +555,14 @@ export default function SettingsPage() {
                       <FiLock className="ml-auto text-text-secondary opacity-50" size={12} />
                     </div>
                     {!user.isVerified && (
-                        <p className="text-[11px] text-text-secondary pl-2">
+                        <p className="text-2xs text-text-secondary pl-2">
                            {t('settings:identity.limited_access')}
                         </p>
                     )}
                   </div>
 
                   <div className="space-y-2">
-                    <label htmlFor="settings-display-name" className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.display_name')}</label>
+                    <label htmlFor="settings-display-name" className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.display_name')}</label>
                     <input
                       id="settings-display-name"
                       name="name"
@@ -580,7 +580,7 @@ export default function SettingsPage() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <label htmlFor="settings-bio" className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.bio')}</label>
+                    <label htmlFor="settings-bio" className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.bio')}</label>
                     <textarea
                       id="settings-bio"
                       name="bio"
@@ -645,7 +645,7 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="mt-6 flex items-center justify-between">
-                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary">{t('settings:power.status')}</span>
+                <span className="text-2xs uppercase font-bold tracking-widest text-text-secondary">{t('settings:power.status')}</span>
                 <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent shadow-neu-icon">
                    <FiHeart className="fill-current" />
                 </div>
@@ -680,8 +680,8 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="mt-6 flex items-center justify-between">
-                <span className="text-[11px] uppercase font-bold tracking-widest text-text-secondary">{t('settings:pro.status')}</span>
-                <div className={`px-3 py-1 rounded font-bold uppercase tracking-wider text-[11px] flex items-center gap-1 ${user?.subscriptionTier === 'SUBSCRIBER' ? 'bg-yellow-500/10 text-yellow-800 dark:text-yellow-300' : 'bg-black/5 dark:bg-white/5 text-text-secondary'}`}>
+                <span className="text-2xs uppercase font-bold tracking-widest text-text-secondary">{t('settings:pro.status')}</span>
+                <div className={`px-3 py-1 rounded font-bold uppercase tracking-wider text-2xs flex items-center gap-1 ${user?.subscriptionTier === 'SUBSCRIBER' ? 'bg-yellow-500/10 text-yellow-800 dark:text-yellow-300' : 'bg-black/5 dark:bg-white/5 text-text-secondary'}`}>
                   {user?.subscriptionTier === 'SUBSCRIBER' ? t('settings:pro.active_pro') : t('settings:pro.free_tier')}
                 </div>
               </div>
@@ -702,7 +702,7 @@ export default function SettingsPage() {
               />
               
               <div className="space-y-3 pt-2">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-1">{t('settings:visual.accent_emitter')}</span>
+                <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-1">{t('settings:visual.accent_emitter')}</span>
                 <div className="grid grid-cols-4 gap-4 p-2 rounded-2xl shadow-neu-pressed-light dark:shadow-neu-pressed-dark bg-bg-main">
                   {ACCENT_COLORS.map((color) => (
                     <button
@@ -729,7 +729,7 @@ export default function SettingsPage() {
 
               {/* Language Switcher */}
               <div className="space-y-3 pt-4 border-t border-text-secondary/10 mt-4">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-1">
+                <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-1">
                   {t('settings:visual.language', 'Language')}
                 </span>
                 <div className="relative">
@@ -801,7 +801,7 @@ export default function SettingsPage() {
                 </p>
                 <div
                   className={clsx(
-                    'flex items-center gap-2 px-3 text-[11px] font-bold uppercase tracking-wider',
+                    'flex items-center gap-2 px-3 text-2xs font-bold uppercase tracking-wider',
                     coverTrafficMaster ? 'text-emerald-500' : 'text-text-secondary'
                   )}
                 >
@@ -833,7 +833,7 @@ export default function SettingsPage() {
                       <div className="font-bold text-sm">
                           {hasBioVault ? t('settings:privacy.biometric_active') : (user.isVerified ? t('settings:privacy.biometric_enable') : t('settings:privacy.biometric_enable'))}
                       </div>
-                      <div className="text-[11px] text-text-secondary">{t('auth:buttons.verify_identity')}</div>
+                      <div className="text-2xs text-text-secondary">{t('auth:buttons.verify_identity')}</div>
                     </div>
                   </div>
                   <div className={`w-2 h-2 rounded-full shadow-[0_0_5px] ${hasBioVault ? 'bg-green-500 shadow-green-500' : 'bg-gray-500 shadow-transparent'}`}></div>
@@ -1127,7 +1127,7 @@ export default function SettingsPage() {
             </div>
 
             <div className="space-y-2">
-                <label htmlFor="delete-account-password" className="text-[11px] font-bold uppercase tracking-widest text-text-secondary pl-2">
+                <label htmlFor="delete-account-password" className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-2">
                     {t('settings:modals.confirm_password')}
                 </label>
                 <input

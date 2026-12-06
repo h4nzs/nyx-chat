@@ -70,7 +70,7 @@ const UserStoryRing = memo(function UserStoryRing({ userId, onClick }: { userId:
           )}
         </div>
       </div>
-      <span className="text-[11px] font-medium text-text-secondary truncate w-full text-center">
+      <span className="text-2xs font-medium text-text-secondary truncate w-full text-center">
         {profile.name?.split(' ')[0] || t('common:defaults.user')}
       </span>
     </button>
@@ -171,7 +171,7 @@ export default function StoryTray() {
               <FiPlus size={12} strokeWidth={3} />
             </button>
 
-            <span className="text-[11px] font-medium text-text-primary truncate w-full text-center">
+            <span className="text-2xs font-medium text-text-primary truncate w-full text-center">
               {t('chat:stories.your_story')}
             </span>
           </div>

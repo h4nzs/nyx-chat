@@ -349,7 +349,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
 
         {linkUrl && (
           <div className="rounded-xl bg-bg-main border border-text-secondary/10 p-3">
-            <p className="text-[11px] uppercase tracking-widest text-text-secondary mb-1">
+            <p className="text-2xs uppercase tracking-widest text-text-secondary mb-1">
               {t('settings:sessions_page.link_manual_label')}
             </p>
             <code className="block break-all text-xs text-text-primary select-all">{linkUrl}</code>
@@ -367,7 +367,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
             />
             <span>
               {t('settings:sessions_page.link_include_history', { count: historyCount ?? 0 })}
-              <span className="block text-[11px] leading-relaxed text-text-secondary mt-1">
+              <span className="block text-2xs leading-relaxed text-text-secondary mt-1">
                 {!historyCount
                   ? t('settings:sessions_page.link_history_empty')
                   : t('settings:sessions_page.link_history_hint')}
@@ -375,7 +375,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
             </span>
           </label>
           {historyPhase && (
-            <p className="text-[11px] text-accent">
+            <p className="text-2xs text-accent">
               {historyPhase === 'exporting'
                 ? t('settings:sessions_page.link_history_exporting')
                 : t('settings:sessions_page.link_history_uploading')}
@@ -430,7 +430,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
                 <p
                   data-testid="link-tag-status"
                   role="status"
-                  className={`text-[11px] leading-relaxed ${tagOk ? 'text-accent' : 'text-red-400'}`}
+                  className={`text-2xs leading-relaxed ${tagOk ? 'text-accent' : 'text-red-400'}`}
                 >
                   {tagOk
                     ? t('settings:sessions_page.link_tag_verified')
@@ -442,7 +442,7 @@ export default function LinkDeviceModal({ onClose }: Props) {
           )}
         </div>
 
-        <p className="text-[11px] leading-relaxed text-text-secondary flex items-start gap-2">
+        <p className="text-2xs leading-relaxed text-text-secondary flex items-start gap-2">
           <FiShield size={14} className="mt-0.5 shrink-0" />
           {t('settings:sessions_page.link_single_device_note')}
         </p>

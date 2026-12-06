@@ -202,7 +202,7 @@ export default function AdminDashboard() {
                           <div className="text-xs text-text-secondary">
                             <span className="opacity-60">{t('reason', 'Reason:')}</span> <span className="font-mono text-text-secondary">{bannedUser.banReason}</span>
                           </div>
-                          <div className="text-[11px] text-text-secondary mt-1">
+                          <div className="text-2xs text-text-secondary mt-1">
                             {t('banned', 'Banned:')} {new Date(bannedUser.bannedAt).toLocaleString()}
                           </div>
                         </div>

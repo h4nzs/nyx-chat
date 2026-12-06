@@ -275,7 +275,7 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
 
               {privacyMode !== 'ALL' && (
                 <div className="mt-2 border-t border-text-secondary/10 pt-4 px-3">
-                  <p className="text-[11px] font-bold text-text-secondary mb-3 uppercase tracking-wider px-2">{t('modals:create_story.privacy.select_contacts')}</p>
+                  <p className="text-2xs font-bold text-text-secondary mb-3 uppercase tracking-wider px-2">{t('modals:create_story.privacy.select_contacts')}</p>
                   <div className="space-y-1">
                     {contacts.map((contact: { id: string; encryptedProfile?: string; username?: string; avatarUrl?: string; [key: string]: unknown }) => (
                       <ContactItem 

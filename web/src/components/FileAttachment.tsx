@@ -267,7 +267,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       </div>
       <div className="flex-1 min-w-0">
         <p className="font-medium text-sm truncate">{message.fileName || label}</p>
-        <p className="text-[11px] opacity-60 uppercase font-bold tracking-tight">
+        <p className="text-2xs opacity-60 uppercase font-bold tracking-tight">
             {message.fileSize ? formatBytes(message.fileSize) : t('common:defaults.unknown', 'Unknown')}
         </p>
       </div>
@@ -329,7 +329,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             <Page pageNumber={1} width={300} renderTextLayer={false} renderAnnotationLayer={false} />
           </Document>
           {numPages && numPages > 1 && (
-            <div className="p-2 text-center text-[11px] text-text-secondary uppercase font-bold tracking-widest bg-black/5 dark:bg-white/5">
+            <div className="p-2 text-center text-2xs text-text-secondary uppercase font-bold tracking-widest bg-black/5 dark:bg-white/5">
               {numPages} {t('chat:media.pages', 'pages')}
             </div>
           )}
@@ -368,6 +368,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           <video 
             src={decryptedUrl} 
             controls 
+            preload="metadata"
             className="w-full max-h-64"
             onError={(e) => {
               const target = e.target as HTMLVideoElement;
@@ -390,6 +391,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           <audio 
             src={decryptedUrl} 
             controls 
+            preload="metadata"
             className="w-full"
             onError={(e) => {
               const target = e.target as HTMLAudioElement;
@@ -415,7 +417,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       </div>
       <div className="flex-1 min-w-0">
         <p className="font-medium text-sm truncate">{message.fileName || t('chat:media.file_placeholder', 'File')}</p>
-        <p className="text-[11px] opacity-60 uppercase font-bold tracking-tight">
+        <p className="text-2xs opacity-60 uppercase font-bold tracking-tight">
           {message.fileSize ? formatBytes(message.fileSize) : t('common:defaults.unknown', 'Unknown')}
         </p>
       </div>

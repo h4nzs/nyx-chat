@@ -84,7 +84,7 @@ export default function ScanQRModal({ onClose, onScanSuccess }: Props) {
           </div>
           
           <div className="mt-6 text-center">
-            <p className="text-[11px] text-text-secondary uppercase tracking-widest">{t('scan.awaiting')}</p>
+            <p className="text-2xs text-text-secondary uppercase tracking-widest">{t('scan.awaiting')}</p>
           </div>
     </ModalBase>
   );

@@ -238,7 +238,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
       title={t('modals:backup_export.title', 'Buat Backup Terenkripsi')}
     >
       <form onSubmit={handleCreate} className="space-y-5">
-        <p className="text-[11px] leading-relaxed text-text-secondary uppercase tracking-wider">
+        <p className="text-2xs leading-relaxed text-text-secondary uppercase tracking-wider">
           {t(
             'modals:backup_export.warning',
             'Arsip dienkripsi dengan recovery phrase Anda. Tanpa phrase itu, berkas ini tidak bisa dibuka siapa pun — termasuk kami.'
@@ -248,7 +248,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         {/* Sumber kunci */}
         <div className="flex items-start gap-3 p-4 rounded-xl bg-bg-main shadow-neu-concave">
           <FiShield size={16} className="mt-0.5 text-emerald-500 shrink-0" />
-          <p className="font-mono text-[11px] leading-relaxed text-text-secondary">
+          <p className="font-mono text-2xs leading-relaxed text-text-secondary">
             {t(
               'modals:backup_export.phrase_note',
               'Kunci diturunkan dari recovery phrase (Argon2id). Kami tidak pernah melihat phrase atau isi arsip.'
@@ -271,10 +271,10 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         >
           <FiCloud size={18} className={includeCloud ? 'text-accent' : 'text-text-secondary'} />
           <span className="flex-1">
-            <span className="block text-[11px] font-bold uppercase tracking-wider">
+            <span className="block text-2xs font-bold uppercase tracking-wider">
               {t('modals:backup_export.cloud_label', 'Simpan juga salinan terenkripsi di awan')}
             </span>
-            <span className="block mt-1 font-mono text-[11px] text-text-secondary">
+            <span className="block mt-1 font-mono text-2xs text-text-secondary">
               {t(
                 'modals:backup_export.cloud_hint',
                 'Objek opaque (satu per akun, unggahan menimpa). Bisa diambil kembali dari modal Restore.'
@@ -284,7 +284,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
         </button>
 
         {error && (
-          <p role="alert" className="text-[11px] font-bold uppercase tracking-wider text-red-500">
+          <p role="alert" className="text-2xs font-bold uppercase tracking-wider text-red-500">
             {error}
           </p>
         )}
@@ -294,7 +294,7 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
             <div className="h-1.5 w-full rounded-full bg-bg-main shadow-neu-concave overflow-hidden">
               <div className="h-full bg-accent transition-all duration-200" style={{ width: `${progress}%` }} />
             </div>
-            <p className="text-[11px] font-mono uppercase tracking-widest text-text-secondary text-center">
+            <p className="text-2xs font-mono uppercase tracking-widest text-text-secondary text-center">
               {phase === 'phrase'
                 ? t('modals:backup_export.reading_phrase', 'Membaca recovery phrase...')
                 : phase === 'uploading'
@@ -306,8 +306,8 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
 
         {result && (
           <div data-testid="backup-export-result" className="p-4 rounded-xl bg-bg-main shadow-neu-concave space-y-1">
-            <p className="font-mono text-[11px] text-text-secondary break-all">{result.fileName}</p>
-            <p className="font-mono text-[11px] text-text-secondary">
+            <p className="font-mono text-2xs text-text-secondary break-all">{result.fileName}</p>
+            <p className="font-mono text-2xs text-text-secondary">
               {t('modals:backup_export.result_summary', '{{records}} catatan · {{frames}} frame · {{size}}', {
                 records: result.records.toLocaleString('en-US'),
                 frames: result.frameCount,
@@ -315,12 +315,12 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
               })}
             </p>
             {result.uploaded && (
-              <p className="font-mono text-[11px] text-accent">
+              <p className="font-mono text-2xs text-accent">
                 {t('modals:backup_export.result_cloud', 'Tersimpan juga di awan.')}
               </p>
             )}
             {!result.uploaded && result.uploadFailure && (
-              <p role="status" className="font-mono text-[11px] text-amber-500">
+              <p role="status" className="font-mono text-2xs text-amber-500">
                 {result.uploadFailure === 'unverified'
                   ? t(
                       'modals:backup_export.result_cloud_unverified',

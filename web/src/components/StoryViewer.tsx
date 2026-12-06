@@ -288,7 +288,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
           )}
           <div>
             <p className="text-white text-sm font-bold shadow-sm drop-shadow-md">{profile.name}</p>
-            <p className="text-white/80 text-[11px] font-medium drop-shadow-md">{new Date(currentStory.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+            <p className="text-white/80 text-2xs font-medium drop-shadow-md">{new Date(currentStory.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
           </div>
         </div>
         <div className="flex items-center gap-4">
@@ -342,7 +342,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
                     }}
                  />
               ) : (
-                 <img loading="lazy" decoding="async" src={mediaBlobUrl} width={imageDims?.width} height={imageDims?.height} alt={t('common:defaults.story')} className="w-full h-full object-contain" />
+                 <img loading="eager" fetchPriority="high" decoding="async" src={mediaBlobUrl} width={imageDims?.width} height={imageDims?.height} alt={t('common:defaults.story')} className="w-full h-full object-contain" />
               )
             ) : currentStory.decryptedData.mediaUrl ? (
               // Loading state while decrypting

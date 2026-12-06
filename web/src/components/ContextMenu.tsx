@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, Suspense } from 'react';
+import { useEffect, useRef, useState, Suspense, lazy } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useContextMenuStore } from '../store/contextMenu';
 import { useShallow } from 'zustand/react/shallow';
 import clsx from 'clsx';
 import { FiPlus, FiChevronLeft } from 'react-icons/fi';
-import EmojiPicker, { EmojiClickData, Theme } from 'emoji-picker-react';
 import { useThemeStore } from '@store/theme';
 import { useTranslation } from 'react-i18next';
+
+// emoji-picker-react (~250 KB) hanya dibutuhkan saat panel reaksi dibuka.
+const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'));
 
 export default function ContextMenu() {
   const { t } = useTranslation(['common']);
@@ -134,16 +136,14 @@ export default function ContextMenu() {
                </div>
                <div className="p-1">
                  <Suspense fallback={<div className="w-[300px] h-[400px] flex items-center justify-center text-text-secondary">{t('actions.loading')}</div>}>
-                   <EmojiPicker 
-                      onEmojiClick={(emojiData: EmojiClickData) => {if (typeof (window as unknown as { currentReactionHandler?: (emoji: string) => void }).currentReactionHandler === 'function') {
-   (window as unknown as { currentReactionHandler: (emoji: string) => void }).currentReactionHandler(emojiData.emoji);
-                         }
+                   <EmojiPickerPanel
+                      dark={theme === 'dark'}
+                      onPick={(emoji) => {
+                         const handler = (window as unknown as { currentReactionHandler?: (emoji: string) => void }).currentReactionHandler;
+                         if (typeof handler === 'function') handler(emoji);
                          closeMenu();
                       }}
-                      theme={theme === 'dark' ? Theme.DARK : Theme.LIGHT}
-                      lazyLoadEmojis={true}
-                      searchDisabled={false}
-                      skinTonesDisabled={true}
+                      compact
                       width={300}
                       height={400}
                    />

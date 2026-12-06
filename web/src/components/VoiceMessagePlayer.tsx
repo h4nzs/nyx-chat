@@ -256,7 +256,7 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
         <div ref={containerRef} className="w-full relative z-10" />
         
         {/* Timers & Actions */}
-        <div className="text-[11px] text-text-secondary mt-1 flex justify-between items-center font-mono font-medium">
+        <div className="text-2xs text-text-secondary mt-1 flex justify-between items-center font-mono font-medium">
           <div className="flex gap-1.5">
             <span>{formatTime(currentTime)}</span>
             <span className="opacity-40">/</span>

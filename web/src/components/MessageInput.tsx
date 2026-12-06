@@ -2,7 +2,6 @@ import { transportClient } from '@lib/transportClient';
 import { useState, useRef, useEffect, useCallback, ChangeEvent, Suspense, lazy } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiSmile, FiMic, FiAlertTriangle, FiPaperclip, FiSend, FiX, FiClock, FiPlus, FiEye, FiTrash2, FiEdit2, FiCpu, FiVolumeX, FiCrop } from 'react-icons/fi';
-import EmojiPicker, { EmojiClickData, Theme } from 'emoji-picker-react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 import { useShallow } from 'zustand/react/shallow';
@@ -21,6 +20,9 @@ import ImageEditorModal from './ImageEditorModal';
 import Portal from './ui/Portal';
 import { FiEdit3 } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
+
+// emoji-picker-react (~250 KB) hanya dibutuhkan saat panel emoji dibuka.
+const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'));
 
 // --- Types ---
 interface MessageInputProps {
@@ -54,7 +56,7 @@ const EditPreview = () => {
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} className="px-4 pb-2">
       <div className="relative flex items-center justify-between bg-bg-main rounded-t-xl p-3 border-b border-accent/20 shadow-neumorphic-concave">
         <div className="flex flex-col border-l-2 border-accent pl-3">
-          <span className="text-[11px] font-mono uppercase tracking-widest text-accent flex items-center gap-1"><FiEdit2 size={10}/> {t('input.editing')}</span>
+          <span className="text-2xs font-mono uppercase tracking-widest text-accent flex items-center gap-1"><FiEdit2 size={10}/> {t('input.editing')}</span>
           <span className="text-xs text-text-secondary truncate max-w-[200px]">{editingMessage.content}</span>
         </div>
         <button onClick={() => setEditingMessage(null)} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors"><FiX size={14} /></button>
@@ -93,7 +95,7 @@ const ReplyPreview = () => {
     >
       <div className="relative flex items-center justify-between bg-bg-main rounded-t-xl p-3 border-b border-accent/20 shadow-neumorphic-concave">
         <div className="flex flex-col border-l-2 border-accent pl-3">
-          <span className="text-[11px] font-mono uppercase tracking-widest text-accent">{t('input.replying_to', { name: authorName })}</span>
+          <span className="text-2xs font-mono uppercase tracking-widest text-accent">{t('input.replying_to', { name: authorName })}</span>
           <span className="text-xs text-text-secondary truncate max-w-[200px]">{contentPreview}</span>
         </div>
         <button onClick={() => setReplyingTo(null)} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors">
@@ -317,9 +319,9 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
     }
   };
 
-  const handleEmojiClick = (emojiData: EmojiClickData) => {
+  const handleEmojiClick = (emoji: string) => {
     if (inputRef.current) {
-        inputRef.current.value += emojiData.emoji;
+        inputRef.current.value += emoji;
         setHasTextUI(true);
     }
     setShowEmojiPicker(false);
@@ -524,7 +526,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
                                 ) : (
                                     <div className="w-full h-full flex flex-col items-center justify-center text-text-secondary">
                                         <FiPaperclip size={20} />
-                                        <span className="text-[8px] mt-1 px-1 truncate w-full text-center">{staged.file.name}</span>
+                                        <span className="text-3xs mt-1 px-1 truncate w-full text-center">{staged.file.name}</span>
                                     </div>
                                 )}
                                 <button type="button" onClick={() => removeStagedFile(staged.id)} className="absolute top-1 right-1 bg-black/60 hover:bg-red-500 text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiX size={12} /></button>
@@ -539,14 +541,14 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
       {showEmojiPicker && (
         <div ref={emojiPickerRef} className="absolute bottom-24 left-4 z-50 shadow-2xl rounded-xl overflow-hidden">
           <Suspense fallback={<div className="w-[350px] h-[450px] bg-bg-surface flex items-center justify-center text-text-secondary">{t('common:actions.loading')}</div>}>
-            <EmojiPicker onEmojiClick={handleEmojiClick} autoFocusSearch={false} lazyLoadEmojis={true} theme={theme === 'dark' ? Theme.DARK : Theme.LIGHT} />
+            <EmojiPickerPanel dark={theme === 'dark'} onPick={handleEmojiClick} />
           </Suspense>
         </div>
       )}
 
       {showTimerMenu && (
         <div ref={timerMenuRef} className="absolute bottom-full left-10 mb-2 z-50 bg-bg-surface border border-text-secondary/10 rounded-xl shadow-xl overflow-hidden min-w-[120px]">
-          <div className="p-2 text-[11px] uppercase font-bold text-text-secondary border-b border-text-secondary/10">{t('chat:input.auto_delete', 'Auto-Delete')}</div>
+          <div className="p-2 text-2xs uppercase font-bold text-text-secondary border-b border-text-secondary/10">{t('chat:input.auto_delete', 'Auto-Delete')}</div>
           {DURATIONS.map((opt) => (
             <button key={opt.label} onClick={() => { setExpiresIn(opt.value); setShowTimerMenu(false); setShowPlusMenu(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-black/5 dark:hover:bg-black/5 dark:bg-white/5 transition-colors flex items-center justify-between", expiresIn === opt.value ? "text-orange-500 font-bold" : "text-text-primary")}>
               {opt.label}

@@ -9,6 +9,7 @@ import MessageBubble from '../components/MessageBubble';
 import type { Message, User } from '@nyx/shared';
 import { api } from '../lib/api';
 import { prepareMediaForUpload } from '@lib/mediaUpload';
+import { scrollBehavior } from '@lib/motion';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
@@ -108,7 +109,7 @@ export default function BurnerChat() {
   }, [location.hash, initializeFromHash]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    messagesEndRef.current?.scrollIntoView({ behavior: scrollBehavior() });
   }, [messages]);
 
   const [isSending, setIsSending] = useState(false);

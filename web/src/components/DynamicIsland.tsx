@@ -47,8 +47,8 @@ const NotificationView = ({ activity }: { activity: NotificationActivity }) => {
       
       <div className="flex-1 min-w-0 flex flex-col justify-center">
         <div className="flex justify-between items-baseline">
-           <p className="text-[11px] font-bold text-text-primary uppercase tracking-wider">{profile.name || t('common:defaults.user')}</p>
-           <span className="text-[8px] text-text-secondary font-mono">{t('common:time.now', 'NOW')}</span>
+           <p className="text-2xs font-bold text-text-primary uppercase tracking-wider">{profile.name || t('common:defaults.user')}</p>
+           <span className="text-3xs text-text-secondary font-mono">{t('common:time.now', 'NOW')}</span>
         </div>
         <p className="text-xs text-text-secondary truncate font-medium group-hover:text-text-primary transition-colors">
           {activity.message.includes(':') 
@@ -72,8 +72,8 @@ const UploadView = ({ activity }: { activity: UploadActivity }) => {
       
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
         <div className="flex justify-between items-center">
-           <p className="text-[11px] font-bold text-text-primary uppercase tracking-wider truncate max-w-[120px]">{activity.fileName}</p>
-           <span className="text-[11px] font-mono text-accent">{Math.round(activity.progress)}%</span>
+           <p className="text-2xs font-bold text-text-primary uppercase tracking-wider truncate max-w-[120px]">{activity.fileName}</p>
+           <span className="text-2xs font-mono text-accent">{Math.round(activity.progress)}%</span>
         </div>
         <div className="w-full bg-black/10 dark:bg-white/10 rounded-full h-1 overflow-hidden">
           <motion.div 
@@ -108,7 +108,7 @@ const UpsellView = ({ activity, onUpgrade }: { activity: UpsellActivity, onUpgra
       
       <button type="button" className="flex-1 min-w-0 flex flex-col justify-center text-left cursor-pointer" onClick={() => { removeActivity(activity.id); onUpgrade(); }}>
         <div className="flex justify-between items-baseline">
-           <p className="text-[11px] font-bold text-text-primary uppercase tracking-wider">NYX PRO</p>
+           <p className="text-2xs font-bold text-text-primary uppercase tracking-wider">NYX PRO</p>
         </div>
         <p className="text-xs text-yellow-500/80 truncate font-medium hover:text-yellow-500 transition-colors">
           {activity.message}
@@ -118,7 +118,7 @@ const UpsellView = ({ activity, onUpgrade }: { activity: UpsellActivity, onUpgra
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); removeActivity(activity.id); onUpgrade(); }}
-        className="text-[11px] font-bold uppercase tracking-wider bg-yellow-500 text-slate-900 px-2 py-1 rounded"
+        className="text-2xs font-bold uppercase tracking-wider bg-yellow-500 text-slate-900 px-2 py-1 rounded"
       >
         Upgrade
       </button>

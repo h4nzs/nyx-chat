@@ -272,7 +272,7 @@ export default function Register() {
                 </div>
                 <div>
                   <h3 className="font-bold text-text-primary text-sm">{t('auth:buttons.biometric_verify', 'Instant Biometric')}</h3>
-                  <p className="text-[11px] text-text-secondary mt-1">{t('auth:subtitles.biometric_short', 'Verify using your device fingerprint or face.')}</p>
+                  <p className="text-2xs text-text-secondary mt-1">{t('auth:subtitles.biometric_short', 'Verify using your device fingerprint or face.')}</p>
                 </div>
               </button>
             )}
@@ -288,7 +288,7 @@ export default function Register() {
               </div>
               <div>
                 <h3 className="font-bold text-text-primary text-sm">{t('auth:buttons.pow_verify', 'Proof of Trust')}</h3>
-                <p className="text-[11px] text-text-secondary mt-1">
+                <p className="text-2xs text-text-secondary mt-1">
                   {miningStatus === 'idle' ? t('auth:subtitles.pow_desc', 'Verify by solving a cryptographic challenge.') :
                    miningStatus === 'mining' ? t('auth:status.mining', 'Mining...') : t('auth:status.verifying', 'Verifying...')}
                 </p>

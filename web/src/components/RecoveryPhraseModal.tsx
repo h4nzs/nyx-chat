@@ -79,7 +79,7 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
       </div>
       
       <div className="bg-bg-main p-4 rounded-xl shadow-neumorphic-concave border-l-4 border-red-500 mb-8">
-        <div className="flex items-center gap-2 mb-1 text-red-500 font-bold uppercase text-[11px] tracking-widest">
+        <div className="flex items-center gap-2 mb-1 text-red-500 font-bold uppercase text-2xs tracking-widest">
            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
            {t('modals:recovery.warning_title')}
         </div>
@@ -117,7 +117,7 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
           )}
           {words.map((word, index) => (
             <div key={index} className="flex items-center gap-2 p-2 rounded bg-black/5 dark:bg-white/5 border border-text-secondary/10">
-               <span className="text-[11px] text-text-secondary font-mono w-4 select-none">{index + 1}.</span>
+               <span className="text-2xs text-text-secondary font-mono w-4 select-none">{index + 1}.</span>
                <span data-testid="recovery-phrase-word" className="text-sm font-bold text-gray-900 dark:text-gray-100 tracking-wide select-all">{word}</span>
             </div>
           ))}

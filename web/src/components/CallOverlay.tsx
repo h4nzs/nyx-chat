@@ -56,7 +56,7 @@ const RemoteStream = ({ userId, stream, isVideo, profile }: { userId: UserId, st
            <span className="text-xs font-bold text-white/70 uppercase tracking-widest">{name}</span>
         </div>
       )}
-      <div className="absolute bottom-3 left-3 px-2 py-1 bg-black/60 backdrop-blur-md rounded-lg text-[11px] text-white/90 font-black uppercase tracking-tighter border border-text-secondary/10">
+      <div className="absolute bottom-3 left-3 px-2 py-1 bg-black/60 backdrop-blur-md rounded-lg text-2xs text-white/90 font-black uppercase tracking-tighter border border-text-secondary/10">
         {name}
       </div>
     </div>
@@ -404,7 +404,7 @@ export default function CallOverlay() {
           )}
 
           {callState === 'connected' && !isMinimized && (
-            <div className={`absolute top-6 right-20 px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-tighter flex items-center gap-2 shadow-lg backdrop-blur-md transition-colors ${networkQuality === 'Poor' ? 'bg-red-500/80' : networkQuality === 'Fair' ? 'bg-yellow-500/80' : 'bg-green-500/80'} text-white z-50`}>
+            <div className={`absolute top-6 right-20 px-3 py-1.5 rounded-full text-2xs font-black uppercase tracking-tighter flex items-center gap-2 shadow-lg backdrop-blur-md transition-colors ${networkQuality === 'Poor' ? 'bg-red-500/80' : networkQuality === 'Fair' ? 'bg-yellow-500/80' : 'bg-green-500/80'} text-white z-50`}>
               <FiWifi /> {networkQuality}
             </div>
           )}
@@ -454,7 +454,7 @@ export default function CallOverlay() {
                   muted 
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute bottom-2 left-2 px-1.5 py-0.5 bg-black/40 backdrop-blur-md rounded text-[8px] text-white/80 font-bold uppercase">{t('common:defaults.you', 'YOU')}</div>
+                <div className="absolute bottom-2 left-2 px-1.5 py-0.5 bg-black/40 backdrop-blur-md rounded text-3xs text-white/80 font-bold uppercase">{t('common:defaults.you', 'YOU')}</div>
               </div>
             )}
 

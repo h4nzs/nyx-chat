@@ -99,7 +99,7 @@ export default function PrivacyStatusPage() {
                 </p>
               </div>
               <span
-                className={`shrink-0 text-[11px] uppercase tracking-wider font-bold px-2 py-1 rounded-md border ${STATE_STYLE[layer.state]}`}
+                className={`shrink-0 text-2xs uppercase tracking-wider font-bold px-2 py-1 rounded-md border ${STATE_STYLE[layer.state]}`}
               >
                 {t(`privacy_status.state_${layer.state}`)}
               </span>

@@ -80,12 +80,12 @@ const MediaGallery = ({ conversationId }: { conversationId: ConversationId }) =>
           ) : (
             <div className="flex flex-col items-center gap-2 text-center p-2">
               <MediaIcon type={item.type} />
-              {item.fileName && <span className="text-[11px] text-text-secondary truncate w-full px-1">{item.fileName}</span>}
+              {item.fileName && <span className="text-2xs text-text-secondary truncate w-full px-1">{item.fileName}</span>}
             </div>
           )}
           {/* Type Badge */}
           {item.type !== 'IMAGE' && (
-              <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/50 text-[8px] font-bold text-white uppercase backdrop-blur-sm">
+              <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/50 text-3xs font-bold text-white uppercase backdrop-blur-sm">
                   {item.type}
               </div>
           )}

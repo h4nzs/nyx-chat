@@ -206,7 +206,7 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
             )}
             <h3 className="text-xl font-bold text-text-primary">{profile.name}</h3>
             {user.isVerified && (
-              <span className="inline-block mt-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[11px] font-bold uppercase tracking-wider">{t('modals:user_info.verified')}</span>
+              <span className="inline-block mt-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-2xs font-bold uppercase tracking-wider">{t('modals:user_info.verified')}</span>
             )}
             <p className="text-text-secondary mt-2 text-sm">
               {profile.description || t('modals:user_info.no_desc')}
@@ -216,7 +216,7 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
             <div className="flex items-center justify-between p-3 rounded-lg bg-bg-surface shadow-neumorphic-pressed">
               <div className="flex flex-col gap-0.5">
                 <span className="font-semibold text-text-primary">{t('modals:user_info.pq_status')}</span>
-                <span className="text-[11px] text-text-secondary">{t('modals:user_info.pq_desc')}</span>
+                <span className="text-2xs text-text-secondary">{t('modals:user_info.pq_desc')}</span>
               </div>
               <div className="p-1.5 rounded-full bg-green-500/20 text-green-500">
                 <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>

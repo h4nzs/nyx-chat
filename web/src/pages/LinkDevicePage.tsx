@@ -272,7 +272,7 @@ export default function LinkDevicePage() {
               disabled={busy}
               className="w-full rounded-xl bg-bg-main border border-text-secondary/10 px-4 py-3 text-sm text-text-primary focus:outline-none focus:border-accent disabled:opacity-50"
             />
-            <p className="mt-1 text-[11px] text-text-secondary">{t('auth:link.manual_hint')}</p>
+            <p className="mt-1 text-2xs text-text-secondary">{t('auth:link.manual_hint')}</p>
           </div>
         )}
 
@@ -297,7 +297,7 @@ export default function LinkDevicePage() {
               disabled={busy}
               className="w-full rounded-xl bg-bg-main border border-text-secondary/10 px-4 py-3 text-text-primary focus:outline-none focus:border-accent disabled:opacity-50"
             />
-            <p className="mt-1 text-[11px] text-text-secondary">{t('auth:link.password_hint')}</p>
+            <p className="mt-1 text-2xs text-text-secondary">{t('auth:link.password_hint')}</p>
           </div>
 
           <div>
@@ -343,7 +343,7 @@ export default function LinkDevicePage() {
           </div>
         )}
 
-        <p className="mt-6 flex items-start gap-2 text-[11px] leading-relaxed text-text-secondary">
+        <p className="mt-6 flex items-start gap-2 text-2xs leading-relaxed text-text-secondary">
           <FiX className="mt-0.5 shrink-0" size={12} />
           {t('auth:link.single_device_note')}
         </p>

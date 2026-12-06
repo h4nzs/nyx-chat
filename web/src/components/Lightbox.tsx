@@ -224,7 +224,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
                 <p className="text-xs text-text-secondary uppercase tracking-widest font-mono">{t('media.view_once_audio')}</p>
              </div>
           ) : (
-            <img loading="lazy" decoding="async"
+            <img loading="eager" fetchPriority="high" decoding="async"
               src={decryptedUrl} 
               width={imageDims?.width}
               height={imageDims?.height}

@@ -67,7 +67,7 @@ export default function SafetyNumberModal({
               </div>
               
               <div className="w-full mt-6 mb-6">
-                 <p className="text-[11px] font-bold uppercase tracking-widest text-text-secondary mb-2 block text-left pl-2">{t('safety.hash_label')}</p>
+                 <p className="text-2xs font-bold uppercase tracking-widest text-text-secondary mb-2 block text-left pl-2">{t('safety.hash_label')}</p>
                  <div className="
                    font-mono text-lg tracking-widest text-accent text-center
                    p-4 bg-bg-main rounded-xl shadow-neumorphic-concave
@@ -81,7 +81,7 @@ export default function SafetyNumberModal({
                 <div className="w-full mb-6 p-4 rounded-xl bg-orange-500/10 border border-orange-500/20 text-left flex items-start gap-3">
                   <FiShield className="text-orange-500 shrink-0 mt-1" size={18} />
                   <div>
-                    <h4 className="text-orange-500 font-bold text-[11px] uppercase tracking-wider mb-1">
+                    <h4 className="text-orange-500 font-bold text-2xs uppercase tracking-wider mb-1">
                       {t('safety.reduced_protection.title')}
                     </h4>
                     <p className="text-xs text-text-secondary leading-relaxed">
