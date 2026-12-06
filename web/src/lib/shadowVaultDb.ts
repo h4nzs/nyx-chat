@@ -308,7 +308,16 @@ class NyxShadowVaultProxy {
       }
       updated += sealedSessionCount;
     } catch (e) {
-      console.error('[ShadowVault] At-rest sealing migration failed:', e);
+      // Vault terkunci BUKAN kegagalan: `seal*` mengembalikan `null` dan baris
+      // plaintext dibiarkan sampai unlock berikutnya. Turunkan levelnya supaya
+      // jalur registrasi/login yang memanggil migrasi ini sebelum masterSeed ada
+      // tidak membanjiri console dengan error yang sudah ditangani. Dicek lewat
+      // `name` agar tidak mengimpor `keychainDb` (siklus modul).
+      if (e instanceof Error && e.name === 'AtRestSealUnavailableError') {
+        console.debug('[ShadowVault] At-rest sealing dilewati: vault terkunci');
+      } else {
+        console.error('[ShadowVault] At-rest sealing migration failed:', e);
+      }
     }
     return updated;
   }

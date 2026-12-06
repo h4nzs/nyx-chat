@@ -836,14 +836,21 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         // di register, user belum ada di store/localStorage saat titik ini.
         setAutoUnlockIdentity(res.user.id);
         await saveEncryptedKeys(encryptedPrivateKeys);
-        await saveDeviceAutoUnlockKey(password);
-        await setDeviceAutoUnlockReady(true);
-        set({ hasRestoredKeys: true });
 
+        // [BUG 2026-12-06] Dekripsi SEBELUM `saveDeviceAutoUnlockKey`: fungsi itu
+        // menjalankan migrasi at-rest (keychain + ShadowVault) yang menyegel nilai
+        // dengan masterSeed, dan di register masterSeed baru ada setelah kunci
+        // privat didekripsi. Urutan lama memicu `AtRestSealUnavailableError`
+        // ("masterSeed belum tersedia") di setiap registrasi. Jalur login sudah
+        // memakai urutan ini (`pages/Login.tsx`).
         try {
           const result = await retrievePrivateKeys(encryptedPrivateKeys, password);
           if (result.success) privateKeysCache = result.keys;
         } catch (_e) {}
+
+        await saveDeviceAutoUnlockKey(password);
+        await setDeviceAutoUnlockReady(true);
+        set({ hasRestoredKeys: true });
 
         // [docs/30 §30.5 WS-A] Simpan identifier mentah untuk lampiran log di
         // upload bundle berikutnya. userId eksplisit: `pendingIdentity` di atas
