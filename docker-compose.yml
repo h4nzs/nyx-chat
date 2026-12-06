@@ -282,6 +282,10 @@ services:
       dockerfile: deploy/sim/Dockerfile.sidecar
     restart: unless-stopped
     labels: *host-edge
+    # Pepper harus sama dengan API: watermark recovery dihitung dengan
+    # HMAC(pepper, "redis:v1:<userId>").
+    env_file:
+      - .sim/env
     environment:
       JWT_SECRET: ${SIM_JWT_SECRET:-nyx-sim-jwt-secret-not-for-prod}
       REDIS_URL: redis://redis:6379

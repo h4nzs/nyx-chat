@@ -79,8 +79,8 @@ export interface MembershipLookup {
   userHiddenConversation: {
     findFirst(args: {
       where: Record<string, unknown>;
-      select: { id?: boolean; tokenEpoch?: boolean; expiresAt?: boolean };
-    }): Promise<{ id?: string; tokenEpoch?: number; expiresAt?: Date } | null>;
+      select: { id?: boolean; tokenHash?: boolean; tokenEpoch?: boolean; expiresAt?: boolean };
+    }): Promise<{ id?: string; tokenHash?: string; tokenEpoch?: number; expiresAt?: Date } | null>;
   };
 }
 
@@ -115,7 +115,7 @@ export async function upsertMembership(
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
     where: { conversationId: input.conversationId, userId: { in: candidates } },
-    select: { id: true },
+    select: { id: true, tokenHash: true },
   })
 
   const tokenHash = hashGroupToken(input.token)
@@ -123,7 +123,18 @@ export async function upsertMembership(
   const expiresAt = input.expiresAt ?? memberTokenExpiry()
 
   if (existing?.id) {
-    if (input.createOnly) return
+    if (input.createOnly) {
+      // Token pesan tidak boleh mengganti token anggota. Tetapi token yang
+      // SAMA tetap harus memperpanjang expiry, kalau tidak anggota yang lama
+      // offline kehilangan grup walau grupnya aktif (sliding member token).
+      if (existing.tokenHash === tokenHash) {
+        await prisma.userHiddenConversation.update({
+          where: { id: existing.id },
+          data: { expiresAt },
+        })
+      }
+      return
+    }
     await prisma.userHiddenConversation.update({
       where: { id: existing.id },
       data: { tokenHash, tokenEpoch, expiresAt },

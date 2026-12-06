@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   registerSocketInRegistry,
   collectTargets,
+  collectTargetsForUsers,
   downstreamRecipients,
   removeSocketFromRegistry,
   type SocketRegistry,
@@ -65,6 +66,29 @@ test('collectTargets: targeting device_id persis menjangkau kedua tab (bukti tid
   // Kedua tab menerima downstream — tidak ada yang kelaparan.
   assert.equal((tabA as unknown as ReturnType<typeof makeFakeSocket>).emitted['message:new']?.length, 1);
   assert.equal((tabB as unknown as ReturnType<typeof makeFakeSocket>).emitted['message:new']?.length, 1);
+});
+
+test('collectTargetsForUsers: multicast satu pass, tanpa tabrakan prefix user', () => {
+  const registry = newRegistry();
+  const u1d1 = makeFakeSocket('u1d1') as unknown as Parameters<typeof registerSocketInRegistry>[2];
+  const u1d2 = makeFakeSocket('u1d2') as unknown as Parameters<typeof registerSocketInRegistry>[2];
+  const u2d1 = makeFakeSocket('u2d1') as unknown as Parameters<typeof registerSocketInRegistry>[2];
+  const u10d1 = makeFakeSocket('u10d1') as unknown as Parameters<typeof registerSocketInRegistry>[2];
+
+  registerSocketInRegistry(registry, 'u1:d1', u1d1);
+  registerSocketInRegistry(registry, 'u1:d2', u1d2);
+  registerSocketInRegistry(registry, 'u2:d1', u2d1);
+  registerSocketInRegistry(registry, 'u10:d1', u10d1);
+
+  const multicast = collectTargetsForUsers(registry, ['u1', 'u2', 'u1']);
+  assert.equal(multicast.length, 3, 'u1 dua device + u2 satu device');
+  assert.ok(multicast.includes(u1d1) && multicast.includes(u1d2) && multicast.includes(u2d1));
+  assert.ok(!multicast.includes(u10d1), 'u10 tidak cocok dengan prefix u1');
+
+  const device = collectTargetsForUsers(registry, ['u1', 'u2'], 'd1');
+  assert.equal(device.length, 2, 'hanya device d1 milik u1 dan u2');
+  assert.ok(device.includes(u1d1) && device.includes(u2d1));
+  assert.ok(!device.includes(u1d2));
 });
 
 test('collectTargets: broadcast user-prefix mengembalikan semua socket dari semua device', () => {

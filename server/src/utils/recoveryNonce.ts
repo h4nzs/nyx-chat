@@ -20,10 +20,9 @@ export interface RecoveryNonceStore {
 export async function consumeRecoveryNonce(
   store: RecoveryNonceStore,
   identifierCandidates: readonly string[],
-  keyPrefix = 'recover_nonce:',
 ): Promise<string | null> {
   for (const candidate of identifierCandidates) {
-    const nonce = await store.getDel(`${keyPrefix}${candidate}`);
+    const nonce = await store.getDel(`recover_nonce:${candidate}`);
     if (nonce) return nonce;
   }
   return null;

@@ -140,6 +140,35 @@ export function downstreamRecipients(userId: string, userIds?: string[]): string
   return [...new Set(source.filter((id): id is string => typeof id === 'string' && id.length > 0))];
 }
 
+/**
+ * Socket untuk banyak user dalam satu iterasi registry. Untuk multicast tanpa
+ * `deviceId`, ini menggantikan `collectTargets` per penerima yang memindai
+ * seluruh registry N kali.
+ */
+export function collectTargetsForUsers(
+  registry: SocketRegistry,
+  userIds: string[],
+  deviceId?: string | null,
+): Socket[] {
+  if (deviceId) {
+    const out: Socket[] = [];
+    for (const userId of userIds) {
+      const set = registry.get(`${userId}:${deviceId}`);
+      if (set) out.push(...set);
+    }
+    return out;
+  }
+
+  const wanted = new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0));
+  if (wanted.size === 0) return [];
+  const out: Socket[] = [];
+  for (const [key, set] of registry) {
+    const sep = key.indexOf(':');
+    if (sep > 0 && wanted.has(key.slice(0, sep))) out.push(...set);
+  }
+  return out;
+}
+
 export function removeSocketFromRegistry(registry: SocketRegistry, key: string, socket: Socket): void {
   const set = registry.get(key);
   if (!set) return;
@@ -544,16 +573,11 @@ export function attachWssGateway(httpServer: HttpServer): void {
         const route = wssDownstreamRoute(op_code, json);
         const recipients = downstreamRecipients(user_id, user_ids);
         const seenSockets = new Set<string>();
-        for (const recipient of recipients) {
-          const targets = device_id
-            ? collectTargets(sockets, recipient, device_id)
-            : collectTargets(sockets, recipient);
-          for (const sock of targets) {
-            // Satu socket hanya menerima satu salinan walau id muncul ganda.
-            if (seenSockets.has(sock.id)) continue;
-            seenSockets.add(sock.id);
-            sock.emit(route.event, route.payload);
-          }
+        for (const sock of collectTargetsForUsers(sockets, recipients, device_id)) {
+          // Satu socket hanya menerima satu salinan walau id muncul ganda.
+          if (seenSockets.has(sock.id)) continue;
+          seenSockets.add(sock.id);
+          sock.emit(route.event, route.payload);
         }
       } catch (err) {
         console.error('[WS-Gateway] Failed to process downstream message:', err);

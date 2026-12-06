@@ -23,6 +23,7 @@
 
 use dashmap::DashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
 
@@ -108,15 +109,40 @@ impl<V: Clone> SessionTable<V> {
         self.sessions.remove(key).map(|(_, value)| value)
     }
 
-    /// Salinan semua sesi yang key-nya berawalan `prefix`
-    /// (`user:` untuk broadcast, `user:device:` untuk satu perangkat).
+    /// Salinan semua sesi milik `user_ids`, opsional dibatasi ke satu device.
+    ///
+    /// Satu iterasi `DashMap` untuk seluruh daftar (bukan satu scan per user),
+    /// supaya fan-out grup 500 anggota tidak menjadi 500 pemindaian. Key sesi
+    /// selalu `user:device:uuid`; userId tidak boleh mengandung `:`.
     ///
     /// Sengaja mengembalikan `Vec` (bukan iterator guard) supaya pemanggil
     /// tidak memegang kunci shard DashMap saat mengirim frame.
-    pub fn matching_prefix(&self, prefix: &str) -> Vec<(String, V)> {
+    pub fn matching_users(&self, user_ids: &[String], device_id: Option<&str>) -> Vec<(String, V)> {
+        let wanted: HashSet<&str> = user_ids
+            .iter()
+            .map(String::as_str)
+            .filter(|id| !id.is_empty())
+            .collect();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let device = device_id.filter(|id| !id.is_empty());
+
         self.sessions
             .iter()
-            .filter(|entry| entry.key().starts_with(prefix))
+            .filter(|entry| {
+                let mut parts = entry.key().splitn(3, ':');
+                let Some(user) = parts.next() else {
+                    return false;
+                };
+                if !wanted.contains(user) {
+                    return false;
+                }
+                match device {
+                    Some(want) => parts.next() == Some(want),
+                    None => true,
+                }
+            })
             .map(|entry| (entry.key().clone(), entry.value().clone()))
             .collect()
     }
@@ -154,22 +180,30 @@ mod tests {
 
         assert_eq!(kicked, vec![("u1:a:1".to_string(), "conn-a1")]);
         assert_eq!(table.len(), 2);
-        assert_eq!(table.matching_prefix("u2:").len(), 1);
+        assert_eq!(table.matching_users(&["u2".to_string()], None).len(), 1);
     }
 
     #[test]
-    fn matching_prefix_distinguishes_device_from_user() {
+    fn matching_users_distinguishes_device_and_prefix_collisions() {
         let table: SessionTable<u8> = SessionTable::new();
         table.replace_user("u1", "u1:d1:1".into(), 1);
         table.replace_user("u10", "u10:d1:1".into(), 2);
 
-        assert_eq!(table.matching_prefix("u1:").len(), 1);
-        assert_eq!(table.matching_prefix("u1:d1:").len(), 1);
-        assert_eq!(table.matching_prefix("u1:d2:").len(), 0);
+        assert_eq!(table.matching_users(&["u1".to_string()], None).len(), 1);
         assert_eq!(
-            table.matching_prefix("u1").len(),
+            table.matching_users(&["u1".to_string()], Some("d1")).len(),
+            1
+        );
+        assert_eq!(
+            table.matching_users(&["u1".to_string()], Some("d2")).len(),
+            0
+        );
+        assert_eq!(
+            table
+                .matching_users(&["u1".to_string(), "u10".to_string()], None)
+                .len(),
             2,
-            "prefix tanpa ':' jujur"
+            "satu iterasi tetap menemukan kedua user"
         );
     }
 

@@ -62,15 +62,15 @@ function makeFake(rows: UhcRow[] = []): {
             r.userId !== null &&
             candidates.includes(r.userId)
         );
-        return found ? { id: found.id } : null;
+        return found ? { id: found.id, tokenHash: found.tokenHash } : null;
       },
       update: async ({ where, data }) => {
         log.push('update');
         const row = rows.find((r) => r.id === where.id);
         if (row) {
-          row.tokenHash = data.tokenHash as string;
-          row.tokenEpoch = data.tokenEpoch as number;
-          row.expiresAt = data.expiresAt as Date;
+          if (data.tokenHash !== undefined) row.tokenHash = data.tokenHash as string;
+          if (data.tokenEpoch !== undefined) row.tokenEpoch = data.tokenEpoch as number;
+          if (data.expiresAt !== undefined) row.expiresAt = data.expiresAt as Date;
         }
         return row;
       },
@@ -166,7 +166,34 @@ test('upsertMembership createOnly: token dari pesan tidak menimpa token anggota'
 
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'token lama harus bertahan');
-  assert.deepEqual(log, ['findFirst', 'create', 'findFirst'], 'tidak ada update');
+  assert.deepEqual(log, ['findFirst', 'create', 'findFirst'], 'token berbeda tidak di-update');
+});
+
+test('upsertMembership createOnly: token yang sama memperpanjang expiry', async () => {
+  const oldExpiry = new Date('2026-01-01T00:00:00.000Z');
+  const newExpiry = new Date('2026-02-01T00:00:00.000Z');
+  const { prisma, rows, log } = makeFake([
+    {
+      id: 'row-1',
+      userId: await routingIdentity('u-han'),
+      conversationId: 'c1',
+      tokenHash: hashGroupToken(TOKEN_1),
+      tokenEpoch: 0,
+      expiresAt: oldExpiry,
+    },
+  ]);
+
+  await upsertMembership(prisma, {
+    userId: 'u-han',
+    conversationId: 'c1',
+    token: TOKEN_1,
+    createOnly: true,
+    expiresAt: newExpiry,
+  });
+
+  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'token tidak berubah');
+  assert.equal(rows[0]!.expiresAt.toISOString(), newExpiry.toISOString(), 'sliding refresh tetap jalan');
+  assert.deepEqual(log, ['findFirst', 'update'], 'hanya expiry yang ditulis');
 });
 
 test('findMembership/deleteMembership: mengenali baris sealed saja', async () => {

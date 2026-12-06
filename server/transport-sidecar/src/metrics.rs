@@ -100,6 +100,8 @@ pub enum AuthFailure {
     BwhInvalid,
     /// JWT sah tetapi tidak memuat `id`/`sub`.
     NoIdentifier,
+    /// JWT sah tetapi terbit sebelum watermark recovery akun.
+    Revoked,
 }
 
 impl AuthFailure {
@@ -109,6 +111,7 @@ impl AuthFailure {
             AuthFailure::TokenTooLarge => "token_too_large",
             AuthFailure::BwhInvalid => "bwh_invalid",
             AuthFailure::NoIdentifier => "no_identifier",
+            AuthFailure::Revoked => "revoked",
         }
     }
 
@@ -118,14 +121,16 @@ impl AuthFailure {
             AuthFailure::TokenTooLarge => 1,
             AuthFailure::BwhInvalid => 2,
             AuthFailure::NoIdentifier => 3,
+            AuthFailure::Revoked => 4,
         }
     }
 
-    const ALL: [AuthFailure; 4] = [
+    const ALL: [AuthFailure; 5] = [
         AuthFailure::TicketInvalid,
         AuthFailure::TokenTooLarge,
         AuthFailure::BwhInvalid,
         AuthFailure::NoIdentifier,
+        AuthFailure::Revoked,
     ];
 }
 
@@ -551,7 +556,7 @@ pub struct TransportMetrics {
     started: Instant,
     connections: [AtomicU64; 3],
     auth: [AtomicU64; 2],
-    auth_failures: [AtomicU64; 4],
+    auth_failures: [AtomicU64; 5],
     rejected_frames: [AtomicU64; 4],
     relay_published: [AtomicU64; 3],
     downstream: [AtomicU64; 3],

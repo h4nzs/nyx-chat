@@ -18,7 +18,8 @@ import {
   headR2Object,
   getPresignedDownloadUrl,
   getPresignedUploadUrl,
-  deleteR2File
+  deleteR2File,
+  deleteObjectsFailure
 } from '../src/utils/r2.js';
 
 test('tanpa R2_ENDPOINT: endpoint Cloudflare R2 dari account id', () => {
@@ -47,6 +48,18 @@ test('spasi di sekitar nilai tidak ikut jadi endpoint', () => {
     resolveR2Endpoint({ r2Endpoint: '  http://minio:9000  ', r2AccountId: '' }),
     'http://minio:9000'
   );
+});
+
+test('DeleteObjects parsial harus terlihat sebagai error, bukan sukses', () => {
+  assert.equal(deleteObjectsFailure(undefined), null);
+  assert.equal(deleteObjectsFailure([]), null);
+  const error = deleteObjectsFailure([
+    { Key: 'attachments/a', Code: 'AccessDenied' },
+    { Key: 'attachments/b', Code: 'InternalError' },
+  ]);
+  assert.ok(error instanceof Error);
+  assert.match(error.message, /2 objek/);
+  assert.match(error.message, /attachments\/a/);
 });
 
 // [docs/41 §6.6] Jalur sukses yang sesungguhnya, opt-in: presign → PUT → HEAD →

@@ -712,7 +712,7 @@ boleh mati berhari-hari tanpa satu pun error di mana pun:
 |---|---|
 | `nyx_transport_connections_total{result}` | Handshake masuk: `accepted` / `rejected` / `failed` |
 | `nyx_transport_auth_total{method}` | Sesi terautentikasi (`ticket` / `bwh`) |
-| `nyx_transport_auth_failures_total{reason}` | Gagal auth (`ticket_invalid`, `token_too_large`, `bwh_invalid`, `no_identifier`) |
+| `nyx_transport_auth_failures_total{reason}` | Gagal auth (`ticket_invalid`, `token_too_large`, `bwh_invalid`, `no_identifier`, `revoked`) |
 | `nyx_transport_session_kicks_total` | Sesi lama diputus aturan satu-perangkat-aktif |
 | `nyx_transport_rejected_frames_total{reason}` | Frame dibuang sebelum diteruskan (`chaff` = traffic-cover normal, bukan anomali) |
 | `nyx_transport_relay_published_total{path}` | Frame yang **berhasil** diteruskan ke `nyx:upstream` (`bidi` / `uni` / `datagram`) |

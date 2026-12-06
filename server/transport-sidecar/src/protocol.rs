@@ -38,18 +38,14 @@ pub const ACK_OPCODE: u8 = 0x06;
 /// broadcast) di jalur downstream; bentuk frame adalah kontrak wire, jadi ia
 /// harus ada di modul protokol bersama `hello_reply_frame`, bukan disalin.
 pub const KICK_OPCODE: u8 = 0x07;
-/// Prefix sesi yang harus dilayani satu frame `nyx:downstream`.
+/// Penerima user untuk satu frame `nyx:downstream`.
 ///
 /// [AUDIT group fan-out] Frame grup membawa `user_ids` (satu publish Redis),
 /// dan sidecar memecahnya ke sesi lokal. `user_id` tetap dipakai untuk frame
-/// lama/1:1; `user_ids` kosong tidak boleh berubah menjadi broadcast ke prefix
-/// `":"`. Urutan dipertahankan dan id ganda dibuang supaya satu sesi tidak
+/// lama/1:1; `user_ids` kosong tidak boleh berubah menjadi broadcast ke semua
+/// user. Urutan dipertahankan dan id ganda dibuang supaya satu sesi tidak
 /// menerima frame yang sama dua kali.
-pub fn downstream_user_prefixes(
-    user_id: &str,
-    user_ids: Option<&[String]>,
-    device_id: Option<&str>,
-) -> Vec<String> {
+pub fn downstream_user_ids(user_id: &str, user_ids: Option<&[String]>) -> Vec<String> {
     let mut ids: Vec<&str> = match user_ids {
         Some(list) => {
             let mut seen = HashSet::new();
@@ -66,10 +62,7 @@ pub fn downstream_user_prefixes(
 
     ids.into_iter()
         .filter(|id| !id.is_empty())
-        .map(|id| match device_id.filter(|device| !device.is_empty()) {
-            Some(device) => format!("{id}:{device}:"),
-            None => format!("{id}:"),
-        })
+        .map(str::to_string)
         .collect()
 }
 
@@ -515,15 +508,8 @@ mod tests {
     }
 
     #[test]
-    fn downstream_prefixes_cover_legacy_broadcast_and_multicast() {
-        assert_eq!(
-            downstream_user_prefixes("u1", None, None),
-            vec!["u1:".to_string()]
-        );
-        assert_eq!(
-            downstream_user_prefixes("u1", None, Some("d1")),
-            vec!["u1:d1:".to_string()]
-        );
+    fn downstream_ids_cover_legacy_broadcast_and_multicast() {
+        assert_eq!(downstream_user_ids("u1", None), vec!["u1".to_string()]);
         let ids = vec![
             "u1".to_string(),
             "u2".to_string(),
@@ -531,15 +517,15 @@ mod tests {
             "".to_string(),
         ];
         assert_eq!(
-            downstream_user_prefixes("ignored", Some(&ids), None),
-            vec!["u1:".to_string(), "u2:".to_string()]
+            downstream_user_ids("ignored", Some(&ids)),
+            vec!["u1".to_string(), "u2".to_string()]
         );
         assert_eq!(
-            downstream_user_prefixes("u1", Some(&[]), None),
-            vec!["u1:".to_string()],
-            "daftar kosong harus fallback ke user_id, bukan prefix broadcast kosong"
+            downstream_user_ids("u1", Some(&[])),
+            vec!["u1".to_string()],
+            "daftar kosong harus fallback ke user_id, bukan broadcast kosong"
         );
-        assert!(downstream_user_prefixes("", Some(&[]), None).is_empty());
+        assert!(downstream_user_ids("", Some(&[])).is_empty());
     }
 
     #[test]

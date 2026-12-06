@@ -34,7 +34,7 @@ import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js';
 import { reserveMessageSeq, type SeqPrismaClient } from '../utils/messageSequence.js';
 // [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
 import { messageTimeBucket } from '../utils/temporalBucket.js';
-import { sendPushNotification } from '../utils/sendPushNotification.js';
+import { sendPushNotifications } from '../utils/sendPushNotification.js';
 import {
   isAllowedPushEndpoint,
   PUSH_MAX_SUBSCRIPTIONS_PER_DEVICE,
@@ -198,8 +198,6 @@ async function emitEventToUser(
 // Ini BUKAN regression source saat Redis mati: `createCheckRateLimit` fail-open
 // (docs → utils/redisResilience.ts), jadi outage Redis tetap meloloskan trafik.
 export const CHAT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const;
-/** Batas query/pengiriman push serentak untuk satu pesan grup. */
-const GROUP_PUSH_CONCURRENCY = 8;
 export const ACK_RATE_LIMIT = { limit: 240, windowSeconds: 60 } as const;
 /** Presence non-subscribe (user:active/away, typing:*). Subscribe punya bucket sendiri. */
 export const PRESENCE_RATE_LIMIT = { limit: 30, windowSeconds: 60 } as const;
@@ -528,19 +526,16 @@ export async function handleChatMessage(
         // daftar ini ke sesi lokal; Redis tidak lagi menerima N frame identik.
         await ctx.broadcastToUsers(recipients, TransportOpCode.CHAT_MESSAGE, safeMessage);
 
-        // Push tetap per penerima (provider push tidak punya multicast), tetapi
-        // pencarian subscription dibatasi per batch agar 500 anggota tidak
-        // menjadi 500 query DB serentak.
+        // Push tetap per subscription (provider push tidak punya multicast),
+        // tetapi semua subscription penerima dibaca dengan SATU query.
         const pushTargets = recipients.filter((targetId) => targetId !== userId);
-        for (let start = 0; start < pushTargets.length; start += GROUP_PUSH_CONCURRENCY) {
-            await Promise.all(pushTargets.slice(start, start + GROUP_PUSH_CONCURRENCY).map(async (targetId) => {
-                await sendPushNotification(targetId, {
-                    type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
-                    // Server-only: menjadi token opaque di payload, tidak ikut dikirim.
-                    conversationId,
-                    data: { pushPayloadMap: pushPayloads || undefined }
-                }).catch((e: unknown) => { console.error("[RedisBridge] Failed to send push notification:", e); });
-            }));
+        if (pushTargets.length > 0) {
+            await sendPushNotifications(pushTargets, {
+                type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
+                // Server-only: menjadi token opaque di payload, tidak ikut dikirim.
+                conversationId,
+                data: { pushPayloadMap: pushPayloads || undefined }
+            }).catch((e: unknown) => { console.error("[RedisBridge] Failed to send push notifications:", e); });
         }
     }
   } catch (error) {
@@ -1175,7 +1170,7 @@ export async function handleKeySync(
          const endpointSealed = await sealAtRest(endpoint);
          const existingSubscription = await ctx.prisma.pushSubscription.findFirst({
            where: { endpointSealed },
-           select: { id: true, deviceId: true, device: { select: { userId: true } } },
+           select: { id: true, device: { select: { userId: true } } },
          });
          if (existingSubscription) {
            // Jangan pindahkan endpoint milik akun lain ke perangkat penyerang.

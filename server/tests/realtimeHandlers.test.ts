@@ -4,6 +4,7 @@ import { TransportOpCode } from '@nyx/shared';
 import { handleChatMessage, handlePresence, handleKeySync, handleAck, handleWebRtcRelay, type RealtimeContext } from '../src/network/realtimeHandlers.js';
 import { conversationScopedTag, sealAtRest } from '../src/utils/atRestSecrets.js';
 import { env } from '../src/config.js';
+import { broadcastToUsers, pubClient } from '../src/network/redisBridge.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -823,7 +824,7 @@ test('group relay: satu broadcast multicast, bukan satu publish per penerima', a
   }) as unknown as RealtimeContext['prisma'];
 
   // Unit test tidak boleh menyentuh push/DB nyata; VAPID kosong membuat
-  // sendPushNotification langsung return.
+  // sendPushNotifications langsung return.
   const savedVapid = { pub: env.vapidPublicKey, priv: env.vapidPrivateKey };
   env.vapidPublicKey = '';
   env.vapidPrivateKey = '';
@@ -848,6 +849,48 @@ test('group relay: satu broadcast multicast, bukan satu publish per penerima', a
     0,
     'penerima tidak boleh dikirimi frame individual lagi',
   );
+});
+
+test('wiring: push grup memakai satu lookup batch, bukan per penerima', () => {
+  const source = readSrc('../src/network/realtimeHandlers.ts');
+  assert.match(source, /sendPushNotifications\(pushTargets/, 'handler memanggil jalur batch');
+  assert.doesNotMatch(source, /sendPushNotification\(targetId/, 'tidak ada lookup per anggota');
+});
+
+test('broadcastToUsers: satu publish nyx:downstream dengan user_ids unik', async () => {
+  const published: Array<{ channel: string; message: string }> = [];
+  const original = pubClient.publish;
+  (pubClient as unknown as { publish: (channel: string, message: string) => Promise<number> }).publish =
+    async (channel, message) => {
+      published.push({ channel, message });
+      return 1;
+    };
+
+  try {
+    await broadcastToUsers(
+      ['u1', 'u2', 'u1', '', 'u3'],
+      TransportOpCode.CHAT_MESSAGE,
+      { hi: 'there' },
+    );
+
+    assert.equal(published.length, 1, 'satu publish untuk semua penerima');
+    assert.equal(published[0]!.channel, 'nyx:downstream');
+    const frame = JSON.parse(published[0]!.message) as {
+      user_id: string;
+      user_ids: string[];
+      op_code: number;
+      payload: string;
+    };
+    assert.equal(frame.user_id, 'u1');
+    assert.deepEqual(frame.user_ids, ['u1', 'u2', 'u3']);
+    assert.equal(frame.op_code, TransportOpCode.CHAT_MESSAGE);
+    assert.deepEqual(
+      JSON.parse(Buffer.from(frame.payload, 'base64').toString('utf8')),
+      { hi: 'there' },
+    );
+  } finally {
+    (pubClient as unknown as { publish: typeof original }).publish = original;
+  }
 });
 
 test('PARITY: handleAck menegakkan bucket message_ack_delivered', async () => {

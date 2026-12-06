@@ -176,6 +176,26 @@ export const deleteR2File = async (key: string) => {
   return await s3Client.send(command)
 }
 
+export interface DeleteObjectsFailure { Key?: string; Code?: string }
+
+/**
+ * S3/R2 bisa membalas HTTP 200 dengan `Errors` per objek. Baris ledger hanya
+ * boleh dihapus bila SEMUA objek benar-benar terhapus; kalau tidak, key-nya
+ * hilang dan blob tertinggal tanpa cara retry.
+ */
+export function deleteObjectsFailure(
+  errors: DeleteObjectsFailure[] | undefined | null
+): Error | null {
+  if (!errors || errors.length === 0) return null
+  const keys = errors
+    .map((error) => error.Key)
+    .filter((key): key is string => typeof key === 'string' && key.length > 0)
+    .slice(0, 5)
+  return new Error(
+    `R2 delete gagal untuk ${errors.length} objek${keys.length ? `: ${keys.join(', ')}` : ''}`
+  )
+}
+
 // Hapus BANYAK file sekaligus (Batch Delete)
 export const deleteR2Files = async (keys: string[]) => {
   if (keys.length === 0) return
@@ -188,5 +208,8 @@ export const deleteR2Files = async (keys: string[]) => {
     }
   })
 
-  return await s3Client.send(command)
+  const result = await s3Client.send(command)
+  const failure = deleteObjectsFailure(result.Errors)
+  if (failure) throw failure
+  return result
 }

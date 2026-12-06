@@ -24,7 +24,7 @@ use wtransport::{Connection, Endpoint, Identity, ServerConfig};
 // nyata (`cargo test`, `cargo run --release --bin fuzz-framing`). Kontrak
 // numeriknya tetap sinkron dengan `packages/shared/src/transport.ts`.
 use transport_sidecar::protocol::{
-    classify_inbound, downstream_user_prefixes, hello_reply_frame, hello_reply_payload, kick_frame,
+    classify_inbound, downstream_user_ids, hello_reply_frame, hello_reply_payload, kick_frame,
     parse_inbound_frame, parse_transport_hello, InboundFrame, InboundHeader, ACK_OPCODE,
     FRAME_HEADER_BYTES, HANDSHAKE_OPCODE, KICK_OPCODE, MAX_BIDI_PAYLOAD_BYTES,
 };
@@ -87,6 +87,79 @@ struct Claims {
     sub: Option<String>,
     #[serde(rename = "deviceId")]
     device_id: Option<String>,
+    /// Waktu terbit JWT (detik), dipakai watermark recovery akun.
+    iat: Option<i64>,
+}
+
+/// HMAC-SHA256(pepper, `redis:v1:<userId>`) — sama dengan `identityTag()` di
+/// `server/src/utils/redisIdentity.ts`. Key watermark harus identik di Node dan
+/// sidecar; pepper berbeda = watermark tidak terlihat (fail-open).
+fn identity_tag(pepper: &str, user_id: &str) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, pepper.as_bytes());
+    let tag = ring::hmac::sign(&key, format!("redis:v1:{user_id}").as_bytes());
+    data_encoding::HEXLOWER.encode(tag.as_ref())
+}
+
+fn tokens_revoked_after_key(pepper: &str, user_id: &str) -> String {
+    format!("tokens_revoked_after:{}", identity_tag(pepper, user_id))
+}
+
+/// `true` hanya bila watermark ada dan token terbit sebelum watermark.
+/// Nilai watermark rusak dianggap tidak ada (perilaku sama dengan Node).
+fn token_revoked_by_watermark(iat: i64, watermark: Option<&str>) -> bool {
+    let Some(raw) = watermark else {
+        return false;
+    };
+    match raw.trim().parse::<i64>() {
+        Ok(revoked_at) => iat < revoked_at,
+        Err(_) => false,
+    }
+}
+
+/// Pepper at-rest harus sama dengan proses Node. Dev memakai fallback yang sama
+/// (`dev-pepper:<JWT_SECRET>`) supaya sidecar lokal dan API tetap cocok.
+fn at_rest_pepper(jwt_secret: &str) -> Result<String> {
+    let explicit = std::env::var("NYX_AT_REST_PEPPER")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if !explicit.is_empty() {
+        return Ok(explicit);
+    }
+    if std::env::var("NODE_ENV").unwrap_or_default() == "production" {
+        return Err(anyhow::anyhow!(
+            "NYX_AT_REST_PEPPER wajib diset di production agar watermark recovery cocok dengan API"
+        ));
+    }
+    warn!(
+        "NYX_AT_REST_PEPPER tidak diset — sidecar memakai fallback dev turunan JWT_SECRET (sama seperti API)"
+    );
+    Ok(format!("dev-pepper:{jwt_secret}"))
+}
+
+async fn is_token_revoked(
+    redis: &mut redis::aio::MultiplexedConnection,
+    pepper: &str,
+    user_id: &str,
+    iat: i64,
+) -> bool {
+    let key = tokens_revoked_after_key(pepper, user_id);
+    let watermark: Result<Option<String>, _> = redis.get(&key).await;
+    match watermark {
+        Ok(value) => token_revoked_by_watermark(iat, value.as_deref()),
+        Err(e) => {
+            // Paritas dengan authGate Node: Redis down tidak mematikan sesi.
+            warn!("Watermark recovery tidak bisa dibaca (fail-open): {e}");
+            false
+        }
+    }
+}
+
+#[derive(Default)]
+struct TicketAuth {
+    user_id: Option<String>,
+    device_id: Option<String>,
+    iat: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -163,6 +236,7 @@ async fn main() -> Result<()> {
         .context("JWT_SECRET wajib diset (sidecar tidak punya nilai cadangan)")?;
     let redis_url =
         std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".to_string());
+    let at_rest_pepper = at_rest_pepper(&jwt_secret)?;
 
     let prod_cert_path = std::env::var("PROD_CERT_PATH").unwrap_or_default();
     let prod_key_path = std::env::var("PROD_KEY_PATH").unwrap_or_default();
@@ -376,27 +450,24 @@ async fn main() -> Result<()> {
 
                 // [AUDIT group fan-out] Satu frame dapat membawa `user_ids`;
                 // helper murni menangani dedupe dan fallback frame lama.
-                let prefixes = downstream_user_prefixes(
-                    &down_msg.user_id,
-                    down_msg.user_ids.as_deref(),
-                    down_msg.device_id.as_deref(),
-                );
-                for prefix in prefixes {
-                    for (_, conn) in sessions_clone.matching_prefix(&prefix) {
-                        delivered += 1;
-                        if down_msg.op_code == KICK_OPCODE {
-                            spawn_kick(conn.clone(), payload_bytes.clone());
-                            continue;
-                        }
-                        metrics_downstream
-                            .add_bytes(Direction::Out, (5 + payload_bytes.len()) as u64);
-                        spawn_downstream(
-                            conn.clone(),
-                            down_msg.op_code,
-                            payload_bytes.clone(),
-                            down_msg.is_datagram,
-                        );
+                let user_ids = downstream_user_ids(&down_msg.user_id, down_msg.user_ids.as_deref());
+                // Satu iterasi registry untuk seluruh daftar penerima; bukan
+                // satu pemindaian penuh per anggota grup.
+                for (_, conn) in
+                    sessions_clone.matching_users(&user_ids, down_msg.device_id.as_deref())
+                {
+                    delivered += 1;
+                    if down_msg.op_code == KICK_OPCODE {
+                        spawn_kick(conn.clone(), payload_bytes.clone());
+                        continue;
                     }
+                    metrics_downstream.add_bytes(Direction::Out, (5 + payload_bytes.len()) as u64);
+                    spawn_downstream(
+                        conn.clone(),
+                        down_msg.op_code,
+                        payload_bytes.clone(),
+                        down_msg.is_datagram,
+                    );
                 }
                 metrics_downstream.downstream(if delivered > 0 {
                     DownstreamOutcome::Delivered
@@ -419,6 +490,7 @@ async fn main() -> Result<()> {
         let sessions = sessions.clone();
         let pub_conn = pub_conn.clone();
         let jwt_secret = jwt_secret.clone();
+        let at_rest_pepper = at_rest_pepper.clone();
         let metrics = metrics.clone();
 
         tokio::spawn(async move {
@@ -426,8 +498,7 @@ async fn main() -> Result<()> {
                 Ok(req) => {
                     // 1. Extract Ticket from URL (Hybrid Auth for Brave/Safari)
                     let full_path = req.path();
-                    let mut ticket_user_id = None;
-                    let mut ticket_device_id = None;
+                    let mut ticket = TicketAuth::default();
 
                     if let Ok(base_url) = url::Url::parse("https://localhost") {
                         if let Ok(url) = base_url.join(full_path) {
@@ -443,9 +514,10 @@ async fn main() -> Result<()> {
                                         &val,
                                     ) {
                                         Ok(token_data) => {
-                                            ticket_user_id =
+                                            ticket.user_id =
                                                 token_data.claims.id.or(token_data.claims.sub);
-                                            ticket_device_id = token_data.claims.device_id;
+                                            ticket.device_id = token_data.claims.device_id;
+                                            ticket.iat = token_data.claims.iat;
                                         }
                                         // Tiket di URL yang tidak sah tidak menggagalkan sesi
                                         // (klien jatuh ke auth stream bidi), tetapi harus
@@ -467,8 +539,8 @@ async fn main() -> Result<()> {
                                 sessions,
                                 pub_conn,
                                 jwt_secret,
-                                ticket_user_id,
-                                ticket_device_id,
+                                at_rest_pepper,
+                                ticket,
                                 metrics.clone(),
                             )
                             .await
@@ -498,15 +570,20 @@ async fn handle_connection(
     sessions: SessionMap,
     mut pub_conn: redis::aio::MultiplexedConnection,
     jwt_secret: String,
-    ticket_user_id: Option<String>,
-    ticket_device_id: Option<String>,
+    at_rest_pepper: String,
+    ticket: TicketAuth,
     metrics: Arc<TransportMetrics>,
 ) -> Result<()> {
-    let (user_id, device_id, auth_method) = if let (Some(uid), Some(did)) =
+    let TicketAuth {
+        user_id: ticket_user_id,
+        device_id: ticket_device_id,
+        iat: ticket_iat,
+    } = ticket;
+    let (user_id, device_id, auth_method, auth_iat) = if let (Some(uid), Some(did)) =
         (ticket_user_id, ticket_device_id)
     {
         info!("User {} authenticated via URL Ticket", uid);
-        (uid, did, AuthMethod::Ticket)
+        (uid, did, AuthMethod::Ticket, ticket_iat)
     } else {
         // Fallback: First bidirectional stream is for Authentication
         let (mut _auth_send, mut auth_recv) = conn.accept_bi().await.context("auth_accept_bi")?;
@@ -568,6 +645,7 @@ async fn handle_connection(
             }
         };
 
+        let auth_iat = token_data.claims.iat;
         let uid = match token_data.claims.id.or(token_data.claims.sub) {
             Some(id) => id,
             None => {
@@ -581,8 +659,22 @@ async fn handle_connection(
             .device_id
             .unwrap_or_else(|| "unknown".to_string());
         info!("User {} authenticated via BWH-V1 Stream", uid);
-        (uid, did, AuthMethod::Bwh)
+        (uid, did, AuthMethod::Bwh, auth_iat)
     };
+
+    // [AUDIT recovery] Tolak access token yang terbit sebelum recovery. Node
+    // menegakkan watermark ini di REST/WSS; tanpa cek di sini token lama masih
+    // bisa membuka WebTransport dan mengusir sesi perangkat baru.
+    if let Some(iat) = auth_iat {
+        if is_token_revoked(&mut pub_conn, &at_rest_pepper, &user_id, iat).await {
+            metrics.auth_failed(AuthFailure::Revoked);
+            warn!(
+                "Token user {} terbit sebelum recovery akun — ditolak",
+                user_id
+            );
+            return Err(anyhow::anyhow!("Unauthorized: session revoked"));
+        }
+    }
 
     // Tepat satu hitungan per sesi: jalur tiket dan jalur cadangan saling eksklusif.
     metrics.authenticated(auth_method);
@@ -959,7 +1051,45 @@ async fn serve_metrics(
 
 #[cfg(test)]
 mod cert_tests {
-    use super::{local_cert_is_usable, LOCAL_CERT_VALIDITY_DAYS};
+    use super::{
+        identity_tag, local_cert_is_usable, token_revoked_by_watermark, tokens_revoked_after_key,
+        LOCAL_CERT_VALIDITY_DAYS,
+    };
+
+    #[test]
+    fn identity_tag_matches_node_hmac_key() {
+        // Dihitung dengan Node: createHmac('sha256', 'test-pepper')
+        //   .update('redis:v1:u1').digest('hex')
+        assert_eq!(
+            identity_tag("test-pepper", "u1"),
+            "5a54299567d46d2779611b68dc6fec951016b6dbb4d392235958be655c889ddb"
+        );
+        assert_eq!(
+            tokens_revoked_after_key("test-pepper", "u1"),
+            "tokens_revoked_after:5a54299567d46d2779611b68dc6fec951016b6dbb4d392235958be655c889ddb"
+        );
+    }
+
+    #[test]
+    fn watermark_rejects_older_tokens_only() {
+        assert!(token_revoked_by_watermark(
+            1_700_000_099,
+            Some("1700000100")
+        ));
+        assert!(!token_revoked_by_watermark(
+            1_700_000_100,
+            Some("1700000100")
+        ));
+        assert!(!token_revoked_by_watermark(
+            1_700_000_101,
+            Some("1700000100")
+        ));
+        assert!(!token_revoked_by_watermark(1_700_000_099, None));
+        assert!(!token_revoked_by_watermark(
+            1_700_000_099,
+            Some("bukan-angka")
+        ));
+    }
 
     /// Bangun sertifikat self-signed dengan offset validitas relatif ke sekarang.
     fn cert_with_offsets(not_before: time::Duration, not_after: time::Duration) -> Vec<u8> {
