@@ -54,9 +54,14 @@ export async function refreshWithRetry(
       // Respons 2xx tanpa accessToken = server/proxy aneh, bukan sesi mati.
       onFailure?.('transient', new Error('Refresh response without accessToken'));
     } catch (error) {
-      // Transient failure — fall through to retry (or final failure below).
-      onFailure?.(classifyRefreshFailure(error), error);
+      const kind = classifyRefreshFailure(error);
+      onFailure?.(kind, error);
       console.debug('[Auth] Refresh attempt failed:', error instanceof Error ? error.message : error);
+      // [PERF 2026-12-07] 401/403 = server MENOLAK sesi ini; mengulanginya
+      // hanya menambah round trip yang pasti gagal (terukur: tanpa ini jalur
+      // tanpa sesi menembak POST /refresh 3× dan probe /users/me 3× ekstra).
+      // Retry tetap ada untuk kegagalan transien.
+      if (kind === 'auth') return null;
     }
     if (attempt < attempts - 1) {
       await new Promise((r) => setTimeout(r, backoffBaseMs * (attempt + 1)));

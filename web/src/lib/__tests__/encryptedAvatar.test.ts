@@ -37,7 +37,8 @@ describe('encrypted avatars', () => {
 
     const result = await uploadEncryptedAvatar(file, 'avatars');
 
-    expect(sanitizeImage).toHaveBeenCalledWith(file, { maxWidthOrHeight: 1024, maxSizeMB: 1 });
+    // [PERF 2026-12-07] Avatar tampil 40–128 px; 1024 px membuang ~7× piksel.
+    expect(sanitizeImage).toHaveBeenCalledWith(file, { maxWidthOrHeight: 384, maxSizeMB: 0.35 });
     expect(encryptFileViaWorker).toHaveBeenCalledTimes(1);
     expect(uploadToR2).toHaveBeenCalledWith(expect.any(Blob), 'avatars');
     expect(result).toEqual({ url: 'https://cdn.example/avatars/cipher', key: 'file-key', type: 'image/jpeg' });

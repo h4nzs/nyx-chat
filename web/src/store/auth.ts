@@ -3,7 +3,7 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 import { createWithEqualityFn } from "zustand/traditional";
 import { buildBundleV2Message, MinimalUserSchema, mlDsaGetPublicKey, PQ_V2_DOMAINS } from '@nyx/shared';
-import { authFetch, api } from "@lib/api";
+import { authFetch, api, ApiError } from "@lib/api";
 // [docs/30 §30.12 WS-H] Attestation perangkat untuk akun baru.
 import {
   attestationErrorKey,
@@ -539,6 +539,12 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
           // Prefetch lazy chunks di latar belakang agar tidak blink saat dipakai.
           prefetchAppChunks();
+        } else if (getLastRefreshFailureKind() === 'auth') {
+          // [PERF 2026-12-07] `silentRefresh()` sudah menembak POST /refresh dan
+          // server menjawab 401/403 (sesi memang tidak ada). Probe fallback di
+          // bawah PASTI 401 juga — jalur tanpa sesi tidak perlu round trip itu.
+          // State akhirnya identik: outer catch membersihkan sesi lokal.
+          throw new ApiError(401, 'No session');
         } else {
           // FALLBACK: refresh bisa gagal secara transien (network/race) sementara
           // cookie akses `at` masih valid. Jangan langsung logout — coba validasi

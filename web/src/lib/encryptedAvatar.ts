@@ -25,7 +25,10 @@ export async function uploadEncryptedAvatar(
   file: File,
   folder: 'avatars' | 'groups',
 ): Promise<EncryptedAvatar> {
-  const clean = await sanitizeImage(file, { maxWidthOrHeight: 1024, maxSizeMB: 1 });
+  // [PERF 2026-12-07] Avatar hanya tampil 40–128 px (≤ 3× DPR ≈ 384 px), jadi
+  // 1024 px membuang ~7× piksel per gambar: mahal di unggah (HP) dan di setiap
+  // dekripsi daftar chat. 384 px tetap tajam untuk profil, ~0,35 MB batas atas.
+  const clean = await sanitizeImage(file, { maxWidthOrHeight: 384, maxSizeMB: 0.35 });
   const { encryptedBlob, key } = await encryptFileViaWorker(clean);
   const url = await uploadToR2(encryptedBlob, folder);
   return { url, key, type: clean.type || 'image/jpeg' };

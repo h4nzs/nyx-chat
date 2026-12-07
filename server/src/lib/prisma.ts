@@ -27,7 +27,15 @@ if (env !== 'development' && env !== 'test' && !isLocalDb) {
   finalUrl += `${connectionString.includes('?') ? '&' : '?'}sslmode=require`;
 }
 
-const pool = new Pool({ connectionString: finalUrl });
+// [PERF 2026-12-07] `max` eksplisit. Sebelumnya default `pg` (10) dipakai tanpa
+// disebut, padahal plafon koneksi adalah `max` × jumlah worker pm2 (`-i max` =
+// jumlah core). 10 × 4 core = 40, di bawah `max_connections` Postgres (100)
+// dengan ruang untuk cron job dan skrip. Bisa diturunkan lewat env saat jumlah
+// worker naik tanpa mengubah kode.
+const pool = new Pool({
+  connectionString: finalUrl,
+  max: Number(process.env.DATABASE_POOL_MAX ?? 10),
+});
 const adapter = new PrismaPg(pool);
 
 const base = new PrismaClient({

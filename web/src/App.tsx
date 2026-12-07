@@ -70,7 +70,12 @@ const SystemInitModal = lazy(() => import('@components/SystemInitModal'));
 
 // [MODAL-PRELOAD] Preload semua chunk modal saat idle agar Suspense tidak pernah
 // suspend di jalur normal — chunk sudah di-cache jauh sebelum modal pertama dibuka.
-preloadOnIdle([
+//
+// [PERF 2026-12-07] Dulu pemanggilannya di top-level modul, sehingga halaman
+// LOGIN ikut mengunduh 8 chunk modal chat (CallOverlay → webrtc,
+// feature-editor, …) selagi LCP belum selesai. Sekarang dijadwalkan dari
+// AppContent hanya bila sudah ada sesi, dan setelah event `load`.
+const MODAL_PRELOADERS = [
   () => import('@components/UserInfoModal'),
   () => import('@components/PasswordPromptModal'),
   () => import('@components/ChatInfoModal'),
@@ -79,7 +84,7 @@ preloadOnIdle([
   () => import('@components/ContextMenu'),
   () => import('@components/CallOverlay'),
   () => import('@components/SystemInitModal'),
-]);
+];
 
 /**
  * [MODAL-SUSPENSE] Boundary per-modal dengan fallback={null}.
@@ -456,6 +461,18 @@ const AppContent = () => {
     };
     initAuth();
   }, [bootstrap]);
+
+  // 1b. Modal preload — hanya setelah ada sesi dan halaman selesai dimuat.
+  useEffect(() => {
+    if (!user) return;
+    const run = () => preloadOnIdle(MODAL_PRELOADERS);
+    if (document.readyState === 'complete') {
+      run();
+      return;
+    }
+    window.addEventListener('load', run, { once: true });
+    return () => window.removeEventListener('load', run);
+  }, [user]);
 
   // 2. Manage Socket Connection
   useEffect(() => {

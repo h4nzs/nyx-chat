@@ -52,15 +52,25 @@ describe('classifyRefreshFailure (BUGFIX 2026-10-18)', () => {
     expect(classifyRefreshFailure(undefined)).toBe('transient')
   })
 
-  it('onFailure dipanggil dengan kind yang benar untuk kegagalan berulang', async () => {
+  it('401/403 = final: satu percobaan saja, tidak di-retry', async () => {
+    // [PERF 2026-12-07] Server sudah menjawab "sesi ini ditolak" — mengulang
+    // POST /refresh hanya menambah round trip yang pasti gagal (terukur di
+    // stack sim: 3 POST + 6 probe /users/me untuk pengunjung tanpa sesi).
     const kinds: string[] = []
-    await refreshWithRetry(
-      vi.fn().mockRejectedValue(Object.assign(new Error('unauthorized'), { status: 401 })),
-      2,
-      1,
-      (kind) => kinds.push(kind)
-    )
-    expect(kinds).toEqual(['auth', 'auth'])
+    const fn = vi.fn().mockRejectedValue(Object.assign(new Error('unauthorized'), { status: 401 }))
+    const res = await refreshWithRetry(fn, 3, 1, (kind) => kinds.push(kind))
+    expect(res).toBeNull()
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(kinds).toEqual(['auth'])
+  })
+
+  it('kegagalan transien tetap memakai seluruh jatah percobaan', async () => {
+    const kinds: string[] = []
+    const fn = vi.fn().mockRejectedValue(Object.assign(new Error('timeout'), { status: 0 }))
+    const res = await refreshWithRetry(fn, 3, 1, (kind) => kinds.push(kind))
+    expect(res).toBeNull()
+    expect(fn).toHaveBeenCalledTimes(3)
+    expect(kinds).toEqual(['transient', 'transient', 'transient'])
   })
 
   it('respons 2xx tanpa accessToken dilaporkan transien, lalu retry berhasil', async () => {

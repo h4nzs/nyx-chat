@@ -50,6 +50,34 @@ function sqliteOpfsProxyAsset(): Plugin {
   };
 }
 
+/**
+ * [PERF 2026-12-07] Cat loader dulu, jalankan aplikasi sesudahnya.
+ *
+ * Loader (`#initial-loader`) sudah ada di HTML inline, tetapi skrip entri
+ * `type="module"` tetap dieksekusi sebelum paint pertama pada dokumen sekecil
+ * ini — terukur di stack sim (Moto G, Slow 4G): FCP/LCP 6,4 s dengan 5,9 s
+ * di antaranya "render delay", bukan TTFB. Entri dipindah ke `boot-app.js`
+ * (eksternal, karena CSP produksi melarang `script-src 'unsafe-inline'`) yang
+ * menyuntikkan modul entri setelah dua `requestAnimationFrame` — yaitu setelah
+ * loader terlihat. Preload 41 chunk tetap jalan, jadi modul entri mendarat dari
+ * cache saat disuntikkan; yang hilang hanya "menunggu eksekusi 1 MB JS sebelum
+ * pengguna melihat apa pun".
+ */
+function paintFirstEntry(): Plugin {
+  return {
+    name: 'nyx-paint-first-entry',
+    apply: 'build',
+    enforce: 'post',
+    transformIndexHtml(html) {
+      return html.replace(
+        /<script type="module" crossorigin src="([^"]+)"><\/script>/,
+        (_match, entrySrc: string) =>
+          `<script src="/boot-app.js" data-nyx-entry="${entrySrc}"></script>`,
+      );
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test';
   // [E2E OHTTP] Target proxy bisa di-override supaya stack uji OHTTP berjalan di
@@ -90,6 +118,7 @@ export default defineConfig(({ mode }) => {
   return {
   plugins: [
     sqliteOpfsProxyAsset(),
+    paintFirstEntry(),
     tailwindcss(),
     react(),
     // 1. Kompresi Brotli (Terbaik untuk Browser Modern)
