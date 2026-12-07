@@ -334,10 +334,13 @@ const AppContent = () => {
   // --- Service Worker SPA Routing ---
   useEffect(() => {
     const handleSwMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'PWA_ROUTER_NAVIGATE') {
-        console.log('[App] Received navigation command from SW:', event.data.url);
-        navigate(event.data.url);
-      }
+      if (!event.data || event.data.type !== 'PWA_ROUTER_NAVIGATE') return;
+      // Service worker hanya boleh memerintahkan navigasi internal. Deep link
+      // berasal dari payload push (tak tepercaya), jadi tolak origin lain dan
+      // skema selain path relatif.
+      const url = event.data.url;
+      if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return;
+      navigate(url);
     };
 
     if ('serviceWorker' in navigator) {

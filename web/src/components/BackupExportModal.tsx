@@ -291,7 +291,14 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
 
         {isWorking && (
           <div className="space-y-2" aria-live="polite">
-            <div className="h-1.5 w-full rounded-full bg-bg-main shadow-neu-concave overflow-hidden">
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress)}
+              aria-label={t('modals:backup_export.title', 'Buat Backup Terenkripsi')}
+              className="h-1.5 w-full rounded-full bg-bg-main shadow-neu-concave overflow-hidden"
+            >
               <div className="h-full bg-accent transition-all duration-200" style={{ width: `${progress}%` }} />
             </div>
             <p className="text-2xs font-mono uppercase tracking-widest text-text-secondary text-center">

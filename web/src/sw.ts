@@ -96,14 +96,28 @@ self.addEventListener('push', (event: PushEvent) => {
   })());
 });
 
+/**
+ * Deep link dari payload push adalah data tak tepercaya (dikirim lewat FCM,
+ * bisa berisi `https://evil.example` atau `javascript:`). SPA memanggil
+ * `navigate()` dengan nilai ini, jadi yang boleh lewat hanya path same-origin.
+ */
+function sameOriginPath(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.length === 0) return '/chat';
+  try {
+    const url = new URL(raw, self.location.origin);
+    if (url.origin !== self.location.origin) return '/chat';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return '/chat';
+  }
+}
+
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close();
 
   // [docs/43 T3] token opaque (bila ada) membawa deep link tanpa id percakapan;
   // tanpa token, buka daftar chat seperti biasa.
-  const targetPath = typeof event.notification.data?.url === 'string'
-    ? event.notification.data.url
-    : '/chat';
+  const targetPath = sameOriginPath(event.notification.data?.url);
   // Use absolute URL for openWindow to ensure correct behavior across browsers
   const targetUrl = new URL(targetPath, self.location.origin).href;
 

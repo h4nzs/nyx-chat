@@ -271,9 +271,17 @@
     }
   }
 
-  /* Heading pendek lebih enak dibaca dengan baris seimbang. */
-  h1, h2, h3 {
+  /* Heading pendek lebih enak dibaca dengan baris seimbang. Jangan pakai
+     `* { text-wrap: balance }`: algoritmanya binary search dan mahal. */
+  h1, h2, h3, h4, h5, h6 {
     text-wrap: balance;
+  }
+
+  /* Paragraf panjang: cegah satu kata menggantung di baris terakhir.
+     Aman untuk daftar chat karena mesin hanya meninjau beberapa baris
+     terakhir, dan bubble pesan jarang lebih dari tiga baris. */
+  p, blockquote, li {
+    text-wrap: pretty;
   }
 
   @supports not (scrollbar-color: auto) {
@@ -429,6 +437,11 @@ dialog.nyx-overlay:not([open]) {
 
 dialog.nyx-overlay::backdrop {
   background: transparent;
+  /* ::backdrop default `overflow: visible` bukan scroll container, jadi
+     `overscroll-behavior` diabaikan dan gestur gulir menembus ke halaman
+     di belakang dialog layar penuh. */
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 dialog.nyx-modal::backdrop {

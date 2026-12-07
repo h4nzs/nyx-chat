@@ -355,13 +355,22 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
                        !message.content?.startsWith('[') &&
                        isWithinEditWindow;
 
+    // Clipboard bisa ditolak (izin browser, dokumen tidak fokus, konteks tidak
+    // aman). Tanpa catch, promise-nya jadi unhandled rejection dan user tidak
+    // tahu salinan gagal — dan tombolnya tidak boleh dinonaktifkan.
+    const copyToClipboard = (text: string) => {
+      navigator.clipboard.writeText(text).catch(() => {
+        toast.error(t('common:actions.copy_failed'));
+      });
+    };
+
     const options = [
       { label: t('chat:actions.reply'), icon: <FiCornerUpLeft />, onClick: () => setReplyingTo(message) },
       { label: t('chat:actions.select'), icon: <FiCheckSquare />, onClick: toggleSelection },
       ...(isEditable ? [{ label: t('chat:actions.edit'), icon: <FiEdit2 />, onClick: () => setEditingMessage(message) }] : []),
-      { label: t('chat:actions.copy_text'), icon: <FiCopy />, onClick: () => navigator.clipboard.writeText(message.content || '') },
+      { label: t('chat:actions.copy_text'), icon: <FiCopy />, onClick: () => copyToClipboard(message.content || '') },
       { label: t('chat:actions.security_info'), icon: <FiShield />, onClick: () => toast(t('chat:messages.security_info')) },
-      { label: t('chat:actions.copy_id'), icon: <FiInfo />, onClick: () => navigator.clipboard.writeText(message.id) },
+      { label: t('chat:actions.copy_id'), icon: <FiInfo />, onClick: () => copyToClipboard(message.id) },
       ...(mine && !message.optimistic ? [{ label: t('chat:actions.delete'), icon: <FiTrash2 />, destructive: true, onClick: handleDelete }] : [])
     ];
 
