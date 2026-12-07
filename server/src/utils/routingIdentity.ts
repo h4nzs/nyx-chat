@@ -84,6 +84,29 @@ export interface MembershipLookup {
   };
 }
 
+/** Prisma minimal untuk penulisan keanggotaan batch (satu findMany + bulk writes). */
+export interface MembershipBatchPrisma extends MembershipPrisma {
+  userHiddenConversation: MembershipPrisma['userHiddenConversation'] & {
+    findMany(args: {
+      where: Record<string, unknown>;
+      select: { id: true; userId: true; tokenHash: true };
+    }): Promise<Array<{ id: string; userId: string | null; tokenHash: string }>>;
+    createMany(args: {
+      data: Array<{
+        userId: string;
+        conversationId: string;
+        tokenHash: string;
+        tokenEpoch: number;
+        expiresAt: Date;
+      }>;
+    }): Promise<{ count: number }>;
+    updateMany(args: {
+      where: { id: { in: string[] } };
+      data: { expiresAt: Date };
+    }): Promise<{ count: number }>;
+  };
+}
+
 /**
  * Upsert baris keanggotaan (conversation + member token) untuk seorang user.
  *
@@ -151,6 +174,88 @@ export async function upsertMembership(
       expiresAt,
     },
   })
+}
+
+/**
+ * Tulis banyak baris keanggotaan dengan beberapa query, bukan dua query per
+ * anggota. Dipakai jalur create/invite supaya grup 500 anggota tidak menghabiskan
+ * timeout transaksi interaktif Prisma (default 5 detik).
+ *
+ * Semantik `createOnly` sama dengan `upsertMembership`: token berbeda tidak
+ * menimpa baris lama, token sama memperpanjang expiry; tanpa `createOnly` baris
+ * lama dirotasi.
+ */
+export async function upsertMemberships(
+  prisma: MembershipBatchPrisma,
+  conversationId: string,
+  inputs: Array<{ userId: string; token: string; tokenEpoch?: number }>,
+  options: { createOnly?: boolean; expiresAt?: Date } = {}
+): Promise<{ created: number; extended: number; updated: number; skipped: number }> {
+  const expiresAt = options.expiresAt ?? memberTokenExpiry()
+  const unique = new Map(inputs.map((input) => [input.userId, input]))
+  const prepared = await Promise.all(Array.from(unique.values()).map(async (input) => ({
+    ...input,
+    candidates: await routingCandidates(input.userId),
+    tokenHash: hashGroupToken(input.token),
+  })))
+  if (prepared.length === 0) return { created: 0, extended: 0, updated: 0, skipped: 0 }
+
+  const existing = await prisma.userHiddenConversation.findMany({
+    where: {
+      conversationId,
+      userId: { in: prepared.flatMap((item) => item.candidates) },
+    },
+    select: { id: true, userId: true, tokenHash: true },
+  })
+  const byRoutingId = new Map<string, { id: string; tokenHash: string }>()
+  for (const row of existing) {
+    if (row.userId) byRoutingId.set(row.userId, { id: row.id, tokenHash: row.tokenHash })
+  }
+
+  const toCreate: Array<{
+    userId: string; conversationId: string; tokenHash: string; tokenEpoch: number; expiresAt: Date;
+  }> = []
+  const extendIds: string[] = []
+  const toRotate: Array<{ id: string; tokenHash: string; tokenEpoch: number }> = []
+  let skipped = 0
+
+  for (const item of prepared) {
+    const row = item.candidates.map((candidate) => byRoutingId.get(candidate)).find(Boolean)
+    if (!row) {
+      toCreate.push({
+        userId: item.candidates[0]!,
+        conversationId,
+        tokenHash: item.tokenHash,
+        tokenEpoch: item.tokenEpoch ?? 0,
+        expiresAt,
+      })
+      continue
+    }
+    if (options.createOnly) {
+      if (row.tokenHash === item.tokenHash) extendIds.push(row.id)
+      else skipped += 1
+      continue
+    }
+    toRotate.push({ id: row.id, tokenHash: item.tokenHash, tokenEpoch: item.tokenEpoch ?? 0 })
+  }
+
+  if (toCreate.length > 0) {
+    await prisma.userHiddenConversation.createMany({ data: toCreate })
+  }
+  if (extendIds.length > 0) {
+    await prisma.userHiddenConversation.updateMany({
+      where: { id: { in: extendIds } },
+      data: { expiresAt },
+    })
+  }
+  for (const row of toRotate) {
+    await prisma.userHiddenConversation.update({
+      where: { id: row.id },
+      data: { tokenHash: row.tokenHash, tokenEpoch: row.tokenEpoch, expiresAt },
+    })
+  }
+
+  return { created: toCreate.length, extended: extendIds.length, updated: toRotate.length, skipped }
 }
 
 /**
@@ -293,4 +398,19 @@ export async function deleteMembership(
     where: { userId: { in: candidates }, conversationId: input.conversationId },
   })
   return result.count
+}
+
+/**
+ * Hapus baris keanggotaan lalu jalankan notifikasi. Urutan ini disengaja:
+ * kegagalan DB tidak boleh memberi tahu klien bahwa user sudah keluar padahal
+ * barisnya masih memberi akses.
+ */
+export async function removeMembershipAndNotify(
+  prisma: MembershipPrisma,
+  input: { userId: string; conversationId: string },
+  notify: () => Promise<void>
+): Promise<number> {
+  const removed = await deleteMembership(prisma, input)
+  await notify()
+  return removed
 }

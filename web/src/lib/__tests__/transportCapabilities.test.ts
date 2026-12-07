@@ -314,8 +314,8 @@ describe('paritas jalur WT ↔ WSS (audit 2026-10-18)', () => {
     // Sidecar: frame 0x07 ditulis sebelum koneksi ditutup (dulu hanya close).
     // [audit D5] Bentuk frame hidup di crate lib (`protocol::kick_frame`), bukan
     // dua salinan inline; `main.rs` hanya memanggilnya lalu menutup koneksi.
-    expect(sidecar).toMatch(/let frame = kick_frame\(&payload_kick\);/);
-    expect(sidecar).toMatch(/let _ = stream\.finish\(\)\.await;[\s\S]{0,120}conn_kick\.close\(1000u32\.into\(\), b"Kicked by server"\)/);
+    expect(sidecar).toMatch(/fn spawn_kick[\s\S]*?let frame = kick_frame\(&payload\);[\s\S]*?write_all\(&frame\)[\s\S]*?finish\(\)[\s\S]*?conn\.close\(1000u32\.into\(\), b"Kicked by server"\)/);
+    expect(sidecar).toMatch(/spawn_kick\(conn\.clone\(\), payload_bytes\.clone\(\)\)/);
     expect(sidecarProtocol).toMatch(/pub const KICK_OPCODE: u8 = 0x07;/);
     expect(sidecarProtocol).toMatch(/pub fn kick_frame\(payload: &\[u8\]\) -> Vec<u8>/);
     expect(sidecarProtocol).toMatch(/frame\.push\(KICK_OPCODE\);/);

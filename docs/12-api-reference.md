@@ -59,7 +59,6 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 |---|---|---|
 | GET | `/me` | Own profile (opaque encryptedProfile) |
 | PUT | `/me` | Update `{encryptedProfile?, autoDestructDays?}` → returns updated user + emits `user:updated` |
-| PUT | `/me/keys` | Update device public keys: `{pqPublicKey, signingKeyV2, encryptedPrivateKeys?, usernameHash?}` (invalidates key caches). `encryptedPrivateKeys?` = salinan bundle kunci privat terenkripsi password; `usernameHash?` = identifier mentah Argon2id untuk entri log KT saat kunci berubah (`docs/32` §32.7) |
 | POST | `/me/complete-onboarding` | Set `hasCompletedOnboarding` |
 | POST | `/me/logout` | Revoke own refresh token, clear cookies |
 | DELETE | `/me` | Delete account (`{password}`) → hapus semua objek R2 lewat ledger `UploadedObject` + backup awan, lalu KICK. Daftar key tidak lagi diterima dari klien |

@@ -46,9 +46,12 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
     }
 
     // [FIX] Cek status verifikasi pengguna
-    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { isVerified: true, subscriptionTier: true } });
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { isVerified: true, subscriptionTier: true, deletionStartedAt: true } });
     if (!user?.isVerified) {
         return res.status(403).json({ error: 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot upload files.' });
+    }
+    if (user.deletionStartedAt) {
+        return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' });
     }
 
     const allowedFolders = ['avatars', 'attachments', 'groups']
@@ -110,6 +113,18 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       folder: targetFolder,
       deleteAt,
     })
+
+    // [AUDIT account-delete race] Penanda bisa dipasang SETELAH pemeriksaan di
+    // awal request. Baca ulang setelah baris ledger ditulis; bila akun sedang
+    // dihapus, buang baris itu supaya purge tidak melewatkan objek baru.
+    const deletion = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { deletionStartedAt: true },
+    });
+    if (!deletion || deletion.deletionStartedAt) {
+      await prisma.uploadedObject.deleteMany({ where: { objectKey: key } });
+      return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' });
+    }
 
     // [FIX] Force Content-Type to octet-stream because file is ENCRYPTED
     // We pass both urlTtl (link expiry) and deleteAt (file metadata expiry)

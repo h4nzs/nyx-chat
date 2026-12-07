@@ -125,6 +125,31 @@ test('purgeUserObjects menghapus objek dalam batch ≤1000 lalu baris ledger', a
   assert.equal(rows.length, 1, 'hanya baris user lain yang tersisa');
 });
 
+test('purgeUserObjects menangkap baris yang disisipkan setelah fetch (tanpa blob yatim)', async () => {
+  const ownerTag = await routingIdentity('u-han');
+  const rows: Row[] = [{ ownerTag, objectKey: 'attachments/old', folder: 'attachments' }];
+  const { db } = makeDb(rows);
+  const objectBatches: string[][] = [];
+  let injected = false;
+  const originalDeleteMany = db.uploadedObject.deleteMany;
+  db.uploadedObject.deleteMany = async (args) => {
+    const result = await originalDeleteMany(args);
+    if (!injected) {
+      injected = true;
+      rows.push({ ownerTag, objectKey: 'attachments/late', folder: 'attachments' });
+    }
+    return result;
+  };
+
+  const count = await purgeUserObjects(db, 'u-han', async (keys) => {
+    objectBatches.push(keys);
+  });
+
+  assert.equal(count, 2, 'baris yang muncul di tengah purge tetap ikut dihitung');
+  assert.deepEqual(objectBatches, [['attachments/old'], ['attachments/late']]);
+  assert.equal(rows.length, 0, 'tidak ada baris ledger yang tertinggal setelah baris barunya dihapus');
+});
+
 test('kegagalan R2 tidak menghapus baris ledger (retry masih menemukan objek)', async () => {
   const ownerTag = await routingIdentity('u-han');
   const rows: Row[] = [{ ownerTag, objectKey: 'attachments/a', folder: 'attachments' }];

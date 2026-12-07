@@ -60,7 +60,7 @@ export const KT_USERNAME_HASH_BYTES = 32;
  *   - `KT_KEY_VERSION_REGISTRATION` — pendaftaran akun (`POST /auth/register`).
  *   - `KT_KEY_VERSION_RECOVERY` — pemulihan akun (`POST /auth/recover`).
  *   - `KT_KEY_VERSION_ROTATION` — kunci identitas berubah di luar kedua alur itu:
- *     upload bundle (`POST /keys/prekey-bundle`), `PUT /users/me/keys`, dan
+ *     upload bundle (`POST /keys/prekey-bundle`) dan
  *     re-sync kunci saat login (`POST /auth/login`) — lihat `utils/ktIdentityLog.ts`.
  *
  * Perubahan kunci tetap TERtulis walau labelnya sama: idempotensi dedupe

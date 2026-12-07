@@ -44,6 +44,8 @@ import {
   PQ_V2_DOMAINS,
 } from '@nyx/shared'
 import { verifyMlDsaSignature } from '../utils/mlDsa.js'
+// [AUDIT PIR stale] Bundle upload mengubah kunci yang masuk record PIR.
+import { markPirSnapshotDirty } from '../pir/dirty.js'
 
 // === Kuota harian konsumsi OTPK per pasangan (requester, target) ===
 // Lua INCR+EXPIRE atomik — pola yang sama dengan limiter lain di repo.
@@ -200,6 +202,11 @@ router.post(
           signingKeyV2: signingKeyV2Buf,
         });
       }
+
+      // [AUDIT PIR stale] Record PIR memuat `Device.pqPublicKey`/
+      // `signingKeyV2`; tanpa penanda ini pencarian mengembalikan kunci lama
+      // sampai ada penulisan lain atau snapshot harian.
+      void markPirSnapshotDirty('prekey-bundle')
 
       res.status(201).json({ message: 'Pre-key bundle updated successfully.' });
 

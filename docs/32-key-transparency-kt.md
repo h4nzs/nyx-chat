@@ -185,10 +185,11 @@ dalam 1 jam). Keduanya tidak menyala pada instance sepi.
    byte dan nilainya harus bertahan antar-restart (butuh kolom DB baru —
    perubahan skema, `docs/28`).
 
-   **Jalur rotasi SUDAH menulis ke log (2026-10-17).** Tiga jalur yang menimpa
-   `Device.publicKey` — `POST /keys/prekey-bundle` (`routes/keys.ts`),
-   `PUT /users/me/keys` (`routes/users.ts`), dan re-sync kunci
-   `POST /auth/login` (`routes/auth.ts`) — memakai `utils/ktIdentityLog.ts`:
+   **Jalur rotasi SUDAH menulis ke log (2026-10-17).** Dua jalur yang menimpa
+   `Device.publicKey` — `POST /keys/prekey-bundle` (`routes/keys.ts`) dan
+   re-sync kunci `POST /auth/login` (`routes/auth.ts`) — memakai
+   `utils/ktIdentityLog.ts`. `PUT /users/me/keys` dihapus 2026-12-07 karena
+   menerima kunci tanpa bukti ML-DSA dan menduplikasi jalur bundle:
 
    - **Penyaring:** entri hanya ditulis bila material identitas benar-benar
      berubah (`identityKeysChanged`). Upload ulang bundle yang sama (auto-heal,

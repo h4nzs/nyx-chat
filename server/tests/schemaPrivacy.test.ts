@@ -119,7 +119,8 @@ test('D6/D7: identifier ber-entropi rendah di-index dengan pepper env', () => {
   assert.doesNotMatch(secrets, /prisma/i, 'helper tidak boleh menyentuh DB (kalau tidak, pepper bocor lewat dump)');
 
   assert.match(read('../src/routes/auth.ts'), /usernameHash: pepperedIdentifier\(usernameHash\)/, 'blind index username ter-pepper');
-  assert.match(read('../src/routes/users.ts'), /pepperedIdentifier\(_fp\)/, 'fingerprint device ter-index');
+  assert.match(read('../src/routes/auth.ts'), /indexDeviceFingerprint\(req\.headers\['x-nyx-fingerprint'\]\)/, 'fingerprint device di-index lewat helper');
+  assert.match(read('../src/routes/auth.ts'), /function indexDeviceFingerprint[\s\S]*pepperedIdentifier\(/, 'fingerprint device ter-pepper');
 
   const envExample = read('../.env.example');
   assert.match(envExample, /NYX_AT_REST_PEPPER=/, 'server/.env.example mendokumentasikan pepper');

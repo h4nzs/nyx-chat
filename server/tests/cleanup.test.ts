@@ -34,6 +34,7 @@ interface Recorder {
   ledgerFindWhere?: Where;
   ledgerWhere?: Where;
   userFindWhere?: Where;
+  markedUserIds: string[];
   deletedUserIds: string[];
   purgeCalls: string[];
 }
@@ -52,7 +53,7 @@ interface FakeOptions {
 }
 
 function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
-  const rec: Recorder = { deletedUserIds: [], purgeCalls: [] };
+  const rec: Recorder = { markedUserIds: [], deletedUserIds: [], purgeCalls: [] };
 
   const db: CleanupDb = {
     refreshToken: {
@@ -76,6 +77,11 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
       },
       async updateMany(args) {
         if (options.failStep === 'subscription') throw new Error('user table tidak ada');
+        const data = args.data as { deletionStartedAt?: Date };
+        if (data?.deletionStartedAt) {
+          rec.markedUserIds.push((args.where as { id: string }).id);
+          return { count: 1 };
+        }
         rec.subscriptionWhere = args.where as Where;
         return { count: options.subscriptions ?? 0 };
       },
@@ -249,6 +255,7 @@ test('runCleanup: dead man switch hanya untuk akun yang lewat tenggat', async ()
 
   assert.equal(report.accounts, 1);
   assert.deepEqual(purged, ['user-due']);
+  assert.deepEqual(rec.markedUserIds, ['user-due'], 'presign harus ditolak sejak purge dimulai');
   assert.deepEqual(rec.deletedUserIds, ['user-due']);
   // Hanya kandidat ber-`autoDestructDays` yang pernah dibaca.
   assert.deepEqual(rec.userFindWhere, { autoDestructDays: { not: null } });

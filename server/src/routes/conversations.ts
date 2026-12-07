@@ -19,7 +19,8 @@ import { identityTag } from '../utils/redisIdentity.js'
 import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
 import { messageTimeBucket } from '../utils/temporalBucket.js'
 import {
-  upsertMembership, deleteMembership, type MembershipPrisma
+  upsertMemberships, deleteMembership, removeMembershipAndNotify,
+  type MembershipPrisma, type MembershipBatchPrisma
 } from '../utils/routingIdentity.js'
 import type { Conversation } from '@nyx/shared'
 // [BUGFIX 2026-10-16] Skema body pembuatan percakapan dipindah ke
@@ -29,6 +30,7 @@ import type { Conversation } from '@nyx/shared'
 import {
   addParticipantsBodySchema,
   createConversationBodySchema,
+  missingDeliveryTokens,
   removeParticipantBodySchema,
   updateConversationDetailsBodySchema,
 } from '../utils/conversationSchemas.js'
@@ -163,6 +165,28 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       deliveryTokens?: Record<string, string>;
     }
 
+    // Setiap peserta (termasuk pembuat) harus punya token; tanpa baris token,
+    // penerima melihat grup tetapi tidak bisa membaca/sync (phantom member).
+    const allUserIds = Array.from(new Set([...userIds, creatorId]))
+    if (missingDeliveryTokens(allUserIds, deliveryTokens).length > 0) {
+      return res.status(400).json({ error: 'DELIVERY_TOKEN_REQUIRED' });
+    }
+    const deliveryTokenMap = deliveryTokens ?? {};
+
+    // [AUDIT group quota] Validasi murah HARUS mendahului INCR: percobaan grup
+    // yang cacat (mis. klien lupa adminSecretHash) tidak boleh memakan jatah
+    // harian user yang belum terverifikasi.
+    const rawAdminSecretHash = req.body.adminSecretHash;
+    if (isGroup === true && typeof rawAdminSecretHash !== 'string') {
+      return res.status(400).json({ error: 'adminSecretHash required for groups' });
+    }
+    const adminSecretHash = typeof rawAdminSecretHash === 'string' && isGroup === true
+      ? rawAdminSecretHash
+      : null;
+    if (adminSecretHash !== null && !/^[a-f0-9]{64}$/.test(adminSecretHash)) {
+      return res.status(400).json({ error: 'Invalid adminSecretHash format' });
+    }
+
     const today = new Date().toISOString().split('T')[0];
     // INCR+EXPIRE atomik (Lua) — mencegah key hidup selamanya bila proses mati di antaranya
     const sandboxCount = Number(await redisClient.eval(`
@@ -178,29 +202,11 @@ return current
       return res.status(403).json({ error: 'SANDBOX_LIMIT: Unverified users can only create 3 new chats per day.' });
     }
 
-    const allUserIds = Array.from(new Set([...userIds, creatorId]))
-    
     // [docs/28 Tier 0 — D3] Token grup tetap dibuat & dikirim ke pembuat (dia
     // menyimpannya di encryptedMetadata), tapi server HANYA menyimpan hash-nya
     // (pola adminSecretHash) — dump DB tidak bisa lagi dipakai untuk ikut bicara
     // di grup. Bandingkan lewat credentialTokenMatches (hash-only).
     const authSecret = newOpaqueToken();
-    // [26.9 RBAC] Creator-generated admin capability token dikirim sebagai HASH
-    // (SHA-256 hex) — token asli tidak pernah menyentuh server; ia di-seal
-    // pairwise ke device creator + admin lain oleh klien.
-    // [2026-10 legacy purge] WAJIB untuk grup: dulu boleh null (grup pra-RBAC
-    // memakai bypass di isAdminTokenValid), dan celah itu membuat grup tanpa
-    // proteksi admin bisa lahir. Klien sekarang selalu mengirimnya pada create.
-    const rawAdminSecretHash = req.body.adminSecretHash;
-    if (isGroup === true && typeof rawAdminSecretHash !== 'string') {
-      return res.status(400).json({ error: 'adminSecretHash required for groups' });
-    }
-    const adminSecretHash = typeof rawAdminSecretHash === 'string' && isGroup === true
-      ? rawAdminSecretHash
-      : null;
-    if (adminSecretHash !== null && !/^[a-f0-9]{64}$/.test(adminSecretHash)) {
-      return res.status(400).json({ error: 'Invalid adminSecretHash format' });
-    }
     
     let newConversation;
     try {
@@ -261,6 +267,21 @@ return current
             })),
           });
         }
+
+        // [T3b TOKEN-FIRST] Baris keanggotaan ditulis di transaksi yang sama
+        // dengan conversation. Kegagalan tulis = seluruh pembuatan gagal; jangan
+        // pernah mengembalikan 201 untuk anggota yang tidak bisa membaca grup.
+        // Batch (findMany + createMany) supaya 500 anggota tidak menembus timeout
+        // transaksi interaktif Prisma.
+        await upsertMemberships(
+          tx as unknown as MembershipBatchPrisma,
+          convo.id,
+          allUserIds.map((uid) => ({
+            userId: uid,
+            token: deliveryTokenMap[uid]!,
+            tokenEpoch: convo.groupEpoch ?? 0,
+          })),
+        )
         return convo;
       });
     } catch (dbError) {
@@ -276,26 +297,7 @@ return current
 
     // PUSH creation event to userIds passed in the body
     await emitEventToUsers(allUserIds.filter(uid => uid !== creatorId), 'conversation:new', safeConversation);
-    
-    // Register membership rows for offline recipients.
-    // [T3b TOKEN-FIRST] Baris keanggotaan kunci POSISI TOKEN; userId hanya
-    // routing-only. Anggota tanpa token (klien lama) TIDAK didaftarkan —
-    // mereka menemukan percakapan via pesan relay berikutnya yang membawa
-    // token (handleChatMessage targetDeliveryTokens).
-    // [AUDIT P18-03] Termasuk PEMBUAT: bukti peserta untuk gate baca tidak
-    // boleh bergantung pada `initialSession` best-effort (grup tidak mengirimnya
-    // sama sekali). Klien kini mengirim token untuk dirinya sendiri; baris
-    // ditulis sebelum respons supaya pembuat langsung bisa membaca.
-    await Promise.all(allUserIds.map(async (uid) => {
-        const token = deliveryTokens?.[uid];
-        if (!token) return;
-        // [docs/28 Tier 1.2] kolom userId berisi routing identity ter-seal.
-        await upsertMembership(prisma as unknown as MembershipPrisma, {
-            userId: uid, conversationId: newConversation.id, token,
-            tokenEpoch: newConversation.groupEpoch ?? 0
-        }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
-    }));
-    
+
     res.status(201).json({ ...safeConversation, unreadCount: 0 })
   } catch (error) {
     next(error)
@@ -360,11 +362,22 @@ router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySche
 
 router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }), async (req, res, next) => {
   const { id: conversationId } = req.params as { id: string };
-  const { userIds } = req.body;
+  const { userIds, deliveryTokens } = req.body as {
+    userIds: string[];
+    deliveryTokens?: Record<string, string>;
+  };
+  const requestedUserIds = Array.from(new Set(userIds));
 
   // [docs/30 WS-G(4)] 404 conversation hilang → 403 tanpa/salah X-Group-Token.
   const memberGate = await authorizeMemberMutation(groupDb, conversationId, req.headers as Record<string, unknown>);
   if (!memberGate.ok) return res.status(memberGate.status).json({ error: memberGate.error });
+
+  // Jangan 201 + event untuk user yang tidak punya baris token: klien akan
+  // menampilkan anggota yang tidak bisa membaca/sync grup.
+  if (missingDeliveryTokens(requestedUserIds, deliveryTokens).length > 0) {
+    return res.status(400).json({ error: 'DELIVERY_TOKEN_REQUIRED' });
+  }
+  const deliveryTokenMap = deliveryTokens!;
   // [BUGFIX 2026-10-01] JANGAN pass record parsial (select: authSecret saja) ke
   // toConversation — Date.toISOString(undefined) meledak "Invalid time value"
   // → 500 saat add participant. Broadcast pakai payload minimal (Opaque
@@ -377,22 +390,31 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
 
   // [T3b TOKEN-FIRST] Membership rows for the NEW members: token-keyed
   // (inviter-issued), userId routing-only. Same contract as POST /conversations.
-  const deliveryTokens = req.body.deliveryTokens as Record<string, string> | undefined;
-  if (Array.isArray(userIds)) {
-    // [AUDIT P18-03] Ditunggu sebelum `conversation:new` dikirim: gate baca grup
-    // memakai baris ini, dan anggota baru bisa fetch pesan tepat setelah event.
-    await Promise.all(userIds.map(async (uid) => {
-      const token = deliveryTokens?.[uid];
-      if (!token) return;
-      // [docs/28 Tier 1.2] kolom userId berisi routing identity ter-seal.
-      await upsertMembership(prisma as unknown as MembershipPrisma, {
-        userId: uid, conversationId, token,
-        tokenEpoch: currentConv?.groupEpoch ?? 0
-      }).catch((e: unknown) => console.warn('[OpaqueMailbox] Failed to upsert UserHiddenConversation:', e));
-    }));
+  // [AUDIT token overwrite] `createOnly` WAJIB: token yang dikirim ke endpoint
+  // invite hanya boleh membuat baris baru, bukan mengganti token anggota yang
+  // sudah ada. Tanpa ini satu anggota bisa memutus sync/mailbox anggota lain.
+  // Transaksi membuat semua baris baru commit bersama; kegagalan = 503, bukan
+  // 201 yang menyembunyikan anggota tanpa akses. Batch memakai satu findMany +
+  // satu createMany, bukan dua query per anggota (timeout 500 anggota).
+  try {
+    await prisma.$transaction(async (tx) => {
+      await upsertMemberships(
+        tx as unknown as MembershipBatchPrisma,
+        conversationId,
+        requestedUserIds.map((uid) => ({
+          userId: uid,
+          token: deliveryTokenMap[uid]!,
+          tokenEpoch: currentConv?.groupEpoch ?? 0,
+        })),
+        { createOnly: true },
+      );
+    });
+  } catch (error) {
+    console.error('[OpaqueMailbox] Failed to write participant memberships:', error);
+    throw new ApiError(503, 'PARTICIPANT_MEMBERSHIP_UNAVAILABLE');
   }
 
-  for (const uid of userIds) {
+  for (const uid of requestedUserIds) {
       await emitEventToUser(uid, 'conversation:new', safeConv);
   }
   
@@ -417,10 +439,6 @@ router.delete('/:id/participants/:userId', zodValidate({ body: removeParticipant
   // [E2E groupLifecycle 2026-11-05] DELETE tanpa body membuat `req.body`
   // undefined; akses properti langsung = TypeError → 500 pada kick yang sah.
   const removeRecipients = req.body?.targetRecipients as string[] | undefined;
-  if (Array.isArray(removeRecipients) && removeRecipients.length > 0) {
-    await emitEventToUsers(removeRecipients, 'conversation:participant_removed', { conversationId: asConversationId(conversationId), userId: asUserId(userId) });
-    await emitEventToUsers(removeRecipients, 'group:participants_changed', { conversationId: asConversationId(conversationId) });
-  }
   // [T3b + docs/37 §37.3.4] Revocation dua lapis dalam SATU transaksi:
   // (1) baris member token target dihapus → sync/routing langsung mati;
   // (2) epoch grup naik + token grup dirotasi → token era lama tidak sah lagi
@@ -430,6 +448,12 @@ router.delete('/:id/participants/:userId', zodValidate({ body: removeParticipant
     await deleteMembership(tx as unknown as MembershipPrisma, { userId, conversationId });
     return next;
   });
+  // Event removal baru setelah baris benar-benar terhapus + token dirotasi;
+  // kalau transaksi gagal, klien tidak boleh melihat "removed" palsu.
+  if (Array.isArray(removeRecipients) && removeRecipients.length > 0) {
+    await emitEventToUsers(removeRecipients, 'conversation:participant_removed', { conversationId: asConversationId(conversationId), userId: asUserId(userId) });
+    await emitEventToUsers(removeRecipients, 'group:participants_changed', { conversationId: asConversationId(conversationId) });
+  }
   // [BUGFIX 2026-10-18] Kick ≠ hapus permanen. `reason: 'removed'` memberi tahu
   // klien bahwa riwayat lokal (pesan + kunci era) HARUS dipertahankan: klien
   // lama mengabaikan field ini (perilaku lama), klien baru menyembunyikan chat
@@ -454,23 +478,26 @@ router.delete('/:id/leave', async (req, res, next) => {
   const leaveGate = await authorizeMemberLeave(groupDb, conversationId, req.headers as Record<string, unknown>, userId);
   if (!leaveGate.ok) return res.status(leaveGate.status).json({ error: leaveGate.error });
 
-  // Opaque Mailbox: notify explicit targetRecipients passed from client
+  // Opaque Mailbox: notify explicit targetRecipients passed from client. Event
+  // dikirim SETELAH baris terhapus — kegagalan delete tidak boleh terlihat
+  // seperti leave yang sukses di klien lain.
   const leaveRecipients = req.body?.targetRecipients as string[] | undefined;
-  if (Array.isArray(leaveRecipients) && leaveRecipients.length > 0) {
-    await emitEventToUsers(leaveRecipients, 'conversation:participant_removed', { conversationId: asConversationId(conversationId), userId: asUserId(userId) });
-    await emitEventToUsers(leaveRecipients, 'group:participants_changed', { conversationId: asConversationId(conversationId) });
-  }
   // [T3b] Leave = revoke own delivery token.
   // [BUG 2026-11-10] Dulu fire-and-forget: 204 dikirim sebelum baris keanggotaan
   // benar-benar terhapus. Pemanggil (klien, dan E2E groupLifecycle) langsung
   // memanggil purge, yang menghitung baris `userHiddenConversation` — masih ada
   // → 409 MEMBERS_REMAIN padahal semua anggota sudah keluar (run 42784148182).
   // 204 sekarang berarti baris sudah benar-benar hilang.
-  try {
-    await deleteMembership(prisma as unknown as MembershipPrisma, { userId, conversationId });
-  } catch (e: unknown) {
-    console.warn('[T3b] Failed to revoke delivery token:', e);
-  }
+  await removeMembershipAndNotify(
+    prisma as unknown as MembershipPrisma,
+    { userId, conversationId },
+    async () => {
+      if (Array.isArray(leaveRecipients) && leaveRecipients.length > 0) {
+        await emitEventToUsers(leaveRecipients, 'conversation:participant_removed', { conversationId: asConversationId(conversationId), userId: asUserId(userId) });
+        await emitEventToUsers(leaveRecipients, 'group:participants_changed', { conversationId: asConversationId(conversationId) });
+      }
+    },
+  );
   res.status(204).end();
 });
 

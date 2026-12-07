@@ -45,6 +45,10 @@ model User {
   updatedAt        DateTime  @default(now())
   role             String    @default("USER")
   bannedAt         DateTime?
+  // [AUDIT account-delete race] Penanda dua fase: diisi SEBELUM purge objek.
+  // Presign upload menolak akun yang sedang dihapus, dan purge mengulang sampai
+  // tidak ada baris baru, supaya blob tidak tertinggal setelah user dihapus.
+  deletionStartedAt DateTime?
   // [docs/43 §43.16.4 R3] Dulu teks bebas — bisa memuat kutipan laporan/PII
   // di dump. Sekarang enum: server tidak pernah menyimpan kalimat operator.
   banReason        BanReason?

@@ -384,8 +384,8 @@ yang masih unstable (`error[E0658]`).
   `server/tests/ktIdentityLog.test.ts` untuk jalur rotasi, plus satu penulisan
   nyata ke layanan log v2 (`KT_V2_SERVER_URL` → `nyx-kt-query-v2`; log v1
   pensiun, `docs/38`). Yang **belum** ada test perilaku
-  end-to-end: handler route rotasi (`/keys/prekey-bundle`, `/users/me/keys`,
-  `/login`) tidak dijalankan dengan Prisma/Redis — yang diuji adalah modul penulis
+  end-to-end: handler route rotasi (`/keys/prekey-bundle`, `/login`) tidak
+  dijalankan dengan Prisma/Redis — yang diuji adalah modul penulis
   + guard sumber bahwa ketiga jalur memanggilnya (`docs/32` §32.7 poin 2), dan
   sisi klien (penyimpanan identifier ter-seal + pelampirannya di body bundle)
   lewat `web/src/lib/__tests__/ktIdentifierStorage.test.ts`.

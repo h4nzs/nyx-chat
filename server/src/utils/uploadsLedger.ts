@@ -105,14 +105,32 @@ export async function purgeUserObjects(
   deleteObjects: ObjectDeleter = defaultDeleteObjects
 ): Promise<number> {
   const ownerTags = await routingCandidates(userId)
-  const rows = await db.uploadedObject.findMany({
-    where: { ownerTag: { in: ownerTags } },
-    select: { objectKey: true },
-  })
-  const keys = validKeys(rows.map((row) => row.objectKey))
-  for (const batch of batches(keys)) await deleteObjects(batch)
-  const deleted = await db.uploadedObject.deleteMany({ where: { ownerTag: { in: ownerTags } } })
-  return deleted.count
+  let deletedCount = 0
+
+  // [AUDIT account-delete race] Hapus hanya baris yang objectKey-nya sudah
+  // dibaca pada pass ini, lalu ulangi. Presign yang menyisip di antara baca dan
+  // tulis tidak ikut terhapus dari ledger sebelum blob-nya dihapus; pass
+  // berikutnya melihat baris baru itu. `deleteMany` by ownerTag lama bisa
+  // menghapus baris baru tanpa menghapus blob-nya (yatim permanen).
+  for (;;) {
+    const rows = await db.uploadedObject.findMany({
+      where: { ownerTag: { in: ownerTags } },
+      select: { objectKey: true },
+    })
+    if (rows.length === 0) break
+
+    const keys = validKeys(rows.map((row) => row.objectKey))
+    if (keys.length === 0) break
+    for (const batch of batches(keys)) await deleteObjects(batch)
+
+    const deleted = await db.uploadedObject.deleteMany({ where: { objectKey: { in: keys } } })
+    if (deleted.count === 0) {
+      throw new Error('LEDGER_DELETE_MADE_NO_PROGRESS')
+    }
+    deletedCount += deleted.count
+  }
+
+  return deletedCount
 }
 
 /**

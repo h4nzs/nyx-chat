@@ -331,7 +331,7 @@ test('live: entri rotasi masuk ke binary KT (opt-in NYX_KT_LIVE_WRITE=1)', { ski
 });
 
 /**
- * Guard sumber: tiga jalur yang menimpa `Device.publicKey` harus memanggil
+ * Guard sumber: dua jalur yang menimpa `Device.publicKey` harus memanggil
  * penulis rotasi (bukan hanya mencatat niat di dokumen), dan panggilannya
  * fire-and-forget (`void`) supaya log tidak menahan respons.
  */
@@ -352,11 +352,10 @@ test('guard: penulisan live hanya dengan opt-in eksplisit', () => {
   }
 });
 
-test('wiring: tiga jalur rotasi memanggil penulis log (fire-and-forget)', () => {
+test('wiring: dua jalur rotasi memanggil penulis log (fire-and-forget)', () => {
   const routes: Array<[string, string]> = [
     ['../src/routes/auth.ts', 'login (re-sync kunci lokal)'],
     ['../src/routes/keys.ts', 'POST /keys/prekey-bundle'],
-    ['../src/routes/users.ts', 'PUT /users/me/keys'],
   ];
 
   for (const [file, label] of routes) {

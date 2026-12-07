@@ -24,6 +24,10 @@ import {
 } from './storageFull';
 
 const DB_NAME = '/nyx-messages.sqlite3';
+/** Database sementara yang ditulis penuh sebelum database lama disentuh. */
+const RESTORE_DB_NAME = '/nyx-messages.restore.sqlite3';
+/** Salinan database lama untuk rollback bila swap gagal. */
+const PREVIOUS_DB_NAME = '/nyx-messages.previous.sqlite3';
 const MAX_PRUNE_ATTEMPTS = 4;
 const READ_AHEAD = 32;
 
@@ -72,13 +76,21 @@ export async function readSqliteBackup(): Promise<SqliteBackupDump> {
   return { key, kv: kvRows, messages: await active.listAll() };
 }
 
-async function deleteSqliteOpfsDatabase(): Promise<void> {
+async function opfsRoot(): Promise<FileSystemDirectoryHandle> {
   if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
     throw new Error('OPFS tidak tersedia untuk restore SQLite');
   }
-  const root = await navigator.storage.getDirectory();
-  const name = DB_NAME.replace(/^\//, '');
-  for (const entry of [name, `${name}-journal`, `${name}-wal`, `${name}-shm`]) {
+  return navigator.storage.getDirectory();
+}
+
+function opfsName(name: string): string {
+  return name.replace(/^\//, '');
+}
+
+async function deleteSqliteOpfsDatabase(name = DB_NAME): Promise<void> {
+  const root = await opfsRoot();
+  const base = opfsName(name);
+  for (const entry of [base, `${base}-journal`, `${base}-wal`, `${base}-shm`]) {
     try {
       await root.removeEntry(entry);
     } catch (error) {
@@ -87,10 +99,37 @@ async function deleteSqliteOpfsDatabase(): Promise<void> {
   }
 }
 
+async function opfsFileExists(name: string): Promise<boolean> {
+  const root = await opfsRoot();
+  try {
+    await root.getFileHandle(opfsName(name));
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'NotFoundError') return false;
+    throw error;
+  }
+}
+
+async function copySqliteOpfsDatabase(from: string, to: string): Promise<void> {
+  const root = await opfsRoot();
+  const source = await root.getFileHandle(opfsName(from));
+  const target = await root.getFileHandle(opfsName(to), { create: true });
+  const bytes = await (await source.getFile()).arrayBuffer();
+  const writable = await target.createWritable();
+  try {
+    await writable.write(bytes);
+  } finally {
+    await writable.close();
+  }
+}
+
 /**
  * Tulis dump backup ke database SQLite **baru** memakai kunci dari arsip.
- * Database lama dihapus setelah seluruh baris divalidasi; kegagalan sebelum
- * titik itu tidak menyentuh apa pun.
+ *
+ * [AUDIT restore data loss] Database lama TIDAK dihapus sebelum database baru
+ * selesai ditulis dan diverifikasi. Urutannya: tulis ke DB sementara → verifikasi
+ * jumlah baris → cadangkan DB lama → swap → persist kunci. Kegagalan sebelum
+ * swap tidak menyentuh DB lama; kegagalan saat swap mengembalikan cadangan.
  *
  * Restore berjalan sebelum vault terbuka, jadi kunci tidak bisa diturunkan dari
  * masterSeed. Kunci dari `sqliteMeta` hanya bisa dibaca setelah arsip lolos AEAD
@@ -119,11 +158,18 @@ export async function restoreSqliteBackup(
   }
 
   await closeSqliteMessages();
-  await deleteSqliteOpfsDatabase();
-
   let active: SqliteWorkerClient | null = null;
+  let oldBackedUp = false;
+  let swapStarted = false;
+  // Setelah kunci baru tersimpan, database baru adalah keadaan yang benar.
+  // Kegagalan membersihkan file sementara TIDAK boleh memicu rollback ke DB
+  // lama, karena kunci yang tersimpan sudah kunci baru (SQLITE_NOTADB).
+  let committed = false;
+
   try {
-    active = await SqliteWorkerClient.open({ key: key.slice(), dbName: DB_NAME });
+    // 1. Tulis + verifikasi DB sementara. Kegagalan di sini tidak menyentuh DB lama.
+    await deleteSqliteOpfsDatabase(RESTORE_DB_NAME);
+    active = await SqliteWorkerClient.open({ key: key.slice(), dbName: RESTORE_DB_NAME });
     await initializeStorageSchema(active);
     const nextKv = createSqliteKvStore(active);
     const nextStore = createSqliteMessageStore(active);
@@ -131,23 +177,69 @@ export async function restoreSqliteBackup(
     for (const item of kvRows) await nextKv.put(item);
     await nextStore.clear();
     await nextStore.bulkPut(messageRows);
-    // Database baru memakai kunci dari arsip; tanpa ini reload berikutnya
-    // membuka DB dengan kunci perangkat yang salah (SQLITE_NOTADB).
+
+    const [{ n: writtenKv } = { n: 0 }] = await active.all<{ n: number }>('SELECT COUNT(*) AS n FROM kvStore');
+    const [{ n: writtenMessages } = { n: 0 }] = await active.all<{ n: number }>('SELECT COUNT(*) AS n FROM messages');
+    if (Number(writtenKv) !== kvRows.length || Number(writtenMessages) !== messageRows.length) {
+      throw new Error('Verifikasi restore SQLite gagal: jumlah baris tidak cocok');
+    }
+    await active.close();
+    active = null;
+
+    // 2. Cadangkan DB lama (bila ada), lalu swap. Persist kunci paling akhir:
+    //    selama kunci lama masih tersimpan, kegagalan swap bisa di-rollback.
+    if (await opfsFileExists(DB_NAME)) {
+      await deleteSqliteOpfsDatabase(PREVIOUS_DB_NAME);
+      await copySqliteOpfsDatabase(DB_NAME, PREVIOUS_DB_NAME);
+      oldBackedUp = true;
+    }
+    swapStarted = true;
+    await deleteSqliteOpfsDatabase(DB_NAME);
+    await copySqliteOpfsDatabase(RESTORE_DB_NAME, DB_NAME);
     await persistSqliteMessagesKey(key);
-    client = active;
-    kv = nextKv;
-    store = nextStore;
+    committed = true;
+
+    // Cleanup setelah commit bersifat best-effort: file sementara yang tersisa
+    // tidak lebih berbahaya daripada rollback DB dengan kunci yang salah.
+    await deleteSqliteOpfsDatabase(RESTORE_DB_NAME).catch((cleanupError) => {
+      console.warn('[storage] gagal menghapus database sementara setelah restore', cleanupError);
+    });
+    await deleteSqliteOpfsDatabase(PREVIOUS_DB_NAME).catch((cleanupError) => {
+      console.warn('[storage] gagal menghapus cadangan database setelah restore', cleanupError);
+    });
   } catch (error) {
     try {
       await active?.close();
     } catch {
       // Error asli tetap dilaporkan.
     }
+    let rollbackFailed = false;
+    if (swapStarted && !committed) {
+      try {
+        await deleteSqliteOpfsDatabase(DB_NAME);
+        if (oldBackedUp) await copySqliteOpfsDatabase(PREVIOUS_DB_NAME, DB_NAME);
+      } catch (rollbackError) {
+        rollbackFailed = true;
+        console.error('[storage] gagal mengembalikan database lama setelah restore gagal', rollbackError);
+      }
+    }
+    await deleteSqliteOpfsDatabase(RESTORE_DB_NAME).catch(() => {});
+    // Simpan cadangan bila rollback gagal — itu satu-satunya salinan DB lama.
+    if (!rollbackFailed) {
+      await deleteSqliteOpfsDatabase(PREVIOUS_DB_NAME).catch(() => {});
+    }
     client = null;
     store = null;
     kv = null;
+    opening = null;
     throw error;
   }
+
+  // 3. Reload berikutnya membuka DB hasil swap dengan kunci dari arsip.
+  client = null;
+  store = null;
+  kv = null;
+  opening = null;
 }
 
 function toMessageRow(row: DecryptedMessageRecord): MessageRow {

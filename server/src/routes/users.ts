@@ -1,16 +1,16 @@
-import { sendJsonToUser, broadcastToUsers, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js';
+import { sendJsonToUser, emitEventToUser } from '../network/redisBridge.js';
 import { clearAuthCookies } from '../utils/sessionUtils.js';
 import { redisClient } from '../lib/redis.js';
 import { TransportOpCode } from '@nyx/shared';
 // [docs/28 Tier 1.5 / D14] key cache Redis memakai tag, bukan userId asli.
 // [docs/28 Tier 4] identitas at-rest: key Redis tidak menyematkan userId asli.
-import { identityKey, identityTag } from '../utils/redisIdentity.js';
+import { identityTag } from '../utils/redisIdentity.js';
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 import { Router } from 'express'
 import jwt from 'jsonwebtoken'
-import { hashPassword, verifyPassword } from '../utils/password.js'
+import { verifyPassword } from '../utils/password.js'
 import { env } from '../config.js'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -23,12 +23,10 @@ import { sanitizeForLog } from '../utils/logger.js'
 import { asUserId, SEARCH_OPRF_SUITE, type UserId } from '@nyx/shared'
 import { AuthJwtPayload } from '../types/auth.js';
 import {
-  deviceInstallationTag,
   identifierLookupCandidates,
   isSearchableIdentifier,
   isShareId,
   openAtRest,
-  pepperedIdentifier,
 } from '../utils/atRestSecrets.js';
 import { ensureUserShareId } from '../utils/userShareId.js';
 import {
@@ -41,15 +39,10 @@ import {
 // penulisan yang terlihat di pencarian menandai generasi supaya job interval
 // (3 menit) membangun ulang, bukan menunggu cron harian.
 import { markPirSnapshotDirty } from '../pir/dirty.js';
-// [docs/30 §30.5 WS-A] Rotasi kunci identitas → entri log KT (verifikasi kepemilikan identifier).
-import { identityKeysChanged, publishIdentityKeyChange } from '../utils/ktIdentityLog.js';
 import { evaluateSearchOprf, isSearchOprfEnabled } from '../utils/searchOprf.js';
 // [AUDIT media purge] Ledger objek R2: hapus lampiran berdasarkan kepemilikan
 // server, bukan daftar key dari klien.
 import { purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js';
-// [AUDIT me/keys] Payload encryptedPrivateKeys wajib divalidasi + benar-benar
-// ditulis (dulu skema membuang field-nya sehingga update diam-diam hilang).
-import { toEncryptedPrivateKeyPatch, validateEncryptedPrivateKeysPayload } from '../utils/encryptedKeysSync.js';
 
 const router: Router = Router()
 router.use(requireAuth)
@@ -392,106 +385,6 @@ router.delete('/me/devices/:deviceId', async (req, res, next) => {
   }
 });
 
-// UPDATE Public Keys (Me)
-const isValidBase64Url = (str: string, expectedBytes?: number) => {
-  if (!/^[A-Za-z0-9_-]+={0,2}$/.test(str)) return false;
-  if (expectedBytes) {
-    try {
-      const buf = Buffer.from(str, 'base64url');
-      if (buf.byteLength !== expectedBytes) return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
-};
-
-const validateKey = (expectedBytes?: number) => z.string().refine(val => isValidBase64Url(val, expectedBytes), { message: `Invalid key format or length (expected ${expectedBytes || 'valid base64url'})` });
-
-const base64UrlRegex = /^[A-Za-z0-9_-]+$/
-router.put('/me/keys',
-  zodValidate({
-    body: z.object({
-      pqPublicKey: validateKey(1216),
-      signingKeyV2: validateKey(1952),
-      // [AUDIT me/keys] Salinan bundle kunci privat terenkripsi password.
-      // Sebelumnya handler membacanya tetapi skema tidak mendaftarkannya, jadi
-      // zod membuang field dan kolom device tidak pernah berubah.
-      encryptedPrivateKeys: z.string().min(1).max(100_000).optional(),
-      // [docs/30 §30.5 WS-A] Identifier mentah Argon2id (base64url 32 byte) untuk
-      // entri log saat kunci identitas berubah; opsional (klien lama tetap jalan).
-      usernameHash: z.string().regex(base64UrlRegex, { message: 'Invalid identifier format.' }).optional()
-    })
-  }),
-  async (req, res, next) => {
-    try {
-      if (!req.user) throw new ApiError(401, 'Authentication required.')
-
-      const authUser = req.user as AuthJwtPayload;
-      const userId = authUser.id;
-      const deviceId = authUser.deviceId;
-      if (!deviceId) throw new ApiError(400, 'Device ID missing from session.')
-
-      const { pqPublicKey, signingKeyV2, encryptedPrivateKeys, usernameHash } = req.body
-      const encryptedKeysPayload = validateEncryptedPrivateKeysPayload(encryptedPrivateKeys)
-
-      // [docs/30 §30.5 WS-A] Material identitas SEBELUM update — dasar keputusan
-      // "kunci benar-benar berubah" (upload ulang yang sama bukan rotasi).
-      const previousIdentity = await prisma.device.findUnique({
-        where: { id: deviceId },
-        select: { pqPublicKey: true, signingKeyV2: true },
-      })
-      // [docs/28 Tier 0 — D7] index fingerprint mentah sebelum disimpan.
-      const _fp = req.headers['x-nyx-fingerprint'];
-      const fingerprint = typeof _fp === 'string' ? pepperedIdentifier(_fp) : undefined;
-      const _iid = req.headers['x-nyx-installation-id'];
-      const installationId = typeof _iid === 'string' ? _iid : undefined;
-
-      // FIX 2: Konversi String Base64 dari Client menjadi Buffer untuk Prisma Bytes
-      await prisma.device.update({
-        where: { id: deviceId },
-        data: {
-            pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
-            signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
-            ...(encryptedKeysPayload ? toEncryptedPrivateKeyPatch(encryptedKeysPayload) : {}),
-            fingerprint: fingerprint || undefined,
-            // [docs/28 Tier 1.5] anchor disimpan sebagai TAG (bukan nilai mentah).
-            installationTag: installationId ? deviceInstallationTag(installationId) : undefined
-        }
-      })
-
-      // Invalidate cached identity/prekey bundles agar recipient tidak menerima key lama (stale up to 1h)
-      // [docs/28 Tier 1.5 / D14] sufiks key = tag (Redis tak memuat userId asli).
-      await Promise.all([
-        redisClient.del(identityKey('cache:keys:bundle', userId)),
-        redisClient.del(identityKey('cache:keys:public', userId))
-      ]).catch((e: unknown) => console.warn('[Keys] Failed to invalidate key cache:', e))
-
-      // Kunci publik device ikut tersalin ke record PIR (bundle untuk lawan
-      // bicara), jadi rotasi harus terlihat di snapshot berikutnya.
-      void markPirSnapshotDirty('keys-update')
-
-      // [docs/30 §30.5 WS-A] Rotasi kunci identitas WAJIB terlihat di log —
-      // fire-and-forget, tidak pernah menggagalkan respons.
-      if (
-        identityKeysChanged(previousIdentity, {
-          pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
-          signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
-        })
-      ) {
-        void publishIdentityKeyChange({
-          userId,
-          usernameHash,
-          pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
-          signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
-        })
-      }
-
-      res.status(200).json({ message: 'Keys updated successfully.' })
-    } catch (error) { next(error) }
-  }
-)
-
 // COMPLETE Onboarding (Me)
 router.post('/me/complete-onboarding', async (req, res, next) => {
   try {
@@ -519,32 +412,58 @@ router.delete('/me', zodValidate({
     const ok = await verifyPassword(password, user.passwordHash)
     if (!ok) throw new ApiError(401, 'Invalid password')
 
-    // 1. [AUDIT media purge] Hapus SEMUA objek awan milik akun: lampiran lewat
-    // ledger + backup `.nyxbak` (key HMAC tanpa userId). Dulu klien mengirim
-    // `fileKey` (kunci dekripsi) dan server menyaring nama berprefix
-    // `${userId}-` — filter yang tidak pernah cocok lagi sejak key objek
-    // menjadi `<folder>/<uuid>`, dan daftar dari klien tidak lengkap untuk 1:1
-    // (senderId null).
-    //
-    // Sengaja TIDAK ditelan: bila R2 gagal, akun belum dihapus dan user bisa
-    // mengulang. Menghapus akun lebih dulu akan menghilangkan satu-satunya
-    // pemetaan kepemilikan objek dan meninggalkan blob yatim selamanya.
-    try {
-      await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
-    } catch (error) {
-      // Kode eksplisit supaya klien bisa membedakan "storage sedang tidak
-      // tersedia, coba lagi" dari "password salah" — sebelumnya keduanya 500
-      // generik, di momen paling buruk untuk produk privasi.
-      console.error('[Users] gagal menghapus objek awan saat hapus akun:', sanitizeForLog(String(error)))
-      throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
+    // [AUDIT account-delete race] Tandai akun lebih dulu. Presign upload
+    // memeriksa penanda ini setelah menulis baris ledger, jadi request yang
+    // sudah berjalan tidak bisa meninggalkan blob tanpa pemilik.
+    const marked = await prisma.user.updateMany({
+      where: { id: userId, deletionStartedAt: null },
+      data: { deletionStartedAt: new Date() },
+    })
+    if (marked.count !== 1) {
+      throw new ApiError(409, 'ACCOUNT_DELETION_IN_PROGRESS')
     }
 
-    // 2. Bersihkan tabel milik user yang TIDAK lagi punya FK cascade
-    // [docs/28 D8/D9]: Story (authorTag) & BlockedUser (blockerTag/blockedTag).
-    await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
+    let accountDeleted = false
+    try {
+      // 1. [AUDIT media purge] Hapus SEMUA objek awan milik akun: lampiran lewat
+      // ledger + backup `.nyxbak` (key HMAC tanpa userId). Dulu klien mengirim
+      // `fileKey` (kunci dekripsi) dan server menyaring nama berprefix
+      // `${userId}-` — filter yang tidak pernah cocok lagi sejak key objek
+      // menjadi `<folder>/<uuid>`, dan daftar dari klien tidak lengkap untuk 1:1
+      // (senderId null).
+      //
+      // Sengaja TIDAK ditelan: bila R2 gagal, akun belum dihapus dan user bisa
+      // mengulang. Menghapus akun lebih dulu akan menghilangkan satu-satunya
+      // pemetaan kepemilikan objek dan meninggalkan blob yatim selamanya.
+      try {
+        await purgeUserCloudObjects(prisma as unknown as UploadLedgerDb, userId)
+      } catch (error) {
+        // Kode eksplisit supaya klien bisa membedakan "storage sedang tidak
+        // tersedia, coba lagi" dari "password salah" — sebelumnya keduanya 500
+        // generik, di momen paling buruk untuk produk privasi.
+        console.error('[Users] gagal menghapus objek awan saat hapus akun:', sanitizeForLog(String(error)))
+        throw new ApiError(503, 'ACCOUNT_DELETE_STORAGE_UNAVAILABLE')
+      }
 
-    // 3. Delete user
-    await prisma.user.delete({ where: { id: userId } })
+      // 2. Bersihkan tabel milik user yang TIDAK lagi punya FK cascade
+      // [docs/28 D8/D9]: Story (authorTag) & BlockedUser (blockerTag/blockedTag).
+      await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
+
+      // 3. Delete user
+      await prisma.user.delete({ where: { id: userId } })
+      accountDeleted = true
+    } finally {
+      if (!accountDeleted) {
+        // Purge/DB gagal: akun masih ada, jadi hapus penanda supaya user bisa
+        // mencoba lagi setelah storage pulih.
+        await prisma.user.updateMany({
+          where: { id: userId },
+          data: { deletionStartedAt: null },
+        }).catch((resetError: unknown) => {
+          console.error('[Users] gagal mereset penanda hapus akun:', sanitizeForLog(String(resetError)))
+        })
+      }
+    }
     // Akun yang dihapus harus hilang dari snapshot pada rebuild berikutnya.
     void markPirSnapshotDirty('account-delete')
 

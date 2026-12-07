@@ -24,11 +24,13 @@ import {
   deleteMembership,
   findMembership,
   purgeSealedUserRows,
+  removeMembershipAndNotify,
   resolveRoutingUser,
   routingCandidates,
   routingIdentity,
   upsertMembership,
-  type MembershipPrisma,
+  upsertMemberships,
+  type MembershipBatchPrisma,
   type SealedOwnedRowsPrisma,
 } from '../src/utils/routingIdentity.js';
 import { hashGroupToken } from '../src/utils/groupTokens.js';
@@ -44,12 +46,12 @@ type UhcRow = { id: string; userId: string | null; conversationId: string; token
 
 /** Fake minimal: menyimpan baris in-memory supaya alur upsert/delete bisa diuji. */
 function makeFake(rows: UhcRow[] = []): {
-  prisma: MembershipPrisma;
+  prisma: MembershipBatchPrisma;
   rows: UhcRow[];
   log: string[];
 } {
   const log: string[] = [];
-  const prisma: MembershipPrisma = {
+  const prisma: MembershipBatchPrisma = {
     userHiddenConversation: {
       findFirst: async ({ where }) => {
         log.push('findFirst');
@@ -92,6 +94,31 @@ function makeFake(rows: UhcRow[] = []): {
           }
         }
         return { count: before - rows.length };
+      },
+      findMany: async ({ where }) => {
+        log.push('findMany');
+        const conversationId = where.conversationId as string | undefined;
+        const candidates = (where.userId as { in?: string[] } | undefined)?.in ?? [];
+        return rows
+          .filter((row) =>
+            (conversationId === undefined || row.conversationId === conversationId) &&
+            row.userId !== null && candidates.includes(row.userId))
+          .map((row) => ({ id: row.id, userId: row.userId, tokenHash: row.tokenHash }));
+      },
+      createMany: async ({ data }) => {
+        log.push('createMany');
+        for (const row of data) rows.push({ id: `row-${rows.length + 1}`, ...row });
+        return { count: data.length };
+      },
+      updateMany: async ({ where, data }) => {
+        log.push('updateMany');
+        let count = 0;
+        for (const row of rows) {
+          if (!where.id.in.includes(row.id)) continue;
+          row.expiresAt = data.expiresAt;
+          count += 1;
+        }
+        return { count };
       },
     },
   };
@@ -196,6 +223,70 @@ test('upsertMembership createOnly: token yang sama memperpanjang expiry', async 
   assert.deepEqual(log, ['findFirst', 'update'], 'hanya expiry yang ditulis');
 });
 
+test('upsertMemberships: 500 anggota ditulis lewat satu findMany + satu createMany', async () => {
+  const { prisma, rows, log } = makeFake();
+  const inputs = Array.from({ length: 500 }, (_, index) => ({
+    userId: `user-${index}`,
+    token: `${index.toString(36).padStart(8, '0')}${'A'.repeat(35)}`,
+  }));
+
+  const result = await upsertMemberships(prisma, 'c1', inputs);
+
+  assert.equal(result.created, 500);
+  assert.equal(rows.length, 500);
+  assert.deepEqual(log, ['findMany', 'createMany'], 'bukan 2 query per anggota');
+  assert.ok(rows.every((row) => row.userId && row.userId !== 'user-0'), 'semua routing id ter-seal');
+});
+
+test('upsertMemberships createOnly: token anggota lama tidak tertimpa', async () => {
+  const { prisma, rows, log } = makeFake([
+    {
+      id: 'row-1',
+      userId: await routingIdentity('u-han'),
+      conversationId: 'c1',
+      tokenHash: hashGroupToken(TOKEN_1),
+      tokenEpoch: 0,
+      expiresAt: new Date('2026-01-01T00:00:00.000Z'),
+    },
+  ]);
+
+  const result = await upsertMemberships(
+    prisma,
+    'c1',
+    [{ userId: 'u-han', token: TOKEN_2 }],
+    { createOnly: true },
+  );
+
+  assert.equal(result.skipped, 1);
+  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1));
+  assert.deepEqual(log, ['findMany'], 'token berbeda tidak ditulis');
+});
+
+test('upsertMemberships createOnly: token sama memperpanjang expiry secara batch', async () => {
+  const oldExpiry = new Date('2026-01-01T00:00:00.000Z');
+  const { prisma, rows, log } = makeFake([
+    {
+      id: 'row-1',
+      userId: await routingIdentity('u-han'),
+      conversationId: 'c1',
+      tokenHash: hashGroupToken(TOKEN_1),
+      tokenEpoch: 0,
+      expiresAt: oldExpiry,
+    },
+  ]);
+
+  const result = await upsertMemberships(
+    prisma,
+    'c1',
+    [{ userId: 'u-han', token: TOKEN_1 }],
+    { createOnly: true },
+  );
+
+  assert.equal(result.extended, 1);
+  assert.ok(rows[0]!.expiresAt > oldExpiry);
+  assert.deepEqual(log, ['findMany', 'updateMany']);
+});
+
 test('findMembership/deleteMembership: mengenali baris sealed saja', async () => {
   const sealedRow = makeFake([
     { id: 'row-1', userId: await routingIdentity('u-han'), conversationId: 'c1', tokenHash: 'h1', tokenEpoch: 0, expiresAt: new Date() },
@@ -213,6 +304,20 @@ test('findMembership/deleteMembership: mengenali baris sealed saja', async () =>
   const empty = makeFake();
   assert.equal(await findMembership(empty.prisma, { userId: 'u-x', conversationId: 'c9' }), false);
   assert.equal(await deleteMembership(empty.prisma, { userId: 'u-x', conversationId: 'c9' }), 0);
+});
+
+test('removeMembershipAndNotify: delete gagal → event removal tidak dikirim', async () => {
+  const { prisma } = makeFake([
+    { id: 'row-1', userId: await routingIdentity('u-han'), conversationId: 'c1', tokenHash: 'h1', tokenEpoch: 0, expiresAt: new Date() },
+  ]);
+  prisma.userHiddenConversation.deleteMany = async () => { throw new Error('db down'); };
+  let notified = 0;
+
+  await assert.rejects(
+    removeMembershipAndNotify(prisma, { userId: 'u-han', conversationId: 'c1' }, async () => { notified += 1; }),
+    /db down/,
+  );
+  assert.equal(notified, 0, 'klien tidak boleh melihat removed sebelum baris terhapus');
 });
 
 test('purgeSealedUserRows: bersihkan keanggotaan ber-seal, story, dan block', async () => {
@@ -288,7 +393,7 @@ test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversati
   }
 
   assert.equal(
-    (handlers.match(/upsertMembership\(/g) || []).length + (messages.match(/upsertMembership\(/g) || []).length + (conversations.match(/upsertMembership\(/g) || []).length,
+    (handlers.match(/upsertMemberships?\(/g) || []).length + (messages.match(/upsertMemberships?\(/g) || []).length + (conversations.match(/upsertMemberships?\(/g) || []).length,
     4,
     'empat jalur penulisan keanggotaan memakai helper'
   );

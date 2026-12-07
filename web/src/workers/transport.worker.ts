@@ -1,4 +1,9 @@
 import { TransportOpCode, MainToTransportWorker, TransportWorkerToMain } from '@nyx/shared';
+import {
+  appendTransportChunk,
+  takeTransportFrame,
+  type TransportFrame,
+} from '../lib/transportFrames';
 
 let transport: WebTransport | null = null;
 // Identitas koneksi yang sedang dipakai. `closed`/`ERROR` dari transport yang
@@ -277,21 +282,29 @@ async function readIncomingBidirectionalStreams(readable: ReadableStream<WebTran
 async function handleBidirectionalStream(stream: WebTransportBidirectionalStream) {
   const reader = stream.readable.getReader();
   const writer = stream.writable.getWriter();
-  
+  let buffer: Uint8Array = new Uint8Array(0);
+
   try {
-    const { value, done } = await reader.read();
-    if (done || !value) return;
-    
-    const opCode = value[0];
-    if (opCode === TransportOpCode.HANDSHAKE) {
-      // Process Handshake
-      processChunk(value);
-      
-      // Send back ACK on same stream
-      const ackFrame = new Uint8Array([TransportOpCode.ACK, 0, 0, 0, 0]);
-      await writer.write(ackFrame);
-    } else {
-      processChunk(value);
+    // [AUDIT fragmented frames] Baca sampai stream selesai, bukan satu chunk:
+    // server menulis balasan HELLO lalu ACK pada stream yang sama, dan byte
+    // stream boleh terpecah/tergabung. Lihat `lib/transportFrames.ts`.
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      buffer = appendTransportChunk(buffer, value);
+
+      while (true) {
+        const { frame, rest } = takeTransportFrame(buffer);
+        if (!frame) break;
+        postFrame(frame);
+        if (frame.opCode === TransportOpCode.HANDSHAKE) {
+          // Balasan ACK untuk handshake, seperti perilaku lama, tetapi baru
+          // dikirim setelah frame lengkap terbaca.
+          await writer.write(new Uint8Array([TransportOpCode.ACK, 0, 0, 0, 0]));
+        }
+        buffer = rest;
+      }
     }
   } finally {
     await writer.close();
@@ -301,28 +314,21 @@ async function handleBidirectionalStream(stream: WebTransportBidirectionalStream
 
 async function readSingleStream(stream: ReadableStream<Uint8Array>) {
   const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
+  let buffer: Uint8Array = new Uint8Array(0);
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (value) {
-        chunks.push(value);
-        totalLength += value.byteLength;
-      }
+      if (value) buffer = appendTransportChunk(buffer, value);
       if (done) break;
     }
   } finally {
     reader.releaseLock();
   }
-  if (totalLength >= 5) {
-    const fullBuffer = new Uint8Array(totalLength);
-    let offset = 0;
-    for (const c of chunks) {
-      fullBuffer.set(c, offset);
-      offset += c.byteLength;
-    }
-    processChunk(fullBuffer);
+  while (true) {
+    const { frame, rest } = takeTransportFrame(buffer);
+    if (!frame) break;
+    postFrame(frame);
+    buffer = rest;
   }
 }
 
@@ -333,7 +339,13 @@ async function readIncomingDatagrams(readable: ReadableStream<Uint8Array>) {
       const { value, done } = await reader.read();
       if (done) break;
       if (value) {
-        processChunk(value);
+        // Satu datagram cacat/oversized tidak boleh mematikan seluruh jalur
+        // datagram sampai reconnect. Frame yang valid sesudahnya tetap diproses.
+        try {
+          processChunk(value);
+        } catch (error) {
+          console.warn('[transport] datagram ditolak', error);
+        }
       }
     }
   } finally {
@@ -341,26 +353,22 @@ async function readIncomingDatagrams(readable: ReadableStream<Uint8Array>) {
   }
 }
 
-function processChunk(chunk: Uint8Array) {
-  if (chunk.length < 5) return;
-  const opCode = chunk[0] as TransportOpCode;
-  const view = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-  const length = view.getUint32(1, false); // Big Endian
-  
-  if (chunk.length < 5 + length) {
-    // Basic implementation: assuming frame isn't fragmented.
-    // In production, we'd need a buffer to handle fragmented packets.
-    return; 
-  }
-  
-  const payload = chunk.subarray(5, 5 + length);
-  const copiedPayload = new Uint8Array(payload); // copy to safely transfer
-  
+function postFrame(frame: TransportFrame) {
   postMessage({
     type: 'DATA_RECEIVED',
-    opCode,
-    payload: copiedPayload
-  } satisfies TransportWorkerToMain, [copiedPayload.buffer]);
+    opCode: frame.opCode as TransportOpCode,
+    payload: frame.payload,
+  } satisfies TransportWorkerToMain, [frame.payload.buffer as ArrayBuffer]);
+}
+
+function processChunk(chunk: Uint8Array) {
+  let buffer = chunk;
+  while (true) {
+    const { frame, rest } = takeTransportFrame(buffer);
+    if (!frame) return;
+    postFrame(frame);
+    buffer = rest;
+  }
 }
 
 self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {

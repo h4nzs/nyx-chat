@@ -42,6 +42,20 @@ export const conversationSchema = z.object({
 export const deliveryTokenSchema = z.string().regex(DELIVERY_TOKEN_RE)
 
 /**
+ * User yang diminta masuk grup WAJIB punya delivery token. Tanpa baris token,
+ * klien penerima melihat grup tetapi tidak bisa membaca/menyinkronkannya
+ * (phantom member). Dedupe sekaligus, karena daftar userId dari body boleh
+ * berulang.
+ */
+export function missingDeliveryTokens(
+  userIds: readonly string[],
+  tokens: Record<string, string> | undefined,
+): string[] {
+  const unique = Array.from(new Set(userIds))
+  return unique.filter((userId) => typeof tokens?.[userId] !== 'string')
+}
+
+/**
  * Sesi awal percakapan yang dikirim pembuat (distribusi kunci per perangkat).
  *
  * [AUDIT PASS 4 — N4-01] Bentuk di sini hanya lapisan pertama: `z.record` tanpa

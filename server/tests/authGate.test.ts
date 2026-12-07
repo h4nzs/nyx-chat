@@ -18,6 +18,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 import {
   evaluateTokenGate,
@@ -84,6 +87,19 @@ test('access token yang terbit sebelum recovery ditolak lewat watermark', async 
 
   const fresh = await evaluateTokenGate({ id: 'u1', iat: 1_700_000_100 }, { redis, db });
   assert.equal(fresh.ok, true, 'token yang terbit pada detik recovery tidak ikut mati');
+});
+
+test('wiring recovery: cache bundle lama dan snapshot PIR dibuang', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const src = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8');
+  const start = src.indexOf("router.post('/recover'");
+  const end = src.indexOf("// ===========================================================================\n// [LINK 2026-10-18]", start);
+  const route = src.slice(start, end);
+
+  assert.ok(start >= 0 && end > start, 'route recovery harus ada');
+  assert.match(route, /cache:keys:bundle/, 'bundle cache lama harus dihapus');
+  assert.match(route, /cache:keys:public/, 'public key cache lama harus dihapus');
+  assert.match(route, /markPirSnapshotDirty\('recovery'\)/, 'PIR harus ditandai basi');
 });
 
 test('status ban dari cache ditolak 403 tanpa query DB', async () => {

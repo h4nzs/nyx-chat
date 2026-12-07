@@ -152,11 +152,11 @@ router.get('/transport-ticket', requireAuth, (req, res) => {
 });
 
 const rpName = 'NYX'
-const getRpID = () => {
-  try { return env.nodeEnv === 'production' ? 'nyx-app.my.id' : 'localhost' } catch (_e) { return 'localhost' }
-}
-const rpID = getRpID()
-const expectedOrigin = env.corsOrigin || 'https://nyx-app.my.id'
+// [AUDIT self-host passkeys] RP ID/origin berasal dari konfigurasi deployment,
+// bukan domain resmi yang di-hardcode. Self-host di domain lain tetap bisa
+// memakai passkey; validasi boot ada di `utils/webauthnConfig.ts`.
+const rpID = env.webauthnRpID
+const expectedOrigin = env.webauthnOrigins
 
 function setAuthCookies (res: Response, { access, refresh }: { access: string; refresh: string }) {
   // [OPS 2026-10-25] Opsi (termasuk `domain` dari COOKIE_DOMAIN) dipakai bersama
@@ -1060,6 +1060,19 @@ router.post('/recover', authLimiter, zodValidate({
           }
         })
     ]);
+
+    // [AUDIT recovery stale] Device lama sudah dihapus, tetapi peer masih bisa
+    // membaca bundle lama dari cache Redis hingga 1 jam dan PIR masih memuat
+    // record lama. Keduanya harus dibuang SEBELUM respons recovery.
+    try {
+      await Promise.all([
+        redisClient.del(identityKey('cache:keys:bundle', user.id)),
+        redisClient.del(identityKey('cache:keys:public', user.id)),
+      ]);
+    } catch (cacheError) {
+      console.warn('[Auth] Failed to invalidate key caches after recovery:', cacheError);
+    }
+    void markPirSnapshotDirty('recovery');
 
     // [docs/30 §30.5 WS-A] Pemulihan akun = kunci identitas baru → wajib terlihat
     // di log KT. `usernameHash` di sini adalah `identifier` dari klien; bila klien

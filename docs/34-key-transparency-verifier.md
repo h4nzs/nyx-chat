@@ -142,8 +142,8 @@ Residual lain yang tercatat jujur:
 3. **`keyVersion` masih label alur** (registrasi / pemulihan / rotasi, lihat
    `docs/32` §32.7) — cukup untuk dedupe & mendeteksi perubahan, belum cukup
    untuk menyimpulkan urutan versi dari log saja. Sisi penulisnya **sudah
-   lengkap** sejak 2026-10-17: tiga jalur rotasi (`POST /keys/prekey-bundle`,
-   `PUT /users/me/keys`, re-sync kunci `POST /auth/login`) menulis entri via
+   lengkap** sejak 2026-10-17: dua jalur rotasi (`POST /keys/prekey-bundle`,
+   re-sync kunci `POST /auth/login`) menulis entri via
    `utils/ktIdentityLog.ts`, sehingga verifier tidak lagi melihat `mismatch`
    untuk rotasi yang sah pada perangkat yang sudah mengirim identifier mentah
    (klien lama tetap dilewati → `no_identifier`). Deteksi perubahan kunci

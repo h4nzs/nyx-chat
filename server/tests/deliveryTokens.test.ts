@@ -88,11 +88,46 @@ test('token-keyed rows di semua titik invite (create, invite REST, chat relay WT
   const messagesRoute = read('../src/routes/messages.ts');
   const handlers = read('../src/network/realtimeHandlers.ts');
 
-  assert.match(conversationsRoute, /if \(!token\) return;/, 'create/invite: anggota tanpa token tidak didaftarkan');
+  assert.match(conversationsRoute, /missingDeliveryTokens\(/, 'create/invite: anggota tanpa token ditolak');
+  assert.match(conversationsRoute, /upsertMemberships\(/, 'create/invite: baris ditulis batch');
   assert.match(handlers, /if \(!targetToken \|\| targetId === userId\) continue;/, 'WT relay: row hanya saat token ada');
   assert.match(messagesRoute, /if \(!targetToken \|\| targetId === senderId\) continue;/, 'REST relay: row hanya saat token ada');
   assert.match(handlers, /createOnly: true/, 'WT relay: token pesan hanya membuat baris baru');
   assert.match(messagesRoute, /createOnly: true/, 'REST relay: token pesan hanya membuat baris baru');
+});
+
+test('invite hanya membuat baris baru; token anggota lama tidak bisa ditimpa', () => {
+  const src = read('../src/routes/conversations.ts');
+  const start = src.indexOf("router.post('/:id/participants'");
+  const end = src.indexOf("router.delete('/:id/participants/:userId'", start);
+  const route = src.slice(start, end);
+
+  assert.ok(start >= 0 && end > start, 'route invite harus ada');
+  assert.match(route, /createOnly:\s*true/, 'invite tidak boleh merotasi token anggota lain');
+  assert.match(route, /prisma\.\$transaction/, 'semua baris invite commit bersama');
+  assert.doesNotMatch(route, /catch\(console\.warn|Failed to upsert/, 'kegagalan tulis tidak boleh disembunyikan');
+});
+
+test('leave tidak menelan kegagalan deleteMembership', () => {
+  const src = read('../src/routes/conversations.ts');
+  const start = src.indexOf("router.delete('/:id/leave'");
+  const end = src.indexOf("router.delete('/:id/group'", start);
+  const route = src.slice(start, end);
+
+  assert.ok(start >= 0 && end > start, 'route leave harus ada');
+  assert.match(route, /await removeMembershipAndNotify\(/, 'delete + event harus ditunggu');
+  assert.doesNotMatch(route, /catch\s*\(/, 'DB error tidak boleh berubah menjadi 204');
+});
+
+test('kuota sandbox dicek SETELAH validasi grup yang murah', () => {
+  const src = read('../src/routes/conversations.ts');
+  const route = src.slice(
+    src.indexOf("router.post('/',"),
+    src.indexOf("// GET a single conversation by ID", src.indexOf("router.post('/',")),
+  );
+  const validation = route.indexOf('adminSecretHash required for groups');
+  const increment = route.indexOf('sandbox:newchat:');
+  assert.ok(validation >= 0 && increment > validation, 'INCR tidak boleh mendahului validasi adminSecretHash');
 });
 
 test('token grup awal 43-char; rotasi memindahkan epoch semua baris anggota', () => {
@@ -127,8 +162,8 @@ test('revocation: kick merotasi epoch + menghapus baris, leave menghapus baris',
   assert.match(src, /rotateGroupToken\(tx as unknown as GroupTokenDb/, 'kick menaikkan epoch + rotasi token grup dalam transaksi');
   assert.match(src, /res\.json\(\{ authSecret: rotated\.token, epoch: rotated\.epoch/, 'kick mengembalikan token era baru ke admin');
 
-  const matches = src.match(/deleteMembership\(/g) ?? [];
-  assert.ok(matches.length >= 2, 'kick dan leave menghapus baris keanggotaan');
+  assert.match(src, /deleteMembership\(tx as unknown as MembershipPrisma/, 'kick menghapus baris anggota');
+  assert.match(src, /removeMembershipAndNotify\(/, 'leave menghapus baris anggota sendiri');
 
   const groupsRoute = read('../src/routes/groups.ts');
   assert.match(groupsRoute, /router\.delete\('\/:id\/membership'/, 'holder-initiated revoke tersedia');

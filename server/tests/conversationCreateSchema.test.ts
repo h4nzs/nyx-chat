@@ -22,7 +22,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-import { createConversationBodySchema } from '../src/utils/conversationSchemas.js';
+import {
+  createConversationBodySchema,
+  missingDeliveryTokens,
+} from '../src/utils/conversationSchemas.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
@@ -99,6 +102,17 @@ test('POST /conversations: key asing & payload tidak sah tetap ditolak/dibuang',
     ...clientBody,
     userIds: ['../../etc/passwd'],
   }), 'bentuk userId divalidasi');
+});
+
+test('POST /conversations: user tanpa delivery token ditolak sebelum tulis/event', () => {
+  const all = ['creator', PEER];
+  assert.deepEqual(missingDeliveryTokens(all, { [PEER]: DELIVERY_TOKEN }), ['creator']);
+  assert.deepEqual(missingDeliveryTokens(all, { creator: DELIVERY_TOKEN, [PEER]: DELIVERY_TOKEN }), []);
+  assert.deepEqual(
+    missingDeliveryTokens([PEER, PEER], undefined),
+    [PEER],
+    'daftar userId didedupe supaya satu user tidak ditulis dua kali',
+  );
 });
 
 test('POST /conversations: route memakai skema bersama (wiring teruji)', () => {

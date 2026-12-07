@@ -1668,7 +1668,7 @@ klien tidak punya fallback saat miss (`[]`). Setiap penulisan yang bentuknya
 masuk snapshot menaikkan generasi di Redis (`pir:snapshot:gen` via
 `markPirSnapshotDirty`): registrasi, login yang mengubah `oprfIndex`/kunci
 perangkat, `PUT /api/users/me`, verifikasi (PoW & WebAuthn device-bound),
-`complete-onboarding`, `PUT /api/users/me/keys`, tautan perangkat QR, dan
+`complete-onboarding`, `POST /api/keys/prekey-bundle`, tautan perangkat QR, dan
 `DELETE /api/users/me`. Job interval membaca generasi itu dan membangun ulang
 hanya bila `pir:snapshot:built` masih di belakang — satu rebuild per jendela 3
 menit. Penanda **tidak pernah** menggagalkan request bila Redis mati; cron 04:15

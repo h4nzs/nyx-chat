@@ -26,6 +26,7 @@ import {
   parseCredentialTransports,
   toBase64UrlCredentialId
 } from '../src/utils/webauthnCredentials.js';
+import { resolveWebAuthnConfig } from '../src/utils/webauthnConfig.js';
 
 const CREDENTIAL_ID = randomBytes(32); // 32 byte, seperti authenticator nyata
 const CREDENTIAL_ID_B64URL = isoBase64URL.fromBuffer(CREDENTIAL_ID);
@@ -100,6 +101,49 @@ test('nilai tak terpakai tidak menjatuhkan seluruh daftar exclude', () => {
   assert.equal(parseCredentialTransports(''), undefined);
   assert.equal(parseCredentialTransports(' , '), undefined);
   assert.deepEqual(parseCredentialTransports(' usb , nfc '), ['usb', 'nfc']);
+});
+
+test('WebAuthn: RP ID mengikuti domain deployment, bukan domain resmi', () => {
+  const config = resolveWebAuthnConfig({
+    CORS_ORIGIN: 'https://chat.example.com',
+  });
+  assert.equal(config.rpID, 'chat.example.com');
+  assert.deepEqual(config.origins, ['https://chat.example.com']);
+});
+
+test('WebAuthn: fallback CORS production memilih domain publik, bukan localhost', () => {
+  const config = resolveWebAuthnConfig({
+    NODE_ENV: 'production',
+    CORS_ORIGIN: 'https://app.example.com,https://example.com,http://localhost:5173',
+  });
+  assert.equal(config.rpID, 'example.com');
+  assert.deepEqual(config.origins, ['https://app.example.com', 'https://example.com']);
+});
+
+test('WebAuthn: fallback CORS development memakai loopback agar passkey lokal jalan', () => {
+  const config = resolveWebAuthnConfig({
+    CORS_ORIGIN: 'https://app.example.com,https://example.com,http://localhost:5173',
+  });
+  assert.equal(config.rpID, 'localhost');
+  assert.deepEqual(config.origins, ['http://localhost:5173']);
+});
+
+test('WebAuthn: origin dan RP ID eksplisit divalidasi saat boot', () => {
+  const config = resolveWebAuthnConfig({
+    WEBAUTHN_ORIGIN: 'https://app.example.com, https://api.example.com',
+    WEBAUTHN_RP_ID: 'example.com',
+  });
+  assert.equal(config.rpID, 'example.com');
+  assert.deepEqual(config.origins, ['https://app.example.com', 'https://api.example.com']);
+
+  assert.throws(
+    () => resolveWebAuthnConfig({ CORS_ORIGIN: 'https://chat.example.com', WEBAUTHN_RP_ID: 'other.example' }),
+    /tidak mencakup/,
+  );
+  assert.throws(
+    () => resolveWebAuthnConfig({ WEBAUTHN_ORIGIN: 'http://chat.example.com' }),
+    /harus https/,
+  );
 });
 
 test('dua credential tersimpan → keduanya ikut di exclude (tanpa melempar)', async () => {

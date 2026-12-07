@@ -7,8 +7,8 @@
  * kunci identitas di luar registrasi & pemulihan**.
  *
  * Kenapa modul ini ada: selain `register`/`recover`, ada tiga jalur yang menimpa
- * `Device.publicKey` — `POST /keys/prekey-bundle` (`routes/keys.ts`),
- * `PUT /users/me/keys` (`routes/users.ts`), dan re-sync kunci saat
+ * `Device.publicKey` — `POST /keys/prekey-bundle` (`routes/keys.ts`) dan
+ * re-sync kunci saat
  * `POST /auth/login` (`routes/auth.ts`). Tanpa entri log, setelah rotasi log
  * masih memuat kunci LAMA: peer yang memverifikasi bundle mendapat verdict
  * `mismatch` (kunci tersaji ≠ kunci log), `peerIdentityTrust` menyimpannya sebagai

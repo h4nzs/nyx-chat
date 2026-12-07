@@ -430,16 +430,17 @@ test('wiring: registrasi (keyVersion 1) + pemulihan (keyVersion 2), fire-and-for
  *
  * Penulis log hanya dipanggil di dua tempat (`routes/auth.ts`: registrasi +
  * pemulihan), padahal jalur lain sama-sama mengubah `Device.publicKey`:
- * `POST /keys/prekey-bundle` (`routes/keys.ts`), `PUT /users/me/keys`
- * (`routes/users.ts`), dan re-sync kunci saat `POST /auth/login` (di
- * `routes/auth.ts`). Ketiganya menulis ke log lewat `ktIdentityLog.ts`.
+ * `POST /keys/prekey-bundle` (`routes/keys.ts`) dan re-sync kunci saat
+ * `POST /auth/login` (di `routes/auth.ts`). Keduanya menulis ke log lewat
+ * `ktIdentityLog.ts`. `PUT /users/me/keys` dihapus karena menerima kunci tanpa
+ * bukti ML-DSA dan menduplikasi jalur bundle.
  *
  * Test ini tidak mengubah perilaku: ia mengunci **daftar** jalur penulis kunci
  * identitas supaya (a) jalur baru tidak lolos tanpa dipertimbangkan untuk log,
  * dan (b) jalur yang mulai menulis log memaksa pembaruan dokumen (docs/30 §30.5
  * + docs/32 §32.7 + test ini), bukan sekadar mengubah assertion.
  */
-test('wiring: jalur yang menimpa Device.publicKey = 3 tertulis + 1 dikecualikan + 1 bukan penulisan', () => {
+test('wiring: jalur yang menimpa Device.publicKey = 2 tertulis + 1 dikecualikan + 1 bukan penulisan', () => {
   const srcRoot = join(here, '..', 'src');
   const sources: string[] = [];
   const walk = (dir: string): void => {
@@ -462,7 +463,7 @@ test('wiring: jalur yang menimpa Device.publicKey = 3 tertulis + 1 dikecualikan 
 
   assert.deepEqual(
     writers,
-    ['routes/auth.ts', 'routes/users.ts'],
+    ['routes/auth.ts'],
     'jalur baru yang menimpa kunci identitas: tentukan dulu status log-nya (docs/32 §32.7 poin 2)'
   );
 
@@ -473,11 +474,18 @@ test('wiring: jalur yang menimpa Device.publicKey = 3 tertulis + 1 dikecualikan 
     'realtimeHandlers hanya mencari device dengan kunci itu, bukan menimpanya'
   );
 
-  // Tertulis ke log: registrasi + pemulihan (guard wiring di atas) dan tiga jalur
+  // Tertulis ke log: registrasi + pemulihan (guard wiring di atas) dan dua jalur
   // rotasi (guard `ktIdentityLog.test.ts`).
-  for (const logged of ['routes/auth.ts', 'routes/keys.ts', 'routes/users.ts'] as const) {
+  for (const logged of ['routes/auth.ts', 'routes/keys.ts'] as const) {
     assert.match(readSrc(logged), /publishKeyTransparencyEntry\(|publishIdentityKeyChange\(/, `${logged} menulis log`);
   }
+
+  // [AUDIT PIR stale] Upload bundle normal juga mengubah record PIR.
+  assert.match(
+    readSrc('routes/keys.ts'),
+    /markPirSnapshotDirty\('prekey-bundle'\)/,
+    'prekey bundle wajib menandai snapshot PIR basi',
+  );
 });
 
 /**

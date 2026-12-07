@@ -61,6 +61,8 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
     { field: 'bannedAt', ...EVENT },
     { field: 'lastActiveDay', ...ACTIVITY, bucketMs: DAY_BUCKET_MS },
     { field: 'subscriptionExpiresAt', ...EVENT, bucketMs: DAY_BUCKET_MS },
+    // Penanda akun sedang dihapus; presisi tidak dipakai (hanya "ada/tidak").
+    { field: 'deletionStartedAt', ...EVENT },
   ],
   Device: [
     { field: 'createdAt', ...ACTIVITY },

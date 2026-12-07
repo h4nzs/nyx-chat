@@ -220,6 +220,13 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     for (const user of candidates) {
       if (!isDeadManSwitchDue(user, now)) continue;
       try {
+        // [AUDIT account-delete race] Pasang penanda SEBELUM purge supaya
+        // presign yang datang di tengah proses ditolak (dan presign yang sudah
+        // terlanjur menulis baris ledger dibuang oleh cek ulang di route).
+        await db.user.updateMany({
+          where: { id: user.id },
+          data: { deletionStartedAt: now },
+        });
         // Objek dulu, baris kemudian: kegagalan R2 harus membuat percobaan
         // berikutnya masih bisa menemukan objeknya (ledger belum dihapus).
         if (options.purgeObjects) await options.purgeObjects(user.id);
