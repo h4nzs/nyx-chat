@@ -36,6 +36,7 @@ export default function ConnectionStatusBanner() {
           transition={{ type: "spring", stiffness: 120, damping: 20, mass: 1.5 }}
           className={`
             fixed top-0 left-0 w-full z-[100]
+            pt-safe
             pointer-events-none
             ${config.bg} ${config.text}
             border-b-4 border-black/20

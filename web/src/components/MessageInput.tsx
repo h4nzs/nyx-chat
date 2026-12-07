@@ -502,7 +502,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
   // --- Render ---
 
   return (
-    <div className="bg-bg-main border-t border-text-secondary/10 z-20 relative pb-safe pb-3 md:pb-0">
+    <div className="bg-bg-main border-t border-text-secondary/10 z-20 relative pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:pb-0">
       <div className="absolute bottom-full left-0 w-full">
         <div className="px-4">
             <EditPreview />

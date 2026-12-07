@@ -820,7 +820,7 @@ const AppContent = () => {
         {/* [MODAL-SUSPENSE] Boundary untuk routes: hanya halaman lazy yang
             suspend di sini (fallback per-navigasi, bukan per-modal). */}
         <Suspense fallback={<LoadingScreen />}>
-        <div className="w-full h-dvh max-w-[1920px] mx-auto relative shadow-2xl overflow-hidden bg-bg-main flex flex-col">
+        <div className="w-full h-dvh max-w-[1920px] mx-auto relative shadow-2xl overflow-hidden bg-bg-main flex flex-col pt-safe">
           {/* Banner Status Sistem */}
           <SystemBanner />
 

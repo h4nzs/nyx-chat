@@ -267,7 +267,9 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
       onPointerLeave={() => setIsPaused(false)}
     >
       {/* Progress Bars */}
-      <div className="absolute top-2 left-0 right-0 px-2 flex gap-1 z-20">
+      {/* Overlay penuh layar: `viewport-fit=cover` membuat notch/status bar
+          menutupi `top-0`, jadi offset atas ikut inset. */}
+      <div className="absolute top-[calc(0.5rem+env(safe-area-inset-top,0px))] left-0 right-0 px-2 flex gap-1 z-20">
         {stories.map((s, idx) => (
           <div key={s.id} className="h-1 flex-1 bg-white/20 rounded-full overflow-hidden">
             <div 
@@ -279,7 +281,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
       </div>
 
       {/* Header */}
-      <div className="absolute top-6 left-0 right-0 px-4 flex justify-between items-center z-20 bg-gradient-to-b from-black/60 to-transparent pb-4 pt-2 pointer-events-auto">
+      <div className="absolute top-[calc(1.5rem+env(safe-area-inset-top,0px))] left-0 right-0 px-4 flex justify-between items-center z-20 bg-gradient-to-b from-black/60 to-transparent pb-4 pt-2 pointer-events-auto">
         <div className="flex items-center gap-2">
           {profile.avatarUrl ? (
             <img width="32" height="32" loading="lazy" decoding="async" src={toAbsoluteUrl(profile.avatarUrl)} alt={t('common:defaults.avatar')} className="w-8 h-8 rounded-full border border-black/10 dark:border-white/10 object-cover" />
@@ -378,7 +380,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
 
       {/* Reply Bar */}
       {!isMe && (
-        <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/80 to-transparent z-20 pointer-events-auto">
+        <div className="absolute bottom-0 left-0 right-0 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-black/80 to-transparent z-20 pointer-events-auto">
            <form 
              onSubmit={(e) => { 
                e.preventDefault(); 

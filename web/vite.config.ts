@@ -140,8 +140,11 @@ export default defineConfig(({ mode }) => {
           name: 'Nyx Chat',
           short_name: 'Nyx',
           description: 'Zero-knowledge, post-quantum encrypted messenger.',
-          theme_color: '#1a1a1a', // Sesuaikan tema terang/gelap
-          background_color: '#050505',
+          // Harus sama dengan `theme-color` di index.html dan latar loader
+          // (#0f172a): manifest yang berbeda membuat status bar Android dan
+          // splash screen standalone berganti warna tepat saat app tampil.
+          theme_color: '#0f172a',
+          background_color: '#0f172a',
           display: 'standalone', // Hapus browser UI (Address bar)
           orientation: 'portrait',
           start_url: '/',

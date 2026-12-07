@@ -391,7 +391,7 @@ export default function CallOverlay() {
               type="button"
               onClick={(e) => { e.stopPropagation(); toggleMinimize(); }}
               aria-label={t('chat:calls.actions.minimize')}
-              className="p-3 bg-black/10 dark:bg-white/10 hover:bg-white/20 rounded-full backdrop-blur-md transition-all text-white absolute top-6 left-6 z-50"
+              className="p-3 bg-black/10 dark:bg-white/10 hover:bg-white/20 rounded-full backdrop-blur-md transition-all text-white absolute top-[calc(1.5rem+env(safe-area-inset-top,0px))] left-6 z-50"
             >
               <FiMinimize2 size={24} />
             </button>
@@ -404,7 +404,7 @@ export default function CallOverlay() {
           )}
 
           {callState === 'connected' && !isMinimized && (
-            <div className={`absolute top-6 right-20 px-3 py-1.5 rounded-full text-2xs font-black uppercase tracking-tighter flex items-center gap-2 shadow-lg backdrop-blur-md transition-colors ${networkQuality === 'Poor' ? 'bg-red-500/80' : networkQuality === 'Fair' ? 'bg-yellow-500/80' : 'bg-green-500/80'} text-white z-50`}>
+            <div className={`absolute top-[calc(1.5rem+env(safe-area-inset-top,0px))] right-20 px-3 py-1.5 rounded-full text-2xs font-black uppercase tracking-tighter flex items-center gap-2 shadow-lg backdrop-blur-md transition-colors ${networkQuality === 'Poor' ? 'bg-red-500/80' : networkQuality === 'Fair' ? 'bg-yellow-500/80' : 'bg-green-500/80'} text-white z-50`}>
               <FiWifi /> {networkQuality}
             </div>
           )}
@@ -471,7 +471,7 @@ export default function CallOverlay() {
           </div>
 
           {!isMinimized && (
-            <div className="absolute bottom-0 left-0 right-0 p-8 flex justify-center gap-4 sm:gap-6 z-40">
+            <div className="absolute bottom-0 left-0 right-0 p-8 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] flex justify-center gap-4 sm:gap-6 z-40">
               {/* Flip Camera (Only if Video Call) */}
               {isVideoCall && (
                 <button 

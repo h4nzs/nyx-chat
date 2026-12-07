@@ -133,6 +133,7 @@ graphify-out/
 .agents/skills/modern-web-guidance/
 .agents/skills/security-audit/
 .agents/skills/logo-design/
+.agents/skills/mobile-native/
 skills-lock.json
 
 # Probe scratch WebKit (2026-11-28) — bukan tes produk; menyebabkannya masuk

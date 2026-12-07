@@ -257,6 +257,36 @@
     font-family: var(--font-sans);
   }
 
+  /* --- Dasar rasa native di mobile (mobile-native) --- */
+  html {
+    /* Chrome/Safari mengecat kotak abu/biru di atas elemen yang di-tap.
+       Paling menonjol sebagai "ini website", dan menutupi feedback :active. */
+    -webkit-tap-highlight-color: transparent;
+    /* Jangan menggembungkan font saat landscape. */
+    -webkit-text-size-adjust: 100%;
+    /* Pull-to-refresh tidak boleh merebut gulir: app punya scroll container
+       sendiri. Container dalam tetap `contain` supaya bounce-nya terasa. */
+    overscroll-behavior: none;
+  }
+
+  body {
+    overscroll-behavior: none;
+  }
+
+  /* iOS Safari menunda click ~300ms untuk mendeteksi double-tap zoom.
+     `manipulation` menyatakan elemen ini tidak perlu double-tap zoom. */
+  button, a, [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Teks pada kontrol tidak boleh terseleksi / memicu callout long-press.
+     Jangan pasang di body: isi pesan dan pesan error harus tetap bisa disalin. */
+  button, [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
   /* Standard scrollbar first; legacy WebKit styling only as a fallback. */
   html {
     scrollbar-color: hsl(var(--border)) transparent;
@@ -396,6 +426,19 @@
 
 /* Feedback invalid setelah interaksi user (bukan saat halaman dimuat);
    pasangkan dengan pesan error/aria-describedby di komponen form. */
+/* iOS Safari memperbesar halaman saat fokus ke input ber-font <16px dan tidak
+   mengembalikannya. Perbaiki ukurannya, bukan dengan user-scalable=no.
+   Sengaja DI LUAR `@layer base`: utility seperti `text-sm` ada di layer
+   utilities dan menang atas base, jadi input yang memakai utility ukuran teks
+   (mis. kotak cari pesan) tetap 14px dan tetap memicu zoom. Aturan tanpa layer
+   mengalahkan layer utilities. Hanya di pointer kasar: desktop tetap memakai
+   ukuran desain. */
+@media (pointer: coarse) {
+  input, textarea, select {
+    font-size: 16px;
+  }
+}
+
 :where(input, textarea, select):user-invalid {
   border-color: hsl(var(--destructive));
   outline-color: hsl(var(--destructive));
