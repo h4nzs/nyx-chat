@@ -57,10 +57,19 @@ ENV VITE_API_URL=${VITE_API_URL} \
 # Script paket = `tsc -b && vite build`, sama dengan build produksi di CI.
 RUN pnpm --filter nyx-web run build
 
-FROM nginx:1.27-alpine
-COPY deploy/sim/web-prod.conf /etc/nginx/conf.d/default.conf
+# Runtime: nginx Alpine + `nginx-mod-http-brotli`. Image resmi `nginx:alpine`
+# tidak membawa modul brotli, dan menambahkannya di sana berarti mengompilasi
+# ngx_brotli sendiri; paket Alpine memberi versi yang cocok dengan binary-nya
+# (1.28.3) sehingga `brotli_static` bisa menyajikan `.br` yang sudah di-emit
+# `vite-plugin-compression2`. Konsekuensi: config masuk ke `http.d/` (include
+# bawaan Alpine), bukan `conf.d/`.
+FROM alpine:3.22
+RUN apk add --no-cache nginx nginx-mod-http-brotli
+COPY deploy/sim/web-prod.conf /etc/nginx/http.d/default.conf
 COPY --from=build /app/web/dist /usr/share/nginx/html
 EXPOSE 5173
 # Image nginx tidak punya Node; wget busybox cukup untuk probe statis.
 HEALTHCHECK --interval=5s --timeout=3s --retries=20 \
   CMD wget -q -O /dev/null http://127.0.0.1:5173/ || exit 1
+# Base `alpine` tidak punya entrypoint/CMD nginx seperti image resmi.
+CMD ["nginx", "-g", "daemon off;"]

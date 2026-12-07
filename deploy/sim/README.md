@@ -59,6 +59,11 @@ SIM_WEB_MODE=prod bash scripts/sim/up.sh    # prod: vite build + nginx statis
 | `dev` (default) | `nyx-sim-web:dev` | Vite dev server, `/src/...` bisa diimpor | `scripts/sim/e2e.sh`, debug cepat |
 | `prod` | `nyx-sim-web:prod` | `vite build` (minify/tree-shake), service worker, disajikan nginx | tes manual seperti pengguna sungguhan |
 
+Image `prod` memakai nginx Alpine + `nginx-mod-http-brotli` supaya `.br` yang
+di-emit `vite-plugin-compression2` disajikan (`brotli_static`), bukan dikompres
+ulang dinamis oleh `edge` — entri JS ~25% lebih kecil. Image resmi
+`nginx:alpine` tidak punya modul itu.
+
 Keduanya mendengarkan port `5173` di jaringan Compose, jadi `nginx` `edge`
 tetap menembak `web:5173` tanpa tahu mode mana yang aktif. Nama image berbeda
 per mode supaya berganti mode tidak menimpa image lain.
