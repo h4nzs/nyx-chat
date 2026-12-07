@@ -72,7 +72,11 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
               name="name"
               type="text"
               autoComplete="name"
+              autoCapitalize="words"
+              autoCorrect="off"
+              spellCheck={false}
               enterKeyHint="next"
+              maxLength={80}
               required
               className={`w-full px-4 py-3 bg-bg-main text-text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-300 ${
                 isFocused.name 
@@ -86,7 +90,6 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
               onFocus={() => setIsFocused({...isFocused, name: true})}
               onBlur={() => setIsFocused({...isFocused, name: false})}
             />
-            <div className="absolute right-3 top-1/2 transform -translate-y-1/2 w-2 h-2 rounded-full bg-transparent transition-colors duration-300"></div>
           </div>
 
           <div className="relative">
@@ -113,7 +116,6 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
               onFocus={() => setIsFocused({...isFocused, username: true})}
               onBlur={() => setIsFocused({...isFocused, username: false})}
             />
-            <div className="absolute right-3 top-1/2 transform -translate-y-1/2 w-2 h-2 rounded-full bg-transparent transition-colors duration-300"></div>
           </div>
         </>
       ) : (

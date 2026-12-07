@@ -401,6 +401,19 @@
   outline-color: hsl(var(--destructive));
 }
 
+/* Chrome/Safari mengecat latar field yang di-autofill dengan warna sistem
+   (pale kuning di light, putih di dark). Di input neumorfik ini membuat satu
+   field terlihat beda jenis dari field lain — mis. "Name" yang diisi dari
+   profil browser. `box-shadow` inset 1000px satu-satunya cara menimpanya;
+   bayangan neumorfik kembali sendiri begitu nilai tidak lagi dari autofill. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: hsl(var(--text-primary));
+  -webkit-box-shadow: 0 0 0 1000px hsl(var(--bg-main)) inset;
+  caret-color: hsl(var(--text-primary));
+}
+
 /* Native modal: browser handles focus containment, inert background and top layer. */
 dialog.nyx-modal {
   position: fixed;
