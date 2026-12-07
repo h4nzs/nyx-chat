@@ -1,15 +1,15 @@
-# Pass 8 — Temuan baru
+# Pass 8 — New discoveries
 
-Temuan pass 1–7 tidak diulang; lihat `10-delta.md` §A–B. Semua temuan di bawah
-berasal dari fix pass 7 yang ada di working tree dan jalur yang dipakainya.
+Pass findings 1–7 were not repeated; see `10-delta.md` §A–B. All findings below
+comes from fix pass 7 in the working tree and the path it uses.
 
 ---
 
-## N8-01 (High, keyakinan tinggi) — fix N7-02 melempar `TypeError`; state KT tidak pernah tersimpan
+## N8-01 (High, high confidence) — fix N7-02 throws `TypeError`; KT state is never saved
 
-**Ringkas.** `deriveKtSearchIndexKey` memanggil libsodium seolah API C (menulis ke
-buffer keluaran), padahal binding JS mengembalikan `Uint8Array` dan argumen
-pertamanya adalah **panjang**:
+**Concise.** `deriveKtSearchIndexKey` calls libsodium as if it were a C API (writing to
+output buffer), even though the JS binding returns `Uint8Array` and arguments
+the first is **long**:
 
 ```ts
 // web/src/lib/keychainDb.ts:49-53
@@ -19,8 +19,8 @@ sodium.crypto_kdf_derive_from_key(subkey, 1, 'nyx-kt01', masterSeed);
 return subkey;
 ```
 
-**Bukti (dijalankan, bukan disimpulkan).** Dengan `libsodium-wrappers@^0.8.4`
-(paket yang dipakai `web/src/lib/sodiumInitializer.ts:2`, versi di
+**Proof (executed, not concluded).** With `libsodium-wrappers@^0.8.4`
+(package used `web/src/lib/sodiumInitializer.ts:2`, version in
 `web/package.json:52`):
 
 ```
@@ -32,44 +32,44 @@ CORRECT CALL -> len: 32 bytes: [ 92, 148, 214, 134 ]
 
 1. `deriveKtSearchIndexKey()` selalu reject → `ktSearchKeyRowId()`
    (`ktMonitoring.ts:116-119`) selalu reject.
-2. `saveKtState()` (`ktMonitoring.ts:148`) reject **sebelum** `put`, jadi tidak
-   ada baris KT yang bisa ditulis.
-3. `checkBundleAgainstKeyTransparency` menunggu `saveState(...)` di dalam `try`
-   (`ktBundleProof.ts:635-643`); `TypeError` bukan `KtVerificationError`, jadi
-   ditangkap blok `catch` (`ktBundleProof.ts:739-750`) dan dipetakan ke
-   `{ status: 'unavailable' }` + `lastUnavailableAt = now` → **setiap verifikasi
-   kontak menjadi `unavailable` dan kena backoff**.
-4. `runKtMonitorOnce` (`ktMonitoring.ts:309`) reject → `App.tsx:434-436` hanya
-   `console.warn`; loop tetap hidup tetapi **tidak pernah menulis apa pun**, jadi
-   deteksi rotasi `keyVersion` (`changed`) tidak pernah menyala.
+2. `saveKtState()` (`ktMonitoring.ts:148`) rejects **before** `put`, so no
+   there are KT lines that can be written.
+3. `checkBundleAgainstKeyTransparency` waits for `saveState(...)` inside `try`
+   (`ktBundleProof.ts:635-643`); `TypeError` is not `KtVerificationError`, so
+   captured block `catch` (`ktBundleProof.ts:739-750`) and mapped to
+   `{ status: 'unavailable' }` + `lastUnavailableAt = now` → **any verification
+   contact becomes `unavailable` and gets backoff**.
+4. `runKtMonitorOnce` (`ktMonitoring.ts:309`) reject → `App.tsx:434-436` only
+   `console.warn`; the loop stays alive but **never writes anything**, so
+   rotation detection `keyVersion` (`changed`) never turns on.
 
-**Kenapa tes hijau.** `ktMonitoring.test.ts:55` mem-mock fungsi yang justru rusak:
+**Why is the test green.** `ktMonitoring.test.ts:55` mocks the function that is actually broken:
 
 ```ts
 deriveKtSearchIndexKey: vi.fn(async () => new Uint8Array(32).fill(7)),
 ```
 
-Tidak ada satu pun tes yang menjalankan KDF dengan libsodium sungguhan, dan
-`tsc` lolos karena `getSodium()` dikembalikan sebagai tipe binding yang longgar.
+There is not a single test that runs KDF with real libsodium, and
+`tsc` passes because `getSodium()` is returned as a loose binding type.
 
-**Dampak.** Kontrol anti-equivocation KT praktis mati: tidak ada anchor
-monitoring yang tersimpan, tidak ada deteksi split-view/rotasi kunci, dan UI
-menampilkan "tidak tersedia" untuk setiap kontak. Ini regresi fungsional yang
-disebabkan fix keamanan, bukan bug lama.
+**Impact.** KT anti-equivocation control is practically dead: no anchor
+saved monitoring, no split-view/lock rotation detection, and UI
+displays "unavailable" for each contact. This is functional regression
+caused by a security fix, not an old bug.
 
 **Perbaikan.** Pakai bentuk JS: `const subkey = sodium.crypto_kdf_derive_from_key(32, 1, 'nyx-kt01', masterSeed);`
-(atau `crypto_generichash(32, 'nyx-kt-index-v1', masterSeed)`). Tambahkan tes
-yang memanggil `deriveKtSearchIndexKey` **tanpa mock** dan memastikan 32 byte
-berbeda untuk masterSeed berbeda.
+(or `crypto_generichash(32, 'nyx-kt-index-v1', masterSeed)`). Add test
+which calls `deriveKtSearchIndexKey` **no mock** and ensures 32 bytes
+different for different masterSeed.
 
-**Test yang menangkapnya.** Unit test di `keychainDb`/`ktMonitoring` yang
-menginisialisasi sodium asli lalu `await expect(ktSearchKeyRowId(key)).resolves.toMatch(/^[0-9a-f]{64}$/)`.
+**Test that catches it.** Unit test at `keychainDb`/`ktMonitoring` that
+initialize original sodium then `await expect(ktSearchKeyRowId(key)).resolves.toMatch(/^[0-9a-f]{64}$/)`.
 
 ---
 
-## N8-02 (Medium, keyakinan tinggi pada mekanisme) — trafik OHTTP berbagi satu bucket rate-limit
+## N8-02 (Medium, high confidence in mechanism) — OHTTP traffic shares one rate-limit bucket
 
-**Ringkas.** Gateway memanggil API lewat loopback dengan base URL tetap:
+**Concise.** Gateway calls API via loopback with fixed base URL:
 
 ```ts
 // server/src/routes/ohttp.ts:42-43
@@ -77,41 +77,41 @@ const port = process.env.PORT ?? '4000';
 const dispatch = options.dispatch ?? createLoopbackDispatcher(`http://127.0.0.1:${port}`);
 ```
 
-Gateway juga membuang header identitas klien (`cf-connecting-ip`,
-`x-forwarded-for`, `x-real-ip`) sebelum dispatch
-(`packages/shared/src/ohttp.ts:430-449`). Akibatnya `req.ip` di API adalah
-`127.0.0.1`, dan `clientIpTag` (`server/src/utils/clientIp.ts:60`) menghasilkan
-**tag yang sama untuk semua pengguna**.
+The gateway also dumps the client identity headers (`cf-connecting-ip`,
+`x-forwarded-for`, `x-real-ip`) before dispatch
+(`packages/shared/src/ohttp.ts:430-449`). The result is `req.ip` in the API
+`127.0.0.1`, and `clientIpTag` (`server/src/utils/clientIp.ts:60`) produce
+**same tag for all users**.
 
-`generalLimiter` (`server/src/middleware/rateLimiter.ts:33-41`) memakai tag itu
-sebagai key dengan batas **300 request / 15 menit**, dan dipasang **sebelum**
-`requireAuth` pada rute KT (`server/src/routes/ktQuery.ts:110-117`), PIR, dan
+`generalLimiter` (`server/src/middleware/rateLimiter.ts:33-41`) uses that tag
+as a key with a limit of **300 requests / 15 minutes**, and installed **before**
+`requireAuth` on routes KT (`server/src/routes/ktQuery.ts:110-117`), PIR, and
 group sync.
 
-**Dampak.** Semua klien yang memakai OHTTP berbagi satu counter. Satu klien yang
-memverifikasi ratusan kontak (satu POST per kontak, ditambah monitor 6 jam) bisa
-menghabiskan bucket itu dan membuat pengguna lain menerima 429 untuk group sync
-dan KT. Ini juga jalur DoS murah: penyerang dengan akun sah cukup mengirim
-request OHTTP sampai bucket loopback habis.
+**Impact.** All clients using OHTTP share one counter. One client who
+Verify hundreds of contacts (one POST per contact, plus 6 hour monitor) can
+depletes that bucket and makes other users receive 429 for group sync
+and K.T. This is also a cheap DoS route: an attacker with a legitimate account can simply send
+OHTTP requests until the loopback bucket is exhausted.
 
-**Diperkuat, bukan diredam.** Relay proses terpisah memang punya limiter sendiri
-(`server/src/ohttp/relayApp.ts:93-104`, default **120/menit per IP**), jadi satu
-klien bisa mengirim sampai 120 request/menit. Karena bucket API bersama hanya
-**300/15 menit**, satu klien yang terus memverifikasi kontak dapat menghabiskannya
-dalam ~2,5 menit dan memblokir semua pengguna OHTTP lain — relay membatasi laju
-per klien, bukan total agregat.
+**Strengthened, not dampened.** Separate process relays do have their own limiters
+(`server/src/ohttp/relayApp.ts:93-104`, default **120/minute per IP**), so one
+clients can send up to 120 requests/minute. Because shared API buckets only
+**300/15 minutes** one client continuously verifying contacts can spend
+in ~2.5 minutes and blocks all other OHTTP users — the relay is rate limiting
+per client, not an aggregate total.
 
-**Perbaikan.** Key limiter untuk jalur OHTTP berdasarkan identitas yang sudah
-diverifikasi (mis. `sub` token OHTTP) atau meneruskan tag IP asli yang
-ditandatangani gateway (header internal yang tidak bisa dipalsukan klien), bukan
-`req.ip` loopback. Alternatif minimal: limiter terpisah per rute OHTTP dengan
-bucket jauh lebih besar, dan jangan memakai `generalLimiter` bersama.
+**Fixed.** Key limiter for OHTTP lines based on existing identity
+verified (e.g. `sub` OHTTP token) or forward the original IP tag
+signed gateway (an internal header that clients can't spoof), isn't it
+`req.ip` loopback. Minimal alternative: separate limiter per OHTTP route with
+the bucket is much larger, and don't use `generalLimiter` together.
 
 ---
 
-## N8-03 (Low, keyakinan tinggi) — logout menghapus pin TOFU KT, sehingga pin hanya berlaku satu sesi
+## N8-03 (Low, high confidence) — logging out clears the TOFU KT pin, so the pin is only valid for one session
 
-**Ringkas.** Fix N7-04 menambahkan pembersihan state akun saat logout:
+**Concise.** Fix N7-04 adds account state cleanup on logout:
 
 ```ts
 // web/src/store/auth.ts:873-878
@@ -121,28 +121,28 @@ await clearKtStates().catch(() => {});
 await clearKtConfigPin();
 ```
 
-`clearKtConfigPin()` menghapus satu-satunya jangkar kepercayaan konfigurasi KT
-(`ktConfig`), yang menurut `docs/34` mencegah server menukar kunci verifikasi.
-Setelah logout, login berikutnya melakukan TOFU ulang: `commitKtConfigPin`
-menulis konfigurasi apa pun yang disajikan server **setelah** bukti ditandatangani
-dengan kunci itu sendiri.
+`clearKtConfigPin()` removes the only trust anchor of the KT configuration
+(`ktConfig`), which according to `docs/34` prevents the server from exchanging verification keys.
+After logging out, the next login performs TOFU again: `commitKtConfigPin`
+writes whatever configuration the server presents **after** the proof is signed
+with the key itself.
 
-**Dampak.** Jendela "server menukar `signatureKey`/`auditorKeys` saat pengguna
-logout" tidak terdeteksi — bukti berikutnya sah terhadap kunci pengganti, dan
-tidak ada pin lama untuk membandingkan. Perlindungan turun dari lintas-sesi
-menjadi per-sesi. Untuk akun yang sering logout (mis. perangkat bersama), ini
-melemahkan tepat properti yang ingin dijaga N7-02/N7-04.
+**Impact.** The "server window swaps `signatureKey`/`auditorKeys` when the user
+logout” is not detected — the next proof is valid against the replacement key, and
+no old pins to compare. Cross-session down protection
+becomes per-session. For accounts that log out frequently (e.g. shared devices), this
+weakening the exact property that N7-02/N7-04 is intended to protect.
 
-**Perbaikan.** Jangan hapus pin; **scope per akun** (row id = `HMAC(userId)`
-atau simpan `userId` di dalam nilai ter-seal dan tolak pin milik akun lain).
-Dengan begitu isolasi lintas-akun tercapai tanpa kehilangan kontinuitas TOFU.
+**Fix.** Don't delete pins; **scope per account** (row id = `HMAC(userId)`
+or keep `userId` in a sealed value and reject pins belonging to other accounts).
+That way cross-account isolation is achieved without losing TOFU continuity.
 
 ---
 
-## N8-04 (Low, keyakinan sedang) — fallback OHTTP menelan error sah dan mengirim ulang kueri ke server
+## N8-04 (Low, medium confidence) — OHTTP fallback swallows valid errors and resends the query to the server
 
-**Ringkas.** `defaultFetchProof` jatuh ke jalur cookie untuk **semua** respons
-non-2xx dan semua kegagalan transport:
+**Concise.** `defaultFetchProof` falls into the cookie path for **all** responses
+non-2xx and all transport failures:
 
 ```ts
 // web/src/lib/ktBundleProof.ts:369-382
@@ -157,26 +157,26 @@ response ??= await api<ProofResponse>('/api/keys/kt/search', { method: 'POST', b
 
 **Dampak.**
 
-- `404 KT_NOT_FOUND` (kontak belum ada di log) adalah jawaban **sah** dari
-  layanan KT, tetapi diperlakukan sebagai kegagalan OHTTP → request kedua lewat
-  cookie, sehingga hash kontak tetap sampai ke server pada setiap kontak yang
-  belum terdaftar, dan biaya request berlipat.
-- Bila OHTTP gagal karena salah konfigurasi (pin berubah, token ditolak), klien
-  **diam-diam** turun ke jalur yang membocorkan metadata; hanya `console.warn`,
-  tanpa metrik/banner, sehingga operator tidak tahu perlindungan privasi mati.
+- `404 KT_NOT_FOUND` (contact not yet in log) is a **legitimate** answer from
+  KT service, but treated as OHTTP failure → second request passed
+  cookie, so that the contact hash still reaches the server for each contact
+  not registered yet, and request fees are double.
+- If OHTTP fails due to misconfiguration (pin changed, token rejected), the client
+  **quietly** down the path of leaking metadata; just `console.warn`,
+  no metrics/banners, so operators don't know privacy protection is off.
 
-**Perbaikan.** Fallback hanya untuk kegagalan transport/5xx, bukan 4xx;
-laporkan degradasi lewat metrik/log terstruktur (dan pertimbangkan banner
-"mode privat tidak aktif").
+**Fix.** Fallback only for transport/5xx failures, not 4xx;
+report degradation via structured metrics/logs (and consider banners
+"private mode is off").
 
 ---
 
-## Catatan: status N7-01 setelah fix
+## Note: N7-01 status after fix
 
-Fix memindahkan hash ke body POST dan menambah allowlist OHTTP
+Fix moves hash to body of POST and adds OHTTP allowlist
 (`packages/shared/src/ohttp.ts:396-398`, `server/src/routes/ktQuery.ts:110-117`),
-yang **menghilangkan kebocoran di URL/log/edge**. Tetapi server tetap menerima
-`userId` (token OHTTP) + hash di body — `server/src/utils/ohttpToken.ts:17-18`
-menyatakan sendiri bahwa token menyembunyikan IP, bukan "akun X mencari Y".
-Jadi tujuan "server tidak bisa merekonstruksi social graph" **belum tercapai**;
-yang tertutup adalah lapisan log/URL. Severity tetap Medium, status **PARTIAL**.
+which **eliminates leaks in URL/log/edge**. But the server still accepts
+`userId` (OHTTP token) + hash in body — `server/src/utils/ohttpToken.ts:17-18`
+states itself that the token hides the IP, not "account X looks for Y".
+So the goal "the server cannot reconstruct the social graph" **has not been achieved**;
+what is covered is the log/URL layer. Severity remains Medium, **PARTIAL** status.

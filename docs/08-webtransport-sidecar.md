@@ -72,7 +72,7 @@ The sidecar hardcodes magic numbers for CHAFF/AUTH (`0x00`), ACK (`0x06`), KICK 
 
 ```bash
 cd server/transport-sidecar
-cargo test                                        # protokol + registry sesi (uji konkuren) + kampanye 20k iterasi
+cargo test                                        # protocol + session registry (concurrent test) + 20k iteration campaign
 NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing   # gate ≥1 jam
 ```
 

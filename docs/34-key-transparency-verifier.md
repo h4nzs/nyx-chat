@@ -1,461 +1,456 @@
-# 34 — Verifier Key Transparency di klien
+#34 — Verifier Key Transparency in the client
 
-> **Status: klien hanya mengenal log v2 (2026-10-28).** Verified-search terhadap
+> **Status: client only recognizes v2 logs (2026-10-28).** Verified-search against
 > bukti nyata (2026-10-13), bundle + loop monitor + auditor + gossip (2026-10-14),
-> lalu **pensiun KT v1** (`docs/38`): modul verifier v1
-> (`web/src/lib/keyTransparency.ts` + `keytrans.wasm`) dan test-nya dihapus dari
-> klien, `ktBundleProof` selalu memakai verifier ABI 2 (`keyTransparencyV2.ts` +
-> `keytrans-v2.wasm`). Klien memakai
+> then **retired KT v1** (`docs/38`): verifier module v1
+> (`web/src/lib/keyTransparency.ts` + `keytrans.wasm`) and the test is removed from
+> client, `ktBundleProof` always uses ABI 2 verifier (`keyTransparencyV2.ts` +
+> `keytrans-v2.wasm`). Client wears
 > (`web/src/lib/ktBundleProof.ts`, `web/src/lib/ktSubject.ts`,
-> `web/src/lib/ktMonitoring.ts`, `web/src/lib/ktGossip.ts`), dan **86 test** di
-> sembilan berkas KT (`ktBundleProofV2`, `keyTransparencyV2`, `ktConfigPin`,
+> `web/src/lib/ktMonitoring.ts`, `web/src/lib/ktGossip.ts`), and **86 test** in
+> nine KT files (`ktBundleProofV2`, `keyTransparencyV2`, `ktConfigPin`,
 > `ktMonitoring`, `ktGossip`, `ktSubject`, `ktAvailability`,
 > `ktIdentifierStorage`, `peerIdentityTrust`). Bundle peer
-> **diverifikasi terhadap log sebelum dipin** (§34.6a), loop monitor dijalankan
-> penjadwal (§34.6b), auditor pihak ketiga dilayani `server/kt-query`
-> (`audit.go`), dan tree head di-gossip antar klien (§34.6c). Banner "KT tidak
-> tersedia" **landed 2026-10-24** (`web/src/lib/ktAvailability.ts`, wired ke loop
+> **verified against the log before pinning** (§34.6a), the monitor loop is executed
+> scheduler (§34.6b), third party auditor served `server/kt-query`
+> (`audit.go`), and the tree head is gossiped between clients (§34.6c). Banner "KT no
+> available" **landed 2026-10-24** (`web/src/lib/ktAvailability.ts`, wired to loop
 > monitor).
 >
-> **Cutover baca v2 selesai secara kode (2026-10-28).** Selfhost menjalankan
-> `nyx-kt-query-v2` (:8089 baca / :8087 tulis) dan `nyx-kt-auditor-v2` (:8088),
-> dan `KT_QUERY_URL` menunjuk v2. API hanya meneruskan protobuf mentah. Klien
-> **menolak** config non-v2: `abiVersion` kosong/`1` atau `valueFormat` selain
-> `nyx-kt-value-v2` menghasilkan verdict `unavailable` (atau `unverifiable` bila
-> pin ABI 2 sudah ada — potensi downgrade), lihat `ktBundleProof.test` di
-> `ktBundleProofV2.test.ts`. Karena verifier v1 sudah tidak ada, rollback ke log
-> v1 hanya mungkin dengan **men-deploy ulang rilis sebelumnya**; mengarahkan
-> `KT_QUERY_URL` ke v1 sekarang gagal terlihat, bukan diam-diam terverifikasi.
-> Yang **belum**: interop `cmd/kt-client` upstream, dua implementasi auditor
-> (Java referensi vs port Go) berdampingan, dan auditor masih satu host dengan
+> **V2 read cutover code-completed (2026-10-28).** Selfhost running
+> `nyx-kt-query-v2` (:8089 read / :8087 write) and `nyx-kt-auditor-v2` (:8088),
+> and `KT_QUERY_URL` designates v2. The API only passes the raw protobuf. Client
+> **reject** non-v2 config: `abiVersion` empty/`1` or `valueFormat` other
+> `nyx-kt-value-v2` produces the verdict `unavailable` (or `unverifiable` if
+> ABI pin 2 already exists — potential downgrade), see `ktBundleProof.test` in
+> `ktBundleProofV2.test.ts`. Since verifier v1 is no longer there, rollback to log
+> v1 is only possible by **redeploying the previous release**; direct
+> `KT_QUERY_URL` to v1 now fails visible instead of silently verified.
+> What **not yet**: upstream `cmd/kt-client` interop, two auditor implementations
+> (reference Java vs Go port) side by side, and the auditor is still the same host as
 > log.
 
-Rencana & gate: `docs/30` §30.5. Sisi penulis log: `docs/32`.
+Plan & gate: `docs/30` §30.5. Log author side: `docs/32`.
 
-## 34.1 Apa yang ditutup
+## 34.1 What is closed
 
-Sebelum ini NYX hanya **menulis** log KT. Tanpa verifier, server masih bisa
-menyajikan prekey bundle palsu yang konsisten dengan dirinya sendiri (TOFU).
-Sekarang klien bisa:
+Prior to this NYX only **wrote** KT logs. Without a verifier, the server still can
+presents a self-consistent false prekey bundle (TOFU).
+Now clients can:
 
-| Kemampuan | Artinya |
+| Ability | It means |
 |---|---|
-| `verify_search` | nilai log (identity key, PQ key, signing key, keyVersion) dibuktikan terhadap pohon + VRF + commitment |
-| `verify_distinguished` | tree head baru konsisten dengan tree head distinguished yang sudah dipercaya |
-| `verify_monitor` | membuktikan log tetap dibangun benar untuk kunci yang dimonitor (deteksi split-view/rewrite) |
-| `monitor_next` | parameter monitor berikutnya (`next_monitor`, entries, versi terbesar) dari monitoring data |
-| `condense_update` | `UpdateResponse` (balasan penulis log NYX) → bukti yang bisa diverifikasi klien |
+| `verify_search` | log values ​​(identity key, PQ key, signing key, keyVersion) are proven against the tree + VRF + commitment |
+| `verify_distinguished` | The new tree head is consistent with the trusted distinguished tree head |
+| `verify_monitor` | prove logs are still built correctly for monitored keys (split-view/rewrite detection) |
+| `monitor_next` | Next monitor parameters (`next_monitor`, entries, largest version) of monitoring data |
+| `condense_update` | `UpdateResponse` (NYX log author reply) → client verifiable evidence |
 
-Semua berjalan **di klien**: server hanya menyampaikan byte.
+Everything runs **on the client**: the server just relays the bytes.
 
 ## 34.2 Artefak
 
-| Berkas | Isi |
+| File | Contents |
 |---|---|
 | `packages/keytrans-wasm-v2/src/lib.rs` | ABI verifier v2 (ML-DSA-65) + framing + re-tag protobuf |
-| `packages/keytrans-wasm-v2/build.sh` | build ke `wasm32-unknown-unknown` (tanpa `wasm-pack`) |
-| `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm` | artefak ter-commit, satu-satunya verifier yang dimuat klien |
-| `web/src/lib/keyTransparencyV2.ts` | pembungkus TS ABI 2: frame, konfigurasi, state update, error |
-| `web/src/lib/__tests__/keyTransparencyV2.test.ts` | test ABI 2 (bukti nyata, tamper, fuzz, `monitor_build`) |
+| `packages/keytrans-wasm-v2/build.sh` | build to `wasm32-unknown-unknown` (without `wasm-pack`) |
+| `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm` | committed artifact, the only client-loaded verifier |
+| `web/src/lib/keyTransparencyV2.ts` | TS ABI wrapper 2: frame, configuration, state update, error |
+| `web/src/lib/__tests__/keyTransparencyV2.test.ts` | test ABI 2 (real proof, tamper, fuzz, `monitor_build`) |
 | `packages/keytrans-wasm-v2/testdata/*` | fixture bukti nyata (`search-first`, `search-anchored`, `search-audited`) |
-| `packages/keytrans-wasm/` | **frozen, tidak dipakai klien** (referensi ABI 1; lihat `docs/38`) |
+| `packages/keytrans-wasm/` | **frozen, not used by client** (ABI reference 1; see `docs/38`) |
 
-## 34.3 Interop nyata (bukan mock)
+## 34.3 Real interop (not mock)
 
-Fixture dibuat dengan menjalankan binary Go yang sesungguhnya:
+The fixture is created by running the actual Go binary:
 
-1. `kt-server` dengan `test_config.yaml` (kunci tetap di config) → test-update
-   service di `127.0.0.1:8081`.
-2. Dua entri NYX ditulis lewat penulis log NYX (`buildKtLogEntry` +
-   `return_update_response = true`) → server mengembalikan `UpdateResponse`
-   berisi `FullTreeHead` + `vrf_proof` (80 B) + `search` + `opening`.
-3. `UpdateResponse` disimpan **apa adanya** sebagai fixture (53–62 KB; ukuran
+1. `kt-server` with `test_config.yaml` (key remains in config) → test-update
+   service at `127.0.0.1:8081`.
+2. Two NYX entries are written via the NYX log writer (`buildKtLogEntry`+
+`return_update_response = true`) → server returns `UpdateResponse`
+contains `FullTreeHead` + `vrf_proof` (80 B) + `search` + `opening`.
+3. `UpdateResponse` is saved **as is** as a fixture (53–62 KB; size
    proof tumbuh seiring pohon).
 
-Test kemudian: `condenseUpdate` (re-tag protobuf di Rust) → `verify_search`
-dengan kunci publik log yang diturunkan dari seed config kt-server → nilai
-kembali harus sama dengan nilai yang ditulis. Terukur saat pembuatan fixture:
+Test then: `condenseUpdate` (re-tag protobuf in Rust) → `verify_search`
+with log public key derived from kt-server config seed → value
+return must be equal to the value written. Measurable when manufacturing the fixture:
 `tree = 63 → 64`, `vrf_proof = 80 B`.
 
-Dua jebakan saat **meregenerasi** fixture (ditemukan 2026-10-17, saat
-memverifikasi ulang interop terhadap binary pin `30b7a2a40604` yang dibangun
+Two traps when **regenerating** fixture (found 10-17-2026, when
+re-verify the interop against the constructed binary pin `30b7a2a40604`
 lokal):
 
-1. `VERIFY_NOW` di `keyTransparency.test.ts` dipatok ke waktu fixture lama.
-   Tree head baru berumur “sekarang”, jadi verifikasi menolaknya bila `now` uji
-   tertinggal lebih dari 24 jam (batas verifier upstream) — gejalanya muncul
-   sebagai error proof, bukan pesan “waktu”. Regenerasi fixture **wajib**
-   memperbarui konstanta itu.
-2. `kt-fixtures.ts` menulis `mode: 1` (ContactMonitoring) apa adanya. Jalankan
-   `kt-server` **tanpa** blok `api.auditors` — peta kosong (`auditors: {}`) pun
-   membuat `TreeConfig()` memilih ThirdPartyAuditing (`auditorConfigs != nil`),
-   sehingga fixture-nya tidak cocok dengan `mode` yang ditulis.
+1. `VERIFY_NOW` in `keyTransparency.test.ts` is pegged to the old fixture time.
+   The tree head is only “now” old, so verify rejects it if `now` tests
+   more than 24 hours behind (upstream verifier limit) — symptoms appear
+   as error proof, not a “time” message. Fixture regeneration **mandatory**
+   updating that constant.
+2. `kt-fixtures.ts` writes `mode: 1` (ContactMonitoring) as is. Run
+   `kt-server` **no** block `api.auditors` — empty map (`auditors: {}`) pun
+   make `TreeConfig()` select ThirdPartyAuditing (`auditorConfigs != nil`),
+   so the fixture does not match the `mode` written.
 
-## 34.4 Yang diuji (12 test dasar + 6 dari jalur baca NYX)
+## 34.4 Tested (12 basic tests + 6 from NYX read path)
 
-| Properti | Hasil |
+| Property | Results |
 |---|---|
 | Modul nol import + ABI diekspor | ✅ |
-| Bukti keyVersion 1 diterima; nilai = `version|keyVersion|pqIdentityKey|signingKeyV2|day` | ✅ |
-| Bukti rotasi kunci (keyVersion 2) diterima dengan identity key baru | ✅ |
-| State update bisa dipakai ulang (monitoring data → `monitorStep`) | ✅ |
-| **MITM**: nilai diganti (identity key palsu) → ditolak | ✅ |
-| `vrf_proof`/`opening` diubah → ditolak (bahkan tanpa anchor) | ✅ |
-| Dengan anchor: `search`/`tree head` diubah → ditolak (split-view) | ✅ |
-| Kunci VRF salah (operator lain) → ditolak | ✅ |
-| Search key tidak cocok → ditolak | ✅ |
-| Mode deployment tak dikenal / kunci panjang salah → error, bukan trap | ✅ |
-| Fuzz 200 input acak → semuanya `KtVerificationError`, instance tetap sehat | ✅ |
-| Tree head sampah → ditolak sebelum nilai dipakai | ✅ |
+| KeyVersion 1 proof accepted; value = `version|keyVersion|pqIdentityKey|signingKeyV2|day` | ✅ |
+| Proof of key rotation (keyVersion 2) received with new identity key | ✅ |
+| State updates can be reused (monitoring data → `monitorStep`) | ✅ |
+| **MITM**: value replaced (fake identity key) → rejected | ✅ |
+| `vrf_proof`/`opening` changed → rejected (even without anchor) | ✅ |
+| With anchor: `search`/`tree head` changed → rejected (split-view) | ✅ |
+| Incorrect VRF key (other operator) → rejected | ✅ |
+| Search key does not match → rejected | ✅ |
+| Unknown deployment mode / wrong length key → error, not trap | ✅ |
+| Fuzz 200 random inputs → all `KtVerificationError`, instance remains healthy | ✅ |
+| Tree head garbage → rejected before value is used | ✅ |
 
-## 34.5 Temuan penting: **anchor itu wajib**
+## 34.5 Key findings: **anchor is mandatory**
 
-Saat menguji perubahan byte, ada perbedaan yang harus dicatat apa adanya:
+When testing byte changes, there are differences that should be noted for what they are:
 
-- **Tanpa anchor** (pencarian pertama, belum ada tree head yang dipercaya):
-  perubahan di `vrf_proof` dan `opening` **ditolak** (nilai terikat ke proof),
-  tetapi perubahan di dalam `search` dan `tree head` **tidak** terdeteksi —
-  karena tanpa akar pembanding tidak ada yang bisa dibandingkan.
-- **Dengan anchor** (`lastTreeHead` + monitoring data dari verifikasi
-  sebelumnya): perubahan di `search`/`tree head` **ditolak**
+- **No anchor** (first search, no trusted tree heads yet):
+  changes in `vrf_proof` and `opening` **rejected** (values bound to proof),
+  but changes in `search` and `tree head` are **not** detected —
+  because without a comparative root there is nothing to compare with.
+- **With anchor** (`lastTreeHead` + monitoring data from verification
+  previous): change in `search`/`tree head` **rejected**
   (`root is different but tree size is the same`).
 
-Konsekuensi desain (bukan bug, tapi konsekuensi protokol): **keamanan KT
-bergantung pada loop monitor**. Klien harus (a) memverifikasi *distinguished*
-tree head sekali, (b) menyimpannya, dan (c) memverifikasi monitor secara berkala.
-Tanpa itu, KT hanya mempersempit (bukan menutup) kemampuan server menyajikan
-nilai palsu. Karena itu §34.6 menempatkan monitor sebagai langkah berikutnya yang
-wajib sebelum gate kirim diaktifkan.
+Design consequences (not bugs, but protocol consequences): **KT security
+depends on the monitor loop**. Client must (a) verify *distinguished*
+tree head once, (b) save it, and (c) verify the monitor periodically.
+Without it, KT only narrows (not closes) the server's serving capabilities
+false value. Therefore §34.6 places monitoring as the next step
+mandatory before the send gate is activated.
 
-Residual lain yang tercatat jujur:
+Other residuals recorded honestly:
 
-1. **Mode `ContactMonitoring` (mode 1) tidak memverifikasi tanda tangan auditor.**
-   Byte di dalam slot tanda tangan auditor yang tidak dipakai mode ini tidak
-   diperiksa; untuk menjadikannya bermakna, deployment harus memakai mode 3
+1. **Mode `ContactMonitoring` (mode 1) does not verify the auditor's signature.**
+   Bytes in the auditor's signature slot that are not used this mode are not
+   checked; To make it meaningful, the deployment must use mode 3
    (third-party auditing) + `SetAuditorHead`. **Ditutup 2026-10-16:** log NYX (self-host)
-   berjalan mode 3 dengan auditor nyata (`cmd/nyx-kt-auditor`, §34.6c), jadi auditor
-   head benar-benar ada dan diperiksa verifier.
-2. **`condense_update` mengandalkan kompatibilitas wire** antara server
-   `transparency.proto` dan `signal.keytrans` (field 1–4 sama). Itu diuji lewat
-   fixture nyata, tetapi kalau server mengubah tata letak field, test ini yang
-   akan menangkapnya.
-3. **`keyVersion` masih label alur** (registrasi / pemulihan / rotasi, lihat
-   `docs/32` §32.7) — cukup untuk dedupe & mendeteksi perubahan, belum cukup
-   untuk menyimpulkan urutan versi dari log saja. Sisi penulisnya **sudah
-   lengkap** sejak 2026-10-17: dua jalur rotasi (`POST /keys/prekey-bundle`,
-   re-sync kunci `POST /auth/login`) menulis entri via
-   `utils/ktIdentityLog.ts`, sehingga verifier tidak lagi melihat `mismatch`
-   untuk rotasi yang sah pada perangkat yang sudah mengirim identifier mentah
-   (klien lama tetap dilewati → `no_identifier`). Deteksi perubahan kunci
-   **tidak** bergantung pada byte `keyVersion` itu: `ktMonitoring` memakai
-   `greatest_version()` = `PrefixProof.counter` pohon prefix KT (siapa pun yang
-   menulis, counter naik) — `vendor/signal/libsignal-keytrans/src/lib.rs:385` +
+runs mode 3 with a real auditor (`cmd/nyx-kt-auditor`, §34.6c), so the auditor
+   head really exists and is checked by the verifier.
+2. **`condense_update` relies on wire compatibility** between servers
+   `transparency.proto` and `signal.keytrans` (fields 1–4 are the same). It was tested through
+   real fixture, but if the server changes the field layout, test this
+   will catch him.
+3. **`keyVersion` still flow label** (registration / recovery / rotation, see
+   `docs/32` §32.7) — enough to dedupe & detect changes, not enough
+   to infer the version order from the logs alone. The author's side **has been
+complete** since 2026-10-17: two rotation paths (`POST /keys/prekey-bundle`,
+re-sync key `POST /auth/login`) writes entry via
+   `utils/ktIdentityLog.ts`, so the verifier no longer sees `mismatch`
+   for valid rotation on devices that have sent raw identifiers
+   (old clients keep bypassing → `no_identifier`). Key change detection
+   **does** depend on that byte `keyVersion`: `ktMonitoring` uses
+   `greatest_version()` = `PrefixProof.counter` KT prefix tree (whoever
+   writes, counter goes up) — `vendor/signal/libsignal-keytrans/src/lib.rs:385` +
    `verify.rs:982`.
-4. **Ukuran proof tumbuh dengan pohon** (fixture sudah 53–62 KB untuk pohon 64
-   entri). Ini biaya bandwidth nyata: verifikasi harus memakai *condensed*
-   response (dua pembacaan: 3 condensed + 1 tree head dalam protokol Signal)
-   dan tidak boleh dijalankan pada setiap pesan.
+4. **Proof size grows with tree** (fixture is already 53–62 KB for tree 64
+   entry). This is a real bandwidth cost: verification must use *condensed*
+   response (two reads: 3 condensed + 1 tree head in Signal protocol)
+   and should not be executed on every message.
 
-## 34.5a Sumber bukti: `nyx-kt-query` + proxy `/api/keys/kt/*` (2026-10-13)
+## 34.5a Evidence source: `nyx-kt-query` + proxy `/api/keys/kt/*` (2026-10-13)
 
-Verifier di atas butuh bukti. Sumbernya **bukan** query service upstream —
-layanan itu menolak nilai log NYX (bukti empiris lengkap di `docs/32` §32.8).
-Yang menyajikan adalah `server/kt-query`, dan server NYX meneruskannya lewat
+The verifier above needs proof. The source is **not** the upstream query service —
+that service rejects NYX log values (full empirical proof in `docs/32` §32.8).
+The one serving is `server/kt-query`, and the NYX server passes it through
 `/api/keys/kt/{search,distinguished,monitor,config}` (byte protobuf base64url
-apa adanya; parser-nya ada di WASM, bukan di JS).
+as is; the parser is in WASM, not in JS).
 
-Sejak audit N7-01, klien mengambil bukti lewat **`POST /api/keys/kt/search`**
-dengan body JSON `{hash,last,distinguished}` — hash username dan ukuran pohon
-tidak lagi muncul di URL. Bila OHTTP aktif jalur ini masuk amplop OHTTP dengan
-token ber-scope (allowlist `packages/shared/src/ohttp.ts`); GET `/search` tetap
-ada hanya untuk kompatibilitas klien lama.
+Since audit N7-01, clients collect evidence via **`POST /api/keys/kt/search`**
+with JSON body `{hash,last,distinguished}` — username hash and tree size
+no longer appears in the URL. If OHTTP is active, this line enters the OHTTP envelope with
+scoped token (allowlist `packages/shared/src/ohttp.ts`); GET `/search` fixed
+is there just for legacy client compatibility.
 
-Fixture `web/src/lib/__tests__/fixtures/kt/query-*.pb` dihasilkan
-`server/scripts/kt-query-fixtures.ts` melalui jalur itu, dan test ke-13–18
-memverifikasinya dengan WASM sungguhan:
+Fixture `web/src/lib/__tests__/fixtures/kt/query-*.pb` is generated
+`server/scripts/kt-query-fixtures.ts` through that path, and tests 13–18
+verify it with real WASM:
 
-| Properti | Hasil |
+| Property | Results |
 |---|---|
-| `GET /search` untuk nilai NYX v1 (1286 byte) | ✅ nilai kembali persis |
-| Rotasi kunci **dengan anchor** dari bukti sebelumnya | ✅ `consistency` diverifikasi |
-| `GET /distinguished` sebagai anchor pertama | ✅ berisi Unix detik |
-| Nilai diubah di jalur produksi | ✅ ditolak (`KtVerificationError`) |
+| `GET /search` for NYX v1 value (1286 bytes) | ✅ exact return value |
+| Key rotation **with anchor** from previous proof | ✅ `consistency` verified |
+| `GET /distinguished` as the first anchor | ✅ contains Unix seconds |
+| Values ​​are changed on the production line | ✅ rejected (`KtVerificationError`) |
 
-Satu perilaku yang **wajib** diingat pemanggil: klien harus mengirim ukuran
-pohon yang sudah dipercayainya (`last`). Tanpa itu server tidak menyalakan bukti
-konsistensi, dan verifikasi dengan anchor gagal sebagai `Malformed proof`
-(temuan saat pertama kali menjalankan jalur hidup).
+One behavior the caller is **required** to remember: the client must send the size
+the tree he had trusted (`last`). Without it the server does not turn on the evidence
+consistency, and verification with anchor fails as `Malformed proof`
+(findings when first running the life path).
 
-## 34.6a Integrasi jalur bundle (landed 2026-10-14)
+## 34.6a Bundle path integration (landed 2026-10-14)
 
-Rencana awal di dokumen ini adalah op worker baru (`kt_verify_search`) yang
-dipanggil dari `processPreKeyBundle`. Yang benar-benar dikerjakan **menyimpang
-dari rencana itu**, dan alasannya teknis:
+The initial plan in this document is a new op worker (`kt_verify_search`) that
+called from `processPreKeyBundle`. What's actually done is **deviant
+of that plan**, and the reasons are technical:
 
-- verifikasi KT butuh **jaringan** (`/api/keys/kt/*`) dan **state tersimpan**
-  (tree head, monitoring data, anchor distinguished) — dua hal yang tidak dimiliki
-  worker crypto; memindahkannya ke worker berarti worker menyimpan state + memanggil
-  `fetch`, padahal `docs/04` melarang memecah/menambah tanggung jawab jalur itu;
-- jalur worker hanya punya `pqIdentityKey` bundle, tanpa username peer;
-- verifikasi berjalan **sekali per peer** (di-cache), bukan per pesan, jadi biaya
-  pindah thread tidak relevan.
+- KT verification requires **network** (`/api/keys/kt/*`) and **saved state**
+  (tree head, monitoring data, anchor distinguished) — two things it doesn't have
+  crypto workers; moving it to worker means worker saves state + calls
+  `fetch`, even though `docs/04` prohibits splitting/adding that line's responsibilities;
+- worker path only has `pqIdentityKey` bundle, no peer username;
+- verification runs **once per peer** (cached), not per message, so the cost is
+  paid on an otherwise unrelated thread.
 
-Karena itu verifikasi hidup di thread utama, dan yang berubah di jalur bundle
-hanyalah **titik keputusan pin**:
+Therefore verification lives in the main thread, and the change in the bundle path
+is only a **pin decision point**:
 
-| Berkas | Peran |
+| File | Role |
 |---|---|
-| `web/src/lib/ktBundleProof.ts` | ambil bukti → verifikasi WASM → bandingkan kunci log dengan kunci bundle → **verdict** (`confirmed`/`mismatch`/`unverifiable`/`unavailable`/`unknown-subject`) |
-| `web/src/lib/ktSubject.ts` | menurunkan username peer (search key `0x75‖Argon2id(username)`) dari profil E2EE: cache RAM → participant → dekripsi `encryptedProfile` percakapan → kontak |
-| `web/src/lib/peerIdentityTrust.ts` | memanggil verifikasi **sebelum** memin kunci, mencatat `ktVerifiedAt`/`ktKeyVersion`/`ktMismatch` |
-| `web/src/store/verification.ts` + `web/src/components/ChatWindow.tsx` | alert membawa `source: 'kt'` dan menampilkan copy khusus ("kunci bertentangan dengan log publik") |
+| `web/src/lib/ktBundleProof.ts` | retrieve evidence → verify WASM → compare log key with bundle key → **verdict** (`confirmed`/`mismatch`/`unverifiable`/`unavailable`/`unknown-subject`) |
+| `web/src/lib/ktSubject.ts` | derive peer username (search key `0x75‖Argon2id(username)`) from E2EE profile: RAM cache → participant → decrypt `encryptedProfile` conversation → contact |
+| `web/src/lib/peerIdentityTrust.ts` | call verification **before** mining the key, noting `ktVerifiedAt`/`ktKeyVersion`/`ktMismatch` |
+| `web/src/store/verification.ts` + `web/src/components/ChatWindow.tsx` | alert brings `source: 'kt'` and displays special copy ("key conflicts with public log") |
 
-Perilaku yang berubah (dan patut diingat):
+Behaviors that change (and are worth remembering):
 
-1. **Kontak pertama pun bisa diblokir.** Dulu pin pertama selalu dipercaya (TOFU);
-   sekarang bila bukti log sah tetapi berisi kunci LAIN, `trustedKey` tidak
-   diperlakukan sebagai terverifikasi: gate kirim (`hasPendingPeerIdentityChange`)
-   dan banner menyala sampai user memverifikasi safety number lewat jalur lain.
-   **Inilah** kasus MITM terarah yang sebelumnya tak terdeteksi siapa pun.
-2. **Verifikasi bukan prasyarat mutlak (fail-open yang terlihat).**
-   `unavailable` (KT mati/jaringan), `unverifiable` (anchor basi/bukti ditolak),
-   dan `unknown-subject` (username peer belum diketahui) **tidak** memblokir —
-   masing-masing tercatat di baris pin (`ktLastVerdict`, `ktCheckedAt`) dan di log,
-   karena memblokir pengiriman karena layanan mati akan membuat NYX tidak bisa
-   dipakai. Hanya `mismatch` yang memblokir, dan itu hanya bisa dinyatakan oleh
-   **bukti yang terverifikasi**.
-3. **Batasan yang jujur:** username peer datang dari profil E2EE yang dibagikan
-   peer, jadi peer yang belum pernah membagikan profil (tanpa kontak/percakapan)
-   tetap `unknown-subject` → TOFU. Server tidak pernah menyediakan username
-   plaintext (`docs/14`), dan itu memang disengaja.
-4. **Biaya:** satu verifikasi = Argon2id (memory-hard) + 1–2 permintaan bukti
-   (bisa puluhan KB) + WASM ≈293 KiB (dimuat sekali, impor dinamis). Hasil
-   `confirmed` disimpan dengan TTL 24 jam (`KT_CONFIRMATION_TTL_MS`) sehingga
-   pengamatan berulang tidak memanggil log lagi. Penurunan username yang **gagal**
-   ditahan `KT_SUBJECT_MISS_RETRY_MS` (60 detik) supaya jalur pemrosesan pesan
-   tidak mencoba dekripsi profil pada setiap pesan dari peer yang profilnya belum
-   kita miliki; kegagalan layanan KT sendiri sudah punya backoff 5 menit di
+1. **Even the first contact can be blocked.** Previously the first pin was always trusted (TOFU);
+   now if the log evidence is valid but contains OTHER keys, `trustedKey` is not
+   treated as verified: send gate (`hasPendingPeerIdentityChange`)
+   and the banner lights up until the user verifies the safety number via another route.
+   **This** is a case of targeted MITM that no one previously detected.
+2. **Verification is not an absolute prerequisite (visible fail-open).**
+   `unavailable` (KT dead/network), `unverifiable` (anchor stale/evidence rejected),
+   and `unknown-subject` (unknown peer username) **not** blocking —
+   respectively recorded in the pin row (`ktLastVerdict`, `ktCheckedAt`) and in the log,
+   because blocking sending due to a service outage will make it impossible for NYX
+   used. Only `mismatch` is blocking, and that can only be declared by
+   **verified proof**.
+3. **Frank limitations:** peer usernames come from shared E2EE profiles
+   peers, so peers who have never shared a profile (without contact/conversation)
+   fixed `unknown-subject` → TOFU. The server never provides a username
+   plaintext (`docs/14`), and that's intentional.
+4. **Cost:** one verification = Argon2id (memory-hard) + 1–2 proof requests
+(can be tens of KB) + WASM ≈293 KiB (loaded once, dynamic import). Results
+   `confirmed` is stored with a 24 hour TTL (`KT_CONFIRMATION_TTL_MS`) so
+   repeated observations do not call the log again. **Failed** username drop
+   held `KT_SUBJECT_MISS_RETRY_MS` (60 seconds) to allow the message processing path
+   does not attempt profile decryption on any messages from peers for which the profile is not yet available
+   we have; KT service failure itself already has a 5 minute backoff on
    `ktBundleProof`.
 
-Verifikasi: `peerIdentityTrust.test.ts` (+5 test: mismatch kontak pertama,
-penerimaan user, TTL konfirmasi, sumber `kt` di daftar pending, unknown-subject),
-`ktSubject.test.ts` (8 test: prioritas sumber + fail-open), dan — ditambahkan
-2026-10-17 — `ktBundleProof.test.ts` (6 test integrasi yang memanggil
-`checkBundleAgainstKeyTransparency` dengan bukti `search-v1.pb` dari kt-server
-sungguhan + verifier WASM; yang dipalsukan hanya batas jaringan). Test terakhir
-mengunci hal yang sebelumnya hanya diuji lewat primitif: `confirmed` + state
-tersimpan, `mismatch` untuk bundle MITM, `unverifiable` saat `vrf_proof` diubah,
-`unavailable` + backoff, dan `unknown-subject` tanpa panggilan jaringan.
+Verification: `peerIdentityTrust.test.ts` (+5 test: first contact mismatch,
+user acceptance, confirmation TTL, source `kt` in pending list, unknown-subject),
+`ktSubject.test.ts` (8 tests: source priority + fail-open), and — added
+2026-10-17 — `ktBundleProof.test.ts` (6 integration tests calling
+`checkBundleAgainstKeyTransparency` with proof `search-v1.pb` from kt-server
+real + WASM verifier; what is faked is only the network boundary). Final test
+locking things that were previously only tested via the primitive: `confirmed` + state
+saved, `mismatch` for MITM bundle, `unverifiable` when `vrf_proof` is changed,
+`unavailable` + backoff, and `unknown-subject` without network call.
 
 ## 34.6b Loop monitor (landed 2026-10-14)
 
-Endpoint `/api/keys/kt/monitor`, op WASM `monitor_build`, dan penyimpanan state
-tersimpan (`ktMonitoring`) sudah ada sejak 2026-10-13; yang ditambahkan sekarang
-adalah **pemanggilnya**:
+Endpoint `/api/keys/kt/monitor`, WASM op `monitor_build`, and state storage
+saved (`ktMonitoring`) has existed since 2026-10-13; which is added now
+is **the caller**:
 
-- `monitorKeyTransparency()` (`ktBundleProof.ts`) — jembatan ke jaringan: verifier
+- `monitorKeyTransparency()` (`ktBundleProof.ts`) — bridge to network: verifier
   + config + `POST /api/keys/kt/monitor` → `runKtMonitorOnce` (fail-closed).
-- `startKtMonitorLoop()` (`ktMonitoring.ts`) — penjadwal: langkah pertama setelah
-  jeda 30 detik, lalu setiap 6 jam; satu langkah pada satu waktu (timer berikutnya
-  baru dipasang setelah langkah sebelumnya selesai), kegagalan tidak menghentikan
-  loop, `stop()` aman dipanggil ganda.
-- Wiring `web/src/App.tsx` (efek terpisah, aktif hanya bila `user && hasRestoredKeys`,
-  impor dinamis sehingga WASM tidak masuk bundel awal); `keyVersion` yang naik
-  memunculkan toast `chat:banners.kt_key_rotation` (4 bahasa).
+- `startKtMonitorLoop()` (`ktMonitoring.ts`) — scheduler: first step after
+  pause 30 seconds, then every 6 hours; one step at a time (next timer
+  only installed after the previous step is completed), failure does not stop
+  loop, `stop()` is safe to call double.
+- Wiring `web/src/App.tsx` (separate effect, active only when `user && hasRestoredKeys`,
+  dynamic import so WASM is not included in the initial bundle); `keyVersion` is up
+  brings up toast `chat:banners.kt_key_rotation` (4 languages).
 
-11 test di `ktMonitoring.test.ts` (urutan penjadwalan, tidak menumpuk, tidak
-berhenti saat gagal, pelaporan `changed`, dan tanpa state → tidak memanggil
-jaringan). Loop ini tidak mengubah kunci yang dipercaya: hasilnya state baru +
-notifikasi; keputusan blokir tetap di jalur pin (§34.6a). Setiap langkah juga
-menyegarkan jangkar gossip lewat `GET /api/keys/kt/head` (§34.6c).
+11 tests in `ktMonitoring.test.ts` (scheduling order, not stacking, no
+stop on failure, reporting `changed`, and no state → not calling
+network). This loop does not change the trusted key: the result is a new state +
+notification; the block decision remains on the pin line (§34.6a). Every step too
+refresh gossip anchor via `GET /api/keys/kt/head` (§34.6c).
 
-Sejak audit N7-02, primary key `ktMonitoring` bukan search key mentah: nilainya
-HMAC-SHA-256(searchKey, subkey masterSeed), dan search key asli hanya disimpan
-di dalam nilai ter-seal `ENC1:`. Baris lama dimigrasikan malas saat vault
-terbuka; dump IndexedDB tanpa masterSeed tidak lagi bisa dipakai untuk
-menebak kontak yang dimonitor. Logout biasa juga menghapus state monitor dan pin
+Since audit N7-02, the primary key `ktMonitoring` is not a raw search key: it is the value
+HMAC-SHA-256(searchKey, subkey masterSeed), and the original search key is only saved
+in the sealed value `ENC1:`. Old rows are migrated lazily when vaulting
+open; IndexedDB dumps without masterSeed can no longer be used for
+guess the monitored contact. A regular logout also clears the state monitor and pins
 config KT (N7-04).
 
 ## 34.6 Sisa pekerjaan
 
-1. ~~Integrasi ke jalur bundle~~ — **landed**, lihat §34.6a.
-2. ~~Loop monitor + penjadwalan + notifikasi~~ — **landed**, lihat §34.6b.
-   Catatan: loop baru punya data setelah verifikasi search pertama berhasil, dan
-   verifikasi itu butuh username peer (§34.6a poin 3), jadi profil peer harus
+1. ~~Integration into bundle path~~ — **landed**, see §34.6a.
+2. ~~Loop monitor + scheduling + notification~~ — **landed**, see §34.6b.
+Note: the new loop has data after the first search verification is successful, and
+   verification requires the peer's username (§34.6a point 3), so the peer's profile must be
    pernah terdekripsi.
-3. ~~**Auditor + gossip**~~ — **landed 2026-10-14**, dan auditor **dioperasikan
-   2026-10-16**: auditor pihak ketiga dilayani `server/kt-query/audit.go` (mode 3,
-   `TreeSize`/`Audit`/`SetAuditorHead` lewat verifikasi upstream), proses auditornya
-   adalah `server/kt-query/cmd/nyx-kt-auditor` (port Go dari auditor referensi
-   Signal, unit `ops/systemd/nyx-kt-auditor.service`), dan gossip tree head hidup di
-   `ktGossip.ts` (§34.6c). Sisa yang jujur: interop `cmd/kt-client` upstream tetap
-   tidak dijalankan (`package main`, tidak di-vendor) — perannya diambil
-   `nyx-kt-check`; pelaksanaan dua auditor (Java referensi vs port ini) berdampingan
-   juga belum; dan auditor berjalan di host yang sama dengan log.
-4. ~~**Degradasi terlihat**~~ — **banner landed 2026-10-24.** Bila KT mati:
-   klien jalan dengan TOFU; verdict-nya tersimpan di baris pin (`ktLastVerdict`)
-   dan setiap permintaan bukti dihitung di
-   `nyx_kt_queries_total{result="disabled"|"error"}`. Loop monitor di `App.tsx`
-   kini memanggil `reportKtUnavailable()` saat gagal dan `reportKtAvailable()`
-   saat pulih (`web/src/lib/ktAvailability.ts`): banner warning global, tidak
-   menimpa banner admin/personal lain, mengabaikan `KT_QUERY_DISABLED`, dan bisa
-   di-dismiss per hari lewat mekanisme `SystemBanner` yang sudah ada. 5 test di
+3. ~~**Auditor + gossip**~~ — **landed 2026-10-14**, and auditor **operated
+   2026-10-16**: third party auditor served `server/kt-query/audit.go` (mode 3,
+   `TreeSize`/`Audit`/`SetAuditorHead` via upstream verification), the auditor process
+   is `server/kt-query/cmd/nyx-kt-auditor` (Go port of reference auditor
+   Signal, unit `ops/systemd/nyx-kt-auditor.service`), and gossip tree head live on
+   `ktGossip.ts` (§34.6c). Honest rest: fixed upstream `cmd/kt-client` interop
+   not executed (`package main`, not vendored) — the role is taken
+   `nyx-kt-check`; implementation of two auditors (reference Java vs this port) side by side
+   nor yet; and the auditor runs on the same host as the log.
+4. ~~**Degradation visible**~~ — **banner landed 2026-10-24.** When KT dies:
+   road clients with TOFU; The verdict is stored in the pin row (`ktLastVerdict`)
+   and every request for evidence is counted in
+   `nyx_kt_queries_total{result="disabled"|"error"}`. Monitor loop on `App.tsx`
+   now calls `reportKtUnavailable()` on failure and `reportKtAvailable()`
+   on recovery (`web/src/lib/ktAvailability.ts`): global banner warning, no
+   overwrites other admin/personal banners, ignores `KT_QUERY_DISABLED`, and you can
+   dismissed per day via the existing `SystemBanner` mechanism. 5 tests in
    `ktAvailability.test.ts`.
-5. **Rollback** — sejak verifier v1 dihapus (`docs/38`), rollback ke log v1
-   **bukan** lagi sekadar mengarahkan `KT_QUERY_URL`: klien akan menolak config
-   ABI 1 (`unavailable`, atau `unverifiable` bila pin ABI 2 sudah ada). Jalur yang
-   masih tersedia: **mengosongkan `KT_QUERY_URL`** (endpoint 503, semua verdict
-   `unavailable` = TOFU) atau men-deploy ulang rilis sebelumnya. Kapabilitas `KT_LITE` di
-   `packages/shared/src/transport.ts` **dideklarasikan tetapi tidak pernah
-   diiklankan/dibaca** — dulu disebut gerbang rollback di sini, nyatanya bukan.
-6. **Verifikasi E2E jalur KT** — tidak bisa dijalankan di suite E2E NYX (butuh
-   layanan `nyx-kt-query` + penulis log hidup; dengan `KT_QUERY_URL` kosong,
-   setiap verdict `unavailable` dan pin tetap TOFU). Yang bisa diverifikasi
-   sekarang: unit/properti (**86 test** di sembilan berkas KT, termasuk
-   `ktBundleProofV2.test.ts` dan `keyTransparencyV2.test.ts`) + jalur hidup manual
+5. **Rollback** — since verifier v1 removed (`docs/38`), rollback to v1 log
+   **no** anymore just redirecting `KT_QUERY_URL`: the client will reject the config
+   ABI 1 (`unavailable`, or `unverifiable` if ABI pin 2 is already present). The path
+   still available: **empty `KT_QUERY_URL`** (endpoint 503, all verdicts
+   `unavailable` = TOFU) or redeploying a previous release. `KT_LITE` capabilities in
+   `packages/shared/src/transport.ts` **declared but never
+   advertised/read** — used to be called a rollback gate here, but it's not.
+6. **KT path E2E verification** — cannot be run on NYX E2E suite (requires
+   service `nyx-kt-query` + live log writer; with empty `KT_QUERY_URL`,
+   each verdict is `unavailable` and the pin remains TOFU). Which can be verified
+   now: units/properties (**86 tests** across nine KT files, incl
+   `ktBundleProofV2.test.ts` and `keyTransparencyV2.test.ts`) + manual lifeline
    (`docs/32` §32.8).
-7. **Backfill populasi v2 — tidak ada.** Pra-launch tidak punya akun pra-v2,
-   jadi jalur `backfillKtV2IdentityOnLogin` (dan flag `KT_V2_BACKFILL_ON_LOGIN`)
-   dihapus di pass-19, bukan dibiarkan sebagai jembatan.
+7. **V2 population backfill — none.** Pre-launch does not have pre-v2 accounts,
+   so path `backfillKtV2IdentityOnLogin` (and flag `KT_V2_BACKFILL_ON_LOGIN`)
+   removed in pass-19, not left as a bridge.
 
 ## 34.6c Auditor + gossip (landed 2026-10-14)
 
-**Auditor pihak ketiga (mode 3).** Log NYX berjalan `ContactMonitoring` selama
-belum ada auditor: bukti yang disajikan memuat byte tanda tangan auditor, tetapi
-nol auditor head berarti tidak ada yang memeriksanya. Yang ditambahkan:
-`server/kt-query` menyajikan layanan auditor upstream di listener terpisah
-(`NYX_KT_AUDITOR_ADDR`, default `127.0.0.1:8082`) — `TreeSize`, `Audit`, dan
-`SetAuditorHead`. Verifikasi tanda tangan **bukan** milik kami: `SetAuditorHead`
-meneruskan ke `tree.SetAuditorHead` upstream, jadi aturan kriptonya identik dengan
-Signal. Nama auditor dibawa di metadata `x-nyx-auditor-name` (deployment loopback
-tanpa mTLS); kunci publiknya tetap dari `api.auditors` di config, dan nama tak
-terkonfigurasi ditolak lebih awal (`PermissionDenied`). `audit_test.go`
-menunjukkan inti mode 3: verifier upstream **menolak** bukti "auditor tree head not
-provided" sebelum ada head, dan **menerima** sesudahnya; tanda tangan yang diubah,
-kunci penyerang, dan mode bukan third-party semuanya ditolak.
+**Third party auditor (mode 3).** NYX logs run `ContactMonitoring` during no auditor yet: the
+evidence presented contains the auditor's signature byte, but zero head auditor means no one
+is checking it. What was added: `server/kt-query` serves upstream auditor services in a
+separate listener (`NYX_KT_AUDITOR_ADDR`, default `127.0.0.1:8082`) — `TreeSize`, `Audit`, and
+`SetAuditorHead`. Verify the signature is **not** ours: `SetAuditorHead` forwards to upstream
+`tree.SetAuditorHead`, so the crypto rules are identical to Signals. The auditor name is
+carried in the metadata `x-nyx-auditor-name` (deployment loopback without mTLS); The public
+key is still `api.auditors` in config, and the name is not configured rejected early
+(`PermissionDenied`). `audit_test.go` shows core mode 3: upstream verifier **rejects**
+evidence "auditor tree head not provided" before the head, and **accept** after; changed
+signature, attacker keys, and non-third-party modes are all denied.
 
-**Auditor nyatanya (2026-10-16).** Proses yang mengirim `SetAuditorHead` ada di
-repo ini, bukan di pihak ketiga: `server/kt-query/cmd/nyx-kt-auditor` (Go) — port
-baris-per-baris `org.signal.keytransparency.audit.{Auditor,CondensedPrefixTree,
-CondensedLogTree}` dari `signalapp/key-transparency-auditor` (AGPL-3.0, auditor
-referensi Signal). Ia mengambil `/config` untuk kunci publik log, memverifikasi
-aliran `Audit` (root prefix tree lama harus cocok sebelum update diterima, daun
-pohon log ditambahkan, root dihitung ulang), menandatangani tree head dengan
-`transparency.SignNewAuditorHead` upstream, lalu menyimpan state bertanda tangan
-ed25519 — **hanya setelah** `SetAuditorHead` sukses, dan **berhenti menandatangani**
-saat menemukan inkonsistensi. Yang membuktikannya: vektor resmi Signal
-(`testdata/katie_test_vectors.pb`) — 10 update sukses (root hash pohon log cocok
-tiap langkah), lima vektor gagal, tanda tangan byte-per-byte — plus test unit
-pohon/state/runner, dan jalur hidup di self-host (mode 3: bukti ditolak sebelum
-head auditor pertama, diterima sesudahnya). Detail: `server/kt-query/README.md`,
-`docs/30` §30.5 tahap C.
+**Real auditor (2026-10-16).** The process that sent `SetAuditorHead` is in this
+repo, not in third party: `server/kt-query/cmd/nyx-kt-auditor` (Go) — port
+line-by-line `org.signal.keytransparency.audit.{Auditor,CondensedPrefixTree, CondensedLogTree}` from `signalapp/key-transparency-auditor` (AGPL-3.0, auditor
+signal reference). It retrieves `/config` for the log public key, verifying
+stream `Audit` (old tree root prefix must match before update is accepted, leaf
+log tree added, root recalculated), signing tree head with
+`transparency.SignNewAuditorHead` upstream, then stores the signed state ed25519
+— **only after** `SetAuditorHead` success, and **stop signing** when discovering
+inconsistencies. What proves it: Signal's official vector
+(`testdata/katie_test_vectors.pb`) — 10 successful updates (root hash of log
+tree matched each step), five file vectors, byte-by-byte signatures — plus unit
+tests tree/state/runner, and lifepath in self-host (mode 3: proof rejected
+before first head auditor, accepted thereafter). Details:
+`server/kt-query/README.md`, `docs/30` §30.5 stage C.
 
-**Gossip tree head.** Split-view (log menyajikan pohon berbeda ke klien berbeda)
-tidak bisa dideteksi satu klien sendirian — masing-masing konsisten dengan
-dirinya. `ktGossip.ts` menutupnya tanpa jalur data baru: jangkar `(treeSize,
-root)` ikut di **payload ter-seal** (field `ktG`, sebagaimana `ackV`), dibaca dari
-payload yang sudah lolos AEAD, lalu dibandingkan dengan jangkar lokal. Aturannya
-satu fakta yang tidak butuh bukti tambahan: untuk satu `treeSize`, pohon hanya
-punya satu root → ukuran sama + root beda = **split-view** (toast
-`chat:banners.kt_split_view` di 4 bahasa); ukuran berbeda hanya dicatat
-(`peer-ahead`/`peer-stale`) dan **tidak** dipakai menyimpulkan apa pun tanpa bukti
-konsistensi. Root diambil dari `GET /api/keys/kt/head` (JSON kecil dari
-`kt-query`): root tidak bisa dibaca dari byte `FullTreeHead` tanpa parser
-protobuf, dan parser protobuf hanya boleh di WASM (`§34.2`). State (jangkar +
-head peer per sesi) disimpan ter-seal `ENC1:` di `KvStore` SQLite (prefix
-`ktGossip:`, satu baris), dimuat saat app siap, dan dibersihkan `executeLocalWipe`. 17 test
-(`ktGossip.test.ts`) termasuk payload peer yang rusak, dedup tulis, batas 64 peer,
-head peer yang lebih tua/lebih baru, dan fail-open saat tabel tidak ada.
+**Gossip tree head.** Split-view (log serves different trees to different clients)
+cannot be detected one client alone — each is consistent with
+himself. `ktGossip.ts` closes it without a new data path: anchor `(treeSize, root)` ikut di **payload ter-seal** (field `ktG`, sebagaimana `ackV`), read from
+payload that has passed AEAD, then compared with the local anchor. The rules
+one fact that does not need additional proof: for one `treeSize`, trees only
+has one root → same size + different root = **split-view** (toast
+`chat:banners.kt_split_view` in 4 languages); Different sizes are just noted
+(`peer-ahead`/`peer-stale`) and **not** be used to conclude anything without evidence
+consistency. The root is taken from `GET /api/keys/kt/head` (small JSON from
+`kt-query`): root cannot be read from byte `FullTreeHead` without a parser
+protobuf, and the protobuf parser should only be in WASM (`§34.2`). State (anchor +
+head peer per session) stored sealed `ENC1:` in `KvStore` SQLite (prefix
+`ktGossip:`, one line), loaded when app is ready, and cleared `executeLocalWipe`. 17 tests
+(`ktGossip.test.ts`) includes corrupted peer payload, write dedup, 64 peer limit,
+older/newer peer heads, and fail-open when the table does not exist.
 
-## 34.7 Privasi
+## 34.7 Privacy
 
-Verifier tidak menambah data yang dikirim ke server: ia hanya memverifikasi byte
-yang sudah ada. Search key tetap `0x75 || usernameHash(32)` (memory-hard), tanpa
-userId/IP di nilai log maupun di permintaan verifikasi (audit `privacy-dump-audit.ts`
-tidak terpengaruh).
+The verifier does not add to the data sent to the server: it only verifies the bytes
+which already exists. Search key remains `0x75 || usernameHash(32)` (memory-hard), without
+userId/IP in the log value and in the verification request (audit `privacy-dump-audit.ts`
+unaffected).
 
-**Catatan audit pass 8 (2026-11-02).** Tiga batas yang sebelumnya tidak tertulis:
+**Pass 8 audit notes (2026-11-02).** Three previously unwritten limits:
 
-1. **KDF indeks monitoring.** PK tabel `ktMonitoring` = HMAC(searchKey) dengan
+1. **KDF monitoring index.** PK table `ktMonitoring` = HMAC(searchKey) with
    subkey `crypto_kdf_derive_from_key(32, 1, 'nyx-kt01', masterSeed)`
-   (`keychainDb.ts`). Bentuk panggilan JS berbeda dari API C: ia **mengembalikan**
-   subkey, bukan menulis ke argumen pertama. Kesalahan bentuk itu pernah membuat
-   seluruh penulisan state KT gagal (N8-01); sekarang dikunci tes yang memakai
-   libsodium asli, bukan mock.
-2. **Pin konfigurasi per akun.** Baris `ktConfig` ber-PK `kt-config:<userId>`.
-   Logout **tidak** menghapusnya (kontinuitas TOFU lintas sesi), dan akun lain di
-   perangkat yang sama tidak pernah membacanya. `clearKtConfigPin()` hanya untuk
-   rotasi kunci yang disengaja/wipe dan menghapus semua baris.
-3. **Fallback OHTTP.** Jalur langsung hanya dipakai untuk gangguan transport atau
-   5xx. 4xx adalah jawaban sah layanan (`404 KT_NOT_FOUND`), dan mengirim ulang
-   lewat cookie berarti hash kontak sampai ke server justru saat kontak belum
-   terdaftar — jadi 4xx **fail-closed** + log `kt.ohttp-degraded`.
+(`keychainDb.ts`). The JS call form is different from the C API: it **returns**
+   subkey, instead of writing to the first argument. I never made any form errors
+   all KT state writes failed (N8-01); now locked test that wears
+   real libsodium, not mock.
+2. **Configuration pin per account.** Line `ktConfig` has PK `kt-config:<userId>`.
+   Logging out **does** delete it (TOFU continuity across sessions), and other accounts in
+   the same device never reads it. `clearKtConfigPin()` only for
+   deliberate key rotation/wipe and delete all rows.
+3. **OHTTP Fallback.** The direct path is only used for transport disruptions or
+   5xx. 4xx is the service's valid answer (`404 KT_NOT_FOUND`), and resend
+   via cookies means the contact's hash reaches the server even when the contact hasn't
+   registered — so 4xx **fail-closed** + log `kt.ohttp-degraded`.
 
-Rate limit lintas klien OHTTP: gateway memanggil API lewat loopback, jadi tag
-limiter memakai subjek token OHTTP (per akun) alih-alih `127.0.0.1` bersama
+Rate limiting across OHTTP clients: gateway calls API via loopback, so tags
+limiter uses OHTTP token subject (per account) instead of shared `127.0.0.1`
 (audit N8-02, `server/src/utils/clientIp.ts`).
 
-**Bukti KT tanpa akun (N7-01, ditutup).** `POST /api/keys/kt/search` tidak lagi
-mensyaratkan autentikasi, dan klien mengambilnya **tanpa cookie**
-(`fetchKtProofAnonymously`, `credentials: 'omit'`) — juga tanpa token di dalam
-amplop OHTTP (`withToken: false`). Alasannya: bukti log KT adalah data publik,
-sedangkan yang dilindungi adalah keterkaitan "akun ini memeriksa hash itu";
-selama route masih membaca sesi, memindahkan hash ke body hanya memindahkan
-kebocoran dari log URL ke pasangan akun→hash di server. Konsekuensi yang
-disengaja: klien tidak lagi menerima "tidak ada di log" sebagai `unavailable`
-karena 401, dan endpoint itu dapat dipanggil siapa pun.
+**Proof of KT without account (N7-01, closed).** `POST /api/keys/kt/search` is no longer
+requires authentication, and the client picks it up **no cookies**
+(`fetchKtProofAnonymously`, `credentials: 'omit'`) — also without tokens inside
+OHTTP envelope (`withToken: false`). The reason: KT log evidence is public data,
+whereas what is protected is the association "this account checked that hash";
+as long as the route is still reading the session, moving the hash to the body is just moving
+leaks from URL logs to account→hash pairs on the server. The consequences
+intentional: clients no longer accept "nothing in log" as `unavailable`
+because it's a 401, and that endpoint can be called by anyone.
 
-Batas yang tetap ada, dinyatakan jujur: (1) tanpa OHTTP, server masih melihat
-**IP** yang meminta hash tertentu — anonimitas akun, bukan anonimitas jaringan;
-(2) route lain (`/monitor`, `/config`, `/head`, `/distinguished`) tetap
-terautentikasi karena bukan pencarian kontak. Anonimitas **penuh** (server tidak
-tahu IP) tetap butuh OHTTP menyala atau PIR.
+Limits remain, stated honestly: (1) without OHTTP, the server still sees
+**IP** requesting a specific hash — account anonymity, not network anonymity;
+(2) other routes (`/monitor`, `/config`, `/head`, `/distinguished`) remain
+authenticated because it is not a contact lookup. **Full** anonymity (server no
+know IP) still need OHTTP on or PIR.
 
-**Bucket limiter jalur anonim (N9-01, ditutup).** Semua request anonim lewat
-OHTTP tiba dari `127.0.0.1`, jadi `ktProofLimiter` (240/menit, store
-`rl:ktproof:` terpisah) dulu berbagi **satu** counter untuk seluruh pengguna —
-dua klien wajar sudah cukup menghabiskannya, dan karena kegagalan itu dipetakan
-ke `unavailable` + backoff, verifikasi kontak berhenti untuk semua orang
-(penyerang tidak perlu akun). Sekarang relay — satu-satunya pihak yang melihat
-alamat klien — mengirim `HMAC(secret, alamat)` di header internal, gateway
-membuang klaim header itu dari dalam amplop dan memasang nilai relay, dan API
-memakai tag itu setelah di-pepper lagi (`server/src/utils/clientIp.ts`,
-`server/src/ohttp/clientTag.ts`). Tag tanpa token internal yang sah **tidak**
-dipercaya, jadi ia tidak bisa dikarang lewat gateway langsung. Batas yang
-tersisa: tag adalah identitas per alamat, bukan per akun (beberapa akun di satu
-IP berbagi bucket), dan operasi tanpa `OHTTP_INTERNAL_TOKEN` di kedua proses
-kembali ke bucket bersama — dinyatakan lewat peringatan start relay, bukan
+**Bucket limiter anonymous path (N9-01, closed).** All anonymous requests through
+OHTTP arrives from `127.0.0.1`, so `ktProofLimiter` (240/min, store
+separate `rl:ktproof:`) used to share **one** counter for all users —
+two reasonable clients was enough to drain it, and because of the failure it was mapped
+to `unavailable` + backoff, contact verification stops for everyone
+(attackers don't need an account). Now it's the relay — the only party watching
+client address — sends `HMAC(secret, alamat)` in internal header, gateway
+throwing those header claims out of the envelope and installing relay values, and APIs
+using that tag after being peppered again (`server/src/utils/clientIp.ts`,
+`server/src/ohttp/clientTag.ts`). Tags without a valid internal token **no**
+trusted, so it cannot be fabricated via a direct gateway. That limit
+remaining: tags are identity per address, not per account (multiple accounts on one
+Bucket sharing IP), and operation without `OHTTP_INTERNAL_TOKEN` in both processes
+back to the shared bucket — expressed via the start relay warning, right
 diam-diam.
 
-**Limiter lain di jalur yang sama (N10-02, ditutup).** N9-01 hanya menutup
-`ktProofLimiter`; dua limiter 120/menit lain di jalur OHTTP masih memakai
-`req.ip`: `ohttpLimiter` gateway (dipanggil relay lewat loopback → `127.0.0.1`
-untuk semua orang) dan limiter relay (dipanggil nginx tanpa XFF → alamat nginx
-untuk semua orang). Probe pass 10 dengan router asli: 140 request dari dua tag
-sah tetap kena 429 di #121. Keduanya sekarang memakai identitas klien — gateway
+**Another limiter on the same line (N10-02, closed).** N9-01 only closes
+`ktProofLimiter`; the other two 120/minute limiters on the OHTTP line are still in use
+`req.ip`: `ohttpLimiter` gateway (called relay via loopback → `127.0.0.1`
+for everyone) and limiter relay (called nginx without XFF → nginx address
+for everyone). Probe pass 10 with real router: 140 requests from two tags
+Legitimately still hit 429 at #121. Both now assume the client identity — the gateway
 `clientRateLimitTag(req)` (tag relay → subjek token → IP), relay
-`HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` sehingga key di memori relay pun
-bukan alamat mentah. Kontrolnya tetap: satu tag/klien yang sama masih dibatasi
+`HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` so that the key is in the relay memory too
+not a raw address. The controls remain: the same tag/client is still restricted
 120/menit.
 
-**Header identitas relay (N10-03, ditutup).** `CF-Connecting-IP` dulu dipercaya
-tanpa syarat, padahal nginx hanya menyetel `Host` untuk blok relay — header
-klien lain diteruskan apa adanya, sehingga klien yang menjangkau origin langsung
-bisa memilih tag sendiri. Sekarang header itu hanya dipakai bila hop **langsung**
-ada di `OHTTP_TRUSTED_PROXIES` (default loopback; CIDR IPv4/IPv6 didukung,
-entri cacat fail-closed), selain
-itu alamat soket. nginx juga menimpa header dengan `$remote_addr` (hasil
-restorasi `real_ip`) di blok relay maupun `/api`.
+**Relay identity header (N10-03, closed).** `CF-Connecting-IP` was previously trusted
+without conditions, even though nginx only sets `Host` for the relay — header block
+Other clients are forwarded as is, so that clients reach the origin directly You can
+choose your own tag. Now the header is only used if the hop is **direct** is on
+`OHTTP_TRUSTED_PROXIES` (default loopback; IPv4/IPv6 CIDR supported, fail-closed
+disabled entries), aside that's the socket address. nginx also overwrites the header
+with `$remote_addr` (result restoration of `real_ip`) in the relay block and `/api`.
 
-**Urutan monitor (N10-01, regresi N9-02).** Karena pin fail-closed, tick monitor
-melempar saat akun belum terhidrasi — sebelum jalur cepat `{checked:0}` sempat
-diperiksa. `monitorKeyTransparency` sekarang merencanakan lebih dulu
-(`planKtMonitor`); tanpa state siap ia langsung mengembalikan `{checked:0}`
-tanpa membaca config. Fail-closed pada jalur yang benar-benar memverifikasi
-tidak berubah.
+**Monitor sequence (N10-01, N9-02 regression).** Due to pin fail-closed, tick monitor
+throws when the account isn't yet hydrated — before fast track `{checked:0}` has a chance
+checked. `monitorKeyTransparency` now plans ahead
+(`planKtMonitor`); without a ready state it immediately returns `{checked:0}`
+without reading the config. Fail-closed on the path that actually verifies
+unchanged.
 
-**Pin saat akun belum diketahui (N9-02, ditutup).** `resolveKtConfigPin`
-membedakan `pin`, `empty` (TOFU), `unknown-account`, dan `unreadable`. Dua yang
-terakhir **fail-closed**: `resolveConfig` melempar, jalur pemanggil melaporkan
-`unavailable` dan mencoba lagi, bukan menerima config apa adanya. Jendela
-logout/hidrasi tidak lagi mematikan TOFU untuk satu sesi verifikasi.
+**Pin when account is unknown (N9-02, closed).** `resolveKtConfigPin`
+distinguish `pin`, `empty` (TOFU), `unknown-account`, and `unreadable`. Two ones
+final **fail-closed**: `resolveConfig` throws, caller line reports `unavailable`
+and try again, instead of accepting the config as is. Windows logout/hydration
+no longer turns off TOFU for a single verification session.

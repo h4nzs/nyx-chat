@@ -1,62 +1,62 @@
 # 32 — Key Transparency (KT): penulis log NYX
 
-> **Status (2026-11-05): log v1 sudah dipensiunkan (`docs/38`); satu-satunya log adalah
-> v2 (ML-DSA-65).** Bagian di bawah adalah **catatan desain era v1** — jalur tulis,
-> verifier, dan nama yang disebut di sini (`key-transparency-server`,
-> `packages/keytrans-wasm`, `web/src/lib/keyTransparency.ts`, 18 test) sudah tidak
-> ada di repo; padanan v2 ada di `docs/34` §34.6 dan `docs/36`.
+> **Status (2026-11-05): log v1 has been retired (`docs/38`); the only log is
+> v2 (ML-DSA-65).** Sections below are **v1 era design notes** — write path,
+> verifier, and the name mentioned here (`key-transparency-server`,
+> `packages/keytrans-wasm`, `web/src/lib/keyTransparency.ts`, 18 tests) is no longer there
+> is in the repo; v2 equivalents are in `docs/34` §34.6 and `docs/36`.
 >
-> **Status historis (2026-10-13): sisi tulis + sisi baca landed; integrasi klien belum.**
-> Sisi **penulis** (server → log) berjalan dan terverifikasi terhadap binary Go
-> `key-transparency-server` yang sesungguhnya
-> (`server/tests/keyTransparency.test.ts`). Sisi **baca** ada di
-> `server/kt-query` (§32.8) — pemilik tunggal basis data, penyaji bukti untuk
-> search/monitor/distinguished — dan **proxy-nya** di `/api/keys/kt/*`. Sisi
-> **verifier klien** (kini `keytrans-wasm-v2` + `keyTransparencyV2.ts`; jalur v1
-> dihapus, `docs/38`) dan sudah memverifikasi bukti dari jalur produksi ini (`docs/34`).
-> Pemanggilan verifier di jalur bundle, loop monitor otomatis, auditor, dan
-> gossip **semuanya landed** — lihat `docs/34` §34.6a–§34.6c. Auditor/
-> `SetAuditorHead` dioperasikan sejak 2026-10-16
+> **Historical status (2026-10-13): write side + read side landed; Client integration not yet.**
+> The **author** side (server → log) is running and verified against the Go binary
+> the real `key-transparency-server`
+> (`server/tests/keyTransparency.test.ts`). The **read** side is on
+> `server/kt-query` (§32.8) — sole owner of database, presenter of evidence for
+> search/monitor/distinguished — and its **proxy** in `/api/keys/kt/*`. Side
+> **client verifier** (now `keytrans-wasm-v2` + `keyTransparencyV2.ts`; v1 path
+> deleted, `docs/38`) and have verified proof of this production line (`docs/34`).
+> Calling of verifiers on bundle paths, automatic monitor loops, auditors, and
+> gossip **all landed** — see `docs/34` §34.6a–§34.6c. Auditor/
+> `SetAuditorHead` operated since 2026-10-16
 > (`server/kt-query/cmd/nyx-kt-auditor`, mode 3) — lihat §32.4 poin 4. Log v1
-> sudah **dipensiunkan** (`docs/38`); log v2 ML-DSA-65 (Scope B) adalah
-> satu-satunya log dan pembacaan sudah cutover ke v2.
+> has been **retired** (`docs/38`); ML-DSA-65 (Scope B) v2 log is
+> the only logs and readings have been cutover to v2.
 
 Pin referensi (§30.2): `key-transparency-server` commit `30b7a2a40604`,
 `libsignal/rust/keytrans` `e8cc2dddd578`.
 
-## 32.1 Yang TIDAK diubah
+## 32.1 What is NOT changed
 
-Logika KT dipakai **apa adanya**: tidak ada perubahan protokol, tidak ada fork.
-Yang NYX tambahkan hanya cara mengisi log, nilai yang ditulis, dan (**§32.8**)
-cara membaca bukti.
+KT logic is used **as is**: no protocol changes, no forks.
+All NYX adds is how to fill in the log, the values written, and (**§32.8**)
+how to read proof.
 
-> **Amandemen 2026-10-13 — siapa yang menjalankan basis data.** Kalimat asli
-> bagian ini berbunyi "server KT dipakai apa adanya; yang dijalankan adalah
-> binary `kt-server` upstream". Itu tidak bisa dipertahankan: query service
-> upstream menolak nilai log NYX (§32.8 temuan 1), dan LevelDB tidak bisa dibagi
-> dua proses (§32.8 temuan 2). Sejak sekarang **proses pemilik basis data KT
-> adalah `nyx-kt-query`** (`server/kt-query`, Go) — binary upstream tidak lagi
-> dijalankan. Kode pohon, VRF, commitment, dan penyimpanan **tetap** dari paket
-> upstream yang di-pin; yang jadi milik NYX hanyalah dua pembungkus tipis
-> (penulis log di TS, penyaji bukti di Go). Protokol tulis **tidak berubah**:
-> `KT_SERVER_URL` penulis tetap menunjuk `KeyTransparencyTestService.Update`.
+> **Amendment 10-13-2026 — who runs the database.** Original sentence
+> this section says "the KT server is used as is; what is running is
+> binary `kt-server` upstream". That's untenable: query service
+> upstream rejects NYX log values (§32.8 finding 1), and LevelDB cannot be shared
+> two processes (§32.8 finding 2). From now on **process owner of KT database
+> is `nyx-kt-query`** (`server/kt-query`, Go) — upstream binary no longer
+> run. Code tree, VRF, commitment, and **persistent** storage of the package
+> pinned upstream; all that belonged to NYX were two thin wrappers
+> (log writer in TS, proof renderer in Go). **unchanged** write protocol:
+> `KT_SERVER_URL` the author still points to `KeyTransparencyTestService.Update`.
 
-Fakta yang diverifikasi langsung di kode server (bukan asumsi):
+Facts verified directly in the server code (not assumptions):
 
 | Fakta | Lokasi |
 |---|---|
-| Tipe search key `UsernameHashPrefix = 'u'` (0x75) sudah ada | `cmd/shared/constants.go`, dipakai di `cmd/kt-server/util.go:205` |
-| Panjang search key tidak dibatasi; validasi hanya byte pertama | `cmd/kt-server/util.go:195` |
-| `Update` adalah **test service** (bukan query service) | `cmd/kt-server/pb/key_transparency_test.proto`, didaftarkan di `main.go:281` |
-| Update duplikat → server mengembalikan `(nil, nil)` (sukses senyap) | `cmd/kt-server/kt_update_handler.go` (`ErrDuplicateUpdate`) |
-| `consistency` **wajib hadir** (boleh kosong) | error live: `invalid argument for field consistency: consistency cannot be nil` |
+| Search key type `UsernameHashPrefix = 'u'` (0x75) already exists | `cmd/shared/constants.go`, used in `cmd/kt-server/util.go:205` |
+| The length of the search key is not limited; validate only the first byte | `cmd/kt-server/util.go:195` |
+| `Update` is **test service** (not query service) | `cmd/kt-server/pb/key_transparency_test.proto`, registered at `main.go:281` |
+| Duplicate update → server returns `(nil, nil)` (silent success) | `cmd/kt-server/kt_update_handler.go` (`ErrDuplicateUpdate`) |
+| `consistency` **must attend** (can be blank) | live error: `invalid argument for field consistency: consistency cannot be nil` |
 | Backend default: LevelDB lokal | `db/leveldb.go` |
 
-Konsekuensi: search key NYX = `0x75 || usernameHash(32 byte)`, dan karena
-`usernameHash` adalah keluaran Argon2id 64 MB (bukan nomor telepon), log **tidak
-menjadi kamus baru**.
+Consequence: search key NYX = `0x75 || usernameHash(32 byte)`, and because
+`usernameHash` is a 64 MB Argon2id output (not a phone number), log **no
+becomes a new dictionary**.
 
-## 32.2 Nilai log (format NYX v1, FROZEN)
+## 32.2 Log values ​​(NYX v1, FROZEN format)
 
 ```
 offset  size   field
@@ -70,197 +70,196 @@ offset  size   field
 total   1286 byte
 ```
 
-Tidak ada userId, IP, nama, atau metadata perangkat. Nilai ditulis kanonik
-(urutan field tetap) supaya dua penulisan bermakna sama menghasilkan byte sama —
-itu yang membuat dedupe & audit mungkin.
+No userId, IP, name, or device metadata. Values are written canonically
+(fixed field order) so that two writes with the same meaning produce the same bytes —
+it's what makes dedupe & audit possible.
 
-Kode: `server/src/utils/keyTransparency.ts` (`encodeKtValue`/`decodeKtValue`,
-`KT_VALUE_V1_BYTES`), diuji round-trip + penolakan panjang salah.
+Code: `server/src/utils/keyTransparency.ts` (`encodeKtValue`/`decodeKtValue`,
+`KT_VALUE_V1_BYTES`), tested round-trip + false length rejection.
 
-## 32.3 Transport (tanpa dependensi baru)
+## 32.3 Transport (no new dependencies)
 
-`transparency.UpdateRequest` dikodekan **tangan** (protobuf minimal) dan dikirim
-sebagai unary gRPC lewat `node:http2`:
+`transparency.UpdateRequest` is coded **hand** (minimal protobuf) and sent
+as unary gRPC via `node:http2`:
 
 - `:path = /kt_test.KeyTransparencyTestService/Update`
 - `content-type: application/grpc+proto`, framing 5 byte (flag + panjang BE)
-- status dibaca dari **header maupun trailer** (`grpc-status`, `grpc-message`
-  di-`decodeURIComponent`)
+- status is read from **header and trailer** (`grpc-status`, `grpc-message`
+  in-`decodeURIComponent`)
 
-Alasan tidak memakai `@grpc/grpc-js`: satu unary call dengan tiga field tidak
-sebanding dengan menambah dependensi gRPC/protobuf di server yang harus tetap
-kecil (kebiasaan dari era VPS 1 core/1 GB — spesifikasi sekarang di `docs/10`
+Reason not to use `@grpc/grpc-js`: one unary call with three fields is not
+comparable to adding gRPC/protobuf dependencies on the server that must be persistent
+small (custom from the 1 core/1 GB VPS era — specs now at `docs/10`
 §10.1).
 
-`consistency` **selalu dikirim** (boleh kosong) karena server menolak `nil` —
-temuan ini datang dari test live, bukan dari dokumen.
+`consistency` **always sent** (can be empty) because server rejected `nil` —
+These findings come from live tests, not from documents.
 
 ## 32.4 Titik tulis
 
-| Alur | Kapan | keyVersion | Lokasi |
+| Flow | When | keyVersion | Location |
 |---|---|---|---|
-| Registrasi | setelah `prisma.user.create` sukses | 1 | `server/src/routes/auth.ts` (`publishKeyTransparencyEntry`) |
-| Pemulihan akun | setelah transaksi device baru | 2 | `server/src/routes/auth.ts` (`/recover`) |
+| Registration | after successful `prisma.user.create` | 1 | `server/src/routes/auth.ts` (`publishKeyTransparencyEntry`) |
+| Account recovery | after new device transaction | 2 | `server/src/routes/auth.ts` (`/recover`) |
 
-Sifat yang dijaga:
+Protected properties:
 
-- **Idempoten** — dedupe in-memory (`searchKey, keyVersion, digest nilai`).
-  Digest nilai ikut dihitung supaya **perubahan kunci tetap ditulis** walau
-  versinya sama (dua pemulihan berturut-turut); ini diuji eksplisit.
-- **Fail-visible, tidak memblokir** — kegagalan TIDAK menggagalkan registrasi
-  (ketersediaan), tetapi dihitung di `nyx_kt_writes_total{result}` + di-log
-  dengan search key ter-hash. Dashboard/alert menangkapnya (§32.6).
-- **Nonaktif secara default** — tanpa `KT_SERVER_URL`, modul no-op.
-- **Bentuk tidak sah dilewati** — mis. `usernameHash` bukan 32 byte
-  (`updatedAtDay` memakai bucket harian `dayBucket()`, presisi detik tidak masuk).
+- **Idempotent** — in-memory dedupe (`searchKey, keyVersion, digest nilai`).
+  The digest value is also calculated so that **key changes are still written** even though
+  the version is the same (two consecutive restores); this is tested explicitly.
+- **Fail-visible, non-blocking** — failure does NOT fail registration
+  (availability), but calculated at `nyx_kt_writes_total{result}` + is logged
+  with a hashed search key. Dashboard/alerts capture it (§32.6).
+- **Disabled by default** — no `KT_SERVER_URL`, no-op module.
+- **Invalid form skipped** — e.g. `usernameHash` is not 32 bytes
+  (`updatedAtDay` uses daily bucket `dayBucket()`, precision seconds not included).
 
-### 32.4b Bentuk identifier yang WAJIB dikirim klien (2026-10-15)
+### 32.4b Form of identifier that the client MUST send (2026-10-15)
 
-Search key log adalah `0x75 || Argon2id(username)` (32 byte). Server **tidak bisa**
-menurunkannya dari blind index ter-pepper (64 hex = `HMAC(pepper, …)`, satu arah),
-jadi klien harus mengirim bentuk Argon2id-nya. Ini penting khusus di **pemulihan
-akun**, karena pemulihan menukar kunci identitas — tepat peristiwa yang harus
-terlihat di log:
+Search log key is `0x75 || Argon2id(username)` (32 bytes). Server **cannot**
+derive it from the ter-pepper blind index (64 hex = `HMAC(pepper, …)`, one way),
+so the client has to send his Argon2id form. This is especially important in recovery
+account**, because recovery exchanges identity keys — exactly the event that should be
+seen in the log:
 
-| Yang dikirim klien | Hasil |
+| The client sent | Results |
 |---|---|
-| Argon2id 32 byte base64url (`hashUsername(username)`) | entri ditulis (keyVersion 2) |
-| Hash ID ter-pepper 64 hex (yang ditampilkan/dibagikan server) | **entri dilewati** — dihitung `nyx_kt_writes_total{result="unsupported_identifier"}` |
-| Bentuk rusak lain (panjang/alfabet salah) | dilewati — `result="invalid"` |
+| Argon2id 32 bytes base64url (`hashUsername(username)`) | entry is written (keyVersion 2) |
+| Peppered 64 hex ID hash (server displayed/shared) | **entry skipped** — calculated `nyx_kt_writes_total{result="unsupported_identifier"}` |
+| Other broken forms (wrong length/alphabet) | skipped — `result="invalid"` |
 
-Klien sudah menormalkan masukan halaman pemulihan
-(`resolveRecoveryIdentifierInput`): hash ID dikirim apa adanya, sedangkan username
-di-hash Argon2id lebih dulu. Dua hasil "dilewati" itu sengaja **dipisah** di
-metrik supaya pemulihan yang kehilangan jejak log terlihat sebagai kejadian
-sendiri, bukan tercampur dengan input cacat.
+The client has normalized recovery page input
+(`resolveRecoveryIdentifierInput`): hash ID is sent as is, while username
+hashed Argon2id first. The two "skipped" results were deliberately **separated** in
+metrics so that log-lost recovery is seen as an event
+on its own, not mixed with defective input.
 
 ## 32.5 Env
 
 | Var | Arti | Default |
 |---|---|---|
-| `KT_SERVER_URL` | endpoint gRPC test-update (mis. `http://127.0.0.1:8081`) | kosong = nonaktif |
+| `KT_SERVER_URL` | gRPC test-update endpoint (e.g. `http://127.0.0.1:8081`) | empty = disabled |
 | `KT_TIMEOUT_MS` | timeout unary call | `5000` |
 
-Deployment (sejak 2026-10-13, lihat §32.8): **`nyx-kt-query`** dijalankan
-berdampingan `nyx-api`; ia yang memegang LevelDB lokal dan menyajikan sisi tulis
-gRPC **maupun** sisi baca HTTP — keduanya di loopback (`server/kt-query/README.md`
-memuat flag/env lengkap). Server NYX diarahkan lewat `KT_QUERY_URL` untuk baca dan
-`KT_SERVER_URL` untuk tulis. Snapshot LevelDB → R2 harian tetap **residual**:
-kunci snapshot ada di box, sama seperti catatan `docs/30` §30.5.
+Deployment (since 2026-10-13, see §32.8): **`nyx-kt-query`** executed
+side by side `nyx-api`; it holds the local LevelDB and serves the write side
+gRPC **nor** HTTP read side — both in loopback (`server/kt-query/README.md`
+load complete flags/env). The NYX server is directed via `KT_QUERY_URL` to read and
+`KT_SERVER_URL` for write. LevelDB Snapshot → Fixed daily R2 **residual**:
+The snapshot key is in the box, as in note `docs/30` §30.5.
 
 ## 32.6 Observability
 
 | Metrik | Arti |
 |---|---|
-| `nyx_kt_writes_total{result="ok"\|"error"\|"invalid"\|"unsupported_identifier"\|"no_identifier"\|"identifier_mismatch"}` | penulisan log per hasil (`unsupported_identifier` = identifier bukan bentuk Argon2id 32 byte, mis. hash ID ter-pepper — §32.4b; `no_identifier` = klien lama tidak melampirkan identifier di jalur rotasi; `identifier_mismatch` = identifier bukan milik akun pemanggil — §32.7 poin 2) |
-| `nyx_kt_last_success_timestamp_seconds` | Unix timestamp penulisan sukses terakhir (lag) |
+| `nyx_kt_writes_total{result="ok"\|"error"\|"invalid"\|"unsupported_identifier"\|"no_identifier"\|"identifier_mismatch"}` | log writing per result (`unsupported_identifier` = identifier not of the 32 byte Argon2id form, i.e. peppered ID hash — §32.4b; `no_identifier` = legacy client does not attach identifier in rotation path; `identifier_mismatch` = identifier does not belong to caller account — §32.7 point 2) |
+| `nyx_kt_last_success_timestamp_seconds` | Unix timestamp last successful write (lag) |
 
-`unsupported_identifier`/`identifier_mismatch`/`no_identifier` sengaja dipisah dari
-`invalid`: yang pertama = bentuk identifier tidak bisa dipakai (klien lama / hash ID
-ter-pepper), yang kedua = identifier sah tapi **bukan milik akun pemanggil**
-(percobaan menulis ke search key orang lain — lihat §32.7 poin 2), yang ketiga =
-klien rotasi tidak melampirkan identifier sama sekali.
+`unsupported_identifier`/`identifier_mismatch`/`no_identifier` are intentionally separated from
+`invalid`: first = form of identifier cannot be used (old client / hash ID
+ter-pepper), the second = valid identifier but **does not belong to the caller's account**
+(attempt to write to someone else's search key — see §32.7 point 2), the third =
+rotation client does not attach any identifier at all.
 
 Alert (`ops/prometheus/alerts.yml`):
-`NyxKeyTransparencyWriteFailing` (ada error dalam 15 menit) dan
-`NyxKeyTransparencyStalled` (ada error dalam 1 jam **dan** tidak ada sukses
-dalam 1 jam). Keduanya tidak menyala pada instance sepi.
+`NyxKeyTransparencyWriteFailing` (there was an error in 15 minutes) and
+`NyxKeyTransparencyStalled` (there was an error within 1 hour **and** no success
+in 1 hour). Both do not fire on quiet instances.
 
 ## 32.7 Residual (jujur)
 
-1. ~~**Verifier klien belum ada.**~~ **Sudah ada (2026-10-13)**: Spike-1 berhasil
-   (`libsignal/rust/keytrans` → WASM, nol import) dan verifier klien + **18 test**
-   berbasis bukti nyata dari kt-server (era v1) ada di `docs/34`; jalur v2 kini **86 test**
-   di sembilan berkas KT. Pemanggilan verifier di
-   jalur bundle (`processPreKeyBundle`) dan **loop monitor** otomatis
-   (`verify_monitor` + `monitorStep` + endpoint server) juga **sudah landed**
-   (`docs/34` §34.6a–§34.6b). Temuan penting di `docs/34` §34.5 tetap berlaku:
-   tanpa anchor yang tersimpan, perubahan `search`/tree head tidak terdeteksi —
-   jadi monitor bukan opsional.
-2. **`keyVersion` masih label alur**, bukan penghitung yang naik otomatis per
-   rotasi kunci. Tiga label: **registrasi**, **pemulihan**, **rotasi**
-   (`KT_KEY_VERSION_*` di `keyTransparency.ts`) — jadi tidak ada lagi angka sihir,
-   tetapi log belum bisa dipakai untuk menyimpulkan urutan versi sendiri.
-   Penghitung nyata tidak diadakan karena format nilai v1 hanya menyediakan satu
-   byte dan nilainya harus bertahan antar-restart (butuh kolom DB baru —
-   perubahan skema, `docs/28`).
+1. ~~**Client verifier does not yet exist.**~~ **Already exists (2026-10-13)**: Spike-1 succeeded
+   (`libsignal/rust/keytrans` → WASM, zero import) and client verifier + **18 tests**
+   real proof-based from kt-server (v1 era) is at `docs/34`; v2 line now **86 test**
+   in nine KT files. Verifier call on
+   bundle path (`processPreKeyBundle`) and automatic **loop monitor**
+   (`verify_monitor` + `monitorStep` + endpoint server) is also **already landed**
+   (`docs/34` §34.6a–§34.6b). The important findings in `docs/34` §34.5 remain valid:
+   without saved anchor, `search`/tree head change not detected —
+   so the monitor is not optional.
+2. **`keyVersion` is still a flow label**, not a counter that increments automatically per
+   key rotation. Three labels: **registration**, **recovery**, **rotation**
+   (`KT_KEY_VERSION_*` in `keyTransparency.ts`) — so no more magic numbers,
+   but the log cannot be used to conclude the sequence of its own version.
+   A real counter is not held because the v1 value format only provides one
+   bytes and their values must persist between restarts (need new DB columns —
+   schema change, `docs/28`).
 
-   **Jalur rotasi SUDAH menulis ke log (2026-10-17).** Dua jalur yang menimpa
-   `Device.publicKey` — `POST /keys/prekey-bundle` (`routes/keys.ts`) dan
-   re-sync kunci `POST /auth/login` (`routes/auth.ts`) — memakai
-   `utils/ktIdentityLog.ts`. `PUT /users/me/keys` dihapus 2026-12-07 karena
-   menerima kunci tanpa bukti ML-DSA dan menduplikasi jalur bundle:
+**Rotation path ALREADY writing to log (2026-10-17).** Two overriding paths
+   `Device.publicKey` — `POST /keys/prekey-bundle` (`routes/keys.ts`) and
+   re-sync key `POST /auth/login` (`routes/auth.ts`) — use
+   `utils/ktIdentityLog.ts`. `PUT /users/me/keys` deleted 12-07-2026 due
+   accept the key without ML-DSA proof and duplicate the bundle path:
 
-   - **Penyaring:** entri hanya ditulis bila material identitas benar-benar
-     berubah (`identityKeysChanged`). Upload ulang bundle yang sama (auto-heal,
-     login biasa) tidak menghasilkan entri — dedupe saja tidak cukup, karena
+- **Filter:** Entries are only written if the identity material is correct
+     changed (`identityKeysChanged`). Re-upload the same bundle (auto-heal,
+     regular login) does not produce entries — dedupe alone is not enough, because
      dedupe-nya berumur 10 menit.
-   - **Identifier dari klien:** server tidak bisa menurunkan search key dari
-     identifier ter-pepper yang tersimpan (§32.4b), jadi klien melampirkan
-     identifier **mentah** (Argon2id 32 byte, base64url) pada upload bundle;
-     disimpan ter-seal `ENC1:` scoped per user (`web/src/lib/keyStorage.ts`).
-   - **Kepemilikan diverifikasi:** `identifierLookupCandidates(kiriman)` harus
-     memuat `User.usernameHash` milik pemanggil. Tanpa ini, siapa pun yang login
-     bisa menulis entri ke search key akun lain (log = ruang publik). Ditolaknya
+- **Identifier from client:** server cannot derive search key from
+     stored ter-pepper identifier (§32.4b), so the client attaches
+     identifier **raw** (Argon2id 32 bytes, base64url) in upload bundle;
+stored sealed `ENC1:` scoped per user (`web/src/lib/keyStorage.ts`).
+- **Ownership verified:** `identifierLookupCandidates(kiriman)` must be
+     contains the caller's `User.usernameHash`. Without this, anyone who logs in
+     can write entries to other accounts' search keys (log = public space). He refused
      terlihat: `nyx_kt_writes_total{result="identifier_mismatch"}`.
-   - **Klien lama** yang tidak mengirim identifier: dilewati dengan alasan
-     `no_identifier` (bukan menulis entri salah) — jadi celah ini tinggal di
-     perangkat yang belum diperbarui, dan operasinya melihatnya di metrik.
-   - **Sisa yang disadari:** pembandingnya adalah baris `Device`, bukan entri log.
-     Jadi rotasi yang terjadi **sebelum** perbaikan ini (log sudah memuat kunci
-     lama, `Device` sudah memuat kunci baru) tidak "sembuh" oleh upload berikutnya
-     yang mengirim kunci yang sama — log baru ikut tersinkron saat kunci berubah
-     lagi atau lewat pemulihan. Memperbaikinya butuh pembacaan entri log di sisi
-     server sebelum menulis (bandingkan kunci log vs kunci bundle), dan itu
+- **Old clients** that do not send identifier: skipped with reason
+     `no_identifier` (not writing wrong entry) — so this gap stays in
+     a device that hasn't been updated, and its operations see it in the metrics.
+   - **Remaining aware:** the comparison is line `Device`, not a log entry.
+     So the rotation that occurred **before** this fix (the log already contains the lock
+     old, `Device` already loaded the new key) is not "recovered" by subsequent uploads
+     that sends the same key — new logs are synced when the key changes
+     again or through recovery. Fixing it requires reading the log entries on the side
+     server before writing (compare log lock vs bundle lock), and that
      keputusan terpisah.
 
-   Yang **tidak** pernah bergantung pada byte `keyVersion`: deteksi perubahan
-   kunci. `ktMonitoring` memakai `MonitoringData.greatest_version()` =
-   `PrefixProof.counter` **pohon prefix KT** (naik pada setiap penulisan, terlepas
-   dari byte `keyVersion` NYX) — bukti kode:
+Which **never** relies on byte `keyVersion`: change detection
+   key. `ktMonitoring` uses `MonitoringData.greatest_version()` =
+   `PrefixProof.counter` **KT prefix tree** (increases on each write, regardless
+   from byte `keyVersion` NYX) — code proof:
    `vendor/signal/libsignal-keytrans/src/lib.rs:385`, `verify.rs:982`
-   (`VersionExtractor` mengambil `counter` dari `ProofStep.prefix`), dan proto
+(`VersionExtractor` takes `counter` from `ProofStep.prefix`), and proto
    `transparency.PrefixProof.counter`.
 
-   Penjaga runnable: `server/tests/keyTransparency.test.ts` (`wiring: registrasi …
-   + pemulihan …`, `wiring: jalur yang menimpa Device.publicKey …`) dan
-   `server/tests/ktIdentityLog.test.ts` (**10 test**: kepemilikan identifier,
-   `no_identifier`, label rotasi, penyaring `identityKeysChanged`, guard sumber
-   tiga jalur rotasi, dan guard gate opt-in test live).
+Runnable guard: `server/tests/keyTransparency.test.ts` (`wiring: registration… + recovery …`, `wiring: path override Device.publicKey …`) and
+`server/tests/ktIdentityLog.test.ts` (**10 test**: identifier ownership,
+`no_identifier`, rotation label, filter `identityKeysChanged`, source guard
+three rotation lanes, and guard gate opt-in test live).
 
-   **Uji tulis live itu opt-in** (`NYX_KT_LIVE_WRITE=1` + `KT_SERVER_URL`) — lihat
-   `docs/11` §11.1. 2026-10-17 gate lama (`skip: !process.env.KT_SERVER_URL`)
-   membuat `pnpm test` menulis dua entri uji ke log self-host
-   (`127.0.0.1:8081`) karena `.env` selalu mengisi variabel itu; log KT
-   append-only, jadi entri orphan itu tetap ada dan hanya bisa dijelaskan, bukan
-   dihapus.
-3. **Update service = test service.** Signal memakai alur provisioning sendiri
-   untuk menulis log; NYX memakai endpoint test yang disediakan repo (dan
-   melabelinya sebagai test di log server). Alternatif jangka panjang: penulis
-   gRPC internal terpisah dengan otorisasi sendiri.
-4. ~~**Rantai audit/auditor belum dipasang.**~~ **Sudah (2026-10-16).**
-   `SetAuditorHead` dilayani `server/kt-query` (`:8082`) dan proses auditor nyata
-   ada di repo ini: `cmd/nyx-kt-auditor` (port Go dari auditor referensi Signal,
-   diuji terhadap vektor resmi + unit systemd `ops/systemd/nyx-kt-auditor.*`).
-   Log berjalan **mode 3**: begitu `api.auditors` diisi, verifier upstream
-   mewajibkan auditor head yang segar — jadi "log" tidak lagi bisa di-rewrite oleh
-   operator tanpa ketahuan auditor. Batas jujurnya: auditor ini berjalan di host
-   yang sama dengan log (independensi **proses**, bukan organisasi).
-5. **`/recover` dengan identifier ter-pepper** tidak bisa menurunkan search key
-   (server tidak bisa membalik pepper) → entri dilewati dengan peringatan. Klien
-   yang mengirim Argon2id mentah 32 byte aman.
+**Live write testing is opt-in** (`NYX_KT_LIVE_WRITE=1` + `KT_SERVER_URL`) — see
+   `docs/11` §11.1. 2026-10-17 old gate (`skip: !process.env.KT_SERVER_URL`)
+   makes `pnpm test` write two test entries to the self-host log
+   (`127.0.0.1:8081`) because `.env` always fills that variable; KT log
+   append-only, so the orphan entry remains there and can only be explained, right
+   deleted.
+3. **Update service = test service.** Signal uses its own provisioning flow
+   to write a log; NYX uses test endpoints provided by the repo (and
+   label it as test in the server log). Long term alternative: writer
+   Separate internal gRPC with its own authorization.
+4. ~~**Audit chain/auditor not yet installed.**~~ **Already (2026-10-16).**
+   `SetAuditorHead` served `server/kt-query` (`:8082`) and real auditor process
+   is in this repo: `cmd/nyx-kt-auditor` (Go port of Signal reference auditor,
+   tested against the official vector + systemd unit `ops/systemd/nyx-kt-auditor.*`).
+   Running log **mode 3**: once `api.auditors` is populated, upstream verifier
+   requires a fresh head auditor — so the "log" can no longer be rewritten by
+   operator without being discovered by the auditor. To be honest: this auditor runs on the host
+   which is the same as logs (**process** independence, not organization).
+5. **`/recover` with peppered identifier** cannot derive the search key
+(server can't reverse pepper) → entry skipped with warning. Client
+   which sends a secure 32 byte raw Argon2id.
 
 ## 32.8 Sisi baca: `nyx-kt-query` (2026-10-13)
 
-Sebelum ini NYX **hanya menulis** log. Menyediakan sisi baca ternyata tidak bisa
-memakai query service upstream, dan tidak bisa dijalankan sebagai proses kedua.
-Dua temuan itu (keduanya dari pengujian, bukan pembacaan dokumen) menentukan
-bentuk layanan baru `server/kt-query`.
+Before this NYX **only wrote** logs. Providing a reading side is apparently not possible
+uses an upstream query service, and cannot be run as a second process.
+Those two findings (both from testing, not reading the document) were decisive
+new service form `server/kt-query`.
 
-### Temuan 1 — query service upstream tidak bisa melayani nilai log NYX
+### Finding 1 — upstream query service cannot serve NYX log values
 
-Dijalankan terhadap binary Go yang sesungguhnya (`kt-server`, config test),
-dengan UUID/ACI dan usernameHash yang dikendalikan:
+Run against a real Go binary (`kt-server`, config test),
+with controlled UUID/ACI and usernameHash:
 
 ```
 == A) SEARCH tanpa entri ACI di log (kondisi log NYX hari ini) ==
@@ -274,80 +273,80 @@ NYX entry written: {"treeSize":"4","vrfProofLength":80,"hasUpdateProof":true}
 search request: rpc error: code = Unavailable desc = unexpected error
 ```
 
-Sebabnya di `cmd/kt-server/kt_query_handler.go`: `aciSearch()` **wajib** dan
-mengembalikan `PermissionDenied` bila entri `'a'||aci` tidak ada, lalu
-`usernameHashSearch()` menolak nilai apa pun yang bukan `0x00||aci16` — dan
-bukan sekadar tidak menjawab, tapi `errInternal` yang menggagalkan **seluruh**
-`SearchV2` (langkah D). `MonitorV2` juga memakai `req.Aci` sebagai kunci pertama,
-sedangkan NYX tidak punya ACIs.
+The reason is in `cmd/kt-server/kt_query_handler.go`: `aciSearch()` **required** and
+returns `PermissionDenied` if entry `'a'||aci` does not exist, then
+`usernameHashSearch()` rejects any value that is not `0x00||aci16` — and
+not just not answering, but `errInternal` which thwarted **the whole thing**
+`SearchV2` (step D). `MonitorV2` also uses `req.Aci` as the first key,
+whereas NYX does not have ACIs.
 
-### Temuan 2 — LevelDB tidak bisa dibagi dua proses
+### Finding 2 — LevelDB cannot be split into two processes
 
-Rencana awal: buka basis data yang sama secara **read-only** di samping
-`kt-server`. Gagal:
+Initial plan: open the same database **read-only** on the side
+`kt-server`. Fail:
 
 ```
 buka read-only di samping penulis: resource temporarily unavailable
 ```
 
-`leveldb/storage.newFileLock(path, readOnly=true)` mengambil **`LOCK_SH`** di
-level OS, sedangkan penulis memegang **`LOCK_EX`**. goleveldb memang melepas
-kunci *in-process*-nya saat read-only (`fileStorage.Lock()` mengembalikan kunci
-no-op) dan memutar ulang journal (`recoverJournalRO`) sehingga akan melihat
-tulisan terbaru — tapi flock tidak dilepas, jadi dua handle tetap bentrok.
-Regresi ini dijaga tes `TestLevelDBTidakBisaDibagiDuaProses`.
+`leveldb/storage.newFileLock(path, readOnly=true)` takes **`LOCK_SH`** in OS
+level, while the author holds **`LOCK_EX`**. goleveldb did release its
+*in-process* lock when read-only (`fileStorage.Lock()` returns lock no-op) and
+replay the journal (`recoverJournalRO`) so it will see latest writing — but
+the flock is not removed, so the two handles still clash. This regression is
+guarded by the `TestLevelDBTidakBisaDibagiDuaProses` test.
 
-### Yang dibangun
+### That was built
 
-`server/kt-query` — **satu proses yang memiliki basis data** dan menyajikan tiga
-peran sekaligus (detail operasional: `server/kt-query/README.md`):
+`server/kt-query` — **one process that has a database** and serves three
+lump sum role (operational details: `server/kt-query/README.md`):
 
 | Peran | Endpoint / protokol |
 |---|---|
-| Baca bukti (NYX) | `GET /search`, `GET /distinguished`, `POST /monitor`, `GET /config` — framing `u32 len ‖ FullTreeHead ‖ u32 len ‖ CondensedTreeSearchResponse` |
-| Tulis (kompatibel penulis lama) | gRPC `KeyTransparencyTestService.Update` — `KT_SERVER_URL` penulis **tidak berubah** |
-| Kunci `distinguished` | timestamp Unix, interval `api.distinguished` |
+| Read proof (NYX) | `GET /search`, `GET /distinguished`, `POST /monitor`, `GET /config` — framing `u32 len ‖ FullTreeHead ‖ u32 len ‖ CondensedTreeSearchResponse` |
+| Write (old writer compatible) | gRPC `KeyTransparencyTestService.Update` — `KT_SERVER_URL` author **unchanged** |
+| Key `distinguished` | Unix timestamp, interval `api.distinguished` |
 
-Keputusan desain yang penting untuk pembaca berikutnya:
+Important design decisions for readers next:
 
-- **Search key dibatasi** ke `0x75||hash(32)` dan `distinguished`. Layanan ini
-  bukan oracle pencarian bebas untuk namespace Signal lain.
-- **Tidak ada parsing protobuf di JS**: server NYX hanya meneruskan byte
-  base64url; parser dan verifikasi ada di WASM `libsignal-keytrans`.
-- **Pohon dibangun per permintaan** dari store yang sama (pola query handler
-  upstream), sehingga head yang disajikan selalu yang terbaru — penting justru
-  karena proses ini juga yang menulis.
-- **Update diserialkan satu mutex**; update duplikat dijawab `(nil, nil)` seperti
-  upstream supaya penulis yang mengulang entri (setelah restart) tetap idempoten.
-- **Konsistensi hanya diminta bila klien mengirim `last`/`distinguished`.**
-  Temuan saat menjalankan jalur hidup: tanpa itu, bukti rotasi kunci **tidak**
-  bisa diverifikasi terhadap anchor sebelumnya (`Malformed proof`) — jadi klien
-  wajib mengirim ukuran pohon yang sudah dipercayainya.
+- **Search key limited** to `0x75||hash(32)` and `distinguished`. this service
+  not a free search oracle for other Signal namespaces.
+- **No protobuf parsing in JS**: NYX server only passes bytes
+  base64url; parser and verification are in WASM `libsignal-keytrans`.
+- **Tree built per request** from the same store (query handler pattern
+  upstream), so that the head presented is always the newest — that's important
+  because this process is also what writes.
+- **Update serialized one mutex**; Duplicate update answered `(nil, nil)` like
+upstream so that writers who repeat entries (after restart) remain idempotent.
+- **Consistency is only requested when the client sends `last`/`distinguished`.**
+  Findings when running lifepath: without it, proof of key rotation **no**
+  can be verified against the previous anchor (`Malformed proof`) — so the client
+  must send the size of the tree that he trusts.
 
-### Bukti (bukan klaim)
+### Evidence (not claims)
 
-| Bukti | Cara |
+| Evidence | How to |
 |---|---|
-| 58 test Go hijau (termasuk `VerifySearch`/`VerifyMonitor` upstream atas nilai NYX 1286 byte) | `server/kt-query/build.sh test` |
-| Jalur hidup v2: penulis TS → adapter → HTTP → verifier WASM v2 | `web/src/lib/__tests__/keyTransparencyV2.test.ts` + `ktBundleProofV2.test.ts` (bagian dari **86 test** KT) |
+| 58 green Go tests (including upstream `VerifySearch`/`VerifyMonitor` over NYX value of 1286 bytes) | `server/kt-query/build.sh test` |
+| v2 lifepath: TS writer → adapter → HTTP → WASM v2 verifier | `web/src/lib/__tests__/keyTransparencyV2.test.ts` + `ktBundleProofV2.test.ts` (part of **86 test** KT) |
 | Proxy server NYX + metrik + degradasi terlihat | `server/tests/ktQuery.test.ts` (13 test) |
 
-### Sisa yang jujur
+### Honest leftovers
 
-1. ~~**Loop monitor klien belum jalan.**~~ **Sudah jalan (2026-10-14)**: ABI WASM
-   punya `monitor_build`/`verify_monitor`, state disimpan `ktMonitoring` (ter-seal),
-   dan penjadwal `startKtMonitorLoop` berjalan di app shell — lihat `docs/34`
-   §34.6b. Catatan: loop hanya punya data setelah verifikasi search pertama
-   berhasil (butuh username peer).
-2. ~~**Auditor pihak ketiga belum dioperasikan.**~~ **Sudah 2026-10-16**
-   (`server/kt-query/cmd/nyx-kt-auditor` + unit systemd; mode 3 aktif, `/config`
-   melaporkan `mode=3` + kunci auditor). Sisa jujurnya: auditor berjalan di host
-   yang sama dengan log, dan interop dua implementasi (Java referensi vs port ini)
-   berdampingan belum dijalankan — yang dibuktikan adalah kecocokan dengan vektor
-   resmi + jalur hidup di self-host.
-3. **`keyVersion` masih konstanta alur** (§32.7 poin 2).
-4. ~~**Snapshot LevelDB → R2**~~ **Sudah ada (2026-10-14)**: `kt-query/snapshot.go`
-   membuat arsip harian **terverifikasi** (tree head + root salinan dibandingkan
-   dengan pohon hidup) dan `server/src/jobs/ktSnapshot.ts` mengunggahnya ke R2
-   dengan retensi 30 hari. **Sisa:** menjalankan di VPS (direktori + kredensial)
-   dan membuktikan pemulihan dari arsip.
+1. ~~**Client monitor loop not running.**~~ **Already running (2026-10-14)**: ABI WASM
+   has `monitor_build`/`verify_monitor`, state stored `ktMonitoring` (sealed),
+   and scheduler `startKtMonitorLoop` running in a shell app — see `docs/34`
+   §34.6b. Note: the loop only has data after the first search verification
+successful (requires peer username).
+2. ~~**Third party auditor not yet operational.**~~ **Already 2026-10-16**
+   (`server/kt-query/cmd/nyx-kt-auditor` + systemd unit; mode 3 on, `/config`
+   report `mode=3` + auditor key). The rest is honest: the auditor runs on the host
+   which is the same as log, and interop two implementations (Java reference vs this port)
+   side by side has not been executed — what is proven is the match with the vector
+   official + lifeline on self-host.
+3. **`keyVersion` is still a flow constant** (§32.7 point 2).
+4. ~~**LevelDB Snapshot → R2**~~ **Already exists (2026-10-14)**: `kt-query/snapshot.go`
+   creates **verified** daily archives (tree head + root copies compared
+   with live tree) and `server/src/jobs/ktSnapshot.ts` uploads it to R2
+   with 30 day retention. **Remainder:** running on VPS (directories + credentials)
+   and prove recovery from archives.

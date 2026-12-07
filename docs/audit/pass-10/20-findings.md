@@ -1,14 +1,14 @@
-# Pass 10 — Temuan baru
+# Pass 10 — New finds
 
-Temuan pass 1–9 tidak diulang; lihat `10-delta.md`. Semua bukti di bawah berasal
-dari kode yang dibaca **dan** dijalankan pada pass ini.
+Pass 1–9 findings were not repeated; see `10-delta.md`. All the evidence below is from
+of the code that is read **and** executed on this pass.
 
 ---
 
-## N10-01 (Medium, keyakinan tinggi) — monitor KT melempar sebelum tahu ada state yang perlu dimonitor
+## N10-01 (Medium, high confidence) — KT monitor throws before knowing there is a state that needs to be monitored
 
-**Ringkas.** Fix N9-02 membuat `resolveConfig` fail-closed untuk pin yang tidak
-bisa dibaca:
+**Quick.** Fix N9-02 makes `resolveConfig` fail-closed for pins that are not
+can be read:
 
 ```ts
 // web/src/lib/ktBundleProof.ts:539-544
@@ -18,8 +18,8 @@ if (pinState.status !== 'pin' && pinState.status !== 'empty') {
 }
 ```
 
-Tetapi `monitorKeyTransparency` meresolusi config **lebih dulu**, sebelum
-`runKtMonitorOnce` sempat memeriksa apakah ada state yang perlu dimonitor:
+But `monitorKeyTransparency` resolves the config **first**, before
+`runKtMonitorOnce` checked to see if there was any state that needed to be monitored:
 
 ```ts
 // web/src/lib/ktBundleProof.ts:855
@@ -28,13 +28,13 @@ const verifier = deps.verifier ?? (await loadKtVerifier());
 const outcome = await runKtMonitorOnce({ ... states: deps.states ... });
 ```
 
-`resolveKtConfigPin` mengembalikan `unknown-account` bila
-`useAuthStore.getState().user?.id` kosong (`ktConfigPin.ts:151-153`) — yaitu
-tepat pada boot sebelum hidrasi, sesudah logout, atau saat verifikasi berjalan
-di jendela logout. Di kondisi itu monitor sekarang **melempar**, padahal
-tidak ada satu pun baris `ktMonitoring` yang perlu diperiksa.
+`resolveKtConfigPin` returns `unknown-account` if
+`useAuthStore.getState().user?.id` is empty (`ktConfigPin.ts:151-153`) — ie
+right at boot before hydration, after logging out, or when verification is running
+in the logout window. In that condition the monitor now **throws**, even though
+there is no single line `ktMonitoring` to check.
 
-**Bukti eksekusi.** Tes yang sudah ada gagal di HEAD:
+**Proof of execution.** Existing tests fail in HEAD:
 
 ```
 FAIL src/lib/__tests__/ktMonitoring.test.ts > monitorKeyTransparency
@@ -45,27 +45,27 @@ Error: kt: pin konfigurasi tidak bisa dibaca (unknown-account) — verifikasi di
  ❯ src/lib/__tests__/ktMonitoring.test.ts:408:21
 ```
 
-**Dampak.** `startKtMonitorLoop` menangkap error per langkah dan tidak berhenti,
-jadi bukan crash. Yang hilang adalah jalur cepat `{checked:0, changed:[]}`:
-setiap tick 6 jam saat akun belum terhidrasi melakukan kerja config + melempar,
-dan tes penjaga perilaku itu merah. Ini juga menandakan urutan yang rapuh:
-fail-closed seharusnya berlaku saat **memverifikasi**, bukan saat memutuskan
-apakah ada pekerjaan.
+**Impact.** `startKtMonitorLoop` catches errors per step and does not stop,
+so it's not a crash. What's missing is the fast path `{checked:0, changed:[]}`:
+every 6 hour tick when the account is not yet hydrated does config + throw work,
+and the behavior guard test was red. This also indicates a fragile sequence:
+fail-closed should apply when **verifying**, not when deciding
+is there any work.
 
-**Perbaikan.** Pindahkan `resolveConfig` setelah pemeriksaan state kosong, atau
-kembalikan `{checked:0, changed:[]}` lebih awal bila `loadKtStates()` kosong.
-Jangan melemahkan fail-closed di jalur yang benar-benar memverifikasi.
+**Fix.** Move `resolveConfig` after empty state check, or
+return `{checked:0, changed:[]}` early if `loadKtStates()` is empty.
+Don't weaken fail-closed on the path that actually verifies.
 
-**Test yang menangkapnya.** Tes `ktMonitoring` yang sudah ada (gagal sekarang);
-tambahkan satu kasus `states: []` + `user` kosong yang mengharapkan
-`{checked:0}` tanpa memanggil `fetchConfig`.
+**Test that caught it.** Existing test `ktMonitoring` (failing now);
+add one empty case `states: []` + `user` expecting
+`{checked:0}` without calling `fetchConfig`.
 
 ---
 
-## N10-02 (Medium, keyakinan tinggi) — dua limiter OHTTP lain masih satu bucket 120/menit global
+## N10-02 (Medium, high confidence) — the other two OHTTP limiters are still one global 120/min bucket
 
-**Ringkas.** N9-01 memperbaiki `ktProofLimiter` (240/menit, per tag relay).
-Tetapi jalur OHTTP yang sama memiliki **dua** limiter yang tidak memakai tag:
+**Compact.** N9-01 fixes `ktProofLimiter` (240/min, per tag relay). But the
+same OHTTP line has **two** limiters that don't use tags:
 
 ```ts
 // server/src/routes/ohttp.ts:62-66
@@ -77,22 +77,22 @@ const ohttpLimiter = rateLimit({
 });
 ```
 
-Tidak ada `keyGenerator`, jadi `express-rate-limit` memakai `req.ip`. Gateway
-dipanggil relay lewat loopback (`createLoopbackDispatcher('http://127.0.0.1:PORT')`),
-jadi `req.ip` = `127.0.0.1` untuk semua pengguna. Hal yang sama berlaku pada
-relay proses terpisah:
+There is no `keyGenerator`, so `express-rate-limit` uses `req.ip`. Gateways
+called relay via loopback (`createLoopbackDispatcher('http://127.0.0.1:PORT')`),
+so `req.ip` = `127.0.0.1` for all users. The same applies to
+separate process relay:
 
 ```ts
 // server/src/ohttp/relayApp.ts:105-108
 const limiter = rateLimit({ windowMs: 60_000, limit: options.rateLimitPerMinute ?? 120, ... });
 ```
 
-`relayApp` tidak menyetel `app.set('trust proxy', ...)`, dan nginx **tidak**
-mengirim `X-Forwarded-For`/`X-Real-IP` ke relay (`ops/nginx/nyx.conf:179-186`,
-`:335-342`) — hanya `Host`. Akibatnya `req.ip` relay juga alamat nginx
-(`127.0.0.1`), satu bucket untuk semua klien.
+`relayApp` doesn't set `app.set('trust proxy', ...)`, and nginx **doesn't**
+send `X-Forwarded-For`/`X-Real-IP` to relay (`ops/nginx/nyx.conf:179-186`,
+`:335-342`) — just `Host`. As a result `req.ip` relays also the nginx address
+(`127.0.0.1`), one bucket for all clients.
 
-**Bukti eksekusi (probe dengan router asli).**
+**Proof of execution (probe with original router).**
 
 ```
 GATEWAY two distinct trusted tags -> first 429 at request #121 (140 sent)
@@ -100,33 +100,32 @@ RELAY 140 distinct cf-connecting-ip -> first 429 at request #121
 RELAY gateway saw 120 distinct client tags
 ```
 
-Kalau bucket mengikuti tag, 140 request dengan dua tag (atau 140 IP) tidak
-mungkin kena 429. Angka 121 membuktikan satu counter bersama.
+If buckets follow tags, 140 requests with two tags (or 140 IPs) do not
+maybe hit 429. The number 121 proves a common counter.
 
-**Dampak.** Skenario yang ditutup N9-01 — dua klien wajar menghabiskan jatah,
-lalu semua verifikasi KT jadi `unavailable` + backoff — **masih terjadi**, dan
-sekarang batas efektifnya 120/menit, lebih ketat daripada bucket 240/menit yang
-dulu ada di `ktProofLimiter`. Penyerang tanpa akun tetap bisa memicunya; route
-bukti KT anonim. `docs/34` §34.7 menyatakan masalah ini "ditutup", jadi
-dokumentasinya kini lebih optimistis daripada kenyataan.
+**Impact.** Closed scenario N9-01 — two reasonable clients exhaust the allotment,
+then all KT verifications become `unavailable` + backoff — **still happening**, and
+now the effective limit is 120/minute, stricter than the 240/minute bucket
+used to be at `ktProofLimiter`. Attackers without accounts can still trigger it; routes
+anonymous KT proof. `docs/34` §34.7 states this issue is "closed", so
+the documentation is now more optimistic than reality.
 
-**Perbaikan.** (a) `ohttpLimiter` memakai `keyGenerator: (req) =>
-clientRateLimitTag(req)` — tag sudah tersedia di header sebelum body dibaca;
-(b) relay diberi `trust proxy` yang eksak untuk nginx loopback **dan** nginx
-mengirim `CF-Connecting-IP $remote_addr` (bukan meneruskan header klien) di
-kedua blok relay; atau (c) batas relay dinaikkan/dihapus dan penegakan
-diserahkan ke API yang sudah per-tag, dengan metrik/alert 429.
+**Fix.** (a) `ohttpLimiter` uses `keyGenerator: (req) => clientRateLimitTag(req)` — the tag is available in the header before the body is read;
+(b) the relay is given `trust proxy` which is exact for nginx loopback **and** nginx
+send `CF-Connecting-IP $remote_addr` (instead of forwarding client headers) in
+both relay blocks; or (c) relay limits are raised/removed and enforced
+submitted to the API already per-tag, with metrics/alerts 429.
 
-**Test yang menangkapnya.** Tes integrasi: 140 request dari loopback dengan dua
-tag relay sah harus **tidak** menghasilkan 429 sebelum bucket per-tag habis.
-Tes seperti ini bisa memakai router asli tanpa OHTTP envelope (limiter berjalan
-sebelum body).
+**Test that caught it.** Integration test: 140 requests from loopback with two
+Valid relay tags must **not** return a 429 before the per-tag bucket is exhausted.
+Tests like this can use a real router without an OHTTP envelope (limiter running
+before body).
 
 ---
 
-## N10-03 (Low, keyakinan sedang-tinggi) — relay memercayai `cf-connecting-ip` yang diteruskan nginx
+## N10-03 (Low, medium-high confidence) — the relay trusts the `cf-connecting-ip` passed by nginx
 
-**Ringkas.** `ohttpClientAddress` memilih header lebih dulu:
+**Concise.** `ohttpClientAddress` selects the header first:
 
 ```ts
 // server/src/ohttp/clientTag.ts:71-75
@@ -135,37 +134,37 @@ if (typeof cfIp === 'string' && cfIp.trim() !== '') return cfIp.trim();
 if (typeof req.ip === 'string' && req.ip !== '') return req.ip;
 ```
 
-Komentarnya benar untuk trafik **melalui Cloudflare**: edge menimpa header itu.
-Tetapi blok nginx untuk relay hanya menyetel `Host`
-(`ops/nginx/nyx.conf:179-186`); header klien lain diteruskan apa adanya. Bila
-origin bisa dijangkau langsung (firewall VPS adalah satu-satunya kontrol, tidak
-ada di repo), klien dapat memilih `CF-Connecting-IP` sendiri, sehingga tag
-yang "ditandatangani relay" sebenarnya berasal dari input penyerang.
+The comment is correct for traffic **through Cloudflare**: edge overrides that header.
+But the nginx block for relay only sets `Host`
+(`ops/nginx/nyx.conf:179-186`); other client headers are passed as is. When
+origin can be reached directly (VPS firewall is the only control, no
+is in the repo), clients can choose `CF-Connecting-IP` themselves, so the tag
+the "signed relay" actually comes from the attacker's input.
 
-**Bukti eksekusi.** Probe mengirim 140 nilai `cf-connecting-ip` berbeda ke
-relay; gateway menerima **120 tag berbeda** — relay meneruskan header itu
-sebagai identitas, bukan `req.socket.remoteAddress`.
+**Proof of execution.** The probe sends 140 different `cf-connecting-ip` values to
+relays; gateway receives **120 different tags** — relay passes those headers
+as identity, not `req.socket.remoteAddress`.
 
-**Dampak.** Dengan N10-02 apa adanya, dampaknya tertahan limiter relay global
-(120/menit). Setelah N10-02 diperbaiki (relay per-klien), celah ini menjadi
-jalur untuk mendapat bucket API tanpa batas per request, karena tag dapat
-dikarang. Ini juga bertentangan dengan komentar nginx/README bahwa relay
-"sengaja tidak menerima identitas yang sudah ditegakkan edge".
+**Impact.** With the N10-02 as is, the impact is blocked by the global limiter relay
+(120/minute). After N10-02 was fixed (per-client relay), this gap became
+path to unlimited API buckets per request, because tags can
+made up. This also contradicts the nginx/README comment that relays
+"deliberately not accepting the identity that has been established by edge".
 
-**Perbaikan.** Ambil alamat dari `req.socket.remoteAddress`; hanya pakai
-`X-Forwarded-For`/`CF-Connecting-IP` bila hop langsung adalah proxy tepercaya
-(loopback nginx). Di nginx, timpa header secara eksplisit:
-`proxy_set_header CF-Connecting-IP $remote_addr;` untuk kedua blok relay —
-`$remote_addr` sudah dipulihkan `real_ip` dari rentang CF.
+**Fixed.** Retrieve address from `req.socket.remoteAddress`; just use it
+`X-Forwarded-For`/`CF-Connecting-IP` when the direct hop is a trusted proxy
+(nginx loopback). In nginx, override the header explicitly:
+`proxy_set_header CF-Connecting-IP $remote_addr;` for both relay blocks —
+`$remote_addr` has been restored `real_ip` from the CF range.
 
-**Test.** Kirim `cf-connecting-ip: 203.0.113.9` dari soket non-proxy dan
-pastikan tag yang diteruskan **tidak** sama dengan tag untuk header itu.
+**Test.** Send `cf-connecting-ip: 203.0.113.9` from non-proxy socket and
+make sure the tag passed in is **not** the same as the tag for that header.
 
 ---
 
-## N10-04 (Low, keyakinan tinggi pada mekanisme) — daur arsip N9-03 hanya mengenali state byte-identik
+## N10-04 (Low, high confidence in mechanism) — N9-03 archive cycle only recognizes byte-identical states
 
-**Ringkas.** Guard baru membandingkan state aktif dengan slot arsip terbaru:
+**Concise.** The new guard compares the active state with the latest archive slot:
 
 ```ts
 // web/src/lib/spqrState.ts:330-334
@@ -173,44 +172,44 @@ const newest = await loadEraState(sessionId, 0);
 const unchanged = newest !== undefined && sameState(newest, current);
 ```
 
-`sameState` membandingkan `version` dan seluruh byte. Sesi X3DH baru selalu
-menghasilkan state awal yang **berbeda** karena `authKey`-nya berbeda. Jadi
-rotasi demi rotasi tanpa satu pun pesan v2 tetap menulis state awal era baru ke
-slot 0 dan menggeser era lama — persis churn yang N9-03 ingin hentikan.
+`sameState` compares `version` and the entire byte. New X3DH session always
+produces a **different** initial state because the `authKey` is different. So
+rotation after rotation without a single message v2 keeps writing the start state of the new era to
+slot 0 and shifted the old era — exactly the churn that N9-03 wanted to stop.
 
-**Bukti eksekusi (WASM asli, dua era tanpa pesan).**
+**Proof of execution (original WASM, two eras without messages).**
 
 ```
 initial state lengths 118 118 identical? false
 archive slots after two no-traffic eras: 2
 ```
 
-**Dampak.** "Tiga era terakhir" masih bisa menyusut jauh lebih cepat pada peer
-yang sering re-handshake, sehingga pesan v2 tertunda dari era yang sebenarnya
-masih relevan bisa kehilangan arsipnya — sisa N5-01 yang sempit, bukan
-kehilangan keamanan. Tes baru hanya menguji dua kali `stateBytes(1)` (state
-identik), sehingga ia lulus tanpa membuktikan skenario yang ditulis komentarnya.
+**Impact.** The "last three eras" can still shrink much faster in peers
+which frequently re-handshakes, so the v2 message is delayed from the actual era
+still relevant could lose its archives — the rest of N5-01 is narrow, isn't it
+lose security. The new test only tests twice `stateBytes(1)` (state
+identical), so he passed without proving the scenario on which he wrote his comments.
 
-**Perbaikan.** Simpan penanda kemajuan per era (mis. generation/`updatedAt`
-yang dinaikkan hanya saat `send`/`recv` benar-benar memajukan state), lalu
-rotasi hanya bila era berjalan pernah maju. Alternatif: arsipkan hanya saat
-state aktif berbeda dari state yang terakhir **ditulis untuk era itu** (bukan
-dari slot 0).
+**Fix.** Save progress markers per era (e.g. generation/`updatedAt`
+which is raised only when `send`/`recv` actually advances the state), then
+rotation only if the current era has advanced. Alternative: archive only when
+the active state is different from the last state **written for that era** (not
+from slot 0).
 
-**Test.** Dua era dengan `authKey` berbeda dan `states: []` masing-masing harus
-menyisakan **satu** slot arsip (era yang benar-benar punya lalu lintas).
+**Test.** Two eras with different `authKey` and `states: []` should respectively
+leaving **one** archive slot (an era that actually has traffic).
 
 ---
 
-## N10-05 (Low, keyakinan tinggi) — suite server merah: tes wiring masih menegaskan `clientIpTag`
+## N10-05 (Low, high confidence) — server suite red: wiring test still confirms `clientIpTag`
 
-**Ringkas.** `server/src/middleware/rateLimiter.ts:24` sekarang:
+**Concise.** `server/src/middleware/rateLimiter.ts:24` now:
 
 ```ts
 const secureKeyGenerator = (req: Request): string => clientRateLimitTag(req);
 ```
 
-Tetapi `server/tests/ipKey.test.ts:77-79` masih menegaskan bentuk lama:
+But `server/tests/ipKey.test.ts:77-79` still asserts the old form:
 
 ```ts
 assert.match(limiter, /const secureKeyGenerator = \(req: Request\): string => clientIpTag\(req\)/);
@@ -222,14 +221,14 @@ assert.match(limiter, /const secureKeyGenerator = \(req: Request\): string => cl
 ✖ wiring limiter: keyGenerator memakai clientIpTag, bukan IP mentah
 ```
 
-satu-satunya kegagalan dari seluruh suite server.
+the only failure of the entire server suite.
 
-**Dampak.** CI job unit merah pada HEAD. Tes ini penting (ia menjaga agar tidak
-ada IP mentah yang menjadi key limiter), jadi perbaikannya adalah **memperbarui
-asersi** ke `clientRateLimitTag(req)` — bukan menghapus atau melonggarkannya.
+**Impact.** CI job unit red on HEAD. This test is important (he took care not to
+there is a raw IP that is the key limiter), so the fix is **update
+assertion** to `clientRateLimitTag(req)` — not delete or loosen it.
 
-**Perbaikan.** Ubah regex ke `clientRateLimitTag\(req\)`, dan tambahkan asersi
-bahwa `clientRateLimitTag` memprioritaskan tag relay (sudah dicakup
+**Fix.** Change the regex to `clientRateLimitTag\(req\)`, and add the assertion
+that `clientRateLimitTag` prioritizes relay tags (already covered
 `rateLimitIdentity.test.ts`).
 
-**Test.** Tes itu sendiri; jalankan suite server setelah perubahan.
+**Test.** The test itself; run the server suite after the changes.

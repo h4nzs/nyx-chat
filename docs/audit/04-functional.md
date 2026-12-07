@@ -1,69 +1,69 @@
-# 04 — Kebenaran Fungsional & Robustness
+#04 — Functional Correctness & Robustness
 
-Fokus: jalur yang saya lacak sendiri dari kode. Yang tidak saya jalankan ditandai.
+Focus: the path I traced myself from the code. The ones I don't run are marked.
 
-## 4.1 Kirim pesan (1:1)
+## 4.1 Send message (1:1)
 
-Alur nyata yang terbaca: `store/message.ts` → `transportClient.sendEvent('message:send')` (`:1491`) → sidecar → `nyx:upstream:1` → `handleUpstreamMessage` → `handleChatMessage`.
+The actual flow reads: `store/message.ts` → `transportClient.sendEvent('message:send')` (`:1491`) → sidecar → `nyx:upstream:1` → `handleUpstreamMessage` → `handleChatMessage`.
 
-- **Idempotensi retry** ada dan benar bentuknya: `reserveMessageSlot` memakai `SET NX` atomik + TTL 24 jam, duplikat mengembalikan ACK `ok:true` dengan pesan **yang sudah ada** (`realtimeHandlers.ts:170-215`). Ini menutup bug duplikat saat ACK hilang.
-- **Batas penerima** dicek **sebelum** insert (`:250-260`) dengan `maxRecipientsFor` (guest lebih kecil) — paritas dengan jalur REST.
-- **TTL**: jalur WT menghitung `ttlMs` dari `expiresAt` klien dan default 14 hari; komentar menyebut bug lama "pesan tanpa TTL persisten selamanya" sudah ditutup. Konsisten dengan jalur REST.
-- **Seq**: `reserveMessageSeq` + `create` dalam **satu** transaksi; kegagalan tidak menulis seq 0. Baik.
-- **Catatan:** `sendPushNotification` dijalankan untuk setiap target, dan `upsertMembership` di-`catch` sendiri — kegagalan membership tidak menggagalkan pengiriman (benar untuk UX, tapi berarti discovery bisa diam-diam gagal; ada log).
+- **Retry idempotency** exists and is correct in form: `reserveMessageSlot` uses atomic `SET NX` + 24 hour TTL, duplicate returns ACK `ok:true` with **existing** message (`realtimeHandlers.ts:170-215`). This closes the duplicate bug when the ACK is lost.
+- **Receiver limit** checked **before** insert (`:250-260`) with `maxRecipientsFor` (smaller guest) — parity with REST path.
+- **TTL**: WT line calculates `ttlMs` from client `expiresAt` and defaults to 14 days; comments mentioning the old bug "messages without TTL persist forever" is closed. Consistent with the REST path.
+- **Seq**: `reserveMessageSeq` + `create` in **one** transaction; failure does not write seq 0. Fine.
+- **Note:** `sendPushNotification` is executed for each target, and `upsertMembership` is `catch` itself — membership failure does not fail delivery (true for UX, but means discovery can silently fail; there are logs).
 
-## 4.2 Terima pesan
+## 4.2 Receive messages
 
-- Lock per-percakapan + dedup by id (docs/05 §5.5). `addIncomingMessage` menerima event live dan sinkron REST.
-- **Temuan fungsional F-07** (paginasi `seq: 0`) berdampak di sini: klien yang offline lama di grup berisi baris legacy berhenti sebelum riwayat habis.
-- **`waiting_for_key`** untuk pesan sendiri yang gagal dekripsi — sesuai docs, bukan bubble error.
+- Lock per-conversation + dedup by id (docs/05 §5.5). `addIncomingMessage` accepts live and REST synchronous events.
+- **Functional finding F-07** (pagination `seq: 0`) has an impact here: clients that were offline for a long time in groups containing legacy rows stopped before the history expired.
+- **`waiting_for_key`** for own messages that failed to decrypt — according to the docs, not a bubble error.
 
 ## 4.3 Offline
 
-- Dokumen (docs/05 §5.1) menyatakan pesan masuk `offlineQueueDb` dan di-flush saat `connect`. Kode cocok (`message.ts:1401-1620`, `offlineQueueBusy`/`offlineQueueRerunNeeded` mencegah dua flush bersamaan).
-- **Drift:** docs/05 §5.4 menyiratkan ada fallback REST saat transport mati. Tidak ada: klien tidak pernah `POST /api/messages` (hanya GET/DELETE). Jadi saat transport mati, pesan **hanya** menunggu reconnect; tidak ada jalur HTTP kedua. Ini perlu diperbaiki di dokumen, atau rute REST perlu disambungkan (dan diperbaiki dulu — F-03).
+- The document (docs/05 §5.1) states the message came in `offlineQueueDb` and was flushed at `connect`. Match codes (`message.ts:1401-1620`, `offlineQueueBusy`/`offlineQueueRerunNeeded` prevent two flushes simultaneously).
+- **Drift:** docs/05 §5.4 implies there is a REST fallback when the transport dies. None: client never `POST /api/messages` (only GET/DELETE). So when the transport goes down, the message **just** waits for reconnect; there is no second HTTP path. This needs to be fixed in the docs, or the REST route needs to be wired (and fixed first — F-03).
 
 ## 4.4 Unsun / delete
 
-- Klien membuat `deleteSecret` 64 hex saat mengirim (`message.ts:804`), menyimpannya lokal (`:890`) dan mengirimnya (`:1205`), lalu memakai `X-Delete-Token` pada DELETE (`:578-580`) dan pada event `message:unsend` (`MessageItem.tsx:229`). Server menyimpannya sebagai hash dan memverifikasi timing-safe. **Jalur WT konsisten.**
-- **F-03**: jalur REST tidak konsisten (tidak menyimpan apa pun).
-- **F-01**: `message:view_once_opened` tidak memakai skema otorisasi yang sama.
+- Client creates `deleteSecret` 64 hex on send (`message.ts:804`), stores it locally (`:890`) and sends (`:1205`), then uses `X-Delete-Token` on DELETE (`:578-580`) and on `message:unsend` event (`MessageItem.tsx:229`). The server stores it as a hash and verifies timing-safe. **WT path is consistent.**
+- **F-03**: inconsistent REST path (does not save anything).
+- **F-01**: `message:view_once_opened` does not use the same authorization scheme.
 
-## 4.5 Grup
+## 4.5 Groups
 
-- Token-first: `/api/groups/sync`, refresh, leave memakai possession token; rotasi epoch menaikkan `groupEpoch` dan mengganti `authSecret` (hash). Gate order token → admin → jumlah anggota dikunci di `tests/groupAccess.test.ts` (klaim AGENTS; tidak saya jalankan ulang test-nya secara terpisah — suite server lulus penuh).
-- **F-02** adalah celah paralel: jalur *realtime* `group:fulfilled_key`/`metadata:updated` tidak melewati gate token yang sama.
-- Rate limit per-token (`hashGroupToken(token)`), bukan per IP — sesuai desain anonim. `MAX_SYNC_TOKENS` membatasi jumlah token.
+- Token-first: `/api/groups/sync`, refresh, leave using possession token; epoch rotation increments `groupEpoch` and replaces `authSecret` (hash). Gate order token → admin → member count is locked at `tests/groupAccess.test.ts` (AGENTS claim; I didn't rerun the test separately — server suite passed full).
+- **F-02** is a parallel gap: *realtime* paths `group:fulfilled_key`/`metadata:updated` do not pass through the same token gate.
+- Rate limit is per-token (`hashGroupToken(token)`), not per IP — by anonymous design. `MAX_SYNC_TOKENS` limits the number of tokens.
 
 ## 4.6 Attachment
 
-- Presign → unggah blob terenkripsi → key di dalam pesan. Ukuran dikunci server dan ikut ditandatangani. `fileType` wajib `application/octet-stream`. `POST /presigned` mensyaratkan `isVerified`.
-- **F-06**: TTL URL/retensi tidak dibatasi.
-- Tidak ada pembersihan blob yatim di kode; README secara eksplisit menyuruh operator memasang lifecycle rule R2 (dokumentasi jujur, bukan bug).
+- Presign → upload encrypted blob → key in message. Size is server locked and co-signed. `fileType` is mandatory `application/octet-stream`. `POST /presigned` requires `isVerified`.
+- **F-06**: URL TTL/unrestricted retention.
+- No orphan blob cleanup in the code; The README explicitly tells operators to install R2 lifecycle rules (honest documentation, not a bug).
 
 ## 4.7 Burner
 
-- `burner:join/send/reply/destroy` punya rate limit, cek `burner:terminated:*`, self-heal membership, dan ACK eksplisit untuk room terminated. Ini menutup "tombol kirim diam" yang disebut komentar.
-- **Catatan:** `burner:send` menerima `hostUserId` dari klien dan meneruskannya ke `sendJsonToUser(hostUserId, …)` — user mana pun dapat mengirim `burner:receive` ke id sembarang (spam terbatas rate limit). Tidak saya naikkan jadi temuan terpisah karena dampaknya sama dengan F-05 (spam event) dan room id acak.
+- `burner:join/send/reply/destroy` has a rate limit, check `burner:terminated:*`, self-heal membership, and explicit ACK for terminated rooms. This closes the "silent send button" called comments.
+- **Note:** `burner:send` receives `hostUserId` from the client and forwards it to `sendJsonToUser(hostUserId, …)` — any user can send `burner:receive` to any id (rate limit spam). I didn't raise it as a separate finding because the impact was the same as F-05 (spam event) and random room ID.
 
-## 4.8 Dedup & konkurensi lain
+## 4.8 Dedup & other concurrency
 
-- Transaksi `reserveMessageSeq` + `create` menghindari lubang seq.
-- Dedup cache `activeDeviceCache` bisa menyimpan keadaan `null` (lihat F-04) — ini juga efek fungsional: setelah Redis pulih, jawaban salah bertahan ≤60 detik.
-- `applyGroupReleaseJitter` dijalankan setelah ACK, hanya menunda relay — tidak menahan pengirim.
+- Transaction `reserveMessageSeq` + `create` avoids seq hole.
+- Dedup cache `activeDeviceCache` can store the state of `null` (see F-04) — this is also a functional effect: after Redis recovers, incorrect answers persist ≤60 seconds.
+- `applyGroupReleaseJitter` executes after the ACK, only holds the relay — does not hold the sender.
 
-## 4.9 Jalur kegagalan yang saya nilai sehat
+## 4.9 The path to failure that I consider to be sound
 
 | Skenario | Perilaku terbaca |
 |---|---|
-| Worker crash/timeout | `crypto-worker-proxy` punya timeout 120s/600s/300s; menolak, bukan menggantung. |
-| Vault terkunci saat menulis | `encryptValueAtRest` **throw** dan caller wajib skip write (fail-closed, docs/04 §4.8) — kolom jadi absen, bukan plaintext. |
-| Redis mati | rate limit fail-open (disengaja, terdokumentasi); **tapi** single-device juga fail-open (F-04). |
-| CSRF token gagal diambil | `getCsrfToken` mengembalikan `""`; mutasi tetap dikirim tanpa header → 403 dengan pesan yang membingungkan (UX, lihat 05). |
-| Klien terlalu tua | 426 + layar penuh (`ClientVersionRequiredPage`), bukan toast. |
+| Worker crash/timeout | `crypto-worker-proxy` has a timeout of 120s/600s/300s; refuse, not hang. |
+| Vault locked while writing | `encryptValueAtRest` **throw** and caller must skip write (fail-closed, docs/04 §4.8) — column becomes absent, not plaintext. |
+| Redis is down | rate limit fail-open (intentional, documented); **but** single-device also fail-open (F-04). |
+| CSRF token failed to retrieve | `getCsrfToken` returns `""`; fixed mutations are sent without headers → 403 with confusing messages (UX, see 05). |
+| Client is too old | 426+ full screen (`ClientVersionRequiredPage`), not toast. |
 
-## 4.10 Yang tidak bisa saya pastikan secara statis
+## 4.10 What I cannot confirm statically
 
-- Pemulihan DRAT setelah `PROTOCOL_RESET`, out-of-order > kapasitas `skippedKeys`, dan desync setelah crash di tengah persist state (butuh runtime dua klien).
-- Perilaku nyata SPQR v2/rollback (butuh sidecar + Chrome + dua tab).
-- WebAuthn PRF di perangkat nyata, PWA offline, dan migrasi device lewat `/link`.
+- DRAT recovery after `PROTOCOL_RESET`, out-of-order > capacity `skippedKeys`, and desync after crash in the middle of persist state (requires two client runtime).
+- Real SPQR v2/rollback behavior (needs sidecar + Chrome + two tabs).
+- WebAuthn PRF on real devices, offline PWA, and device migration via `/link`.

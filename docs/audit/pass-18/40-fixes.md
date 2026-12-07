@@ -1,90 +1,90 @@
 # Pass 18 — Perbaikan
 
-Tindak lanjut tiga item terbuka pass 17. Tidak ada perubahan kompatibilitas
-legacy: klien & server diubah bersama (greenfield).
+Follow-up three open items pass 17. No compatibility changes
+legacy: client & server changed together (greenfield).
 
 ## P18-01 — Rotasi refresh atomik (P17-O2)
 
-`POST /api/auth/refresh` dulu melakukan `update` (revoke token lama) lalu
-`create` (tip baru) sebagai dua operasi terpisah. Crash di antaranya
-meninggalkan family tanpa token hidup → pengguna dipaksa login ulang.
+`POST /api/auth/refresh` used to do `update` (revoke old token) then
+`create` (new tip) as two separate operations. Crash among them
+leaving the family without a live token → user is forced to re-login.
 
-**Perbaikan (`df0ad36e`):** kedua operasi dibungkus satu
-`prisma.$transaction([update, create])` di `server/src/routes/auth.ts`.
-Deteksi reuse/replay tidak berubah: tip hidup dimuat lewat
-`loadLiveRefreshTip`, dan token yang sudah dirotasi tetap dinilai benign bila
-merupakan pendahulu langsung di dalam jendela toleransi.
+**Fix (`df0ad36e`):** both operations wrapped in one
+`prisma.$transaction([update, create])` in `server/src/routes/auth.ts`.
+Reuse/replay detection unchanged: live tip loaded through
+`loadLiveRefreshTip`, and tokens that have been rotated are still considered benign if
+is the immediate precursor within the tolerance window.
 
-**Bukti:** `tests/refreshReplay.test.ts` 9/9 lulus (termasuk replay setelah
-respons hilang dan clock skew); suite server penuh hijau.
+**Proof:** `tests/refreshReplay.test.ts` 9/9 pass (includes replay after
+missing responses and clock skew); full green server suite.
 
-**Sisa risiko:** transaksi tidak menghapus seluruh family saat reuse
-terdeteksi (itu keputusan pass-16), dan belum ada crash-injection nyata
-terhadap Postgres — hanya invarian kode + tes unit.
+**Residual risk:** the transaction does not delete the entire family when reuse
+detected (it's a pass-16 decision), and there hasn't been any real crash-injection
+against Postgres — just code invariants + unit tests.
 
-## P18-02 — Baris pesan bertahan saat hapus R2 gagal (P17-O3)
+## P18-02 — Message line persists when delete R2 fails (P17-O3)
 
-Urutan hapus sudah dibalik di pass 17 (objek R2 dulu, baris kemudian). Bila R2
-gagal, baris ciphertext tetap ada sampai `expiresAt` (≤14 hari).
+The delete order has been reversed in pass 17 (object R2 first, row later). If R2
+fails, the ciphertext line remains until `expiresAt` (≤14 days).
 
-**Keputusan (`2a2db5c2`):** **tidak** menghapus baris saat R2 gagal. Server
-buta `r2Key` (hanya klien yang tahu), jadi sweeper tidak bisa memetakan baris
-ke objek; objek yatim diserahkan ke lifecycle rule bucket (`docs/09`), dan
-baris menunggu TTL query/cleanup yang sudah ada. Menghapus baris lebih dulu
-akan menghasilkan objek yatim tanpa referensi sama sekali.
+**Decision (`2a2db5c2`):** **does** delete row when R2 fails. Servers
+blind `r2Key` (only the client knows), so the sweeper cannot map the rows
+to object; orphaned objects are handed over to the lifecycle rule bucket (`docs/09`), and
+row waiting for existing query/cleanup TTL. Delete the row first
+will produce an orphaned object with no reference at all.
 
-**Bukti:** komentar urutan + alasan di `server/src/routes/messages.ts`;
-`tests/messageDeletion*.test.ts` dan suite penuh hijau.
+**Evidence:** sequence comment + reason in `server/src/routes/messages.ts`;
+`tests/messageDeletion*.test.ts` and the full green suite.
 
-**Belum dibuktikan:** kegagalan R2 nyata (MinIO/S3) — tes memakai stub.
+**Unproven:** real R2 failure (MinIO/S3) — test using stub.
 
-## P18-03 — Bukti peserta pada jalur baca (P17-O1)
+## P18-03 — Participant evidence on reading path (P17-O1)
 
-Sebelumnya `GET /api/messages/:conversationId` dan `GET /api/conversations/:id`
-hanya butuh sesi; pemegang UUID bisa membaca ciphertext/status dan memastikan
-keberadaan percakapan. Opsi "UUID sebagai capability" ditolak.
+Previously `GET /api/messages/:conversationId` and `GET /api/conversations/:id`
+just need a session; UUID holders can read the ciphertext/status and confirm
+existence of conversation. The "UUID as capability" option is rejected.
 
 **Perbaikan:**
 
-- `canReadConversation()` (`utils/conversationParticipants.ts`) menjadi gate
-  tunggal. **Grup:** hanya baris `UserHiddenConversation` (userId ter-seal)
-  yang dihitung — kick/leave menghapus baris itu, sedangkan `SessionKey` dan
-  receipt lama tetap ada, sehingga menerima fallback akan membuka lagi akses
-  anggota yang sudah dikeluarkan. **1:1:** tiga bukti (baris keanggotaan,
-  `SessionKey` perangkat, receipt ber-tag) karena 1:1 tidak punya roster.
-- `GET /api/messages/:conversationId` dan `GET /api/conversations/:id` menjawab
-  **404** untuk non-peserta *dan* id tak dikenal (bukan 403) agar tidak menjadi
-  oracle keberadaan. Anggota yang belum punya bukti juga 404 sampai bukti
-  pertama ada.
-- `GET /api/conversations/sync?ids=` menyaring lewat
-  `filterReadableConversations()`: satu query daftar percakapan
-  (`id`,`isGroup`), satu query keanggotaan, lalu fallback perangkat/receipt
-  hanya untuk id 1:1 — jumlah query tetap, bukan 3 per id.
-- **Bootstrap kreator:** `createGroup` tidak mengirim `initialSession`, dan
-  server melewati baris keanggotaan untuk kreator, sehingga enforcement akan
-  mengunci kreator dari grupnya sendiri. Klien kini mengirim delivery token
-  untuk dirinya sendiri (dan peer pada 1:1) di `startConversation`/
-  `createGroup`; server menulis baris untuk semua `allUserIds` (termasuk
-  kreator) dan **menunggu** penulisan sebelum merespons.
-- Relay pesan dan `POST /:id/participants` kini menulis baris keanggotaan
-  penerima/anggota baru **sebelum** event dikirim, menutup balapan 404 pada
-  fetch pertama setelah `conversation:new`/`chat:message`.
+- `canReadConversation()` (`utils/conversationParticipants.ts`) becomes the gate
+  single. **Group:** only row `UserHiddenConversation` (sealed userId)
+  that counts — kick/leave deletes that row, while `SessionKey` and
+  The old receipt remains, so accepting the fallback will reopen access
+  members who have been expelled. **1:1:** three proofs (membership row,
+  `SessionKey` device, tagged receipt) because 1:1 has no roster.
+- `GET /api/messages/:conversationId` and `GET /api/conversations/:id` answered
+  **404** for non-participants *and* unknown id (not 403) to avoid being
+  oracle of existence. Members who don't have proof are also 404 until proof
+  first there is.
+- `GET /api/conversations/sync?ids=` filter pass
+`filterReadableConversations()`: one conversation list query
+(`id`,`isGroup`), one membership query, then device/receipt fallback
+  only for 1:1 ids — fixed number of queries, not 3 per id.
+- **Creator bootstrap:** `createGroup` does not send `initialSession`, and
+  The server passes a membership line to the creator, so enforcement will
+  locking creators from their own group. The client now sends the delivery token
+  for himself (and peer at 1:1) at `startConversation`/
+  `createGroup`; the server writes lines to all `allUserIds` (incl
+  creator) and **wait** for writing before responding.
+- Message relay and `POST /:id/participants` now write membership lines
+  new recipients/members **before** the event is sent, closing the 404 race on
+  first fetch after `conversation:new`/`chat:message`.
 
 **Bukti:** `tests/conversationParticipants.test.ts` 14/14 (tiga bukti, gate
-grup vs di-kick, gate 1:1, filter batch, anti N+1); `tests/deliveryTokens.test.ts`
-diperbarui untuk bentuk guard baru; suite server 891 tes (887 lulus, 4 skip,
-0 gagal); tsc server & web 0 error; oxlint 0 error (4 warning lama
-`next` tak terpakai di `conversations.ts`); suite web 163 file / 1217 tes lulus;
+group vs kicked, gate 1:1, batch filter, anti N+1); `tests/deliveryTokens.test.ts`
+updated to new guard shape; server suite 891 tests (887 passes, 4 skips,
+0 failed); tsc server & web 0 errors; oxlint 0 errors (4 warnings long
+`next` unused in `conversations.ts`); web suite 163 files / 1217 tests passed;
 `node scripts/check-status.mjs` cocok.
 
-**Sisa risiko / belum dibuktikan:**
+**Remaining risks / unproven:**
 
-- Bukti = **keanggotaan**, bukan "pesan ini dialamatkan kepadamu"
-  (per-recipient targeting tetap deklarasi klien).
-- Percakapan yang dibuat tanpa token dan tanpa `initialSession` tetap tidak
-  punya bukti sampai receipt pertama; klien baru selalu mengirim token diri,
-  tetapi data lokal lama bisa terkena.
-- E2E Playwright (dua akun, kick lalu baca ulang, fetch tepat setelah event)
-  belum dijalankan — butuh Postgres/Redis/server/sidecar.
-- `/sync` tetap mengembalikan metadata percakapan yang lolos gate; isi pesan
-  tetap E2EE dan dipad 8 KB.
+- Proof = **membership**, not "this message was addressed to you"
+  (per-recipient targeting remains client declaration).
+- Conversations created without tokens and without `initialSession` still do not
+  have proof of the first receipt; new clients always send self tokens,
+  but old local data can be affected.
+- E2E Playwright (two accounts, kick then reread, fetch right after event)
+  not running yet — needs Postgres/Redis/server/sidecar.
+- `/sync` still returns metadata of gated conversations; message content
+  still E2EE and padded 8 KB.

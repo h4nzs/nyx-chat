@@ -6,10 +6,10 @@
 |---|---|---|---|
 | server | `node:test` via `tsx` (Jest config is dead — ignore it) | `pnpm --filter nyx-server run test` | 86 files / 693 tests (691 pass + 2 skip) |
 | web | Vitest (jsdom) | `pnpm --filter nyx-web run test` | 128 files / 1038 tests |
-| kt-query | `go test` lewat `build.sh test` (vendor, tanpa jaringan) | `server/kt-query/build.sh test` | 147 tests (`go test ./...`, semua lulus) |
-| sidecar | `cargo test` (Rust, murni tanpa soket); CI juga menjalankan `cargo fmt --all -- --check` + `cargo clippy --all-targets -- -D warnings` (job `sidecar`, sama seperti `pir-sidecar`) | `cd server/transport-sidecar && cargo test` | 2 targets / 25 tests (19 lib + 6 sertifikat) |
+| kt-query | `go test` via `build.sh test` (vendor, no network) | `server/kt-query/build.sh test` | 147 tests (`go test ./...`, all passed) |
+| sidecars | `cargo test` (Rust, pure without socket); CI also runs `cargo fmt --all -- --check` + `cargo clippy --all-targets -- -D warnings` (job `sidecar`, same as `pir-sidecar`) | `cd server/transport-sidecar && cargo test` | 2 targets / 25 tests (19 lib + 6 certs) |
 | everything | — | `pnpm -r --if-present run test` | 214 files (server 86 + web 128) |
-| DR oracle | Go (implementasi kedua, tanpa libsodium) | `cd tools/dr-oracle && go run . -check` | vektor 9 test web + interop 4 test |
+| DR oracle | Go (second implementation, without libsodium) | `cd tools/dr-oracle && go run . -check` | vector 9 test web + interop 4 test |
 
 Server tests are listed explicitly in `server/package.json` (`tsx --test tests/…`). They must **not** require Postgres/Redis — Prisma clients are faked (see `tests/sessionKeys.test.ts`).
 
@@ -23,27 +23,27 @@ cd server && pnpm exec tsx --test tests/mappers.test.ts
 cd web && npx vitest run src/utils/__tests__/sanitize.test.ts
 ```
 
-### Test penulisan Key Transparency itu opt-in (jangan diubah)
+### Key Transparency writing test is opt-in (don't change it)
 
-Dua test menulis entri **sungguhan** ke log KT (`keyTransparency.test.ts` dan
-`ktIdentityLog.test.ts`). Keduanya sengaja **skip** kecuali diminta eksplisit:
+Two tests write **real** entries to the KT log (`keyTransparency.test.ts` and
+`ktIdentityLog.test.ts`). Both intentionally **skip** unless explicitly requested:
 
 ```bash
 cd server && NYX_KT_LIVE_WRITE=1 KT_V2_SERVER_URL=http://127.0.0.1:18088 \
   pnpm exec tsx --test tests/ktIdentityLog.test.ts
 ```
 
-Gate-nya **bukan** keberadaan `KT_V2_SERVER_URL`, dan jangan pernah dikembalikan ke
-sana: `server/.env` selalu mengisi variabel itu dan `src/config.ts` memuat dotenv,
-jadi gate lama membuat `pnpm test` menulis entri uji ke log yang sedang
-dikonfigurasi. Itu terjadi 2026-10-17 (dua entri orphan masuk log self-host
-`127.0.0.1:8081`; log KT append-only, jadi tidak bisa dihapus). Guard-nya ada di
+The gate is **not** the existence of `KT_V2_SERVER_URL`, and should never be returned to
+there: `server/.env` always loads that variable and `src/config.ts` loads dotenv,
+so the old gate makes `pnpm test` write a test entry to the current log
+configured. It happened 2026-10-17 (two orphan entries entered the self-host log
+`127.0.0.1:8081`; KT logs are append-only, so they cannot be deleted). The guard is in
 `ktIdentityLog.test.ts` (`guard: penulisan live hanya dengan opt-in eksplisit`).
-Sejak log v1 pensiun (`docs/38`) satu-satunya penulis adalah log v2 — pakai port
-tulis v2 (default `8088`; contoh di atas memakai `18088` agar tidak menyentuh log
-yang sedang berjalan).
+Since log v1 was retired (`docs/38`) the only writer is log v2 — use port
+write v2 (default `8088`; the example above uses `18088` to avoid touching the log
+currently running).
 
-## 11.1b Backup benchmark harness (WS-C fase 5)
+## 11.1b Backup benchmark harness (WS-C phase 5)
 
 The framed-backup export/import path has a dedicated benchmark harness that reports
 **wall time + peak memory** (implementation: `docs/31` §31.6d).
@@ -66,55 +66,55 @@ pnpm --filter nyx-web run bench:backup
   10 000 messages → 20 272 records, 4.62 MB / 79 frames; export 1.34–1.51 s,
   restore 0.62–0.77 s, peak heap ~147 MB.
 
-## 11.1c Fuzz parsers — input tak terpercaya (WS-G(5))
+## 11.1c Fuzz parsers — untrusted input (WS-G(5))
 
-Dua harness fuzz yang **deterministik** (temuan bisa direproduksi dari seed)
-menutup gate `docs/30` §30.11 butir (4) "fuzz jalan ≥1 jam tanpa crash":
+Two **deterministic** fuzz harnesses (findings can be reproduced from seed)
+closing gate `docs/30` §30.11 item (4) "fuzz road ≥1 hour without crash":
 
 ```bash
 # Web (TS): parseTransportHello, readBackupHeader, parseBackupArchive,
-# readBackupChunk, unpadBackupPayload — default cepat, perpanjang lewat env.
+# readBackupChunk, unpadBackupPayload — fast default, extend via env.
 pnpm --filter nyx-web run fuzz:parsers             # 50k iterasi/target
 NYX_FUZZ_SECONDS=3600 pnpm --filter nyx-web run fuzz:parsers:hour
 
 # Sidecar (Rust): bingkai `[opcode][len:u32 BE][payload]` + HELLO, termasuk
-# differential test melawan implementasi referensi kedua.
-cd server/transport-sidecar && cargo test        # 20k iterasi (masuk CI)
+# differential test against the second reference implementation.
+cd server/transport-sidecar && cargo test        # 20k iterations (CI entry)
 NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing
 ```
 
-- Parser yang diuji menerima input dari **peer/berkas pengguna**, jadi
-  invariantnya bukan "tidak crash" saja: nilai yang diterima juga diperiksa
-  bentuknya (mis. salt header = 16 byte, `frameCount ≥ 1`, `hello.caps` dalam
-  batas), dan hanya `BackupFormatError` yang boleh dilempar.
-- Harness punya **self-test**: target yang sengaja rusak harus dilaporkan sebagai
-  temuan (`fuzzParsers.test.ts`), supaya "0 temuan" tidak berarti "harness mati".
-- Angka referensi (dev, Linux, Node 26 / rustc 1.95): web 5 target × 100k iterasi
-  = 500k input dalam ~50 s (0 temuan); sidecar 160,9 juta iterasi dalam 300 s
-  (536k iterasi/detik, 0 temuan) → gate 1 jam ≈ 1,9 miliar input.
-- Yang **belum** di-fuzz: verifier proof key-transparency (kodenya sudah ada dan
-  dikunci 86 test KT, tetapi belum punya target fuzz sendiri) dan parser framing
-  bidi sisi sidecar yang membaca dari soket (hanya keputusan murninya yang diuji).
+- The tested parser accepts input from **peer/user file**, so
+  the invariant is not just "does not crash": the received value is also checked
+  form (e.g. salt header = 16 bytes, `frameCount ≥ 1`, `hello.caps` in
+  limit), and only `BackupFormatError` may be thrown.
+- The harness has a **self-test**: deliberately damaged targets must be reported as
+  findings (`fuzzParsers.test.ts`), so that "0 findings" does not mean "harness is off".
+- Reference numbers (dev, Linux, Node 26 / rustc 1.95): web 5 targets × 100k iterations
+= 500k inputs in ~50 s (0 finds); sidecar 160.9 million iterations in 300 s
+  (536k iterations/sec, 0 finds) → 1 hour gate ≈ 1.9 billion inputs.
+- What **hasn't** been fuzzed: verifier proof key-transparency (the code already exists and
+  locked 86 test KT, but doesn't have its own fuzz target yet) and framing parser
+  sidecar side bidi that reads from the socket (only its pure decision is tested).
 
-## 11.1d Coverage — lantai per modul, bukan target global
+## 11.1d Coverage — floors per module, not a global target
 
-Coverage di repo ini **alat diagnosis**. Angka global (web: 30% lines) tidak
-pernah dipakai sebagai gerbang: itu bisa naik-turun karena berkas yang sudah
-teruji dan justru menutupi modul kritis yang tak diuji. Yang mengikat adalah
+Coverage in this repo is **diagnostic tools**. Global figures (web: 30% lines) do not
+once used as a gate: it can go up and down because of the existing beam
+tested and instead covers critical modules that are not tested. What is binding is
 lantai per-glob.
 
 ```bash
-pnpm --filter nyx-web run test:coverage       # v8, laporan di web/coverage/
-pnpm --filter nyx-server run test:coverage    # Node native + daftar tes dari package.json
+pnpm --filter nyx-web run test:coverage       # v8, report on web/coverage/
+pnpm --filter nyx-server run test:coverage    # Node native + test list from package.json
 node scripts/check-changed-lines.mjs --lcov web/coverage/lcov.info --base origin/main
 ```
 
 - **Web** (`web/vite.config.ts` → `test.coverage`): reporter `text`, `json-summary`,
-  `html`, `lcov`; `reportOnFailure: true` supaya run merah tetap menghasilkan
-  angka (itu justru saat paling dibutuhkan). Lantai 4 Nov 2026 (baseline satu run
-  penuh, 137 berkas lulus, margin beberapa poin di bawah angka terukur):
+`html`, `lcov`; `reportOnFailure: true` so that the red run continues to produce
+  numbers (that's precisely when it's needed most). Floor 4 Nov 2026 (baseline one run
+  full, 137 files passed, margin a few points below the measured figure):
 
-  | Glob | Lantai (lines/branches) | Terukur (agregat / berkas terlemah) |
+| Globe | Floors (lines/branches) | Measurable (aggregate/weakest bundle) |
   |---|---|---|
   | `src/lib/spqr*.ts` | 90 / 66 | 95,8 / 83,6 — 91,8 / 68,2 |
   | `src/lib/kt*.ts` | 58 / 46 | 77,2 / 68,9 — 61,0 / 48,8 |
@@ -123,25 +123,25 @@ node scripts/check-changed-lines.mjs --lcov web/coverage/lcov.info --base origin
   | `src/lib/keychainDb.ts` | 30 / 21 | 32,5 / 23,1 |
   | `src/lib/messagePipeline.ts` | 2 / 3 | 2,1 / 3,3 |
 
-  Threshold glob di Vitest berlaku **per berkas**, jadi angka di kolom "lantai"
-  diturunkan dari berkas terlemah pada glob itu, bukan dari agregatnya. Naikkan
-  setiap kali tes ditambah; jangan turunkan tanpa alasan yang dicatat di sini.
-- **Celah yang diakui, bukan diklaim tertutup:** `src/utils/crypto.ts` (3.744
-  baris) hanya 1,2% lines di unit test — hampir seluruh permukaannya berjalan di
-  crypto worker dan diuji lewat E2E; `keychainDb.ts` 32% dan
-  `messagePipeline.ts` 2% karena jalurnya menuntut browser/SQLite OPFS sungguhan.
-  Karena itu ketiganya TIDAK diberi lantai 80%: lantai palsu hanya akan memaksa
-  orang menaikkan angka dengan tes yang tidak membuktikan apa pun.
-- **Server** (`server/scripts/test-coverage.mjs`): membaca script `test` (satu-
-  satunya daftar berkas tes) lalu menjalankannya dengan flag Node, jadi tidak ada
-  daftar kedua yang bisa menyimpang. Baseline 3 Nov 2026 **lines 77,3% · branches
-  84,7% · functions 79,4%** → gate 72/78/74. Node native hanya mengeluarkan
-  laporan teks (tidak ada lcov), jadi changed-lines server belum mungkin.
-- **Changed-lines** (`scripts/check-changed-lines.mjs`): membandingkan baris yang
-  diubah terhadap `lcov.info`, tanpa dependensi Python. Di CI jalan di PR saja
-  pada job `unit` dan **belum memblokir** (`continue-on-error`) sampai angka
-  global stabil 10 run. Uji manual dengan fixture: `--diff-file <patch>`
-  menggantikan `git diff`, sehingga skrip ini bisa diuji tanpa repo berubah.
+The glob threshold in Vitest applies **per file**, so the number in the "floor" column
+  derived from the weakest beam in the glob, not from the aggregate. Raise
+  each time a test is added; do not downgrade without the reasons noted here.
+- **Acknowledged, not claimed closed:** `src/utils/crypto.ts` (3,744
+  lines) only 1.2% of the lines in the unit test — almost the entire surface runs on
+  crypto worker and tested via E2E; `keychainDb.ts` 32% and
+  `messagePipeline.ts` 2% because the path demands a real browser/SQLite OPFS.
+  Therefore these three are NOT given an 80% floor: a false floor would only be forcing
+  people inflate numbers with tests that don't prove anything.
+- **Server** (`server/scripts/test-coverage.mjs`): read script `test` (one-
+  only a list of test files) then run it with the Node flag, so it doesn't exist
+  a second list that could deviate. Baseline 3 Nov 2026 **lines 77.3% · branches
+  84.7% · functions 79.4%** → gate 72/78/74. Native nodes simply emit
+  text report (no lcov), so changed-lines server is not yet possible.
+- **Changed-lines** (`scripts/check-changed-lines.mjs`): compares rows
+  changed against `lcov.info`, without Python dependencies. In CI it only works in PR
+  on job `unit` and **not yet blocking** (`continue-on-error`) until the number
+  global stable 10 runs. Manual test with fixture: `--diff-file <patch>`
+replaces `git diff`, so this script can be tested without the repo changing.
 
 ## 11.2 E2E (Playwright)
 
@@ -179,230 +179,226 @@ pnpm exec playwright test e2e/auth.spec.ts --project=chromium   # single spec
   CI does the same in the `e2e-chrome` job (apt coturn + `/etc/turnserver.conf` + `ss -lun | grep :3478`). Without coturn the spec **skips with a written reason** — it never passes through Cloudflare TURN instead.
 - `call.spec.ts` needs the **chrome** project (`--project=chrome`): it drives `RTCPeerConnection` from the page, which works in any Chromium, but the spec belongs with the full-browser job and only Chrome has WebTransport next to it. It exchanges SDP **without trickle ICE**, so it must wait for `iceGatheringState === 'complete'` before `setRemoteDescription` — handing over candidate-less SDP makes ICE stall in `new` and looks exactly like "coturn is broken".
 - WebTransport specs additionally need the Rust sidecar (they **auto-skip** when `WebTransport` is undefined — e.g. headless Chromium without QUIC).
-  - Perhatikan: di Chromium yang **punya** `WebTransport` tapi sidecar-nya tidak jalan (mesin dev), spec burner/transport **tidak** skip — mereka gagal di `ESTABLISHING_UPLINK`. Jalankan sidecar (`cargo build --release` + `JWT_SECRET`/`REDIS_URL`/`TRANSPORT_PORT=33333`) atau pakai `--project=chrome` seperti CI.
+- Note: on Chromium that **has** `WebTransport` but the sidecar doesn't work (dev machine), the burner/transport spec **doesn't** skip — they fail on `ESTABLISHING_UPLINK`. Run sidecar (`cargo build --release` + `JWT_SECRET`/`REDIS_URL`/`TRANSPORT_PORT=33333`) or use `--project=chrome` like CI.
 
 **Important quirks:**
 - `workers: 1` (serial) — the suite is flaky in parallel against one local server.
-- **`pnpm --filter nyx-web run test:e2e:ohttp`** (`playwright.ohttp.config.ts`) menyalakan API di **:4100** dan Vite di **:5273**. Di selfhost yang relay OHTTP-nya sudah hidup (`nyx-ohttp-relay` juga memakai :4100), stack uji itu gagal `EADDRINUSE` — hentikan relay dulu (`systemctl --user stop nyx-ohttp-relay`) atau jalankan suite di checkout/mesin terpisah. Port itu hardcoded di config (CI tidak punya relay di host yang sama). Stack yang sama menyalakan `PP_SYNC_REQUIRED=1` dan menjalankan `e2e/privacyPassSync.spec.ts` (sync tanpa cookie: 403 tanpa bukti, 200 dengan token, 403 saat token diulang).
+- **`pnpm --filter nyx-web run test:e2e:ohttp`** (`playwright.ohttp.config.ts`) fires API at **:4100** and Vite at **:5273**. On a selfhost whose OHTTP relay is already on (`nyx-ohttp-relay` also uses :4100), the test stack fails `EADDRINUSE` — stop the relay first (`systemctl --user stop nyx-ohttp-relay`) or run the suite on a separate checkout/machine. The port is hardcoded in the config (the CI doesn't have a relay on the same host). The same stack turns on `PP_SYNC_REQUIRED=1` and runs `e2e/privacyPassSync.spec.ts` (sync without cookies: 403 without proof, 200 with token, 403 when token repeats).
 - `e2e/global.setup.ts` wipes the local DB + Redis (`server/scripts/reset-test-env.ts`). Never run against a valuable database. **Failure mode worth knowing (2026-10-17):** if `server/.env` has `NODE_ENV=production`, the reset script refuses (exit 1, `DANGER: Attempted to wipe database in non-local/production environment!`) and Playwright aborts before the first spec — every E2E run on such a machine is impossible, and the message looks like a setup bug. Run E2E with a test env (`NODE_ENV` not `production`), don't edit `.env` around the guard.
-- **Selfhost `.env` membuat suite mustahil tanpa override (terukur 2026-11-05, 2 run @37 menit).** Tiga nilai produksi menghalangi, dan gejalanya menyesatkan:
-  1. `ABUSE_REGISTRATION_GUARD=on` membatasi 20 registrasi/jam/IP; suite membuat 20+ akun, jadi sisanya berhenti di layar registrasi dengan `REGISTRATION_BURST_LIMIT` (bukan error E2E).
-  2. `VITE_PIR_ENABLED=1` + `PIR_ENABLED=0` → klien memanggil `/api/pir/params` yang menjawab 404 (`PirError: params HTTP 404`) dan pencarian menampilkan "No users found" — tidak ada fallback diam-diam, sesuai desain. Bila PIR justru hidup, akun baru belum masuk snapshot sampai 3 menit.
-  3. Skema DB selfhost bisa tertinggal dari `prisma/schema.prisma`; `global.setup` hanya menghapus baris, bukan `db push`. Contoh nyata: kolom `SessionKey.issuedByServer` belum ada → `POST /api/conversations` 500 (`P2022`).
-  Jalankan API uji dan web dengan override (env proses menang atas `.env`), setelah `cd server && PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION=yes pnpm exec prisma db push`:
+- **Selfhost `.env` makes suite impossible without override (measured 2026-11-05, 2 runs @37 minutes).** Three production values get in the way, and the symptoms are misleading:
+  1. `ABUSE_REGISTRATION_GUARD=on` limit 20 registrations/hour/IP; the suite creates 20+ accounts, so the rest stop at the registration screen with `REGISTRATION_BURST_LIMIT` (not error E2E).
+  2. `VITE_PIR_ENABLED=1` + `PIR_ENABLED=0` → client calls `/api/pir/params` which answers 404 (`PirError: params HTTP 404`) and search returns “No users found” — no silent fallback, by design. If the PIR is actually on, the new account will not enter the snapshot for up to 3 minutes.
+  3. The selfhost DB schema can lag behind `prisma/schema.prisma`; `global.setup` only deletes rows, not `db push`. Real example: column `SessionKey.issuedByServer` does not yet exist → `POST /api/conversations` 500 (`P2022`).
+  Run test and web API with override (env process wins over `.env`), after `cd server && PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION=yes pnpm exec prisma db push`:
   `ABUSE_REGISTRATION_GUARD=off PIR_ENABLED=0 NODE_ENV=development pnpm --filter nyx-server dev`
   `VITE_PIR_ENABLED=0 VITE_OHTTP_ENABLED=0 npx playwright test --project=chromium`
-  Vite yang sudah berjalan dari run sebelumnya **memoize env lama** (`reuseExistingServer`); hentikan :5173 dulu bila mengubah `VITE_*`, atau override tidak berpengaruh dan hasilnya menyesatkan.
-- **Suite E2E selalu memakai API lokal, bukan `VITE_API_URL` di `web/.env`.** Bila berkas itu berisi URL absolut (mis. `https://api.<domain>`), tanpa paksaan seluruh suite menulis ke **API produksi**: registrasi akun uji, pesan, dan unggahan sungguhan masuk ke sana — sementara spec-nya mengira sedang menguji stack lokal, dan endpoint baru selalu `404` di sana (gejalanya "fitur belum ada", bukan "salah target"). `playwright.config.ts` karena itu memaksa `VITE_API_URL=/api` untuk dev server web (env proses menang atas berkas `.env` di Vite), sehingga request lewat proxy dev server → API lokal (`NYX_E2E_API_PROXY_TARGET`, default `http://localhost:4000`). Kalau butuh stack terisolasi, jalankan API di port lain (mis. `PORT=4001 pnpm --filter nyx-server dev`) lalu set `NYX_E2E_API_PROXY_TARGET=http://localhost:4001`.
+Vite already running from previous run **memoize old env** (`reuseExistingServer`); stop :5173 first if changing `VITE_*`, or override has no effect and the results are misleading.
+- **The E2E suite always uses the local API, not `VITE_API_URL` in `web/.env`.** If the file contains an absolute URL (e.g. `https://api.<domain>`), without forcing the entire suite writes to the **production API**: test account registrations, messages, and real uploads go there — while the spec thinks it's testing the local stack, and the new endpoint is always `404` there (the symptom is "no feature yet", not "wrong target"). `playwright.config.ts` therefore forces `VITE_API_URL=/api` to dev server web (env process win over file `.env` in Vite), so requests go through proxy dev server → local API (`NYX_E2E_API_PROXY_TARGET`, default `http://localhost:4000`). If you need an isolated stack, run the API on another port (eg. `PORT=4001 pnpm --filter nyx-server dev`) then set `NYX_E2E_API_PROXY_TARGET=http://localhost:4001`.
 - Registration helpers walk the full onboarding modal chain (Proof of Trust → Recovery → Secure Phrase → Verify Sequence ×2 close → System Init). They live in `e2e/helpers/registration.ts` (WS-G(7)) — import `registerUser` (or `registerUserViaBiometric` for the Settings spec); do not copy them back into specs.
-- **Quick Tour hanya ter-mount SETELAH bootstrap selesai** (`Chat.tsx` mensyaratkan `!isBootstrapping && user.hasCompletedOnboarding === false`), dan setelah registrasi `isBootstrapping` masih `true` sampai ada reload halaman. Artinya `dismissOnboardingTour(page)` di `registerUser` tidak menemukan apa pun untuk spec yang tidak pernah reload — dan sebaliknya spec yang **melakukan reload** (`page.goto`, `page.reload`) melihat tour muncul lalu: overlay `fixed inset-0`-nya menolak klik berikutnya (`subtree intercepts pointer events`). Jadi: panggil `dismissOnboardingTour(page)` SETELAH setiap navigasi penuh, bukan hanya sekali setelah registrasi. Klik `×` menandai onboarding selesai di server, jadi tour tidak kembali setelah reload berikutnya.
-- **State burner host hidup HANYA di RAM** (`useBurnerStore.activeSessions`). `page.goto('/chat/<roomId>')` me-reload halaman → DR host hilang → komposer host terkunci di "Waiting for guest to establish secure connection..." (lampiran tak bisa dikirim), dan baris conversation-nya bisa belum terbaca lagi karena persistensi ke IndexedDB bersifat fire-and-forget. Buka room burner lewat **baris sidebar (navigasi in-app)**, tunggu preview pesan guest muncul (bukti `burner:receive` sudah menginisialisasi DR host), baru berinteraksi — lihat `e2e/regression.spec.ts` (`openBurnerChatOnHost`).
-- **Halaman guest `/drop` tidak boleh melewati bootstrap sesi aplikasi**: guest bukan akun server (`GET /api/users/me` → 401) dan fallback 401 bootstrap **menghapus cookie `at`** milik sesi ephemeral yang baru diterbitkan `POST /api/auth/burner`. Akibatnya identitas guest berganti dan `burner:reply` (relay ke anggota `burner:room:<roomId>`) tidak pernah sampai — gejala: guest hanya melihat pesannya sendiri. Guard ada di `App.tsx` (bootstrap dilewati di `/drop`) dan `BurnerChat.tsx` (join ulang tiap transport `connect`).
-- **Destroy burner asinkron, dan barrier-nya harus di penyimpanan persisten** bukan di UI: `deleteConversation` menghapus baris dari state UI **sinkron** lalu menunggu hapus SQLite, sementara handler klik `ChatWindow` tidak menunggu rantai itu. Menunggu baris sidebar hilang saja TIDAK cukup (terbukti flaky 2026-10-15: lulus 2 dari 4 run suite, dengan snapshot kegagalan memperlihatkan baris burner `Unknown / No messages yet` kembali setelah reload). Pola yang dipakai `regression.spec`: `expect.poll` atas `getAppRow('conversations', roomId)` + `readSqliteConversationRows(roomId)` harus `0/0` sebelum reload — gagal di barrier itu berarti penghapusan memang tidak pernah tertulis.
+- **Quick Tour only mounts AFTER bootstrapping is complete** (`Chat.tsx` requires `!isBootstrapping && user.hasCompletedOnboarding === false`), and after registration `isBootstrapping` is still `true` until there is a page reload. This means `dismissOnboardingTour(page)` on `registerUser` didn't find anything for the spec that never reloaded — and conversely the spec that **reloaded** (`page.goto`, `page.reload`) saw the tour pop up then: its `fixed inset-0` overlay rejected the next click (`subtree intercepts pointer events`). So: call `dismissOnboardingTour(page)` AFTER every full navigation, not just once after registration. Clicking `×` marks onboarding as complete on the server, so the tour does not return after the next reload.
+- **The host state burner lives ONLY in RAM** (`useBurnerStore.activeSessions`). `page.goto('/chat/<roomId>')` reloads page → DR host is missing → composer host is locked at "Waiting for guest to establish secure connection..." (attachment cannot be sent), and the conversation line may be unread again because persistence to IndexedDB is fire-and-forget. Open the room burner via **sidebar row (in-app navigation)**, wait for the guest message preview to appear (proof that `burner:receive` has initialized the DR host), then interact — see `e2e/regression.spec.ts` (`openBurnerChatOnHost`).
+- **Guest page `/drop` should not bypass application session bootstrap**: guest is not a server account (`GET /api/users/me` → 401) and bootstrap fallback 401 **delete cookie `at`** belongs to newly published ephemeral session `POST /api/auth/burner`. As a result, the guest's identity changes and `burner:reply` (relay to member `burner:room:<roomId>`) never arrives — symptom: the guest only sees its own message. Guard is in `App.tsx` (bootstrap bypassed in `/drop`) and `BurnerChat.tsx` (rejoin each transport `connect`).
+- **Destroy burner is asynchronous, and its barriers must be in persistent storage** not in the UI: `deleteConversation` deletes a row from the **synchronous** UI state then waits for SQLite delete, while `ChatWindow`'s click handler doesn't wait for that chain. Waiting for the sidebar row to disappear is NOT enough (proved flaky 2026-10-15: passed 2 of 4 run suites, with failure snapshot showing burner row `Unknown / No messages yet` returning after reload). The pattern used is `regression.spec`: `expect.poll` over `getAppRow('conversations', roomId)` + `readSqliteConversationRows(roomId)` must be `0/0` before reloading — failing the barrier means the delete was never written.
 - Slow assertions use `expect.poll` / generous timeouts. Registration is **15–20 s on an idle box but 40–70 s measured while busy** (Argon2 in the worker competes with everything else on one core), so `helpers/registration.ts` waits **90 s** for the Proof-of-Trust modal and specs that register **must** raise the global timeout (`test.setTimeout(180000)`; `chat.spec` uses 480 s because it also mines PoW). The default 60 s timeout is eaten by registration alone: specs then die mid-flow and the failure message points at whatever line happened to be running — that is how `settings.spec` looked like a broken eject flow, and how the 60 s claim in this file went unnoticed.
 - **Latency assertions must exclude the sender's local crypto.** `transport.spec` measures the *relay leg* (optimistic bubble visible → peer bubble readable, budget 8 s) and only logs the raw end-to-end number, because Argon2 + DR session setup on the sender measured 1.8–4.5 s on the same machine and made the total swing 7.4–17.2 s with identical code.
 - **PoW waits must be as wide as the client's own PoW timeout, not wider.** `minePoW` is **Argon2id at 16 MB per attempt** (`crypto.worker.ts`) hunting a hex prefix of `floor(difficulty/2)` zeros; `chat.spec`'s verify flow reaches difficulty 6 (registration already burnt one challenge, the upgrade takes a second → `min(4 + count, 8)`), i.e. ~16³ ≈ 4096 Argon2id evaluations. A 60 s badge wait failed ~1 run in 5 with the modal still showing “Mining hash collision…” — a crypto-budget failure that reads like a broken locator. The wait is now the client's own 300 s (`crypto-worker-proxy.minePoW`) and the spec's global timeout sits **above** it (480 s), so a genuine mine failure surfaces as the badge assertion instead of a global timeout that hides the cause.
-- **`e2e/spqr.spec.ts` (ratchet v2 / braid SPQR)** membuktikan jalur versi paralel dari amplop yang tersimpan **di server** (`dr.v === 2`, ada `b`, tanpa `kemPk`) sambil memastikan peer benar-benar membaca plaintext. Ia butuh jalur v2 aktif: di CI sidecar mengiklankan `spqr-ratchet`; di mesin dev tanpa sidecar jalankan `VITE_SPQR_FORCE_V2=1 pnpm --filter nyx-web dev` (override hanya dihormati di build DEV). Bila keduanya tidak ada, spec **skip dengan alasan tertulis** — bukan lulus palsu.
-  - Test kedua menutup **rollback operator** dengan dua klien: satu klien dipaksa kembali ke v1 lewat kill switch runtime DEV (`localStorage['nyx_spqr_force_v1']`, konstanta `SPQR_RUNTIME_KILL_SWITCH_KEY`) karena `VITE_SPQR_FORCE_V1` bersifat build-time (= sama untuk semua klien, jadi rollback satu klien tidak bisa diuji). Yang diasersikan: klien yang di-rollback **mengirim v1 lagi di wire**, peer tetap bisa membacanya (state v1 tidak pernah ditimpa), pesan v2 dari peer **tetap terbaca** di klien yang di-rollback, dan baris state braid-nya masih ada.
-  - Pembacaan amplop WAJIB menunggu pesan benar-benar tersimpan di server (`expect.poll` atas jumlah item) — pesan muncul di UI secara optimistis, jadi membaca "pesan terbaru" tanpa poll akan mengambil pesan sebelumnya.
-- Tombol tutup `×` modal onboarding **jangan** diklik lewat `locator(...).first().click()`: saat berpindah langkah, modal lama masih ber-animasi keluar sehingga Playwright menunggu "stabil" sampai timeout. Pakai `dismissModalCloseButton` dari `helpers/registration.ts` (resolve ulang + `force`).
-- Kalau registrasi "berhasil" (201) tapi onboarding tak lanjut, cek apakah muncul `PasswordPromptModal`: jalur at-rest tidak boleh memanggil `getMasterSeed()` (yang memunculkan prompt) — pakai `getMasterSeedIfUnlocked()` (lihat `CHANGELOG` 2026-10-13).
+- **`e2e/spqr.spec.ts` (ratchet v2 / braid SPQR)** proves the path of the parallel version of the envelope stored **on the server** (`dr.v === 2`, there is `b`, no `kemPk`) while ensuring the peer actually reads the plaintext. It needs an active v2 line: in CI the sidecar advertises `spqr-ratchet`; on a dev machine without a sidecar run `VITE_SPQR_FORCE_V2=1 pnpm --filter nyx-web dev` (override is only respected in DEV builds). If both are not present, spec **skip with written reasons** — not a fake pass.
+  - The second test closes the **rollback operator** with two clients: one client is forced back to v1 via the DEV runtime kill switch (`localStorage['nyx_spqr_force_v1']`, constant `SPQR_RUNTIME_KILL_SWITCH_KEY`) because `VITE_SPQR_FORCE_V1` is build-time (= the same for all clients, so one client's rollback cannot be tested). What is asserted: the rolled back client **sends v1 again on the wire**, the peer can still read it (the v1 state is never overwritten), the v2 message from the peer **still reads** on the rolled back client, and the braid state line is still there.
+  - Envelope reading MUST wait for the message to actually be stored on the server (`expect.poll` over the number of items) — messages appear in the UI optimistically, so reading the "latest message" without polling will retrieve the previous message.
+- Close button `×` onboarding modal **don't** click via `locator(...).first().click()`: when switching steps, the old modal still animates out so Playwright waits for "stable" until timeout. Use `dismissModalCloseButton` from `helpers/registration.ts` (resolve + `force`).
+- If registration is "successful" (201) but onboarding does not proceed, check whether `PasswordPromptModal` appears: the at-rest line should not call `getMasterSeed()` (which raises the prompt) — use `getMasterSeedIfUnlocked()` (see `CHANGELOG` 2026-10-13).
 
-### 11.2a Stack simulasi penuh (semua layanan)
+### 11.2a Full simulation stack (all services)
 
-Suite dev di atas hanya menyalakan API + Vite; WebTransport, OHTTP, PIR, dan KT
-punya job/stack terpisah. Untuk menguji aplikasi **nyata** dengan semua layanan
-hidup sekaligus ada stack Docker Compose di `deploy/sim`:
+The above dev suite only fires API + Vite; WebTransport, OHTTP, PIR, and KT
+have separate jobs/stacks. To test a **real** app with all services
+live and there is a Docker Compose stack in `deploy/sim`:
 
 ```bash
-bash scripts/sim/up.sh      # build + nyalakan; app di http://localhost:8080
-bash scripts/sim/smoke.sh   # tiap layanan + isolasi jaringan
-bash scripts/sim/e2e.sh     # Playwright penuh (project chrome) terhadap stack
-bash scripts/sim/down.sh    # hentikan
+bash scripts/sim/up.sh      # build + power on; app at http://localhost:8080
+bash scripts/sim/smoke.sh   # each service + network isolation
+bash scripts/sim/e2e.sh     # Full playwright (chrome project) against the stack
+bash scripts/sim/down.sh    # stop it
 ```
 
-Yang berjalan: nginx (Vite dev + `/api` + `/socket.io` → relay WSS +
-`/api/ohttp/relay{,a,b}`), API, relay WSS proses terpisah (`WSS_GATEWAY=relay`),
-sidecar WebTransport (UDP 33333, cert self-signed di-pin), **tiga relay OHTTP**
-(satu jalur umum + satu per share PIR), dua sidecar XOR-PIR, log KT v2 +
-auditor, Postgres, Redis, dan coturn. Jaringan dipisah `edge`/`appnet`/`data`,
-dan `smoke.sh` membuktikan `web` tidak bisa menjangkau Postgres/Redis. `up.sh`
-melengkapi rahasia yang hilang dari `.sim/env` lama (tanpa mengganti nilai yang
-sudah dipakai) dan menunggu setiap service sehat, bukan hanya `/health` API.
-Detail, port, serta perbedaan yang disengaja (`NODE_ENV`, R2/Turnstile tidak
-aktif, push hanya di build produksi): `deploy/sim/README.md`. PIR ikut diuji:
-kedua share memakai relay OHTTP berbeda, override E2E memakai cron dirty 5 detik
-agar pendaftar baru masuk snapshot sebelum pencarian, dan helper menunggu tick
-itu alih-alih mematikan klien PIR.
+Running: nginx (Vite dev + `/api` + `/socket.io` → WSS relay +
+`/api/ohttp/relay{,a,b}`), API, separate process WSS relay (`WSS_GATEWAY=relay`),
+WebTransport sidecar (UDP 33333, self-signed cert on-pin), **three OHTTP relays**
+(one common path + one per share PIR), two XOR-PIR sidecars, KT v2 + log
+auditor, Postgres, Redis, and coturn. The network is separated `edge`/`appnet`/`data`,
+and `smoke.sh` proves `web` cannot reach Postgres/Redis. `up.sh`
+complete the missing secret of the old `.sim/env` (without replacing its value
+already in use) and wait for every service to be healthy, not just the `/health` API.
+Details, ports, as well as intentional differences (`NODE_ENV`, R2/Turnstile not
+active, push only in production build): `deploy/sim/README.md`. PIR also tested:
+both shares use different OHTTP relays, override E2E uses cron dirty 5 seconds
+so that new registrants enter a snapshot before the search, and the helper waits for the tick
+it instead turns off the PIR client.
 
-E2E memakai `web/playwright.stack.config.ts` (tanpa `webServer`, base URL
-`http://localhost:8080`), lalu tetap menjalankan gate
-`verify-required-tests.mjs --project chrome`. Di CI ini job `e2e-stack`.
+E2E uses `web/playwright.stack.config.ts` (without `webServer`, base URL
+`http://localhost:8080`), then keep running the gate
+`verify-required-tests.mjs --project chrome`. In CI this job is `e2e-stack`.
 
-`e2e/privacyPassSync.spec.ts` juga berjalan nyata: override E2E menyalakan
-`PP_SYNC_REQUIRED=1` (default produk masih menerima sync tanpa bukti, docs/43
-§43.14), lalu spec membuktikan sync tanpa bukti 403 `PP_PROOF_REQUIRED`, token
-hasil komitmen diterima, dan token yang sama ditolak pada sync kedua.
+`e2e/privacyPassSync.spec.ts` also runs for real: E2E override turns on
+`PP_SYNC_REQUIRED=1` (product default still accepts sync without proof, docs/43
+§43.14), then spec proves sync without proof 403 `PP_PROOF_REQUIRED`, token
+the commit result is accepted, and the same token is rejected in the second sync.
 
-`e2e/ohttp.spec.ts` **berjalan** di stack ini (bukan skip seperti di suite dev):
-gateway menyajikan slot P-256 + X-Wing, relay proses terpisah menandatangani tag
-klien dengan `OHTTP_INTERNAL_TOKEN` yang sama di kedua proses, dan exporter
-metrics API dipublikasikan di `127.0.0.1:19464` sehingga counter
-`nyx_ohttp_client_tag_total{status="tagged"}` bisa dibaca. Karena
-`NYX_STACK_BASE_URL` diset, OHTTP yang mati di stack membuat spec **gagal**, bukan
-skip. Ketiga asersi intinya: pencarian lewat amplop OHTTP
-(`message/ohttp-req`) di `POST /api/ohttp/relay` — atau `relay-a`/`relay-b` saat
-klien PIR aktif di stack —, tidak ada `GET /api/users/search` langsung dari
-halaman, dan klien memilih suite hybrid (Accept X-Wing + pin hybrid, tanpa pin
-P-256). Request OHTTP dikirim dari Web Worker, jadi spec mendengarkan
-`page.context().on('request')`, bukan `page.on('request')`.
+`e2e/ohttp.spec.ts` **runs** in this stack (not skip like in the dev suite):
+gateway presents slot P-256 + X-Wing, relay separate process signing tags
+client with the same `OHTTP_INTERNAL_TOKEN` in both processes, and exporter
+The metrics API is published in `127.0.0.1:19464` so the counter
+`nyx_ohttp_client_tag_total{status="tagged"}` can be read. Because
+`NYX_STACK_BASE_URL` is set, OHTTP being off on the stack makes the spec **fail**, right
+skip. The three core assertions: search via OHTTP envelope
+(`message/ohttp-req`) in `POST /api/ohttp/relay` — or `relay-a`/`relay-b` when
+active PIR client in the stack —, no `GET /api/users/search` directly from
+page, and the client selects the hybrid suite (Accept X-Wing + hybrid pin, no pin
+P-256). OHTTP requests are sent from the Web Worker, so the spec is listening
+`page.context().on('request')`, not `page.on('request')`.
 
-### 11.2b Manifest tes wajib (docs/41 §6.5)
+### 11.2b Mandatory test manifest (docs/41 §6.5)
 
-Exit code Playwright tidak membedakan "4 skip yang sah" dari "suite tidak menguji
-apa pun": tes yang ter-skip tetap menghasilkan baris hijau (dengan reporter dot
-bahkan tanpa nama). Karena itu tes wajib didaftarkan di
-`web/e2e/required-tests.json` dan diperiksa dari **report JSON**, bukan output
-teks.
+Playwright's exit code does not differentiate "4 valid skips" from "suites not testing
+whatever": skipped tests still produce green rows (with reporter dot
+even without a name). Therefore the test must be registered at
+`web/e2e/required-tests.json` and checked from **report JSON**, not output
+text.
 
 ```bash
 cd web
-pnpm exec playwright test --project=chromium   # menulis playwright-report/results.json
+pnpm exec playwright test --project=chromium   # wrote playwright-report/results.json
 node e2e/verify-required-tests.mjs --project chromium
-node e2e/verify-required-tests.mjs --self-test  # buktikan gate ini bisa gagal
+node e2e/verify-required-tests.mjs --self-test  # prove that this gate can fail
 
-# Suite inti PR (15 berkas/18 tes) — daftar satu sumber di e2e/core-specs.json
+# PR core suite (15 files/18 tests) — single source listing at e2e/core-specs.json
 pnpm run test:e2e:core
 node e2e/verify-required-tests.mjs --project chromium --core
 ```
 
 Tiga pemeriksaan per project:
 
-- `minTotal` — jumlah tes yang terkumpul tidak menyusut (spec hilang, `testIgnore`
-  baru, atau config yang mempersempit suite).
-- `mustPass` — tes wajib **ada** dan benar-benar dijalankan; skip pada tes ini
-  selalu pelanggaran, sekalipun alasannya masuk akal.
-- `allowedSkipReasons` — setiap skip wajib punya alasan tertulis **dan** alasannya
-  cocok dengan daftar. Skip tanpa alasan atau dengan alasan baru = pelanggaran,
-  jadi menambah skip harus lewat PR yang mengubah manifest: terlihat saat review,
-  bukan hilang di log.
+- `minTotal` — number of collected tests does not shrink (missing spec, `testIgnore`
+  new, or config that narrows the suite).
+- `mustPass` — mandatory tests **exist** and actually run; skip this test
+  always a violation, even if the reason is reasonable.
+- `allowedSkipReasons` — every skip must have a written reason **and** the reason
+  matches the list. Skip without reason or with a new reason = violation,
+  so adding a skip must go through a PR that changes the manifest: visible during review,
+  not lost in the log.
 
-Job `e2e` memeriksa project `chromium` (spec WebTransport/coturn/R2 boleh skip
-dengan alasan tertulis). Job `e2e-stack` memeriksa **suite lengkap** project
-`chrome` dan mewajibkan transport + chat benar-benar jalan — di situlah skip
-senyap pernah membuat suite tampak hijau (`docs/11` §11.5: probe `WebTransport`
-di `about:blank`). Job `e2e-chrome` menjalankan subset yang butuh Chrome penuh
-(`e2e/wt-specs.json`: transport, chat, call, regression, spqr, pqV2) dan
-memeriksanya dengan gate yang sama dalam mode inti (`--core --core-specs
-e2e/wt-specs.json`), jadi spec yang hilang dari run tetap gagal walau suite
-lengkapnya bukan lagi milik job itu.
+Job `e2e` checks project `chromium` (spec WebTransport/coturn/R2 can be skipped
+with written reasons). Job `e2e-stack` checks the **full suite** of the project
+`chrome` and requiring transport + chat actually works — that's where the skip is
+silence once made the suite appear green (`docs/11` §11.5: probe `WebTransport`
+in `about:blank`). Job `e2e-chrome` runs a subset that requires full Chrome
+(`e2e/wt-specs.json`: transport, chat, call, regression, spqr, pqV2) and
+check it with the same gate in core mode (`--core --core-specs e2e/wt-specs.json`), so specs missing from run still fail even if suite
+the complete set no longer belongs to that job.
 
-Kedua project mewajibkan alur inti akun untuk selalu dijalankan: auth (login,
-registrasi, login gagal), profile, security (sesi aktif), settings (emergency
-eject), recovery v2 (frasa pemulihan + tanda tangan ML-DSA), dan deviceLinking
-(tautan QR). Spec-spec itu tidak butuh WebTransport/coturn/R2, jadi skip di
-salah satunya berarti lingkungannya rusak — bukan alasan yang sah.
+Both projects require the core account flow to always run: auth (login,
+registration, login failed), profile, security (active session), settings (emergency
+eject), recovery v2 (recovery phrase + ML-DSA signature), and deviceLinking
+(QR link). Those specs don't require WebTransport/coturn/R2, so skip it
+either means the environment is damaged — not a valid reason.
 
-`--self-test` menjalankan 18 skenario sintetis (8 gate: lulus; skip beralasan;
-tes wajib di-skip; skip tanpa alasan; alasan belum diizinkan; tes hilang; jumlah
-menyusut — plus 4 karantina: entri sah; kedaluwarsa; tes tidak ada; tes masih
-dijalankan; 6 snapshot: cocok, tes hilang, tes baru, `minTotal` tidak sinkron,
-dan dua kasus mode inti) dan ikut jalan di CI. Tanpa itu, gate hijau tidak
-membedakan gate yang bekerja dari gate yang tidak memeriksa apa pun.
+`--self-test` ran 18 synthetic scenarios (8 gate: pass; reasoned skip;
+the test must be skipped; skip without reason; reason not yet permitted; missing tests; amount
+shrinking — plus 4 quarantine: legal entry; expired; no test; still testing
+executed; 6 snapshots: matched, lost test, new test, `minTotal` out of sync,
+and two core mode cases) and follow the path in CI. Without it, there is no green gate
+distinguish a gate that works from a gate that doesn't check anything.
 
-Menambah spec baru tidak menuntut perubahan manifest (`minTotal` hanya menjaga
-suite tidak menyusut); masukkan ke `mustPass` bila spec itu tidak boleh pernah
-skip di project tersebut.
+Adding a new spec doesn't require manifest changes (`minTotal` just maintains
+suite does not shrink); enter `mustPass` if the spec is never allowed
+skip the project.
 
 ## 11.3 CI matrix
 
 | Job | Browser | Transport |
 |---|---|---|
-| `e2e-shards` | Playwright chromium (headless shell), matrix 2 shard | **suite inti** per shard (`playwright.core.config.ts`, `--shard=n/2`), DB sendiri per shard (`NYX_E2E_DATABASE_URL`); report blob di-upload |
-| `e2e-extras` | Playwright chromium + Firefox + WebKit | step yang butuh stack lain: SQLite OPFS (dua tab), app di bawah COOP/COEP, PQ v2, OHTTP, smoke Firefox/WebKit pada **build produksi** (`playwright.browsers.config.ts`, dijalankan sebelum step drill karena global setup-nya me-reset DB), dan **drill alert terhadap exporter nyata** (`scripts/drill-alerts.sh`, metrik dari API yang baru dinyalakan) |
-| `e2e` | — (penggabung) | nama job ini context wajib: menggabungkan blob shard (`playwright merge-reports`), menjalankan `e2e/verify-required-tests.mjs --project chromium --core` pada report gabungan, dan meng-upload ringkasan flake (`scripts/e2e-flake-summary.mjs`) |
-| `e2e-stack` | Google Chrome via apt | **pemilik suite lengkap `chrome`** (32 tes): Docker Compose menyalakan nginx + Vite dev, API, sidecar WebTransport, OHTTP, dua PIR, KT v2 + auditor, Postgres/Redis, coturn; `scripts/sim/e2e.sh` menjalankan `--project=chrome` lalu gate `--project chrome` |
-| `unit` | — | `pnpm run test` lalu `test:coverage` di web (v8) dan server (Node native); lantai per-glob di §11.1d. Pada PR: `scripts/check-changed-lines.mjs` melaporkan baris baru yang belum teruji (non-blocking) |
-| `e2e-chrome` | Google Chrome via apt (`channel: 'chrome'`) | subset WebTransport (`e2e/wt-specs.json`, 6 berkas): `cargo test` (protokol murni + fuzz 20k) → **sidecar built + running**, cert hash parsed from its banner → transport/chat/regression/spqr/pqV2 run fully; **coturn diinstal + dijalankan** (`TURN_URLS`/`TURN_STATIC_AUTH_SECRET` di env job) → `call.spec` run fully; gate subset `--core --core-specs e2e/wt-specs.json` |
-| `alerts` | — | `promtool check config`/`check rules`/`test rules` atas 49 aturan (`SKIP_LIVE=1`) |
-| `drills` (**terjadwal**, `.github/workflows/drills.yml`) | — | Senin 04:00 UTC + `workflow_dispatch`: ketiga drill dalam satu tempat — promtool (`SKIP_LIVE=1`), pemulihan KT v2 11 langkah, dan **restore klien** (`.nyxbak` di atas dump Postgres nyata: seed → `pg_dump` → klaster `initdb` sementara → `pg_restore` → store SQLite produksi via driver `node:sqlite`). Alasan dijadwalkan: kemampuan memulihkan bergantung pada skrip/kunci/konfigurasi yang berubah tanpa PR yang menyebutnya, dan `client-restore` tidak pernah jalan per-PR |
-| `nightly` (**terjadwal**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke build produksi), Chromium (a11y) | 02:00 UTC harian: fuzz web 1 jam (`fuzz:parsers:hour`), fuzz framing sidecar 1 jam (`NYX_FUZZ_SECONDS=3600`), k6 100 VU di stack ephemeral (Postgres+Redis service; **menulis pesan**), smoke `auth`+`settings` di Firefox/WebKit lewat `playwright.browsers.config.ts` (`vite build` + `vite preview`; menghindari bug COEP Worker ESM dev WebKit), `a11y.spec.ts`, dan contract test HTTP (`httpContract.test.ts`) |
+| `e2e-shards` | Playwright chromium (headless shell), matrix 2 shards | **core suite** per shard (`playwright.core.config.ts`, `--shard=n/2`), own DB per shard (`NYX_E2E_DATABASE_URL`); report blob uploaded |
+| `e2e-extras` | Playwright chromium + Firefox + WebKit | steps that require other stacks: SQLite OPFS (two tabs), app under COOP/COEP, PQ v2, OHTTP, smoke Firefox/WebKit on **production build** (`playwright.browsers.config.ts`, executed before the drill step because its global setup resets the DB), and **drill alert against real exporter** (`scripts/drill-alerts.sh`, metrics from the newly powered API) |
+| `e2e` | — (combiner) | this job name mandatory context: merge blob shards (`playwright merge-reports`), run `e2e/verify-required-tests.mjs --project chromium --core` on merge report, and upload flake summary (`scripts/e2e-flake-summary.mjs`) |
+| `e2e-stack` | Google Chrome via apt | **full suite owner `chrome`** (32 tests): Docker Compose turns on nginx + Vite dev, API, WebTransport sidecar, OHTTP, two PIRs, KT v2 + auditor, Postgres/Redis, coturn; `scripts/sim/e2e.sh` runs `--project=chrome` then gates `--project chrome` |
+| `unit` | — | `pnpm run test` then `test:coverage` on web (v8) and server (Node native); per-glob floor in §11.1d. On PR: `scripts/check-changed-lines.mjs` reports new untested line (non-blocking) |
+| `e2e-chrome` | Google Chrome via apt (`channel: 'chrome'`) | WebTransport subset (`e2e/wt-specs.json`, 6 files): `cargo test` (pure protocol + 20k fuzz) → **sidecar built + running**, cert hash parsed from its banner → transport/chat/regression/spqr/pqV2 run fully; **coturn installed + run** (`TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in env job) → `call.spec` run fully; gate subset `--core --core-specs e2e/wt-specs.json` |
+| `alerts` | — | `promtool check config`/`check rules`/`test rules` over 49 rules (`SKIP_LIVE=1`) |
+| `drills` (**scheduled**, `.github/workflows/drills.yml`) | — | Monday 04:00 UTC + `workflow_dispatch`: all three drills in one place — promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and **client restore** (`.nyxbak` on top of a real Postgres dump: seed → `pg_dump` → temporary `initdb` cluster → `pg_restore` → production SQLite store via driver `node:sqlite`). Reason scheduled: recoverability depends on scripts/keys/configuration changing without the PR calling it, and `client-restore` never runs per-PR |
+| `nightly` (**scheduled**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke production build), Chromium (a11y) | 02:00 UTC daily: 1 hour web fuzz (`fuzz:parsers:hour`), 1 hour sidecar framing fuzz (`NYX_FUZZ_SECONDS=3600`), k6 100 VU in ephemeral stack (Postgres+Redis service; **composing message**), smoke `auth`+`settings` in Firefox/WebKit via `playwright.browsers.config.ts` (`vite build` + `vite preview`; avoid bugs COEP Worker ESM dev WebKit), `a11y.spec.ts`, and contract test HTTP (`httpContract.test.ts`) |
 | `dr-oracle` | — | oracle Go: `build`/`vet`/`test` + gate drift vektor (`go run . -check`) + `x3dhOracleVectors.test.ts` + `x3dhOracleInterop.test.ts` |
 
-Fuzz panjang (≥1 jam) dan k6 **tidak** jalan per-PR; keduanya dijalankan
-**nightly** (`.github/workflows/nightly.yml`, 02:00 UTC) dan masih bisa manual
-sebelum rilis besar (`docs/30` §30.20 sisa WS-G). Drill berjalan terjadwal Senin
-04:00 UTC (`.github/workflows/drills.yml`). Terakhir dijalankan manual
-(2026-10-14): fuzz sidecar 160,9 juta iterasi/300 s (0 temuan) dan k6 beban penuh
+Long fuzz (≥1 hour) and k6 **no** per-PR runs; both are executed
+**nightly** (`.github/workflows/nightly.yml`, 02:00 UTC) and can still be done manually
+before major releases (`docs/30` §30.20 remainder of WS-G). Drill runs scheduled for Monday
+04:00 UTC (`.github/workflows/drills.yml`). Finally run manually
+(2026-10-14): sidecar fuzz 160.9 million iterations/300 s (0 finds) and k6 full load
 (`scripts/load/run-relay-load.sh`, 500 VU — send p95 74,4 ms / fetch p95 68,8 ms,
-0% error). Drill alert + vektor oracle **sudah** jalan per-PR (tabel di atas).
+0% error). Drill alert + oracle vector **already** running per-PR (table above).
 
-**Branch protection — 15 required check (2026-11-26; sebelumnya 14 sejak
-2026-11-05).** `main` sekarang meminta status check berikut sebelum PR bisa
-merge: 13 job `ci.yml` (Build, WASM reproducible, Unit Tests, PIR sidecar,
-Transport sidecar, Lint, Alerts, DR oracle, KT v2 recovery drill, Dependency
-Audit, E2E Chromium, E2E Chrome, E2E stack) plus kedua job CodeQL
-(`Analyze (actions)`, `Analyze (javascript-typescript)`).
-Namanya harus **persis** nama check-run (bukan id job di YAML) — ganti nama job
-berarti proteksi berhenti mencocokkan, jadi periksa ulang dengan
-`gh api repos/h4nzs/nyx-chat/commits/main/check-runs --jq '.check_runs[].name'`
-setiap kali nama job diubah. Kebijakan yang **tidak** dinyalakan: wajib-PR,
-review wajib, dan `enforce_admins` — bypass admin masih mungkin, jadi proteksi
-ini menahan merge biasa, bukan penyalahgunaan akses admin (`docs/30` §9.1).
+**Branch protection — 15 required check (2026-11-26; previous 14 since 2026-11-05).** `main`
+now requests the following status check before the PR can merge: 13 jobs `ci.yml` (Build, WASM
+reproducible, Unit Tests, PIR sidecar, Transport sidecar, Lint, Alerts, DR oracle, KT v2
+recovery drill, Dependencies Audit, E2E Chromium, E2E Chrome, E2E stack) plus both CodeQL jobs
+(`Analyze (actions)`, `Analyze (javascript-typescript)`). The name must be **exactly** the
+check-run name (not the job id in YAML) — replace the job name means protection stopped
+matching, so double check with `gh api repos/h4nzs/nyx-chat/commits/main/check-runs --jq '.check_runs[].name'` every time the job name is changed. Policies that are **not** turned on:
+mandatory-PR, mandatory review, and `enforce_admins` — admin bypass is still possible, so
+protect this suppresses regular merges, not abuse of admin access (`docs/30` §9.1).
 
-**Test internal crate `spqr` (gate `docs/30` §30.8 poin 1) — manual, bukan per-PR:**
-butuh toolchain nightly + dev-dependency besar (proptest, criterion, libcrux).
-Jalankan pada sumber ter-vendor (pin `06959b4708f9`, v1.6.0) — tidak perlu
-checkout di luar repo:
+**Test internal crate `spqr` (gate `docs/30` §30.8 point 1) — manual, not per-PR:**
+need nightly toolchain + big dev-dependencies (proptest, criterion, libcrux).
+Run on vendored source (pin `06959b4708f9`, v1.6.0) — no need
+checkout outside the repo:
 
 ```bash
 cd vendor/signal/spqr
-cargo +nightly test --release --lib   # 57 passed; exit 0 (~12 s saat target/ hangat)
+cargo +nightly test --release --lib   # 57 passed; exit 0 (~12 s when target/warm)
 ```
 
-`cargo test` di toolchain **stable** tidak bisa: test crate memakai `std::assert_matches`
-yang masih unstable (`error[E0658]`).
+`cargo test` in toolchain **stable** can't: test crate uses `std::assert_matches`
+which is still unstable (`error[E0658]`).
 
 ## 11.4 What is NOT covered (known gaps)
 
 - WebRTC calls have a browser-level relay test (`e2e/call.spec.ts`, coturn, chrome project) but **no full in-app call flow** (UI `call:*` signaling → `webrtc.ts` → relay): the spec drives `RTCPeerConnection` directly with the server-issued credentials. Two-browser call setup still has no E2E.
-- DR/sender-key vectors are **partial** (`docs/30` WS-G(6)): primitif di bawah
+- DR/sender-key vectors are **partial** (`docs/30` WS-G(6)): primitive below
   ratchet (X25519, Ed25519→X25519, X-Wing, BLAKE2b keyed, XChaCha20-Poly1305,
-  urutan/panjang rahasia X3DH) dibandingkan dua arah dengan oracle **Go tanpa
-  libsodium** (`tools/dr-oracle`, job CI `dr-oracle`), tapi **bukan** terhadap
-  libsignal: sender-key chain, skipped key, dan `SessionRecord` tidak punya
-  oracle eksternal — hanya diuji internal (`spqrRatchet.test.ts`, crate SPQR).
-- No fuzz target for the KT proof verifier. WS-A **sudah ada** (verifier + penulis +
-  jalur baca `server/kt-query`), jadi blokirnya bukan lagi "belum diimplementasikan"
-  melainkan bentuk masukannya: `verify_search`/`verify_monitor` menerima protobuf
-  dari jaringan dan hash input (byte bukti) tidak bisa dibuat bermakna dengan
-  mutasi acak — yang dibutuhkan vektor bukti nyata yang dimutasi terarah
-  (`vrf_proof`/`opening`/`tree_size` diubah). Sebagian sudah ada sebagai test
-  penolakan di `keyTransparency.test.ts`; fuzzing proporsional masih TODO.
-- Key Transparency: penulis log **diverifikasi** (11 test di
-  `server/tests/keyTransparency.test.ts` + **8 test** di
-  `server/tests/ktIdentityLog.test.ts` untuk jalur rotasi, plus satu penulisan
-  nyata ke layanan log v2 (`KT_V2_SERVER_URL` → `nyx-kt-query-v2`; log v1
-  pensiun, `docs/38`). Yang **belum** ada test perilaku
-  end-to-end: handler route rotasi (`/keys/prekey-bundle`, `/login`) tidak
-  dijalankan dengan Prisma/Redis — yang diuji adalah modul penulis
-  + guard sumber bahwa ketiga jalur memanggilnya (`docs/32` §32.7 poin 2), dan
-  sisi klien (penyimpanan identifier ter-seal + pelampirannya di body bundle)
-  lewat `web/src/lib/__tests__/ktIdentifierStorage.test.ts`.
+X3DH secret sequence/length) compared both ways with the **Go oracle without
+  libsodium** (`tools/dr-oracle`, job CI `dr-oracle`), but **not** against
+  libsignal: sender-key chain, skipped key, and `SessionRecord` don't have any
+  external oracle — internally tested only (`spqrRatchet.test.ts`, SPQR crate).
+- No fuzz targets for the KT proof verifier. WS-A **already exists** (verifier + author +
+  read path `server/kt-query`), so the block is no longer "not yet implemented"
+but rather the input form: `verify_search`/`verify_monitor` accepts protobuf
+from the network and the input hash (proof byte) cannot be made meaningful with
+  random mutation — which requires a directed mutated real evidence vector
+  (`vrf_proof`/`opening`/`tree_size` changed). Some are already available as tests
+  rejection in `keyTransparency.test.ts`; proportional fuzzing is still TODO.
+- Key Transparency: log author **verified** (11 tests in
+  `server/tests/keyTransparency.test.ts` + **8 tests** in
+  `server/tests/ktIdentityLog.test.ts` for rotation path, plus one write
+  real to service log v2 (`KT_V2_SERVER_URL` → `nyx-kt-query-v2`; log v1
+  retired, `docs/38`). There is **no** behavioral test yet
+  end-to-end: rotation route handler (`/keys/prekey-bundle`, `/login`) no
+  run with Prisma/Redis — what is tested is the writer module
+  + guard source that all three paths call him (`docs/32` §32.7 point 2), and
+  client side (sealed identifier storage + attachment in body bundle)
+  via `web/src/lib/__tests__/ktIdentifierStorage.test.ts`.
 - No test for the biometric (WebAuthn) login path (needs a real authenticator).
 - Payment webhooks are only unit-tested indirectly (HMAC compare helper).
 - Crypto worker internals are exercised through E2E flows, not unit tests (worker is monolithic by design).
-- **Status pekerjaan gap dilacak di `docs/41` §41.4–41.5**, bukan di sini:
+- **Gap employment status is tracked in `docs/41` §41.4–41.5**, not here:
 group lifecycle E2E, PIR/KT live E2E, backup/restore E2E,
 WebKit/Firefox, contract test HTTP, nightly fuzz/k6, karantina flake, a11y.
-Bagian ini menjawab *mengapa* sebuah jalur belum diuji; `docs/41` menjawab
-*sudah dikerjakan atau belum*. Jangan menduplikasi status di kedua tempat.
+This section answers *why* a path has not been tested; `docs/41` answered
+*has it been done or not*. Don't duplicate statuses in both places.
 
 ## 11.5 Writing new E2E specs
 
 1. Import the shared helpers from `./helpers/registration` instead of copying the
    onboarding chain (`registerUser`, `registerUserViaBiometric`).
-2. Add the `WebTransport` guard at test start if the flow needs realtime — dan
+2. Add the `WebTransport` guard at test start if the flow needs realtime — and
    SELALU pakai `navigateToAppOrigin: true`:
 
 ```ts
@@ -414,11 +410,11 @@ test.skip(
 );
 ```
 
-   Di `about:blank` (halaman awal Playwright) `window.isSecureContext` bisa
-   `false`, sehingga `WebTransport` terlihat tidak didukung padahal Chrome penuh
-   mendukungnya → spec skip SENYAP, termasuk di CI `e2e-chrome` yang justru
-   dibangun untuk menjalankannya. Probe tanpa navigasi hanya untuk pemanggil yang
-   sudah berada di origin app.
+In `about:blank` (Playwright's home page) `window.isSecureContext` can
+   `false`, so `WebTransport` looks unsupported even though Chrome is full
+   supports it → spec skip SILENT, including on the exact CI `e2e-chrome`
+   built to run it. Probe without navigation is only for callers
+   already in the origin app.
 
 3. For the "search peer → open chat → send → peer receives" flow, use
    `openDirectChatWith`, `sendChatMessage`, and `expectPeerReceivesMessage`

@@ -1,105 +1,105 @@
 # AUDIT_REPORT — NYX (read-only)
 
-**Tanggal:** 2026-10-31 · **Commit:** `b320c957` · **Versi:** 3.0.0
-**Sifat:** read-only. Tidak ada source/config/schema yang diubah. Satu-satunya berkas yang ditulis: `docs/audit/*`.
+**Date:** 2026-10-31 · **Commit:** `b320c957` · **Version:** 3.0.0
+**Property:** read-only. No source/config/schema changed. The only file written: `docs/audit/*`.
 
 ---
 
 ## 1. Ringkasan Eksekutif
 
-Secara keseluruhan **fondasi keamanan NYX lebih baik daripada klaimnya di tempat-tempat yang paling sulit** — privasi at-rest (sealed sender, tag per-percakapan, hash token), CSRF per-klien, rate limit atomik, dan disiplin format kripto (padding 8 KB, envelope `ENC1:`/`ENC2:`, `deleteSecret` sebagai hash + `timingSafeEqual`) semuanya saya verifikasi di kode, bukan hanya di dokumen. Tidak ada **Critical** dan tidak ada **High** yang bisa saya buktikan.
+Overall **NYX's security foundation is better than it claims in the toughest places** — at-rest privacy (sealed sender, per-conversation tag, token hash), per-client CSRF, atomic rate limit, and crypto format discipline (8 KB padding, envelope `ENC1:`/`ENC2:`, `deleteSecret` as hash + `timingSafeEqual`) all of which I verified in the code, not just in document. There is no **Critical** and no **High** that I can prove.
 
-Yang tersisa adalah **lubang di jalur realtime**: lapisan socket/WebTransport punya beberapa operasi yang mengubah atau menghapus data dengan `conversationId`/`messageId` dari klien tanpa bukti keanggotaan. Penyebabnya seragam — jalur REST sudah punya gate (token grup, admin capability, `deleteSecret`), jalur realtime tidak memakai gate yang sama.
+What's left is a **hole in the realtime path**: the socket/WebTransport layer has some operations that modify or delete data with `conversationId`/`messageId` from clients without proof of membership. The reasons are uniform — the REST path already has a gate (group token, admin capability, `deleteSecret`), the realtime path does not use the same gate.
 
 ### Lima risiko teratas
 
-1. **`message:view_once_opened` menghapus pesan apa pun tanpa cek pemilik** (`realtimeHandlers.ts:815-828`). Penerima mana pun (atau siapa pun yang tahu id pesan) bisa menghapus pesan dari antrean dan memalsukan receipt "sudah dilihat". **F-01**
-2. **Tulis baris SYSTEM ke `conversationId` mana pun tanpa otorisasi** (`group:fulfilled_key` / `metadata:updated`, `realtimeHandlers.ts:651-760`). Polusi riwayat orang lain dan kerja kripto paksa di klien. **F-02**
-3. **Single-active-device fail-open saat Redis error** (`redisBridge.ts:155-161`). Kontrol keamanan (bukan sekadar anti-abuse) hilang diam-diam, dan hasil `null` di-cache 60 detik. Klaim docs/03 §3.3 tidak berlaku saat itu. **F-04**
-4. **`POST /api/messages` tidak menyimpan `deleteSecret`** sehingga pesan jalur REST tidak pernah bisa di-unsend/dihapus. Rute masih ter-mount dan terdokumentasi sebagai fallback. **F-03**
-5. **Presign upload menerima `urlTtl`/`fileRetention` tanpa batas** (`uploads.ts:74-90`), melemahkan asumsi "URL berumur 5 menit". **F-06**
+1. **`message:view_once_opened` deletes any message without owner check** (`realtimeHandlers.ts:815-828`). Any recipient (or anyone who knows the message id) can remove the message from the queue and fake a "viewed" receipt. **F-01**
+2. **Write the SYSTEM line to any `conversationId` without authorization** (`group:fulfilled_key` / `metadata:updated`, `realtimeHandlers.ts:651-760`). Pollution of other people's history and forced crypto work on clients. **F-02**
+3. **Single-active-device fail-open on Redis error** (`redisBridge.ts:155-161`). Security controls (not just anti-abuse) are silently missing, and `null` results are cached 60 seconds. Docs/03 §3.3 claims do not apply at that time. **F-04**
+4. **`POST /api/messages` does not store `deleteSecret`** so REST path messages can never be unsend/deleted. The route is still mounted and documented as a fallback. **F-03**
+5. **Presign upload accepts unlimited `urlTtl`/`fileRetention`** (`uploads.ts:74-90`), weakening the "URL is 5 minutes old" assumption. **F-06**
 
-### Opini kelayakan rilis
+### Release feasibility opinion
 
-**Siap rilis setelah 4 perbaikan kecil (± setengah hari kerja), bukan setelah refactor.**
+**Ready to release after 4 small fixes (± half a working day), not after a refactor.**
 
-Perbaikan F-01, F-02, F-04, dan F-03 masing-masing lokal: satu cabang otorisasi, satu `try/catch` yang berhenti fail-open, satu field di skema Zod + satu baris di `create`. Tidak ada yang menyentuh format beku (`docs/04`), padding, atau primitif. Sisanya (F-05…F-13, U-01) bisa masuk rilis berikutnya.
+Fixes F-01, F-02, F-04, and F-03 are each local: one authorization branch, one failed fail-open `try/catch`, one field in Zod schema + one line in `create`. Nothing touches frozen formatting (`docs/04`), padding, or primitives. The rest (F-05…F-13, U-01) could be included in the next release.
 
-Satu hal yang **harus** diputuskan manusia sebelum rilis: **F-11** — apakah klien menerima kunci sesi masuk tanpa memverifikasi pengirim. Saya tidak bisa memastikan secara statis, dan bila jawabannya "ya", itu naik menjadi High (key injection) dan menjadi perbaikan wajib.
+One thing a human **must** decide before release: **F-11** — whether the client accepted the login session key without verifying the sender. I can't be sure statically, and if the answer is "yes", it goes up to High (key injection) and becomes a mandatory repair.
 
 ---
 
 ## 2. Scope & Coverage
 
-### Yang direview (dengan membaca kodenya)
+### What is reviewed (by reading the code)
 
-| Area | Berkas utama |
+| Areas | Main file |
 |---|---|
-| Konfigurasi server, CSP, CORS, CSRF, mounting order | `server/src/app.ts`, `index.ts` |
+| Server configuration, CSP, CORS, CSRF, mounting order | `server/src/app.ts`, `index.ts` |
 | Relay realtime + handler | `server/src/network/redisBridge.ts`, `realtimeHandlers.ts` |
 | Middleware auth & rate limit | `server/src/middleware/auth.ts`, `rateLimiter.ts` |
-| Rute pesan (REST) | `server/src/routes/messages.ts` |
-| Rute percakapan & grup (awal) | `routes/conversations.ts`, `routes/groups.ts` |
+| Message routing (REST) ​​| `server/src/routes/messages.ts` |
+| Conversation & group routes (initial) | `routes/conversations.ts`, `routes/groups.ts` |
 | Upload / R2 presign | `routes/uploads.ts` |
-| Prekey bundle v2 | `routes/keys.ts` (140 baris pertama) |
-| Rahasia at-rest | `server/src/utils/atRestSecrets.ts` |
+| Prekey bundle v2 | `routes/keys.ts` (first 140 lines) |
+| At-rest secrets | `server/src/utils/atRestSecrets.ts` |
 | Skema DB | `server/prisma/schema.prisma` |
-| Klien REST + CSRF | `web/src/lib/api.ts` |
+| REST Client + CSRF | `web/src/lib/api.ts` |
 | Pipeline dekripsi | `web/src/lib/messagePipeline.ts` (window X3DH) |
-| Worker kripto | `crypto.worker.ts` (inventaris op + semua titik nonce/AEAD) |
-| Pengiriman/unsend klien | `web/src/store/message.ts`, `components/MessageItem.tsx` |
+| Crypto worker | `crypto.worker.ts` (op inventory + all nonce points/AEAD) |
+| Client delivery/unsend | `web/src/store/message.ts`, `components/MessageItem.tsx` |
 | Service worker → navigasi | `web/src/App.tsx` |
 | CSP nginx | `ops/nginx/nyx.conf` (grep) |
 
-### Yang **tidak** direview
+### What **wasn't** reviewed
 
-- `crypto.worker.ts` baris 1–664 dan sebagian besar isi op (hanya inventaris + titik nonce/AEAD yang dibaca) — **bukan** audit kriptografis penuh.
+- `crypto.worker.ts` lines 1–664 and most of the op content (only inventory + nonce point/AEAD read) — **not** a full cryptographic audit.
 - `packages/keytrans-wasm-v2`, `packages/keytrans-v2`, `packages/spqr-wasm`, `vendor/signal/**` (WASM/Rust/Go vendored).
-- `server/kt-query/**` (Go KT log/auditor), `server/transport-sidecar/src/*.rs` isi protokol.
+- `server/kt-query/**` (Go KT log/auditor), `server/transport-sidecar/src/*.rs` protocol contents.
 - `web/src/workers/transport.worker.ts`, `ohttp.worker.ts`.
-- Sebagian besar `routes/auth.ts` (1875 baris) — hanya pola token/refresh yang di-grep; **alur register/login/recovery/PoW/WebAuthn tidak dibaca penuh**.
+- Most of `routes/auth.ts` (1875 lines) — only token/refresh pattern is grep; **register/login/recovery/PoW/WebAuthn flow is not fully read**.
 - `routes/users.ts`, `stories.ts`, `burner.ts`, `subscriptions.ts`, `admin.ts`, `engine.ts`, `linkHistory.ts`, `ktQuery.ts`, `pir.ts`, `ohttp.ts`, `callTokens.ts`.
-- `web/src/store/{auth,conversation,burner}.ts`, semua `components/` (kecuali `MessageItem`), `pages/`.
+- `web/src/store/{auth,conversation,burner}.ts`, all `components/` (except `MessageItem`), `pages/`.
 - `marketing/`, `ops/prometheus/**`, `ops/alertmanager/**`, `.github/workflows/**`.
-- Backup `.nyxbak`, device linking (`docs/40`), KT monitor/gossip — dibaca sebagai dokumen saja.
+- Backup `.nyxbak`, device linking (`docs/40`), KT monitor/gossip — read as a document only.
 
-### Yang dijalankan
+### Executed
 
-`prisma generate`, build semua paket (**exit 0**), `oxlint` (**0 error**), server unit test (**711 tes, 0 gagal**), web unit test (**134 berkas / 1108 tes, 0 gagal**, 531 s), `pnpm audit --prod` (**3 advisory**), cek paritas key i18n (**1091 key, 4 locale lengkap**), grep sink XSS (**0 hasil**).
+ZXQ PH0Q sink XSS (**0 results**).
 
-### Yang tidak bisa dijalankan
+### Which cannot be executed
 
-E2E Playwright (butuh stack), WebTransport E2E (butuh sidecar + Chrome), `cargo test/clippy/audit`, `kt-query/build.sh test`, drill Prometheus/load/restore, fuzz parser, DR oracle. Kedua suite unit (server & web) **selesai dan hijau**; detail angka & durasi ada di `01-baseline.md`.
+E2E Playwright (needs stack), E2E WebTransport (needs sidecar + Chrome), `cargo test/clippy/audit`, `kt-query/build.sh test`, Prometheus drill/load/restore, fuzz parser, DR oracle. Both suites of units (server & web) are **finished and green**; detailed numbers & duration are in `01-baseline.md`.
 
 ---
 
-## 3. Tabel Temuan (urut severity)
+## 3. Table of Findings (in order of severity)
 
-| ID | Severity | Confidence | Area | Judul | Lokasi |
+| ID | Severity | Confidence | Areas | Title | Location |
 |---|---|---|---|---|---|
-| F-01 | **Medium** | High | Realtime authz | `message:view_once_opened` menghapus pesan tanpa cek pemilik/keanggotaan | `realtimeHandlers.ts:815-828` |
-| F-02 | **Medium** | High | Realtime authz | Baris SYSTEM ditulis ke `conversationId` mana pun tanpa otorisasi | `realtimeHandlers.ts:651-705, 730-760` |
-| F-03 | **Medium** | High | REST pesan | `POST /api/messages` tidak menyimpan `deleteSecret` → unsend/delete mustahil | `routes/messages.ts:169-190, 284-300, 320-325` |
-| F-04 | **Medium** | High | Session/device | Single-active-device **fail-open** saat Redis error, hasil di-cache 60 s | `redisBridge.ts:155-161` |
-| F-05 | Low–Medium | High | Realtime abuse | Fan-out `typing` ke target sembarang, tanpa cap & cek relasi | `realtimeHandlers.ts:506-520` |
-| F-06 | Low | High | Upload | `urlTtl`/`fileRetention` presign tanpa batas atas | `routes/uploads.ts:74-90` |
-| F-07 | Low | High | REST pesan | Paginasi berhenti prematur saat baris tertua ber-`seq` 0 | `routes/messages.ts:156-158` |
-| F-08 | Low | High | Upload/R2 | Otorisasi hapus objek hanya segmen path terakhir; `..`/`/` dipertahankan | `routes/messages.ts:341-353` |
-| F-09 | Low | High | REST input | `GET /conversations/sync?ids=` tanpa batas jumlah id & tanpa `take` | `routes/conversations.ts:50-84` |
-| F-10 | Low | High | CSP | `script-src` memuat `'unsafe-inline'` + wildcard `*.cloudflare.com` | `app.ts:104-112` |
-| F-11 | Low (potensi **High**) | Medium — **UNVERIFIED** | Realtime/kunci | `session:fulfill_response` merelai kunci ke `requesterId` sembarang tanpa cek keanggotaan | `realtimeHandlers.ts:600-615` |
-| F-12 | Info | High | Kripto/klien | Variabel mati di jalur X3DH & worker (`ciphertext`, `getSodiumLib`, `catch(e)` kosong) | `messagePipeline.ts:350,713,715,818` |
+| F-01 | **Medium** | High | Realtime authz | `message:view_once_opened` deleted message without owner/membership check | `realtimeHandlers.ts:815-828` |
+| F-02 | **Medium** | High | Realtime authz | The SYSTEM line is written to any `conversationId` without authorization | `realtimeHandlers.ts:651-705, 730-760` |
+| F-03 | **Medium** | High | REST message | `POST /api/messages` does not save `deleteSecret` → unsend/delete impossible | `routes/messages.ts:169-190, 284-300, 320-325` |
+| F-04 | **Medium** | High | Sessions/devices | Single-active-device **fail-open** when Redis errors, results cached 60 s | `redisBridge.ts:155-161` |
+| F-05 | Low–Medium | High | Realtime abuse | Fan-out `typing` to any target, without stamp & relation check | `realtimeHandlers.ts:506-520` |
+| F-06 | Low | High | Uploads | `urlTtl`/`fileRetention` presign no upper limit | `routes/uploads.ts:74-90` |
+| F-07 | Low | High | REST message | Pagination stops prematurely when the oldest row is `seq` 0 | `routes/messages.ts:156-158` |
+| F-08 | Low | High | Upload/R2 | Authorize delete objects only the last path segment; `..`/`/` retained | `routes/messages.ts:341-353` |
+| F-09 | Low | High | REST input | `GET /conversations/sync?ids=` without limit on the number of IDs & without `take` | `routes/conversations.ts:50-84` |
+| F-10 | Low | High | CSP | `script-src` contains `'unsafe-inline'` + wildcard `*.cloudflare.com` | `app.ts:104-112` |
+| F-11 | Low (potential **High**) | Medium — **UNVERIFIED** | Realtime/lock | `session:fulfill_response` relays the key to any `requesterId` without membership check | `realtimeHandlers.ts:600-615` |
+| F-12 | Information | High | Crypto/client | Dead variables in path X3DH & worker (`ciphertext`, `getSodiumLib`, `catch(e)` are empty) | `messagePipeline.ts:350,713,715,818` |
 | F-13 | Low | High | Dependensi | 3 advisory (`qs` moderate, `i18next-http-backend` 2× low) | `pnpm audit` |
-| U-01 | Low | High | UX | Mutasi saat CSRF gagal → 403 tanpa pesan yang bisa ditindaklanjuti | `api.ts:190-215` |
-| D-01…D-04 | Info | Medium–High | Dokumentasi | Drift dokumen (REST fallback, single-device, KT v1/v2 di README) | lihat §6 |
+| U-01 | Low | High | UX | Mutation when CSRF fails → 403 no actionable message | `api.ts:190-215` |
+| D-01…D-04 | Information | Medium–High | Documentation | Document drift (REST fallback, single-device, KT v1/v2 in README) | see §6 |
 
-**Tidak ada Critical. Tidak ada High yang terverifikasi.**
+**No Critical. No verified Highs.**
 
 ---
 
-## 4. Temuan Rinci
+## 4. Detailed Findings
 
-### F-01 — `message:view_once_opened` menghapus pesan tanpa cek pemilik
+### F-01 — `message:view_once_opened` deleted message without owner check
 
 **Bukti.** `server/src/network/realtimeHandlers.ts:815-828`:
 
@@ -110,49 +110,49 @@ if (!msg || msg.conversationId !== conversationId) return;
 await ctx.prisma.message.delete({ where: { id: messageId } }).catch(() => {});
 ```
 
-**Mengapa guard yang ada tidak menolong.** Kedua nilai berasal dari payload klien. `msg.conversationId !== conversationId` hanya membuktikan pengirim **tahu** id percakapan — bukan bahwa ia pengirim atau penerima yang dituju. Handler saudaranya, `message:unsend` (`:780-800`), sudah melakukan pemeriksaan yang benar (`openedSenderId === userId` **atau** `credentialTokenMatches(deleteSecret)`), jadi pola yang aman sudah ada tepat di atasnya.
+**Why the existing guard doesn't help.** Both values ​​come from the client payload. `msg.conversationId !== conversationId` only proves that the sender **knows** the conversation ID — not that he or she is the sender or intended recipient. Its sibling handler, `message:unsend` (`:780-800`), already has the correct check (`openedSenderId === userId` **or** `credentialTokenMatches(deleteSecret)`), so a safe pattern already exists right above it.
 
-**Skenario serangan.** (1) B menjadi penerima pesan di percakapan G; B mengirim `{messageId, conversationId: G}` → pesan dihapus sebelum C mengambilnya. (2) B memicu `message:viewed` palsu ke pengirim. (3) Bila penyerang mendapat id pesan lewat kebocoran/forward, tidak perlu menjadi anggota sama sekali — cukup tahu `conversationId` (yang ikut di payload pesan).
+**Attack scenario.** (1) B becomes the recipient of a message in G's conversation; B sends `{messageId, conversationId: G}` → message is deleted before C retrieves it. (2) B triggers false `message:viewed` to the sender. (3) If the attacker gets the message ID via leak/forward, there is no need to be a member at all — just know `conversationId` (which is included in the message payload).
 
-**Dampak.** Penghapusan pesan pihak lain dalam window store-and-forward (≤14 hari), pemalsuan receipt, kehilangan konten view-once sebelum dibaca. Bukan kebocoran kerahasiaan (isi tetap ciphertext), tetapi **integritas dan ketersediaan** pesan.
+**Impact.** Deletion of other party's messages in the store-and-forward window (≤14 days), falsification of receipts, loss of view-once content before reading. Not a confidentiality leak (the contents remain ciphertext), but **integrity and availability** of the message.
 
-**Perbaikan (tidak menyentuh format beku).** Wajibkan salah satu bukti: pemegang `deleteSecret` (pola unsend), atau `targetRecipient === userId` untuk penerima. Kirim `message:viewed` hanya bila bukti terpenuhi.
+**Fixed (not touching frozen format).** Require one of the proofs: holder `deleteSecret` (unsend pattern), or `targetRecipient === userId` for recipients. Send `message:viewed` only if proof is met.
 
-**Test yang menangkap.** Unit test dua user: A mengirim, C (bukan penerima) mengirim event → `prisma.message.delete` tidak dipanggil, tidak ada emit `message:viewed`.
-
----
-
-### F-02 — Baris SYSTEM ditulis ke `conversationId` mana pun
-
-**Bukti.** `realtimeHandlers.ts:651-705` (`group:fulfilled_key`) dan `:730-760` (`metadata:updated`). Keduanya menerima `conversationId` dari payload lalu langsung `tx.message.create({ data: { conversationId, type: 'SYSTEM', content: <dari klien> } })`. Tidak ada `evaluateMemberToken`, tidak ada cek epoch, tidak ada cek bahwa `requesterId`/`targetRecipients` adalah peserta.
-
-**Mengapa guard lain tidak menolong.** Gate token grup ada di `server/src/routes/groups.ts` dan `utils/groupAccess.ts`, tetapi jalur realtime tidak melewatinya. Rate limit (60/menit) membatasi volume, bukan hak akses. Verifikasi tanda tangan klien menolak **memasang** kunci, tetapi baris SYSTEM tetap tersimpan dan tetap direlay.
-
-**Skenario.** User terautentikasi mana pun yang mengetahui satu `conversationId` (id ikut terkirim ke semua penerima pesan) menyisipkan amplop `GROUP_KEY`/`METADATA_UPDATED` (TTL 7 hari) ke riwayat orang lain dan mengirim `conversation:updated` ke id sembarang.
-
-**Dampak.** Polusi riwayat & DB, kerja kripto paksa di klien (amplop v4 ~2 KB per baris), permukaan DoS, dan momen "key changed" yang membingungkan pengguna.
-
-**Perbaikan.** Untuk grup: wajibkan token anggota + epoch yang sah di body (pola `POST /api/groups/sync`, `evaluateMemberToken`). Untuk 1:1: ikat dengan token/`deleteSecret` per percakapan. Jangan menulis baris bila otorisasi gagal.
-
-**Test.** Kirim `group:fulfilled_key` dengan `conversationId` grup yang bukan milik pengirim → 0 baris dibuat.
+**Test that catches.** Unit test two users: A sends, C (not receiver) sends event → `prisma.message.delete` not called, no emit `message:viewed`.
 
 ---
 
-### F-03 — `POST /api/messages` tidak menyimpan `deleteSecret`
+### F-02 — The SYSTEM line is written to any `conversationId`
 
-**Bukti.** Skema body `routes/messages.ts:169-190` tidak memuat `deleteSecret`; `z.object` membuang key tak dikenal, dan `tx.message.create` (`:284-300`) tidak mengisinya. `DELETE /:id` (`:314-325`) mewajibkan `message.deleteSecret`, jadi selalu `403 BLIND_AUTH_REQUIRED`. Bandingkan `realtimeHandlers.ts:296-305` yang menyimpan `hashCredentialToken(deleteSecret)`.
+**Proof.** `realtimeHandlers.ts:651-705` (`group:fulfilled_key`) and `:730-760` (`metadata:updated`). Both receive `conversationId` from the payload and then directly `tx.message.create({ data: { conversationId, type: 'SYSTEM', content: <dari klien> } })`. There is no `evaluateMemberToken`, no epoch check, no check that `requesterId`/`targetRecipients` is a participant.
 
-**Mengapa ini tetap dilaporkan meski jalur ini belum dipakai klien.** Rutenya ter-mount di `app.ts`, didokumentasikan sebagai fallback kirim (`docs/05 §5.4`), dan klien **tidak** memakainya (lihat C17) — jadi ada dua masalah sekaligus: rute yang rusak bila diaktifkan, dan dokumen yang menyatakan klien memakainya. Perbaikan kecil ini sekaligus menutup drift.
+**Why the other guards don't help.** The group token gates are at `server/src/routes/groups.ts` and `utils/groupAccess.ts`, but the realtime path does not pass through them. Rate limit (60/minute) limits volume, not access rights. Client signature verification denies **installing** the key, but the SYSTEM line remains saved and relays anyway.
 
-**Dampak.** Bila fallback REST dihidupkan (mis. saat transport bermasalah), semua pesan yang lewat situ tidak bisa di-unsend maupun dihapus — pengguna melihat "hapus" gagal tanpa alasan jelas.
+**Scenario.** Any authenticated user who knows one `conversationId` (id co-sent to all message recipients) inserts envelope `GROUP_KEY`/`METADATA_UPDATED` (TTL 7 days) into someone else's history and sends `conversation:updated` to an arbitrary id.
 
-**Perbaikan.** Tambah `deleteSecret: z.string().min(32).max(128).optional()` + `deleteSecret: deleteSecret ? await hashCredentialToken(deleteSecret) : null`, dan terima `repliedToId`/`senderPseudonym` untuk paritas dengan jalur WT.
+**Impact.** History & DB pollution, forced crypto work on the client (v4 envelope ~2 KB per line), surface DoS, and "key changed" moments that confuse users.
 
-**Test.** POST dengan `deleteSecret` → DELETE dengan header yang sama → 204; tanpa header → 403.
+**Fix.** For groups: require valid member token + epoch in body (pattern `POST /api/groups/sync`, `evaluateMemberToken`). For 1:1: bind with token/`deleteSecret` per conversation. Do not write lines when authorization fails.
+
+**Test.** Send `group:fulfilled_key` with `conversationId` a group that does not belong to the sender → 0 rows created.
 
 ---
 
-### F-04 — Single-active-device fail-open saat Redis error
+### F-03 — `POST /api/messages` does not save `deleteSecret`
+
+**Proof.** Body schematic `routes/messages.ts:169-190` does not contain `deleteSecret`; `z.object` discards the unknown key, and `tx.message.create` (`:284-300`) does not fill it. `DELETE /:id` (`:314-325`) requires `message.deleteSecret`, so it's always `403 BLIND_AUTH_REQUIRED`. Compare `realtimeHandlers.ts:296-305` which stores `hashCredentialToken(deleteSecret)`.
+
+**Why is this still reported even though this path is not yet used by the client.** The route is mounted in `app.ts`, documented as a send fallback (`docs/05 §5.4`), and the client **isn't** using it (see C17) — so there are two problems at once: a route that is broken when enabled, and the document that says the client is using it. This small improvement also closes the drift.
+
+**Impact.** When REST fallback is turned on (e.g. when transport issues), all messages passing through it cannot be unsend or deleted — users see "delete" fail for no apparent reason.
+
+**Fix.** Add `deleteSecret: z.string().min(32).max(128).optional()` + `deleteSecret: deleteSecret ? await hashCredentialToken(deleteSecret) : null`, and accept `repliedToId`/`senderPseudonym` for parity with WT lines.
+
+**Test.** POST with `deleteSecret` → DELETE with same header → 204; no header → 403.
+
+---
+
+### F-04 — Single-active-device fail-open when Redis crashes
 
 **Bukti.** `redisBridge.ts:155-161`:
 
@@ -162,218 +162,218 @@ activeDeviceCache.set(userId, { deviceId: active ?? '', expiresAt: now + 60000 }
 return !active || active === deviceId;
 ```
 
-**Mengapa ini berbeda dari fail-open rate limit.** `createCheckRateLimit` fail-open adalah keputusan ketersediaan untuk anti-abuse (didokumentasikan). Ini kontrol **keamanan**: `docs/03 §3.3` menyatakan perangkat yang di-kick tidak boleh mengirim. Saat Redis tidak bisa dibaca, perangkat lama boleh meneruskan; lebih buruk, hasil `null` disimpan di cache selama 60 detik sehingga perangkat lama tetap lolos setelah Redis pulih.
+**Why this is different from fail-open rate limit.** `createCheckRateLimit` fail-open is an availability decision for anti-abuse (documented). Here's a **security** control: `docs/03 §3.3` says the kicked device must not transmit. When Redis cannot be read, the legacy device may continue; worse, `null` results are cached for 60 seconds so old devices still pass after Redis recovers.
 
-**Skenario.** Penyerang yang memegang token perangkat lama (mis. perangkat hilang) menunggu/memicu gangguan Redis, lalu mengirim pesan dari perangkat non-aktif. Ia juga bisa memanfaatkan window 60 detik setelah gangguan.
+**Scenario.** An attacker holding an old device token (e.g. a lost device) waits/triggers a Redis compromise, then sends a message from the inactive device. It can also take advantage of a 60 second window after an interruption.
 
-**Dampak.** Pelanggaran kebijakan satu-perangkat; pesan dari perangkat yang seharusnya sudah di-revoke tetap masuk. Bukan kebocoran kunci, tetapi bertentangan dengan klaim keamanan.
+**Impact.** Single-device policy violation; messages from devices that should have been revived still come through. Not a key leak, but contrary to security claims.
 
-**Perbaikan.** Bedakan "tidak ada device aktif" (`!active`) dari "gagal membaca". Pada error: kembalikan `false` untuk opcode data, dan jangan menulis cache. (Pertimbangkan opsi eksplisit `ALLOW_DEVICE_CHECK_DEGRADED=1` bila operator lebih memilih availability.)
+**Fix.** Distinguish "no active device" (`!active`) from "failed to read". On error: return `false` for data opcode, and do not write cache. (Consider the explicit option `ALLOW_DEVICE_CHECK_DEGRADED=1` if the operator prefers availability.)
 
-**Test.** Mock `redisClient.get` melempar → `isActiveDeviceAllowed` = `false`, cache tidak berisi entri.
-
----
-
-### F-05 — Fan-out `typing` tanpa batas & tanpa cek relasi
-
-**Bukti.** `realtimeHandlers.ts:506-520`. `targetRecipients` diambil dari payload, tidak dipotong, dan tidak dibandingkan dengan peer (`collectPresencePeers` hanya dipakai untuk `subscribe`). Limit 30 event/menit.
-
-**Dampak.** Satu klien dapat mengirim 30×N event "typing" ke id sembarang; event membawa `userId`, sehingga bisa menampilkan indikator ke orang yang tidak mengenalnya (gangguan + sedikit kebocoran keberadaan).
-
-**Perbaikan & test.** Batasi target ke peer sah dan cap jumlah; test dengan 10.000 target harus ditolak.
+**Test.** Mock `redisClient.get` throws → `isActiveDeviceAllowed` = `false`, cache contains no entries.
 
 ---
 
-### F-06 — `urlTtl`/`fileRetention` tanpa batas atas
+### F-05 — Unlimited `typing` fan-out & no relation checks
 
-**Bukti.** `routes/uploads.ts:74-90`. `parseInt` mentah diteruskan ke `getPresignedUploadUrl`. Komentar menyebut default 5 menit, tetapi klien dapat meminta TTL jauh lebih panjang dan menetapkan retensi objek jauh ke depan.
+**Proof.** `realtimeHandlers.ts:506-520`. `targetRecipients` is taken from the payload, not truncated, and not compared to peers (`collectPresencePeers` is only used for `subscribe`). Limit 30 events/minute.
 
-**Dampak.** Melemahkan asumsi "URL upload berumur pendek" dan siklus hidup objek; memperpanjang jendela penyalahgunaan URL yang bocor.
+**Impact.** One client can send 30×N “typing” events to arbitrary ids; event carries `userId`, so it can show the indicator to people who don't know it (noise + slight existence leak).
 
-**Perbaikan.** Clamp `urlTtl` ke `[60, 900]`, `fileRetention` ke maksimum wajar (mis. 30 hari), tolak nilai non-finit/negatif.
-
----
-
-### F-07 — Paginasi berhenti prematur pada `seq: 0`
-
-**Bukti.** `routes/messages.ts:156-158` memakai truthiness: `oldestUserMessage.seq ? String(seq) : null`. Schema menyatakan `seq` default 0 untuk baris legacy. Bila halaman terakhir berisi `seq: 0`, `nextCursor` = `null` padahal `hasMore` true.
-
-**Dampak.** Klien berhenti melakukan backfill dan riwayat lama tidak pernah muncul ( khususnya grup lama / baris pra-migrasi).
-
-**Perbaikan.** Ganti dengan `typeof oldestUserMessage.seq === 'number'`.
+**Fix & test.** Limit targets to valid peers and count cap; tests with 10,000 targets should be rejected.
 
 ---
 
-### F-08 — Otorisasi hapus objek R2 hanya pada segmen terakhir
+### F-06 — `urlTtl`/`fileRetention` no upper limit
 
-**Bukti.** `routes/messages.ts:341-353`: sanitizer `replace(/[^a-zA-Z0-9_.\-/]/g, '')` mempertahankan `/` dan `..`; kepemilikan dicek dengan `filename.startsWith(\`${userId}-\`)` pada `parts[parts.length-1]`, lalu `deleteR2File(safeR2Key)` memakai key **penuh**.
+**Proof.** `routes/uploads.ts:74-90`. The raw `parseInt` is passed to `getPresignedUploadUrl`. Comments mention a default of 5 minutes, but clients can request a much longer TTL and set object retention further into the future.
 
-**Mengapa dampaknya terbatas.** R2/S3 tidak menormalkan `..`, dan userId adalah UUID, jadi menebak prefix milik orang lain tidak praktis. Namun pemeriksaannya tidak mengikat seluruh key ke pemilik.
+**Impact.** Weakens the "upload URLs are short-lived" assumption and object lifecycle; extends the window for misuse of leaked URLs.
 
-**Perbaikan.** Validasi regex penuh `^(avatars|attachments|groups|misc)/<userId>-[A-Za-z0-9_-]+\.[a-z0-9]{1,8}$` dan tolak `..`.
-
----
-
-### F-09 — `GET /api/conversations/sync?ids=` tanpa batas
-
-**Bukti.** `routes/conversations.ts:50-84`: `ids.split(',')` tanpa cap, `findMany({ where: { id: { in: allIds } } })` tanpa `take`.
-
-**Dampak.** `IN` berukuran sangat besar per request; bersama `generalLimiter` (300/15 mnt) masih bisa membebani DB.
-
-**Perbaikan & test.** `.slice(0, 200)` + validasi bentuk id; test dengan 10.000 id.
+**Fix.** Clamp `urlTtl` to `[60, 900]`, `fileRetention` to reasonable maximum (e.g. 30 days), reject non-finite/negative values.
 
 ---
 
-### F-10 — `script-src` memuat `'unsafe-inline'` dan wildcard Cloudflare
+### F-07 — Pagination stopped prematurely on `seq: 0`
 
-**Bukti.** `app.ts:104-112`. `'unsafe-inline'` adalah trade-off yang **sudah didokumentasikan** (README; docs/03 §3.7) sehingga tidak saya hitung sebagai temuan baru. Yang lebih luas dari kebutuhan adalah `https://*.cloudflare.com` di `script-src`.
+**Proof.** `routes/messages.ts:156-158` uses truthiness: `oldestUserMessage.seq ? String(seq) : null`. Schema states `seq` defaults to 0 for legacy rows. If the last page contains `seq: 0`, `nextCursor` = `null` even though `hasMore` is true.
 
-**Perbaikan.** Ganti wildcard dengan host spesifik; bila memungkinkan, pindah inline script ke hash/nonce. **Jangan** menambahkan `'unsafe-eval'` (sudah benar dihapus untuk produksi).
+**Impact.** The client stops backfilling and the old history never appears (especially old groups / pre-migration rows).
 
----
-
-### F-11 — `session:fulfill_response` merelai kunci tanpa cek keanggotaan — **UNVERIFIED dampak**
-
-**Bukti.** `realtimeHandlers.ts:600-615`: hanya `requesterId` + `encryptedKey` (dari klien), lalu `emitEventToUser(requesterId, 'session:new_key', { …, senderId: userId })`. Tidak ada cek bahwa fulfiller adalah peserta `conversationId`.
-
-**Mengapa ini belum saya sebut High.** Bahaya bergantung sepenuhnya pada klien: bila `storeReceivedSessionKey` hanya menerima kunci untuk sesi yang cocok (percakapan + lawan bicara) dan gagal AEAD tidak menimpa state, ini hanya spam Low. Bila klien memasangnya buta, penyerang dapat menyegel kunci sesi yang ia ketahui ke public key perangkat korban (public key tersedia lewat prekey bundle) → **key injection, potensi MITM / DoS percakapan**.
-
-**Yang akan mengonfirmasi.** Baca `storeReceivedSessionKey` di `web/src/store/*` dan `insertSessionKey`/`deriveSessionKeyAsInitiator`; pastikan ada ikatan `conversationId` + identitas peer + verifikasi bahwa pengirim adalah peserta, dan bahwa kegagalan dekripsi tidak menulis state.
-
-**Perbaikan (bila terkonfirmasi).** Verifikasi di server bahwa fulfiller adalah peserta, **dan** verifikasi di klien bahwa kunci berasal dari peer yang diharapkan untuk percakapan itu.
+**Fix.** Replace with `typeof oldestUserMessage.seq === 'number'`.
 
 ---
 
-### F-12 — Variabel mati di jalur kripto
+### F-08 — Authorize delete object R2 only on the last segment
 
-**Bukti.** `oxlint`: `messagePipeline.ts:350` (`const ciphertext = payload.ciphertext;` tidak dipakai), `:713` (`getSodiumLib`), `:715` (`useAuthStore`), `:818` (`catch (e)` tanpa body). 190 warning web + 45 server, 0 error.
+**Proof.** `routes/messages.ts:341-353`: sanitizer `replace(/[^a-zA-Z0-9_.\-/]/g, '')` retains `/` and `..`; ownership is checked with `filename.startsWith(\`${userId}-\`)` on `parts[parts.length-1]`, then `deleteR2File(safeR2Key)` using the **full** key.
 
-**Dampak.** Tidak ada dampak runtime; nilainya sebagai sinyal: variabel `ciphertext` di jalur X3DH layak dipastikan memang sengaja tidak dipakai (bukan sisa refactor yang menghilangkan pemakaian).
+**Why the impact is limited.** R2/S3 does not normalize `..`, and userId is a UUID, so guessing someone else's prefix is ​​impractical. However, the check does not tie all keys to the owner.
+
+**Fix.** Full regex validation `^(avatars|attachments|groups|misc)/<userId>-[A-Za-z0-9_-]+\.[a-z0-9]{1,8}$` and reject `..`.
+
+---
+
+### F-09 — unlimited `GET /api/conversations/sync?ids=`
+
+**Proof.** `routes/conversations.ts:50-84`: `ids.split(',')` without stamp, `findMany({ where: { id: { in: allIds } } })` without `take`.
+
+**Impact.** `IN` is very large per request; along with `generalLimiter` (300/15 min) can still be a burden on the DB.
+
+**Fix & test.** `.slice(0, 200)` + validate form id; test with 10,000 IDs.
+
+---
+
+### F-10 — `script-src` contains `'unsafe-inline'` and the Cloudflare wildcard
+
+**Proof.** `app.ts:104-112`. `'unsafe-inline'` is a trade-off that is **already documented** (README; docs/03 §3.7) so I don't count it as a new finding. The wider of the requirements is `https://*.cloudflare.com` in `script-src`.
+
+**Fix.** Replace wildcards with specific hosts; if possible, move inline script to hash/nonce. **Do** not add `'unsafe-eval'` (it was correctly removed for production).
+
+---
+
+### F-11 — `session:fulfill_response` relays key without membership check — **UNVERIFIED impact**
+
+**Proof.** `realtimeHandlers.ts:600-615`: just `requesterId` + `encryptedKey` (from client), then `emitEventToUser(requesterId, 'session:new_key', { …, senderId: userId })`. There is no check that the fulfiller is participant `conversationId`.
+
+**Why haven't I called this High.** The danger depends entirely on the client: if `storeReceivedSessionKey` only accepts keys for matching sessions (conversation + interlocutor) and the AEAD failure does not overwrite the state, this is just Low spam. If the client installs it blindly, the attacker can seal the session key he knows into the victim device's public key (public key available via prekey bundle) → **key injection, potential MITM / conversational DoS**.
+
+**That will confirm.** Read `storeReceivedSessionKey` in `web/src/store/*` and `insertSessionKey`/`deriveSessionKeyAsInitiator`; ensure there is a `conversationId` bond + peer identity + verify that the sender is a participant, and that decryption failure does not write state.
+
+**Fixed (if confirmed).** Verify on the server that the fulfiller is a participant, **and** verify on the client that the key comes from the expected peer for that conversation.
+
+---
+
+### F-12 — Dead variable in crypto path
+
+**Proof.** `oxlint`: `messagePipeline.ts:350` (`const ciphertext = payload.ciphertext;` not used), `:713` (`getSodiumLib`), `:715` (`useAuthStore`), `:818` (`catch (e)` without body). 190 web warnings + 45 servers, 0 errors.
+
+**Impact.** No runtime impact; its value as a signal: the `ciphertext` variable in the X3DH line is worth ensuring that it is intentionally not used (not the remainder of a refactor that eliminates its use).
 
 ---
 
 ### F-13 — Advisories dependensi
 
-`qs` moderate lewat Express (patched ≥6.16.1) dan dua advisory low `i18next-http-backend`. CI menjalankan `pnpm audit --prod`, jadi baseline ini kemungkinan membuat job tersebut merah kecuali ada allowlist.
+`qs` moderate via Express (patched ≥6.16.1) and two advisory low `i18next-http-backend`. CI is running `pnpm audit --prod`, so this baseline is likely to make the job red unless there is an allowlist.
 
 ---
 
-### U-01 — Mutasi saat CSRF gagal
+### U-01 — Mutation when CSRF fails
 
-`api.ts:190-215`: `getCsrfToken()` menelan error dan mengembalikan `""`; mutasi tetap dikirim → `403 Invalid CSRF token`. Cache direset hanya bila teks error memuat "csrf" (terjadi, jadi retry berikutnya berhasil), tetapi pengguna melihat satu kegagalan yang tidak bisa ditindaklanjuti. Pertimbangkan menolak lebih awal dengan pesan "jaringan bermasalah, coba lagi".
+`api.ts:190-215`: `getCsrfToken()` swallows error and returns `""`; mutation still sent → `403 Invalid CSRF token`. The cache is reset only when the error text contains "csrf" (it happens, so the next retry is successful), but the user sees one failure that cannot be acted upon. Consider rejecting early with a "network problem, try again" message.
 
 ---
 
-## 5. Audit Klaim (ringkas)
+## 5. Claim Audit (brief)
 
-Tabel lengkap: `docs/audit/02-claims.md` (23 klaim). Ringkasan:
+Full table: `docs/audit/02-claims.md` (23 claims). Summary:
 
 | Status | Klaim |
 |---|---|
-| **VERIFIED** | C1 plaintext tidak ke server · C2 Argon2id client + HMAC pepper · C3 tidak ada email/phone/IP/userAgent · C4 profil terenkripsi · C6 X-Wing · C7 autentikasi handshake · C9 padding 8 KB · C13 CSRF per-klien · C14 Lua atomik · C15 trust proxy 2 · C16 TTL 14 hari · C18 `.nyxvault` hilang · C19 secretstream · C20 upload hanya octet-stream + ukuran dikunci · C23 dua relay satu sumber kapabilitas |
-| **PARTIAL** | C5 PQ wajib (klien ya, server masih menerima bundle v1) · C10 SPQR v2 (kode ada, runtime tidak diuji) · C11 KT verify (server hanya proxy — sesuai; WASM tidak diaudit) · C12 single-device (fail-open, F-04) |
-| **FALSE** | C17 REST `POST /api/messages` sebagai fallback yang dipakai klien (klien tidak pernah POST) |
-| **CANNOT VERIFY** | C22 penamaan "Signal Protocol SPQR" (deskripsi repo tidak ada di tree; isi kode = DR hybrid + braid opsional) |
+| **VERIFIED** | C1 plaintext not to server · C2 Argon2id client + HMAC pepper · C3 no email/phone/IP/userAgent · C4 encrypted profile · C6 C19 secretstream · C20 upload only octet-stream + size locked · C23 two relay one source capability |
+| **PARTIAL** | C5 PQ mandatory (client yes, server still accepts bundle v1) · C10 SPQR v2 (code exists, runtime not tested) · C11 KT verify (server only proxy — compliant; WASM not audited) · C12 single-device (fail-open, F-04) |
+| **FALSE** | C17 REST `POST /api/messages` as a fallback used by the client (the client never POSTs) |
+| **CANNOT VERIFY** | C22 naming "Signal Protocol SPQR" (repo description missing in tree; code content = DR hybrid + optional braid) |
 
-**Soal terminologi (C22):** yang diimplementasikan adalah **Double Ratchet hibrid dengan PQ forward secrecy dari langkah KEM**, ditambah **SPQR braid opsional (v2)** untuk post-compromise security. Ini **bukan** Double Ratchet Signal sepenuhnya (tidak ada X3DH klasik), dan `pqdr` hanya nama konsep untuk burner (`docs/04 §4.7`). Wording README saat ini akurat; menyebutnya "Signal Protocol" tanpa kualifikasi akan **over-state**.
-
----
-
-## 6. Verified-OK (tidak perlu perhatian)
-
-1. **CSRF & urutan mount:** `/api/groups` sebelum CSRF dan memang token-only; `/api/keys`, `/api/call-tokens`, `/api/pir` (cookie) di bawah `doubleCsrfProtection`; webhook & engine dikecualikan eksplisit.
-2. **Perbandingan rahasia:** `credentialTokenMatches` = SHA-256 + `timingSafeEqual` dengan cek panjang; `deleteSecret`, `authSecret`, `adminSecretHash` hash-only.
-3. **At-rest satu format:** `ENC2:<keyId>:<payload>` + AAD; lookup memakai satu nilai deterministik (rotasi key ring hanya aman sebelum ada baris ter-seal). `NYX_AT_REST_PEPPER` wajib di production (throw, bukan fallback diam).
-4. **Rate limit atomik** (Lua INCR+EXPIRE) di bridge, sandbox newchat, OTPK quota.
-5. **Privasi skema:** tidak ada `ipAddress`/`userAgent`; `senderId` nullable/ter-seal/pseudonym; `MessageStatus.userId` tag per-percakapan; `BlockedUser`/`Story`/`UserHiddenConversation` tanpa FK ke `User`.
-6. **Transport & bind:** `trust proxy 2`, CORS menolak tanpa throw, helmet, body 1 MB, morgan non-produksi, API bind loopback, metrics loopback.
-7. **Upload:** mime dipaksa `application/octet-stream`, ukuran dikunci di presign (ditandatangani), key ber-prefix `userId-`, syarat `isVerified`.
-8. **XSS:** tidak ada `dangerouslySetInnerHTML`/`innerHTML`/`insertAdjacentHTML`/`document.write` di seluruh `web/src`.
-9. **i18n:** 1091 key lengkap di 4 locale (diverifikasi skrip).
-10. **Idempotensi kirim:** `SET NX` + nilai id pesan; duplikat mengembalikan ACK sukses dengan pesan yang sama.
-11. **Build, lint, tes:** semua paket build exit 0; 0 error lint; **711 tes server + 1108 tes web** lulus tanpa kegagalan.
+**Terminology question (C22):** implemented is a hybrid **Double Ratchet with PQ forward secrecy from the KEM step**, plus optional **SPQR braid (v2)** for post-compromise security. This is **not** a full Double Ratchet Signal (no classic X3DH), and `pqdr` is just a concept name for the burner (`docs/04 §4.7`). The current README wording is accurate; calling it "Signal Protocol" without qualification would be **over-state**.
 
 ---
 
-## 7. Checklist Uji Manual (yang tidak bisa dipastikan statis)
+## 6. Verified-OK (no attention required)
 
-Urut prioritas; ❑ = belum dijalankan.
+1. **CSRF & mount order:** `/api/groups` before CSRF and is indeed token-only; `/api/keys`, `/api/call-tokens`, `/api/pir` (cookies) under `doubleCsrfProtection`; webhooks & engines are explicitly excluded.
+2. **Secret comparison:** `credentialTokenMatches` = SHA-256 + `timingSafeEqual` with long check; `deleteSecret`, `authSecret`, `adminSecretHash` hash-only.
+3. **At-rest one format:** `ENC2:<keyId>:<payload>` + AAD; lookup uses a deterministic value (key ring rotation is only safe before a row is sealed). `NYX_AT_REST_PEPPER` must be in production (throw, not silent fallback).
+4. **Atomic rate limit** (Lua INCR+EXPIRE) in bridge, newchat sandbox, OTPK quota.
+5. **Schema privacy:** no `ipAddress`/`userAgent`; `senderId` nullable/sealed/pseudonym; `MessageStatus.userId` per-conversation tag; `BlockedUser`/`Story`/`UserHiddenConversation` without FK to `User`.
+6. **Transport & bind:** `trust proxy 2`, CORS reject no throw, helmet, body 1 MB, morgan non-production, API bind loopback, metrics loopback.
+7. **Upload:** mime forced `application/octet-stream`, size locked in presign (signed), key prefixed `userId-`, condition `isVerified`.
+8. **XSS:** no `dangerouslySetInnerHTML`/`innerHTML`/`insertAdjacentHTML`/`document.write` in all `web/src`.
+9. **i18n:** 1091 complete keys in 4 locales (script verified).
+10. **Send idempotency:** `SET NX` + message id value; the duplicate returns a successful ACK with the same message.
+11. **Build, lint, test:** all packages build exit 0; 0 lint errors; **711 server tests + 1108 web tests** passed without failure.
 
-**Keamanan**
-1. ❑ Dua perangkat: login di B saat A aktif → A di-kick; **matikan Redis** → apakah A masih bisa mengirim? (F-04)
-2. ❑ Kirim pesan view-once, lalu dari akun ketiga kirim `message:view_once_opened` dengan id asli → apakah pesan hilang? (F-01)
-3. ❑ Kirim `group:fulfilled_key` dengan `conversationId` grup orang lain → apakah baris SYSTEM muncul di riwayat? (F-02)
-4. ❑ `storeReceivedSessionKey`: kirim `session:new_key` dari akun asing, pastikan percakapan tidak rusak (F-11).
-5. ❑ Presign dengan `urlTtl: 31536000` → apakah URL benar-benar berumur setahun? (F-06)
-6. ❑ Restore `.nyxbak` di perangkat baru + verifikasi phrase salah dan 1-byte tamper ditolak.
-7. ❑ WebAuthn PRF di Chrome Android/iOS: buka kunci biometrik, lalu cek isi `localStorage` (apakah hanya ciphertext).
+---
+
+## 7. Manual Test Checklist (which cannot be guaranteed to be static)
+
+Order priority; ❑ = not yet executed.
+
+**Security**
+1. ❑ Two devices: login on B while A is active → A is kicked; **turn off Redis** → can A still send? (F-04)
+2. ❑ Send view-once message, then from third account send `message:view_once_opened` with real id → does message disappear? (F-01)
+3. ❑ Send `group:fulfilled_key` with `conversationId` someone else's group → does the SYSTEM line appear in the history? (F-02)
+4. ❑ `storeReceivedSessionKey`: send `session:new_key` from a foreign account, make sure the conversation is not corrupted (F-11).
+5. ❑ Presign with `urlTtl: 31536000` → is the URL really a year old? (F-06)
+6. ❑ Restore `.nyxbak` on new device + verify incorrect phrase and 1-byte tamper rejected.
+7. ❑ WebAuthn PRF in Chrome Android/iOS: unlock biometrics, then check the contents of `localStorage` (is it just ciphertext).
 
 **Realtime**
-8. ❑ Dua tab: kirim bersamaan, cek tidak ada duplikat (dedupe tempId) dan urutan `seq` benar.
-9. ❑ Putus jaringan di tengah kirim → reconnect → tidak ada pesan hilang/ganda.
-10. ❑ SPQR: dua klien naik ke v2, lalu nyalakan kill switch satu klien → pesan v2 lama tetap terbaca (`web/e2e/spqr.spec.ts`).
-11. ❑ WebTransport di jaringan nyata (bukan localhost) + cert pinning; fallback WSS saat sidecar mati.
+8. ❑ Two tabs: send simultaneously, check there are no duplicates (dedupe tempId) and the sequence `seq` is correct.
+9. ❑ Disconnect network in the middle of sending → reconnect → no lost/duplicate messages.
+10. ❑ SPQR: two clients upgrade to v2, then turn on one client's kill switch → old v2 messages still read (`web/e2e/spqr.spec.ts`).
+11. ❑ WebTransport on real network (not localhost) + cert pinning; WSS fallback when sidecar dies.
 
 **Fungsional**
-12. ❑ Grup: tambah anggota saat 3 anggota lain mengirim bersamaan; rotasi epoch; hapus anggota → kunci lama tidak bisa baca.
-13. ❑ Attachment 50 MB, lalu hapus pesan → objek R2 benar-benar hilang.
-14. ❑ Pesan kedaluwarsa (TTL pendek) hilang di klien **dan** server.
-15. ❑ Cari user via PIR/OHTTP; matikan `PIR_ENABLED`/`OHTTP_ENABLED` → fallback terlihat jelas.
+12. ❑ Group: add members when 3 other members send simultaneously; epoch rotation; delete member → old key cannot be read.
+13. ❑ Attachment 50 MB, then delete message → object R2 is completely lost.
+14. ❑ Expiry messages (short TTL) are missing on both client **and** server.
+15. ❑ Search for users via PIR/OHTTP; turn off `PIR_ENABLED`/`OHTTP_ENABLED` → fallback is obvious.
 
 **PWA/UX/A11y**
-16. ❑ Install PWA, offline, kirim pesan → antrean flush saat online.
+16. ❑ Install PWA, offline, send messages → flush queue when online.
 17. ❑ Keyboard-only: login → register → chat; focus trap modal; Escape.
-18. ❑ Layar 320 px & teks panjang `pt-BR`/`id`; target sentuh ≥44 px.
-19. ❑ Konfirmasi wipe/panic: apakah pengguna dipaksa backup sebelum data hilang?
-20. ❑ Load: `scripts/load/run-relay-load.sh` (jangan ke prod).
+18. ❑ 320 px screen & long text `pt-BR`/`id`; touch target ≥44 px.
+19. ❑ Wipe/panic confirmation: is the user forced to backup before data is lost?
+20. ❑ Load: `scripts/load/run-relay-load.sh` (do not go to prod).
 
 ---
 
-## 8. Urutan Perbaikan yang Disarankan
+## 8. Recommended Repair Sequence
 
-### Batch A — wajib sebelum rilis publik (≈ setengah hari)
+### Batch A — required before public release (≈ half a day)
 
-| # | Perbaikan | Bergantung pada |
+| # | Repair | Depends on |
 |---|---|---|
 | 1 | **F-01** otorisasi `message:view_once_opened` (pakai pola `message:unsend`) | — |
-| 2 | **F-04** fail-closed (atau opt-in eksplisit) untuk `isActiveDeviceAllowed` + jangan cache error | — |
+| 2 | **F-04** fail-closed (or explicit opt-in) for `isActiveDeviceAllowed` + do not cache errors | — |
 | 3 | **F-02** otorisasi `group:fulfilled_key` & `metadata:updated` (token/epoch) | — |
-| 4 | **F-03** simpan `deleteSecret` di `POST /api/messages` (atau hapus rutenya + perbaiki docs/05) | keputusan produk |
-| 5 | **F-11** verifikasi klien `storeReceivedSessionKey`; bila menerima buta → naikkan ke High dan perbaiki | investigasi 1 jam |
+| 4 | **F-03** save `deleteSecret` in `POST /api/messages` (or delete the route + fix docs/05) | product decisions |
+| 5 | **F-11** client verification `storeReceivedSessionKey`; if received blind → raise to High and fix | 1 hour investigation |
 
-Semuanya lokal; tidak ada yang menyentuh format beku, padding, primitif, atau skema DB.
+Everything is local; nothing touches frozen formats, padding, primitives, or DB schemas.
 
-### Batch B — sebelum/bersamaan rilis (cepat)
+### Batch B — before/at the same time as release (fast)
 
-6. **F-07** `typeof seq === 'number'` (satu baris, memperbaiki backfill riwayat).
+6. **F-07** `typeof seq === 'number'` (one line, fix history backfill).
 7. **F-06** clamp `urlTtl`/`fileRetention`.
 8. **F-09** cap `ids` + validasi.
-9. **F-05** cap + cek peer untuk `typing`.
-10. **F-08** regex key R2 penuh.
-11. **F-13** bump `qs`/`i18next-http-backend` (atau allowlist CI dengan alasan tertulis).
+9. **F-05** stamp + peer check for `typing`.
+10. **F-08** full R2 regex key.
+11. **F-13** bump `qs`/`i18next-http-backend` (or allowlist CI with written reasons).
 
 ### Batch C — nice to have
 
 12. **F-10** persempit `script-src` (hash/nonce, buang wildcard).
-13. **F-12** bersihkan variabel mati di jalur kripto (pastikan `ciphertext` memang tak dipakai).
-14. **U-01** pesan CSRF yang bisa ditindaklanjuti.
-15. **D-01…D-04** sinkronkan dokumen (REST fallback, kualifikasi single-device, status KT v1/v2 di README).
+13. **F-12** clear the dead variable in the crypto path (make sure `ciphertext` is not used).
+14. **U-01** Actionable CSRF message.
+15. **D-01…D-04** sync documents (REST fallback, single-device qualifier, KT v1/v2 status in README).
 
-### Batch D — utang yang tidak memblokir
+### Batch D — non-blocking debt
 
-16. Uji a11y otomatis (axe) + focus trap.
-17. Shard/cache suite web (531 s untuk 134 berkas) agar CI tetap cepat setelah tes Batch A ditambahkan.
-18. Putuskan apakah `POST /api/messages` dipertahankan (dan diperbaiki) atau dihapus agar tidak ada jalur kedua dengan jaminan berbeda.
-
----
-
-## 9. Pertanyaan untuk Maintainer
-
-1. **F-11:** apakah klien menerima `session:new_key` dari pengirim mana pun? (Menentukan severity.)
-2. **C5:** apakah server memang sengaja masih menerima bundle tanpa `signingKeyV2` (kompatibilitas), atau itu sisa migrasi yang harus ditutup?
-3. **F-03/D-01:** apakah `POST /api/messages` akan diaktifkan kembali? Bila tidak, sebaiknya dihapus.
-4. **D-04:** README masih menyebut KT v1 untuk verifikasi; `AGENTS.md`/docs/38 menyatakan v1 pensiun. Mana yang benar untuk rilis publik?
+16. Test a11y auto (axe) + focus trap.
+17. Shard/cache web suite (531 s for 134 files) to keep CI fast after Batch A tests added.
+18. Decide whether `POST /api/messages` is retained (and fixed) or deleted so that there is no second path with a different guarantee.
 
 ---
 
-**Akhir laporan.** Saya berhenti di sini dan tidak memperbaiki apa pun sampai Anda memilih temuan yang ingin dikerjakan.
+## 9. Questions for Maintainers
+
+1. **F-11:** did the client receive `session:new_key` from any sender? (Determine severity.)
+2. **C5:** Is the server deliberately still accepting bundles without `signingKeyV2` (compatibility), or is that a leftover migration that needs to be closed?
+3. **F-03/D-01:** will `POST /api/messages` be reactivated? If not, it should be deleted.
+4. **D-04:** README still mentions KT v1 for verification; `AGENTS.md`/docs/38 states v1 is retired. Which is correct for public release?
+
+---
+
+**End report.** I stop here and don't fix anything until you select the findings you want to work on.

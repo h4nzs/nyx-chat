@@ -1,485 +1,478 @@
-# 33 — SPQR WASM: ratchet PQ dengan forward secrecy **dan** post-compromise security
+#33 — SPQR WASM: ratchet PQ with forward secrecy **and** post-compromise security
 
-> **Status: SELESAI (2026-10-14).** Pembungkus WASM + test + benchmark
-> (2026-10-13), prasyarat negosiasi/state (2026-10-14), dan **integrasi jalur
-> pesan** — versi wire v2 + deklarasi versi in-band + state berdampingan +
-> rollback + E2E Chrome — semuanya landed (§33.10). Jalur v1 tetap beku dan
-> tetap default; v2 hanya dipakai setelah **peer membuktikan** bisa membacanya.
+> **Status: COMPLETE (2026-10-14).** WASM wrapper + test + benchmark
+> (2026-10-13), negotiation prerequisites/state (2026-10-14), and **path integration
+> message** — wire v2 version + in-band version declaration + side by side state +
+> rollback + E2E Chrome — all landed (§33.10). The v1 path remains frozen and
+> keep default; v2 is only used after **peer proves** can read it.
 
 Rencana & acceptance gate: `docs/30` §30.8. Pin: crate `spqr` v1.6.0
 (SparsePostQuantumRatchet, commit `06959b4708f9`, AGPL-3.0).
 
 ## 33.1 Kenapa SPQR
 
-DR hybrid NYX sekarang punya **PQ forward secrecy** dari langkah KEM
-(`KEMs`/`KEMr`/`savedCt`, header `ct` 1120 byte sampai `ackKem`) — kompromi state
-hari ini tidak membuka pesan lampau. Yang belum: **post-compromise security PQ**
-— setelah state bocor, ratchet tidak pernah pulih sepenuhnya karena bagian
-public ratchet-nya masih berbasis DH klasik + KEM sekali pakai.
+NYX hybrid DR now has **PQ forward secrecy** from KEM step
+(`KEMs`/`KEMr`/`savedCt`, header `ct` 1120 bytes to `ackKem`) — compromise state
+today did not open past messages. Those who haven't: **post-compromise security PQ**
+— once the state leaks, the ratchet never recovers completely due to parts
+The public ratchet is still based on the classic DH + disposable KEM.
 
-SPQR mengganti bagian itu dengan **ML-KEM Braid**: sekumpulan chunk tahan
-kehilangan (erasure coding Reed–Solomon) yang dipertukarkan dua arah, sehingga
-(a) state lama tidak bisa membaca pesan lampau (FS), dan (b) setelah pertukaran
-braid berikutnya, penyerang yang pernah mencuri state **kehilangan** akses
-(PCS). Crate `spqr` sengaja hanya mengeluarkan **message key**, bukan format
-pesan — jadi chain simetris NYX (XChaCha20-Poly1305) tidak perlu berubah.
+SPQR replaces that part with **ML-KEM Braid**: a set of resistant chunks
+losses (Reed–Solomon erasure coding) are exchanged both ways, so that
+(a) old state cannot read past messages (FS), and (b) after exchange
+next braid, the attacker who once stole the state **loses** access
+(PCS). Crate `spqr` intentionally only outputs **message key**, not format
+message — so the NYX symmetric chain (XChaCha20-Poly1305) does not need to change.
 
 ## 33.2 Artefak
 
-| Berkas | Isi |
+| File | Contents |
 |---|---|
-| `packages/spqr-wasm/src/lib.rs` | pembungkus Rust: ABI primitif, entropi disuntik host |
-| `packages/spqr-wasm/build.sh` | build ke `wasm32-unknown-unknown` (tanpa `wasm-pack`), menyalin `Cargo.toml.in` → `Cargo.toml` |
+| `packages/spqr-wasm/src/lib.rs` | Rust wrapper: Primitive ABI, host injected entropy |
+| `packages/spqr-wasm/build.sh` | build to `wasm32-unknown-unknown` (without `wasm-pack`), copying `Cargo.toml.in` → `Cargo.toml` |
 | `vendor/signal/spqr/` | crate `spqr` **ter-vendor** (pin §30.2), sumber default `build.sh` |
-| `packages/spqr-wasm/dist/spqr.wasm` | **artefak ter-commit** (±507 KiB) dari sumber ter-vendor itu — hash-nya dipin di `packages/wasm-artifacts.json`, dibangun ulang tiap push oleh CI (job `wasm`) |
-| `web/src/lib/spqrRatchet.ts` | pembungkus TS: framing, kode hasil, `SpqrError`, injeksi entropi |
+| `packages/spqr-wasm/dist/spqr.wasm` | **committed artifact** (±507 KiB) from that vendored source — hash pinned in `packages/wasm-artifacts.json`, rebuilt every push by CI (job `wasm`) |
+| `web/src/lib/spqrRatchet.ts` | TS wrapper: framing, result code, `SpqrError`, entropy injection |
 | `web/src/lib/spqrBench.ts` | harness benchmark (gate §30.8 poin 5) |
-| `web/src/lib/__tests__/spqrRatchet.test.ts` | 10 test properti dengan modul hasil build sungguhan |
+| `web/src/lib/__tests__/spqrRatchet.test.ts` | 10 property tests with real build modules |
 | `web/src/lib/__tests__/spqrBench.test.ts` | runner benchmark (`NYX_BENCH=1`) |
 
 Detail build & ABI: `packages/spqr-wasm/README.md`.
 
-## 33.3 Kontrak yang mudah salah
+## 33.3 Contracts that are easy to go wrong
 
-1. **Nol import.** Modul WASM tidak boleh menarik host function apa pun
-   (tidak ada `wasm-bindgen`). Dijaga test (`WebAssembly.Module.imports` harus
-   kosong) — ini yang membuat klien tidak perlu mempercayai glue JS.
-2. **Entropi disuntik sesudah/before yang benar.** `spqr_seed_entropy` membaca
-   scratch input yang **sama** dengan state, jadi urutannya: seed entropi →
-   tulis state → panggil `spqr_send`. Salah urutan = state tertimpa.
-3. **`memory.grow` melepas ArrayBuffer.** Akses pertama ke scratch Rust memicu
-   alokasi malas + `memory.grow`; ArrayBuffer yang sudah dipegang jadi
-   ter-`detach` (di lingkungan jsdom/V8 ini bahkan `memory.grow(0)` **tidak**
-   memperbaikinya). Karena itu pembungkus memanggil getter memori
-   (`spqr_in_ptr`/`spqr_out_ptr`/`spqr_out_len`) **lebih dulu** dan membaca
-   `memory.buffer` paling akhir. Gejalanya dulu: `TypeError: Cannot perform
-   Construct on a detached ArrayBuffer` pada instance kedua/berikutnya.
-4. **`env` WASM harus kosong di sisi Rust.** Contoh "cara cepat" `wasm-pack`
-   pada crate ini akan menarik `web-sys`/`rand` backend browser; kita tidak
-   memakai jalur itu.
+1. **Zero import.** The WASM module must not pull in any host functions
+   (no `wasm-bindgen`). Guarded test (`WebAssembly.Module.imports` must
+   empty) — this is what makes it unnecessary for clients to trust glue JS.
+2. **Entropy injected after/before correct.** `spqr_seed_entropy` read
+   scratch input that is **same** as state, so the sequence is: seed entropy →
+   write state → call `spqr_send`. Wrong order = state overwritten.
+3. **`memory.grow` releases the ArrayBuffer.** The first access to the Rust scratch triggers
+   lazy allocation + `memory.grow`; The already held ArrayBuffer is finished
+   ter-`detach` (in this jsdom/V8 environment even `memory.grow(0)` **not**
+   fix it). Therefore the wrapper calls the memory getters
+   (`spqr_in_ptr`/`spqr_out_ptr`/`spqr_out_len`) **first** and read
+   `memory.buffer` at the end. The symptom was: `TypeError: Cannot perform Construct on a detached ArrayBuffer` on the second/next instance.
+4. **`env` WASM must be empty on the Rust side.** Example "quick way" `wasm-pack`
+   on this crate it will pull the browser backend `web-sys`/`rand`; we don't
+   use that route.
 
-## 33.4 Test yang mengunci perilaku
+## 33.4 Tests that lock behavior
 
-`web/src/lib/__tests__/spqrRatchet.test.ts` (10 test, modul hasil build):
+`web/src/lib/__tests__/spqrRatchet.test.ts` (10 tests, build result module):
 
-| # | Properti |
+| # | Property |
 |---|---|
-| 1 | modul tanpa import + seluruh ABI diekspor |
-| 2 | state kosong vs state awal berbeda |
-| 3 | negosiasi versi selesai setelah pertukaran pertama (`NEGOTIATING` → `V1`) |
-| 4 | `send`/`recv`: message key sepakat, state maju, key berubah tiap pesan |
-| 5 | entropi host: sumber tetap → pesan & state identik (modul tidak punya RNG sendiri) |
-| 6 | entropi kurang → `SpqrError(4)`, bukan trap |
-| 7 | kehilangan **1..N−1** pesan → pesan berikutnya tetap sepakat, lalu ratchet menyembuhkan (arah balik sinkron) |
-| 8 | pengiriman **keluar urutan** → key tiap pesan tetap sama (skipped key) |
-| 9 | kehilangan **dua arah bergantian** → state tetap sinkron |
-| 10 | fuzz: puluhan input acak tidak merusak instance (error = `SpqrError(1/3)`, bukan trap/abort) |
+| 1 | module without import + entire ABI exported |
+| 2 | empty state vs initial state are different |
+| 3 | version negotiation completed after first exchange (`NEGOTIATING` → `V1`) |
+| 4 | `send`/`recv`: message key agrees, state advances, key changes per message |
+| 5 | host entropy: fixed source → identical messages & state (module does not have its own RNG) |
+| 6 | less entropy → `SpqrError(4)`, not trap |
+| 7 | loses **1..N−1** messages → next message remains agreed, then ratchet heals (synchronous reverse direction) |
+| 8 | sending **out of order** → the key for each message remains the same (skipped key) |
+| 9 | loses **two-way alternation** → state remains in sync |
+| 10 | fuzz: dozens of random inputs do not crash the instance (error = `SpqrError(1/3)`, not trap/abort) |
 
-Bila `dist/spqr.wasm` tidak ada, suite **di-skip** (bukan gagal) — sama seperti
-konvensi test lain yang butuh artefak build.
+If `dist/spqr.wasm` is not present, suite **skips** (not fails) — same as
+Another test convention that requires build artifacts.
 
-### Batas cakupan yang jujur
+### Honest coverage limits
 
-Gate §30.8 poin 2 berbunyi "packet loss 1..N−1 **chunk** → pesan tetap dapat
-direkonstruksi (erasure coding benar-benar bekerja)". Lapisan chunk/erasure ada
-di `spqr::v1::chunked` yang bersifat `pub(crate)` pada crate ter-pin — jadi drop
-**per chunk** tidak bisa dipicu dari ABI publik tanpa mem-fork crate (dilarang
-§30.1). Yang diuji di sini adalah bentuk yang bisa diamati dari luar: **pesan
-hilang** dan **pesan keluar urutan**, dan keduanya sembuh (test 7–9). Bukti
-erasure coding tingkat chunk sekarang datang dari test internal crate pada pin
-yang sama, dan test itu **benar-benar dijalankan** (§33.6): model crate adalah
-satu langkah `send` = satu chunk di wire, jadi menjatuhkan pesan di orchestrator
-test-nya = menjatuhkan chunk.
+Gate §30.8 point 2 reads "packet loss 1..N−1 **chunk** → messages can still be
+reconstructed (erasure coding actually works)”. The chunk/erasure layer is present in
+`spqr::v1::chunked` which is `pub(crate)` on the pinned crate — so it drops **per chunk**
+cannot be triggered from the public ABI without forking the crate (forbidden §30.1). What
+is tested here is the form that can be observed from the outside: **message missing** and
+**exit sequence message**, and both recovered (tests 7–9). Evidence Chunk level erasure
+coding now comes from the internal test crate on the pin the same thing, and the test is
+**actually executed** (§33.6): the crate model is one step `send` = one chunk on the wire,
+so dropping the message in the orchestrator the test = drops the chunk.
 
 ## 33.5 Benchmark (gate §30.8 poin 5)
 
-`NYX_BENCH=1 pnpm --filter nyx-web run bench:spqr` — 500 langkah/arah, mesin dev
+`NYX_BENCH=1 pnpm --filter nyx-web run bench:spqr` — 500 steps/direction, dev engine
 (2026-10-13):
 
-| Metrik | Nilai |
+| Metrics | Value |
 |---|---|
-| Ukuran modul WASM | 506,7 KiB |
-| Pesan pertama (negosiasi) | msg 37 B, state 3,8 KiB |
-| Pesan mapan | msg 37 B, state 3,8 KiB, key 32 B |
-| `send` (langkah ratchet penuh) | p50 **0,26 ms**, p95 0,60 ms |
+| WASM module size | 506.7 KiB |
+| First message (negotiation) | msg 37 B, state 3.8 KiB |
+| Established message | msg 37 B, state 3.8 KiB, key 32 B |
+| `send` (full ratchet stroke) | p50 **0.26 ms**, p95 0.60 ms |
 | `recv` | p50 **0,12 ms**, p95 0,41 ms |
-| Byte per langkah | wire **38,5 B**, state **3,8 KiB** |
-| Puncak heap selama benchmark | 51,4 MiB |
+| Bytes per step | wire **38.5 B**, state **3.8 KiB** |
+| Heap peak during benchmark | 51.4 MiB |
 
-Interpretasi (yang menentukan desain integrasi):
+Interpretation (which determines integration design):
 
-- **CPU murah**: 0,1–0,3 ms per langkah di mesin dev. Di VPS produksi (4 core,
-  `docs/10` §10.1) ini masih orde puluhan kali lebih cepat daripada anggaran
-  enkripsi per pesan, jadi ratchet PQ bukan hambatan CPU.
-- **Wire kecil, state besar.** Pesan braid hanya 37 B di steady state (chunk
-  erasure dikirim saat dibutuhkan), tetapi **state 3,8 KiB di-rewrite setiap
-  langkah**. Konsekuensi arsitektur: state wajib disimpan di keychain ter-seal
-  (`ENC1:`) dengan penulisan di-debounce/koalesensi per batch pesan —bukan satu tulis penyimpanan per pesan.
-- **Ukuran state tumbuh** kalau skipped key menumpuk (pesan hilang berturut-turut
-  menahan key), jadi store v2 butuh batas retensi yang sama dengan DR sekarang.
+- **Cheap CPU**: 0.1–0.3 ms per step on dev machine. On a production VPS (4 cores,
+  `docs/10` §10.1) is still orders of magnitude faster than the budget
+  per-message encryption, so the PQ ratchet is not a CPU bottleneck.
+- **Small wire, large state.** Order braid only 37 B in steady state (chunk
+  erasure is sent when needed), but **state 3.8 KiB is rewritten every time
+  step**. Architectural consequence: state must be stored in a sealed keychain
+  (`ENC1:`) with debounced/coalesced writes per batch of messages—instead of one storage write per message.
+- **State size grows** if skipped keys accumulate (missing messages in a row
+  holding key), so store v2 needs the same retention limit as DR now.
 
-Angka apa adanya; ambang penjaga regresi ada di `SPQR_BENCH_BUDGET`.
+Numbers are what they are; the regression guard threshold is at `SPQR_BENCH_BUDGET`.
 
-## 33.6 Bukti dari crate ter-pin — **LULUS (2026-10-14)**
+## 33.6 Proof of pinned crate — **PASS (2026-10-14)**
 
-Rencana: menjalankan test internal crate `spqr` pada crate pin
-(sekarang tersedia di repo: `vendor/signal/spqr`; `scripts/vendor-signal.sh`
-menyalinnya dari checkout `~/signal/SparsePostQuantumRatchet`) sebagai bukti
-kedua. Sebelumnya langkah ini
-tercatat "belum dijalankan" karena anggaran waktu; sekarang dijalankan dan
-hasilnya dicatat apa adanya:
+Plan: run internal test crate `spqr` on crate pin
+(now available in repos: `vendor/signal/spqr`; `scripts/vendor-signal.sh`
+copied it from checkout `~/signal/SparsePostQuantumRatchet`) as proof
+second. Before this step
+recorded as "not yet executed" due to time budget; now run and
+the results are recorded as is:
 
-| Perintah | Hasil |
+| Command | Results |
 |---|---|
-| `cargo test --release --lib` (stable 1.95.0) | **gagal kompilasi**: `error[E0658]` — `std::assert_matches` masih unstable (dipakai `src/lib.rs`) |
-| `cargo +nightly test --release --lib` (nightly 1.101.0) | **57 passed; 0 failed; 0 ignored** dalam 12,5 s, exit 0 |
+| `cargo test --release --lib` (stable 1.95.0) | **failed to compile**: `error[E0658]` — `std::assert_matches` is still unstable (used `src/lib.rs`) |
+| `cargo +nightly test --release --lib` (nightly 1.101.0) | **57 passes; 0 failed; 0 ignored** in 12.5 s, exit 0 |
 
-Checkout yang diuji adalah **pin yang sama** yang dikompilasi ke WASM untuk jalur
-v2: HEAD `06959b4708f9` = v1.6.0 (pin §30.2), working tree tanpa perubahan kode
-(isi itu kini disimpan utuh di `vendor/signal/spqr`, jadi `cargo +nightly test
---release --lib` bisa diulang dari repo ini).
-Yang ikut lulus adalah property test proptest crate (`random_balanced`,
+The checked checkout is the **same pin** that compiles to WASM for the path
+v2: HEAD `06959b4708f9` = v1.6.0 (pin §30.2), working tree without code changes
+(the contents are now stored intact in `vendor/signal/spqr`, so `cargo +nightly test --release --lib` can be repeated from this repo).
+Also passing was the property test proptest crate (`random_balanced`,
 `random_balanced_out_of_order`, `chaos`, `onlineoffline_healing`,
-`random_slow_alex_healing_auth_bidir`, `hybrid_ratchet`). Catatan jujur soal
-wording gate: yang dijalankan adalah **target native**, karena test harness Rust
-(`#[test]`) tidak bisa dieksekusi di `wasm32-unknown-unknown` tanpa harness pihak
-ketiga; perilaku modul **hasil build WASM**-nya sendiri dikunci terpisah oleh 13
-test `spqrRatchet.test.ts` + 13 test `spqrSession.test.ts` (§33.10) yang berjalan
+`random_slow_alex_healing_auth_bidir`, `hybrid_ratchet`). Honest notes about the matter
+wording gate: what is executed is **target native**, because of the Rust test harness
+(`#[test]`) cannot be executed on `wasm32-unknown-unknown` without a party harness
+third; the behavior of the **WASM build** module itself is locked separately by 13
+test `spqrRatchet.test.ts` + 13 running tests `spqrSession.test.ts` (§33.10)
 atas `packages/spqr-wasm/dist/spqr.wasm`.
 
-### Kehilangan per chunk (gate poin 2) — bukti dari dalam crate
+### Loss per chunk (gate point 2) — evidence from inside the crate
 
-Model crate adalah **satu langkah `send` = satu chunk di wire**
+The crate model is **one step `send` = one chunk on the wire**
 (`v1/chunked/states.rs`: `send_hdr_chunk`, `send_ek_chunk`, `send_ct1_chunk`,
-`send_ct2_chunk`), dan orchestrator test menjatuhkan pesan satu per satu
-(`orchestrator::drop_message_at`, probabilitas di `chaos`/`onlineoffline`). Jadi
-drop di orchestrator = drop **per chunk**, tepat seperti bunyi gate. Yang lulus
-dan relevan:
+`send_ct2_chunk`), and the test orchestrator drops the messages one by one
+(`orchestrator::drop_message_at`, probability at `chaos`/`onlineoffline`). So
+drop in orchestrator = drop **per chunk**, exactly as the gate sounds. Who passed
+and relevant:
 
-- `v1::test::chaos` — 10.000 tick: 70% keluar urutan, 10% pesan (=chunk) hilang.
-- `v1::test::onlineoffline_healing_unidir` — 100.000 tick dengan 4–5% chunk hilang.
+- `v1::test::chaos` — 10,000 ticks: 70% out of sequence, 10% of messages (=chunks) lost.
+- `v1::test::onlineoffline_healing_unidir` — 100,000 ticks with 4–5% chunk lost.
 - `v1::test::balanced_healing`, `random_balanced`, `random_balanced_out_of_order`,
-  `random_slow_alex_healing_auth_bidir` — healing setelah kehilangan acak.
+`random_slow_alex_healing_auth_bidir` — healing after random loss.
 
-(`v1::test::*` memakai `v1::chunked::states::States` — jalur chunked, bukan
-unchunked.) Sisa batasnya karena itu bukan lagi "tidak ada bukti", melainkan
-**granularitas pengamatan**: test-test itu membuktikan ratchet **healing** (key
-epoch berikutnya sepakat setelah chunk hilang), bukan pernyataan terpisah
-"pesan X direkonstruksi dari N−1 dari N chunk-nya", sebab
-`chunked::states::recv` mengembalikan secret epoch, bukan payload pesan.
+(`v1::test::*` uses `v1::chunked::states::States` — chunked path, right
+unchunked.) The remaining limit is therefore no longer "no evidence", but rather
+**granularity of observations**: the tests prove ratchet **healing** (key
+the next epoch agrees after the chunk is gone), not a separate statement
+"message X is reconstructed from N−1 of its N chunks", cause
+`chunked::states::recv` returns the secret epoch, not the message payload.
 
-## 33.7 Integrasi jalur pesan (landed 2026-10-14 — lihat §33.10)
+## 33.7 Message path integration (landed 2026-10-14 — see §33.10)
 
-> **Diverifikasi ulang 2026-10-17 (baris M8 `docs/30`):** tiga poin "Sisa" di
-> bawah memang sudah tertutup, dan kini punya penjaga yang bisa dijalankan di
-> mesin tanpa Postgres/Redis: `web/src/lib/__tests__/spqrMessagePath.test.ts`.
-> Yang **tetap** tidak bisa dijalankan di mesin ini adalah E2E-nya sendiri
-> (guardrail `reset-test-env.ts`, lihat §33.10 "Batas yang jujur").
+> **Reverified 2026-10-17 (M8 line `docs/30`):** three "Remaining" points in
+> the bottom is indeed closed, and now has a guard that can be run on
+> machine without Postgres/Redis: `web/src/lib/__tests__/spqrMessagePath.test.ts`.
+> What **still** can't be run on this machine is E2E itself
+> (guardrail `reset-test-env.ts`, see §33.10 "Frank limits").
 
-Rencana §30.8 poin 2–3 menuntut langkah `KEMs/KEMr` di
-`web/src/workers/crypto.worker.ts` diganti dengan braid SPQR, **dipilih lewat
-kapabilitas** `spqr-ratchet` (sudah dideklarasikan di
-`packages/shared/src/transport.ts`, sengaja **belum** diiklankan klien), dengan
-peer lama tetap jalur v1 dan state v1 tetap `ENC1:` di keychain.
+Plan §30.8 points 2–3 call for move `KEMs/KEMr` in
+`web/src/workers/crypto.worker.ts` is replaced with braid SPQR, **selected through
+capability** `spqr-ratchet` (already declared in
+`packages/shared/src/transport.ts`, intentionally **not** advertised by client), with
+The old peer remains path v1 and state v1 remains `ENC1:` in the keychain.
 
-**Sisa yang dulu tercatat** — poin 1 (versi wire baru di header DR + ack) dan
-poin 4 (gate E2E) — **sudah dikerjakan** (§33.10): header v2 `{v:2,b:[…]}`,
-deklarasi `ackV` di payload ter-seal, dan spec E2E `web/e2e/spqr.spec.ts` yang
-membuktikan amplop di server benar-benar `dr.v === 2`.
+**Remaining previously recorded** — point 1 (new wire version in header DR + ack) and
+point 4 (gate E2E) — **done** (§33.10): v2 header `{v:2,b:[…]}`,
+declaration `ackV` in the sealed payload, and the E2E spec `web/e2e/spqr.spec.ts`
+prove the envelope on the server is really `dr.v === 2`.
 
-Yang membuat itu bukan sekadar pemanggilan API (semua sudah ditangani, dirinci
-di §33.10):
+What makes it not just an API call (that's all taken care of, in detail
+in §33.10):
 
-1. **Format wire ikut berubah.** Header DR sekarang membawa `ct` (1120 byte)
-   sampai `ackKem`; mengganti penghasil `KEMs/KEMr` mengubah isi header dan
-   karena itu **protokol beku** `docs/04` — butuh versi baru, bukan tambalan.
-2. **State kedua jalur harus hidup berdampingan.** Negotiasi versi SPQR
-   (`NEGOTIATING` → `V1`) adalah state *protokol*, bukan flag; perpindahan harus
-   idempoten dan bisa dibatalkan (rollback) tanpa kehilangan kemampuan membaca
-   pesan lama.
-3. **Anti-downgrade.** Jalur v2 hanya boleh aktif bila **kedua** klien
-   mengiklankan kapabilitas; server tidak pernah menentukan primitif. Ini
-   memerlukan perubahan handshake (`transport hello`/capability) yang harus
+1. **The wire format has also changed.** The DR header now carries `ct` (1120 bytes)
+to `ackKem`; replacing generator `KEMs/KEMr` changes header contents and
+   hence **protocol frozen** `docs/04` — needs a new version, not a patch.
+2. **State of both paths must coexist.** Negotiate SPQR version
+   (`NEGOTIATING` → `V1`) is a *protocol* state, not a flag; transfer must be
+   idempotent and can be rolled back without losing reading ability
+   old message.
+3. **Anti-downgrade.** The v2 path should only be active if **both** clients
+   advertise capabilities; the server never determines the primitives. This
+   requires a mandatory handshake (`transport hello`/capability) change
    diuji end-to-end.
-4. **Gerbang verifikasi.** Tanpa E2E (klien↔klien nyata lewat sidecar + Redis),
-   perubahan header tidak bisa dibuktikan tidak regresi — dan `docs/30` §30.1
-   melarang menyentuh jalur kripto beku tanpa itu. (Catatan 2026-10-17:
-   Postgres/Redis di mesin ini **ada** — `pg_isready` menerima koneksi dan
-   Redis menjawab `PONG`; yang memblokir E2E adalah guardrail `NODE_ENV`,
-   lihat §33.10 "Batas yang jujur".)
+4. **Verification gateway.** No E2E (client↔real client via sidecar + Redis),
+   header changes cannot be proven non-regressive — and `docs/30` §30.1
+   forbid touching frozen crypto trails without it. (Note 2026-10-17:
+   Postgres/Redis on this machine **is** — `pg_isready` accepts connections and
+   Redis answers `PONG`; blocking E2E is guardrail `NODE_ENV`,
+   see §33.10 "Honest limits".)
 
-Titik-titik di atas dulu membuat WS-D berhenti di batas yang bisa diverifikasi
-statis + unit test. Semuanya kini tertutup (§33.10) dengan versi wire baru,
-bukan tambalan pada jalur beku.
+The above points used to make WS-D stop at verifiable limits
+static + unit tests. Everything is now covered (§33.10) with the new wire version,
+not a patch on a frozen trail.
 
-**Poin 3 dituntaskan untuk kedua transport (2026-10-16).** Kapabilitas
-`spqr-ratchet` dulu hanya bisa datang dari sidecar WebTransport — sehingga klien
-yang terpaksa memakai WSS (jaringan memblokir QUIC, kasus yang justru banyak)
-**selalu** dilihat sebagai legacy dan jalur v2 praktis tidak pernah terpakai,
-walau kedua peer sudah saling menyatakan mampu lewat `ackV`. Sekarang jalur WSS
-menegosiasikan kapabilitasnya sendiri: klien mengiklankan daftarnya di
-`handshake.auth.capabilities`, gateway membalas event `capabilities` berisi
-irisan dengan `SERVER_CAPABILITIES`, dan klien menutup kedua jalur lewat satu
-fungsi (`finishCapabilityNegotiation`) supaya dua transport tidak bisa menyimpang
-soal "kapan negosiasi selesai". Rincian + tabel paritas: `docs/29` §5.6.
+**Point 3 completed for both transports (2026-10-16).** Capability
+`spqr-ratchet` used to only be able to come from the WebTransport sidecar — so the client
+who are forced to use WSS (the network blocks QUIC, which actually happens a lot)
+**always** seen as legacy and the v2 path is practically never used,
+even though both peers have mutually stated that they are capable via `ackV`. Now the WSS path
+negotiating its own capabilities: the client advertises its listings on
+`handshake.auth.capabilities`, gateway reply event `capabilities` contains
+slice with `SERVER_CAPABILITIES`, and the client closes both paths via one
+function (`finishCapabilityNegotiation`) so that the two transports cannot deviate
+about "when will the negotiations be finished". Details + parity table: `docs/29` §5.6.
 
-Catatan penting yang tetap berlaku: kapabilitas relay hanyalah **gerbang
-rollout**. Yang mengizinkan pengiriman v2 tetap bukti peer in-band (`ackV` di
-payload ter-seal, otentikasi AEAD) — relay tidak pernah tahu versi peer mana pun,
-dan tidak boleh diberi wewenang itu.
+An important note that still applies: relay capabilities are only **gates
+rollout**. Which allows sending v2 fixed in-band peer proof (`ackV` in
+sealed payload, AEAD authentication) — relay never knows the version of any peer,
+and should not be given that authority.
 
-## 33.9 Prasyarat integrasi yang sudah landed (2026-10-14)
+## 33.9 Landed integration prerequisites (2026-10-14)
 
-Dua hal yang §33.7 sebut sebagai penahan integrasi sudah dikerjakan **di luar**
-jalur kripto beku, jadi bisa diuji tanpa E2E:
+The two things that §33.7 calls integration barriers are already done **outside**
+crypto path is frozen, so can be tested without E2E:
 
 ### `web/src/lib/spqrNegotiation.ts` — keputusan versi (murni, 21 test)
 
-Aturan yang dikodekan, semuanya konsekuensi dari kesalahan transisi yang mahal:
+Coded rules, all consequences of costly transition errors:
 
-1. **Kapabilitas hanya dibaca saat sesi DIDIRIKAN.** Sesi yang sudah berjalan
-   mempertahankan versinya (`reason: 'established'`) walau kabar kapabilitas
-   berikutnya berbeda — mencocokkan ulang di tengah sesi adalah cara termudah
-   kehilangan riwayat pesan. Kapabilitas sah datang dari **handshake transport
-   yang terautentikasi**, bukan dari payload pesan.
-2. **Anti-downgrade:** v2 hanya bila KEDUA sisi mengiklankan `spqr-ratchet`.
-   Peer legacy → v1, bukan "coba v2 dan berharap".
-3. **Saklar tunggal `SPQR_INTEGRATION_ENABLED`** menentukan apakah klien
-   mengiklankan kapabilitas (`advertisedCapabilities()`). Nilainya **kini
-   `true`** (jalur v2 sudah bisa memproses pesan, §33.10); alasan saklar ini ada
-   tetap berlaku sebagai satu-satunya tempat "boleh mengiklankan" diputuskan —
-   kapabilitas tanpa implementasi membuat peer memilih versi yang tidak bisa
-   kita baca.
-4. **Rollback eksplisit:** `planRatchetRollback('v2')` → `{ version: 'v1',
-   preservedVersion: 'v2' }`. Pemanggil WAJIB mempertahankan state v2 (jendela
-   baca pesan lama); modul ini tidak menghapus apa pun.
+1. **Capabilities are only read when a session is ESTABLISHED.** A session that is already running
+maintains its version (`reason: 'established'`) despite capability news
+the next is different — rematching mid-session is the easiest way
+   lose message history. The legitimate capability comes from **handshake transport
+   authenticated**, not from the message payload.
+2. **Anti-downgrade:** v2 only when BOTH sides advertise `spqr-ratchet`.
+   Peer legacy → v1, not “try v2 and hope”.
+3. **Single switch `SPQR_INTEGRATION_ENABLED`** determines whether the client
+advertises capabilities (`advertisedCapabilities()`). The value is **current `true`**
+(v2 path can already process messages, §33.10); the reason this switch exists remains
+in effect as the only place where “can advertise” is decided — capabilities
+implementation without lead peers to choose versions that cannot we read.
+4. **Rollback eksplisit:** `planRatchetRollback('v2')` → `{ version: 'v1', preservedVersion: 'v2' }`. The caller MUST maintain state v2 (window
+   read old messages); this module does not delete anything.
 
-Nama kapabilitas diambil dari `CLIENT_CAPABILITIES.SPQR_RATCHET` (`@nyx/shared`),
-berlaku paritas yang sama dengan sidecar Rust (`transportCapabilities.test.ts`).
+The capability name is taken from `CLIENT_CAPABILITIES.SPQR_RATCHET` (`@nyx/shared`),
+applies the same parity as the Rust sidecar (`transportCapabilities.test.ts`).
 
-### `web/src/lib/spqrState.ts` — state braid per sesi (9 test)
+### `web/src/lib/spqrState.ts` — braid state per session (9 tests)
 
-Benchmark §33.5 memberi dua angka yang menentukan desain: langkah ratchet murah
-(p50 0,26 ms) tetapi **state 3,8 KiB ditulis ulang setiap langkah**. Jadi modul
-ini bukan sekadar pembungkus penyimpanan:
+Benchmark §33.5 gives two numbers that determine the design: cheap ratchet stroke
+(p50 0.26 ms) but **state 3.8 KiB is rewritten every step**. So module
+it's not just a storage wrapper:
 
-- **Ter-seal `ENC1:`** (masterSeed), sama seperti state DR v1 — state braid memuat
-  chunk ML-KEM yang belum dipertukarkan, dan membocorkannya = kehilangan PCS.
-- **Koalesensi tulis** 250 ms (`SPQR_STATE_WRITE_DEBOUNCE_MS`): burst pesan → satu
-  tulis. `flushSpqrState()` memaksa tulis (tab disembunyikan/keluar), `
-  discardPendingSpqrState()` membuang antrean tanpa menulis (wipe).
-- **Batas 64 KiB** (`SPQR_MAX_STATE_BYTES`, ~16× state mapan) diperiksa **sebelum**
-  masuk antrean — state yang membengkak karena skipped key menumpuk ditolak
-  dengan terlihat, bukan menulis 8 KiB setiap langkah.
-- **Fail-closed saat dibaca:** cipher yang tidak bisa dibuka (vault terkunci, baris
-  rusak) menghasilkan `undefined` — pemanggil harus memulai sesi baru, bukan
-  memakai state kosong yang memutus rantai tanpa suara.
-- **Byte opaque:** format state tetap milik modul WASM (`spqrRatchet.ts`); modul
-  ini tidak tahu isinya.
+- **Sealed `ENC1:`** (masterSeed), same as state DR v1 — state braid contains
+  ML-KEM chunks that have not been exchanged, and leaking them = losing PCS.
+- **Write coalescence** 250 ms (`SPQR_STATE_WRITE_DEBOUNCE_MS`): message burst → one
+  write. `flushSpqrState()` force write (tab hidden/exit), ` discardPendingSpqrState()` discards the queue without writing (wipe).
+- **64 KiB limit** (`SPQR_MAX_STATE_BYTES`, ~16× steady state) checked **before**
+  queued — state that is bloated due to skipped keys accumulating is rejected
+  with looks, instead of writing 8 KiB every step.
+- **Fail-closed when read:** cipher that cannot be opened (locked vault, row
+  broken) results in `undefined` — the caller must start a new session, right
+  uses an empty state that breaks the chain without sound.
+- **Byte opaque:** WASM module's fixed state format (`spqrRatchet.ts`); module
+  I don't know what's in it.
 
-## 33.10 Integrasi jalur pesan — yang benar-benar landed (2026-10-14)
+## 33.10 Messaging path integration — truly landed (2026-10-14)
 
-### Wire: versi baru, bukan tambalan
+### Wire: new version, not a patch
 
 | | v1 (beku) | v2 (braid SPQR) |
 |---|---|---|
 | Header | `{kemPk, ct, n, pn}` | `{v: 2, b: [frame…]}` |
-| Material ratchet | `ct` KEM 1120 B (+ `ackKem` untuk omit-ct) | frame braid 37 B mapan |
-| Message key | langkah DH + X-Wing | `spqr_send`/`spqr_recv` (ML-KEM Braid) |
-| Sisa jalur | pad 8 KB + nonce 24 B + XChaCha20-Poly1305 | **sama** (ciphertext identik bentuk) |
-| Deklarasi | `ackKem` | `ackV: 2` (versi yang bisa dibuka) |
+| Ratchet material | `ct` KEM 1120 B (+`ackKem` for omit-ct) | frame braid 37 B established |
+| Message key | DH + X-Wing move | `spqr_send`/`spqr_recv` (ML-KEM Braid) |
+| The rest of the path | pad 8 KB + nonce 24 B + XChaCha20-Poly1305 | **same** (identical ciphertext form) |
+| Declaration | `ackKem` | `ackV: 2` (unlockable version) |
 
 - `web/src/lib/spqrWire.ts` — bentuk header v2 + parse fail-closed (batas frame,
-  panjang, base64url) + `ackV` (tulis/baca dari payload ter-seal).
-- `web/src/lib/spqrSession.ts` — orkestrasi langkah: **satu pesan pengguna = satu pesan wire** walau crate melewati keadaan tanpa key (frame dikumpulkan),
-  dan `SpqrSessionError` bila key tak pernah ada (fail-closed, tidak menulis
-  pesan yang tak bisa dibuka).
+long, base64url) + `ackV` (write/read from sealed payload).
+- `web/src/lib/spqrSession.ts` — step orchestration: **one user message = one wire message** even if the crate goes through a keyless state (frames are collected),
+  and `SpqrSessionError` if the key never exists (fail-closed, not writing
+  message that cannot be opened).
 - Op worker `spqr_ratchet_init` / `spqr_ratchet_encrypt` / `spqr_ratchet_decrypt`
-  memuat WASM **malas** (URL aset di-fetch saat v2 pertama dipakai) dan memakai
-  padding/AEAD yang sama dengan v1.
+load WASM **lazy** (asset URL fetched when v2 is first deployed) and use
+  same padding/AEAD as v1.
 
-### Siapa yang memutuskan v2 (anti-downgrade berlapis)
+### Who decides v2 (layered anti-downgrade)
 
 1. **Saklar integrasi** (`SPQR_INTEGRATION_ENABLED`, kill switch
    `VITE_SPQR_FORCE_V1=1`, plus kill switch **runtime** `localStorage['nyx_spqr_force_v1']`
-   yang hanya aktif di build DEV) — operator memaksa semua pengiriman & iklan ke
-   v1; state braid tidak dihapus dan **jalur baca v2 tetap hidup**, sehingga pesan
-   v2 yang sudah terkirim tidak berubah jadi tak terbaca. Saklar dibaca **per
-   pengiriman** (`spqrSendingEnabled()`), jadi rollback berlaku tanpa reload;
-   keputusan lama yang membaca konstanta build-time (mis. gerbang baca) sengaja
-   tidak ikut mematikan dekripsi.
+which is only active in DEV builds) — the operator forces all submissions & ads to
+   v1; state braid is not removed and **v2 read path remains alive**, so the message
+   v2 that has been sent does not change to become unreadable. The switch reads **per
+   delivery** (`spqrSendingEnabled()`), so rollback takes effect without reloading;
+   the old decision of reading build-time constants (e.g. read gates) was intentional
+   does not also turn off decryption.
 2. **Kapabilitas transport** `spqr-ratchet` (client ∩ sidecar). Sidecar kini
-   mengiklankannya (`SERVER_CAPABILITIES`) sebagai saklar **deployment**; tanpa
-   itu klien tetap di v1 walau sama-sama baru.
-3. **Deklarasi peer** `ackV: 2` di payload ter-seal — satu-satunya bukti yang
-   dianggap sah. **Tanpa itu tidak pernah ada pesan v2 dikirim.** Konsekuensinya:
-   klien lama tidak pernah menerima header yang tak bisa dibacanya.
+advertises it (`SERVER_CAPABILITIES`) as a **deployment** switch; without
+   the client remains on v1 even though it is both new.
+3. **Peer declaration** `ackV: 2` in the sealed payload — the only evidence
+   considered valid. **Without it no v2 messages are ever sent.** Consequences:
+   legacy clients never accept headers they can't read.
 
-Keputusan ada di `spqrNegotiation.resolveOutboundRatchetVersion` (murni,
-idempoten, 7 test): v2 hanya bila ketiganya terpenuhi; sesi yang sudah v2
-**sticky** (kapabilitas yang hilang saat reconnect tidak menurunkan versi),
-dan rollback mengembalikan `preservedVersion: 'v2'` supaya pemanggil tidak
-menghapus state braid.
+The decision is in `spqrNegotiation.resolveOutboundRatchetVersion` (pure,
+idempotent, 7 tests): v2 only if all three are met; sessions that are already v2
+**sticky** (capabilities lost when reconnect does not downgrade),
+and rollback returns `preservedVersion: 'v2'` so the caller doesn't
+remove state braid.
 
 ### State berdampingan & rollback
 
-- State DR v1 tetap di baris lamanya (tidak pernah ditimpa) — jalur rollback
-  selalu tersedia.
-- State braid disimpan per sesi di `kvStore` (`nyx_spqr_state_v1:<conv>`, ter-seal
-  `ENC1:`), tulis di-koalesensi 250 ms, dibaca dari antrean pending bila belum
-  ter-flush (koreksi penting: tanpa itu langkah berikutnya membaca state lama),
-  di-flush saat tab disembunyikan, dan dibuang saat wipe (`nukeProtocol`).
-- Akar braid = rahasia X3DH `sk` (sama di kedua sisi); peran braid `A2B`
-  (inisiator) / `B2A` (penerima). Keduanya menumpang di baris state DR
-  (`spqrAuthKey`/`spqrDirection`) supaya state braid tetap **lahir malas**.
-- Pesan v2 yang datang untuk sesi lama (didirikan sebelum v2 ada) → error
-  terlihat, bukan percobaan jalur v1.
+- State DR v1 remains in its old row (never overwritten) — rollback path
+  always available.
+- Braid state is stored per session in `kvStore` (`nyx_spqr_state_v1:<conv>`, sealed
+  `ENC1:`), write in-coalescence 250 ms, read from pending queue if not already
+  flushed (important correction: without it the next step reads the old state),
+  is flushed when the tab is hidden, and flushed when wiped (`nukeProtocol`).
+- Braid roots = secret X3DH `sk` (same on both sides); braid role `A2B`
+  (initiator) / `B2A` (recipient). Both ride on the DR state line
+  (`spqrAuthKey`/`spqrDirection`) so that the state braid remains **born lazy**.
+- Incoming v2 messages for old sessions (established before v2 existed) → error
+  visible, not the v1 line trial.
 
-### Bukti yang dijalankan (bukan klaim)
+### Executed evidence (not claims)
 
 - `web/src/lib/__tests__/spqrSession.test.ts` (13 test, modul WASM sungguhan +
-  ratchet palsu yang diskrip): kesepakatan key lewat API langkah, urutan nyata
-  "B2A mengirim v2 pertama", pesan hilang/keluar urutan, entropi host, duplikat
-  ditolak crate (→ MK cache wajib dicek lebih dulu), loop tanpa key →
+scripted fake ratchet): key agreement via step API, real sequence
+  "B2A sent v2 first", message lost/out of sequence, host entropy, duplicates
+  rejected crate (→ MK cache must be checked first), loop without key →
   `SpqrSessionError`.
 - `web/src/lib/__tests__/spqrWire.test.ts` (8 test): round-trip header, header v1
-  tidak pernah dianggap v2, batas parse, `ackV`.
+never considered v2, parse limit, `ackV`.
 - `spqrNegotiation.test.ts` (21 test) + update `transportCapabilities.test.ts`:
-  aturan v2 lengkap + paritas sidecar Rust.
-- **`spqrMessagePath.test.ts` (8 test, ditambahkan 2026-10-17)** — menutup jarak
-  antara unit test modul tunggal dan E2E: rangkaian **jalur pesan** yang
-  sesungguhnya (v1 dulu → `ackV: 2` dari peer → v2 `{v:2,b:[…]}` tanpa
-  `kemPk`/`n`/`pn` → peer membukanya lewat braid nyata + XChaCha20 nyata →
-  rollback mempertahankan state braid sementara pesan v2 peer tetap terbaca),
-  plus **guard sumber** yang mengunci urutan panggilan di `utils/crypto.ts`,
-  ketiga op worker, dan proxy-nya. Alasannya ada: E2E tidak bisa dijalankan di
-  setiap mesin (lihat batas di bawah), sedangkan tiga hal yang dulu tercatat
-  sebagai "Sisa" (§33.7) hanya dijaga E2E.
+full v2 rules + Rust sidecar parity.
+- **`spqrMessagePath.test.ts` (8 tests, added 2026-10-17)** — closing the distance
+between a single module unit test and E2E: a series of **message paths** that
+  actually (v1 first → `ackV: 2` of peer → v2 `{v:2,b:[…]}` without
+  `kemPk`/`n`/`pn` → peer opens it via real braid + real XChaCha20 →
+  rollback maintains braid state while v2 peer messages remain read),
+  plus **source guard** which locks the call sequence in `utils/crypto.ts`,
+  the third is the op worker, and the proxy. The reason is there: E2E cannot be run on
+  each machine (see limits below), while three items were recorded
+  as "Remainder" (§33.7) is guarded only E2E.
 - `cargo test` sidecar: `server_advertises_spqr_ratchet_as_deployment_switch`.
-- **E2E** `web/e2e/spqr.spec.ts` (Chrome nyata, server + 2 klien): pesan v1 lebih
-  dulu → peer menyatakan mampu → pesan berikutnya v2 → **peer membaca plaintext**
-  → amplop di server diperiksa: ada `dr.v === 2` dengan `b` dan tanpa `kemPk`.
-  Jalankan lokal tanpa sidecar:
-  `VITE_SPQR_FORCE_V2=1 pnpm --filter nyx-web dev` lalu
-  `npx playwright test --project=chrome e2e/spqr.spec.ts` (skip dengan alasan
-  tertulis bila jalur v2 memang tidak aktif di lingkungan itu).
-- **E2E rollback (§33.8) — dua klien nyata, lulus 2026-10-14:** setelah sesi v2
-  berdiri di kedua arah, satu klien dipaksa kembali ke v1 lewat kill switch
-  **runtime** DEV (karena `VITE_SPQR_FORCE_V1` build-time tidak bisa membedakan
-  dua klien dari satu dev server). Dari amplop nyata di server:
-  klien yang di-rollback **mengirim v1 lagi** (`kemPk`, tanpa `v`), peer (sesi v2)
-  tetap membacanya (state v1 tidak pernah ditimpa), dan pesan v2 dari peer **tetap
-  terbaca** di klien yang di-rollback. State braid setelah rollback masih ada
-  (`loadSpqrState` → `version: 'v2'`) — rollback tidak menghapus apa pun.
+- **E2E** `web/e2e/spqr.spec.ts` (real Chrome, server + 2 clients): order v1 more
+  first → peer says capable → next message v2 → **peer reads plaintext**
+  → the envelope on the server is checked: there is `dr.v === 2` with `b` and without `kemPk`.
+  Run local without sidecar:
+  `VITE_SPQR_FORCE_V2=1 pnpm --filter nyx-web dev` ago
+  `npx playwright test --project=chrome e2e/spqr.spec.ts` (skip with reason
+  written if the v2 line is indeed not active in that environment).
+- **E2E rollback (§33.8) — two real clients, passed 2026-10-14:** after v2 session
+  standing in either direction, one client is forced back to v1 via the kill switch
+  **runtime** DEV (because `VITE_SPQR_FORCE_V1` build-time can't tell the difference
+  two clients from one dev server). From a real envelope on the server:
+  rolled back client **sends v1 again** (`kemPk`, no `v`), peer (v2 session)
+  read it anyway (v1 state is never overwritten), and v2 messages from peer **remain
+  read** on the rolled back client. State braid after rollback is still there
+  (`loadSpqrState` → `version: 'v2'`) — rollback does not delete anything.
 
-### Batas yang jujur
+### Honest limits
 
-- **E2E tidak bisa dijalankan di semua mesin:** `web/e2e/global.setup.ts`
-  memanggil `server/scripts/reset-test-env.ts`, dan skrip itu **menolak**
-  (exit 1) bila `NODE_ENV=production` — mesin yang `server/.env`-nya
-  `NODE_ENV=production` (termasuk mesin kerja repo ini, diverifikasi
-  2026-10-17 tanpa menyentuh data) tidak bisa menjalankan spec mana pun. Jangan
-  dilewati dengan mengubah `.env`; jalankan dengan env test terpisah.
-- Gate §30.8 poin 1 **tertutup pada pin yang sama** (§33.6): 57 test internal
+- **E2E cannot be run on all machines:** `web/e2e/global.setup.ts`
+  calls `server/scripts/reset-test-env.ts`, and the script **refuses**
+  (exit 1) if `NODE_ENV=production` — the machine whose `server/.env`
+  `NODE_ENV=production` (includes this repo's working engine, verified
+  2026-10-17 without touching data) can't run any spec. Don't
+  bypassed by changing `.env`; run it with a separate test env.
+- Gate §30.8 point 1 **closed on the same pin** (§33.6): 57 internal tests
   crate lulus (`cargo +nightly test --release --lib`, HEAD `06959b4708f9`,
-  exit 0); stable tidak bisa mengompilasinya (`assert_matches` unstable).
-- Gate poin 2 (loss per chunk) kini bersandar pada test chunked di dalam crate
-  (§33.6); batas yang tersisa hanya granularitas pengamatan dari ABI publik
+exit 0); stable couldn't compile it (`assert_matches` unstable).
+- Gate point 2 (loss per chunk) now relies on chunked tests in the crate
+  (§33.6); the only remaining limit is the observational granularity of the public ABI
   (§33.4).
-- ~~Modul WASM tidak di-precache~~ **Sudah di-precache (2026-10-14):**
-  `injectManifest.globPatterns` di `web/vite.config.ts` kini memuat `**/*.wasm`,
-  jadi `spqr-*.wasm` **dan** `keytrans-*.wasm` ikut manifest (terverifikasi di
-  `dist/sw.js`). Biaya terukur: install PWA bertambah **818.678 byte ± 0,8 MB**
-  tak terkompresi (spqr 518.832 B + keytrans 299.846 B) — sengaja diterima supaya
-  jalur v2 tersedia offline sejak install, bukan bergantung cache HTTP yang bisa
-  di-revalidate. Bila modulnya tetap tidak bisa dimuat, pengiriman jatuh ke v1
-  (aman, peer bisa membaca).
+- ~~WASM module not precache~~ **Precached (2026-10-14):**
+`injectManifest.globPatterns` in `web/vite.config.ts` now contains `**/*.wasm`, so
+`spqr-*.wasm` **and** `keytrans-*.wasm` join the manifest (verified at `dist/sw.js`).
+Measurable costs: PWA installs increase by **818,678 bytes ± 0.8 MB** uncompressed
+(spqr 518,832 B + keytrans 299,846 B) — intentionally accepted so that v2 path is
+available offline from install, not dependent on HTTP cache which can be revalidated.
+If the module still cannot be loaded, delivery falls to v1 (safe, peers can read).
 
 ## 33.8 Rollback
 
-**[AUDIT PASS 8 — N5-01 TERTUTUP] Arsip era braid, pola yang sama dengan v1.**
-Pass 5 mencatat batas yang jujur: jalur v1 menyelamatkan pesan era sesi lama
-lewat tiga slot arsip, jalur v2 tidak — `spqrState` hanya punya satu baris per
-percakapan dan baris itu dihapus saat sesi X3DH baru lahir, sehingga pesan v2
-yang tertunda (peer offline, transport putus) menjadi tidak terbaca permanen.
+**[AUDIT PASS 8 — N5-01 CLOSED] Braid era archive, same pattern as v1.**
+Pass 5 notes an honest limit: the v1 path saves old session era messages
+via three archive slots, the v2 line does not — `spqrState` only has one line per
+those conversations and lines are deleted when a new X3DH session is born, resulting in v2 messages
+pending ones (peer offline, transport disconnected) become permanently unreadable.
 
-Sekarang setiap rotasi sesi **mengarsipkan** state braid lebih dulu
-(`rotateSpqrStateForNewSession`): baris aktif digeser ke
-`nyx_spqr_state_v1:<conversationId>#era_0..2` (FIFO, tiga slot, terbaru di slot
-0, ter-seal `ENC1:`), baru kemudian baris aktif dihapus. Pembaca mencoba state
-era sekarang; bila frame ditolak, ia mencoba slot arsip secara berurutan
-(`loadArchivedSpqrStates`). Arsip **tidak pernah dipromosikan** dan tidak
-disimpan maju — menulis state era lama ke baris aktif akan memutar balik braid
-era sekarang — jadi era aktif tetap satu-satunya pemilik baris aktif, persis
-seperti `previous_session_states` di v1.
+Now every rotation session **archives** the braid state first
+(`rotateSpqrStateForNewSession`): active row is shifted to
+`nyx_spqr_state_v1:<conversationId>#era_0..2` (FIFO, three slots, newest in slot
+0, sealed `ENC1:`), then the active line is deleted. Reader tries state
+current era; if the frame is rejected, it tries archive slots sequentially
+(`loadArchivedSpqrStates`). Archives **never promoted** and no
+saved forward — writing the old era state to the active row will rewind the braid
+current era — so the active era remains the sole owner of the active row, exactly
+like `previous_session_states` in v1.
 
-Yang dibuktikan: `spqrState.test.ts` (rotate mem-flush tulis tertunda, FIFO,
-ter-seal, `clearSpqrStates` ikut membersihkan arsip) dan
-`spqrEraArchive.test.ts` dengan modul WASM sungguhan — state era 2 **menolak**
-frame era 1, state era 1 dari arsip menghasilkan message key yang sama dengan
-pengirim, dan dekripsi dari arsip tidak mengubah baris aktif. Batas yang tetap
-ada: rotasi sesi menghapus kunci era lama dari state DR, jadi isi pesan era lama
-yang **baru** diterima setelah arsipnya terbuang (lebih dari tiga rotasi)tetap tidak bisa dibuka; arsip memperpanjang jendela, bukan menggantikan pengiriman
+Proved: `spqrState.test.ts` (rotate flush write pending, FIFO,
+sealed, `clearSpqrStates` participates in cleaning archives) and
+`spqrEraArchive.test.ts` with real WASM module — state era 2 **rejected**
+frame era 1, state era 1 of the archive produces the same message key as
+sender, and decryption of the archive does not change the active row. Fixed limits
+there is: session rotation removes the old era key from the DR state, so the contents of the old era message
+which **just** received after the archive was wasted (more than three rotations) still cannot be opened; archives extend the window, not replace delivery
 ulang.
 
-**[AUDIT PASS 9 — N9-03] Rotasi tanpa kemajuan tidak menggeser arsip.** Sesi
-X3DH baru bisa lahir berulang tanpa satu pun pesan v2 di antaranya (retry
-handshake, kedua sisi mendirikan sesi berdekatan). Dulu setiap rotasi menulis
-ulang state yang nyaris identik ke slot 0 dan menggeser era yang masih
-dibutuhkan, sehingga jendela "tiga era" bisa habis jauh lebih cepat daripada
-yang dijanjikan. Sekarang `rotateSpqrStateForNewSession` membandingkan state
-aktif dengan slot 0 lebih dulu: bila versi dan byte-nya sama (era belum pernah
-maju), arsip **tidak** digeser dan baris aktif tetap dihapus seperti biasa.
-Dikunci dua tes di `spqrState.test.ts` — rotasi yang tidak maju tidak menambah
-slot, dan rotasi setelah state maju tetap menggeser ke `[baru, lama]`.
+**[AUDIT PASS 9 — N9-03] Rotation without progress does not shift files.** Session
+New X3DH can be born repeatedly without a single v2 message in between (retry
+handshake, both sides set up a close session). It used to be every writing rotation
+reset an almost identical state to slot 0 and shift the remaining era
+needed, so the "three eras" window could run out much faster than
+promised. Now `rotateSpqrStateForNewSession` compares state
+active with slot 0 first: if the version and bytes are the same (era never
+forward), the archive **is not** shifted and the active row remains deleted as usual.
+Locked two tests in `spqrState.test.ts` — non-forward rotation does not add
+slot, and rotation after the forward state still shifts to `[baru, lama]`.
 
-**[AUDIT PASS 10 — N10-04] Penanda kemajuan, bukan perbandingan byte.** Guard
-di atas hanya mengenali state yang **byte-identik** dengan slot 0. State awal
-sesi X3DH baru selalu berbeda karena `authKey`-nya berbeda, jadi dua era tanpa
-satu pun pesan v2 tetap memakan dua slot — probe pass 10 dengan `spqr.wasm`
-hasil build menunjukkan dua state awal 118 byte yang tidak sama dan arsip
-terisi 2 slot. Sekarang baris state membawa penanda `advanced` (field `a` pada
-JSON ter-seal): `saveSpqrState({ advanced: true })` dipakai **hanya** oleh
-langkah ratchet nyata (`encryptSpqrMessage` dan jalur decrypt di
-`utils/crypto.ts`), sedangkan state awal era tidak menyetelnya. `rotate…`
-mengarsipkan **hanya** era yang pernah maju; era tanpa lalu lintas v2 dihapus
-tanpa menggeser FIFO. Baris lama yang belum punya penanda dianggap pernah maju
-(lebih baik menyimpan era yang mungkin berisi lalu lintas daripada membuangnya).
-**[AUDIT PASS 11 — N11-01/N11-02/N11-03] Default dibalik, angka tes dikoreksi.**
-Penanda yang default `false` membuat pemanggil baru yang lupa menandai
-**diam-diam** membuang era lama — kelas bug N5-01 kembali tanpa suara. Sekarang
-`saveSpqrState` memperlakukan state sebagai sudah maju **kecuali** pemanggil
-menulis `advanced: false` secara eksplisit; hanya state awal era yang belum
-membawa pesan yang boleh memakai nilai itu, dan saat ini tidak ada penulis
-produksi seperti itu (kedua jalur di `utils/crypto.ts` menandai `true`). Angka
-yang benar: dua era tanpa lalu lintas yang **ditandai** `advanced: false` →
-arsip **nol** slot (era lama dibuang, era baru dihapus saat rotasi); era yang
-maju menggeser ke `[baru, lama]` dan penandanya ikut terbawa. Dikunci
-`spqrState.test.ts` (“rotate era baru tanpa lalu lintas tidak menggeser arsip”,
-“simpan tanpa penanda dianggap maju: era lama tetap diarsipkan”) dan
-`spqrEraArchive.test.ts` (frame era lama tetap terbuka dari arsip setelah
-rotasi, termasuk kasus era baru tanpa lalu lintas).
+**[AUDIT PASS 10 — N10-04] Progress marker, not byte comparison.** Guard
+above only recognizes states that are **byte-identical** to slot 0. Initial state
+the new X3DH session is always different because the `authKey` is different, so two eras without
+a single v2 message still takes up two slots — probe pass 10 with `spqr.wasm`
+the build results show two different 118 byte initial states and an archive
+filled with 2 slots. Now the state line carries the marker `advanced` (field `a` on
+Sealed JSON): `saveSpqrState({ advanced: true })` is used **only** by
+real ratchet step (`encryptSpqrMessage` and decrypt path in
+`utils/crypto.ts`), while the initial state of the era does not set it. `rotate…`
+archives **only** eras that were ever advanced; no traffic era v2 removed
+without shifting FIFO. Old lines that do not have markers are considered to have progressed
+(it's better to keep epochs that may contain traffic than to throw them away).
+**[AUDIT PASS 11 — N11-01/N11-02/N11-03] Default reversed, test numbers corrected.**
+The default marker `false` creates a new caller who forgot to mark
+**quietly** ditching the old era — the N5-01 bug class returns silently. Now
+`saveSpqrState` treats state as advanced **except** the caller
+write `advanced: false` explicitly; only the initial state of the era has not
+carries a message that may use that value, and there is currently no author
+such production (both lines in `utils/crypto.ts` mark `true`). Numbers
+correct: two eras without traffic are **marked** `advanced: false` →
+archive **zero** slots (old era discarded, new era removed on rotation); that era
+move forward to `[baru, lama]` and the marker is carried over. Locked
+`spqrState.test.ts` (“rotate new era without traffic does not shift archives”,
+“save without bookmarks is considered advanced: old eras remain archived”) and
+`spqrEraArchive.test.ts` (old era frame remains open from archive after
+rotation, including the case of the new era without traffic).
 
-Dua jalur, keduanya **tidak menghapus** state apa pun:
+Two paths, both of which **do not delete** any state:
 
-1. **Peer berhenti menyatakan v2** (`ackV` hilang) → pengiriman kembali ke v1.
-2. **Kill switch operator** — `VITE_SPQR_FORCE_V1=1` (build-time, berlaku untuk
-   seluruh deployment) atau `localStorage['nyx_spqr_force_v1'] = '1'`
-   (runtime, **hanya build DEV**; dipakai E2E untuk mem-rollback satu klien saja).
-   Efeknya: kirim v1, berhenti mengiklankan kapabilitas, berhenti menulis
-   `ackV: 2`. **Jalur baca v2 tidak dimatikan** — lihat §33.10.
+1. **Peer stops asserting v2** (`ackV` is missing) → delivery returns to v1.
+2. **Kill switch operator** — `VITE_SPQR_FORCE_V1=1` (build-time, applies to
+   entire deployment) or `localStorage['nyx_spqr_force_v1'] = '1'`
+   (runtime, **DEV build only**; used by E2E to rollback one client only).
+   The effect: ship v1, stop advertising capabilities, stop writing
+   `ackV: 2`. **V2 read path is not disabled** — see §33.10.
 
-Yang dibuktikan E2E (§33.10) dan tidak bisa dibuktikan unit test: pada sesi v2
-nyata, klien yang di-rollback benar-benar mengirim header v1 lagi, peer-nya tetap
-bisa membaca pesan itu, dan pesan v2 yang datang tetap terbaca di klien yang
-di-rollback.
+What E2E proves (§33.10) and cannot prove unit tests: in v2 sessions
+real, the rolled back client actually sends the v1 header again, the peer remains
+can read that message, and incoming v2 messages remain readable on that client
+rolled back.
 
-- Kapabilitas `spqr-ratchet` tidak diiklankan → tetap tidak ada klien v2 di
-  produksi; menghapus modul ini tidak mengubah perilaku klien mana pun.
-- Artefak WASM tidak diimpor dari `main.tsx`/bundel aplikasi (tidak ada biaya
-  parse/eval saat boot): ia di-fetch malas saat v2 pertama dipakai. **Yang
-  berubah 2026-10-14:** ia kini ikut **precache SW** (`**/*.wasm`), jadi biaya
-  satu-satunya adalah ukuran install PWA (±0,8 MB untuk spqr + keytrans).
-- Bila jalur v2 nanti diaktifkan lalu dibatalkan: kapabilitas di-off →
-  negosiasi jatuh ke v1 dan state v1 (yang tidak pernah ditimpa) langsung
-  dipakai kembali.
+- `spqr-ratchet` capability not advertised → still no v2 client on
+  production; removing this module does not change any client behavior.
+- WASM artifacts are not imported from `main.tsx`/app bundle (no charge
+  parse/eval on boot): it is lazily fetched when v2 is first used. **What
+  changed 2026-10-14:** it now joins **precache SW** (`**/*.wasm`), so cost
+  the only thing is the PWA install size (±0.8 MB for spqr + keytrans).
+- If the v2 line is later activated and then cancelled: capability is turned off →
+  negotiation falls to v1 and state v1 (which is never overwritten) directly
+  reused.

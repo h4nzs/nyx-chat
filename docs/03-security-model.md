@@ -53,7 +53,7 @@ Every device row stores `fingerprint` (browser signals, SHA-256) and `installati
 
 ## 3.5 Rate limiting & anti-abuse
 
-- Global/auth/upload/OTP limiters via `express-rate-limit` + RedisStore. Keying IP memakai `cfAwareClientIp()` (`server/src/utils/clientIp.ts`): **`CF-Connecting-IP` didahulukan**, `req.ip` hanya cadangan — edge Cloudflare selalu menimpanya, dan API hanya bisa dijangkau lewat tunnel (Express bind loopback), jadi header itu tidak bisa diisi klien. Alasan lengkap, verifikasi, dan syarat topologinya: `docs/10` §10.10 Step 6 — jangan menukar urutannya tanpa membaca bagian itu (`X-Forwarded-For` di depan bisa dipalsukan).
+- Global/auth/upload/OTP limiters via `express-rate-limit` + RedisStore. IP keying uses `cfAwareClientIp()` (`server/src/utils/clientIp.ts`): **`CF-Connecting-IP` comes first**, `req.ip` is just a fallback — Cloudflare edge always overrides it, and the API can only be reached via tunnel (Express bind loopback), so that header can't be filled in by clients. Full rationale, verification, and topology requirements: `docs/10` §10.10 Step 6 — do not swap the sequence without reading that section (the `X-Forwarded-For` in front can be faked).
 - Socket-level events use an **atomic Lua INCR+EXPIRE** (`redisBridge.RATE_LIMIT_LUA`) — never a separate INCR then EXPIRE (race = permanent limit).
 - Sandbox for unverified users: 3 new chats/day (same atomic pattern).
 - PoW: client-side BLAKE2b/Argon2id puzzle (`/api/auth/pow/*`), Turnstile for registration (with 5s timeout on verify).
@@ -123,7 +123,7 @@ single token read; there is no account link, and post/pull run `anonymous: true`
 ## 3.8 Crypto code rules (invariants)
 
 1. Do **not** split `crypto.worker.ts`, `crypto-worker-proxy.ts`, or related crypto files — fix in place.
-2. Jangan mengubah **properti**: primitif hybrid/PQ, padding 8 KB, dan satu bentuk envelope
-   (`04-crypto-protocol.md`). Format lama tanpa penulis aktif **dihapus** (`38-legacy-retirement.md`),
-   bukan dipelihara dengan jalur pembaca kedua; fase penghapusan ada di `43-single-version-plan.md`.
+2. Do not change **properties**: hybrid/PQ primitives, 8 KB padding, and one envelope shape
+   (`04-crypto-protocol.md`). Old format without active writer **removed** (`38-legacy-retirement.md`),
+   not maintained with a second reader line; the delete phase is at `43-single-version-plan.md`.
 3. Keep key material out of React state, localStorage (except documented biometric vault), and logs — `sanitizeErrorLog` scrubs base64/JSON before logging.

@@ -41,11 +41,11 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 
 ## 21.3 Lib modules (`lib/`, 89 files)
 
-**Pencarian privat & grup anonim (docs/10 §10.18–§10.19):**
-- `ohttpClient.ts` / `ohttpPin.ts` — ambil `application/ohttp-keys`, pin digest per key id (fail-closed bila config berubah tanpa rotasi). Klien baru meminta suite hybrid X-Wing lewat `Accept: application/ohttp-keys+xwing`; pin hybrid terpisah dan menolak downgrade ke P-256 (`OHTTP_HYBRID_REMOVED`). Minta token 120 dtk lalu kirim amplop lewat `/api/ohttp/relay` (default same-origin).
-- `pirParams.ts` / `pirClient.ts` — params PIR (`ETag`, cache 60 dtk, hint/filter/seed), query/process lewat worker WASM; `PIR_REQUIRES_OHTTP` bila OHTTP mati (tidak ada fallback ke `/search`).
-- `searchOprfClient.ts` / `userSearch.ts` — blind index OPRF (43-char Argon2id → 64-hex) dan **satu pintu** pencarian: OPRF → PIR bila aktif, lalu OHTTP, tanpa fallback diam-diam.
-- `groupSync.ts` / `groupMailbox.ts` / `groupPseudonyms.ts` / `privacyPass.ts` — sync grup anonim (token di body + OHTTP POST, opsional Privacy Pass token acak + komitmen yang disegel di `kvStore`).
+**Private search & anonymous groups (docs/10 §10.18–§10.19):**
+- `ohttpClient.ts` / `ohttpPin.ts` — take `application/ohttp-keys`, pin digest per key id (fail-closed if config changes without rotation). New client requests X-Wing hybrid suite via `Accept: application/ohttp-keys+xwing`; separate hybrid pins and rejects downgrade to P-256 (`OHTTP_HYBRID_REMOVED`). Request a 120 sec token then send an envelope via `/api/ohttp/relay` (default same-origin).
+- `pirParams.ts` / `pirClient.ts` — PIR params (`ETag`, cache 60 sec, hint/filter/seed), query/process via WASM worker; `PIR_REQUIRES_OHTTP` if OHTTP is off (no fallback to `/search`).
+- `searchOprfClient.ts` / `userSearch.ts` — blind index OPRF (43-char Argon2id → 64-hex) and **one-stop** search: OPRF → PIR if active, then OHTTP, no silent fallback.
+- `groupSync.ts` / `groupMailbox.ts` / `groupPseudonyms.ts` / `privacyPass.ts` — anonymous group sync (token in body + OHTTP POST, optional Privacy Pass random token + sealed commit in `kvStore`).
 
 **Crypto / storage**
 - `crypto-worker-proxy.ts` — main↔worker proxy: `deriveKeyFromPassword`, `registerAndGenerateKeys`, `generateNewKeys`, `retrievePrivateKeys`, `restoreFromPhrase`, `recoverAccountWithSignature`, `getRecoveryPhrase`, `encryptProfile`/`decryptProfile`/`generateProfileKey`, `hashUsername`, `minePoW`, `generateSafetyNumber`, `worker_crypto_secretbox_xchacha20poly1305_*`, `worker_pq_box_seal_v2(_open)`, `workerXChaChaSeal/Open`, `worker_x3dh_v2_*`, `worker_file_encrypt/decrypt`, `reEncryptBundleFromMasterKey`.
@@ -66,9 +66,9 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 - `burnerFileData.ts` — `extractBurnerFileData`.
 
 **Auth / API / transport**
-- `api.ts` — `api`, `authFetch` (CSRF + 401-refresh-retry), `getCsrfToken`, `handleApiError`, `setAuthFailureHandler`, `getPreKeyBundle`. Upload besar memakai XHR langsung di `lib/r2.ts`/`store/messageInput.ts` (progress bar), bukan helper terpisah.
-- `apiErrorText.ts` — **satu-satunya** pemetaan error REST/realtime → teks tampilan: `apiErrorHint` (status + kode mesin + kalimat server), `apiErrorKey`, `formatApiError`, `formatApiErrorOr` (kalimat konteks bila server diam), `formatApiOrLocalError` (error perangkat tetap apa adanya), `formatApiErrorCode`, `apiErrorTranslator` (membaca namespace `errors`). Kode mesin (`RATE_LIMITED`, `TOKEN_STALE`, `MEMBERS_REMAIN`) tidak pernah menjadi teks; kuncinya ada di `public/locales/*/errors.json`.
-- `sandboxLimitNotice.ts` — `reportSandboxLimit(error?)`: batas akun belum terverifikasi (`SANDBOX_LIMIT*`) adalah keadaan, jadi tampil sebagai `SystemBanner` dengan CTA verifikasi (bertahan saat `systemStore.checkStatus` poll), bukan toast sekilas.
+- `api.ts` — `api`, `authFetch` (CSRF+401-refresh-retry), `getCsrfToken`, `handleApiError`, `setAuthFailureHandler`, `getPreKeyBundle`. Large uploads use XHR directly in `lib/r2.ts`/`store/messageInput.ts` (progress bar), not a separate helper.
+- `apiErrorText.ts` — **the only** REST/realtime error mapping → display text: `apiErrorHint` (state + machine code + server sentence), `apiErrorKey`, `formatApiError`, `formatApiErrorOr` (context sentence when server is idle), `formatApiOrLocalError` (device error remains as is), `formatApiErrorCode`, `apiErrorTranslator` (read namespace `errors`). Machine codes (`RATE_LIMITED`, `TOKEN_STALE`, `MEMBERS_REMAIN`) are never text; the key is in `public/locales/*/errors.json`.
+- `sandboxLimitNotice.ts` — `reportSandboxLimit(error?)`: unverified account limit (`SANDBOX_LIMIT*`) is a state, so it appears as `SystemBanner` with a verification CTA (holds when `systemStore.checkStatus` polls), not a quick toast.
 - `transportClient.ts` — `NyxWebTransportClient` (EventEmitter), `connectSocket`, `disconnectSocket`, `emitSessionKeyRequest/Fulfillment`, `emitGroupKeyDistribution/Request/Fulfillment`, `emitMetadataUpdated`, `fireGhostSync`; singleton `transportClient`.
 - `socketListeners.ts` — `initSocketListeners()`: transport events → stores; offline sync.
 - `webrtc.ts` — call signaling + peer connections.
@@ -85,26 +85,26 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 
 ## 21.4 Pages (`pages/`, 20)
 
-`Login`, `Register`, `Restore`, `Chat`, `SettingsPage`, `KeyManagementPage`, `SessionManagerPage`, `ProfilePage`, `AdminDashboard`, `BurnerChat` (`/drop`), `ConnectPage`, `EmbedChatPage`, `MaintenancePage`, `NotFoundPage`, `LinkDevicePage` (QR perangkat baru, `/link`; juga bisa dibuka dari modal recovery di `/login`), `UsernameLinkPage`, `ServerDownPage`, `PqDeviceBenchPage`. (See the page table in `06-frontend.md` §6.8 and feature docs.)
+`Login`, `Register`, `Restore`, `Chat`, `SettingsPage`, `KeyManagementPage`, `SessionManagerPage`, `ProfilePage`, `AdminDashboard`, `BurnerChat` (`/drop`), `ConnectPage`, `EmbedChatPage`, `MaintenancePage`, `NotFoundPage`, `LinkDevicePage` (new device QR, `/link`; can also be opened from capital recovery in `/login`), `UsernameLinkPage`, `ServerDownPage`, `PqDeviceBenchPage`. (See the page table in `06-frontend.md` §6.8 and feature docs.)
 
 ## 21.5 Components (`components/`, 67 + 5 `ui/`)
 
 - **Global modals (lazy in App.tsx):** `ConfirmModal`, `UserInfoModal`, `PasswordPromptModal`, `ChatInfoModal`, `DynamicIsland`, `CommandPalette`, `ContextMenu`, `CallOverlay`, `SystemInitModal`.
 - **Chat core:** `ChatList`, `ChatWindow`, `ChatItem` (conversation row), `MessageItem`, `MessageBubble`, `MessageInput`, `MessageSkeleton`, `TypingIndicator`, `Reactions`, `FileAttachment`, `LazyImage`, `LinkPreviewCard`, `VoiceMessagePlayer`, `MarkdownMessage`, `NewMessageToast`, `EncryptionStatusNotification`, `AuthForm` (shared login/register form).
-- **Panels/modals:** `GroupInfoPanel`, `UserInfoPanel`, `ParticipantList`, `SearchMessages`, `CreateGroupChat`, `EditGroupInfoModal`, `AddParticipantModal`, `CreateBurnerModal`, `RecoveryPhraseModal`, `BackupRestoreModal` (manual `.nyxbak` restore, dari berkas atau salinan awan — `docs/31` §31.6c), `BackupExportModal` (membuat `.nyxbak` ber-kunci recovery phrase + opsi unggah ke R2 — `docs/31` §31.6b), `SubscriptionModal`, `CreateStoryModal`, `StoryViewer`, `StoryTray`, `ScanQRModal`, `ShareProfileModal`, `SafetyNumberModal`, `BanUserModal`, `ReportUserModal`, `ReportBugModal`, `Lightbox`, `MediaGallery`, `ImageCropperModal`, `ImageEditorModal`, `AttachmentCropperModal`, `OnboardingTour`, `StartNewChat`, `KeyManagement`.
+- **Panels/modals:** `GroupInfoPanel`, `UserInfoPanel`, `ParticipantList`, `SearchMessages`, `CreateGroupChat`, `EditGroupInfoModal`, `AddParticipantModal`, `CreateBurnerModal`, `RecoveryPhraseModal`, `BackupRestoreModal` (manual `.nyxbak` restore, from file or copy cloud — `docs/31` §31.6c), `BackupExportModal` (create `.nyxbak` with recovery phrase key + upload option to R2 — `docs/31` §31.6b), `SubscriptionModal`, `CreateStoryModal`, `StoryViewer`, `StoryTray`, `ScanQRModal`, `ShareProfileModal`, `SafetyNumberModal`, `BanUserModal`, `ReportUserModal`, `ReportBugModal`, `Lightbox`, `MediaGallery`, `ImageCropperModal`, `ImageEditorModal`, `AttachmentCropperModal`, `OnboardingTour`, `StartNewChat`, `KeyManagement`.
 - **Chrome:** `ConnectionStatusBanner`, `SystemBanner`, `PrivacyCloak`, `ErrorBoundary`, `SEO`, `LanguageSwitcher`, `ProtectedRoute`, `NotificationBell` (bell + popover trigger), `NotificationPopover` (in-app notification list).
 - **`ui/` primitives:** `ModalBase`, `Portal`, `card`, `DefaultAvatar`, `AnimatedTabs`; plus `Spinner`, `Alert`, `OnlineDot`, `SwipeableItem`.
 
 ## 21.6 Workers (`workers/`)
 
-- `ohttp.worker.ts` (120 L) — bungkus/buka amplop OHTTP (HPKE + Binary HTTP) di worker supaya kunci sesi tidak menyentuh main thread.
+- `ohttp.worker.ts` (120 L) — wrap/unwrap the OHTTP (HPKE + Binary HTTP) envelope in the worker so that the session key does not touch the main thread.
 - `crypto.worker.ts` (2498 L) — 45+ operations: identity keys, XChaCha primitives, Argon2id KDF, PoW, profiles, PQX3DH, Double Ratchet, group sender-key, burner PQ-DR, file secretstream, safety number. Protocol `{id,type,payload}` → `{id,success,result,error}`.
 - `transport.worker.ts` (472 L) — WebTransport QUIC: CONNECT/DISCONNECT/SEND_STREAM/SEND_DATAGRAM/START_HANDSHAKE; chaffing loop; frame parsing.
 
 ## 21.7 Hooks (`hooks/`, 10) & utils (`utils/`, 17 + tests)
 
 - Hooks: `useChatList`, `useConversation`, `useEdgeSwipe`, `useGlobalEscape`, `useGlobalShortcut`, `useOrientation`, `usePushNotifications`, `useUserProfile`, `useUserSearch` (OPRF/PIR path), `usePresenceSubscription`.
-- Utils: `crypto.ts` (engine kunci utama), `safetyNumber.ts`, `fingerprint.ts`, `typeGuards.ts`, `sanitize.ts`, `url.ts`, `systemAlerts.ts`, `feedback.ts`, `date.ts`, `color.ts`, `canvasUtils.ts`, `blobCache.ts`, `messageOrder.ts`, `messagePreview.ts`, `modalPreload.ts`, `tempId.ts`, `usernameLink.ts`.
+- Utils: `crypto.ts` (main key engine), `safetyNumber.ts`, `fingerprint.ts`, `typeGuards.ts`, `sanitize.ts`, `url.ts`, `systemAlerts.ts`, `feedback.ts`, `date.ts`, `color.ts`, `canvasUtils.ts`, `blobCache.ts`, `messageOrder.ts`, `messagePreview.ts`, `modalPreload.ts`, `tempId.ts`, `usernameLink.ts`.
 
 ## 21.7b Types & test setup
 
@@ -119,4 +119,4 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 
 ## 21.9 E2E (`e2e/`, 14 specs + global setup)
 
-`auth` (register/login), `chat` (2-page messaging), `profile` (name/bio), `security` (sessions), `settings` (emergency eject), `transport` (WebTransport latency + unsend, auto-skip when unsupported), `call` (coturn relay nyata, skip tanpa TURN), `deviceLinking` (QR), `recovery` (phrase restore), `regression` (burner/story/jebakan UI), `spqr` (ratchet v2 + rollback), `pqV2`, `pqBenchThrottle`, `ohttp` (jalur relay→gateway di stack terpisah, `playwright.ohttp.config.ts`), `privacyPassSync` (gate `PP_SYNC_REQUIRED=1` di stack yang sama), `global.setup` (DB+Redis reset). Run serially (`workers: 1`).
+`auth` (register/login), `chat` (2-page messaging), `profile` (name/bio), `security` (sessions), `settings` (emergency eject), `transport` (WebTransport latency + unsend, auto-skip when unsupported), `call` (real coturn relay, skip without TURN), `deviceLinking` (QR), `recovery` (phrase restore), `regression` (UI burner/story/trap), `spqr` (ratchet v2 + rollback), `pqV2`, `pqBenchThrottle`, `ohttp` (relay path→gateway in separate stack, `playwright.ohttp.config.ts`), `privacyPassSync` (gate `PP_SYNC_REQUIRED=1` in the same stack), `global.setup` (DB+Redis reset). Run serially (`workers: 1`).

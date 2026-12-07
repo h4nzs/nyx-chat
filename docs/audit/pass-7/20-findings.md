@@ -1,15 +1,15 @@
-# Pass 7 — Temuan baru
+# Pass 7 — New discoveries
 
-Temuan pass 1–6 tidak diulang; lihat `10-delta.md` §A–B. Semua temuan di bawah
-berasal dari modul KT klien yang dibaca pada pass ini.
+Pass findings 1–6 were not repeated; see `10-delta.md` §A–B. All findings below
+comes from the client's KT module which is read on this pass.
 
 ---
 
-## N7-01 (Medium, keyakinan tinggi) — kueri KT membocorkan kontak yang diverifikasi ke server
+## N7-01 (Medium, high confidence) — KT queries leak verified contacts to the server
 
-**Ringkas.** Setiap verifikasi kontak mengirim **search key kontak itu** ke
-server NYX sendiri, sebagai parameter GET pada origin yang sama, lewat `api()`
-ber-cookie — bukan lewat OHTTP/PIR:
+**Concise.** Each contact verification sends **search key for that contact** to
+NYX server itself, as a GET parameter on the same origin, via `api()`
+cookies — not via OHTTP/PIR:
 
 ```ts
 // web/src/lib/ktBundleProof.ts:351-362
@@ -21,45 +21,45 @@ async function defaultFetchProof(query: KtProofQuery): Promise<KtProof> {
 ```
 
 `searchKey = 0x75 || Argon2id(username)` (`ktBundleProof.ts:214-222`,
-`ktSubject.ts` baris 6), jadi `hash` di URL **adalah** `usernameHash` kontak.
-`/api/keys/kt/*` diteruskan server ke `KT_QUERY_URL`, tetapi permintaannya sudah
-melewati server NYX lebih dulu (dan URL-nya bisa tercatat di log/proxy).
+`ktSubject.ts` line 6), so `hash` in the URL **is** contact `usernameHash`.
+`/api/keys/kt/*` forwarded the server to `KT_QUERY_URL`, but the request has already been made
+passes through the NYX server first (and the URL can be recorded in the log/proxy).
 
-**Dampak.** Server (atau siapa pun yang membaca log akses/query) belajar, per
-verifikasi: "sesi ini memeriksa kontak dengan username-hash X". Rangkaian
-permintaan itu **merekonstruksi social graph** — tepat hal yang klaim privasi
-NYX katakan tidak bisa dilakukan server. Server tidak perlu menyimpan pesan;
-cukup mencatat pasangan `(sesi/IP, hash)` dari query KT.
+**Impact.** The server (or anyone reading the access log/query) learns, per
+verify: "this session checks contacts with username-hash X". Network
+The request **reconstructs the social graph** — exactly what privacy claims do
+NYX said the server couldn't do it. The server does not need to store messages;
+simply log the pair `(sesi/IP, hash)` from the KT query.
 
-**Kenapa belum tertutup.** `api()` memakai cookie sesi + CSRF, jadi permintaan
-ini terautentikasi penuh dan dapat dikaitkan ke akun. OHTTP hanya dipakai jalur
-grup (`VITE_OHTTP_ENABLED`), tidak untuk KT. `last` juga membocorkan ukuran
-pohon yang dipegang klien.
+**Why isn't it closed yet.** `api()` uses session cookies + CSRF, so it's a request
+it is fully authenticated and can be linked to an account. OHTTP only uses lines
+group (`VITE_OHTTP_ENABLED`), not for KT. `last` also leaked sizes
+tree held by the client.
 
-**Perbaikan (bukan breaking untuk format wire).** Rute KT adalah kandidat alami
-untuk pembungkusan yang sudah ada: kirim `GET /api/keys/kt/search` lewat relay
-OHTTP dengan token scoped (seperti `POST /api/pir/query`), atau minimal pindahkan
-hash ke **body POST** agar tidak masuk log URL — itu tidak menyembunyikan dari
-server, tetapi menghilangkan lapisan log/proxy. Anonimitas penuh butuh OHTTP/PIR.
+**Fixed (not breaking for wire format).** The KT route is a natural candidate
+for existing packaging: send `GET /api/keys/kt/search` via relay
+OHTTP with a scoped token (like `POST /api/pir/query`), or at least move it
+hash to **body POST** to avoid logging the URL — it doesn't hide from
+server, but removes the log/proxy layer. Full anonymity requires OHTTP/PIR.
 
-**Test yang menangkapnya.** Unit: `defaultFetchProof`/`fetchProof` yang disuntik
-tidak boleh menghasilkan URL yang memuat hash mentah (mis. harus lewat adapter
-OHTTP); atau tes kontrak route bahwa query hash hanya diterima di body.
+**Test caught it.** Unit: injected `defaultFetchProof`/`fetchProof`
+must not generate URLs containing raw hashes (e.g. must pass through an adapter
+OHTTP); or route contract tests that hash queries are only accepted in the body.
 
 ---
 
-## N7-02 (Medium, keyakinan tinggi) — kunci indeks `ktMonitoring` membatalkan alasan sealing
+##N7-02 (Medium, high confidence) — index lock `ktMonitoring` cancels sealing reason
 
-**Ringkas.** Nilai bukti di `ktMonitoring` di-seal `ENC1:`, dengan alasan eksplisit
-"IndexedDB tidak boleh menyimpan tree head/monitoring data dalam bentuk terbaca,
-karena keduanya mengungkap kontak mana yang dimonitor" (`db.ts:196-201`). Tetapi
-**primary key-nya plaintext** dan justru berisi identitas kontak:
+**Concise.** Proof value in `ktMonitoring` is sealed `ENC1:`, for explicit reasons
+"IndexedDB may not store tree head/monitoring data in readable form,
+because both reveal which contacts are being monitored” (`db.ts:196-201`). But
+**The primary key is plaintext** and actually contains the contact's identity:
 
 ```ts
 // web/src/lib/db.ts:199-201
  * mengungkap kontak mana yang dimonitor. `searchKeyHex` sengaja plaintext:
  * ia sudah hash 32 byte (tidak reversible), dan ia satu-satunya kunci indeks.
-searchKeyHex: string; // PK (hex dari search key)
+searchKeyHex: string; // PK (hex of search key)
 ```
 
 ```ts
@@ -67,30 +67,30 @@ searchKeyHex: string; // PK (hex dari search key)
 * Search key log dari usernameHash base64url 32 byte: `0x75 || hash`.
 ```
 
-`searchKeyHex` = `75` + `Argon2id(username)` dalam hex. Argon2id klien memakai
-**parameter publik dan salt statis** (komentar register di `auth.ts` bagian
-`usernameHash`: "parameternya publik & salt-nya statis"), sehingga "tidak
-reversible" tidak sama dengan "tidak bisa dienumerasi": untuk daftar kandidat
-username, penyerang menghitung Argon2id sekali per kandidat lalu membandingkan
-dengan baris yang ada.
+`searchKeyHex` = `75` + `Argon2id(username)` in hex. Argon2id clients use
+**public parameters and static salt** (comment register in `auth.ts` section
+`usernameHash`: "parameters are public & salt is static"), so "no
+reversible" is not the same as "non-enumerable": for a list of candidates
+username, the attacker calculates the Argon2id once per candidate and then compares
+with existing lines.
 
-**Dampak.** Dump IndexedDB **tanpa masterSeed** (mis. profil browser yang
-tersalin, backup disk, ekstensi jahat) tetap mengungkap himpunan kontak yang
-diverifikasi user — persis kebocoran yang dicegah dengan menyeal tree head.
-Biayanya satu Argon2id per kandidat, bukan per baris, jadi pemeriksaan bertarget
+**Impact.** Dump IndexedDB **without masterSeed** (e.g. browser profile that
+copied, disk backups, malicious extensions) still reveal the set of contacts
+user verified — exactly the leaks that are prevented by sealing the tree head.
+It costs one Argon2id per candidate, not per row, so the check is targeted
 murah.
 
-**Perbaikan.** Jadikan PK = `HMAC(kunci turunan masterSeed, searchKey)` (hex),
-simpan `searchKey` hanya di dalam nilai ter-seal. Deterministik → lookup tetap
-O(1), tetapi dump tanpa seed tidak bisa membandingkan apa pun. Alternatif: PK
-acak + indeks pencarian di dalam nilai ter-seal (perlu baca semua baris, tidak
-layak untuk ratusan kontak).
+**Fix.** Make PK = `HMAC(kunci turunan masterSeed, searchKey)` (hex),
+store `searchKey` only in sealed values. Deterministic → fixed lookup
+O(1), but a seedless dump can't compare anything. Alternative: PK
+random + search index inside sealed value (need to read all rows, no
+worth hundreds of contacts).
 
-**Catatan.** Ini bukan regresi pass ini; modul KT klien baru pertama kali dibaca.
+**Note.** This is not a regression of this pass; the new client's KT module is read for the first time.
 
 ---
 
-## N7-03 (Low, keyakinan tinggi) — dokumen `ktMonitoring` menyatakan modul belum dipakai produksi
+## N7-03 (Low, high confidence) — document `ktMonitoring` states the module has not been used in production
 
 ```ts
 // web/src/lib/ktMonitoring.ts:27-30
@@ -98,32 +98,32 @@ layak untuk ratusan kontak).
  * (`docs/34` §34.6 poin 1) sehingga belum ada state yang terisi di lapangan; …
 ```
 
-Kenyataannya `App.tsx:409-417` mengimpor `startKtMonitorLoop` **dan**
-`monitorKeyTransparency`, menjalankannya 30 detik setelah app siap lalu tiap 6
-jam. `checkBundleAgainstKeyTransparency` juga menulis state lewat `saveKtState`.
-Pola drift yang sama dengan N5-02 (berkas kripto menyatakan fitur mati): reviewer
-berikutnya bisa melewatkan seluruh jalur ini.
+In fact `App.tsx:409-417` imports `startKtMonitorLoop` **and**
+`monitorKeyTransparency`, run it 30 seconds after the app is ready and then every 6
+hour. `checkBundleAgainstKeyTransparency` also writes state via `saveKtState`.
+Same drift pattern as N5-02 (crypto file says feature is off): reviewer
+the next time you can skip this entire path.
 
-**Perbaikan.** Ganti paragraf dengan status sebenarnya + rujuk `App.tsx` dan
+**Fixed.** Replace paragraph with actual status + reference `App.tsx` and
 `docs/34` §34.6 poin 2.
 
 ---
 
-## N7-04 (UNVERIFIED) — state KT tidak ter-scope per akun; pembersihnya tidak punya pemanggil
+## N7-04 (UNVERIFIED) — KT state is not scoped per account; the cleaner doesn't have a caller
 
-`clearKtStates()` (`ktMonitoring.ts:274`) dan `clearKtConfigPin()`
-(`ktConfigPin.ts:144`) **tidak dipanggil di mana pun** di `web/src` (grep; hanya
-definisi). `nukeProtocol.executeLocalWipe` hanya memanggil `clearKtGossip`
-(`nukeProtocol.ts:76-77`) lalu menghapus seluruh IndexedDB, jadi wipe penuh aman.
-Yang belum saya buktikan: apakah **logout biasa** (tanpa wipe) menghapus
+`clearKtStates()` (`ktMonitoring.ts:274`) and `clearKtConfigPin()`
+(`ktConfigPin.ts:144`) **not called anywhere** in `web/src` (grep; only
+definition). `nukeProtocol.executeLocalWipe` just calls `clearKtGossip`
+(`nukeProtocol.ts:76-77`) then deletes the entire IndexedDB, so a full wipe is safe.
+What I haven't proven yet: does **regular logout** (without wipe) delete
 `NyxUnifiedDB`.
 
-Bila tidak: `loadKtStates()` membaca **semua** baris tanpa filter akun, sehingga
-akun B di perangkat yang sama akan mengirim search key kontak akun A ke layanan
-KT (`runKtMonitorOnce`), dan pin konfigurasi A tetap berlaku untuk B.
+Otherwise: `loadKtStates()` reads **all** rows without account filters, so
+account B on the same device will send account A's contact search key to the service
+KT (`runKtMonitorOnce`), and configuration pin A remains valid for B.
 
-**Yang akan memastikan.** Jalankan logout → login akun lain di profil browser
-yang sama, lalu periksa isi tabel Dexie `ktMonitoring`/`ktConfig`. Bila baris
-lama masih ada, ini menjadi temuan Medium (kebocoran lintas-akun). Bila logout
-memang menghapus DB, cukup hapus dua fungsi mati itu atau panggil keduanya di
-jalur logout sebagai pertahanan berlapis.
+**That will make sure.** Run logout → login another account in the browser profile
+the same thing, then check the contents of the Dexie table `ktMonitoring`/`ktConfig`. When row
+It's been around for a long time, this is a Medium discovery (cross-account leak). When logged out
+does delete the DB, just delete those two dead functions or call them both on
+logout path as a layered defense.

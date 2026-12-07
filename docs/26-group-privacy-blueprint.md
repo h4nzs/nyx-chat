@@ -394,20 +394,20 @@ X25519, ChaCha20-Poly1305 option present) — only the group key-management arch
 
 ### 26.8.4 Future: token epochs + anonymous sync (design only, 2026-10-24)
 
-**Status update 2026-10-25 — poin 1, 2, dan 4 SUDAH di kode; poin 3 tetap
-fail-closed tanpa issuer.** Detail lengkap: `docs/37` (37.2, 37.3, §37.9). Yang
-sudah jalan: token grup ber-epoch + TTL/hash-at-rest (`utils/groupTokens.ts`),
-`POST /api/groups/sync` tanpa cookie/JWT (dipasang sebelum lapisan CSRF),
-mailbox grup pengganti graf distribusi kunci, Privacy Pass (token acak +
-komitmen, `docs/43` §43.4.1; blind RSA dihapus 2026-11-27) untuk anti-abuse
-sync, OHTTP termasuk relay proses terpisah (opsional), rotasi epoch
-terjadwal 24 jam/500 pesan plus rotasi manual admin, dan verifier credential
-biner yang menolak semuanya sampai operator memasang suite (allowlist kosong).
-Yang **belum**: issuer PQ (spike BRaccoon ditutup, `docs/37` §37.9) dan
-revocation per-anggota (masih epoch-wide). Jangan menghidupkan blind RSA lagi.
+**Status update 2026-10-25 — points 1, 2, and 4 ALREADY coded; point 3 remains
+fail-closed without issuer.** Full details: `docs/37` (37.2, 37.3, §37.9). What is
+already running: epoch group token + TTL/hash-at-rest (`utils/groupTokens.ts`),
+`POST /api/groups/sync` without cookies/JWT (installed before CSRF layer),
+key distribution graph surrogate group mailbox, Privacy Pass (random token +
+commitment, `docs/43` §43.4.1; blind RSA removed 2026-11-27) for anti-abuse
+sync, OHTTP including separate process relay (optional), epoch rotation
+scheduled 24 hours/500 messages plus admin manual rotation, and credential verifier
+binary that denies everything until the operator installs the suite (empty allowlist).
+What **not yet**: issuer PQ (spike BRaccoon closed, `docs/37` §37.9) and
+per-member revocation (still epoch-wide). Do not turn on the RSA blind again.
 
-Teks di bawah adalah desain awal 2026-10-24; angka/klaim di dalamnya sudah
-digantikan oleh `docs/37` bila berbeda.
+The text below is the initial design 2026-10-24; the numbers/claims in it already
+replaced by `docs/37` if different.
 
 **Status asli (2026-10-24): not implemented.** This is the agreed direction for the next group-privacy
 step, not a commitment to a credential primitive. Order matters: token epochs →
@@ -531,16 +531,16 @@ load is itself a privacy property; relaxing it amplifies traffic signatures).
 
 ### 26.9.4 Non-negotiables
 
-- Yang dipertahankan adalah **properti**: padding 8 KB, `ENC1:`, envelope XChaCha, skema
-  `tempId` — bukan versi byte tertentu (`docs/38`, `docs/43`).
+- Retained are **properties**: 8 KB padding, `ENC1:`, XChaCha envelope, schema
+  `tempId` — not a specific byte version (`docs/38`, `docs/43`).
 - Rate limits and payload validation do **not** loosen with capacity — predictable,
   uniform load is a privacy feature; easing it increases DoS surface and makes
   traffic analysis easier, not harder.
 - Any new batching/jitter/cover-traffic feature must be **opt-in per group** first
   (maximum-privacy mode), measured for battery/latency, then default-on only with
-  evidence it does not hurt UX. `docs/35` Fase 3 menambahkan satu pengecualian yang
-  disengaja: **chat 1:1 boleh opt-in** (default tetap mati), dengan syarat cover
-  tidak pernah memulai sesi baru — DM tanpa riwayat tidak dikirimi cover.
+prove it doesn't hurt UX. `docs/35` Phase 3 adds one exception which is
+  intentional: **1:1 chat may be opt-in** (default remains off), provided cover
+  never starts a new session — DMs without history are not sent covers.
 
 ## 26.10 Cover traffic (T4) — detailed design
 
@@ -622,11 +622,11 @@ Per group with M active members at λ=0.5/min, 8KB padded envelope:
   **[implemented]** Cover-traffic toggle in Group Info (CoverTrafficCard) with the
   ~5.6 MB/day estimate shown before enabling; ephemeral receipts and
   batched/jittered release remain future additions to the bundle.
-  **[implemented 2026-10-20, docs/35 Fase 3]** Toggle yang sama tersedia untuk
-  **chat 1:1** lewat panel info kontak (`DirectCoverTrafficCard`).
-  `sendCoverTraffic` kini memakai `coverTargetAllowed()`: grup dan burner tetap
-  boleh, DM hanya bila sudah punya pesan nyata (`lastMessage`) — cover tidak boleh
-  menjadi pemicu handshake/percakapan baru.
+**[implemented 2026-10-20, docs/35 Phase 3]** The same toggle is available for
+  **chat 1:1** via contact info panel (`DirectCoverTrafficCard`).
+  `sendCoverTraffic` now uses `coverTargetAllowed()`: fixed group and burner
+  OK, DM only if you have a real message (`lastMessage`) — no covers
+  be the trigger for a new handshake/conversation.
 - Show the honest per-group data estimate before enabling; no silent data burn.
 - Burner groups: **Maximum by default** (per Q5 — burners inherit everything from
   day one, no fallback paths).

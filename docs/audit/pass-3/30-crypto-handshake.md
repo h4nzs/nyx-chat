@@ -1,12 +1,12 @@
-# Pass 3 — Verifikasi fokus: crypto worker & handshake
+# Pass 3 — Focus verification: crypto worker & handshake
 
-Area ini **belum pernah dibaca** pada pass 1 dan pass 2 (keduanya menyatakan
-begitu di `00-scope.md` masing-masing). Yang diperiksa: handshake X3DH v2
-(X-Wing + ML-DSA-65), derivasi kunci sesi, AEAD, state Double Ratchet di worker,
-dan jalur distribusi kunci sesi. Bukan yang diperiksa: Rust SPQR, WASM KT, dan
-implementasi primitif di `packages/shared`.
+This area is **unread** on pass 1 and pass 2 (both states
+so in `00-scope.md` respectively). What to check: X3DH v2 handshake
+(X-Wing + ML-DSA-65), session key derivation, AEAD, Double Ratchet state in worker,
+and session key distribution paths. Not checked: Rust SPQR, WASM KT, and
+primitive implementation in `packages/shared`.
 
-## 1. Transkrip handshake mengikat identitas dan semua ciphertext — OK
+## 1. Handshake transcript binds identity and all ciphertext — OK
 
 `packages/shared/src/pqHandshake.ts:154-173`:
 
@@ -16,94 +16,94 @@ return concatLengthPrefixed([
 ])
 ```
 
-- Kedua identitas masuk transkrip, ditambah panjang tetap per field
-  (`concatLengthPrefixed`) sehingga tidak ada ambiguitas penyambungan.
-- Ditandatangani inisiator dengan domain `PQ_V2_DOMAINS.HANDSHAKE`
-  (`crypto.worker.ts:918-925`), diverifikasi penerima **sebelum** decapsulation
-  (`:950-955`, dan idem di jalur regenerate `:1000-1005`), lalu `throw`.
-- Kontrol negatif sudah ada dan lulus di repo: kunci verifikasi lain ditolak,
-  ciphertext diubah ditolak (`x3dhOracleVectors.test.ts` — 9 tes, lulus pada pass
-  ini; two log baris "tanda tangan inisiator tidak sah" di stderr adalah kontrol
-  negatif yang memang diharapkan).
+- Both identities enter the transcript, plus a fixed length per field
+  (`concatLengthPrefixed`) so there is no connection ambiguity.
+- Signed by the initiator with domain `PQ_V2_DOMAINS.HANDSHAKE`
+  (`crypto.worker.ts:918-925`), verified receiver **before** decapsulation
+  (`:950-955`, and identical to the regenerate path `:1000-1005`), then `throw`.
+- Negative control already exists and passed in the repo: another verification key is rejected,
+  ciphertext changed rejected (`x3dhOracleVectors.test.ts` — 9 tests, passed on pass
+  this; two log line "invalid initiator signature" in stderr is control
+  expected negative).
 
-**Tidak ditemukan:** handshake tanpa verifikasi tanda tangan, verifikasi setelah
-decapsulation, atau transkrip tanpa kunci penerima.
+**Not found:** handshake without signature verification, verify after
+decapsulation, or transcript without recipient key.
 
-## 2. Tidak ada fallback ke v1 — OK
+## 2. No fallback to v1 — OK
 
 | Jalur | Perilaku | Bukti |
 |---|---|---|
 | Derivasi penerima | `if (handshakeVersion !== 2) throw` | `crypto.ts:3225-3228` |
-| Penyimpanan kunci sesi | payload non-JSON-X3DH ditolak dengan `return` | `crypto.ts:3560-3563` |
-| Inisiasi | throw tanpa `pqIdentityKey`/`pqSignature`/`signingKeyV2` | `crypto.ts:3136-3138, 3180-3186` |
-| Blob ber-OTPK tanpa kunci lokal | throw, bukan derivasi "kunci lain" | `crypto.worker.ts:966-970` — dikunci tes (`x3dhOracleVectors.test.ts`) |
+| Session key storage | non-JSON-X3DH payload rejected with `return` | `crypto.ts:3560-3563` |
+| Initiation | throw without `pqIdentityKey`/`pqSignature`/`signingKeyV2` | `crypto.ts:3136-3138, 3180-3186` |
+| OTPKed blob without local key | throw, not the "other key" derivation | `crypto.worker.ts:966-970` — locked test (`x3dhOracleVectors.test.ts`) |
 
-Konsisten dengan klaim PQ-only di `docs/04` dan tidak ada jalur diam-diam ke
+Consistent with the PQ-only claim on `docs/04` and no stealth path to
 `crypto_box_seal`.
 
 ## 3. Nonce & AEAD — OK
 
-- `xchacha_seal`/`xchacha_open` memakai envelope kanonik `nonce(24)||ct`,
-  base64url, kunci `memzero` di `finally` (`crypto.worker.ts:820-842`).
-- `pq_box_seal_v2` membuat nonce acak **per panggilan** (`:858`) dan
-  menghapusnya setelah dipakai (`:863`).
-- `dr_ratchet_encrypt` mengambil message key dari `kdfChain(CKs)` lalu nonce acak
-  24 byte per pesan (`:1681-1688`); tidak ada nonce turunan counter yang bisa
-  bertabrakan antar pesan.
-- Padding 8 KB tetap (`padBuffer`, `:1691-1694`) → ukuran tidak membocorkan isi.
+- `xchacha_seal`/`xchacha_open` uses the canonical envelope `nonce(24)||ct`,
+  base64url, key `memzero` in `finally` (`crypto.worker.ts:820-842`).
+- `pq_box_seal_v2` creates a random nonce **per call** (`:858`) and
+  delete it after use (`:863`).
+- `dr_ratchet_encrypt` takes message key from `kdfChain(CKs)` then random nonce
+  24 bytes per message (`:1681-1688`); no counter derived nonce can
+  collision between messages.
+- Fixed 8 KB padding (`padBuffer`, `:1691-1694`) → size does not leak content.
 
-**Tidak ditemukan:** nonce statis, nonce dari `Date.now`, atau enkripsi tanpa
+**Not found:** static nonce, nonce of `Date.now`, or no encryption
 AEAD.
 
-## 4. Zeroization — OK dengan satu catatan
+## 4. Zeroization — OK with one note
 
-Material kunci dihapus di `finally`: seed turunan & private key identitas
+Key material removed in `finally`: derived seed & identity private key
 (`:728-741`), shared secret KEM (`:855-857`, `:881-887`), state ratchet
-(`:1703-1713`), OTPK hasil regenerate (`:1030-1036`).
+(`:1703-1713`), regenerated OTPK (`:1030-1036`).
 
-Catatan: `mlDsaSign`/`mlDsaVerify` menerima `Uint8Array` yang **disalin** dari
+Note: `mlDsaSign`/`mlDsaVerify` accepts `Uint8Array` which was **copied** from
 `signingV2.secretKey` (`:921-922`, `new Uint8Array(mySigningV2.secretKey)`) —
-salinan itu tidak di-`memzero`. Jejaknya kecil (salinan sementara, GC) dan sama
-untuk semua pemakaian ML-DSA di repo, jadi saya catat sebagai **Info**, bukan
-temuan: menambahkan `memzero` pada salinan itu murah, tetapi bukan kebocoran
-yang dapat dibuktikan.
+the copy is not `memzero`. The traces are small (temporary copy, GC) and the same
+for all ML-DSA usage in the repo, so I recorded it as **Info**, right
+finding: adding `memzero` to the copy is cheap, but not a leak
+which can be proven.
 
-## 5. Pengikatan `signingKeyV2` payload ke bundle peer — OK
+## 5. Binding of `signingKeyV2` payload to peer bundle — OK
 
-Vektor serangan F-11 (penyerang memasang kunci verifikasi miliknya sendiri di
-payload) ditutup di dua jalur, keduanya membaca bundle peer lalu membandingkan:
+F-11 attack vector (attacker installs his own verification key in
+payload) is closed in two paths, both reading the peer bundle and then comparing:
 
-- jalur pesan: `messagePipeline.ts:361-367` → `initiatorV2KeyMismatch` → `throw`
+- message path: `messagePipeline.ts:361-367` → `initiatorV2KeyMismatch` → `throw`
   (`:395-397`);
 - jalur sinkronisasi offline `session:new_key`: `crypto.ts:3515-3532` → `throw`.
 
-Setelah itu kunci hanya dipasang bila derivasi X3DH v2 berhasil
-(`crypto.ts:3419-3421` → `storeSessionKeySecurely`). Jadi
-`storeReceivedSessionKey` **tidak** memasang kunci buta — klaim pass 2 benar.
+After that the key is only installed if the X3DH v2 derivation is successful
+(`crypto.ts:3419-3421` → `storeSessionKeySecurely`). So
+`storeReceivedSessionKey` **does** install blind lock — pass 2 claim is correct.
 
-## 6. Bukti peserta & view-once — mekanismenya benar, sumbernya lemah
+## 6. Participant & view-once evidence — the mechanism is correct, the source is weak
 
-`MessageViewOnceOpen`/`MessageViewOnceRecipient` menyimpan
-`conversationScopedTag(conversationId, userId)` (HMAC ber-pepper), bukan userId
-(`schema.prisma:370-407`) — dump DB tidak menyebut siapa membuka apa, dan
-dokumen tidak melebih-lebihkan. Perhitungan "semua sudah membuka" memakai
-`count(open) >= count(recipient)` dengan daftar penerima yang **disaring**
-`filterConversationParticipants` dan pengirim dibuang
-(`viewOnceRecipients.ts:78-118`), jadi klien tidak bisa memicu penghapusan dini
-dengan menghilangkan anggota — relay dan daftar memakai sumber yang sama.
+`MessageViewOnceOpen`/`MessageViewOnceRecipient` save
+`conversationScopedTag(conversationId, userId)` (peppered HMAC), not userId
+(`schema.prisma:370-407`) — DB dump doesn't say who opened what, and
+the document does not exaggerate. The calculation "all is unlocked" is wearing
+`count(open) >= count(recipient)` with **filtered** recipient list
+`filterConversationParticipants` and sender are discarded
+(`viewOnceRecipients.ts:78-118`), so clients cannot trigger early deletion
+by eliminating members — relay and register use the same source.
 
-Yang lemah bukan mekanismenya melainkan **sumber bukti keanggotaan**: satu dari
-tiga sumber (`SessionKey`) dapat ditulis klien. Itu N3-01 di `20-findings.md`;
-tanpa perbaikan itu, REG-1 secara teknis berfungsi untuk pengguna sah tetapi
-tidak tahan terhadap pengguna terautentikasi yang menyalahgunakan API.
+What is weak is not the mechanism but the **source of evidence of membership**: one of
+three sources (`SessionKey`) are client writable. That's N3-01 in `20-findings.md`;
+without that fix, REG-1 technically works for authorized users but
+not resistant to authenticated users abusing the API.
 
-## 7. Ringkas: apa yang tidak saya periksa
+## 7. Concise: what I didn't check
 
-- `packages/spqr-wasm` (Rust) dan `spqrRatchet.ts` — braid SPQR tidak diaudit
-  pada pass ini.
-- Verifikasi KT di WASM dan konsistensi anchor; N3-04 menandai bagian yang
-  **belum terbukti**, bukan bagian yang terbukti salah.
-- Aritmetika ML-DSA/X-Wing di `packages/shared` (dipakai sebagai primitif).
-- Kebocoran kunci ke thread utama lewat payload `postMessage` secara menyeluruh:
-  `dr_ratchet_encrypt` mengembalikan `mk` ke pemanggil (`:1710`), yang memang
-  dibutuhkan jalur pesan; saya tidak menelusuri seluruh pemanggil `mk`.
+- `packages/spqr-wasm` (Rust) and `spqrRatchet.ts` — unaudited SPQR braid
+  on this pass.
+- Verify KT in WASM and anchor consistency; N3-04 marks the section
+  **not proven**, not the part that has been proven wrong.
+- ML-DSA/X-Wing arithmetic in `packages/shared` (used as primitive).
+- Entire lock leak to main thread via payload `postMessage`:
+  `dr_ratchet_encrypt` returns `mk` to the caller (`:1710`), which indeed
+  message path required; I didn't trace all the callers of `mk`.

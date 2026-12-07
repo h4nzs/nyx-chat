@@ -68,7 +68,7 @@ pnpm --filter nyx-web exec playwright test --project=chromium   # E2E (needs sta
 
 ## 2.5 Toolchain quirks
 
-- **Lint = oxlint** (Rust; tidak terikat versi TypeScript), satu-satunya linter di repo. ESLint dihapus sepenuhnya 2026-10-15 (config + devDependency + direktif) karena `typescript-eslint` menolak TS 7.0 — jangan dihidupkan kembali. Jalankan `pnpm run lint`; rule level `error` dan kategori `correctness` **blocking** (harus 0 temuan), sisa `no-unused-vars` sengaja `warn`. Direktif penekan: `// oxlint-disable-next-line <rule>` tepat di atas baris kode yang disasar.
+- **Lint = oxlint** (Rust; not tied to TypeScript version), the only linter in the repo. ESLint completely removed 2026-10-15 (config + devDependency + directive) because `typescript-eslint` rejected TS 7.0 — do not revive. Run `pnpm run lint`; rule level `error` and category `correctness` **blocking** (must be 0 findings), the remaining `no-unused-vars` is deliberately `warn`. Suppress directive: `// oxlint-disable-next-line <rule>` directly above the targeted line of code.
 - **TypeScript is strict** in every package, including `noUncheckedIndexedAccess` (web, server, shared) — array/record indexing yields `T | undefined`.
 - **Jest is dead** — server tests use `node:test` via `tsx` (files are listed explicitly in `server/package.json` `test` script).
 - **Zod 4 must run jitless** (no `eval`) because prod CSP has no `unsafe-eval`. The flag is set by direct mutation of `globalThis.__zod_globalConfig.jitless` in `packages/shared/src/schemas.ts` and `web/src/zodSetup.ts` — never via `zod.config()` (it gets tree-shaken in production builds).
@@ -87,9 +87,9 @@ CSRF_SECRET=<random>
 NODE_ENV=development
 
 # web/.env
-# Relatif (kosong) = origin sendiri lewat proxy Vite/nginx. Absolut hanya untuk
-# dev yang menembak API langsung; bila aplikasi disajikan nginx, CSP
-# `connect-src 'self'` memblokir localhost:4000 dan cookie terpecah antar-host.
+# Relative (empty) = origin itself via Vite/nginx proxy. Absolute only for
+# dev that fires live APIs; when the application is served by nginx, CSP
+# `connect-src 'self'` blocks localhost:4000 and cookies are split between hosts.
 VITE_API_URL=http://localhost:4000
 VITE_TRANSPORT_URL=http://localhost:33333
 VITE_TRANSPORT_CERT_HASH=<from sidecar banner>

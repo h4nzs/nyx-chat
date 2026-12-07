@@ -1,17 +1,17 @@
-# Pass 11 — Temuan baru
+# Pass 11 — New finds
 
-Temuan pass 1–10 tidak diulang; lihat `10-delta.md`. Semua bukti di bawah berasal
-dari kode yang dibaca **dan** dijalankan pada pass ini.
+Pass 1–10 findings were not repeated; see `10-delta.md`. All the evidence below is from
+of the code that is read **and** executed on this pass.
 
 ---
 
-## N11-01 (Low, keyakinan tinggi) — dua tes arsip era braid gagal: suite web merah
+##N11-01 (Low, high confidence) — two braid era archive tests failed: red web suite
 
-**Ringkas.** `saveSpqrState` sekarang default `advanced: false`
-(`web/src/lib/spqrState.ts:167-176`), dan `rotateSpqrStateForNewSession` hanya
-mengarsipkan era yang `advanced` (`:331-360`). Commit `0c337be9` memperbarui
-fixture `spqrState.test.ts` (menambah `advanced: true`) tetapi **tidak**
-memperbarui `spqrEraArchive.test.ts`, yang menulis state era tanpa penanda:
+**Concise.** `saveSpqrState` now defaults to `advanced: false`
+(`web/src/lib/spqrState.ts:167-176`), and `rotateSpqrStateForNewSession` only
+archive the era `advanced` (`:331-360`). Commit `0c337be9` updates fixture
+`spqrState.test.ts` (adding `advanced: true`) but **no** updated
+`spqrEraArchive.test.ts`, which writes the era state without markers:
 
 ```ts
 // web/src/lib/__tests__/spqrEraArchive.test.ts:138-140
@@ -20,7 +20,7 @@ await flushSpqrState(SESSION);
 await rotateSpqrStateForNewSession(SESSION);      // not archived: advanced === false
 ```
 
-**Bukti eksekusi.** `npx vitest run src/lib/__tests__` di HEAD:
+**Proof of execution.** `npx vitest run src/lib/__tests__` in HEAD:
 
 ```
 FAIL src/lib/__tests__/spqrEraArchive.test.ts > … > frame era lama ditolak state aktif, tetapi terbuka dari arsip era
@@ -35,67 +35,67 @@ Test Files  3 failed | 106 passed (109)
      Tests  4 failed | 943 passed (947)
 ```
 
-(Kedua kegagalan lain bukan dari commit ini: `clientVersion` gagal juga di
-`bfca57c7` — dibuktikan dengan worktree; `x3dhOracleInterop` timeout build Go
-dingin dan lulus sendiri dalam 11 dtk → N11-06.)
+(The other two failures were not from this commit: `clientVersion` failed also on
+`bfca57c7` — proven by worktree; `x3dhOracleInterop` Go build timeout
+cools and passes itself in 11 sec → N11-06.)
 
-**Dampak.** CI unit merah pada HEAD. Yang lebih penting: tes yang merah adalah
-**satu-satunya penjaga end-to-end** fitur arsip era (N5-01) — bila "diperbaiki"
-dengan menghapus asersi, tidak ada lagi yang membuktikan pesan v2 era lama bisa
-dibaca setelah rotasi X3DH.
+**Impact.** CI of red units on HEAD. What's more important: the red test is
+**sole end-to-end custodian** era archive feature (N5-01) — when "fixed"
+by removing the assertion, there is nothing left to prove the old v2 message is possible
+read after X3DH rotation.
 
-**Perbaikan.** Tandai state yang mewakili era ber-lalu-lintas dengan
-`advanced: true` (itu yang ditulis `utils/crypto.ts` di produksi), lalu tambah
-kasus yang benar-benar mengunci perilaku baru: era baru **tanpa** pesan tidak
-menambah slot arsip. Jangan melonggarkan asersi panjang arsip.
+**Fixed.** Mark the state that represents the traffic era with
+`advanced: true` (that's what `utils/crypto.ts` is written in production), then add
+the case that really locks in the new behavior: a new era of **no** messages is not
+add archive slots. Don't relax file length assertions.
 
-**Test yang menangkapnya.** Kedua tes itu sendiri setelah diperbarui; jalankan
-`pnpm --filter nyx-web test` (bukan hanya lima berkas KT/SPQR seperti pass 10 —
-di situlah regresinya bersembunyi).
+**Test that catches it.** Both tests themselves after updating; run
+`pnpm --filter nyx-web test` (not just five KT/SPQR files like pass 10 —
+that's where the regression is hiding).
 
 ---
 
-## N11-02 (Low, keyakinan sedang-tinggi) — guard `advanced` inersia di produksi, dan default-nya mengarah ke kehilangan era
+##N11-02 (Low, medium-high confidence) — guard `advanced` is inertial in production, and its default leads to era loss
 
-**Ringkas.** N10-04 mengklaim bahwa sesi X3DH baru bisa lahir berulang tanpa
-pesan v2 dan karena itu menggeser arsip. Tetapi seluruh penulis state braid di
-produksi hanya dua, dan keduanya menandai kemajuan:
+**Concise.** N10-04 claims that new X3DH sessions can be born repeatedly without
+order v2 and therefore shift the archive. But all state writers braid in
+production of only two, and both marked progress:
 
 ```ts
-// web/src/utils/crypto.ts:470 (encrypt) dan :574 (decrypt)
+// web/src/utils/crypto.ts:470 (encrypt) and :574 (decrypt)
 await saveSpqrState({ sessionId, state, version: 'v2', advanced: true });
 ```
 
-`grep -rn "saveSpqrState(" web/src` → hanya dua hasil itu. Tidak ada jalur yang
-menyimpan "state awal era": state v2 baru dibuat setelah `encrypt`/`decrypt`
-berhasil (`crypto.ts:452-459`, `:519-527`). Akibatnya, di produksi setiap baris
-yang ada saat rotasi sudah `advanced`, sehingga `rotate` **selalu** mengarsipkan
-— persis perilaku sebelum N9-03. Churn yang diukur pass 10 berasal dari probe/tes
-yang menulis state awal secara langsung (probe itu meniru fixture, bukan
+`grep -rn "saveSpqrState(" web/src` → those two results only. There is no path
+saves "era start state": new v2 state created after `encrypt`/`decrypt`
+successful (`crypto.ts:452-459`, `:519-527`). As a result, in production every line
+existing during rotation is already `advanced`, so `rotate` **always** archives
+— exactly the behavior before N9-03. The churn measured in pass 10 comes from the probe/test
+which writes the initial state directly (the probe emulates the fixture, doesn't it
 `utils/crypto.ts`).
 
-**Dampak sekarang.** Nol: tidak ada era hilang, dan tidak ada slot terbuang.
-Yang menjadi masalah adalah arah default-nya. `advanced` default `false` berarti
-**pemanggil baru yang lupa menandai akan diam-diam membuang era lama**, yaitu
-kelas bug N5-01 (pesan tertunda lintas rotasi menjadi tidak terbaca permanen)
-kembali tanpa suara dan tanpa tes yang menangkapnya — tes arsip era justru
-merah pada HEAD (N11-01).
+**Current impact.** Zero: no lost eras, and no wasted slots.
+The problem is the default direction. `advanced` default means `false`
+**new summoners who forget to tag will silently discard the old era**, that is
+bug class N5-01 (cross-rotation pending messages become permanently unreadable)
+returned without a sound and without a test that caught it — an era archive test precisely
+red on HEAD (N11-01).
 
-**Perbaikan.** Balik default: `advanced` default `true` (konservatif = jangan
-buang era), dan pemanggil yang menulis state yang **belum maju** memakai flag
-eksplisit (mis. `fresh: true`) — satu-satunya pemanggil seperti itu saat ini
-tidak ada. Alternatif: hapus penanda dan ganti dengan pemeriksaan
-"era ini punya lalu lintas" yang dihitung dari data yang memang ada.
+**Fix.** Reverse default: `advanced` default `true` (conservative = don't
+waste era), and callers who write **not yet advanced** state use the flag
+explicit (e.g. `fresh: true`) — the only such caller currently
+nothing. Alternative: remove the marker and replace it with a check
+"this era has traffic" calculated from data that does exist.
 
-**Test.** Kasus "era tanpa lalu lintas tidak menambah slot" dan "era dengan
-lalu lintas tetap menggeser" di `spqrState.test.ts`, plus satu asersi bahwa
-`saveSpqrState` tanpa flag **tidak** membuat era terbuang.
+**Test.** The cases "era without traffic does not add slots" and "era with
+traffic keeps shifting" in `spqrState.test.ts`, plus one assertion that
+`saveSpqrState` without the flag **does** create a wasted era.
 
 ---
 
-## N11-03 (Info, keyakinan tinggi) — dokumentasi `docs/33` mengklaim hasil tes yang merah
+## N11-03 (Info, high confidence) — `docs/33` documentation claims a red test result
 
-**Ringkas.** Commit yang sama menulis:
+**Concise.** The same commit wrote:
 
 ```md
 <!-- docs/33-spqr-wasm.md:448-450 -->
@@ -104,25 +104,25 @@ slot; era yang maju tetap menggeser ke `[baru, lama]` dan penandanya ikut
 terbawa ke arsip.
 ```
 
-Dengan penanda `advanced`, dua era **tanpa pesan** menghasilkan **nol** slot
-(tidak ada yang diarsipkan) — dan itulah yang ditunjukkan kegagalan tes:
-`expected [] to have a length of 1`. Kalimat "satu slot" hanya benar bila era
-pertama sudah maju, yang bukan bunyi kalimatnya.
+With marker `advanced`, two **no message** eras result in **zero** slots
+(none archived) — and that's what the test failure indicates:
+`expected [] to have a length of 1`. The sentence "one slot" is only true if the era
+The first is advanced, which is not what the sentence says.
 
-**Dampak.** Dokumen kripto yang menyatakan perilaku lebih longgar/lebih ketat
-daripada kode adalah drift yang sudah pernah dilaporkan (N5-02) justru karena
-menyesatkan reviewer. Di sini ia juga menyembunyikan bahwa tes yang dirujuk
-sedang merah.
+**Impact.** Crypto documents stating looser/tighter behavior
+than the code is a drift that has already been reported (N5-02) precisely because
+misleading reviewers. Here it also hides that the test is referred to
+is red.
 
-**Perbaikan.** Koreksi angka (0 slot untuk era tanpa lalu lintas; 1 slot bila
-era sebelumnya maju) dan sebutkan tesnya dengan nama berkas + kasus, bukan
+**Fixed.** Correction of numbers (0 slot for no traffic era; 1 slot if
+previous era advanced) and mention the test with file name + case, not
 ringkasan bebas.
 
 ---
 
-## N11-04 (Info, keyakinan tinggi) — peringatan start relay bertentangan dengan instruksi selfhost
+## N11-04 (Info, high confidence) — relay start warning conflicts with selfhost instructions
 
-**Ringkas.** Relay mencetak, setiap kali start tanpa `OHTTP_TRUSTED_PROXIES`:
+**Compact.** Relay prints, every time it starts without `OHTTP_TRUSTED_PROXIES`:
 
 ```ts
 // server/src/ohttp/relay.ts:94-101
@@ -134,28 +134,28 @@ if (trustedProxies.length === 0) {
 }
 ```
 
-Sementara commit yang sama menetapkan bahwa untuk profil **selfhost** nilai itu
-harus **kosong** (`deploy/selfhost/README.md`, `verify-boot.sh` §9 yang
-menandai nilai non-loopback sebagai `bad`,
-`ops/systemd/nyx-ohttp-relay.env.example` mengisinya kosong). Jadi operator
-selfhost menerima satu baris log yang menyarankan mengubah nilai yang justru
-dikunci kosong oleh verifier — dan bila ia menuruti, tag per klien hilang untuk
-semua pengguna (efek yang sama dengan N10-02).
+While the same commit specifies that for the profile **selfhost** that value
+must be **blank** (`deploy/selfhost/README.md`, `verify-boot.sh` §9 which
+marking the non-loopback value as `bad`,
+`ops/systemd/nyx-ohttp-relay.env.example` fill in the blank). Become an operator
+selfhost receives one log line suggesting changing the exact value
+is locked blank by the verifier — and when it complies, the per-client tag is lost for
+all users (same effect as N10-02).
 
-**Dampak.** Kebingungan operasional; bukan bug keamanan. Nilai kosong adalah
-konfigurasi yang benar untuk profil utama repo ini.
+**Impact.** Operational confusion; not a security bug. An empty value is
+correct configuration for the main profile of this repo.
 
-**Perbaikan.** Cetak hanya bila target gateway bukan loopback, atau ubah pesan
-menjadi "kosong = benar untuk selfhost (nginx→relay loopback); isi CIDR hanya
-bila nginx di jaringan container". Pakai `console.log` untuk satu baris
-informasi memang tepat; yang salah isinya.
+**Fix.** Print only when target gateway is not loopback, or change message
+to "blank = true for selfhost (nginx→relay loopback); fill CIDR only
+when nginx is on a container network". Use `console.log` for one line
+the information is correct; the content is wrong.
 
 ---
 
-## N11-05 (Info, keyakinan tinggi) — CIDR IPv6 di `OHTTP_TRUSTED_PROXIES` diabaikan diam-diam
+##N11-05 (Info, high confidence) — IPv6 CIDR in `OHTTP_TRUSTED_PROXIES` is silently ignored
 
-**Ringkas.** `proxyMatches` hanya mendukung alamat persis dan CIDR **IPv4**;
-entri IPv6 ber-`/` selalu gagal cocok karena `ipv4ToInt` mengembalikan `null`:
+**Compact.** `proxyMatches` supports only **IPv4** exact addresses and CIDRs;
+IPv6 entries with `/` always fail to match because `ipv4ToInt` returns `null`:
 
 ```ts
 // server/src/ohttp/clientTag.ts:107-119
@@ -173,41 +173,41 @@ v6 exact ::1      -> 203.0.113.9     (header dipakai)
 untrusted peer    -> 198.51.100.20
 ```
 
-**Dampak.** Deployment yang menaruh nginx di jaringan container IPv6 dan mengisi
-`OHTTP_TRUSTED_PROXIES=fd00::/8` akan mendapat alamat nginx untuk semua klien —
-satu bucket bersama, tanpa error dan tanpa peringatan. `.env.example` dan
-`ops/systemd/*.env.example` memang menulis "CIDR IPv4", jadi ini keterbatasan
-yang terdokumentasi, bukan bug yang tersembunyi; risikonya adalah salah-setel
-diam-diam pada bentuk yang tampak sah.
+**Impact.** Deployment that puts nginx in an IPv6 container network and populates
+`OHTTP_TRUSTED_PROXIES=fd00::/8` will get nginx addresses for all clients —
+one shared bucket, no errors and no warnings. `.env.example` and
+`ops/systemd/*.env.example` does write "IPv4 CIDR", so this is a limitation
+documented, not hidden bugs; the risk is mis-setting
+quietly in a form that appears legitimate.
 
-**Perbaikan.** Dukung CIDR IPv6 (bandingkan `BigInt` dari alamat yang
-dinormalisasi), atau tolak entri IPv6 ber-`/` saat start dengan peringatan
-eksplisit sehingga salah-setel terlihat.
+**Fix.** Support IPv6 CIDR (compare `BigInt` from address
+normalized), or reject IPv6 entries with `/` at startup with a warning
+explicit so that mis-sets are visible.
 
 **Test.** `ohttpClientAddress(req('fd00::5'), { trustedProxies: ['fd00::/8'] })`
-harus mengembalikan nilai header; saat ini mengembalikan alamat soket.
+must return header value; currently returns a socket address.
 
 ---
 
-## N11-06 (Info, keyakinan sedang) — interop oracle timeout saat cache Go dingin
+## N11-06 (Info, medium confidence) — oracle interop timeout when Go cache is cold
 
-**Ringkas.** `x3dhOracleInterop.test.ts` memanggil `go run .` per kasus
-(`runOracle`, `execFileSync`). Pada mesin tanpa cache build Go, kompilasi
-`tools/dr-oracle` melewati batas bawaan Vitest 60 dtk:
+**Concise.** `x3dhOracleInterop.test.ts` calls `go run .` per case
+(`runOracle`, `execFileSync`). On a machine without a Go build cache, compile
+`tools/dr-oracle` passes Vitest's built-in limit of 60 sec:
 
 ```
 FAIL src/lib/__tests__/x3dhOracleInterop.test.ts > … > ratchet + AEAD dua arah
 Error: Test timed out in 60000ms.
 ```
 
-Dijalankan sendiri setelah cache hangat: **lulus dalam 10,95 dtk**.
+Running itself after warm cache: **passed in 10.95 sec**.
 
-**Dampak.** `pnpm --filter nyx-web test` merah pada clone/mesin bersih — persis
-kondisi yang membuat orang menambahkan `--exclude` atau menaikkan timeout secara
-global. CI utama tidak terkena karena job `dr-oracle` memisahkan langkah ini,
-tetapi suite unit biasa tampak gagal tanpa sebab kode.
+**Impact.** `pnpm --filter nyx-web test` red on clone/clean machine — exactly
+conditions that make people add `--exclude` or increase the timeout automatically
+global. The main CI is not hit because job `dr-oracle` separates this step,
+but the regular unit suite appears to fail without a cause code.
 
-**Perbaikan.** Naikkan timeout khusus tes itu (mis. 180 dtk) atau pra-bangun
-binary oracle (`go build -o`) sekali di `beforeAll`.
+**Fix.** Increase that test's specific timeout (e.g. 180 sec) or pre-build
+binary oracle (`go build -o`) once in `beforeAll`.
 
-**Test.** Tes itu sendiri pada mesin dengan cache kosong (`go clean -cache`).
+**Test.** Test itself on a machine with empty cache (`go clean -cache`).

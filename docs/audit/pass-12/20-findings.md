@@ -1,15 +1,15 @@
-# Pass 12 — Temuan baru
+# Pass 12 — New discoveries
 
-Temuan pass 1–11 tidak diulang; lihat `10-delta.md`. Bukti di bawah berasal dari
-kode yang dibaca **dan** dijalankan pada pass ini.
+Pass findings 1–11 were not repeated; see `10-delta.md`. The evidence below comes from
+code is read **and** executed on this pass.
 
 ---
 
-## N12-01 (Low, keyakinan tinggi) — validator `OHTTP_TRUSTED_PROXIES` menerima CIDR tanpa prefix sebagai `/0`
+## N12-01 (Low, high confidence) — validator `OHTTP_TRUSTED_PROXIES` receives CIDR without prefix as `/0`
 
-**Ringkas.** Validator yang ditambahkan untuk N11-05 memakai
-`Number(bitsRaw)`; `Number('')` adalah `0`, jadi entri yang berakhiran garis
-miring **tanpa angka** dianggap prefix sah `/0`:
+**Concise.** Validator added for N11-05 uses
+`Number(bitsRaw)`; `Number('')` is `0`, so the entry ends in the line
+italics **without numbers** is considered a valid prefix `/0`:
 
 ```ts
 // server/src/ohttp/clientTag.ts:182-196
@@ -18,10 +18,10 @@ const [baseRaw, bitsRaw] = entry.split('/');
 if (bitsRaw === undefined) return null;      // alamat persis
 const bits = Number(bitsRaw);                // '' → 0
 if (!Number.isInteger(bits) || bits < 0 || bits > max) { ... }
-return null;                                  // '10.0.0.0/' dinyatakan SAH
+return null;                                  // '10.0.0.0/' is declared VALID
 ```
 
-`proxyMatches` memperlakukan prefix `0` sebagai "cocok dengan semua":
+`proxyMatches` treats prefix `0` as "matches all":
 
 ```ts
 // server/src/ohttp/clientTag.ts:157,173
@@ -39,67 +39,65 @@ trailing slash v4 (10.0.0.0/) -> 203.0.113.9   ← header klien DIPERCAYA
 trailing slash v6 (fd00::/)   -> fd00::5       ← header klien DIPERCAYA
 ```
 
-**Mengapa berbahaya.** `OHTTP_TRUSTED_PROXIES` adalah satu-satunya pembeda
-antara "hop ini nginx" dan "hop ini klien". Dengan daftar yang efektif `/0`,
-`socket.remoteAddress` apa pun dianggap proxy tepercaya, sehingga
-`CF-Connecting-IP` kiriman klien dipakai apa adanya. Klien yang menjangkau relay
-langsung (bind Docker `0.0.0.0`, atau port relay terbuka) lalu dapat memilih tag
-baru di setiap request — persis lubang yang ditutup N10-03 dan alasan N10-02
-memakai bucket per tag. Bagi selfhost nilainya memang wajib kosong, tetapi
-profil Docker yang menulis `172.16.0.0/` (lupa angka prefix) tidak mendapat
-peringatan apa pun; validator yang seharusnya menangkap salah-setel justru
-meloloskannya.
+**Why it's dangerous.** `OHTTP_TRUSTED_PROXIES` is the only differentiator between
+"this hop is nginx" and "this hop is client". With effective list `/0`, Any
+`socket.remoteAddress` is considered a trusted proxy, so `CF-Connecting-IP` client
+shipment is used as is. Clients that reach the relay directly (bind Docker
+`0.0.0.0`, or open relay port) then can select the tag new in each request —
+exactly the hole that is closed N10-03 and the reason N10-02 uses bucket per tag.
+For selfhost the value must be empty, however the Docker profile that wrote
+`172.16.0.0/` (forgot prefix number) didn't get it any warnings; the validator is
+supposed to catch mis-sets instead passed it.
 
-**Catatan cakupan.** Perilaku `/0` ini sudah ada sebelum commit (bukan regresi
-baru); yang baru adalah klaim N11-05 bahwa "entri yang tidak bisa diparse
-dilaporkan per entri". Bentuk `x/` tidak bisa diparse tetapi lolos, jadi N11-05
-**tertutup sebagian**. Tes `server/tests/ohttp.test.ts:735-742` tidak menguji
-bentuk ini (hanya `/129`, `/33`, dan nama host).
+**Scope note.** This `/0` behavior existed before the commit (not a regression
+new); what is new is N11-05's claim that “unparsable entries
+reported per entry". The form `x/` cannot be parsed but passes, so N11-05
+**partially closed**. Test `server/tests/ohttp.test.ts:735-742` does not test
+this form (only `/129`, `/33`, and hostname).
 
-**Perbaikan.** Tolak `bitsRaw === ''` (dan lebih dari satu `/`) di
-`invalidTrustedProxyReason`, dan perlakukan prefix kosong sebagai entri tidak
-sah di `proxyMatches` — jangan pernah mengembalikan `true` untuk prefix yang
-tidak bisa diparse. Alternatif yang lebih aman: `proxyMatches` mengembalikan
-`false` bila `bitsRaw` kosong/bukan angka, sehingga salah-setel tidak pernah
+**Fix.** Reject `bitsRaw === ''` (and more than one `/`) in
+`invalidTrustedProxyReason`, and treat empty prefixes as no entries
+valid in `proxyMatches` — never return `true` for that prefix
+cannot be parsed. Safer alternative: `proxyMatches` returns
+`false` if `bitsRaw` is empty/not a number, so mis-setting is never
 memperluas kepercayaan.
 
-**Test yang menangkapnya.**
-`invalidTrustedProxyReason('10.0.0.0/')` harus mengembalikan alasan;
+**Test caught it.**
+`invalidTrustedProxyReason('10.0.0.0/')` should return reason;
 `ohttpClientAddress(req('203.0.113.9'), { trustedProxies: ['10.0.0.0/'] })`
-harus mengembalikan alamat soket, bukan header.
+should return the socket address, not the header.
 
-**Observed juga (Info, digabung).** Entri dengan garis miring ganda
-(`10.0.0.0/8/8`) diterima dan dieksekusi sebagai `/8` karena `split('/')` hanya
-mengambil dua bagian pertama — bentuk cacat lain yang tidak dilaporkan.
+**Observed also (Info, merged).** Double slash entries
+(`10.0.0.0/8/8`) is received and executed as `/8` because `split('/')` is only
+took the first two parts — another form of unreported defect.
 
 ---
 
-## N12-02 (Info, keyakinan tinggi) — perbaikan `clientVersion` hanya ada di working tree; HEAD masih merah
+## N12-02 (Info, high confidence) — fix `clientVersion` only in working tree; HEAD is still red
 
-**Ringkas.** Dua berkas belum di-commit memperbaiki kegagalan pre-existing yang
-dilaporkan pass 11:
+**Concise.** Two uncommitted files fix a pre-existing failure
+reported pass 11:
 
-- `web/src/lib/api.ts:158-171` — `getCsrfToken` melaporkan body 426 ke
-  `reportClientVersionRejection` sebelum melempar;
-- `web/src/lib/__tests__/clientVersion.test.ts` — mock `json()` pada respons
-  error + dua tes yang membedakan jalur CSRF.
+- `web/src/lib/api.ts:158-171` — `getCsrfToken` reports body 426 to
+  `reportClientVersionRejection` before throwing;
+- `web/src/lib/__tests__/clientVersion.test.ts` — mock `json()` in response
+  error + two tests that differentiate CSRF paths.
 
 **Bukti eksekusi.**
 
-- Dengan perubahan working tree: `vitest run` **seluruh suite 1136/1136 lulus**
-  (137 berkas), termasuk `clientVersion.test.ts` 15/15.
-- Tanpa perubahan itu (HEAD `666f37c5`, kode `getCsrfToken` masih
-  `if (!res.ok) throw …`), 426 pada `GET /api/csrf-token` tidak pernah
-  menyentuh store, `api()` berhenti sebagai `CSRF_UNAVAILABLE` status 0, dan
-  tes "CLIENT_VERSION_REQUIRED dibedakan dari too-old" gagal — hasil yang
-  diukur pass 11 di HEAD.
+- With working tree changes: `vitest run` **entire suite 1136/1136 pass**
+  (137 files), including `clientVersion.test.ts` 15/15.
+- Without that change (HEAD `666f37c5`, code `getCsrfToken` still
+  `if (!res.ok) throw …`), 426 on `GET /api/csrf-token` never
+  hits store, `api()` stops as `CSRF_UNAVAILABLE` status 0, and
+  test "CLIENT_VERSION_REQUIRED differentiated from too-old" failed — result
+  measured pass 11 at HEAD.
 
-**Dampak.** CI yang berjalan pada commit, bukan pada mesin maintainer, tetap
-merah pada satu tes; perilaku pengguna (klien terlalu tua tidak pernah melihat
-layar "perbarui NYX") juga masih ada di commit. Perbaikannya sendiri benar dan
-tidak saya temukan regresi: `res.json()` hanya dikonsumsi di jalur error,
-`reportClientVersionRejection` idempoten (store mempertahankan tingkat
-terketat), dan body non-JSON ditelan oleh `try/catch` di tempat yang sama.
+**Impact.** CI running on commits, not on maintainer machines, remains red on one test; user
+behavior (too old clients never see the "update NYX" screen) is also still present in the
+commit. The repair itself is correct and no I found a regression: `res.json()` is only
+consumed in the error path, `reportClientVersionRejection` is idempotent (store maintains
+level strictest), and the non-JSON body is swallowed by `try/catch` in the same place.
 
-**Perbaikan.** Commit kedua berkas itu apa adanya. Tidak ada perubahan lain yang
-dibutuhkan.
+**Fixed.** Commit both files as is. There are no other changes
+needed.

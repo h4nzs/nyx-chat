@@ -1,50 +1,50 @@
-# `ops/nginx` — config nginx yang ikut repo
+# `ops/nginx` — nginx config that joins the repo
 
-`nyx.conf` adalah **sumber kebenaran** untuk site config reverse proxy NYX. Di
-mesin selfhost ia menjadi `~/nyx-selfhost/nginx/nyx.conf`; `nginx/nginx.conf`
-(master: worker/pid/log path) tetap lokal karena path-nya host-specific dan
-tidak pernah disalin. Jangan mengedit salinan di mesin — perubahan di sana
-hilang pada sinkronisasi berikutnya dan tidak pernah terlihat di review.
+`nyx.conf` is the **source of truth** for NYX reverse proxy site config. In
+selfhost machine it becomes `~/nyx-selfhost/nginx/nyx.conf`; `nginx/nginx.conf`
+(master: worker/pid/log path) remains local because the path is host-specific and
+never copied. Don't edit the copy on the machine — the changes are there
+disappeared on the next sync and was never seen in the review.
 
-## Apa yang ada di sini
+## What's here
 
-| Bagian | Catatan |
+| Section | Notes |
 |---|---|
-| `set_real_ip_from` + `real_ip_header CF-Connecting-IP` | Semua trafik masuk lewat Cloudflare. Tanpa blok ini `$remote_addr` adalah IP edge CF dan `X-Forwarded-For` dibangun di atas input yang bisa dipalsukan. **Rentang CF berubah** — cek https://www.cloudflare.com/ips/ sebelum deploy. |
-| CSP dua sisi | Marketing lebih longgar; aplikasi **tanpa** `unsafe-eval` (Zod jitless, WASM lewat `wasm-unsafe-eval`). Jangan tambahkan `unsafe-eval` kembali. |
-| `location = /api/ohttp/relay` | [docs/37 §37.4 P7] Meneruskan ke relay OHTTP terpisah. Di repo tertulis `ohttp-relay:4100` (Docker); profil `selfhost` di skrip sync mengubahnya menjadi `127.0.0.1:4100`. **Exact match** supaya tidak tertelan prefix `/api`. Relay sengaja tidak menerima `X-Forwarded-For`/`X-Real-IP`. |
-| `location /api` | Proxy ke API: `server:4000` di repo (Docker), `127.0.0.1:4000` setelah profil `selfhost` ditransformasi. |
-| `brotli_static on` (blok aplikasi) | `web/dist` membawa `.br` dari `vite-plugin-compression2`; nginx menyajikannya apa adanya (~25% lebih kecil dari gzip dinamis). **Butuh modul** `brotli_static` di host: `libnginx-mod-http-brotli` (Debian/Ubuntu) atau `nginx-mod-http-brotli` (Alpine). Tanpa modul `nginx -t` gagal `unknown directive "brotli_static"` — pasang modulnya dulu sebelum menyalin config ini. |
-| COOP/COEP aplikasi | `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp` di `location /` app untuk SQLite OPFS/`SharedArrayBuffer`. Aset lintas-origin (R2, Turnstile, Google Fonts) **harus** mengirim CORP/CORS; `/uploads` sudah `cross-origin` dari `server/src/app.ts`, bucket R2 diatur di sisi bucket. |
+| `set_real_ip_from` + `real_ip_header CF-Connecting-IP` | All traffic comes through Cloudflare. Without this block `$remote_addr` is a CF edge IP and `X-Forwarded-For` is built on spoofable inputs. **CF range changed** — check https://www.cloudflare.com/ips/ before deploy. |
+| Double-sided CSP | Marketing is looser; application **without** `unsafe-eval` (zod jitless, WASM via `wasm-unsafe-eval`). Don't add `unsafe-eval` back. |
+| `location = /api/ohttp/relay` | [docs/37 §37.4 P7] Forwards to separate OHTTP relay. In the repo it says `ohttp-relay:4100` (Docker); profile `selfhost` in the sync script changes it to `127.0.0.1:4100`. **Exact match** so that the prefix `/api` is not swallowed. The relay intentionally does not receive `X-Forwarded-For`/`X-Real-IP`. |
+| `location /api` | Proxy to API: `server:4000` in repo (Docker), `127.0.0.1:4000` after profile `selfhost` transformed. |
+| `brotli_static on` (application block) | `web/dist` carries `.br` from `vite-plugin-compression2`; nginx serves it as is (~25% smaller than dynamic gzip). **Requires module** `brotli_static` on host: `libnginx-mod-http-brotli` (Debian/Ubuntu) or `nginx-mod-http-brotli` (Alpine). Without module `nginx -t` fails `unknown directive "brotli_static"` — install the module first before copying this config. |
+| COOP/COEP application | `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp` in `location /` app for SQLite OPFS/`SharedArrayBuffer`. Cross-origin assets (R2, Turnstile, Google Fonts) **must** send CORP/CORS; `/uploads` is `cross-origin` from `server/src/app.ts`, bucket R2 is arranged on the side of the bucket. |
 
-Yang **tidak** boleh ditambahkan ke config ini: route metrics. Enam exporter
-(`9464`–`9469`) hanya loopback dan tidak punya auth; mengeksposnya lewat nginx =
-membocorkan topologi dan laju trafik (docs/10 §10.12).
+What **shouldn't** be added to this config: route metrics. Six exporters
+(`9464`–`9469`) is loopback only and has no auth; expose it via nginx=
+leaks topology and traffic rate (docs/10 §10.12).
 
 ## Sinkronisasi
 
 ```bash
-# dry-run (tidak menulis apa pun)
+# dry-run (doesn't write anything)
 SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh
 
 # tulis salinan + petunjuk reload
 SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --apply
 
-# verifikasi (exit 1 bila drift)
+# verification (exit 1 if drift)
 SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --check
 ```
 
 Dua profil:
 
-- `selfhost` (default): mengubah `/var/www/nyx-*` → `@NYX_REPO@/*/dist`,
+- `selfhost` (default): change `/var/www/nyx-*` → `@NYX_REPO@/*/dist`,
   `server:4000`/`ohttp-relay:4100` → `127.0.0.1`, merender placeholder path,
-  lalu menyinkronkan `ops/systemd/user/*`, nginx master, Grafana, Alertmanager,
-  dan dashboard → `{SELFHOST}/`.
-- `docker`: menyalin apa adanya + `docker-compose.yml` + unit sistem.
+then sync `ops/systemd/user/*`, nginx master, Grafana, Alertmanager,
+  and dashboard → `{SELFHOST}/`.
+- `docker`: copies as is + `docker-compose.yml` + system unit.
 
-Rahasia (`.env`, kunci KT, sertifikat) **tidak** disinkronkan.
+Secrets (`.env`, KT key, certificate) are **not** synchronized.
 
-## Setelah mengubah config
+## After changing the config
 
 ```bash
 sudo cp /root/nyx-selfhost/nginx/nginx.conf /etc/nginx/nginx.conf
@@ -52,6 +52,6 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-Bila perubahan menyentuh `/api/ohttp/relay`: pastikan service relay hidup
-(`curl -fsS http://127.0.0.1:4100/healthz`) dan `OHTTP_RELAY_EXTERNAL=1` sudah
-diset di environment API.
+If the change touches `/api/ohttp/relay`: make sure the service relay is on
+(`curl -fsS http://127.0.0.1:4100/healthz`) and `OHTTP_RELAY_EXTERNAL=1` already
+set in the API environment.

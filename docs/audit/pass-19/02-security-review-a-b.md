@@ -1,56 +1,55 @@
-# Pass-19 A+B — catatan review keamanan
+# Pass-19 A+B — security review notes
 
-Commit: `0190fa2a` (`feat(crypto): ikat identitas X-Wing di transkrip v2 dan
-rampingkan nilai log KT`). Perubahan ini menyentuh properti kripto, jadi
-alasannya dicatat di sini.
+Commit: `0190fa2a` (`feat(crypto): bind X-Wing identity in v2 transcript and streamline KT` log values). This change touches crypto properties, so
+the reasons are noted here.
 
-## Yang berubah
+## What's changed
 
 - **Transkrip X3DH v2.** Byte `responderIdentityKey` (32 B, X25519) diganti
-  `responderPqIdentityKey` (1.216 B, X-Wing). Penerima menandatangani transkrip
-  dengan ML-DSA-65 perangkatnya; pengirim memverifikasi terhadap
-  `signingKeyV2` bundle. `HANDSHAKE_V2_VERSION` tetap `0x02` karena belum ada
-  rilis (greenfield pra-launch, tanpa penanda versi/migrasi).
-- **Nilai log KT.** `version(1)|keyVersion(1)|pqIdentityKey(1216)|signingKeyV2(1952)|day(4)`
-  = 3.174 B, parser menuntut panjang **eksak**; field `identityKey` (32 B) dan
-  `signingKey` (32 B) hilang. `KtVerdict.logPqIdentityKey` hanya membandingkan
-  kunci PQ, dan pin peer (`peerIdentityTrust`) menerima `pqIdentityKey` bundle.
-- **Backfill login dihapus.** `backfillKtV2IdentityOnLogin` dan flag
-  `KT_V2_BACKFILL_ON_LOGIN` tidak ada lagi; tidak ada jalur penulisan yang bisa
-  menghasilkan nilai lama.
+`responderPqIdentityKey` (1,216 B, X-Wing). The recipient signs the transcript with the
+ML-DSA-65 device; sender verifies against `signingKeyV2` bundle. `HANDSHAKE_V2_VERSION` is
+still `0x02` because it doesn't exist yet release (pre-launch greenfield, no
+version/migration markers).
+- **KT log value.** `version(1)|keyVersion(1)|pqIdentityKey(1216)|signingKeyV2(1952)|day(4)`
+  = 3.174 B, parser demands **exact** length; field `identityKey` (32 B) and
+  `signingKey` (32 B) is missing. `KtVerdict.logPqIdentityKey` is just comparing
+  the PQ key, and the peer pin (`peerIdentityTrust`) receives the `pqIdentityKey` bundle.
+- **Login backfill removed.** `backfillKtV2IdentityOnLogin` and flags
+  `KT_V2_BACKFILL_ON_LOGIN` no longer exists; no writing path can
+  produces the old value.
 
-## Properti yang dipertahankan / diperketat
+## Retained/tightened properties
 
-- Transkrip tetap mengikat: versi, flag OTPK, identitas inisiator (X-Wing),
-  identitas penerima (X-Wing), signed-prekey penerima, OTPK bila ada, dan ketiga
-  ciphertext. Kontrol negatif membuktikan tanda tangan gagal saat salah satu
-  byte berubah — termasuk saat hanya **kunci publik identitas PQ penerima**
-  yang diklaim berbeda (private key tetap milik penerima).
-- Tidak ada lagi bahan X25519 di transkrip, jadi kompromi kunci X25519 perangkat
-  tidak bisa menggeser identitas handshake.
-- Nilai log KT hanya memuat material publik; panjang eksak menolak nilai
-  terpotong/berlebih, dan `signingKeyV2` wajib tepat 1.952 B
-  (`KT_V2_SIGNING_KEY_INVALID`). Kunci hilang dibedakan sebagai
+- Fixed transcript binding: version, OTPK flags, initiator identity (X-Wing),
+  recipient's identity (X-Wing), recipient's signed-prekey, OTPK if any, and third
+  ciphertext. Negative controls prove the signature fails when either
+  bytes changed — including when only **recipient PQ identity public key**
+  that is claimed is different (the private key remains the property of the recipient).
+- There is no more X25519 material in the transcript, so compromise the device's X25519 key
+  Cannot shift handshake identity.
+- KT log values ​​only contain public material; exact length rejects the value
+  truncated/excessive, and `signingKeyV2` must be exactly 1.952 B
+  (`KT_V2_SIGNING_KEY_INVALID`). Lost keys are distinguished as
   `IDENTITY_KEYS_MISSING`.
-- Rotasi hanya menulis bila material publik benar-benar berubah
-  (`identityKeysChanged` membandingkan PQ + ML-DSA), sehingga unggah ulang yang
-  identik tidak menambah entri.
+- Rotation only writes when the public material actually changes
+  (`identityKeysChanged` compares PQ + ML-DSA), so re-upload that
+  identical does not add entries.
 
-## Risiko sisa (bukan regresi, dijadwalkan Bagian C)
+## Residual risk (not regression, scheduled Part C)
 
-- `Device.publicKey`/`signingKey`, `PreKeyBundle.identityKey`/`signature`, dan
-  turunan X25519/Ed25519 di keygen masih ada; guard `check-pq-only` mencatat dua
-  berkas `hybrid-v2-identity` dengan alasan yang sudah diperbarui. Selama field
-  itu ada, klien masih menghitung material klasik, tetapi server tidak lagi
-  membacanya di jalur v2 dan transkrip tidak memakainya.
-- `web/src/store/auth.ts` masih menandatangani `PreKeyBundle.signature` klasik;
-  server mengabaikannya. Penghapusan bersama field-nya ada di Bagian C.
+- `Device.publicKey`/`signingKey`, `PreKeyBundle.identityKey`/`signature`, and
+  the derivative X25519/Ed25519 in the keygen is still there; guard `check-pq-only` recorded two
+  file `hybrid-v2-identity` with updated reasons. During the field
+  it's there, the client still computes classic material, but the server no longer does
+  read it in the v2 line and the transcript doesn't use it.
+- `web/src/store/auth.ts` still signs classic `PreKeyBundle.signature`;
+  the server ignores it. Deletions along with the fields are in Part C.
 
 ## Bukti
 
 - `tools/dr-oracle`: `go vet ./...`, `go run . -write`, `go run . -check` hijau;
-  vektor v1 beku tidak berubah.
-- Fixture KT diregenerasi (`kt-v2-fixtures`, nilai 3.174 B).
-- Tes fokus: `pqHandshake` (6), `x3dhOracleVectors` (10, termasuk kontrol negatif
-  identitas PQ lain), `ktBundleProofV2` (6), `peerIdentityTrust` (15),
-  `keyTransparency`+`ktIdentityLog` (24) — semua lulus.
+vector v1 is frozen unchanged.
+- KT fixture regenerated (`kt-v2-fixtures`, value 3.174 B).
+- Focus tests: `pqHandshake` (6), `x3dhOracleVectors` (10, including negative control
+  another PQ identity), `ktBundleProofV2` (6), `peerIdentityTrust` (15),
+  `keyTransparency`+`ktIdentityLog` (24) — all pass.

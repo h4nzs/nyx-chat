@@ -1,15 +1,15 @@
-# Pass 9 — Verifikasi fix pass 8 (commit `0a8a2e2b` dan `09bc7d04`)
+# Pass 9 — Verify fix pass 8 (commit `0a8a2e2b` and `09bc7d04`)
 
-## N8-01 — KDF KT melempar: **TERTUTUP (dijalankan)**
+## N8-01 — KDF KT throw: **CLOSED (executed)**
 
-Kode akhir memakai bentuk JS yang benar
+The final code uses the correct form of JS
 (`web/src/lib/keychainDb.ts:49-53`):
 
 ```ts
 const subkey = sodium.crypto_kdf_derive_from_key(32, 1, 'nyx-kt01', masterSeed);
 ```
 
-Probe dengan `libsodium-wrappers@^0.8.4` (paket yang dipakai app):
+Probe with `libsodium-wrappers@^0.8.4` (package used by app):
 
 ```
 fixed call -> len 32 nonzero true
@@ -20,50 +20,48 @@ differs per seed true
 31-byte seed -> THREW: invalid key length
 ```
 
-Jadi jalur nyata bekerja, dan `masterSeed` yang bukan 32 byte gagal **terlihat**
-(bukan menulis indeks nol). `masterSeed` dibuat `randombytes_buf(32)`
-(`web/src/workers/crypto.worker.ts:690`), jadi ukuran itu memang kontraknya.
-`ktSearchIndexKey.test.ts` (5 tes) memakai sodium asli, bukan mock — regresi
-yang sama tidak bisa lolos lagi.
+So the real path works, and `masterSeed` which is not 32 bytes fails **noticeably**
+(instead of writing zero index). `masterSeed` is created `randombytes_buf(32)`
+(`web/src/workers/crypto.worker.ts:690`), so that size is indeed the contract.
+`ktSearchIndexKey.test.ts` (5 tests) uses real sodium, not mock — regression
+the same one can't escape again.
 
-## N8-02 — bucket limiter bersama: **TERTUTUP untuk trafik bertoken, TERBUKA untuk jalur anonim**
+## N8-02 — shared bucket limiter: **CLOSED for tokenized traffic, OPEN for anonymous paths**
 
-`clientRateLimitTag` (`server/src/utils/clientIp.ts:63-76`) memberi satu bucket
-per subjek token OHTTP; `rateLimitIdentity.test.ts` membuktikannya (dua token
-berbeda dari IP loopback yang sama → bucket berbeda). Namun route bukti KT kini
-anonim dan klien mengirim `withToken: false`
-(`web/src/lib/ktBundleProof.ts:396`), sehingga jalur itu tetap jatuh ke tag
-`127.0.0.1`. Itu **bukan** regresi mekanisme N8-02, melainkan celah yang
-dibukanya: dicatat sebagai **N9-01**.
+`clientRateLimitTag` (`server/src/utils/clientIp.ts:63-76`) gives one bucket per OHTTP
+token subject; `rateLimitIdentity.test.ts` proves it (two tokens different from the
+same loopback IP → different bucket). But the KT proof route is now anonymous and the
+client sends `withToken: false` (`web/src/lib/ktBundleProof.ts:396`), so that path
+still falls to the tag `127.0.0.1`. That's **not** a regression of the N8-02
+mechanism, but rather a loophole opening: recorded as **N9-01**.
 
-## N8-03 — pin TOFU dihapus saat logout: **TERTUTUP**
+## N8-03 — TOFU pin cleared on logout: **CLOSED**
 
-Pin ber-PK per akun (`web/src/lib/ktConfigPin.ts:129-131`), logout tidak
-menghapusnya (`web/src/store/auth.ts:873-877` hanya berkomentar, tanpa
-`clearKtConfigPin`), dan `clearKtConfigPin` menghapus semua baris hanya untuk
-rotasi/wipe. `ktConfigPinScope.test.ts` (5 tes) mengunci: pin bertahan setelah
-logout, akun B tidak membaca pin A, tanpa id akun tidak ada baca/tulis.
-Efek samping baru yang tersisa: N9-02 (akun tidak diketahui diperlakukan
-sebagai "belum di-pin").
+Pin has PK per account (`web/src/lib/ktConfigPin.ts:129-131`), logout is not
+deleted it (`web/src/store/auth.ts:873-877` just commented, without
+`clearKtConfigPin`), and `clearKtConfigPin` delete all rows only for
+rotation/wipe. `ktConfigPinScope.test.ts` (5 tests) lock: pin persists after
+log out, account B does not read pin A, without account ID there is no read/write.
+Remaining new side effects: N9-02 (unknown account treated
+as “not pinned yet”).
 
-## N8-04 — fallback OHTTP menelan 4xx: **TERTUTUP**
+##N8-04 — OHTTP fallback swallows 4xx: **CLOSED**
 
-4xx kini fail-closed + log terstruktur; fallback hanya untuk transport/5xx
-(`web/src/lib/ktBundleProof.ts:400-427`). Konsekuensi yang diperiksa: `404
-KT_NOT_FOUND` tidak lagi mengirim ulang hash ke server, dan verdict tetap
-`unavailable` (bukan `mismatch`), jadi tidak memblokir kirim. Degradasi masih
-**log-only** (`console.warn`), belum metrik — dicatat sebagai batas, bukan
-temuan.
+4xx now fail-closed + structured logs; fallback only for transport/5xx
+(`web/src/lib/ktBundleProof.ts:400-427`). Consequence checked: `404 KT_NOT_FOUND` no longer resends the hash to the server, and the verdict remains
+`unavailable` (not `mismatch`), so it doesn't block send. Degradation still
+**log-only** (`console.warn`), not yet metric — logged as a limit, right
+findings.
 
-## N5-01 — pesan v2 lintas-era: **TERTUTUP (dibuktikan dengan WASM sungguhan)**
+## N5-01 — cross-era v2 message: **CLOSED (proven by real WASM)**
 
 `rotateSpqrStateForNewSession` mem-flush debounce, menggeser FIFO tiga slot,
-lalu menghapus baris aktif (`web/src/lib/spqrState.ts:304-330`);
-`decryptSpqrMessage` mencoba era aktif lalu setiap arsip dan **tidak** menyimpan
-state era arsip ke baris aktif (`web/src/utils/crypto.ts:527-575`).
+then delete the active line (`web/src/lib/spqrState.ts:304-330`);
+`decryptSpqrMessage` tried active era then every archive and **didn't** save
+archive era state to the active line (`web/src/utils/crypto.ts:527-575`).
 
-Saya menguji hipotesis bahwa arsip read-only akan gagal membuka pesan **kedua**
-dari era yang sama (karena state normalnya dimajukan tiap pesan). Probe dengan
+I tested the hypothesis that a read-only archive would fail to open the **second** message
+from the same era (because the normal state is advanced each message). Probe with
 `spqr.wasm` asli:
 
 ```
@@ -76,41 +74,40 @@ n=40 ok×40
 reverse n=6 ok×6
 ```
 
-Semua message key cocok, termasuk **urutan terbalik**. Artinya braid membuat
-setiap pesan dapat dibuka dari state era yang sama tanpa dimajukan lebih dulu —
-hipotesis saya salah, dan arsip read-only memang cukup untuk pesan tertunda
-banyak sekaligus. Sisa risiko yang nyata hanyalah churn rotasi (**N9-03**).
+All message keys match, including **reverse order**. This means braid makes
+each message can be opened from the same era state without advancing first —
+my hypothesis was wrong, and a read-only archive was indeed sufficient for pending messages
+many at once. The only remaining real risk is rotational churn (**N9-03**).
 
-## N7-01 — server tahu akun→hash: **TERTUTUP**
+## N7-01 — server knows account→hash: **CLOSED**
 
-`POST /api/keys/kt/search` anonim (`server/src/routes/ktQuery.ts:120`, tanpa
-`requireAuth`), klien mengirim tanpa cookie
-(`web/src/lib/ktBundleProof.ts:363-371`, `credentials: 'omit'`) dan tanpa token
-di amplop. Gateway tidak mewajibkan token (`server/src/ohttp/gateway.ts` —
-`injectedAuthorization` opsional), allowlist memuat `POST /api/keys/kt/search`
-dengan batas body 4 KB (`packages/shared/src/ohttp.ts:398`, `:409-410`), dan GET
-`/search` tetap terautentikasi (`server/src/routes/ktQuery.ts:129`).
+`POST /api/keys/kt/search` anonymous (`server/src/routes/ktQuery.ts:120`, without
+`requireAuth`), the client sends without cookies
+(`web/src/lib/ktBundleProof.ts:363-371`, `credentials: 'omit'`) and without tokens
+in the envelope. Gateway does not require tokens (`server/src/ohttp/gateway.ts` —
+`injectedAuthorization` optional), allowlist contains `POST /api/keys/kt/search`
+with a 4 KB body limit (`packages/shared/src/ohttp.ts:398`, `:409-410`), and GET
+`/search` remains authenticated (`server/src/routes/ktQuery.ts:129`).
 
-Oracle enumerasi tidak bertambah: registrasi sudah menjawab `409 Username
-already taken` (`server/src/routes/auth.ts:354`), dan bukti log KT memang data
-publik. Yang tersisa: IP peminta terlihat tanpa OHTTP (didokumentasikan), dan
-N9-01 untuk jalur OHTTP.
+Oracle enumeration does not increase: registration already answered `409 Username already taken` (`server/src/routes/auth.ts:354`), and the KT log evidence is indeed data
+public. What remains: Requester IP visible without OHTTP (documented), and
+N9-01 for OHTTP line.
 
-## Lima klaim "Verified-OK" yang ditantang ulang
+## Five re-challenged "Verified-OK" claims
 
-1. **Token OHTTP hanya untuk allowlist** — bertahan. `isOhttpScopeRequestAllowed`
-   memakai pasangan method+path; 18 tes `ohttp.test.ts` lulus.
-2. **State KT fail-closed** — bertahan, dan kini **benar-benar menulis**: 39/39
-   tes (termasuk KDF asli) dan 100/100 tes KT/Dexie lulus.
-3. **Isolasi pin per akun** — bertahan (5 tes + kode).
-4. **Arsip era tidak pernah dipromosikan** — bertahan; probe 40 pesan
-   menunjukkan baris aktif tidak berubah dan arsip tidak perlu dimajukan.
-5. **Pengecualian CSRF hanya tanpa cookie sesi** — tidak diubah commit ini;
-   `hasSessionCookie` tetap mencakup `at`/`rt`/`embed_at` (`server/src/app.ts`).
+1. **OHTTP tokens for allowlist only** — persist. `isOhttpScopeRequestAllowed`
+   uses method+path pairs; 18 tests `ohttp.test.ts` passed.
+2. **State KT fail-closed** — survived, and now **actually writes**: 39/39
+   tests (including original KDF) and 100/100 KT/Dexie tests passed.
+3. **Per account pin isolation** — persists (5 tests + code).
+4. **Era archives never promoted** — survive; probe 40 messages
+   indicates the active row has not changed and the archive does not need to be advanced.
+5. **CSRF exception only without session cookies** — not changed by this commit;
+   `hasSessionCookie` still includes `at`/`rt`/`embed_at` (`server/src/app.ts`).
 
-## Catatan working tree
+## Working tree notes
 
-Satu perubahan belum di-commit: `web/src/lib/__tests__/ktMonitoring.test.ts`
-menaikkan batas waktu tes "tanpa state siap" ke 20 dtk (import dinamis graf KT
-memakan 4,5–5 dtk). Tidak ada asersi yang dilonggarkan; tes yang sama lulus
-(9,6 dtk) pada pass ini.
+One change has not yet been committed: `web/src/lib/__tests__/ktMonitoring.test.ts`
+increased the "no ready state" test timeout to 20 s (dynamic import of KT graph
+takes 4.5–5 sec). No assertions are relaxed; the same test passed
+(9.6 sec) on this pass.

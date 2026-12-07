@@ -1,86 +1,86 @@
-# Pass 2 — Laporan delta
+# Pass 2 — Delta report
 
-Basis: `73a5d656` (commit perbaikan atas temuan pass 1).
-Laporan pass 1: `docs/audit/AUDIT_REPORT.md`. Detail regresi: `20-regressions.md`.
-Sapuan otorisasi (fokus pass ini): `30-authz-sweep.md`. Metode/batasan: `00-scope.md`.
+Base: `73a5d656` (commit fix for pass 1 findings).
+Pass report 1: `docs/audit/AUDIT_REPORT.md`. Regression details: `20-regressions.md`.
+Authorization sweep (focus of this pass): `30-authz-sweep.md`. Method/limit: `00-scope.md`.
 
-## Ringkasan satu paragraf
+## One paragraph summary
 
-Tujuh dari tiga belas temuan pass 1 tertutup dengan bukti kode dan tes (F-03,
-F-04, F-06, F-07, F-08, F-09, F-10), dua tertutup sebagian (F-02 dengan residual,
-F-12 kosmetik), dan satu **gagal dalam praktik** meski gate-nya benar (F-01 →
-REG-1) — begitu pula F-05/F-11, yang gate-nya benar tetapi memakai sumber bukti
-yang tidak ada pada data nyata (REG-2). Tidak ada temuan Critical. Dua regresi
-bertingkat **High** karena mematikan fitur privasi dan pemulihan kunci secara
-hening. Tiga temuan baru semuanya **Low**, dari area yang di pass 1 belum dibaca.
+Seven of thirteen pass 1 findings were covered with proof codes and tests (F-03,
+F-04, F-06, F-07, F-08, F-09, F-10), two partially closed (F-02 with residual,
+cosmetic F-12), and one **failed in practice** even though the gate was correct (F-01 →
+REG-1) — as well as F-05/F-11, whose gate is correct but uses source evidence
+which is not present in the real data (REG-2). There are no Critical findings. Two regressions
+rated **High** for turning off the privacy and key recovery features completely
+silent. The three new findings are all **Low**, from areas in pass 1 that have not been read.
 
-## A. Diperbaiki dan terverifikasi
+## A. Fixed and verified
 
 | ID | Perbaikan | Bukti | Verdict |
 |---|---|---|---|
-| F-02 | `authorizeGroupSystemWrite`: anggota (baris keanggotaan) **atau** admin capability; target disaring `filterConversationMembers` + cap 200 | `server/src/utils/groupRealtimeAuth.ts:82-127`, `server/src/network/realtimeHandlers.ts:651-760` | **Tertutup**; residual N-03 |
-| F-03 | `POST /api/messages` menerima `deleteSecret` (32-128 char) dan menyimpan hash-nya | `server/src/routes/messages.ts:185,261`; DELETE tetap memverifikasi `credentialTokenMatches` (`:349`) | **Tertutup** |
-| F-04 | Single-active-device fail-closed saat baca gagal, hasil error **tidak** di-cache | `server/src/network/redisBridge.ts:173-197`; `server/tests/activeDeviceFailClosed.test.ts` | **Tertutup** |
-| F-06 | `urlTtl` dan retensi presign di-clamp; burner mengabaikan `urlTtl` klien | `server/src/utils/uploadLimits.ts`, `server/src/routes/uploads.ts:88,96,152` | **Tertutup** |
-| F-07 | Paginasi memakai kursor `seq` + `limit` di-clamp | `server/src/routes/messages.ts:56-66` | **Tertutup** |
-| F-08 | Hapus objek R2 memvalidasi key utuh (`isOwnedObjectKey`); sejak docs/43 T2 diganti key acak + token HMAC (`verifyObjectKeyToken`) | `server/src/routes/messages.ts:364-382`, `server/src/utils/uploadLimits.ts` | **Tertutup** |
-| F-09 | Cap pada `targetRecipients` (500 zod / `MAX_TYPING_TARGETS`), batch receipt, target metadata | `server/src/routes/messages.ts:191-194`, `server/src/network/realtimeHandlers.ts:1255`, `groupRealtimeAuth.ts:37` | **Tertutup** |
-| F-10 | Wildcard `https://*.cloudflare.com` dibuang dari `scriptSrc` | `server/src/app.ts:100-124` | **Tertutup**; `'unsafe-inline'` tetap (residual dicatat) |
+| F-02 | `authorizeGroupSystemWrite`: member (membership row) **or** admin capability; filtered target `filterConversationMembers` + cap 200 | `server/src/utils/groupRealtimeAuth.ts:82-127`, `server/src/network/realtimeHandlers.ts:651-760` | **Closed**; residual N-03 |
+| F-03 | `POST /api/messages` receives `deleteSecret` (32-128 char) and stores its hash | `server/src/routes/messages.ts:185,261`; DELETE keeps verifying `credentialTokenMatches` (`:349`) | **Closed** |
+| F-04 | Single-active-device fail-closed when read failed, error result **not** cached | `server/src/network/redisBridge.ts:173-197`; `server/tests/activeDeviceFailClosed.test.ts` | **Closed** |
+| F-06 | `urlTtl` and presign retention clamped; burner ignores client `urlTtl` | `server/src/utils/uploadLimits.ts`, `server/src/routes/uploads.ts:88,96,152` | **Closed** |
+| F-07 | Pagination using clamped cursor `seq` + `limit` | `server/src/routes/messages.ts:56-66` | **Closed** |
+| F-08 | Delete object R2 validates key is intact (`isOwnedObjectKey`); since docs/43 T2 replaced random key + HMAC token (`verifyObjectKeyToken`) | `server/src/routes/messages.ts:364-382`, `server/src/utils/uploadLimits.ts` | **Closed** |
+| F-09 | Stamp on `targetRecipients` (500 zod / `MAX_TYPING_TARGETS`), batch receipt, target metadata | `server/src/routes/messages.ts:191-194`, `server/src/network/realtimeHandlers.ts:1255`, `groupRealtimeAuth.ts:37` | **Closed** |
+| F-10 | Wildcard `https://*.cloudflare.com` removed from `scriptSrc` | `server/src/app.ts:100-124` | **Closed**; `'unsafe-inline'` remains (residual recorded) |
 
-Catatan F-02: perbaikan ini **tidak** merusak distribusi kunci pertama grup —
-pembuat grup memang belum punya baris keanggotaan, dan cabang admin capability
-menutup kasus itu dengan benar.
+Note F-02: this fix **does** not break group-first key distribution —
+The group creator does not yet have a membership line or admin capability branch
+close the case properly.
 
-## B. Masih terbuka
+## B. Still open
 
-| ID | Status | Catatan |
+| ID | Status | Notes |
 |---|---|---|
-| F-12 | **Tidak diverifikasi ulang** | Info/kosmetik (variabel mati di jalur X3DH). `oxlint` masih melaporkan 236 warning `no-unused-vars`; tidak ada penurunan yang bisa diatribusikan ke commit ini. |
-| F-13 | **Tidak diverifikasi** (butuh jaringan) | 3 advisory dependensi di pass 1; `pnpm-lock.yaml` berubah (versi marketing/server di-bump). Jalankan `pnpm audit --prod` sebelum rilis. |
+| F-12 | **Not reverified** | Info/cosmetics (dead variable in X3DH line). `oxlint` still reporting 236 warnings `no-unused-vars`; no downgrades can be attributed to this commit. |
+| F-13 | **Not verified** (requires network) | 3 advisory dependencies in pass 1; `pnpm-lock.yaml` changed (marketing/server version bumped). Run `pnpm audit --prod` before release. |
 
-## C. REGRESI — gate benar, kontrak/data tidak
+## C. REGRESSION — gate is correct, contract/data is not
 
-| ID | Temuan | Tingkat | Bukti |
+| ID | Findings | Level | Evidence |
 |---|---|---|---|
-| REG-1 | `message:view_once_opened` tidak pernah lolos gate: klien mengirim `targetRecipient: message.senderId` (id lawan bicara) tanpa `deleteSecret`, server mensyaratkan `targetRecipient === userId` + baris receipt. Pesan view-once tidak terhapus di server, `message:viewed` tidak terkirim, sementara UI sudah menandai "sudah dilihat". | **High** | `web/src/components/Lightbox.tsx:38` vs `server/src/network/realtimeHandlers.ts:889-920` |
-| REG-2 | Filter target typing & `session:fulfill_response` memakai `collectPresencePeers` yang bersumber dari baris `UserHiddenConversation`. Baris itu **tidak pernah dibuat untuk pembuat percakapan** dan **tidak ada sama sekali untuk 1:1** (`startConversation` tidak mengirim token). Akibat: typing di 1:1 mati, typing pembuat grup mati, dan pemulihan kunci sesi 1:1 selalu ditolak (hening, hanya `console.warn`). | **High** | `server/src/utils/presencePeers.ts:77-101`, `server/src/routes/conversations.ts:238-244`, `server/src/network/realtimeHandlers.ts:530-537,608-615`, `web/src/store/conversation.ts:578-584` |
+| REG-1 | `message:view_once_opened` never passes the gate: client sends `targetRecipient: message.senderId` (interlocutor id) without `deleteSecret`, server requires `targetRecipient === userId` + receipt line. The view-once message is not deleted on the server, `message:viewed` is not sent, while the UI has marked "already seen". | **High** | `web/src/components/Lightbox.tsx:38` vs `server/src/network/realtimeHandlers.ts:889-920` |
+| REG-2 | The target typing & `session:fulfill_response` filter uses `collectPresencePeers` which comes from the `UserHiddenConversation` line. That line was **never created for conversation generator** and **doesn't exist at all for 1:1** (`startConversation` doesn't send tokens). Result: typing in 1:1 is off, group creator typing is off, and 1:1 session key recovery is always rejected (silence, only `console.warn`). | **High** | `server/src/utils/presencePeers.ts:77-101`, `server/src/routes/conversations.ts:238-244`, `server/src/network/realtimeHandlers.ts:530-537,608-615`, `web/src/store/conversation.ts:578-584` |
 
-Rincian, dampak, dan perbaikan minimum: `20-regressions.md`.
+Details, impact and minimum fix: `20-regressions.md`.
 
-## D. Temuan baru
+## D. New findings
 
-| ID | Tingkat | Temuan |
+| ID | Level | Findings |
 |---|---|---|
-| N-01 | Low | `GET /api/users/:id` tanpa autentikasi (`users.ts:685`, dipasang tanpa auth di `app.ts:504`) — oracle keberadaan akun + `isVerified`/`hasCompletedOnboarding` ke pemanggil anonim. |
-| N-02 | Low | Filter typing memakai peer **global**, bukan anggota `conversationId` di payload (`realtimeHandlers.ts:514-537`) — noise lintas percakapan, bukan kebocoran. |
-| N-03 | Low | `findMembership` mengabaikan `expiresAt`/`tokenEpoch` (`routingIdentity.ts:196-200`) → baris anggota kedaluwarsa masih boleh menulis baris SYSTEM. |
+| N-01 | Low | `GET /api/users/:id` without auth (`users.ts:685`, installed without auth on `app.ts:504`) — account existence oracle + `isVerified`/`hasCompletedOnboarding` to anonymous caller. |
+| N-02 | Low | Typing filter uses **global** peer, not member `conversationId` in payload (`realtimeHandlers.ts:514-537`) — cross-conversation noise, not a leak. |
+| N-03 | Low | `findMembership` ignores `expiresAt`/`tokenEpoch` (`routingIdentity.ts:196-200`) → expired member lines may still write SYSTEM lines. |
 
-## E. Tes & checks pass ini
+## E. Test & checks this pass
 
 - `npx tsc --noEmit` (server): **exit 0**.
 - `npx oxlint server/src web/src`: **0 error**, 236 warning.
-- `pnpm --filter nyx-server run test`: **739 tes, 737 lulus, 0 gagal, 2 skip** (97 s).
-  Angka ini **tidak** membuktikan REG-1/REG-2 aman: tes baru memakai fake yang
-  langsung mengembalikan "peer" dan payload view-once berbentuk ideal, bukan
-  bentuk yang dikirim klien.
-- Web vitest tidak dijalankan ulang (tidak ada berkas `web/src` yang berubah
-  sejak pass 1 lulus 134/134 berkas).
+- `pnpm --filter nyx-server run test`: **739 tests, 737 passes, 0 fails, 2 skips** (97 s).
+  These numbers **don't** prove REG-1/REG-2 are safe: the new tests use fake ones
+  directly returns "peer" and ideally shaped view-once payload, right
+  form sent by the client.
+- Web vitest is not restarted (no file `web/src` changed
+  since pass 1 pass 134/134 files).
 
-## F. Rekomendasi urutan tindak lanjut
+## F. Recommended follow-up sequence
 
-1. **REG-1** — dua baris klien (`targetRecipient: <id sendiri>` + `deleteSecret`
-   bila ada) + satu tes yang memakai payload `Lightbox` apa adanya.
-2. **REG-2** — ganti sumber bukti dari peer global ke keanggotaan **per
-   percakapan**; untuk 1:1 pakai receipt/`Message` terbaru, atau tulis baris
-   keanggotaan pembuat saat create.
-3. N-01 `requireAuth` satu baris.
-4. N-03 `expiresAt`/`tokenEpoch` pada `findMembership`.
-5. F-13: jalankan `pnpm audit --prod` sebelum rilis.
+1. **REG-1** — two client lines (`targetRecipient: <id sendiri>` + `deleteSecret`
+   if any) + one test that uses payload `Lightbox` as is.
+2. **REG-2** — change evidence source from global peer to **per membership
+   conversation**; for 1:1 use the latest receipt/`Message`, or write a line
+   creator membership at create.
+3. N-01 `requireAuth` one line.
+4. N-03 `expiresAt`/`tokenEpoch` on `findMembership`.
+5. F-13: run `pnpm audit --prod` before release.
 
-## G. Yang justru tetap kuat (diperiksa ulang, bukan dikutip)
+## G. Which actually remains strong (rechecked, not quoted)
 
-Otorisasi sesi (`revokeSessionFamily`), backup R2 (kunci diturunkan dari userId,
-ukuran/ttl dikunci di tanda tangan), preview SSRF (`redirect: 'manual'` + cap
-5 MB + wajib `image/*`), stories (blocklist + rate limit atomik), blind delete
-(`credentialTokenMatches` + `isOwnedObjectKey`), dan gate grup REST
-(token → admin → status kode yang dikunci tes).
+Session authorization (`revokeSessionFamily`), R2 backup (key derived from userId,
+size/ttl locked in signature), SSRF preview (`redirect: 'manual'` + stamp
+5 MB + mandatory `image/*`), stories (blocklist + atomic rate limit), blind delete
+(`credentialTokenMatches` + `isOwnedObjectKey`), and the REST group gate
+(token → admin → test locked code status).

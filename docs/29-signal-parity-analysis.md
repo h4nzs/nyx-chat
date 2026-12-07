@@ -1,550 +1,545 @@
-# 29 — Analisis Komparatif NYX vs Signal (dan apa yang bisa kita adopsi)
+#29 — Comparative Analysis of NYX vs Signal (and what we can adopt)
 
-> **Arsip (2026-11-16).** Dokumen ini **bukan rencana aktif**. Hampir seluruh
-> isinya sudah implemented, dibatalkan sebagai non-goal, atau diserap dokumen
-> hidup; status per butir tidak lagi dipelihara di sini. Kebijakan versi tunggal
-> dan fase penghapusan ada di `38`/`43`. Jangan mengambil keputusan implementasi
-> dari tabel di bawah tanpa memeriksa kode dan dokumen hidup (`04`, `16`, `32`,
+> **Archive (2026-11-16).** This document is **not an active plan**. Almost all
+> the content has been implemented, canceled as non-goal, or absorbed into the document
+> live; item-by-item status is no longer maintained here. Single version policy
+> and the delete phase is at `38`/`43`. Don't make implementation decisions
+> from the table below without checking the code and live documents (`04`, `16`, `32`,
 > `33`, `34`, `37`, `42`).
 
-> **Status: ANALISIS + STATUS IMPLEMENTASI.** Dibuat 2026-10-10 dengan membaca
-> source NYX + source Signal; **diperbarui 2026-10-28** terhadap HEAD `1664`
-> commit (v3.0.0). Sejak 2026-10-16 source Signal **di-vendor di repo ini**
+> **Status: ANALYSIS + IMPLEMENTATION STATUS.** Created 10-2026-10 by reading
+> source NYX + source Signal; **updated 2026-10-28** against HEAD `1664`
+> commit (v3.0.0). Since 2026-10-16 source Signal **vendored in this repo**
 > (`vendor/signal/spqr`,
 > `server/kt-query/vendor/github.com/signalapp/keytransparency`; verifier KT v2
-> adalah fork lokal `packages/keytrans-v2`, `NOTICE` §2), jadi rujukan
-> "Signal punya X" di bawah bisa dicek tanpa checkout eksternal.
+> is the local fork `packages/keytrans-v2`, `NOTICE` §2), so reference
+> "Signal has X" below can be checked without external checkout.
 >
-> Klaim status di dokumen ini diverifikasi dari kode/berkas, bukan dari ingatan:
-> daftar rujukan ada di akhir setiap bagian yang berubah. Yang tidak bisa
+> Status claims in this document are verified from code/files, not from memory:
+> reference list is at the end of each changing section. Which can't
 > diverifikasi ditandai eksplisit.
 >
-> **Banyak item yang dulu "celah" sudah selesai** (KT penuh, SPQR, backup
-> ber-frame, negosiasi kapabilitas, calls). Ringkasan perubahannya ada di §1.1.
+> **Many items that used to be "gaps" have been completed** (full KT, SPQR, backup
+> frames, capability negotiations, calls). A summary of the changes is in §1.1.
 
 ---
 
 ## 1. Ringkasan eksekutif
 
-1. **Kripto inti NYX setara atau di atas Signal pada beberapa sumbu.** PQX3DH
-   (X25519 + ML-KEM-768/X-Wing) wajib, DR hybrid, **braid SPQR PQ (FS+PCS)
-   sudah live** sebagai jalur v2, sender-key v2 yang meniru `sender_keys.rs`
+1. **NYX core crypto is on par or above Signal on several axes.** PQX3DH
+   (X25519 + ML-KEM-768/X-Wing) mandatory, DR hybrid, **braid SPQR PQ (FS+PCS)
+   is live** as a v2 path, sender-key v2 emulating `sender_keys.rs`
    libsignal, plus **token-first group membership**. Blind RSA credential
-   (RFC 9474) pernah ada tetapi **dihapus 2026-10-23**; catatan historisnya ada
-   di §4.3/§7.1. NYX tidak perlu merasa kalah di layer protokol.
-2. **Celah "kepercayaan pada server" sudah menyusut drastis.** Key transparency
-   **sudah berjalan di jalur produksi**: penulis log + verifier WASM + monitor loop +
-   auditor mode 3 + gossip tree head; log v2 ML-DSA-65 adalah **satu-satunya log**
-   sejak 2026-10-28 (`docs/38`), dan baca sudah cutover ke v2. Verifikasi kunci kini **bukan** lagi TOFU murni: verdict KT
-   ikut memblokir pin. Sisa pekerjaan KT bersifat operasional/interop (§5.1).
-3. **Celah besar yang masih tersisa bukan kripto, tapi perangkat & ekosistem.**
-   (a) **multi-device tetap non-goal permanen** (satu perangkat aktif sebagai
-   properti keamanan); (b) **klien hanya web**, jadi reliabilitas push/background
-   di mobile tidak bisa dijamin; (c) **belum ada review kripto eksternal**
-   (`docs/36` adalah paketnya, bukan hasilnya).
-4. **NYX unggul pada privasi identitas & data-at-rest.** Tanpa PII (Signal
-   berakar pada nomor telepon), blind index Argon2id 64 MB client-side, pencarian
-   privat **OPRF + PIR dua server (XOR) + OHTTP** (default mati di repo, hidup di
-   selfhost), hardening dump DB yang tidak dimiliki messenger lain
-   (senderId/sessionId/device key ter-seal, bucketing waktu, `identityTag` Redis,
-   token-only membership), panic password, burner room, dan cover traffic yang
-   **tidak** dikirim Signal.
-5. **Signal masih unggul pada verifikasi formal, ekosistem, dan skala
-   rekayasa.** libsignal = Rust core multi-platform + verifikasi formal (SPQR
-   dengan hax/F* dan ProVerif), ribuan test, audit eksternal, klien native di
-   semua platform. NYX: kripto di satu worker TS (tidak boleh dipecah), 128
-   berkas tes web, 86 berkas / 693 tes server, 147 tes Go KT, fuzz deterministik,
-   oracle DR lintas implementasi, lint **oxlint** blocking — tapi belum ada
-   formal method dan belum ada audit pihak ketiga.
+(RFC 9474) once existed but **removed 10-23-2026**; historical records exist
+   in §4.3/§7.1. NYX does not need to feel defeated at the protocol layer.
+2. **The "server trust" gap has shrunk drastically.** Key transparency
+**already running on the production line**: log writer + WASM verifier + loop monitor + auditor mode 3 + gossip tree head;
+ML-DSA-65 v2 logs are **the only logs** since 2026-10-28 (`docs/38`), and read it has been cutover to v2. Key verification
+is now **not** pure TOFU: KT verdict join in blocking pins. The remainder of KT's work is operational/interop (§5.1).
+3. **The big gap that remains is not crypto, but devices & ecosystems.**
+   (a) **multi-device remains permanently non-goal** (one active device as
+   security properties); (b) **web only client**, so push/background reliability
+   on mobile cannot be guaranteed; (c) **no external crypto review yet**
+   (`docs/36` is the package, not the result).
+4. **NYX excels at identity privacy & data-at-rest.** No PII (Signal
+   rooted in phone number), blind index Argon2id 64 MB client-side, search
+   private **OPRF + PIR two servers (XOR) + OHTTP** (default off on repo, on on
+   selfhost), DB dump hardening that other messengers don't have
+   (sealed senderId/sessionId/device key, time bucketing, `identityTag` Redis,
+   token-only membership), panic password, burner room, and cover traffic
+   **not** sent Signal.
+5. **Signal still excels in formal verification, ecosystem, and scale
+engineering.** libsignal = Rust core multi-platform + formal verification (SPQR
+with hax/F* and ProVerif), thousands of tests, external audits, native clients in
+   all platforms. NYX: crypto in one TS worker (not split), 128
+   web test files, 86 files / 693 server tests, 147 Go KT tests, deterministic fuzz,
+   cross-implementation DR oracle, lint **oxlint** blocking — but not yet
+   formal method and no third party audit.
 
-### 1.1 Apa yang berubah sejak analisis 2026-10-10
+### 1.1 What has changed since the 2026-10-10 analysis
 
-| Item | 2026-10-10 | Sekarang (2026-10-28) | Bukti |
+| Items | 2026-10-10 | Now (2026-10-28) | Proof |
 |---|---|---|---|
-| Key transparency | belum ada | log v2 (satu-satunya sejak `docs/38`) + verifier ABI 2 + monitor + auditor + gossip | `docs/32`, `docs/34`, `server/kt-query` |
-| PQ ratchet (PCS) | DR hybrid (FS saja) | braid SPQR v2 **live** berdampingan, dipilih via `ackV` | `docs/33` §33.10, `packages/spqr-wasm` |
-| Backup | satu JSON export | **`NYXB` v1**: ber-frame, AEAD+AAD, BIP39→Argon2id 128 MB, streaming | `docs/31`, `web/src/lib/backupFormat.ts` |
-| Negosiasi kapabilitas | tidak ada | HELLO bidi (WT) + `handshake.auth.capabilities` (WSS) | `packages/shared/src/transport.ts` |
-| Calls | signaling `to: userId`, fallback STUN Google | **relay token** (bukan userId), coturn primari, tanpa STUN pihak ketiga | `realtimeHandlers.ts`, `routes/keys.ts` |
-| Blind RSA credential | ada, tanpa gating | **dihapus** (cutover PQ-only) | `docs/26`, `docs/35` Fase 6 |
-| Verifikasi kunci | TOFU + localStorage | KT verdict + pin di keychain + **gate kirim** | `peerIdentityTrust.ts`, `docs/34` §34.6a |
-| Pencarian | tukar link / hash persis | **OPRF + PIR + OHTTP** (bertahap, default mati) | `docs/35` Fase 4, `server/pir-sidecar` |
-| Lint | ESLint tidak jalan | **oxlint** satu-satunya linter, blocking pada `error` | `AGENTS.md`, `.oxlintrc.json` |
+| Key transparency | not yet available | log v2 (the only one since `docs/38`) + ABI 2 verifier + monitor + auditor + gossip | `docs/32`, `docs/34`, `server/kt-query` |
+| PQ ratchet (PCS) | DR hybrid (FS only) | braid SPQR v2 **live** side by side, selected via `ackV` | `docs/33` §33.10, `packages/spqr-wasm` |
+| Backups | one JSON export | **`NYXB` v1**: framed, AEAD+AAD, BIP39→Argon2id 128 MB, streaming | `docs/31`, `web/src/lib/backupFormat.ts` |
+| Negotiation capabilities | none | HELLO bidi (WT) + `handshake.auth.capabilities` (WSS) | `packages/shared/src/transport.ts` |
+| Calls | signaling `to: userId`, fallback STUN Google | **relay token** (not userId), primary coturn, no third party STUN | `realtimeHandlers.ts`, `routes/keys.ts` |
+| Blind RSA credentials | there, without gating | **removed** (PQ-only cutover) | `docs/26`, `docs/35` Phase 6 |
+| Key verification | TOFU + localStorage | KT verdict + pin on keychain + **gate send** | `peerIdentityTrust.ts`, `docs/34` §34.6a |
+| Search | exchange link / hash exactly | **OPRF + PIR + OHTTP** (gradual, default off) | `docs/35` Phase 4, `server/pir-sidecar` |
+| Lint | ESLint doesn't work | **oxlint** the only linter, blocking on `error` | `AGENTS.md`, `.oxlintrc.json` |
 
 ---
 
-## 2. Profil kedua sistem
+## 2. Profile of both systems
 
 | | **NYX** | **Signal** |
 |---|---|---|
 | Bentuk | Web-only (React 19 + Vite 8), monorepo pnpm (`web`, `server`, `marketing`, `packages/*`) | Native Android/iOS/Desktop (Electron) + server Java |
-| Bahasa | TypeScript di semua app; **Rust** (sidecar WebTransport, sidecar PIR), **Go** (`server/kt-query`), **WASM** (`spqr-wasm`, `keytrans-wasm(-v2)`) | Rust (libsignal, SPQR, extensions), Java (server, CDS, registration), TS (Desktop), Go (key transparency) |
-| Server | Express 5 + Prisma 7 + PostgreSQL + Redis (pub/sub), 1 VPS 4c/8GB; pm2 untuk API/sidecar + systemd untuk KT log/auditor, PIR, OHTTP relay | Java + FoundationDB/DynamoDB/ScyllaDB + Redis, gRPC, fleet besar |
-| Transport | WebTransport/QUIC (sidecar Rust) + **fallback WSS socket.io**, opcode biner, negosiasi kapabilitas di kedua jalur | WebSocket/gRPC + REST protobuf |
+| Language | TypeScript in all apps; **Rust** (WebTransport sidecar, PIR sidecar), **Go** (`server/kt-query`), **WASM** (`spqr-wasm`, `keytrans-wasm(-v2)`) | Rust (libsignal, SPQR, extensions), Java (server, CDS, registration), TS (Desktop), Go (key transparency) |
+| Servers | Express 5 + Prisma 7 + PostgreSQL + Redis (pub/sub), 1 VPS 4c/8GB; pm2 for API/sidecar + systemd for KT log/auditor, PIR, OHTTP relay | Java + FoundationDB/DynamoDB/ScyllaDB + Redis, gRPC, large fleet |
+| Transport | WebTransport/QUIC (Rust sidecar) + **WSS socket.io fallback**, binary opcodes, capability negotiation on both paths | WebSocket/gRPC + REST protobuf |
 | Kripto inti | PQX3DH (X25519 + ML-KEM-768 X-Wing), DR hybrid, **braid SPQR**, sender key v2, burner PQ-DR, XChaCha20-Poly1305, BLAKE2b, Argon2id, Ed25519 + **ML-DSA-65** | X3DH/PQXDH, Double Ratchet, Sender Keys, **SPQR** (ML-KEM Braid), AES-GCM (RustCrypto), zkgroup (pairing/BBS) |
-| Identitas | Tanpa PII: `usernameHash` Argon2id 64 MB client-side + index OPRF hibrida + `shareId` publik + recovery phrase (BIP39) + attestation WebAuthn | Nomor telepon (ACI/PNI) + opsional username; PIN + Secure Value Recovery |
-| Storage lokal | SQLite di OPFS — **struktur & konten sensitif ter-seal `ENC1:`**, urutan dua lapis | SQLCipher (seluruh DB) + FTS5 terenkripsi |
-| Verifikasi kunci | **KT** (log Merkle, monitor, auditor, gossip) + pin + safety number manual + gate kirim saat `mismatch` | Key transparency (log Merkle + monitor/auditor), tanpa safety number wajib |
-| Pencarian user | hash identifier (Argon2id) → OPRF → PIR dua server (XOR) via OHTTP; tanpa social graph | SGX/Icelake PSI atas nomor telepon; username links |
+| Identity | No PII: `usernameHash` Argon2id 64 MB client-side + hybrid OPRF index + public `shareId` + recovery phrase (BIP39) + WebAuthn attestation | Telephone number (ACI/PNI) + optional username; PIN + Secure Value Recovery |
+| Local storage | SQLite on OPFS — **sealed structure & sensitive content `ENC1:`**, two-layer order | SQLCipher (entire DB) + encrypted FTS5 |
+| Key verification | **KT** (Merkle log, monitor, auditor, gossip) + pin + safety number manual + gate send when `mismatch` | Key transparency (Merkle log + monitor/auditor), no mandatory safety number |
+| User search | hash identifier (Argon2id) → OPRF → PIR two servers (XOR) via OHTTP; without social graph | SGX/Icelake PSI over telephone number; username links |
 | Lisensi | AGPL-3.0 | AGPL-3.0(-only) — termasuk SPQR & key-transparency-server |
 
-Skala NYX (terukur 2026-10-28): **1.664 commit**, 2 kontributor manusia (+1 bot),
-v3.0.0, 2.722 berkas terindeks, 128 berkas tes web, 86 berkas / 693 tes server,
-147 test Go, 2 crate Rust dengan test, 14 spec Playwright. Signal: repo
-Signal-Desktop saja sudah v8.31.0-alpha dengan ratusan migrasi SQLCipher
-(`Signal-Desktop/ts/sql/migrations/` sampai seri 990+) — angka itu berasal dari
-pembacaan 2026-10-10 dan tidak diverifikasi ulang.
+NYX scale (measured 2026-10-28): **1,664 commits**, 2 human contributors (+1
+bot), v3.0.0, 2,722 indexed files, 128 web test files, 86 files / 693 server
+tests, 147 Go tests, 2 Rust crates with tests, 14 Playwright specs. Signal: repo
+Signal-Desktop alone is v8.31.0-alpha with hundreds of SQLCipher migrations
+(`Signal-Desktop/ts/sql/migrations/` to 990+ series) — that number comes from
+reading 2026-10-10 and not verified.
 
 ---
 
-## 3. Tabel perbandingan per domain
+## 3. Comparison table per domain
 
-Verdict: **NYX+** = NYX jelas lebih baik · **≈** = paritas · **SIG+** = Signal jelas lebih baik.
+Verdict: **NYX+** = NYX is clearly better · **≈** = parity · **SIG+** = Signal is clearly better.
 
-| # | Domain | NYX hari ini | Signal | Verdict |
+| # | Domains | NYX today | Signals | Verdict |
 |---|---|---|---|---|
-| 1 | Registrasi & identitas | tanpa PII, Argon2id blind index, PoW/Turnstile, attestation WebAuthn | nomor telepon via registration-service (SMS/voice, fraud analytics) | **NYX+** (privasi) / SIG+ (sybil resistance) |
-| 2 | Key agreement PQ | PQX3DH X-Wing wajib, tolak downgrade klasik | PQXDH + Kyber, PQ opsional-per-kapabilitas | **≈** (NYX lebih ketat) |
-| 3 | Ratchet 1:1 | DR hybrid + **braid SPQR jalur v2** (FS+PCS), dipilih setelah peer meng-ack (`ackV`) | DR + **SPQR** (ML-KEM Braid) — FS+PCS, terverifikasi formal | **≈** (kripto setara; formal verification & laporan audit masih SIG+) |
-| 4 | Grup | sender key v2 + rotasi era, pseudonym, metadata-key terpisah, envelope v2/v3/v4 (77/85/2037 B) | Sender Keys + zkgroup GroupSendEndorsement, menuju QR/MLS | **≈** |
-| 5 | Kredensial keanggotaan | **token-first** (group/delivery token); blind RSA dihapus 2026-10-23 | zkgroup (pairing, redemption time, presentation context) | **≈** (NYX lebih sederhana, tanpa unlinkability) |
-| 6 | Key transparency | **ada**: penulis log, `kt-query` v2 (pemilik LevelDB), verifier ABI 2, monitor loop, auditor mode 3, gossip; log v2 satu-satunya (`docs/38`) | key-transparency-server (Merkle log, VRF, monitor) + klien `keytrans` | **≈** (fitur setara; cutover baca selesai di kode, sisa interop `kt-client`) |
-| 7 | Verifikasi kunci user | KT verdict + pin terenkripsi + gate kirim saat `mismatch`; safety number manual tersedia | otomatis + monitor, manual opsional | **≈** (residual: `unavailable`/`unknown-subject` fail-open yang terlihat) |
-| 8 | Contact discovery | hash identifier → OPRF → PIR di balik OHTTP; tanpa social graph; default mati di repo | SGX/Icelake PSI atas nomor telepon; username links | **≈** (fitur) / NYX+ (privasi terhadap Intel, tanpa PII) |
-| 9 | Multi-device | **1 perangkat aktif** (non-goal permanen, `docs/30` §30.6/§30.18) | device list, linked devices, provisioning, device-transfer, storage service | **SIG+** (dipilih tidak ditutup) |
-| 10 | Backup/restore | **format `NYXB` v1** ber-frame, AEAD+AAD, kunci dari recovery phrase, opsional di R2 + migrasi streaming | format backup protobuf tervalidasi ketat + SVR/PIN + frame/padding/scramble | **≈** |
-| 11 | At-rest server (dump) | sealed senderId/sessionId/device key, bucketing waktu, `identityTag` Redis, token-only membership, audit script | sealed sender di transit, kolom DB tetap ter-join ke akun | **NYX+** |
-| 12 | Sealed sender | 1:1 `senderId` ter-seal/NULL; server tahu penulis saat write | sealed sender + sender certificate + access-key/rate-limit token | **≈** (tujuan sama, mekanisme beda) |
-| 13 | Storage lokal | SQLite di OPFS; konten + kolom struktur ter-seal, sisa plaintext = primary key & bucket indeks | SQLCipher penuh + FTS5 terenkripsi | **SIG+** (lebih sederhana: satu kunci DB) |
-| 14 | Media/lampiran | R2 presigned + secretstream, deleteAt, batas ukuran per tier | CDN + `media` crate (thumbnail/transcode terkendali) | **≈** |
-| 15 | Calls | WebRTC P2P; signaling lewat **token relay** (bukan userId); coturn primari → Cloudflare → STUN operator → 503 | RingRTC, call links, blinded signaling, SFU-less multi-party | **SIG+** (fitur); mekanisme privasi NYX kini setara arah |
-| 16 | Push | VAPID, body generik, payload per-device ter-seal ≤3 KB | push tanpa konten + NSE/notification extension native | ≈ untuk web, **SIG+** untuk mobile |
+| 1 | Registration & identity | no PII, Argon2id blind index, PoW/Turnstile, WebAuthn attestation | telephone number via registration-service (SMS/voice, fraud analytics) | **NYX+** (privacy) / SIG+ (sybil resistance) |
+| 2 | Key agreement PQ | PQX3DH X-Wing mandatory, reject classic downgrade | PQXDH + Kyber, optional PQ-per-capability | **≈** (NYX tighter) |
+| 3 | Ratchet 1:1 | DR hybrid + **braid SPQR path v2** (FS+PCS), selected after peer ack (`ackV`) | DR + **SPQR** (ML-KEM Braid) — FS+PCS, formally verified | **≈** (crypto equivalent; formal verification & audit report still SIG+) |
+| 4 | Group | sender key v2 + era rotation, pseudonym, separate metadata-key, envelope v2/v3/v4 (77/85/2037 B) | Sender Keys + zkgroup GroupSendEndorsement, go to QR/MLS | **≈** |
+| 5 | Membership credentials | **token-first** (group/delivery token); blind RSA removed 2026-10-23 | zkgroup (pairing, redemption time, presentation context) | **≈** (NYX simpler, no unlinkability) |
+| 6 | Key transparency | **any**: log writer, `kt-query` v2 (LevelDB owner), ABI verifier 2, loop monitor, mode 3 auditor, gossip; the only v2 log (`docs/38`) | key-transparency-server (Merkle log, VRF, monitor) + `keytrans` client | **≈** (equivalent feature; read cutover complete in code, interop remainder `kt-client`) |
+| 7 | Verify user key | KT verdict + encrypted pin + gate send when `mismatch`; safety number manual available | auto + monitor, optional manual | **≈** (residual: visible fail-open `unavailable`/`unknown-subject`) |
+| 8 | Contact discovery | hash identifier → OPRF → PIR behind OHTTP; without social graph; default is off in repo | SGX/Icelake PSI over telephone number; username links | **≈** (feature) / NYX+ (privacy against Intel, no PII) |
+| 9 | Multi-device | **1 active device** (permanent non-goal, `docs/30` §30.6/§30.18) | device list, linked devices, provisioning, device-transfer, storage service | **SIG+** (selected not closed) |
+| 10 | Backup/restore | **framed `NYXB` v1** format, AEAD+AAD, recovery phrase key, optional in R2 + streaming migration | strictly validated protobuf backup format + SVR/PIN + frame/padding/scramble | **≈** |
+| 11 | At-rest server (dump) | sealed senderId/sessionId/device key, time bucketing, `identityTag` Redis, token-only membership, audit script | sealed sender in transit, DB column remains joined to account | **NYX+** |
+| 12 | Sealed sender | 1:1 `senderId` sealed/NULL; The server knows the writer when writing | sealed sender + sender certificate + access-key/rate-limit token | **≈** (same goal, different mechanism) |
+| 13 | Local storage | SQLite on OPFS; content + sealed structure columns, remaining plaintext = primary key & index bucket | SQLCipher full + encrypted FTS5 | **SIG+** (simpler: one DB key) |
+| 14 | Media/attachments | R2 presigned + secretstream, deleteAt, size limit per tier | CDN + `media` crate (controlled thumbnail/transcode) | **≈** |
+| 15 | Calls | WebRTC P2P; signaling via **relay token** (not userId); primary coturn → Cloudflare → STUN operator → 503 | RingRTC, call links, blinded signaling, SFU-less multi-party | **SIG+** (feature); NYX privacy mechanism is now equal direction |
+| 16 | Push | VAPID, generic body, sealed per-device payload ≤3 KB | push without content + native NSE/notification extension | ≈ for web, **SIG+** for mobile |
 | 17 | Anti-spam | PoW (client-mined, server-verified), Turnstile, attestation WebAuthn, heuristik per-ASN, tier sandbox/VIP, rate limit Lua atomik | spam-filter ML, rate-limit challenge, registration fraud analytics | **≈** (filosofi beda) |
-| 18 | Panic/deniability | panic password + nuke wipe | tidak ada | **NYX+** |
-| 19 | Burner/ephemeral | burner room (guest, PQ-DR, RAM-only) | tidak ada | **NYX+** |
-| 20 | Cover traffic | chaff 1000 B/3 s (visibility-aware) + padding 8 KB + dummy message ber-jitter, opt-in | tidak ada (Signal menolak trade-off ini) | **NYX+** |
-| 21 | Negosiasi kapabilitas | **ada** di kedua relay: `hello-v1`, `spqr-ratchet`, `pq-v2`; klien lama (tanpa daftar) tetap legacy | `DeviceCapability`, `ClientRelease`, gRPC/protobuf ter-skema | **≈** |
-| 22 | Jaminan rekayasa | 137 berkas tes web, 99 berkas tes server, 58 tes Go KT + oracle DR, 2 crate Rust, 14 spec Playwright; fuzz deterministik; oracle DR non-libsodium; 44 aturan alert + drill; oxlint blocking; **tanpa** formal method/audit eksternal | ribuan test, verifikasi formal hax/F*/ProVerif, fuzzing (libFuzzer), audit eksternal, reproducible build | **SIG+** |
-| 23 | Operabilitas/self-host | 1 VPS, pm2 + beberapa unit systemd — siapa pun bisa jalankan | butuh FDB/Dynamo/Scylla — praktis tidak self-hostable | **NYX+** |
-| 24 | Ekosistem produk | web + marketing + subscription | semua platform, stickers, call links, backup, donations | **SIG+** |
-| 25 | Privasi pencarian | OPRF + PIR + OHTTP; snapshot PIR disegarkan lewat penanda generasi (≤3 menit) | ContactDiscovery (SGX), tanpa PIR | **NYX+** (privasi kueri) / SIG+ (laten si & skala) |
+| 18 | Panic/deniability | panic password + nuke wipe | none | **NYX+** |
+| 19 | Burner/ephemeral | burner room (guest, PQ-DR, RAM-only) | none | **NYX+** |
+| 20 | Cover traffic | chaff 1000 B/3 s (visibility-aware) + 8 KB padding + jittered dummy message, opt-in | none (Signal rejects this trade-off) | **NYX+** |
+| 21 | Negotiation capabilities | **is** on both relays: `hello-v1`, `spqr-ratchet`, `pq-v2`; Old clients (without registration) remain legacy | `DeviceCapability`, `ClientRelease`, schematized gRPC/protobuf | **≈** |
+| 22 | Engineering guarantee | 137 web test files, 99 server test files, 58 Go KT + oracle DR tests, 2 Rust crates, 14 Playwright specs; deterministic fuzz; non-libsodium DR oracle; 44 alert + drill rules; oxlint blocking; **without** formal method/external audit | thousands of tests, hax/F*/ProVerif formal verification, fuzzing (libFuzzer), external audit, reproducible build | **SIG+** |
+| 23 | Operability/self-host | 1 VPS, pm2 + several systemd units — anyone can run | need FDB/Dynamo/Scylla — practically not self-hostable | **NYX+** |
+| 24 | Product ecosystem | web + marketing + subscriptions | all platforms, stickers, call links, backup, donations | **SIG+** |
+| 25 | Search privacy | OPRF+PIR+OHTTP; PIR snapshot refreshed via generation marker (≤3 minutes) | ContactDiscovery (SGX), without PIR | **NYX+** (query privacy) / SIG+ (latency si & scale) |
 
 ---
 
-## 4. Di mana NYX sudah bagus (jangan diubah tanpa alasan)
+## 4. Where NYX is already good (don't change it for no reason)
 
-**4.1 Identitas tanpa PII dan blind index memory-hard.**
-`usernameHash` dihitung client-side dengan Argon2id 64 MB/3 iter
+**4.1 Identity without PII and blind index memory-hard.**
+`usernameHash` calculated client-side with Argon2id 64 MB/3 iterations
 (`docs/14` §14.1, `web/src/workers/crypto.worker.ts` op `hashUsername`).
-Konsekuensinya: server tidak bisa reverse, dan **dump DB pun tidak bisa
-di-dictionary-attack murah** — berbeda dari Signal yang menaruh hash nomor
-telepon sebagai search key (Signal menutup ini dengan enclave + key
-transparency, bukan dengan biaya memori). Sejak 2026-10-23 identitas pencarian
-memakai **index OPRF hibrida** (`User.oprfIndex`) tanpa memutus baris legacy,
-dan sejak 2026-10-25 pencarian privat OPRF→PIR→OHTTP tersedia (default mati).
-Ini aset paling khas NYX; fitur baru harus mempertahankannya.
+The consequence: the server can't reverse, and **dump DB can't either
+di-dictionary-attack cheap** — different from Signal which puts a hash of the number
+phone as search key (Signal closes this with enclave + key
+transparency, not at the cost of memory). Since 2026-10-23 search identity
+using **hybrid OPRF index** (`User.oprfIndex`) without breaking the legacy line,
+and since 2026-10-25 private search OPRF→PIR→OHTTP is available (default is off).
+This is NYX's most distinctive asset; new features should keep it going.
 
-**4.2 Hardening at-rest yang tidak dimiliki Signal.** `docs/28`
+**4.2 At-rest hardening that Signal does not have.** `docs/28`
 + `server/src/utils/atRestSecrets.ts`, `senderIdentity.ts`, `redisIdentity.ts`,
-`temporalBucket.ts`, `groupMetadataBlob.ts`, dengan pemeriksa otomatis
-`server/src/utils/dumpAudit.ts` dan `server/scripts/privacy-dump-audit.ts`.
-Kombinasi "seal nilai identitas di DB + buka saat relay" adalah pola yang Signal
-**tidak** terapkan (Signal menyembunyikan pengirim di *transit*, bukan di kolom).
-Pertahankan, dan jadikan rujukan saat menambah fitur baru.
+`temporalBucket.ts`, `groupMetadataBlob.ts`, with auto checker
+`server/src/utils/dumpAudit.ts` and `server/scripts/privacy-dump-audit.ts`.
+The combination "seal identity value in DB + open on relay" is a Signal pattern
+**does** apply (Signal hides senders in *transit*, not in columns).
+Maintain it, and use it as a reference when adding new features.
 
-**4.3 Blind RSA membership credential (26.8.1) — historis, dihapus 2026-10-23.**
-> **Dihapus pada cutover PQ-only.** `groupCredentials.ts`, endpoint issuance/
-> commit/revoke, op worker `credential_*`, dan persist Dexie tidak ada lagi.
-> Grup memakai token-first; rute `POST /api/groups/:id/credential/present` dan
-> modul verifier-nya **dihapus 2026-11-23** — build ini tidak pernah punya
-> issuer/verifier, jadi rute itu hanya fail-closed tanpa pemilik. Bagian di bawah
-> hanya catatan desain lama dan tidak boleh dijadikan acuan implementasi.
+**4.3 Blind RSA membership credential (26.8.1) — historical, removed 2026-10-23.**
+> **Deleted at PQ-only cutover.** `groupCredentials.ts`, endpoint issuance/
+> commit/revoke, op worker `credential_*`, and persist Dexie no longer exist.
+> Groups use token-first; route `POST /api/groups/:id/credential/present` and
+> the verifier module **deleted 2026-11-23** — this build never had one
+> issuer/verifier, so the route is just fail-closed without an owner. Section below
+> only old design notes and should not be used as a reference for implementation.
 
-Dulu: suite `RSABSSA-SHA384-PSS-Randomized` (RFC 9474), private key issuer dari
-env (`GROUP_ISSUER_KEY_PKCS8`), fail-closed di production, DB hanya menyimpan
-material publik. Dibanding zkgroup Signal: lebih kecil, lebih standar, tapi
-**kurang binding** (lihat §7.1) — dan karena itu dihapus, bukan diperbaiki.
+Formerly: suite `RSABSSA-SHA384-PSS-Randomized` (RFC 9474), private key issuer of
+env (`GROUP_ISSUER_KEY_PKCS8`), fail-closed in production, DB save only
+public materials. Compared to zkgroup Signal: smaller, more standard, but
+**lack of binding** (see §7.1) — and therefore deleted, not fixed.
 
 **4.4 Timing/covers & deniability.** Chaff 1000 B/3 s (`CHAFF = 0x00`, sidecar
-mengabaikan; tab background berhenti mengirim), padding 8 KB
-(`PADDING_BLOCK_SIZE = 8192` di `crypto.worker.ts`), cover traffic T4 opt-in
-(`docs/26` §26.10), panic password, nuke wipe (wipe lokal selalu didahului
-`POST /api/auth/logout-all`). Signal secara sadar **tidak** mengirim cover
-traffic; di dimensi "menyembunyikan kapan", NYX lebih jauh.
+ignore; background tab stops sending), 8 KB padding (`PADDING_BLOCK_SIZE = 8192` at `crypto.worker.ts`), cover T4 opt-in traffic (`docs/26` §26.10),
+panic password, nuke wipe (local wipe always preceded `POST /api/auth/logout-all`). Signal consciously **doesn't** send covers traffic; in
+the “hiding when” dimension, NYX is further along.
 
-**4.5 Sederhana dan bisa di-self-host.** 1 VPS + pm2 (+ systemd untuk KT/PIR/OHTTP)
-vs fleet FDB/Dynamo/Scylla. Ini bukan sekadar hemat biaya: memperkecil permukaan
-operasional memperkecil permukaan kebocoran (dan membuat audit oleh pihak ketiga
+**4.5 Simple and self-hosted.** 1 VPS + pm2 (+ systemd for KT/PIR/OHTTP)
+vs FDB/Dynamo/Scylla fleets. This isn't just cost-effective: it reduces the surface area
+operations reduce the surface of leaks (and create audits by third parties
 realistis).
 
 ---
 
-## 5. Celah yang tersisa — dan yang sudah ditutup
+## 5. The remaining gaps — and the ones that have been closed
 
-Bagian ini dulu daftar "celah"; sekarang dibagi menjadi **status** dan **sisa
-pekerjaan**. Angka "tingkat keparahan" dipertahankan untuk konteks historis.
+This section used to list "gaps"; now divided into **status** and **remaining
+work**. The “severity” numbers are retained for historical context.
 
-### 5.1 Key transparency — **CELAH UTAMA SUDAH DITUTUP** (residual: interop & cutover)
+### 5.1 Key transparency — **MAJOR GAPS HAVE BEEN CLOSED** (residual: interop & cutover)
 
-**Dulu (2026-10-10):** root of trust pemetaan `username → prekey bundle` adalah
-server; bundle palsu terarah tak bisa dibuktikan siapa pun.
+**Previously (2026-10-10):** root of trust mapping `username → prekey bundle` was
+servers; no one can prove that the fake bundle is directed.
 
-**Sekarang.** KT berjalan di jalur produksi, bukan rencana:
+**Now.** KT is running on a production line, not a plan:
 
-| Bagian | Implementasi |
+| Section | Implementation |
 |---|---|
-| Penulis log | `server/src/utils/keyTransparency.ts` — tulis update saat register/rotasi; nonaktif tanpa `KT_V2_SERVER_URL`; hanya log v2 (ML-DSA-65) — jalur v1/`KT_SERVER_URL` dihapus 2026-10-28 (`docs/38`) |
-| Penyaji bukti | `server/kt-query` (Go) — **pemilik tunggal** LevelDB (goleveldb `LOCK_EX`), `/search`, `/distinguished`, `/monitor`, `/config`, `/head`; 147 test Go |
-| Proxy API | `/api/keys/kt/*` meneruskan protobuf base64url apa adanya (server tidak mem-parse bukti) |
-| Verifier | `packages/keytrans-wasm-v2` (ABI 2) dipanggil dari `web/src/lib/keyTransparencyV2.ts`; jangkar `distinguished` di-pin (`ktConfigPin.ts`); verifier ABI 1 dihapus (`docs/38`) |
-| Integrasi pin | `ktBundleProof.ts` → `peerIdentityTrust.ts`: verdict `confirmed`/`mismatch`/`unverifiable`/`unavailable`/`unknown-subject`; hanya `mismatch` (yang butuh bukti terverifikasi) memblokir kirim |
-| Monitor | `runKtMonitorOnce` **fail-closed** (state hanya ditulis setelah `verifyMonitor` sukses) + loop di `App.tsx` |
+| Log writer | `server/src/utils/keyTransparency.ts` — write update on register/rotation; disabled without `KT_V2_SERVER_URL`; v2 log only (ML-DSA-65) — path v1/`KT_SERVER_URL` removed 10-28-2026 (`docs/38`) |
+| Presenter of evidence | `server/kt-query` (Go) — **sole owner** LevelDB (goleveldb `LOCK_EX`), `/search`, `/distinguished`, `/monitor`, `/config`, `/head`; 147 tests Go |
+| Proxy API | `/api/keys/kt/*` passes protobuf base64url as is (server does not parse proof) |
+| Verifier | `packages/keytrans-wasm-v2` (ABI 2) called from `web/src/lib/keyTransparencyV2.ts`; anchor `distinguished` pinned (`ktConfigPin.ts`); ABI verifier 1 removed (`docs/38`) |
+| Pin integration | `ktBundleProof.ts` → `peerIdentityTrust.ts`: verdict `confirmed`/`mismatch`/`unverifiable`/`unavailable`/`unknown-subject`; only `mismatch` (which requires verified proof) blocks send |
+| Monitors | `runKtMonitorOnce` **fail-closed** (state only written after `verifyMonitor` succeeds) + loop in `App.tsx` |
 | Auditor | `server/kt-query/cmd/nyx-kt-auditor` (mode 3, `TreeSize`/`Audit`/`SetAuditorHead`) + varian v2 |
-| Gossip | `ktGossip.ts`: jangkar `(treeSize, root)` di payload ter-seal (field `ktG`) → `split-view` saat dua klien melihat root berbeda untuk ukuran sama |
-| State klien | baris `KvStore` SQLite `ktMonitoring:`/`ktGossip:`, ter-seal `ENC1:`, dibersihkan saat wipe |
+| Gossip | `ktGossip.ts`: anchor `(treeSize, root)` in sealed payload (field `ktG`) → `split-view` when two clients see different roots for the same size |
+| Client state | row `KvStore` SQLite `ktMonitoring:`/`ktGossip:`, sealed `ENC1:`, cleared on wipe |
 
-**Batasan yang jujur (tetap ada).**
-`unavailable` (KT mati/jaringan), `unverifiable` (anchor basi), dan
-`unknown-subject` (username peer belum diketahui) **tidak** memblokir — memblokir
-kirim karena layanan mati akan membuat NYX tak bisa dipakai; setiap verdict
-dicatat di baris pin, dan `ChatWindow` menampilkan banner informasi (audit F-09).
-Username peer datang dari profil E2EE yang dibagikan peer, jadi peer tanpa profil
-tidak bisa di-*search* di log.
+**Honest limitations (still exist).**
+`unavailable` (KT dead/network), `unverifiable` (stale anchor), and
+`unknown-subject` (unknown peer username) **not** blocking — blocking
+send because service outage will make NYX unusable; every verdict
+noted in the pin row, and `ChatWindow` displays an information banner (audit F-09).
+The peer's username comes from the peer's shared E2EE profile, so it's a peer without a profile
+Can't *search* in the log.
 
-**Sisa pekerjaan** (`docs/34` §34.6): interop `cmd/kt-client` upstream, dua
-implementasi auditor berdampingan, auditor di host terpisah dari log; cutover
-baca ke v2 **sudah selesai di kode** (`docs/38`). Kapabilitas
-`KT_LITE` masih dideklarasikan klien tetapi tidak pernah diiklankan relay — sisa
-tahap A yang dibatalkan; jangan dihidupkan kembali tanpa alasan.
+**Remaining work** (`docs/34` §34.6): upstream `cmd/kt-client` interop, two side-by-side
+auditor implementation, the auditor is hosted separately from the logs; cutover read to v2
+**completed with code** (`docs/38`). capabilities `KT_LITE` is still declared client but
+never advertised relay — leftover canceled phase A; don't turn it back on for no reason.
 
-### 5.2 Multi-device — **KEPUTUSAN MAINTAINER: tidak dikerjakan (non-goal permanen)**
+### 5.2 Multi-device — **MAINTAINER DECISION: not worked on (permanent non-goal)**
 
-> **Update 2026-10-11, masih berlaku.** Ini bukan celah yang akan ditutup: NYX
-> memilih satu perangkat aktif per akun sebagai **properti keamanan** (tanpa
-> device list, tanpa fan-out kunci per device, tanpa layanan storage ber-kunci
-> akun). Kapabilitas `MULTI_DEVICE` sudah dihapus dari
-> `packages/shared/src/transport.ts` (dan komentar di sana menjelaskan kenapa).
-> Jalur pemulihan resmi: recovery phrase dan backup ber-frame (`docs/31`).
+> **Update 2026-10-11, still valid.** This is not a loophole that will be closed: NYX
+> select one active device per account as **security property** (without
+> device list, no lock fan-out per device, no locked storage service
+> account). The `MULTI_DEVICE` capability has been removed from
+> `packages/shared/src/transport.ts` (and the comments there explain why).
+> Official recovery path: recovery phrase and framed backup (`docs/31`).
 
-**Penegakan saat ini.** Sidecar menegakkan satu sesi WebTransport per user
-(`docs/14` §14.7) dan `redisBridge.isActiveDeviceAllowed` menolak perangkat
-kedua **tanpa pengecualian**: mode migrasi (`is_migrating:<tag>`, dulu
-memindahkan vault lewat QR) dihapus 2026-10-29. Analisis di bawah dipertahankan
-sebagai konteks tentang apa yang Signal lakukan — **bukan** backlog.
+**Current enforcement.** Sidecar enforces one WebTransport session per user
+(`docs/14` §14.7) and `redisBridge.isActiveDeviceAllowed` reject device
+second **no exceptions**: migration mode (`is_migrating:<tag>`, first
+move vault via QR) deleted 2026-10-29. The analysis below is retained
+as context for what Signal does — **not** backlog.
 
 **Signal.** `DeviceController`, `ProvisioningController`, `device-transfer`
 (libsignal), `DeviceCapability`, `DeviceKEMPreKeyPages` (server storage), device
-list per akun, dan satu `storage service` untuk sinkronisasi setelan/kontak.
+list per account, and one `storage service` for settings/contacts sync.
 
-**Modal yang tetap berguna** (dipakai jalur migrasi/linking): amplop **per-device**
-(`pq_box_seal_v2` + `targetDeviceId`/`targetDeviceKey` di envelope sender-key
-v2/v4), `SessionKey` per device, `contactStore` terenkripsi dengan kunci turunan
-identity, dan alur QR (`auth:request_linking_qr`, `migration:start|chunk|ack`)
-untuk pemindahan.
+**Capital that remains useful** (used by migration/linking paths): envelope **per-device**
+(`pq_box_seal_v2` + `targetDeviceId`/`targetDeviceKey` in envelope sender-key
+v2/v4), `SessionKey` per device, `contactStore` encrypted with derived key
+identity, and QR flow (`auth:request_linking_qr`, `migration:start|chunk|ack`)
+for transfer.
 
-### 5.3 Backup/restore — **SELESAI** (format `NYXB` v1)
+### 5.3 Backup/restore — **COMPLETE** (`NYXB` v1 format)
 
-**Dulu (2026-10-10):** `exportDatabaseToJson`/`importDatabaseFromJson` — satu
-JSON besar, opsional terenkripsi, tanpa validasi.
+**Past (2026-10-10):** `exportDatabaseToJson`/`importDatabaseFromJson` — one
+Large JSON, optionally encrypted, without validation.
 
-**Sekarang** (`docs/31`, `web/src/lib/backupFormat.ts` dkk.):
+**Now** (`docs/31`, `web/src/lib/backupFormat.ts` et al.):
 
-- **ber-frame**: tiap frame di-pad ke blok tetap (bentuk tidak membocorkan jumlah
-  pesan/kontak), di-AEAD dengan AAD yang mengikat `(type, index, jumlah frame)` →
-  tamper/reorder/truncate gagal keras;
-- **kunci dari recovery phrase** (BIP39) + salt header lewat Argon2id 128 MB —
-  tidak ada kunci backup di server;
-- parser **streaming** (bukan `JSON.parse` seluruh vault), plus
-  `backupPayload`/`backupTransport`/`backupRestore` dan bench;
-- opsional diunggah terenkripsi ke R2 (kunci objek HMAC tanpa userId, dihapus
-  saat akun dihapus).
+- **framed**: each frame is padded to a fixed block (shape does not reveal quantity
+message/contact), AEADed with AAD binding `(type, index, jumlah frame)` →
+  tamper/reorder/truncate failed hard;
+- **key from recovery phrase** (BIP39) + salt header via Argon2id 128 MB —
+  no backup keys on the server;
+- **streaming** parser (not `JSON.parse` entire vault), plus
+  `backupPayload`/`backupTransport`/`backupRestore` and bench;
+- optionally uploaded encrypted to R2 (HMAC object key without userId, removed
+  when the account is deleted).
 
-Sisa perbedaan dengan Signal: tidak ada backup otomatis berjadwal dan tidak ada
-SVR/PIN; restore lintas perangkat tetap terbatas oleh pilihan satu-perangkat.
+The rest of the differences with Signal: no scheduled and no automatic backups
+SVR/PIN; cross-device restore remains limited by the single-device option.
 
-### 5.4 PQ ratchet: FS vs FS+PCS (SPQR) — **SELESAI untuk jalur v2**
+### 5.4 PQ ratchet: FS vs FS+PCS (SPQR) — **COMPLETE for v2 path**
 
 **NYX.** v1 = DR hybrid (`KEMs`/`KEMr`/`savedCt`): PQ **forward secrecy**.
-v2 = braid ML-KEM via **`packages/spqr-wasm`** (crate SPQR Signal di-vendor),
+v2 = braid ML-KEM via **`packages/spqr-wasm`** (SPQR Signal crate vendored),
 header `{v:2,b:[frames]}` (`web/src/lib/spqrWire.ts`), orkestrasi
 `spqrSession.ts`, op worker `spqr_ratchet_*`, state braid ter-seal
-`nyx_spqr_state_v1:*`, dan **dikirim hanya setelah peer meng-ack `ackV:2`**
-(bukti in-band di payload ter-seal). Ada rollback test dua-klien dan kill switch
-`VITE_SPQR_FORCE_V1` (berhenti *mengirim/mengiklankan*, tidak pernah berhenti
-membaca). Detail: `docs/33` §33.10.
+`nyx_spqr_state_v1:*`, and **sent only after peer acks `ackV:2`**
+(in-band proof in sealed payload). There's a two-client rollback test and a kill switch
+`VITE_SPQR_FORCE_V1` (stopped *sending/advertising*, never stopped
+reading). Details: `docs/33` §33.10.
 
 **Signal.** `SparsePostQuantumRatchet` — ratchet ML-KEM **Braid**
 (`src/v1/{chunked,unchunked}`) + erasure coding Reed–Solomon, chain simetris
-untuk FS, **dan verifikasi formal** (hax/F* panic-free, ProVerif FS/PCS).
+for FS, **and formal verification** (hax/F* panic-free, ProVerif FS/PCS).
 
-**Yang masih berbeda:** NYX memakai kode SPQR yang sama (vendored, tanpa patch)
-tetapi **tidak** membawa bukti formalnya ke dalam CI, dan tidak menguji vector
-erasure-coding lintas implementasi. Format v1 tetap beku; perubahan hanya lewat
-jalur versi paralel seperti di atas.
+**What's still different:** NYX uses the same SPQR code (vendored, without patch)
+but **does** bring the formal proof into CI, and does not test vectors
+erasure-coding across implementations. The v1 format remains frozen; change is just passing by
+parallel version path as above.
 
-### 5.5 Storage lokal & pencarian terenkripsi — **SEBAGIAN BESAR SELESAI**
+### 5.5 Local storage & encrypted search — **MOSTLY DONE**
 
-**NYX.** SQLite di OPFS; kolom sensitif **dan** kolom struktur ter-seal.
+**NYX.** SQLite on OPFS; sensitive columns **and** sealed structural columns.
 
-> **[2026-10-12 — WS-F]** `lastMessageAt` di-bucket 15 menit (bucket sama dengan
+> **[2026-10-12 — WS-F]** `lastMessageAt` bucketed 15 minutes (bucket equals
 > server), `seq`/`senderId`/`repliedToId`/`isViewOnce`/`isDeletedLocal`/`expiresAt`/
-> `Conversation.isGroup`/`Message.reactions` ter-seal `ENC1:` di tempat, urutan
-> pesan dua lapis (`orderBucketMs` plaintext + `createdAtSealed`), pencarian lewat
-> indeks in-memory saat vault terbuka, `ContactRow.updatedAt`/
-> `ProfileCacheRecord.updatedAt` di-seal saat migrasi unlock.
+> `Conversation.isGroup`/`Message.reactions` sealed `ENC1:` in place, sequence
+> two-layer message (`orderBucketMs` plaintext + `createdAtSealed`), pass search
+> in-memory index when vault is open, `ContactRow.updatedAt`/
+> `ProfileCacheRecord.updatedAt` is sealed during unlock migration.
 >
-> **[2026-10-16 — verifikasi gate `docs/30` §30.10]** `sentAt` dan
-> `pqDrSessionsV2.lastActivity` sempat lolos plaintext (presisi ms) dan **kini**
-> ter-seal; invarian itu kini dikunci `storage/__tests__/schema.test.ts` (plus
-> kontrol negatif). Sisa yang disengaja plaintext: `id` (primary key), kolom bucket indeks
-> (`orderBucketMs`, `Conversation.lastMessageAt`), dan `offlineQueue.timestamp`
+> **[2026-10-16 — verify gate `docs/30` §30.10]** `sentAt` and
+> `pqDrSessionsV2.lastActivity` once passed plaintext (ms precision) and **now**
+> sealed; That invariant is now locked `storage/__tests__/schema.test.ts` (plus
+> negative control). Intentional remainder plaintext: `id` (primary key), index bucket column
+> (`orderBucketMs`, `Conversation.lastMessageAt`), and `offlineQueue.timestamp`
 > (antrean kirim sementara).
 
-Artinya penyerang yang memegang profil browser hanya melihat **pola aktivitas
-sampai presisi bucket 15 menit** — bukan jam per pesan. Isi pesan tetap tidak
+This means that an attacker holding a browser profile only sees **activity patterns
+to bucket precision of 15 minutes** — not hours per message. The message content still doesn't work
 terbaca.
 
-**Signal:** SQLCipher mengenkripsi seluruh DB + FTS5 untuk pencarian.
+**Signal:** SQLCipher encrypts the entire DB + FTS5 for searching.
 
-Sisa perbedaan nyata: SQLCipher menyembunyikan **semua** kolom (termasuk primary
-key & jumlah baris) dengan satu kunci; SQLite di sini menyembunyikan nilai tetapi tidak
-bentuk. Pencarian lokal penuh ala FTS5 tidak realistis di IndexedDB; NYX memakai
-indeks in-memory saat vault terbuka — trade-off yang didokumentasikan.
+The remaining real differences: SQLCipher hides **all** columns (including primary
+key & number of rows) with one key; SQLite here hides the value but it doesn't
+shape. FTS5-style full local search is not realistic in IndexedDB; NYX wears
+in-memory index while the vault is open — a documented trade-off.
 
-### 5.6 Negosiasi kapabilitas & evolusi protokol — **SELESAI**
+### 5.6 Capability negotiations & protocol evolution — **END**
 
-NYX mengirim daftar kapabilitas di **kedua** transport (satu transport saja tidak
-cukup: klien di jaringan yang memblokir QUIC memakai WSS):
+NYX sends a list of capabilities on **both** transports (not just one transport
+simply: clients on networks that block QUIC use WSS):
 
-| Transport | Klien → relay | Relay → klien | Kode |
+| Transport | Client → relay | Relay → client | Code |
 |---|---|---|---|
-| WebTransport (sidecar) | frame `HELLO` (opcode `0x0B`) di stream **bidi** | frame `HELLO` balasan, irisan kapabilitas | `server/transport-sidecar/src/protocol.rs` |
+| WebTransport (sidecar) | frame `HELLO` (opcode `0x0B`) in stream **bidi** | frame `HELLO` reply, capability slice | `server/transport-sidecar/src/protocol.rs` |
 | WSS (socket.io) | `handshake.auth.capabilities` | event `capabilities`, irisan kapabilitas | `server/src/realtime/gateway.ts` + `utils/transportCapability.ts` |
 
-Aturan: klien **lama** tanpa daftar = legacy (daftar kosong); bentuk cacat tidak
-memutus koneksi; irisan dihitung klien **dan** server; nama kapabilitas hidup di
-satu tempat — `SERVER_CAPABILITIES` di `packages/shared/src/transport.ts`,
-sekarang `hello-v1`, `spqr-ratchet`, `pq-v2`. Menghapus `spqr-ratchet` dari daftar
-itu = kill switch setingkat deployment (`docs/33` §33.7). Rollout terukur lewat
+Rule: client **old** no list = legacy(empty list); deformed form is not
+disconnect; slice calculated client **and** server; name capability lives in
+one place — `SERVER_CAPABILITIES` at `packages/shared/src/transport.ts`,
+now `hello-v1`, `spqr-ratchet`, `pq-v2`. Removed `spqr-ratchet` from the list
+it = deployment-level kill switch (`docs/33` §33.7). Measurable rollout passes
 `nyx_wss_capability_total{capability}`.
 
-**Reconnect generation (2026-11-26).** Setiap percobaan WebTransport punya
-`generation`; `CONNECTED`/`DISCONNECTED`/`ERROR` membawanya dari worker ke main
-thread. Client mengabaikan event dengan generation lama, sehingga `closed` dari
-koneksi yang sudah di-kick atau digantikan tidak memicu retry instan/fallback
-WSS. Worker memakai handle `wt` lokal setelah `await` dan menaikkan generation
-saat `CONNECT`/`DISCONNECT`, jadi init lama tidak boleh memasang reader/writer ke
-koneksi baru. Jangan menghapus field ini tanpa mengganti mekanismenya.
+**Reconnect generation (2026-11-26).** Every WebTransport experiment has
+`generation`; `CONNECTED`/`DISCONNECTED`/`ERROR` takes it from worker to main
+thread. The client ignores events with an old generation, so `closed` from
+a connection that has been kicked or replaced does not trigger an instant retry/fallback
+WSS. The worker uses the local handle `wt` after `await` and increases generation
+when `CONNECT`/`DISCONNECT`, so old init should not attach reader/writer to
+new connection. Do not delete this field without changing the mechanism.
 
-### 5.7 Calls — **SELESAI** (STUN pihak ketiga hilang, signaling token)
+### 5.7 Calls — **COMPLETE** (3rd party STUN lost, signaling token)
 
-Signaling **tidak lagi** dirutekan ke `userId`: `handleWebRtcRelay`
-(`server/src/network/realtimeHandlers.ts`) meneruskan lewat **token relay**
-(`relayCallSignal`, `docs/30` §30.9 WS-E(2)); token tak dikenal = drop
-fail-closed + dihitung sebagai blokir keamanan; envelope yang diteruskan memuat
-token pengirim, jadi jalur relay/log/pub-sub tidak pernah melihat pasangan
-userId→userId. Logika yang sama dipakai kedua relay (WT dan WSS).
+Signaling is **no longer** routed to `userId`: `handleWebRtcRelay`
+(`server/src/network/realtimeHandlers.ts`) forward via **token relay**
+(`relayCallSignal`, `docs/30` §30.9 WS-E(2)); unknown token = drop
+fail-closed + counts as a security block; forwarded envelope loads
+sender token, so the relay/log/pub-sub path never sees the pair
+userId→userId. The same logic is used by both relays (WT and WSS).
 
-ICE (`GET /api/keys/turn`, `server/src/routes/keys.ts`) urutannya: **coturn
-sendiri** (kredensial HMAC time-limited, username = `identityTag`, bukan userId)
-→ Cloudflare TURN → **STUN operator** (`ICE_STUN_URLS`) → `503
-TURN_NOT_CONFIGURED`. **Tidak ada** `stun.l.google.com` di mana pun; kegagalan
-TURN menjadi error yang terlihat, bukan fallback senyap ke pihak ketiga.
-Gate E2E: `web/e2e/call.spec.ts` membuktikan dua peer `iceTransportPolicy:'relay'`
-terhubung dengan pasangan `relay`↔`relay` terhadap coturn nyata (CI `e2e-chrome`
-memasang coturn).
+ICE (`GET /api/keys/turn`, `server/src/routes/keys.ts`) sequence: **coturn own**
+(time-limited HMAC credentials, username = `identityTag`, not userId) → Cloudflare
+TURN → **operator STUN** (`ICE_STUN_URLS`) → `503 TURN_NOT_CONFIGURED`. **There
+is no** `stun.l.google.com` anywhere; a TURN failure becomes a visible error, not a
+silent fallback to a third party. Gate E2E: `web/e2e/call.spec.ts` proves two
+peers `iceTransportPolicy:'relay'` connected with the pair `relay`↔`relay` against
+the real coturn (CI `e2e-chrome` installing coturn).
 
-Sisa perbedaan: RingRTC, call links, blinded signaling, multi-party tanpa SFU.
+Rest of the differences: RingRTC, call links, blinded signaling, multi-party without SFU.
 
 ### 5.8 Anti-abuse & rekayasa
 
 - **Abuse.** Model NYX: PoW client-mined + Turnstile + attestation WebAuthn
   (tier `hardware` → `isVerified`) + tier sandbox/VIP + heuristik **per-ASN**
-  (`server/src/utils/asnLookup.ts`, tabel prefix lokal, ambang 100/jam/ASN dan
-  burst sybil 25/10 menit yang menuntut attestation alih-alih memblokir) +
+(`server/src/utils/asnLookup.ts`, local prefix table, threshold 100/hour/ASN and
+  25/10 minute sybil burst that demands attestation instead of blocking) +
   rate limit Lua atomik. Signal: spam-filter ML + fraud analytics
-  berbasis nomor telepon. Filosofinya berbeda; NYX tidak bisa memakai nomor
-  telepon tanpa membuang prinsipnya.
-- **Static analysis.** **oxlint satu-satunya linter** sejak 2026-10-15: ESLint
-  dihapus total (3 config + 20 devDependency), `pnpm run lint` =
-  `oxlint src` per paket, job CI `lint` **blocking** untuk rule `error` dan
-  kategori `correctness`; sisa `no-unused-vars` sengaja `warn` (web 190, server
-  45 saat dokumen ini diperbarui). Detail: §7.4.
-- **Test berbasis source-text.** `groupCredentials.test.ts` sudah hilang bersama
-  fiturnya. Pola "assert regex atas sumber" masih ada di beberapa tempat
+telephone number based. The philosophy is different; NYX cannot use numbers
+  phone without throwing away the principle.
+- **Static analysis.** **oxlint only linter** since 2026-10-15: ESLint
+totally removed (3 config + 20 devDependency), `pnpm run lint` = `oxlint src`
+per package, job CI `lint` **blocking** for rule `error` and category
+`correctness`; remainder `no-unused-vars` accidentally `warn` (web 190, server
+45 when this document was updated). Details: §7.4.
+- **Source-text based test.** `groupCredentials.test.ts` is gone along with it
+  its features. The "assert regex over source" pattern still exists in some places
   (`usernameBlindIndex.test.ts`, `deployWorkflow.test.ts`, `lintGate.test.ts`),
-  tetapi yang menyangkut **perilaku** sudah dipindahkan (audit D6:
-  `gatewayParity`/`redisIdentity` menguji tabel registrasi & tulisan Redis nyata,
-  bukan teks). Sisa pemindaian sumber diberi komentar eksplisit.
+but those regarding **behavior** have been moved (audit D6:
+  `gatewayParity`/`redisIdentity` test real Redis register & write table,
+  not text). The remainder of the source scan is explicitly commented.
 
 ---
 
-## 6. Kelebihan & kekurangan, sisi per sisi
+## 6. Advantages & disadvantages, side by side
 
-### NYX lebih baik dari Signal pada
-1. **Tidak ada PII** — Signal tetap berakar pada nomor telepon.
+### NYX is better than Signal on
+1. **No PII** — Signal remains rooted in phone numbers.
 2. **Blind index memory-hard** (Argon2id 64 MB) + pencarian **OPRF→PIR→OHTTP**
-   vs hash + enclave SGX (menambah trust ke vendor CPU & supply chain).
-3. **Hardening at-rest DB** yang terukur & punya audit script otomatis.
+vs SGX hash + enclave (adds trust to CPU vendors & supply chain).
+3. **Measurable at-rest DB hardening** & has an automatic audit script.
 4. **Deniability & ephemerality**: panic password, nuke wipe, burner room.
-5. **Cover traffic + chaff** — Signal menolak trade-off ini.
-6. **Operabilitas**: satu VPS, pm2/systemd, Prometheus/Grafana/Alertmanager lokal.
-7. **Group membership token-first** yang sederhana (tanpa pairing/BBS+).
-8. **Signaling call tidak membawa identitas akun** (token relay) — Signal memakai
-   mekanisme lain (blinded signaling) untuk tujuan serupa.
+5. **Cover traffic + chaff** — Signal rejects this trade-off.
+6. **Operability**: one VPS, pm2/systemd, local Prometheus/Grafana/Alertmanager.
+7. **Simple token-first** group membership (no pairing/BBS+).
+8. **Signaling call does not carry account identity** (relay token) — Signal uses
+   another mechanism (blinded signaling) for a similar purpose.
 
-### Signal lebih baik dari NYX pada
-1. **Verifikasi formal** (SPQR: hax/F*, ProVerif) dan **audit eksternal**;
-   NYX memakai crate SPQR yang sama tetapi tidak membawa bukti formal itu ke CI,
-   dan `docs/36` (review kripto eksternal) belum dijalankan.
-2. **Multi-device** lengkap — dipilih **tidak** ditutup oleh NYX.
-3. **Ekosistem/klien native** (reliabilitas push iOS/Android di web tidak bisa
+### Signal is better than NYX on
+1. **Formal verification** (SPQR: hax/F*, ProVerif) and **external audit**;
+   NYX uses the same SPQR crate but does not bring formal proof of it to CI,
+   and `docs/36` (external crypto review) have not been executed.
+2. **Multi-device** complete — selected **not** covered by NYX.
+3. **Native ecosystem/client** (iOS/Android push reliability on the web is not possible
    dijamin).
 4. **Skala & format ter-skema** (protobuf/gRPC) vs opcode biner + TS monolitik.
-5. **Contact discovery SGX** dengan latensi & skala yang sudah terbukti (PIR NYX
-   default mati, setup superlinear).
+5. **Contact discovery SGX** with proven latency & scale (PIR NYX
+   default is off, superlinear setup).
 6. **Full-DB encryption lokal** (SQLCipher) + FTS5.
-7. **Calls**: RingRTC, call links, multi-party tanpa SFU.
+7. **Calls**: RingRTC, call links, multi-party without SFU.
 8. **Operasi fleet**: KT multi-auditor independen, storage service, dsb.
 
 ---
 
-## 7. Temuan konkret saat audit lintas-baca (status)
+## 7. Concrete findings during cross-read audit (status)
 
-### 7.1 `POST /api/conversations/credential-issuance` tidak memverifikasi keanggotaan — **HIGH, historis: dihapus 2026-10-23**
+### 7.1 `POST /api/conversations/credential-issuance` does not verify membership — **HIGH, historical: removed 2026-10-23**
 
-> **Resolved by deletion.** Endpoint, blind RSA, op worker `credential_*`, dan
-> persist Dexie dihapus pada cutover PQ-only. Temuan ini disimpan sebagai catatan
-> audit: **jangan hidupkan kembali credential tanpa** (1) gate keanggotaan
-> (hash group/delivery token), (2) binding `conversationId` di dalam message yang
-> ditandatangani, (3) kaitan serial↔issuance di commit, (4) nonce/purpose/expiry
-> agar bukan bearer bebas, dan (5) test **perilaku** (bukan regex sumber).
+> **Resolved by deletion.** Endpoint, blind RSA, op worker `credential_*`, and
+> persist Dexie removed on PQ-only cutover. These findings are kept as a record
+> audit: **do not revive credentials without** (1) membership gate
+> (hash group/delivery token), (2) binding `conversationId` in the message
+> signed, (3) serial link↔issuance in commit, (4) nonce/purpose/expiry
+> so it's not bearer free, and (5) test **behavior** (not the source regex).
 
-Konteks historis: body `{ conversationId, blindedMsg }` hanya dibatasi `req.user`
-+ kuota Redis `cred:issue:…` (3/hari), tanpa cek token/keanggotaan; commit hanya
-upsert row; `verifyPresentation` memeriksa tanda tangan issuer, serial terdaftar,
-dan `conversationId` row == klaim. Siapa pun yang terautentikasi dan tahu UUID
-percakapan bisa menerbitkan credential untuk grup itu. Eksploitabilitas dibatasi
-kerahasiaan `conversationId` **dan** Opaque Mailbox (`docs/03` §3.7.1) —
-dampaknya kebocoran daftar percakapan + metadata, bukan isi pesan. Route
-presentasi sekarang tetap ter-mount tetapi fail-closed (`docs/16` §16.5.1).
+Historical context: body `{ conversationId, blindedMsg }` is only limited to `req.user`
++ Redis quota `cred:issue:…` (3/day), no token/membership check; commit only
+upsert row; `verifyPresentation` checks issuer signature, registered serial,
+and `conversationId` row == claims. Anyone who is authenticated and knows the UUID
+the conversation can issue credentials for that group. Exploitability is limited
+confidentiality `conversationId` **and** Opaque Mailbox (`docs/03` §3.7.1) —
+The impact is leaking the conversation list + metadata, not the message content. Routes
+the presentation now remains mounted but fail-closed (`docs/16` §16.5.1).
 
-### 7.2 Verifikasi kunci di localStorage — **MEDIUM, SELESAI**
+### 7.2 Verify keys in localStorage — **MEDIUM, COMPLETE**
 
-State verifikasi lama disimpan di localStorage tanpa tanda tangan. Sekarang:
-`peerIdentityTrust.ts` menyimpan pin **terenkripsi di keychain** (`ENC1:`),
-membawa `ktVerifiedAt`/`ktKeyVersion`/`ktLastVerdict`, dan perubahan kunci
-menjadi **gate kirim** (`hasPendingPeerIdentityChange`) sampai user
-mengonfirmasi; pin lama tidak ditimpa. Bukti: `peerIdentityTrust.test.ts`
-(14 tes), `docs/34` §34.6a.
+The old verification state is stored in localStorage without a signature. Now:
+`peerIdentityTrust.ts` stores the pin **encrypted in the keychain** (`ENC1:`),
+brings `ktVerifiedAt`/`ktKeyVersion`/`ktLastVerdict`, and key change
+becomes **gate send** (`hasPendingPeerIdentityChange`) to the user
+confirm; old pins are not overwritten. Proof: `peerIdentityTrust.test.ts`
+(14 tests), `docs/34` §34.6a.
 
-### 7.3 Metadata struktur lokal masih plaintext — **MEDIUM, SELESAI**
+### 7.3 Local structure metadata is still plaintext — **MEDIUM, COMPLETE**
 
-Lihat §5.5. Keempat kolom ditutup (`localAtRest.ts`, `localOrderKey.ts`, migrasi
-unlock `migrateAtRestSealing`), lalu `sentAt`/`pqDrSessionsV2.lastActivity`
-menyusul. Sisa plaintext: primary key, kolom bucket indeks, `offlineQueue.timestamp`.
+See §5.5. All four columns are closed (`localAtRest.ts`, `localOrderKey.ts`, migration
+unlock `migrateAtRestSealing`), then `sentAt`/`pqDrSessionsV2.lastActivity`
+following. Rest of the plaintext: primary key, index bucket column, `offlineQueue.timestamp`.
 
-### 7.4 ESLint tidak berjalan sama sekali — **MEDIUM, SELESAI 2026-10-15**
+### 7.4 ESLint not running at all — **MEDIUM, COMPLETE 2026-10-15**
 
-**Status: SELESAI — oxlint menjadi satu-satunya linter.** ESLint tidak pernah bisa
-dijalankan di repo ini (`typescript-eslint` menolak TypeScript 7), jadi jalannya
-bukan "perbaiki ESLint" melainkan menggantinya: `pnpm run lint` menjalankan
-`oxlint src` di tiap paket dengan konfigurasi tunggal `.oxlintrc.json`, job CI
-`lint` **blocking** untuk rule `error` dan kategori `correctness` (0 temuan),
+**Status: COMPLETE — oxlint becomes the only linter.** ESLint never could
+run in this repo (`typescript-eslint` rejects TypeScript 7), so it goes
+not "fix ESLint" but rather replace it: `pnpm run lint` running
+`oxlint src` in each package with a single configuration `.oxlintrc.json`, job CI
+`lint` **blocking** for rule `error` and category `correctness` (0 findings),
 sisa `no-unused-vars` sengaja `warn`.
 
-Pada 2026-10-15 sisa ESLint dihapus tuntas: ketiga `eslint.config.js`, 20
-devDependency, dan semua direktif `eslint-disable` lama. Satu direktif
-`no-control-regex` di `server/src/utils/logger.ts` **benar-benar dipakai** dan
-dipindahkan ke sintaks `oxlint-disable-next-line`; 4 direktif lain terbukti mati
+On 2026-10-15 the remaining ESLints were completely removed: third `eslint.config.js`, 20
+devDependency, and all the old `eslint-disable` directives. One directive
+`no-control-regex` in `server/src/utils/logger.ts` **actually used** and
+moved to `oxlint-disable-next-line` syntax; Another 4 directives proved dead
 (`--report-unused-disable-directives`).
 
-### 7.5 Duplikasi helper E2E antar-spec — **LOW, SELESAI 2026-10-12**
+### 7.5 Inter-spec E2E helper duplication — **LOW, COMPLETE 2026-10-12**
 
-Helper diekstrak ke `web/e2e/helpers/registration.ts`: rantai onboarding
-(`registerUser`, `registerUserViaBiometric`), probe WebTransport, dan alur
-"cari peer → buka chat → kirim → peer menerima". Perbaikan alur onboarding kini
-cukup di satu berkas.
+The helper is extracted to `web/e2e/helpers/registration.ts`: onboarding chain
+(`registerUser`, `registerUserViaBiometric`), WebTransport probes, and flows
+"search for peers → open chat → send → peer receive". Improved onboarding flow now
+just one file.
 
-### 7.6 Snapshot PIR basi membuat user baru tak ditemukan — **MEDIUM, SELESAI 2026-10-28**
+### 7.6 Stale PIR snapshots cause new users not to be found — **MEDIUM, COMPLETE 2026-10-28**
 
-Saat `VITE_PIR_ENABLED=1`, klien **tidak** punya fallback (`userSearch.ts`
-mengembalikan `[]` pada miss), sedangkan snapshot hanya dibangun cron 04:15 —
-jadi pendaftar baru (dan profil/verifikasi/perangkat yang berubah) tidak terlihat
-hingga ~24 jam. Perbaikan: penanda generasi Redis (`server/src/pir/dirty.ts`,
-`pir:snapshot:gen`/`pir:snapshot:built`) di semua jalur tulis
-(register/login/profil/verifikasi/onboarding/kunci/perangkat/hapus akun) + tick
-rebuild 3 menit yang hanya jalan bila generasi naik, berbagi job lock dengan
-rebuild harian. Uji: `pirSnapshotJob.test.ts` (7 tes, termasuk "perubahan saat
-rebuild tidak hilang" dan "Redis mati = lewati, bukan rebuild buta").
+When `VITE_PIR_ENABLED=1`, the client **doesn't** have a fallback (`userSearch.ts`
+returns `[]` on miss), while the snapshot only builds cron 04:15 —
+so new registrants (and changed profiles/verifications/devices) are not visible
+up to ~24 hours. Fix: Redis generation marker (`server/src/pir/dirty.ts`,
+`pir:snapshot:gen`/`pir:snapshot:built`) on all write paths
+(register/login/profile/verify/onboarding/lock/device/delete account) + tick
+3 minute rebuild that only runs when generation goes up, shares job lock with
+daily rebuild. Test: `pirSnapshotJob.test.ts` (7 tests, including "current change
+rebuild not missing" and "Redis dead = skip, not blind rebuild").
 
 ---
 
-## 8. Roadmap usulan (urut ROI, bukan urut besar)
+## 8. Proposed roadmap (in order of ROI, not in order of magnitude)
 
 ### 8.1 Quick wins — status
 
 | # | Item | Status |
 |---|---|---|
-| 1 | Gate + binding credential (§7.1) | **Tidak berlaku** — fitur dihapus 2026-10-23; jangan hidupkan tanpa 5 syarat di §7.1 |
-| 2 | Verification state ke keychain + hard gate | **Selesai** (`peerIdentityTrust.ts`) |
-| 3 | Buang fallback STUN pihak ketiga | **Selesai** (coturn → Cloudflare → `ICE_STUN_URLS` → 503) |
-| 4 | Bucket/`ENC1:` metadata lokal | **Selesai** (termasuk `sentAt`, `lastActivity`) |
-| 5 | Nyalakan lint | **Selesai** (oxlint blocking) |
-| 6 | Test vector lintas-implementasi | **Sebagian** — KAT primitif + oracle DR non-libsodium (`tools/dr-oracle`, job CI `dr-oracle`); **residual**: sender-key chain/skipped key/`SessionRecord` internal |
-| 7 | Capability negotiation | **Selesai** (dua transport) |
+| 1 | Gate + binding credentials (§7.1) | **Not applicable** — feature removed 10-23-2026; do not turn it on without the 5 conditions in §7.1 |
+| 2 | Verification state to keychain + hard gate | **Done** (`peerIdentityTrust.ts`) |
+| 3 | Remove third party STUN fallback | **Done** (coturn → Cloudflare → `ICE_STUN_URLS` → 503) |
+| 4 | Bucket/`ENC1:` local metadata | **Done** (includes `sentAt`, `lastActivity`) |
+| 5 | Turn on lint | **Done** (oxlint blocking) |
+| 6 | Cross-implementation test vector | **Partial** — primitive KAT + non-libsodium DR oracle (`tools/dr-oracle`, job CI `dr-oracle`); **residual**: sender-key chain/skipped key/`SessionRecord` internal |
+| 7 | Negotiation capabilities | **Done** (two transports) |
 
-### 8.2 Yang masih terbuka (2026-10-28)
+### 8.2 Still open (2026-10-28)
 
 | # | Item | Kenapa / target |
 |---|---|---|
-| 1 | **Review kripto eksternal** (`docs/36`) | Satu-satunya cara menutup "tidak ada audit pihak ketiga"; paketnya sudah disusun |
-| 2 | **KT: interop `cmd/kt-client`** | Cutover baca v2 selesai di kode (`KT_QUERY_URL` → v2, `docs/38`); yang tersisa hanya interop upstream |
-| 3 | **KT: dua auditor berdampingan + auditor di host terpisah** | Auditor yang tinggal semeja dengan log tidak membuktikan banyak |
-| 4 | **PIR skala**: sharding / epoch inkremental | Jalur `chalametpir-v1` dihapus dan diganti `xor-pir-v1` ber-shard (`docs/42`); biaya rebuild kini per shard |
-| 5 | **Ukur false-positive ASN/NAT** | Heuristik per-ASN sudah ada, angka lapangan belum |
-| 6 | **Bawa bukti formal SPQR** (hax/F*/ProVerif) ke CI atau dokumen jaminan | Crate sudah vendored; yang belum adalah jaminannya |
-| 7 | **Klien native** (wrapper push/background iOS/Android) | Tanpa ini, reliabilitas notifikasi selalu kalah |
-| 8 | **MLS saat PQ suite matang** | Sudah tercatat di `docs/26` §26.8.2; bukan pekerjaan 2026 |
+| 1 | **External crypto review** (`docs/36`) | The only way to close is "no third party audit"; the package has been prepared |
+| 2 | **KT: interop `cmd/kt-client`** | v2 read cutover completed in code (`KT_QUERY_URL` → v2, `docs/38`); all that remains is the upstream interop |
+| 3 | **KT: two auditors side by side + auditors on separate hosts** | Auditors sitting at a desk with logs don't prove much |
+| 4 | **PIR scale**: incremental sharding / epoch | The `chalametpir-v1` line is removed and replaced by sharded `xor-pir-v1` (`docs/42`); Rebuild cost now per shard |
+| 5 | **Measure ASN/NAT false-positives** | Per-ASN heuristics already exist, field figures not yet |
+| 6 | **Bring formal proof of SPQR** (hax/F*/ProVerif) to CI or collateral document | Crate is vendored; what is not yet is the guarantee |
+| 7 | **Native client** (wrapper push/background iOS/Android) | Without this, the reliability of notifications always loses |
+| 8 | **MLS as PQ suite matures** | Already noted in `docs/26` §26.8.2; not a job 2026 |
 
-### 8.3 Non-goal (jangan diusulkan lagi)
+### 8.3 Non-goal (do not propose again)
 
 Multi-device (`docs/30` §30.6/§30.18), onion routing/mixnet, SFU multi-party,
-ZKGroup penuh/pairing (blind RSA sudah dihapus — tidak ada "versi cukup" yang
-tersisa untuk dihidupkan tanpa desain baru), dan pemecahan `crypto.worker.ts`
-(aturan maintainer: perbaiki di tempat).
+ZKGroup full/pairing (blind RSA has been removed — there is no "enough version" that is
+left to turn on without a new design), and solving `crypto.worker.ts`
+(maintainer rule: repair in place).
 
 ---
 
-## 9. Non-goals yang tetap dipertahankan
+## 9. Maintain non-goals
 
-Sesuai `docs/26` §26.3 / `docs/27` §27.8, analisis ini tidak mengubahnya: onion
-routing/mixnet, MLS sebelum PQ suite RFC, SFU multi-party, dan pairing penuh.
-**Koreksi terhadap versi sebelumnya dokumen ini:** klaim "versi blind-RSA sudah
-cukup dan lebih standar" **tidak berlaku lagi** — blind RSA dihapus 2026-10-23
-dan grup memakai token-first. Yang benar sekarang: tidak ada implementasi
-kredensial anonim di repo; menghidupkannya berarti desain baru + gate keamanan
+As per `docs/26` §26.3 / `docs/27` §27.8, this analysis does not change it: onion
+routing/mixnet, MLS before PQ suite RFC, multi-party SFU, and full pairing.
+**Correction to previous version of this document:** claims "blind-RSA version already
+sufficient and more standard" **deprecated** — RSA blind removed 2026-10-23
+and groups use token-first. The truth now: there is no implementation
+anonymous credentials in the repo; bringing it to life means a new design + security gate
 §7.1.
 
 ---
 
-## 10. Batasan analisis ini
+## 10. Limitations of this analysis
 
-- **Diperbarui 2026-10-28 dari kode**, bukan dari eksperimen runtime: angka tes
-  diukur (web: 128 berkas; server: 86 berkas / 693 tes — 691 lulus, 2 skip; Go:
-  147 test; Playwright: 14 spec), tetapi tidak ada uji beban/benchmark baru.
-- **E2E tidak dijalankan di sesi pembaruan ini.** CI menjalankan
-  `e2e`/`e2e-chrome` (termasuk coturn nyata dan sidecar WebTransport), dan
-  `web/e2e/call.spec.ts` sudah terbukti relay↔relay; sesi ini hanya membaca
-  spec + kode.
-- **Klaim "Signal punya X"** merujuk keberadaan modul/kode (sekarang bisa dicek
-  di `vendor/signal/*`), bukan berarti fitur aktif di semua klien. Nomor versi
-  Signal-Desktop di §2 berasal dari pembacaan 2026-10-10 dan tidak diverifikasi
+- **Updated 2026-10-28 from code**, not from runtime experiments: test figures
+  measured (web: 128 files; server: 86 files / 693 tests — 691 passes, 2 skips; Go:
+  147 tests; Playwright: 14 spec), but no new load tests/benchmarks.
+- **E2E is not running in this update session.** CI is running
+  `e2e`/`e2e-chrome` (including real coturn and WebTransport sidecar), and
+  `web/e2e/call.spec.ts` has been proven to be relay↔relay; this session is just reading
+  spec + code.
+- **The claim "Signal has X"** refers to the existence of a module/code (can now be checked
+  in `vendor/signal/*`), does not mean the feature is active on all clients. Version number
+  Signal-Desktop in §2 is from read 2026-10-10 and is not verified
   ulang.
-- **Tidak ada review lisensi formal.** Repo Signal yang di-vendor AGPL-3.0(-only);
-  adopsi kode *mungkin* legal tetapi tetap butuh keputusan maintainer (atribusi,
+- **No formal license review.** AGPL-3.0(-only) vendored Signal repo;
+  code adoption *may* be legal but still requires maintainer decisions (attribution,
   NOTICE, kompatibilitas "or-later" vs "only"). `scripts/check-vendor.sh`
-  menjaga pin + NOTICE, bukan lisensi.
-- **Tidak ada benchmark kinerja baru.** Rekomendasi berbasis CPU/RAM (KT, SPQR,
-  PIR) belum diukur ulang terhadap VPS 4c/8GB; angka PIR yang ada berasal dari
-  `bench:pir` di Celeron N2940 (`docs/35` §35.11).
+keep pin + NOTICE, not license.
+- **No new performance benchmarks.** CPU/RAM based recommendations (KT, SPQR,
+  PIR) has not been remeasured against a 4c/8GB VPS; existing PIR numbers come from
+  `bench:pir` on Celeron N2940 (`docs/35` §35.11).

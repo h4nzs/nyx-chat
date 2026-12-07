@@ -1,133 +1,132 @@
 # Pass 10 — Perbaikan
 
-Lima temuan `20-findings.md`. Tidak ada temuan pass 1–9 yang dibuka ulang, kecuali
-regresi yang memang diperkenalkan pass 9 (N10-01, N10-04).
+Five findings `20-findings.md`. No findings of passes 1–9 being reopened, except
+regression which was introduced in pass 9 (N10-01, N10-04).
 
-## N10-01 — monitor KT melempar sebelum tahu ada pekerjaan: **TERTUTUP**
+## N10-01 — KT monitor throws before knowing there is a job: **CLOSED**
 
-**Akar masalah.** N9-02 membuat `resolveConfig` fail-closed untuk pin
+**Root of the problem.** N9-02 creates `resolveConfig` fail-closed for pin
 `unknown-account`/`unreadable`. `monitorKeyTransparency` meresolusi config
-**sebelum** memeriksa daftar state, jadi tick 6 jam saat akun belum terhidrasi
-(boot, sesudah logout) selalu melempar dan jalur cepat `{checked:0}` tidak pernah
-tercapai — tes `ktMonitoring` yang sudah ada merah.
+**before** checking the state list, so tick 6 hours when the account has not been hydrated
+(boot, after logout) always throws and fast path `{checked:0}` never
+achieved — existing test `ktMonitoring` is red.
 
-**Perbaikan.** `web/src/lib/ktBundleProof.ts` merencanakan lebih dulu
-(`planKtMonitor(states)`); bila tidak ada state siap, ia mengembalikan
-`{checked:0, changed:[]}` tanpa membaca config sama sekali. State dibaca sekali
-dan diteruskan ke `runKtMonitorOnce` (tidak dimuat dua kali). Fail-closed tetap
-utuh pada jalur yang benar-benar memverifikasi: config tetap diresolusi (dan
-melempar untuk pin tak terbaca) sebelum satu byte pun dikirim.
+**Fixed.** `web/src/lib/ktBundleProof.ts` plans ahead
+(`planKtMonitor(states)`); if there is no ready state, it returns
+`{checked:0, changed:[]}` without reading any config at all. State is read once
+and passed to `runKtMonitorOnce` (not loaded twice). Fixed fail-closed
+intact on the path that actually verifies: config remains resolved (and
+throws for unreadable pin) before a single byte is sent.
 
-**Tes.** `ktMonitoring.test.ts` sekarang juga mengunci `fetchConfig` **tidak**
-dipanggil untuk kasus `states: []` — asersi lama hanya memeriksa `fetchMonitor`,
-sehingga urutan yang salah bisa lolos kalau config kebetulan terbaca.
+**Test.** `ktMonitoring.test.ts` now also locks `fetchConfig` **no**
+called for case `states: []` — the old assertion only checks `fetchMonitor`,
+so that the wrong sequence can escape if the config happens to be read.
 
-## N10-02 — dua limiter OHTTP lain masih satu bucket global: **TERTUTUP**
+## N10-02 — two other OHTTP limiters still one global bucket: **CLOSED**
 
-**Akar masalah.** `ohttpLimiter` gateway (`routes/ohttp.ts`) dan limiter relay
-(`ohttp/relayApp.ts`) tidak punya `keyGenerator`, jadi memakai `req.ip`: gateway
-dipanggil relay lewat loopback dan relay dipanggil nginx tanpa XFF — satu counter
-120/menit untuk semua klien. Probe pass 10: 429 pertama di request #121 meski 140
-klien berbeda.
+**Root of the problem.** `ohttpLimiter` gateway (`routes/ohttp.ts`) and limiter relay
+(`ohttp/relayApp.ts`) doesn't have `keyGenerator`, so uses `req.ip`: gateway
+called relay via loopback and relay called nginx without XFF — one counter
+120/minute for all clients. Probe pass 10: 429 first in request #121 even though 140
+different clients.
 
 **Perbaikan.**
 
 - Gateway: `keyGenerator: (req) => clientRateLimitTag(req)` — urutan tag relay →
-  subjek token OHTTP → IP, sama dengan limiter API (`middleware/rateLimiter.ts`).
-- Relay: `keyGenerator` = `HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` bila token
-  ada (key di memori relay pun bukan alamat mentah), selain itu alamat klien.
-  Alamat diambil dari `ohttpClientAddress` (lihat N10-03).
+OHTTP token subject → IP, same as API limiter (`middleware/rateLimiter.ts`).
+- Relay: `keyGenerator` = `HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` if token
+  there is (the key in the relay memory is not a raw address), besides the client address.
+  Address taken from `ohttpClientAddress` (see N10-03).
 
-**Tes.** `ohttp.test.ts` menjalankan router **asli** dengan
-`express-rate-limit` sungguhan: 140 request bergantian antara dua tag sah → nol
-429 (dulu 429 di #121), sementara satu tag tetap kena 429 tepat di request
-ke-121; hal yang sama untuk relay dengan 140 alamat klien berbeda dan satu klien
-yang mengirim 121 request.
+**Test.** `ohttp.test.ts` running **real** router with
+Real `express-rate-limit`: 140 requests alternating between two valid → zero tags
+429 (was 429 in #121), while one tag still gets 429 right on request
+121st; the same thing for a relay with 140 different client addresses and one client
+which sent 121 requests.
 
-**Batas.** Angka 120/menit tidak diubah. Tag tetap identitas **per alamat**, bukan
-per akun; beberapa akun di satu IP berbagi bucket.
+**Limit.** The 120/minute figure is not changed. Tags remain identity **per address**, right
+per account; multiple accounts on one IP share a bucket.
 
-## N10-03 — relay memercayai `CF-Connecting-IP` dari header: **TERTUTUP**
+## N10-03 — relay trusts `CF-Connecting-IP` from header: **CLOSED**
 
-**Akar masalah.** `ohttpClientAddress` membaca `cf-connecting-ip` tanpa syarat.
-nginx hanya menyetel `Host` untuk blok relay, jadi header klien lain diteruskan
-apa adanya; klien yang menjangkau origin langsung (bypass Cloudflare) bisa
-memilih tag — yaitu bucket API tanpa batas setelah N10-02.
+**Root of the problem.** `ohttpClientAddress` reads `cf-connecting-ip` without reservation.
+nginx only sets `Host` for the relay block, so other client headers are passed
+what it is; clients that reach the origin directly (bypass Cloudflare) can
+select tags — namely unlimited API buckets after N10-02.
 
-**Perbaikan.** `ohttpClientAddress(req, { trustedProxies })` sekarang:
+**Fix.** `ohttpClientAddress(req, { trustedProxies })` now:
 
-1. mengambil alamat **soket** lebih dulu (bukan `req.ip` yang sudah dipengaruhi
+1. fetch the **socket** address first (not `req.ip` which is already affected
    trust-proxy/XFF);
-2. memakai `CF-Connecting-IP` hanya bila hop langsung ada di
-   `OHTTP_TRUSTED_PROXIES` (CSV alamat atau CIDR IPv4; default loopback);
-3. selain itu memakai alamat soket, dan `X-Forwarded-For` tetap tidak dipakai.
+2. use `CF-Connecting-IP` only when the direct hop is on
+   `OHTTP_TRUSTED_PROXIES` (CSV of IPv4 addresses or CIDR; default loopback);
+3. Otherwise it uses a socket address, and `X-Forwarded-For` remains unused.
 
-`OHTTP_TRUSTED_PROXIES` diresolusi di proses relay (`relay.ts`, dengan catatan
-saat start bila kosong) dan di proses API. `ops/nginx/nyx.conf` menimpa
-`CF-Connecting-IP $remote_addr` (hasil restorasi `real_ip`) di **kedua** blok
-relay dan **kedua** blok `/api`, sehingga nilai yang diteruskan bukan header
-kiriman klien.
+`OHTTP_TRUSTED_PROXIES` is resolved in the relay process (`relay.ts`, with notes
+at start if empty) and in the API process. `ops/nginx/nyx.conf` override
+`CF-Connecting-IP $remote_addr` (restoration result `real_ip`) in **second** block
+relay and **second** block `/api`, so the value passed is not a header
+client delivery.
 
-**Tes.** Kasus unit: peer non-proxy yang mengirim header → alamat soket yang
-dipakai; peer `::ffff:127.0.0.1` → header dipakai; `172.18.0.5` hanya dipercaya
-bila `172.16.0.0/12` dicantumkan. Tes relay 140 alamat berbeda bergantung pada
-aturan ini (tanpa trust, semuanya jatuh ke alamat nginx).
+**Test.** Unit case: non-proxy peer that sends header → socket address
+used; peer `::ffff:127.0.0.1` → header used; `172.18.0.5` is just unbelievable
+if `172.16.0.0/12` is specified. Relay test 140 different addresses depending on
+this rule (no trust, everything goes to the nginx address).
 
-**Batas.** Daftar proxy adalah konfigurasi operator: deployment nginx-di-container
-**wajib** mengisi `OHTTP_TRUSTED_PROXIES` (mis. `172.16.0.0/12`), kalau tidak
-semua klien kembali berbagi satu bucket. Itu dinyatakan lewat peringatan start
-dan `.env.example`, bukan ditebak diam-diam.
+**Limit.** The proxy list is an operator configuration: deploy nginx-in-container
+**required** fill in `OHTTP_TRUSTED_PROXIES` (eg. `172.16.0.0/12`), otherwise
+all clients again share one bucket. This is stated through the start warning
+and `.env.example`, not guessed silently.
 
-## N10-04 — daur arsip hanya mengenali state byte-identik: **TERTUTUP**
+## N10-04 — archive cycle only recognizes byte-identical states: **CLOSED**
 
-**Akar masalah.** N9-03 membandingkan state aktif dengan slot arsip 0. State awal
-sesi X3DH baru selalu berbeda (`authKey` berbeda), jadi dua era tanpa pesan tetap
-memakan dua slot — churn yang N9-03 ingin hentikan masih terjadi (probe: 118 B
-berbeda, 2 slot).
+**Root of the problem.** N9-03 compares the active state with archive slot 0. Initial state
+the new X3DH session is always different (`authKey` is different), so two eras without a fixed message
+takes up two slots — the churn that N9-03 wants to stop is still occurring (probe: 118 B
+different, 2 slots).
 
-**Perbaikan.** Baris state menyimpan penanda `advanced` (field `a` di JSON
-ter-seal). `saveSpqrState({ advanced: true })` hanya dipakai langkah ratchet
-nyata di `web/src/utils/crypto.ts` (encrypt dan decrypt); state awal era tidak
-menyetelnya (default `false`) dan penandanya menempel dalam satu era.
-`rotateSpqrStateForNewSession` mengarsipkan **hanya** era `advanced`; era tanpa
-lalu lintas v2 dihapus tanpa menggeser FIFO, dan penanda ikut terbawa saat slot
-digeser. Baris lama tanpa field `a` dianggap pernah maju (konservatif: lebih baik
-menyimpan era yang mungkin berisi lalu lintas).
+**Fixed.** The state line stores marker `advanced` (field `a` in JSON
+sealed). `saveSpqrState({ advanced: true })` only uses the ratchet step
+real in `web/src/utils/crypto.ts` (encrypt and decrypt); early state of the era no
+set it (default `false`) and the marker sticks in one era.
+`rotateSpqrStateForNewSession` archives **only** the `advanced` era; era without
+v2 traffic is removed without shifting the FIFO, and the marker is carried over during the slot
+shifted. Old rows without the `a` field are considered ever advanced (conservative: better
+saves eras that may contain traffic).
 
-**Tes.** `spqrState.test.ts`: dua era dengan state awal **berbeda** dan tanpa
-pesan → arsip tetap satu slot; era yang maju tetap menggeser ke `[baru, lama]`
-dan `advanced` ikut tersimpan/terbaca.
+**Test.** `spqrState.test.ts`: two eras with **different** initial states and without
 
-**Batas.** Penanda adalah sinyal dari pemanggil, bukan bukti kriptografis: jalur
-baru yang menulis state tanpa `advanced: true` akan kehilangan kesempatan
-diarsipkan. Karena hanya dua pemanggil (keduanya langkah ratchet) dan keduanya
-dikunci tes ini, risikonya sempit — tetapi harus diingat saat menambah jalur
-tulis state baru.
+and `advanced` are also saved/read.
 
-## N10-05 — suite server merah: tes wiring menegaskan nama lama: **TERTUTUP**
+**Limit.** The marker is a signal from the caller, not a cryptographic proof: path
+New users who write state without `advanced: true` will lose their chance
+archived. Because only two callers (both ratchet steps) and both
+locked in this test, the risks are narrow — but should be kept in mind when adding lanes
+write a new state.
 
-**Perbaikan.** `server/tests/ipKey.test.ts` menegaskan
-`secureKeyGenerator = (req: Request): string => clientRateLimitTag(req)`.
-Asersinya **diperkuat**, bukan dilonggarkan: tes yang sama tetap memastikan
-`ipKeyGenerator(cfAwareClientIp(...))` tidak dipakai di luar `clientIpTag`, dan
-limiter `/api` di `app.ts` tetap memakai tag HMAC (`clientIpTag`) — limiter itu
-hanya berlaku untuk path non-`/api`, jadi tag relay tidak relevan di sana.
+## N10-05 — red server suite: wiring test confirms old name: **CLOSED**
 
-**Tes.** `npx tsx --test tests/ipKey.test.ts` hijau; suite server kembali 0 gagal
-untuk berkas yang dijalankan pass ini.
+**Fixed.** `server/tests/ipKey.test.ts` confirmed `secureKeyGenerator = (req: Request): string => clientRateLimitTag(req)`. The assertion is **strengthened**,
+not relaxed: the same test remains conclusive
+`ipKeyGenerator(cfAwareClientIp(...))` is not used outside of `clientIpTag`, and
+limiter `/api` on `app.ts` still uses the HMAC tag (`clientIpTag`) — that limiter
+only applies to non-`/api` paths, so the relay tag is not relevant there.
 
-## Cek yang dijalankan
+**Test.** `npx tsx --test tests/ipKey.test.ts` green; server suite returned 0 failed
+for files executed this pass.
 
-| Cek | Hasil |
+## Executed check
+
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | **exit 0** |
 | `npx tsc --noEmit` (web) | **exit 0** |
-| `npx oxlint` berkas yang diubah | **0 error** |
+| `npx oxlint` modified file | **0 errors** |
 | `tsx --test` ipKey + ohttp + rateLimitIdentity + envExample | **41/41 lulus** |
 | `vitest run` spqrState + ktMonitoring | **29/29 lulus** |
 
-Tidak dijalankan: E2E Playwright/WebTransport, fuzz framing, 58 tes Go KT, drill
-DR/restore KT, DR oracle, suite vitest web penuh, probe beban nyata melewati
-nginx/Cloudflare, serta `cargo test` (tidak ada perubahan Rust pada pass ini).
-Perubahan `ops/nginx/nyx.conf` juga belum diuji dengan `nginx -t` — berkas itu
-tidak dipakai proses lokal.
+Not run: E2E Playwright/WebTransport, fuzz framing, 58 Go KT tests, drill
+DR/restore KT, DR oracle, full web vitest suite, real load probe bypass
+nginx/Cloudflare, as well as `cargo test` (no Rust changes in this pass).
+The `ops/nginx/nyx.conf` change has also not been tested with `nginx -t` — that file
+local processing is not used.

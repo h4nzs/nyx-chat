@@ -51,7 +51,7 @@ flowchart LR
 ## 19.4 Stories
 
 - A story is a single encrypted payload (`storyCrypto.ts` → `encryptStoryPayload` with a per-story `storyKey`).
-- `POST /api/stories` (TTL 24 h, payload ≤256 KB, kuota 20/24 jam) → `story.ts` store (`fetchActiveStories`, `postStory`) → `StoryTray` + `StoryViewer`. Media story mengirim `mediaObjectKey` dari presign; server menyimpannya sehingga hapus manual dan expiry menghapus blob R2, bukan hanya baris DB.
+- `POST /api/stories` (TTL 24 h, payload ≤256 KB, quota 20/24 hours) → `story.ts` store (`fetchActiveStories`, `postStory`) → `StoryTray` + `StoryViewer`. Media story sent `mediaObjectKey` from presign; the server stores them so manual delete and expiry delete the R2 blobs, not just the DB rows.
 - Story keys are stored encrypted at rest (`saveStoryKey`/`getStoryKey`), like other keychain state.
 - Story replies are E2EE (`isStoryReplyPayload`).
 

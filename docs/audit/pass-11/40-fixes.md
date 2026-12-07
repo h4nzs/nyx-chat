@@ -1,91 +1,91 @@
 # Pass 11 — Perbaikan
 
-Enam temuan `20-findings.md`. Tidak ada temuan pass 1–10 yang dibuka ulang,
-kecuali regresi N11-01 yang memang diperkenalkan commit `0c337be9`.
+Six findings `20-findings.md`. No pass 1–10 re-opened findings,
+except for regression N11-01 which was introduced by commit `0c337be9`.
 
-## N11-01 — dua tes arsip era braid gagal: **TERTUTUP**
+## N11-01 — two braid era archive tests failed: **CLOSED**
 
-**Akar masalah.** `saveSpqrState` memberi default `advanced: false`, dan
-`rotateSpqrStateForNewSession` hanya mengarsipkan era yang `advanced`. Fixture
-`spqrEraArchive.test.ts` menulis state era tanpa penanda, jadi arsip selalu
-kosong: `expected [] to have a length of 1` dan `… of 3`.
+**Root of the problem.** `saveSpqrState` defaults to `advanced: false`, and
+`rotateSpqrStateForNewSession` only archives the era `advanced`. Fixtures
+`spqrEraArchive.test.ts` writes the era state without markers, so it's always archived
+blank: `expected [] to have a length of 1` and `… of 3`.
 
-**Perbaikan.** Default dibalik (lihat N11-02), sehingga fixture yang mewakili era
-ber-lalu-lintas kembali diarsipkan tanpa melonggarkan satu pun asersi. Ditambah
-satu kasus yang benar-benar mengunci perilaku baru: era baru yang **ditandai**
-`advanced: false` tidak menggeser arsip, dan frame era lama tetap terbuka dari
+**Fix.** Defaults are reversed (see N11-02), so that fixtures represent the era
+re-traffic is archived without relaxing a single assertion. Plus
+one case that really locks in the new behavior: the **marked** new era
+`advanced: false` does not shift the archive, and the old era frame remains open from
 slot 0.
 
-**Berkas.** `web/src/lib/spqrState.ts`, `web/src/lib/__tests__/spqrState.test.ts`,
+**File.** `web/src/lib/spqrState.ts`, `web/src/lib/__tests__/spqrState.test.ts`,
 `web/src/lib/__tests__/spqrEraArchive.test.ts`.
 
-## N11-02 — default `advanced` mengarah ke kehilangan era: **TERTUTUP**
+## N11-02 — default `advanced` leads to era loss: **CLOSED**
 
-**Akar masalah.** Kondisi N10-04 tidak bisa dicapai lewat jalur produksi (hanya
-dua penulis state, keduanya `advanced: true`), tetapi default `false` membuat
-pemanggil baru yang lupa menandai **diam-diam** membuang era lama — kelas bug
-N5-01 tanpa suara dan tanpa tes penjaga.
+**Root of the problem.** Condition N10-04 cannot be achieved via the production line (only
+two state writers, both `advanced: true`), but the default `false` creates
+new callers who forget to mark **quietly** throw out the old era — the bug class
+N5-01 without sound and without guard test.
 
-**Perbaikan.** Default konservatif: state dianggap sudah maju **kecuali**
-pemanggil menulis `advanced: false` eksplisit. Merge tulis yang tertunda tetap
-"menempel" (`advanced: false` tidak bisa membatalkan langkah yang sudah maju).
-Tidak ada penulis produksi yang menyetel `false`; dua jalur di
-`utils/crypto.ts` tetap `true`.
+**Fix.** Conservative default: state is considered advanced **except**
+the caller writes explicit `advanced: false`. Fixed pending write merge
+"sticking" (`advanced: false` cannot undo an already advanced move).
+No production writer sets `false`; two lanes in
+`utils/crypto.ts` remains `true`.
 
-**Tes.** `simpan tanpa penanda dianggap maju: era lama tetap diarsipkan` dan
+**Test.** `simpan tanpa penanda dianggap maju: era lama tetap diarsipkan` and
 `penanda false eksplisit menang atas default konservatif`.
 
-## N11-03 — `docs/33` mengklaim hasil tes yang merah: **TERTUTUP**
+## N11-03 — `docs/33` claims red test results: **CLOSED**
 
-Angka dikoreksi: dua era tanpa lalu lintas yang **ditandai** menghasilkan **nol**
-slot, bukan satu; era yang maju menggeser ke `[baru, lama]`. Paragraf baru juga
-menyebut nama berkas dan kasus tes, bukan ringkasan bebas, dan menjelaskan
+Figures corrected: two eras without traffic **marked** yield **zero**
+slot, not one; the advanced era shifts to `[baru, lama]`. New paragraph too
+mention file names and test cases, not free summaries, and explain
 default konservatif N11-02.
 
-## N11-04 — peringatan start relay bertentangan dengan selfhost: **TERTUTUP**
+## N11-04 — start relay warning conflicting with selfhost: **CLOSED**
 
-Relay kini menghitung apakah target gateway loopback. Selfhost (gateway
-`127.0.0.1`) mendapat satu baris informasi bahwa nilai kosong **benar**; hanya
-profil dengan gateway non-loopback (Docker) yang diberi saran menyetel CIDR nginx.
+The relay now calculates whether the target gateway is loopback. Selfhost (gateway
+`127.0.0.1`) gets one line of information that empty value is **true**; just
+profile with a non-loopback gateway (Docker) that is advised to set the nginx CIDR.
 
-**Berkas.** `server/src/ohttp/relay.ts`.
+**File.** `server/src/ohttp/relay.ts`.
 
-## N11-05 — CIDR IPv6 diabaikan diam-diam: **TERTUTUP**
+## N11-05 — IPv6 CIDR silently ignored: **CLOSED**
 
-`proxyMatches` sekarang mendukung alamat persis dan CIDR IPv4 **maupun** IPv6
-(perbandingan 128-bit `BigInt`, dengan normalisasi `::ffff:` tetap di jalur IPv4).
-Prefix di luar rentang keluarga alamat tidak pernah cocok. Entri yang tidak bisa
-diparse (nama host, prefix `/129` pada IPv6, `/33` pada IPv4) dilaporkan per
-entri saat start relay dan entri itu tidak dipercaya — salah-setel terlihat,
-bukan berubah menjadi satu bucket bersama.
+`proxyMatches` now supports both IPv4 **and** IPv6 exact addresses and CIDRs
+(128-bit comparison `BigInt`, with `::ffff:` normalization remaining on the IPv4 path).
+Prefixes outside the address family range are never matched. Unable entry
+parsed (hostname, prefix `/129` on IPv6, `/33` on IPv4) reported per
+entry at relay start and the entry is not trusted — mis-set is visible,
+instead of turning into one shared bucket.
 
-**Tes.** Tiga asersi IPv6 di `ohttp.test.ts` (CIDR cocok, CIDR beda jaringan,
-prefix di luar rentang) plus tes `invalidTrustedProxyReason`.
+**Test.** Three IPv6 assertions in `ohttp.test.ts` (matched CIDR, network different CIDR,
+prefix out of range) plus test `invalidTrustedProxyReason`.
 
-**Dokumentasi.** `.env.example`, `ops/systemd/nyx-ohttp-relay.env.example`, dan
-`docs/10` §10.18 menyebut IPv4/IPv6 serta kewajiban mengosongkannya di selfhost.
+**Documentation.** `.env.example`, `ops/systemd/nyx-ohttp-relay.env.example`, and
+`docs/10` §10.18 mentions IPv4/IPv6 and the requirement to clear them on selfhost.
 
-## N11-06 — interop oracle timeout saat cache Go dingin: **TERTUTUP**
+## N11-06 — oracle interop timeout when Go cache cold: **CLOSED**
 
-Kedua tes `x3dhOracleInterop.test.ts` memakai `INTEROP_TIMEOUT_MS = 180_000`
-(sebelumnya bawaan 60 dtk). Alasan dan angka cache hangat (≈ 11 dtk) dicatat di
-komentar; tidak ada tes yang di-skip.
+Both tests `x3dhOracleInterop.test.ts` use `INTEROP_TIMEOUT_MS = 180_000`
+(previously defaulted to 60 sec). Reasons and warm cache numbers (≈ 11 sec) are noted in
+comments; no tests were skipped.
 
 ## Pengaman selfhost
 
-- `deploy/selfhost/scripts/verify-boot.sh` §9 tetap menandai **semua** nilai
-  non-loopback sebagai `bad`; komentarnya kini menyebut bahwa CIDR IPv4 dan IPv6
-  sama-sama tidak sah untuk profil selfhost.
-- `sync-selfhost.sh --check` tetap menjadi gerbang drift untuk unit relay dan
+- `deploy/selfhost/scripts/verify-boot.sh` §9 keeps marking **all** values
+  non-loopback as `bad`; the comments now mention IPv4 and IPv6 CIDRs
+  equally invalid for selfhost profiles.
+- `sync-selfhost.sh --check` remains the drift gate for the relay unit and
   site config nginx (`CF-Connecting-IP $remote_addr`, `set_real_ip_from 127.0.0.1`).
 
-## Cek yang dijalankan
+## Executed check
 
-- `npx tsc --noEmit` server dan web — exit 0.
-- `oxlint` pada tujuh berkas yang berubah — 0 error.
-- `npx tsx --test tests/ohttp.test.ts` — lulus (termasuk asersi IPv6 baru).
+- `npx tsc --noEmit` server and web — exit 0.
+- `oxlint` on seven changed files — 0 errors.
+- `npx tsx --test tests/ohttp.test.ts` — pass (includes new IPv6 assertion).
 - `npx vitest run src/lib/__tests__/spqrState.test.ts src/lib/__tests__/spqrEraArchive.test.ts`
   — lulus.
 
-Tidak dijalankan: suite web penuh (butuh ~530 dtk untuk `src/lib` saja), E2E,
-`cargo test`, drill DR, `go clean -cache` untuk mereproduksi N11-06 dari nol.
+Not running: full web suite (took ~530 sec for `src/lib` only), E2E,
+`cargo test`, drill DR, `go clean -cache` to reproduce N11-06 from scratch.

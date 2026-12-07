@@ -1,11 +1,11 @@
-# STATUS — fakta yang diperiksa mesin
+# STATUS — machine-checked facts
 
-> Berkas ini **bukan** dokumen naratif. Isinya hanya fakta yang bisa dibuktikan
-> dari kode, dan `node scripts/check-status.mjs` (job CI `lint`) gagal kalau ada
-> yang tidak cocok. Dokumen lain merujuk ke sini alih-alih menyalin status.
+> This file is **not** a narrative document. It contains only facts that can be proven
+> from the code, and `node scripts/check-status.mjs` (CI job `lint`) fails if any
+> which doesn't match. Other documents refer here instead of copying the status.
 >
-> Kalau Anda menambah kapabilitas relay, memasang rute privasi baru, atau
-> menambah saklar privasi, ubah berkas ini **dan** kodenya dalam commit yang sama.
+> If you add relay capabilities, install new privacy routes, or
+> add privacy switch, change this file **and** the code in the same commit.
 
 ## Versi
 
@@ -17,7 +17,7 @@
 - spqr-ratchet
 - pq-v2
 
-## Rute privasi (dipasang di server/src/app.ts)
+## Privacy routes (installed in server/src/app.ts)
 
 - /api/keys/kt
 - /api/keys
@@ -30,21 +30,21 @@
 - suite: `xor-pir-v1`
 - rute: `GET /:server/manifest`, `POST /:server/query`
 
-## Saklar privasi
+##Privacy switch
 
-| Flag | Default | Efek bila mati |
+| Flags | Default | Effects when dead |
 |---|---|---|
-| `PIR_ENABLED` | mati | `/api/pir` tidak dipasang (404); klien PIR gagal terlihat |
-| `OHTTP_ENABLED` | mati | relay/gateway OHTTP tidak dipasang; klien OHTTP gagal, tanpa fallback HTTP biasa |
-| `KT_QUERY_URL` | kosong | `/api/keys/kt/*` 503; semua verdict KT `unavailable` (TOFU), banner muncul |
-| `KT_V2_SERVER_URL` | kosong | tidak ada penulisan log KT v2; rotasi kunci tidak ter-audit |
-| `VITE_OHTTP_ENABLED` | mati | pencarian user dikirim langsung ke API (IP terlihat API/edge) |
-| `VITE_PIR_ENABLED` | mati | pencarian memakai jalur OPRF+basis data langsung, bukan PIR |
-| `VITE_PIR_OPRF_ENABLED` | mati | identifier mentah dipakai sebagai query (bukan index OPRF) |
+| `PIR_ENABLED` | dead | `/api/pir` not installed (404); PIR client failed visible |
+| `OHTTP_ENABLED` | dead | OHTTP relay/gateway not installed; OHTTP client fails, without the usual HTTP fallback |
+| `KT_QUERY_URL` | empty | `/api/keys/kt/*` 503; all verdicts KT `unavailable` (TOFU), banner appears |
+| `KT_V2_SERVER_URL` | empty | no KT v2 log writing; unaudited key rotation |
+| `VITE_OHTTP_ENABLED` | dead | User searches are sent directly to the API (IP visible API/edge) |
+| `VITE_PIR_ENABLED` | dead | search uses direct OPRF+database lines, not PIR |
+| `VITE_PIR_OPRF_ENABLED` | dead | raw identifier used as query (not OPRF index) |
 
-## Yang sengaja TIDAK di sini
+## Which is intentionally NOT here
 
-Jumlah tes, ukuran artefak, dan status "landed/belum" per fitur tidak
-di-hardcode di sini — angka itu berubah setiap commit dan justru menjadi sumber
-drift. Untuk angka tes, jalankan suite; untuk status fitur, lihat dokumen
-masing-masing dan `docs/38` untuk jalur versi lama.
+The number of tests, artifact size, and "landed/not yet" status per feature do not
+hardcoded here — that number changes with each commit and becomes the source instead
+drift. For test numbers, run the suite; for feature status, see the docs
+respectively and `docs/38` for the old version path.

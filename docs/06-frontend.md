@@ -28,7 +28,7 @@ React 19, Vite 8, TypeScript (strict + `noUncheckedIndexedAccess`), Zustand v5, 
 | `theme.ts` | Theme/accent (persisted) |
 | `modal.ts` | Global modal flags (confirm, profile, password prompt, chat info) |
 | `callStore.ts` | WebRTC call state |
-| `clientVersionGate.ts` | Status gate versi klien (426 `too-old`/`version-required`, `dismissed`) |
+| `clientVersionGate.ts` | Client version gate status (426 `too-old`/`version-required`, `dismissed`) |
 | `commandPalette.ts` | Command palette |
 | `contextMenu.ts` | Right-click menu state |
 | `dynamicIsland.ts` | Activity notifications |
@@ -58,7 +58,7 @@ Keychain writes go through a global write queue (`enqueueWrite` in `keychainDb.t
 
 ### Lazy-chunk & modal Suspense pattern
 
-**Boundary layout (jangan disatukan lagi).** Pages are `React.lazy` under one `<Suspense fallback={<LoadingScreen/>}>` that wraps ONLY the routes tree. Each global modal (ConfirmModal, UserInfoModal, PasswordPromptModal, ChatInfoModal, DynamicIsland, CommandPalette, ContextMenu, CallOverlay, SystemInitModal) gets its OWN `<Suspense fallback={null}>` boundary (the `ModalSuspense` helper in `App.tsx`).
+**Boundary layout (don't put them together again).** Pages are `React.lazy` under one `<Suspense fallback={<LoadingScreen/>}>` that wraps ONLY the routes tree. Each global modal (ConfirmModal, UserInfoModal, PasswordPromptModal, ChatInfoModal, DynamicIsland, CommandPalette, ContextMenu, CallOverlay, SystemInitModal) gets its OWN `<Suspense fallback={null}>` boundary (the `ModalSuspense` helper in `App.tsx`).
 
 **Why:** with a single shared boundary, opening any modal whose chunk wasn't loaded yet replaced the ENTIRE app (routes included) with the full-screen LoadingScreen — the user saw a blink "like a DOM refresh" (first right-click → ContextMenu was the visible case). With per-modal boundaries, a suspending modal never disturbs the surrounding app; only that modal is briefly absent.
 

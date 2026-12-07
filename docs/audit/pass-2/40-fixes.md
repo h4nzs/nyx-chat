@@ -1,72 +1,72 @@
-# Pass 2 — Perbaikan yang diimplementasikan
+# Pass 2 — Implemented fixes
 
-Tanggal: 2026-11-01. Basis: `73a5d656` + laporan `20-regressions.md` /
-`30-authz-sweep.md`. Tidak ada commit di sini; semua perubahan ada di worktree.
+Date: 2026-11-01. Base: `73a5d656` + report `20-regressions.md` /
+`30-authz-sweep.md`. There are no commits here; all changes are in worktree.
 
 ## Ringkasan
 
-Dua regresi High (REG-1, REG-2) ditutup **tanpa perubahan kontrak klien** —
-sumber bukti dipindahkan ke data yang memang dipegang server per percakapan —
-dan dua temuan Low (N-02, N-03) ikut tertutup. N-01 ternyata **sudah tertutup**
-oleh `router.use(requireAuth)` di `routes/users.ts` (temuan pass 2 keliru);
-guard eksplisit ditambahkan sebagai jaring.
+Two High regressions (REG-1, REG-2) closed **without client contract changes** —
+the source of the evidence is moved to the data the server actually holds per conversation —
+and two of Low's findings (N-02, N-03) were also closed. N-01 apparently **is closed**
+by `router.use(requireAuth)` at `routes/users.ts` (mistaken pass 2 finding);
+Explicit guard is added as a net.
 
-| ID | Tindakan | Berkas |
+| ID | Action | File |
 |---|---|---|
-| REG-1 | Penerima `message:view_once_opened` diverifikasi dengan bukti peserta **per percakapan** (keanggotaan / receipt / session key), bukan `targetRecipient === userId`. Event dibatasi ke baris `isViewOnce` (sebelumnya peserta mana pun bisa menghapus pesan biasa). Notifikasi `message:viewed` memakai `senderId` ter-seal atau `targetRecipient`, tetapi hanya bila orang itu peserta percakapan. | `server/src/network/realtimeHandlers.ts`, `server/src/utils/conversationParticipants.ts` |
-| REG-2 | `typing` dan `session:fulfill_response` memakai bukti per `conversationId` payload, bukan union peer global (`collectPresencePeers`) yang kosong di 1:1 dan untuk pembuat grup. | `server/src/network/realtimeHandlers.ts`, util baru `conversationParticipants.ts` |
-| N-01 | Sudah ditutup `router.use(requireAuth)` (baris 43). Guard `if (!req.user)` eksplisit ditambahkan di `GET /:id` sebagai jaring bila rute dipindah. | `server/src/routes/users.ts` |
-| N-02 | Filter typing kini ter-scope ke `conversationId` (bukan peer global). | sama dengan REG-2 |
-| N-03 | Gate tulis SYSTEM memakai `findMembership(..., { requireFresh: true, groupEpoch })`: epoch harus sama dan expiry belum lewat grace (`evaluateMemberToken`), konsisten dengan `/api/groups/*`. Pembacaan "baris ada" (leave) tetap mode lama supaya anggota bertoken basi masih bisa keluar. | `server/src/utils/routingIdentity.ts`, `server/src/utils/groupRealtimeAuth.ts` |
+| REG-1 | The recipient of `message:view_once_opened` is verified with participant proof **per conversation** (membership / receipt / session key), not `targetRecipient === userId`. Events are limited to line `isViewOnce` (previously any participant could delete a regular message). `message:viewed` notifications use sealed `senderId` or `targetRecipient`, but only if the person is a participant in the conversation. | `server/src/network/realtimeHandlers.ts`, `server/src/utils/conversationParticipants.ts` |
+| REG-2 | `typing` and `session:fulfill_response` use evidence per `conversationId` payload, not the global peer union (`collectPresencePeers`) which is empty in 1:1 and for group creators. | `server/src/network/realtimeHandlers.ts`, new util `conversationParticipants.ts` |
+| N-01 | It is closed `router.use(requireAuth)` (line 43). Guard `if (!req.user)` is explicitly added to `GET /:id` as a net when the route is moved. | `server/src/routes/users.ts` |
+| N-02 | The typing filter is now scoped to `conversationId` (not global peers). | same as REG-2 |
+| N-03 | SYSTEM write gate uses `findMembership(..., { requireFresh: true, groupEpoch })`: epoch must be the same and expiry has not passed grace (`evaluateMemberToken`), consistent with `/api/groups/*`. Reading "line exists" (leave) remains the old mode so that members with stale tokens can still leave. | `server/src/utils/routingIdentity.ts`, `server/src/utils/groupRealtimeAuth.ts` |
 
-## Bukti apa yang dipakai (dan mengapa bukan deklarasi klien)
+## What evidence to use (and why not a client declaration)
 
-`utils/conversationParticipants.ts` menerima tiga bukti, semuanya ter-scope ke
+`utils/conversationParticipants.ts` received three pieces of evidence, all scoped to
 `conversationId`:
 
-1. baris `UserHiddenConversation` (userId ter-seal) — anggota grup era
-   token-first dan penerima pesan grup yang membawa delivery token;
-2. `MessageStatus` dengan `userId = conversationScopedTag(conversationId, user)`
-   — tag opaque turunan server, dicek lewat relasi `message: { conversationId }`
-   (server bisa memeriksa tanpa menyimpan userId);
-3. `SessionKey` milik perangkat user pada percakapan itu
-   (`device: { userId }`) — ini yang membuat pemulihan kunci 1:1 bekerja walau
-   penerima belum pernah mengirim receipt.
+1. row `UserHiddenConversation` (sealed userId) — era group member
+   token-first and group message recipients carrying the delivery token;
+2. `MessageStatus` with `userId = conversationScopedTag(conversationId, user)`
+   — server-derived opaque tag, checked via relation `message: { conversationId }`
+   (server can check without saving userId);
+3. `SessionKey` belongs to the user's device in that conversation
+   (`device: { userId }`) — this is what makes 1:1 key recovery work though
+   The recipient has never sent a receipt.
 
-Target yang sudah dikenali lewat baris keanggotaan tidak terkena batas; sisanya
-diperiksa per-kandidat maksimum `MAX_PARTICIPANT_FALLBACK_CHECKS = 8`.
+Targets that have been identified via the membership line are not subject to the limit; the rest
+are checked per candidate with a maximum of `MAX_PARTICIPANT_FALLBACK_CHECKS = 8`.
 
 ## Test
 
-Baru / diperbarui:
+New/updated:
 
-- `server/tests/conversationParticipants.test.ts` (baru, 8 kasus): tiap sumber
-  bukti, fail-closed, scoping percakapan, dedupe/validasi input, batas fallback.
+- `server/tests/conversationParticipants.test.ts` (new, 8 cases): each source
+proof, fail-closed, conversation scoping, dedupe/input validation, fallback limits.
 - `server/tests/realtimeAuthorization.test.ts`: payload `Lightbox.tsx` apa
-  adanya (REG-1) → pesan terhapus + `message:viewed` terkirim; bukti session
-  key; pesan non view-once tidak bisa dihapus; typing 1:1 tanpa baris
-  keanggotaan tetap sampai (REG-2); `fulfill_response` 1:1 direlay.
-- `server/tests/groupRealtimeAuth.test.ts`: fake kini mengembalikan
-  `tokenEpoch`/`expiresAt`/`groupEpoch` seperti baris nyata; dua kasus N-03
-  (kedaluwarsa melewati grace, epoch tidak cocok) ditolak.
+presence (REG-1) → message deleted + `message:viewed` sent; session proof
+  key; non view-once messages cannot be deleted; typing 1:1 without lines
+  permanent membership until (REG-2); `fulfill_response` 1:1 relayed.
+- `server/tests/groupRealtimeAuth.test.ts`: fake now returns
+`tokenEpoch`/`expiresAt`/`groupEpoch` like real lines; two N-03 cases
+  (expiry past grace, epoch mismatch) rejected.
 
 ## Residual — ditutup 2026-11-01
 
-| Residual | Tindakan | Berkas |
+| Residuals | Action | File |
 |---|---|---|
-| **F-12** variabel mati jalur kripto | `ciphertext` (bayangan variabel X3DH), `getSodiumLib`, `useAuthStore` (blok `PROTOCOL_RESET`), `captureAndLog`, dan `catch (e)` tanpa body dibuang/disamarkan. `oxlint web/src/lib/messagePipeline.ts` → 0 warning. | `web/src/lib/messagePipeline.ts` |
+| **F-12** crypto path dead variable | `ciphertext` (variable shading `oxlint web/src/lib/messagePipeline.ts` → 0 warnings. | `web/src/lib/messagePipeline.ts` |
 | **F-13** advisory dependensi | `pnpm audit --prod` → **No known vulnerabilities found**. | — |
-| **View-once di grup** | Tabel baru `MessageViewOnceOpen` mencatat pembukaan **per penerima** dengan `conversationScopedTag(conversationId, userId)` (bukan userId). Untuk percakapan grup baris pesan **tidak lagi dihapus** oleh pembuka pertama; jalur baca mengembalikan `content: null` hanya bagi yang sudah membuka. 1:1 tetap menghapus baris. **[Tindak lanjut 2026-11-01]** Residual "semua sudah membuka tidak bisa dihitung" ditutup: `MessageViewOnceRecipient` menyimpan tujuan pesan (`recipientTag` = `conversationScopedTag`, hanya id yang lolos bukti peserta server, minus pengirim) dan `message:view_once_opened` menghapus baris pada pembukaan **terakhir** — bukan menunggu `expiresAt`. 1:1 tidak berubah; pesan lama tanpa daftar penerima tetap TTL-only. | `server/prisma/schema.prisma`, `server/src/utils/viewOnceRecipients.ts`, `server/src/network/realtimeHandlers.ts`, `server/src/routes/messages.ts`, `server/tests/realtimeAuthorization.test.ts`, `server/tests/viewOnceRecipients.test.ts` |
-| **Presence 1:1 / pembuat grup** | Peer diturunkan dari **dua** sumber: baris keanggotaan (dipakai) dan `SessionKey` perangkat (baru). Percakapan 1:1 dan grup buatan sendiri punya session key untuk semua perangkat peserta, jadi presence-nya hidup **tanpa menulis baris keanggotaan baru** (graf dump tidak bertambah). | `server/src/utils/presencePeers.ts`, `server/tests/presencePeers.test.ts` |
-| **CSP `'unsafe-inline'` (F-10)** | `'unsafe-inline'` dibuang dari `script-src` di `app.ts` **dan** nginx sudah tidak memuatnya; wildcard `https://*.cloudflare.com` juga dibuang dari `$app_csp`. Prasyaratnya diperiksa tes: `web/index.html` tidak punya `<script>` inline (PWA memakai `registerSW.js` eksternal). `style-src` tetap `'unsafe-inline'` untuk blok loader. | `server/src/app.ts`, `ops/nginx/nyx.conf`, `docs/03`, `README.md`, `server/tests/cspPolicy.test.ts` |
-| **F-11 (klien)** | Diverifikasi: `storeReceivedSessionKey` **tidak** memasang kunci buta. Jalur `SESSION_KEY` hanya menerima payload X3DH v2, menurunkan kunci dengan `deriveSessionKeyAsRecipient`, dan (handshake v2) mencocokkan `initiatorSigningKeyV2` dengan bundle peer (KT). Kegagalan derivasi `return` sebelum `storeSessionKeySecurely`. Ditambah penguatan server: **fulfiller** `session:fulfill_response` kini juga harus peserta percakapan (sebelumnya hanya requester). | `web/src/utils/crypto.ts`, `server/src/network/realtimeHandlers.ts` |
-| **U-01 csrf tidak tersedia** | Mutasi tidak lagi dikirim tanpa token: satu percobaan ulang, lalu berhenti dengan kode `CSRF_UNAVAILABLE` → `api_csrf_unavailable` (4 bahasa) berbunyi "tidak ada yang terkirim". | `web/src/lib/api.ts`, `web/src/lib/apiErrorText.ts`, 4 locale `errors.json` |
+| **View-once in group** | The new table `MessageViewOnceOpen` records opens **per recipient** with `conversationScopedTag(conversationId, userId)` (not userId). For group conversations message lines are **no longer deleted** by the first opener; read path returns `content: null` only for those already open. 1:1 keeps deleting rows. **[Follow-up 11-01-2026]** Residual "all already opened cannot be counted" closed: `MessageViewOnceRecipient` saves the message destination (`recipientTag` = `conversationScopedTag`, only ids that pass the server participant proof, minus the sender) and `message:view_once_opened` deletes the row at the **last** open — instead of waiting for `expiresAt`. 1:1 unchanged; Old messages without a recipient list remain TTL-only. | `server/prisma/schema.prisma`, `server/src/utils/viewOnceRecipients.ts`, `server/src/network/realtimeHandlers.ts`, `server/src/routes/messages.ts`, `server/tests/realtimeAuthorization.test.ts`, `server/tests/viewOnceRecipients.test.ts` |
+| **Presence 1:1 / group creator** | Peers are derived from **two** sources: membership row (used) and device `SessionKey` (new). 1:1 conversations and self-created groups have session keys for all participant devices, so the presence lives **without writing new membership rows** (graph dumps don't add up). | `server/src/utils/presencePeers.ts`, `server/tests/presencePeers.test.ts` |
+| **CSP `'unsafe-inline'` (F-10)** | `'unsafe-inline'` is dumped from `script-src` in `app.ts` **and** nginx no longer loads it; wildcard `https://*.cloudflare.com` was also removed from `$app_csp`. The prerequisites are tested: `web/index.html` does not have an inline `<script>` (PWA uses an external `registerSW.js`). `style-src` remains `'unsafe-inline'` for block loader. | `server/src/app.ts`, `ops/nginx/nyx.conf`, `docs/03`, `README.md`, `server/tests/cspPolicy.test.ts` |
+| **F-11 (client)** | Verified: `storeReceivedSessionKey` **does** not install blind lock. The `SESSION_KEY` path simply accepts the X3DH v2 payload, derives the lock with `deriveSessionKeyAsRecipient`, and (handshake v2) matches `initiatorSigningKeyV2` with the bundle peer (KT). Derivation failure of `return` before `storeSessionKeySecurely`. Plus server strengthening: **fulfiller** `session:fulfill_response` must now also be a conversation participant (previously only the requester). | `web/src/utils/crypto.ts`, `server/src/network/realtimeHandlers.ts` |
+| **U-01 csrf not available** | Mutations are no longer sent without a token: one retry, then stops with code `CSRF_UNAVAILABLE` → `api_csrf_unavailable` (4 languages) reads "nothing sent". | `web/src/lib/api.ts`, `web/src/lib/apiErrorText.ts`, 4 locale `errors.json` |
 
-### Residual yang memang tersisa (bukan utang gate)
+### Residuals that are left (not gate debt)
 
-- **View-once grup, batas jujur:** skema tidak menyimpan daftar penerima per
-  pesan, jadi server tidak bisa menghitung "semua sudah membuka". Baris bertahan
-  sampai `expiresAt`/unsend, dan isinya hanya dikosongkan bagi yang sudah
-  membuka. Mitigasi penuh butuh target per-pesan di protokol.
-- **F-12 sisa `no-unused-vars` global** (236 warning) tidak dikejar: AGENTS
-  melarang menaikkan rule ke `error` sebelum angkanya 0, dan ini kosmetik.
+- **Group view-once, honest limits:** schema does not maintain a list of per recipients
+  messages, so the server cannot calculate "all opened". Defensive line
+  until `expiresAt`/unsend, and the contents are only emptied for those who have
+  open. Full mitigation requires per-message targets in the protocol.
+- **F-12 remaining `no-unused-vars` global** (236 warning) not pursued: AGENTS
+  prohibits raising the rule to `error` before the number is 0, and this is cosmetic.

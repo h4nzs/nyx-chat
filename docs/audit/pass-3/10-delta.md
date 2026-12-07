@@ -1,87 +1,87 @@
-# Pass 3 — Laporan delta
+# Pass 3 — Delta report
 
-Basis: `3a658719`. Laporan pass 1: `docs/audit/AUDIT_REPORT.md`.
-Pass 2: `docs/audit/pass-2/`. Temuan baru: `20-findings.md`.
-Verifikasi fokus kripto: `30-crypto-handshake.md`.
+Base: `3a658719`. Pass report 1: `docs/audit/AUDIT_REPORT.md`.
+Pass 2: `docs/audit/pass-2/`. New discovery: `20-findings.md`.
+Crypto focus verification: `30-crypto-handshake.md`.
 
-## Ringkasan satu paragraf
+## One paragraph summary
 
-Tiga regresi/utang yang paling penting dari pass 2 **tertutup dan saya
-verifikasi di kode**, bukan hanya di tes: view-once kembali berfungsi (dan kini
-tidak bisa dipakai menghapus pesan biasa), typing serta pemulihan kunci sesi 1:1
-memakai bukti per percakapan, dan gate tulis baris SYSTEM menolak token anggota
-yang basi. Tidak ada temuan Critical maupun High yang bertahan. Namun perbaikan
-itu menaikkan `SessionKey` menjadi **trust anchor**, dan satu temuan **Medium**
-baru muncul dari sana: baris `SessionKey` dapat ditulis klien untuk percakapan
-dan perangkat mana pun (`routes/sessionKeys.ts`), sehingga bukti "peserta" bisa
-dipalsukan (N3-01). Fokus kripto (handshake X3DH v2) tidak menemukan kelemahan
-autentikasi: transkrip mengikat kedua identitas + semua ciphertext, diverifikasi
-sebelum decapsulation, dan tidak ada fallback v1.
+The three most important regressions/debts from pass 2 **closed and me
+verify in code**, not just in tests: view-once works again (and now
+cannot be used to delete regular messages), typing and 1:1 session key recovery
+uses a per-conversation token, and the SYSTEM write gate rejects the member token
+which is stale. Neither Critical nor High findings survive. But improvements
+it raises `SessionKey` to **trust anchor**, and one finds **Medium**
+just emerged from there: the line `SessionKey` is client-writable for the conversation
+and any device (`routes/sessionKeys.ts`), so that the "participant" proof can
+forged (N3-01). Crypto focus (handshake X3DH v2) found no weaknesses
+authentication: transcript binds both identities + all ciphertexts, verified
+before decapsulation, and there is no v1 fallback.
 
-## A. Diperbaiki dan terverifikasi (dengan bukti kode)
+## A. Fixed and verified (with code proof)
 
-| ID | Klaim perbaikan | Bukti | Verdict |
+| ID | Claim repairs | Proof | Verdict |
 |---|---|---|---|
-| REG-1 | View-once: penerima lolos lewat bukti peserta per percakapan; event dibatasi ke `isViewOnce`; `message:viewed` hanya ke orang yang terbukti peserta | `realtimeHandlers.ts:929-1019` (`if (msg.isViewOnce !== true) return`, `isConversationParticipant`, `finalizeViewOnceIfAllOpened`); klien tidak berubah (`Lightbox.tsx:38`) | **Tertutup.** Penerima 1:1 punya baris `SessionKey` untuk perangkatnya → `isRecipient` benar → baris dihapus + `message:viewed` terkirim |
-| REG-1b | View-once grup tidak lagi menghapus pesan orang lain | `realtimeHandlers.ts:986-1000` (cabang `isGroup`), `routes/messages.ts:145-172` (`content: null` hanya bagi yang sudah membuka), `viewOnceRecipients.ts:120-135` | **Tertutup.** Baris bertahan sampai pembukaan terakhir, lalu dihapus |
-| REG-2 | Typing & `session:fulfill_response` memakai peserta `conversationId` payload | `realtimeHandlers.ts:555-570, 634-670`; `conversationParticipants.ts:78-130` | **Tertutup** (dengan catatan N3-01) |
-| REG-2b | Presence 1:1 hidup tanpa menulis baris keanggotaan baru | `presencePeers.ts:92-140` (dua sumber: membership + `sessionKey`) | **Tertutup.** 1:1 punya session key untuk semua perangkat peserta |
-| N-02 | Filter typing ter-scope ke percakapan | `realtimeHandlers.ts:556-566` | **Tertutup** |
-| N-03 | Gate tulis SYSTEM menolak token basi | `routingIdentity.ts:200-222` (`requireFresh`), `groupRealtimeAuth.ts:96-101` | **Tertutup**; `evaluateMemberToken` dipakai bersama `/api/groups/*` |
-| N-01 | `GET /api/users/:id` tidak anonim | `users.ts:43` (`router.use(requireAuth)`) + guard eksplisit `users.ts:687` | **Tertutup** (temuan pass 2 memang keliru; koreksi pass 2 diterima) |
-| F-10 sisa | `script-src` tanpa `'unsafe-inline'` | `app.ts:101-124`; `style-src` tetap (disable blok loader) | **Tertutup** untuk script; `style-src` residual dicatat |
-| F-11 | `storeReceivedSessionKey` tidak memasang kunci buta | `crypto.ts:3399-3448` — non-X3DH ditolak, cross-check `initiatorSigningKeyV2` vs bundle, `return` sebelum `storeSessionKeySecurely`; fulfiller harus peserta (`realtimeHandlers.ts:640-647`) | **Tertutup** |
-| F-12 / F-13 | Variabel mati & advisory | `40-fixes.md` §Residual; `oxlint` 236→**230** warning | **Tertutup** (F-13 tidak saya verifikasi ulang — butuh jaringan) |
+| REG-1 | View-once: recipient passes through participant evidence per conversation; event limited to `isViewOnce`; `message:viewed` only to proven participants | `realtimeHandlers.ts:929-1019` (`if (msg.isViewOnce !== true) return`, `isConversationParticipant`, `finalizeViewOnceIfAllOpened`); client unchanged (`Lightbox.tsx:38`) | **Closed.** 1:1 receiver has line `SessionKey` for device → `isRecipient` true → line cleared + `message:viewed` sent |
+| REG-1b | View-once groups no longer delete other people's messages | `realtimeHandlers.ts:986-1000` (branch `isGroup`), `routes/messages.ts:145-172` (`content: null` only for those who have opened), `viewOnceRecipients.ts:120-135` | **Closed.** The row persists until the final opening, then is removed |
+| REG-2 | Typing & `session:fulfill_response` using participant `conversationId` payload | `realtimeHandlers.ts:555-570, 634-670`; `conversationParticipants.ts:78-130` | **Closed** (with note N3-01) |
+| REG-2b | Presence 1:1 lives without writing new membership lines | `presencePeers.ts:92-140` (two sources: membership + `sessionKey`) | **Closed.** 1:1 has session keys for all participant devices |
+| N-02 | Typing filters are scoped to conversations | `realtimeHandlers.ts:556-566` | **Closed** |
+| N-03 | SYSTEM write gate rejects stale tokens | `routingIdentity.ts:200-222` (`requireFresh`), `groupRealtimeAuth.ts:96-101` | **Closed**; `evaluateMemberToken` is used with `/api/groups/*` |
+| N-01 | `GET /api/users/:id` is not anonymous | `users.ts:43` (`router.use(requireAuth)`) + explicit guard `users.ts:687` | **Closed** (pass 2 finding was indeed wrong; pass 2 correction accepted) |
+| Leftover F-10 | `script-src` without `'unsafe-inline'` | `app.ts:101-124`; `style-src` fixed (disable block loader) | **Closed** for scripts; Residual `style-src` is recorded |
+| F-11 | `storeReceivedSessionKey` does not install blind lock | `crypto.ts:3399-3448` — non-X3DH rejected, cross-check `initiatorSigningKeyV2` vs bundle, `return` before `storeSessionKeySecurely`; fulfiller must be participant (`realtimeHandlers.ts:640-647`) | **Closed** |
+| F-12 / F-13 | Off & advisory variables | `40-fixes.md` §Residual; `oxlint` 236→**230** warning | **Closed** (I didn't reverify the F-13 — needs networking) |
 
-## B. Masih terbuka
+## B. Still open
 
-| ID | Status | Catatan |
+| ID | Status | Notes |
 |---|---|---|
-| F-13 | **Tidak diverifikasi** | `pnpm audit --prod` butuh jaringan. Klaim pass 2 ("no known vulnerabilities") berdiri di atas satu eksekusi yang tidak saya ulang. |
-| CSP `style-src 'unsafe-inline'` | **Terbuka, disengaja** | `app.ts` masih memuatnya untuk blok loader. Bukan vektor eksekusi skrip; jangan dianggap CSP penuh. |
+| F-13 | **Not verified** | `pnpm audit --prod` needs network. The pass 2 ("no known vulnerabilities") claim stands on one execution that I did not repeat. |
+| CSP `style-src 'unsafe-inline'` | **Open, intentional** | `app.ts` still loads it for the block loader. Not a script execution vector; do not consider full CSP. |
 
-Tidak ada temuan pass 1/pass 2 bertingkat High yang masih terbuka.
+There were no findings of Pass 1/Pass 2 with high levels that were still open.
 
-## C. Regresi baru
+## C. New regression
 
-Tidak ada regresi fungsional dari `3a658719`: klien tidak berubah untuk view-once
-maupun typing, dan ketiga sumber bukti peserta ada pada data produksi (baris
-keanggotaan, receipt bertag, session key perangkat). Yang muncul adalah
-**pelemahan jaminan**: bukti peserta dapat dipalsukan (N3-01, `20-findings.md`).
+No functional regression of `3a658719`: client unchanged for view-once
+and typing, and the third source of participant evidence is in production data (line
+membership, tagged receipt, device session key). What emerged was
+**collateral weakening**: participant evidence may be falsified (N3-01, `20-findings.md`).
 
-## D. Temuan baru
+## D. New findings
 
-| ID | Tingkat | Ringkas |
+| ID | Level | Concise |
 |---|---|---|
-| N3-01 | **Medium** (High confidence) | `POST /api/session-keys/:conversationId/ratchet` hanya memeriksa percakapan **ada**, lalu menulis `SessionKey` untuk `deviceId` apa pun. Karena pass 2 memakai `SessionKey` sebagai bukti peserta, keanggotaan menjadi **forgeable**: hapus view-once 1:1 orang lain, typing ke id sembarang, dan presence victim tanpa pernah berinteraksi. |
-| N3-02 | Low | Jalur regenerate OTPK `return` sebelum `deleteOneTimePreKey` → OTPK lokal tidak pernah dikonsumsi (asimetris dengan jalur normal). |
-| N3-03 | Info | OTPK diturunkan deterministik dari `masterSeed` + `keyId` lewat `Uint32Array` **host-endian**; "one-time" tidak memberi proteksi pasca-kompromi di luar masterSeed, dan derivasi bergantung endianness platform. |
-| N3-04 | UNVERIFIED | `pqSignature` bundle tidak pernah diverifikasi; autentikasi bertumpu pada KEM ke `pqIdentityKey` + KT. Apakah `fetchPreKeyBundle` menegakkan KT **belum saya baca** — bila tidak, MITM oleh server saat kontak pertama tidak terdeteksi (pin baru belum ada). |
+| N3-01 | **Medium** (High confidence) | `POST /api/session-keys/:conversationId/ratchet` simply checks for **existing** conversations, then writes `SessionKey` for any `deviceId`. Because pass 2 uses `SessionKey` as proof of participant, membership becomes **forgeable**: delete other people's 1:1 views, typing to random IDs, and presence of victims without ever interacting. |
+| N3-02 | Low | OTPK regenerate pathway `return` before `deleteOneTimePreKey` → Local OTPK is never consumed (asymmetric to normal pathway). |
+| N3-03 | Information | OTPK is derived deterministically from `masterSeed` + `keyId` via `Uint32Array` **host-endian**; "one-time" provides no post-compromise protection beyond masterSeed, and derivation depends on platform endianness. |
+| N3-04 | UNVERIFIED | `pqSignature` bundle was never verified; authentication relies on KEM to `pqIdentityKey` + KT. Does `fetchPreKeyBundle` enforce KT **I haven't read yet** — otherwise MITM by the server when the first contact is not detected (new pin does not exist yet). |
 
-## E. Tes & checks pass ini
+## E. Test & checks this pass
 
 - `npx tsc --noEmit` (server): **exit 0**.
-- `npx oxlint server/src web/src`: **0 error**, 230 warning (turun 6 dari pass 2).
-- `pnpm --filter nyx-server run test`: **764 tes, 762 lulus, 0 gagal, 2 skip**
-  (79 s). Naik 25 tes dari pass 2 — cocok dengan tes baru
-  (`conversationParticipants`, `viewOnceRecipients`, `cspPolicy`, kasus view-once
-  grup). Kali ini tes **menguji bentuk data nyata** (payload `Lightbox` apa
-  adanya, 1:1 tanpa baris keanggotaan), jadi kegagalan REG-1/REG-2 sebelumnya
-  akan tertangkap.
-- `vitest run` (pqHandshake, x3dhOracleVectors, x3dhOracleInterop): **3 berkas,
-  17 tes, 17 lulus** (10,9 s). Ini mencakup kontrol negatif handshake (kunci
-  verifikasi lain ditolak, ciphertext diubah ditolak, blob ber-OTPK tanpa kunci
-  lokal gagal keras) dan interop oracle DR. Web suite penuh tidak dijalankan
-  (531 s); berkas `web/src` yang berubah di `3a658719` (`api.ts`, `crypto.ts`,
-  `messagePipeline.ts`) tercakup tes di atas kecuali jalur CSRF `api.ts`.
+- `npx oxlint server/src web/src`: **0 errors**, 230 warnings (down 6 from pass 2).
+- `pnpm --filter nyx-server run test`: **764 tests, 762 passes, 0 fails, 2 skips**
+  (79 s). Up 25 tests from pass 2 — matching the new tests
+  (`conversationParticipants`, `viewOnceRecipients`, `cspPolicy`, view-once case
+  group). This time the test **tests the form of real data** (what payload `Lightbox`
+  there is, 1:1 without membership row), so previous REG-1/REG-2 failure
+  will be caught.
+- `vitest run` (pqHandshake, x3dhOracleVectors, x3dhOracleInterop): **3 files,
+  17 tests, 17 passes** (10.9 s). This includes negative handshake control (key
+  other verification rejected, ciphertext changed rejected, blob OTPKed without key
+  local hard fail) and oracle DR interop. The full web suite is not running
+  (531 s); file `web/src` that changed in `3a658719` (`api.ts`, `crypto.ts`,
+  `messagePipeline.ts`) covered the above tests except CSRF line `api.ts`.
 
-## F. Rekomendasi urutan tindak lanjut
+## F. Recommended follow-up sequence
 
-1. **N3-01** — tutup tulis `SessionKey` untuk percakapan yang bukan milik
-   pemanggil (gate keanggotaan, dan tolak `deviceId` yang bukan perangkat
-   pemanggil/peserta). Ini mengembalikan kredibilitas gate REG-1/REG-2.
-2. **N3-04** — pastikan `fetchPreKeyBundle` menegakkan KT; bila tidak, jadikan
-   penolakan (bukan peringatan) untuk handshake dengan `signingKeyV2` tak
+1. **N3-01** — close write `SessionKey` for non-owned conversations
+   caller (gate membership, and reject `deviceId` which is not a device
+   caller/participant). This restores the credibility of the REG-1/REG-2 gate.
+2. **N3-04** — ensure `fetchPreKeyBundle` enforces KT; if not, make it
+   rejection (not warning) for handshake with `signingKeyV2` no
    terverifikasi.
-3. **N3-02** — panggil `deleteOneTimePreKey` juga pada jalur regenerate.
-4. F-13: jalankan `pnpm audit --prod` sebelum rilis.
+3. **N3-02** — call `deleteOneTimePreKey` also on the regenerate line.
+4. F-13: run `pnpm audit --prod` before release.

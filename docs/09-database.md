@@ -40,11 +40,11 @@ erDiagram
 | `Message` | store-and-forward ciphertext (≤14 days), `deleteSecret`, view-once flags |
 | `MessageStatus` | delivery/read receipts |
 | `MessageViewOnceOpen` | per-recipient view-once opens (`openerTag` = HMAC per conversation, no raw userId) |
-| `MessageViewOnceRecipient` | daftar penerima view-once per pesan (`recipientTag` per penerima, bukan userId) |
+| `MessageViewOnceRecipient` | view-once recipient list per message (`recipientTag` per recipient, not userId) |
 | `UserHiddenConversation` | per-user conversation visibility (Opaque Mailbox discovery) |
-| `GroupMailboxItem` | mailbox envelope kunci grup (`kind` KEY_REQUEST/KEY_ENVELOPE/META/COVER, `tag` = HMAC token penerima, TTL 7 hari; docs/37 §37.3.2) |
+| `GroupMailboxItem` | mailbox envelope group key (`kind` KEY_REQUEST/KEY_ENVELOPE/META/COVER, `tag` = HMAC recipient token, TTL 7 days; docs/37 §37.3.2) |
 | `Story` | encrypted story blobs with expiry |
-| `User.encryptedContactBundle` | satu blob opaque per user — backup daftar kenalan terenkripsi klien (server tidak bisa membaca); versi = hash isi untuk fetch kondisional |
+| `User.encryptedContactBundle` | one opaque blob per user — backup of client's encrypted contacts list (server cannot read); version = body hash for conditional fetch |
 | `Authenticator` | WebAuthn credentials |
 | `BlockedUser` | block lists |
 

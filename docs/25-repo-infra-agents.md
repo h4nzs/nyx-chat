@@ -7,7 +7,7 @@ Everything at the repository root that isn't the web/server/shared/marketing cod
 | File | Purpose |
 |---|---|
 | `README.md` | Project landing readme (philosophy, stack, deployment, docs index) |
-| `AGENTS.md` | Operational rules that agents/contributors must follow: shared-package rebuild order, crypto invariants (PQ wajib, sealing at-rest, padding), Zod jitless, lint gate (oxlint — satu-satunya linter sejak ESLint dihapus 2026-10-15) + aturan direktif penekan, prod DB layout, WebTransport cert pinning, frontend gotchas, deploy secrets layout. **Read before touching crypto or CI.** |
+| `AGENTS.md` | Operational rules that agents/contributors must follow: shared-package rebuild order, crypto invariants (mandatory PQ, sealing at-rest, padding), Zod jitless, lint gate (oxlint — the only linter since ESLint was removed 2026-10-15) + suppress directive rules, prod DB layout, WebTransport cert pinning, frontend gotchas, deploy secrets layout. **Read before touching crypto or CI.** |
 | `GEMINI.md` | Instructions for the Gemini coding agent (repo conventions, build/test commands, guardrails) |
 | `CHANGELOG.md` | Release history |
 | `CONTRIBUTING.md` | Contribution guide |
@@ -33,9 +33,9 @@ Everything at the repository root that isn't the web/server/shared/marketing cod
 | `scripts/update-md.mjs` | Version-bump hook (`pnpm version`) — updates version strings in `README.md`, `web/package.json`, `server/package.json`, `marketing/package.json`, `packages/shared/package.json` |
 | `scripts/vendor-signal.sh` | Re-vendor the Signal Rust source (`vendor/signal/spqr`) from a checkout at the pin in `NOTICE` / `docs/30` §30.2 and rewrite `vendor/README.md`. (`libsignal-keytrans` is no longer vendored; the KT v2 verifier is the local fork `packages/keytrans-v2`, `NOTICE` §2.) `SIGNAL_ROOT=<dir>` relocates the checkouts, `--force` continues on a pin mismatch. |
 | `scripts/check-vendor.sh` | Guard: vendored manifests are present and materialized, `vendor/README.md` carries every `Pinned commit:` from `NOTICE`, `server/kt-query/go.mod` has no `replace`, every package in `server/kt-query/vendor/modules.txt` exists, and all of it is git-tracked. |
-| `scripts/sync-selfhost.sh` | Menyegarkan salinan nginx + unit systemd selfhost dari repo (profil `selfhost` default, `docker` alternatif; `--check` exit 1 bila drift). Sumber kebenaran ada di `ops/nginx/nyx.conf` dan `ops/systemd/**` — jangan edit salinan di `~/nyx-selfhost` (docs/10 §10.18). |
-| `scripts/drill-alerts.sh` | Drill alert: `promtool check config`/`check rules`/`test rules` (tiap aturan wajib punya kasus menyala DAN tidak menyala) + kontrak metrik (`nyx_*` di aturan harus dideklarasikan di salah satu exporter) + coverage aturan baru; dipakai job CI `alerts`. |
-| `scripts/mesh/gen.sh` | Membangkitkan config WireGuard `wg0` + tabel nftables per host untuk mesh `10.44.0.0/24` dari inventaris `scripts/mesh/hosts.tsv` dan matriks `scripts/mesh/links.tsv`; keluaran di `build/mesh/<host>/` (tidak di-commit). `--keys` membuat kunci `wg genkey` (0600) + `pubkeys.txt`, `--host` membatasi satu host. Hanya menulis berkas — pemasangan manual (docs/10 §10.1.1). |
+| `scripts/sync-selfhost.sh` | Refreshed copy of nginx + systemd selfhost unit from repo (default `selfhost` profile, alternative `docker`; `--check` exit 1 if drift). The source of truth is in `ops/nginx/nyx.conf` and `ops/systemd/**` — do not copy edit in `~/nyx-selfhost` (docs/10 §10.18). |
+| `scripts/drill-alerts.sh` | Drill alert: `promtool check config`/`check rules`/`test rules` (each rule must have both on AND off cases) + metric contracts (`nyx_*` in rules must be declared in one of the exporters) + new rule coverage; job CI `alerts` is used. |
+| `scripts/mesh/gen.sh` | Generating WireGuard config `wg0` + nftables tables per host for mesh `10.44.0.0/24` from inventory `scripts/mesh/hosts.tsv` and matrix `scripts/mesh/links.tsv`; output in `build/mesh/<host>/` (not committed). `--keys` creates keys `wg genkey` (0600) + `pubkeys.txt`, `--host` limits one host. Write files only — manual installation (docs/10 §10.1.1). |
 | `scripts/check-wasm-artifacts.sh` | Guard: `packages/*/dist/*.wasm` exist, are non-trivially sized, are git-tracked, **and their SHA-256 matches `packages/wasm-artifacts.json`**. |
 | `scripts/wasm-repro-build.sh` | Rebuilds both committed `.wasm` artifacts from `vendor/signal/*` at the canonical root `/tmp/nyx-wasm-repro` (`--update` writes `packages/wasm-artifacts.json`; `--verify` rebuilds and compares hashes). CI job `wasm` runs `--verify`, so the shipped binaries are provably built from the pinned sources. Reproducibility needs the fixed root because cargo's unit hash embeds the package path. |
 | `server/scripts/reset-test-env.ts` | E2E DB+Redis wipe (guardrail: refuses in production / non-local DB) |
@@ -50,10 +50,10 @@ Everything at the repository root that isn't the web/server/shared/marketing cod
 | `postgres` | `postgres:18-alpine` | env `POSTGRES_USER/PASSWORD/DB` from `.env`; persisted volume `postgres_data` |
 | `redis` | `redis:alpine` | cache + pub/sub |
 | `server` | `./server` (Dockerfile) | port 4000; `REDIS_URL=redis://redis:6379` (service hostname) |
-| `ohttp-relay` | `./server` (Dockerfile) | `pnpm run relay` di `:4100`; `OHTTP_GATEWAY_TARGET=http://server:4000/api/ohttp/gateway` + `OHTTP_GATEWAY_TRUSTED_HOSTS=server` (docs/10 §10.18) |
+| `ohttp-relay` | `./server` (Dockerfile) | `pnpm run relay` in `:4100`; `OHTTP_GATEWAY_TARGET=http://server:4000/api/ohttp/gateway` + `OHTTP_GATEWAY_TRUSTED_HOSTS=server` (docs/10 §10.18) |
 | `web` | `./web` (Dockerfile) | nginx + PWA, exposed on host port 3000 |
 
-Sidecar PIR **belum** punya service Compose (jalankan binary `server/pir-sidecar` manual atau tambahkan service sendiri) — docs/10 §10.19.
+Sidecar PIR **doesn't** have a Compose service (run binary `server/pir-sidecar` manually or add your own service) — docs/10 §10.19.
 
 Production does **not** use Compose — see `10-deployment-ops.md` (VPS + PM2 + Cloudflare Tunnel).
 
@@ -61,26 +61,26 @@ Production does **not** use Compose — see `10-deployment-ops.md` (VPS + PM2 + 
 
 | Workflow | Purpose |
 |---|---|
-| `ci.yml` | Guard vendor/artefak WASM → Go build+test `server/kt-query` (dari vendor) → build + unit **+ coverage** (web v8, server native; lantai per-glob `docs/11` §11.1d, changed-lines dilaporkan pada PR) → lint **blocking** (`oxlint`, rule level `error` + kategori `correctness`; ESLint dihapus) → drill alert Prometheus (`alerts`) → vektor/interop DR oracle (`dr-oracle`) → `pnpm audit --prod` → job Rust `pir-sidecar`/`sidecar` (`cargo fmt --all -- --check` + `cargo clippy --all-targets -- -D warnings` + `cargo test`) → E2E Chromium + Chrome penuh (WebTransport sidecar + coturn nyata, ditutup gate `web/e2e/verify-required-tests.mjs` atas report JSON; manifest `docs/41` §6.5). Setiap job punya `timeout-minutes` (5–45) dan `concurrency` per ref — run PR dibatalkan saat tersalip, push ke `main` tidak |
-| `dependabot-lockfile.yml` | PR Dependabot (bot, branch di repo ini): regenerasi `pnpm-lock.yaml` root (`pnpm install --lockfile-only --no-frozen-lockfile`) lalu commit+push ke branch PR lewat GitHub App, karena Dependabot per-`directory` tidak menulis lockfile workspace — tanpa ini setiap PR-nya mati di `ERR_PNPM_OUTDATED_LOCKFILE` (§25.5b) |
-| `deploy.yml` | **Manual** (`workflow_dispatch`; push ke `main` hanya menjalankan `ci.yml` — diverifikasi 2026-11-05, tidak ada trigger `push`): guard → build web + marketing + server + Rust sidecar + `nyx-kt-query-v2`/`nyx-kt-auditor-v2`/`nyx-kt-v2-init` (Go, dari vendor) → zip → SCP ke VPS → `pnpm install` + `prisma db push` → pm2 restart `nyx-api`/`nyx-sidecar` → segarkan unit systemd KT v2 (`nyx-kt-query-v2`, `nyx-kt-auditor-v2`; unit v1 yang masih `enabled` dimatikan + dihapus) dan `nyx-ohttp-relay` dari `ops/systemd/`, lalu restart+verifikasi **bila unitnya sudah `enabled`** (gagal ⇒ deploy merah; relay butuh `server/dist/ohttp/relay.js`) → overwrite `server/.env` dengan `/root/nyx-app/.env` |
+| `ci.yml` | Guard vendor/WASM artifact → Go build+test `server/kt-query` (from vendor) → build + unit **+ coverage** (web v8, server native; floor per-glob `docs/11` §11.1d, changed-lines reported in PR) → lint **blocking** (`oxlint`, rule level `error` + category `correctness`; ESLint removed) → drill alert Prometheus (`alerts`) → vector/interop DR oracle (`dr-oracle`) → `pnpm audit --prod` → Rust job `pir-sidecar`/`sidecar` (`cargo fmt --all -- --check` + `cargo clippy --all-targets -- -D warnings` + `cargo test`) → E2E Chromium + full Chrome (WebTransport sidecar + real coturn, closed gate `web/e2e/verify-required-tests.mjs` on report JSON; manifest `docs/41` §6.5). Each job has `timeout-minutes` (5–45) and `concurrency` per ref — PR run aborts when overtaken, push to `main` does not |
+| `dependabot-lockfile.yml` | Dependabot PR (bot, branch in this repo): regenerate root `pnpm-lock.yaml` (`pnpm install --lockfile-only --no-frozen-lockfile`) then commit+push to PR branch via GitHub App, because Dependabot per-`directory` doesn't write the workspace lockfile — without this every PR dies in `ERR_PNPM_OUTDATED_LOCKFILE` (§25.5b) |
+| `deploy.yml` | **Manual** (`workflow_dispatch`; push to `main` running only `ci.yml` — verified 11-05-2026, no trigger `push`): guard → build web + marketing + server + Rust sidecar + `nyx-kt-query-v2`/`nyx-kt-auditor-v2`/`nyx-kt-v2-init` (Go, from vendor) → zip → SCP to VPS → `pnpm install` + `prisma db push` → pm2 restart `nyx-api`/`nyx-sidecar` → refresh systemd KT v2 units (`nyx-kt-query-v2`, `nyx-kt-auditor-v2`; v1 units that are still `enabled` disabled + removed) and `nyx-ohttp-relay` from `ops/systemd/`, then restart+verify **if the unit is already `enabled`** (failed ⇒ deploy red; relay needs `server/dist/ohttp/relay.js`) → overwrite `server/.env` with `/root/nyx-app/.env` |
 | `codeql.yml` | Static security analysis |
 | `gemini-dispatch.yml` | Route issues/PRs to the Gemini agent |
 | `gemini-invoke.yml` | Invoke the agent for a task |
 | `gemini-plan-execute.yml` | Plan-then-execute agent loop |
 | `gemini-review.yml` | Automated code review |
-| `drills.yml` | **Terjadwal** (Senin 04:00 UTC) + `workflow_dispatch`: menjalankan ketiga drill di satu tempat — `alerts` (promtool, `SKIP_LIVE=1`), `kt-v2-restore` (11 langkah), dan `client-restore` (`.nyxbak` di atas dump Postgres nyata; satu-satunya jalur otomatis untuk drill ini). Bukti berkala bahwa jalur pemulihan tetap utuh walau tidak ada PR yang menyentuhnya |
-| `nightly.yml` | **Terjadwal** (02:00 UTC) + `workflow_dispatch`: fuzz web 1 jam, fuzz framing sidecar 1 jam, k6 100 VU di stack ephemeral (Postgres+Redis service; **menulis pesan**, jangan diarahkan ke prod), smoke Firefox/WebKit (`auth`+`settings`), a11y (`a11y.spec.ts`), dan contract test HTTP (`httpContract.test.ts`, butuh Redis+Postgres) |
+| `drills.yml` | **Scheduled** (Monday 04:00 UTC) + `workflow_dispatch`: runs all three drills in one place — `alerts` (promtool, `SKIP_LIVE=1`), `kt-v2-restore` (11 steps), and `client-restore` (`.nyxbak` on top of a real Postgres dump; the only automated path for this drill). Regular proof that the recovery path remains intact even if no PR touches it |
+| `nightly.yml` | **Scheduled** (02:00 UTC) + `workflow_dispatch`: 1 hour web fuzz, 1 hour sidecar framing fuzz, k6 100 VU in ephemeral stack (Postgres+Redis service; **write message**, don't redirect to prod), smoke Firefox/WebKit (`auth`+`settings`), a11y (`a11y.spec.ts`), and contract test HTTP (`httpContract.test.ts`, requires Redis+Postgres) |
 | `gemini-scheduled-triage.yml` | Scheduled issue triage |
-| `gemini-triage.yml` | Sub-workflow `workflow_call` yang dipanggil dispatch: memilih dan menjalankan triage issue (label + routing). Tidak punya trigger sendiri |
+| `gemini-triage.yml` | Sub-workflow `workflow_call` called dispatch: selects and performs triage issue (label + routing). Doesn't have its own trigger |
 
 ### 25.5b Dependabot & lockfile workspace (docs/41 §9.2)
 
-pnpm workspace punya **satu** lockfile di root, sementara `.github/dependabot.yml`
-memakai entri `npm` per direktori (`/web`, `/server`, `/marketing`,
-`/packages/shared`) supaya grup frontend/backend tetap terpisah. Dengan bentuk
-itu Dependabot hanya mengubah `<workspace>/package.json`; `pnpm-lock.yaml` tidak
-ikut berubah, jadi CI-nya gagal di langkah pertama:
+pnpm workspace has **one** lockfile in root, while `.github/dependabot.yml`
+uses `npm` entries per directory (`/web`, `/server`, `/marketing`,
+`/packages/shared`) to keep the frontend/backend groups separate. With shape
+the Dependabot only changes `<workspace>/package.json`; `pnpm-lock.yaml` no
+changes too, so the CI fails at the first step:
 
 ```
 [ERR_PNPM_OUTDATED_LOCKFILE] Cannot install with "frozen-lockfile" because
@@ -88,50 +88,49 @@ pnpm-lock.yaml is not up to date with <ROOT>/server/package.json
 * 15 dependencies are mismatched: @aws-sdk/client-s3 (lockfile: ^3.1138.0, manifest: ^3.1161.0) …
 ```
 
-`.github/workflows/dependabot-lockfile.yml` menutupnya di sisi repo: pada PR dari
-`dependabot[bot]` ia menjalankan `pnpm install --lockfile-only
---no-frozen-lockfile` (resolusi saja: tanpa build script, tanpa `node_modules`),
-lalu commit + push **hanya bila** `pnpm-lock.yaml` benar-benar berubah. Push itu
-memakai GitHub App (`vars.APP_ID` + `secrets.APP_PRIVATE_KEY`, permission
-`contents: write`) karena push dengan `GITHUB_TOKEN` tidak memicu workflow
-berikutnya — CI harus jalan ulang di atas lockfile yang baru. Tanpa App
-(`vars.APP_ID` kosong) job ini sengaja tidak jalan, dan PR tetap merah dengan
-pesan lockfile yang jujur.
+`.github/workflows/dependabot-lockfile.yml` closed it on the repo side: on PR from
+`dependabot[bot]` it runs `pnpm install --lockfile-only --no-frozen-lockfile` (resolve only: no build script, no `node_modules`),
+then commit + push **only if** `pnpm-lock.yaml` actually changes. Push it
+using GitHub App (`vars.APP_ID` + `secrets.APP_PRIVATE_KEY`, permission
+`contents: write`) because pushing with `GITHUB_TOKEN` does not trigger the workflow
+next — CI must restart on the new lockfile. No App
+(`vars.APP_ID` is empty) this job deliberately didn't work, and PR remains in the red
+honest lockfile message.
 
-- Jangan “menghijaukan” PR Dependabot dengan `--no-frozen-lockfile` di `ci.yml`:
-  itu menerima PR yang lockfile-nya tetap basi, sehingga `main` (dan deploy)
-  gagal setelah merge.
-- Periksa hasilnya: `gh run list -w "Dependabot lockfile"`; PR yang sudah
-  diperbaiki menampilkan commit `chore(deps): sinkronkan pnpm-lock.yaml …` di
+- Don't “green” the Dependabot PR with `--no-frozen-lockfile` on `ci.yml`:
+  it accepts a PR whose lockfile remains stale, so `main` (and deploy)
+  failed after merge.
+- Check the result: `gh run list -w "Dependabot lockfile"`; Homework done
+  fixed showing commit `chore(deps): sinkronkan pnpm-lock.yaml …` in
   branch `dependabot/*`.
-- Kalau PR masih gagal di install: jalankan `pnpm install --lockfile-only` lokal
-  pada branch PR dan bandingkan — biasanya ada overrides di
-  `pnpm-workspace.yaml` yang membuat resolusi Dependabot dan pnpm berbeda.
+- If the PR still fails to install: run `pnpm install --lockfile-only` locally
+  on the PR branch and compare — usually there are overrides in
+  `pnpm-workspace.yaml` which makes Dependabot and pnpm resolution different.
 
-### 25.5c Branch protection `main` (aktif 2026-11-05)
+### 25.5c Branch protection `main` (active 2026-11-05)
 
-`main` dijaga di sisi GitHub, bukan hanya oleh workflow. Konfigurasi terpasang
+`main` is maintained on the GitHub side, not just by workflow. Installed configuration
 (`gh api repos/h4nzs/nyx-chat/branches/main/protection`):
 
 - **15 required status checks** = 13 job `ci.yml` (`build`, `wasm`, `unit`,
   `pir-sidecar`, `sidecar`, `lint`, `alerts`, `dr-oracle`, `kt-recovery-v2`,
   `audit`, `e2e`, `e2e-chrome`, `e2e-stack`) + dua job CodeQL (`Analyze (actions)`,
-  `Analyze (javascript-typescript)`). Diperbarui 2026-11-26; `E2E stack` sudah
-  required sejak `fd35a0a1`. Nama konteks diambil dari `check-runs`
-  HEAD, bukan dari nama job di YAML — mengganti `name:` sebuah job berarti
-  daftar ini harus diperbarui, atau merge akan menggantung menunggu konteks
-  yang tidak pernah muncul.
-- `strict: false` — branch tidak harus up-to-date sebelum merge (suite E2E
-  ~20 menit membuat ini mahal); CI tetap berjalan di merge commit.
-- **Tidak** ada kewajiban pull request atau review approval: alur maintainer
-  langsung ke `main` dipertahankan.
-- `enforce_admins: false` — admin boleh bypass untuk keadaan darurat; alasannya
-  wajib dicatat di commit/PR. Force-push dan penghapusan branch **diblokir**.
+`Analyze (javascript-typescript)`). Updated 2026-11-26; `E2E stack` already
+  required since `fd35a0a1`. The context name is taken from `check-runs`
+  HEAD, not from the job name in YAML — replacing `name:` with a job means
+  this list must be updated, or merge will hang waiting for context
+  who never showed up.
+- `strict: false` — branches do not have to be up-to-date before merge (E2E suite
+  ~20 minutes makes this expensive); CI still runs on merge commit.
+- **No** there is an obligation to pull request or review approval: maintainer flow
+  straight to `main` is maintained.
+- `enforce_admins: false` — admin can bypass for emergencies; the reason
+  must be recorded in commit/PR. Force-push and branch deletion **blocked**.
 
-Gate-nya hanya sekuat job-nya: job yang di-skip di YAML (mis. `if:` yang
-menyala) tetap memuaskan required check. Karena itu gate isi (manifest tes
-wajib, `verify-required-tests.mjs`, lantai coverage) hidup **di dalam** job,
-bukan di branch protection.
+The gate is only as strong as its job: the skipped job in YAML (e.g. `if:` which
+on) still satisfies required check. Because that's the gate content (manifest test
+mandatory, `verify-required-tests.mjs`, floor coverage) live **inside** job,
+not in branch protection.
 
 ## 25.6 Agent discoverability content (`marketing/public/`)
 
@@ -165,25 +164,25 @@ The `.well-known` endpoints themselves are documented in `22-backend-reference.m
 | `web/src/vite-env.d.ts` | Vite client type reference (generated) |
 | `web/src/SetupTests.ts` | Vitest setup: mocks `localStorage` and `Web Worker` + Buffer polyfill |
 
-## 25.9 `ops/` — konfigurasi & unit operasional
+## 25.9 `ops/` — configuration & operational units
 
 | File | Purpose |
 |---|---|
-| `ops/prometheus/prometheus.yml` | Scrape config untuk metrik loopback: `nyx-api` :9464, sidecar Rust :9465, log KT v2 :9468, auditor KT v2 :9469, + exporter node/postgres/redis. Blok `alerting:` menunjuk Alertmanager `127.0.0.1:9093` |
-| `ops/prometheus/alerts.yml` | 49 aturan alert dalam 7 grup (`nyx-app`, `nyx-transport`, `nyx-kt-query-v2`, `nyx-kt-auditor-v2`, `nyx-host`, `nyx-pir`, `nyx-observability`) — relay, blokir keamanan, sweeper, backup, KT tulis/baca/snapshot, guard anti-abuse, Privacy Pass ditolak, cleanup admin, versi klien, latensi & pemakaian jalur WT vs WSS, disk/RAM/Redis/exporter, PIR, dan host bisu (agent multi-host) |
-| `ops/prometheus/agent.yml` | Config **agent** per host multi-host: scrape loopback host itu saja (`file_sd` per job) lalu remote-write ke Prometheus pusat di `pir-b-ops`; unit `ops/systemd/nyx-prometheus-agent.service` (docs/10 §10.1.2) |
-| `ops/prometheus/central.yml` | Config **pusat** multi-host: sengaja tanpa `scrape_configs`, hanya rule + Alertmanager (receiver remote-write dinyalakan flag `--web.enable-remote-write-receiver`); unit `ops/systemd/nyx-prometheus-central.service` |
-| `ops/prometheus/tests.yml` | Kasus uji `promtool test rules` — tiap aturan punya kasus MENYALA dan TIDAK MENYALA; dijalankan `scripts/drill-alerts.sh` (job CI `alerts` + versi scrape-nyata di job `e2e`) |
-| `ops/alertmanager/` | `alertmanager.yml` (tanpa rahasia: receiver = relay loopback), `ntfy-relay.mjs` (Alertmanager → ntfy, prioritas dari `severity`, `--self-test`), `ntfy-relay.env.example` (topik + token, 0600 di VPS) |
-| `server/src/utils/transportLatency.ts` | Pembungkus pengukuran ingress jalur WSS (`nyx_wss_ingress_seconds`); dipisah dari `gateway.ts` supaya bagian yang bisa salah (satu observasi per pengerjaan, error tidak dihitung, satuan detik) bisa diuji tanpa soket |
-| `ops/grafana/dashboards/nyx-overview.json` | Dashboard Grafana (diprovisikan dari berkas lewat `ops/grafana/provisioning/` atau `ops/grafana/ops-host/`, ambang disamakan dengan `alerts.yml`); bukan teks PromQL di dokumen |
-| `ops/grafana/ops-host/` | `grafana.ini` loopback `:3001` + provider dashboard untuk pemasangan **sistem** di host ops (`/var/lib/grafana`, `/etc/grafana`); unit `ops/systemd/nyx-grafana.service` |
-| `ops/systemd/nyx-kt-query-v2.service` (+ `nyx-kt-query-v2.env.example`) | Unit systemd layanan log KT (ML-DSA-65, `nyx-kt-query-v2`) — satu proses (flock LevelDB), `ProtectSystem=strict` + `ReadWritePaths`. Satu-satunya log sejak v1 pensiun (`docs/38`) |
-| `ops/systemd/nyx-kt-auditor-v2.service` (+ `.env.example`) | Auditor pihak ketiga KT v2 (mode 3, metrics `:9469`) |
-| `ops/systemd/nyx-ohttp-relay.service` + `nyx-ohttp-relay.env.example` | Relay OHTTP proses terpisah (loopback `:4100`, tanpa DB/Redis/JWT) — docs/10 §10.18 |
-| `ops/systemd/user/*.service` | Unit **user** untuk selfhost `~/nyx-selfhost` (`systemctl --user`): `nyx-ohttp-relay`, `nyx-pir-sidecar`; disalin `scripts/sync-selfhost.sh` |
-| `ops/systemd/README.md` | Runbook pemasangan pertama, verifikasi, rollback (`.prev`), dan tabel troubleshooting |
+| `ops/prometheus/prometheus.yml` | Scrape config for loopback metrics: `nyx-api` :9464, Rust sidecar :9465, KT v2 log :9468, KT v2 auditor :9469, + exporter node/postgres/redis. Block `alerting:` designates Alertmanager `127.0.0.1:9093` |
+| `ops/prometheus/alerts.yml` | 49 alert rules in 7 groups (`nyx-app`, `nyx-transport`, `nyx-kt-query-v2`, `nyx-kt-auditor-v2`, `nyx-host`, `nyx-pir`, `nyx-observability`) — relay, security block, sweeper, backup, KT write/read/snapshot, anti-abuse guard, Privacy Pass denied, admin cleanup, client version, latency & path usage WT vs WSS, disk/RAM/Redis/exporter, PIR, and dumb host (multi-host agent) |
+| `ops/prometheus/agent.yml` | Config **agent** per host multi-host: scrape loopback that host only (`file_sd` per job) then remote-write to central Prometheus at `pir-b-ops`; units `ops/systemd/nyx-prometheus-agent.service` (docs/10 §10.1.2) |
+| `ops/prometheus/central.yml` | Multi-host **central** config: deliberately without `scrape_configs`, only rule + Alertmanager (remote-write receiver is turned on `--web.enable-remote-write-receiver` flag); units `ops/systemd/nyx-prometheus-central.service` |
+| `ops/prometheus/tests.yml` | Test case `promtool test rules` — each rule has ON and OFF cases; run `scripts/drill-alerts.sh` (CI job `alerts` + real-scrape version in job `e2e`) |
+| `ops/alertmanager/` | `alertmanager.yml` (no secret: receiver = loopback relay), `ntfy-relay.mjs` (Alertmanager → ntfy, priority of `severity`, `--self-test`), `ntfy-relay.env.example` (topic + token, 0600 on VPS) |
+| `server/src/utils/transportLatency.ts` | WSS path ingress measurement wrapper (`nyx_wss_ingress_seconds`); separated from `gateway.ts` so that parts that can go wrong (one observation per run, errors not counted, in seconds) can be tested without a socket |
+| `ops/grafana/dashboards/nyx-overview.json` | Grafana Dashboard (provisioned from file via `ops/grafana/provisioning/` or `ops/grafana/ops-host/`, threshold equal to `alerts.yml`); not PromQL text in document |
+| `ops/grafana/ops-host/` | `grafana.ini` loopback `:3001` + provider dashboard for **system** installation in host ops (`/var/lib/grafana`, `/etc/grafana`); unit `ops/systemd/nyx-grafana.service` |
+| `ops/systemd/nyx-kt-query-v2.service` (+`nyx-kt-query-v2.env.example`) | KT log service systemd unit (ML-DSA-65, `nyx-kt-query-v2`) — one process (LevelDB flock), `ProtectSystem=strict` + `ReadWritePaths`. The only log since v1 was retired (`docs/38`) |
+| `ops/systemd/nyx-kt-auditor-v2.service` (+`.env.example`) | Third party auditor KT v2 (mode 3, metrics `:9469`) |
+| `ops/systemd/nyx-ohttp-relay.service` + `nyx-ohttp-relay.env.example` | Separate process OHTTP relay (loopback `:4100`, no DB/Redis/JWT) — docs/10 §10.18 |
+| `ops/systemd/user/*.service` | **user** units for selfhost `~/nyx-selfhost` (`systemctl --user`): `nyx-ohttp-relay`, `nyx-pir-sidecar`; copied `scripts/sync-selfhost.sh` |
+| `ops/systemd/README.md` | First installation runbook, verification, rollback (`.prev`), and troubleshooting table |
 
-Hanya `ops/systemd/` yang ikut dikirim `deploy.yml` (unit disalin ke VPS).
-Konfigurasi Prometheus/Grafana dan coturn tetap pemasangan manual — `docs/10`
+Only `ops/systemd/` was sent along with `deploy.yml` (unit copied to VPS).
+Fixed Prometheus/Grafana and coturn configuration manual installation — `docs/10`
 §10.11/§10.12/§10.15.

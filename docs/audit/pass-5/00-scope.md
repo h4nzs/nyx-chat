@@ -1,56 +1,56 @@
 # Pass 5 — Cakupan, metode, batasan
 
-Tanggal: 2026-11-01. Basis: `537c432b` ("fix(audit): validasi anchor bukti peserta
-dan batasi baca stream sidecar") di `main`.
+Date: 2026-11-01. Base: `537c432b` ("fix(audit): validate participant evidence anchor
+and limit read sidecar streams") in `main`.
 
-Laporan sebelumnya dibaca lebih dulu (`AUDIT_REPORT.md`, `pass-2/*`, `pass-3/*`,
-`pass-4/*`). Pass 5 **tidak** mengulang temuan yang sudah tertutup, dan
-memprioritaskan:
+Previous reports are read first (`AUDIT_REPORT.md`, `pass-2/*`, `pass-3/*`,
+`pass-4/*`). Pass 5 **doesn't** repeat findings that have already been covered, and
+prioritize:
 
-1. verifikasi perbaikan pass 4 (N4-01, N4-02, N4-03) dengan membaca kode yang
-   berubah, lalu mencari bug baru yang diperkenalkan;
-2. area yang pass 1–4 nyatakan **belum dibaca**: jalur braid SPQR di klien
+1. Verify repair pass 4 (N4-01, N4-02, N4-03) by reading the code
+   change, then look for new bugs introduced;
+2. pass areas 1–4 state **unread**: SPQR braid path in the client
    (`spqrWire.ts`, `spqrNegotiation.ts`, `spqrSession.ts`, `spqrRatchet.ts`,
    `spqrState.ts`, integrasi `crypto.ts` + `crypto.worker.ts`), `packages/spqr-wasm`,
-   dan `routes/auth.ts`;
-3. fokus khusus pass ini: **ratchet v2 (braid SPQR)** — satu-satunya jalur kripto
-   produksi yang belum pernah dibaca, dan satu-satunya tempat di mana format wire
-   baru hidup berdampingan dengan format beku v1.
+and `routes/auth.ts`;
+3. special focus of this pass: **ratchet v2 (braid SPQR)** — the only crypto path
+   unread production, and the only place where the wire format
+   new coexist with v1 frozen format.
 
 ## Metode
 
-- Diff `537c432b` dibaca per berkas; setiap perbaikan dicocokkan dengan **data
-  yang dikirim klien** (encoding base64 standar vs base64url, `includeSelf`) dan
-  dengan **jalur lain yang menulis tabel/berkas yang sama**.
-- Untuk SPQR: jalur dibaca dari wire ke bawah — `spqrWire` (parser header) →
-  `spqrNegotiation` (keputusan versi) → `spqrSession` (langkah braid) →
+- Diff `537c432b` read per file; each fix is matched against **data
+  client sent** (standard base64 encoding vs base64url, `includeSelf`) and
+  with **another path writing the same table/file**.
+- For SPQR: path read from wire down — `spqrWire` (parser header) →
+  `spqrNegotiation` (version decision) → `spqrSession` (braid step) →
   `spqrRatchet` (ABI WASM) → `crypto.worker` (op) → `crypto.ts` (kirim/terima) →
-  `messagePipeline` (inisialisasi sesi). Setiap klaim "fail-closed" dicari
-  pemanggilnya, bukan hanya komentarnya.
-- Integrasi produksi diperiksa dengan grep pemakaian (`spqrSendStep`,
-  `parseSpqrHeader`, `ackV`, `deleteSpqrState`, `peerAckRatchetVersion`), lalu
-  badan fungsinya dibaca.
-- Lima klaim "Verified-OK" paling berisiko diperiksa ulang secara independen:
-  (a) deklarasi versi hanya dari payload ter-seal; (b) header v2 tidak pernah
-  dibaca sebagai v1; (c) kill switch menghentikan kirim/iklan tetapi tidak baca;
+`messagePipeline` (session initialization). Any “fail-closed” claims are searched
+  the caller, not just the comment.
+- Production integration checked with grep usage (`spqrSendStep`,
+  `parseSpqrHeader`, `ackV`, `deleteSpqrState`, `peerAckRatchetVersion`), then
+the function body is read.
+- The five riskiest "Verified-OK" claims were independently double-checked:
+  (a) declaration of a sealed payload only version; (b) v2 header never
+  read as v1; (c) kill switch stops send/advertisement but not read;
   (d) transaksionalitas state braid; (e) batas wire frame braid.
 
-## Yang dijalankan pada pass ini
+## Which is executed on this pass
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | **exit 0** |
 | `npx tsc --noEmit` (web) | **exit 0** |
 | `npx oxlint server/src web/src` | **0 error**, 230 warning (`no-unused-vars`) |
-| `pnpm --filter nyx-server run test` | **779 tes, 777 lulus, 0 gagal, 2 skip** |
-| `vitest run` 6 berkas SPQR (wire, session, ratchet, state, negotiation, messagePath) | **69 tes, 69 lulus** (15,8 s) |
+| `pnpm --filter nyx-server run test` | **779 tests, 777 passes, 0 fails, 2 skips** |
+| `vitest run` 6 SPQR files (wire, session, ratchet, state, negotiation, messagePath) | **69 tests, 69 passes** (15.8 s) |
 
-## Yang TIDAK dijalankan (batasan)
+## What is NOT executed (limitations)
 
-- `cargo test` pada `packages/spqr-wasm` dan sidecar; seluruh pernyataan Rust di
-  laporan ini dari membaca kode, bukan eksekusi.
-- E2E `spqr.spec.ts` (termasuk rollback dua klien nyata) — butuh sidecar +
+- `cargo test` on `packages/spqr-wasm` and sidecar; the entire Rust statement in
+  this report is from reading the code, not executing it.
+- E2E `spqr.spec.ts` (includes rollback of two real clients) — needs sidecar +
   Chrome full build.
-- `pnpm audit --prod` (F-13, butuh jaringan), tes Go KT, drill, DR oracle, fuzz.
-- `routes/auth.ts` penuh, `packages/keytrans-wasm-v2`, `metrics.rs` terperinci.
-- Kampanye fuzz framing transport tidak dijalankan ulang.
+- `pnpm audit --prod` (F-13, needs network), Go KT test, drill, DR oracle, fuzz.
+- full `routes/auth.ts`, detailed `packages/keytrans-wasm-v2`, `metrics.rs`.
+- Fuzz framing transport campaign is not rerun.

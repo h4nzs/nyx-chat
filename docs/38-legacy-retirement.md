@@ -1,50 +1,50 @@
 # 38 — Kebijakan Versi Tunggal
 
-Status: **aktif** (2026-11-16). Menggantikan kebijakan konservasi lama ("apa yang
-boleh dihapus") dengan kebijakan kebalikannya: **satu versi, tidak ada
-kompatibilitas tanpa alasan yang bisa diverifikasi hari ini**.
+Status: **active** (2026-11-16). Replaces the old conservation policy (“what
+may be deleted") with the opposite policy: **one version, none
+compatibility without any verifiable reason today**.
 
-Latar: layanan dimatikan sementara dan tidak ada data user. Rencana lengkapnya di
+Background: the service is temporarily disabled and there is no user data. The complete plan is at
 [`43-single-version-plan.md`](./43-single-version-plan.md).
 
-## 38.1 Aturan
+## 38.1 Rules
 
-1. Setiap jalur pembaca format lama **dihapus**, kecuali ada alasan tertulis yang
-   bisa dibuktikan sekarang — bukan "mungkin nanti ada perangkat lama".
-2. Setiap jalur penulis ganda **dihapus**; hanya satu format yang ditulis.
-3. Setiap label `format beku`, `jangan diubah`, atau `pertahankan mutlak`
-   dicabut. Yang dipertahankan adalah **properti** (tidak ada plaintext di
-   server, tidak ada identitas di transport, padding seragam, fail-closed),
-   bukan byte.
-4. Data lokal lama boleh hilang: vault IndexedDB, token mailbox, state SPQR, pin
-   KT, outbox yang belum terkirim.
-5. Tes yang mengunci perilaku lama **ditulis ulang** ke invariant baru. Tidak
-   ada tes yang dihapus tanpa pengganti, dan tidak ada tes yang dilemahkan.
-6. Dokumen rencana yang sudah tuntas **dihapus isinya**, bukan disimpan sebagai
+1. Every old format reader path is **removed**, unless there is a written reason
+   can be proven now — not "maybe there will be an old device later."
+2. Any duplicate author paths **removed**; only one format is written.
+3. Any labels `format beku`, `jangan diubah`, or `pertahankan mutlak`
+   revoked. What is preserved is the **property** (no plaintext in
+   server, no identity on transport, uniform padding, fail-closed),
+   not bytes.
+4. Old local data may be lost: IndexedDB vault, mailbox token, SPQR state, pin
+   KT, unsent outbox.
+5. Tests that lock the old behavior are **rewritten** to the new invariant. No
+   there were deleted tests without replacement, and there were no attenuated tests.
+6. Completed plan documents have their contents **deleted**, not saved as
    "referensi" (lihat `docs/27`, `docs/30`, `docs/35`).
 
-## 38.2 Inventaris yang dihapus (per fase)
+## 38.2 Deleted inventory (per phase)
 
-Rincian berkas dan barisnya ada di `docs/43` §43.3. Ringkasnya:
+File and line details are in `docs/43` §43.3. In summary:
 
-| Fase | Cakupan | Contoh titik |
+| Phase | Coverage | Point example |
 |---|---|---|
-| B — data lokal (✅ selesai 2026-11-22, `db.ts` dihapus) | rantai Dexie v1–v15, migrasi `nyx_bio_vault`, prefiks `verified_conversation_`, fallback keychain/keyStorage/contact/message | dulu `web/src/lib/db.ts`; sekarang semua lewat SQLite (`storage/`), `biometricUnlock.ts:154,198,250` |
-| C — protokol | pin ABI-1, `ktValue-1`, envelope grup v2/v3, jalur tulis non-PQ saat `signingKeyV2` absen, header SPQR v1 + kill switch, `KT_SERVER_URL` | `ktConfigPin.ts`, `ktValue.ts`, `groupEnvelope.ts`, `crypto.ts:1304` |
-| D — at-rest | ✅ selesai 2026-11-18 — format bare base64url (kunci id `0`), `sealedLookupCandidates()`, `server/scripts/reseal-at-rest.ts` dihapus; hanya `ENC2:<keyId>:<payload>` + AAD | `server/src/utils/atRestSecrets.ts` |
-| E — kripto | Blind RSA di `web/src/lib/privacyPass.ts` (**selesai 2026-11-27**), KEM X25519 pada OHTTP (**terbuka**) | `privacyPass.ts` |
+| B — local data (✅ completed 2026-11-22, `db.ts` removed) | Dexie chain v1–v15, migration `nyx_bio_vault`, prefix `verified_conversation_`, fallback keychain/keyStorage/contact/message | was `web/src/lib/db.ts`; now all via SQLite (`storage/`), `biometricUnlock.ts:154,198,250` |
+| C — protocol | ABI-1 pin, `ktValue-1`, v2/v3 group envelope, non-PQ write path when `signingKeyV2` is absent, SPQR v1 header + kill switch, `KT_SERVER_URL` | `ktConfigPin.ts`, `ktValue.ts`, `groupEnvelope.ts`, `crypto.ts:1304` |
+| D — at-rest | ✅ done 2026-11-18 — bare base64url format (id keys `0`), `sealedLookupCandidates()`, `server/scripts/reseal-at-rest.ts` removed; only `ENC2:<keyId>:<payload>` + AAD | `server/src/utils/atRestSecrets.ts` |
+| E — crypto | Blind RSA on `web/src/lib/privacyPass.ts` (**completed 2026-11-27**), KEM X25519 on OHTTP (**open**) | `privacyPass.ts` |
 
-## 38.3 Yang dipertahankan sebagai properti
+## 38.3 That is maintained as property
 
-- Sealing at-rest: kunci tidak pernah tersimpan dalam bentuk terang di disk.
+- Sealing at-rest: the key is never stored in a clear form on the disk.
 - Padding trafik 8 KB.
-- Backup `.nyxbak` terenkripsi (formatnya boleh berubah, propertinya tidak).
-- `SERVER_CAPABILITIES` sebagai satu sumber negosiasi dua relay.
-- KT monitor fail-closed, verdict per peer disimpan.
-- LevelDB single-writer untuk log KT.
-- Metrics exporter loopback-only dan event-only.
+- `.nyxbak` backup is encrypted (format may change, properties may not).
+- `SERVER_CAPABILITIES` as one negotiation source for two relays.
+- KT monitor fail-closed, verdict per peer saved.
+- LevelDB single-writer for KT logs.
+- Metrics exporter loopback-only and event-only.
 
 ## 38.4 Rujukan
 
 - Rencana induk: [`43-single-version-plan.md`](./43-single-version-plan.md).
-- Rencana yang sudah dihapus isinya: `docs/27`, `docs/30`, `docs/35`.
+- Plans that have been deleted contain: `docs/27`, `docs/30`, `docs/35`.

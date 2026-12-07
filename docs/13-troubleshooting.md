@@ -22,26 +22,26 @@ CSRF state is keyed **per client** via the `x-nyx-installation-id` header. The c
 ### Sweeper errors every minute (`messageSweeper`)
 Usually a DB connectivity symptom (see above). If it's a query error, check `Message.expiresAt` index exists (`prisma db push` after schema changes).
 
-### `POST /api/pir/query → 403 Invalid CSRF token` (lewat OHTTP)
-Amplop OHTTP **tidak membawa cookie**: relay membuang header klien, dan identitasnya token ber-scope di dalam amplop. Lapisan CSRF global (`server/src/app.ts`) melewati `/api/pir/query` hanya bila request tidak punya cookie sesi (`at`/`rt`). Kalau 403 ini muncul, berarti ada cookie sesi yang ikut terkirim di dalam amplop (klien menambahkan `cookie` manual) atau pengecualian di `app.ts` hilang. Jangan melebarkan pengecualiannya ke path lain.
+### `POST /api/pir/query → 403 Invalid CSRF token` (via OHTTP)
+OHTTP envelopes **do not carry cookies**: the relay discards the client header, and its identity token is scoped in the envelope. The global CSRF layer (`server/src/app.ts`) passes `/api/pir/query` only if the request does not have a session cookie (`at`/`rt`). If this 403 appears, it means there was a session cookie sent in the envelope (the client added `cookie` manually) or the exception in `app.ts` was lost. Do not extend the exception to other paths.
 
-### `/api/pir/*` → 404 atau `503 PIR_UNAVAILABLE`
-- 404 = `PIR_ENABLED` kosong; router memang tidak dipasang (bukan 403).
-- 503 = `PIR_SERVERS` salah atau salah satu sidecar mati: `curl -fsS http://127.0.0.1:9470/health` **dan** `:9471/health`, lalu `systemctl --user status nyx-pir@a nyx-pir@b`.
-- 404 `PIR_SHARD_UNKNOWN` = shard belum dibangun di sidecar itu. Snapshot kosong/tidak ada: `pnpm --filter nyx-server run pir:snapshot` **menolak 0 user ber-oprfIndex** — pastikan `PIR_OPRF_ENABLED=1` sejak akun didaftarkan, lalu jalankan ulang. Perintah itu mengirim shard ke `/admin/rebuild` kedua role (hot-swap), jadi **tidak perlu restart** `nyx-pir@a`/`nyx-pir@b`.
-- 502 `PIR_MANIFEST_INVALID` = manifest kedua server tidak identik atau tanda tangannya gagal diverifikasi. Jangan diteruskan ke klien: cek alert `NyxPirDesync`/`NyxPirTampered` dan bangun ulang shard yang menyimpang.
+### `/api/pir/*` → 404 or `503 PIR_UNAVAILABLE`
+- 404 = `PIR_ENABLED` is empty; the router is indeed not installed (not 403).
+- 503 = `PIR_SERVERS` is incorrect or one of the sidecars is dead: `curl -fsS http://127.0.0.1:9470/health` **and** `:9471/health`, then `systemctl --user status nyx-pir@a nyx-pir@b`.
+- 404 `PIR_SHARD_UNKNOWN` = shard has not been built in the sidecar. Empty/nonexistent snapshot: `pnpm --filter nyx-server run pir:snapshot` **rejected 0 users with oprfIndex** — confirm `PIR_OPRF_ENABLED=1` since account was registered, then rerun. That command sends shards to `/admin/rebuild` both roles (hot-swap), so **no need to restart** `nyx-pir@a`/`nyx-pir@b`.
+- 502 `PIR_MANIFEST_INVALID` = both servers' manifests are not identical or the signature failed to be verified. Do not pass it on to the client: check alert `NyxPirDesync`/`NyxPirTampered` and rebuild the stray shard.
 
-### Pencarian user yang baru mendaftar tidak menemukan apa pun (PIR aktif)
-Index PIR dibangun dari snapshot, bukan dibaca live dari DB. Akun baru/profil yang berubah menandai `pir:snapshot:gen` dan job interval (`*/3 * * * *`) membangun ulang, jadi normalnya terlihat ≤ 3 menit. Kalau lebih lama:
+### Search for newly registered users did not find anything (PIR active)
+PIR indexes are built from snapshots, not read live from the DB. New accounts/changed profiles mark `pir:snapshot:gen` and the job interval (`*/3 * * * *`) rebuilds, so normally looks ≤ 3 minutes. If longer:
 
-- cek `redis-cli get pir:snapshot:gen` vs `redis-cli get pir:snapshot:built` — sama berarti tick sudah jalan (atau penanda tak pernah naik karena Redis mati saat registrasi);
-- cek log `[PIR] snapshot diperbarui (perubahan baru)`; `[PIR] status penanda tidak terbaca` berarti Redis tidak terhubung dan tick sengaja dilewati (cron 04:15 tetap jadi jaring);
-- rebuild manual: `pnpm --filter nyx-server run pir:snapshot` (membangun shard lalu hot-swap ke `/admin/rebuild` **kedua** role — tidak perlu restart unit) lalu samakan `pir:snapshot:built` bila perlu.
+- check `redis-cli get pir:snapshot:gen` vs `redis-cli get pir:snapshot:built` — same means the tick has gone (or the marker never went up because Redis died during registration);
+- check log `[PIR] snapshot diperbarui (perubahan baru)`; `[PIR] status penanda tidak terbaca` means Redis is not connected and the tick was intentionally skipped (cron 04:15 remains net);
+- manual rebuild: `pnpm --filter nyx-server run pir:snapshot` (build shard then hot-swap to `/admin/rebuild` **second** role — no need to restart unit) then equalize `pir:snapshot:built` if necessary.
 
-Klien sengaja **tidak** punya fallback diam-diam ke `/api/users/search` (`web/src/lib/userSearch.ts`).
+The client deliberately **does** have a silent fallback to `/api/users/search` (`web/src/lib/userSearch.ts`).
 
 ### `/api/users/search/oprf → 503 PIR_OPRF_DISABLED`
-`PIR_OPRF_ENABLED` kosong. Nyalakan di server **dan** `VITE_PIR_OPRF_ENABLED=1` di klien (bangun ulang web), lalu restart API. Seed OPRF default = `HMAC(NYX_AT_REST_PEPPER, "NYX_OPRF_SEED_V1")` — mengganti pepper/`NYX_OPRF_SEED` setelah ada akun membuat `oprfIndex` lama tidak cocok lagi.
+`PIR_OPRF_ENABLED` is empty. Turn it on on the server **and** `VITE_PIR_OPRF_ENABLED=1` on the client (web rebuild), then restart the API. Default OPRF seed = `HMAC(NYX_AT_REST_PEPPER, "NYX_OPRF_SEED_V1")` — replacing pepper/`NYX_OPRF_SEED` after an account exists makes the old `oprfIndex` no longer compatible.
 
 ## Frontend
 

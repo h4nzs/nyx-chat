@@ -58,58 +58,58 @@ Stored encrypted private-key bundle (IndexedDB `kvStore.nyx_encrypted_keys`):
 
 ### 4.5.1 Ratchet v2 (braid SPQR) — jalur versi paralel (2026-10-14)
 
-Jalur **v1 di atas tetap beku dan tetap satu-satunya default**. v2 hidup
-berdampingan (`docs/33` §33.10) dan hanya dipakai bila **peer membuktikan** bisa
-membacanya:
+The **v1 path above remains frozen and remains the only default**. v2 is on
+side by side (`docs/33` §33.10) and only used if **peer proves** can read
+it:
 
-- **Deployment gate (transport):** relay mengiklankan `spqr-ratchet` di
-  `SERVER_CAPABILITIES`, klien mengiklankannya juga, dan keduanya bertemu lewat
-  negosiasi — **di kedua transport**: sidecar WebTransport lewat HELLO bidi,
-  gateway WSS lewat balasan event `capabilities` atas
+- **Deployment gate (transport):** relay advertises `spqr-ratchet` on
+  `SERVER_CAPABILITIES`, the client advertised for him too, and the two met through
+  negotiation — **on both transports**: WebTransport sidecar via HELLO bidi,
+  WSS gateway via response to event `capabilities` above
   `handshake.auth.capabilities` (`server/src/utils/transportCapability.ts`).
-  Ini hanya berarti "deployment ini melewatkan frame v2", bukan jaminan tentang
-  peer — dan karena kedua relay memakai `SERVER_CAPABILITIES` yang sama, perilaku
-  pesan tidak berubah hanya karena transport jatuh ke WSS.
-- **Bukti peer (in-band, otentikasi AEAD):** payload ter-seal membawa `ackV: 2`
-  (= "versi ratchet yang bisa SAYA buka"). Pengirim baru memakai v2 setelah
-  melihat `ackV: 2` dari peer. Klien lama tidak pernah menerima header v2.
-- **Apa yang "beku" — dan apa yang tidak (nuansa penting).** Yang beku adalah
-  **header wire** v1 (`{ kemPk, ct, n, pn }`) dan primitifnya: klien lama tetap
-  membacanya apa adanya. Yang **tidak** beku adalah **isi payload ter-seal**:
-  jalur v1 sekarang membawa field tambahan (`ackV`, `ktG`, `ackKem`) yang hanya
-  diabaikan klien lama — aditif dan tidak terlihat server. Konsekuensinya:
-  payload mendekati batas blok padding 8 KiB bisa naik ke blok berikutnya, jadi
-  ukuran paket per pesan boleh berubah tanpa perubahan protokol. Yang dilarang
-  tetap sama: mengubah header v1, primitif, atau padding.
-- **Header (versi baru, bukan tambalan):**
-  - v1: `{ kemPk, ct, n, pn }` — tanpa penanda versi (§4.5).
-  - v2: `{ v: 2, b: [frame…] }` — `b` = satu atau lebih frame braid (base64url,
-    ≤16 frame, ≤4096 karakter/frame). Tidak ada `kemPk`/`ct` 1120 byte; tidak
-    ada `n`/`pn` karena urutan & pesan hilang ditangani braid.
-- **Message key** lahir dari `spqr_send`/`spqr_recv` (ML-KEM Braid + erasure
-  coding) alih-alih langkah DH+KEM. Sisa jalur **identik v1**: padding 8 KB,
-  nonce 24 byte, XChaCha20-Poly1305 → ciphertext di wire sama bentuknya,
-  termasuk pemakaian ulang MK (pesan duplikat) lewat MK cache.
-- **State berdampingan:** state DR v1 tidak pernah ditimpa (jalur rollback),
-  state braid disimpan per sesi di baris `kvStore` terpisah
-  (`nyx_spqr_state_v1:*`, ter-seal `ENC1:`) dengan tulis di-koalesensi 250 ms.
-  Akar braid = rahasia X3DH (`sk`) yang sama di kedua sisi; disimpan di baris
-  state DR sebagai `spqrAuthKey`/`spqrDirection` (juga ter-seal).
-- **Rollback:** peer berhenti menyatakan v2 (atau kill switch operator
-  `VITE_SPQR_FORCE_V1=1`, dan di build DEV kill switch runtime
-  `localStorage['nyx_spqr_force_v1']`) → pengiriman kembali ke v1, state braid
-  **dipertahankan** sehingga pesan v2 yang sudah lewat tetap terbaca.
-  **Saklar hanya menghentikan kirim + iklan — bukan jalur baca**: menolak membaca
-  v2 yang sudah terkirim akan mengubah tindakan operator menjadi kehilangan
-  pesan. Bukti dua klien: `web/e2e/spqr.spec.ts` (test "kill switch satu klien").
-- **Anti-downgrade arah masuk:** header v2 **tidak pernah** dibaca sebagai v1
-  (dan sebaliknya). Tanpa akar braid (sesi yang didirikan sebagai v1) → error
-  terlihat, bukan kegagalan diam-diam.
+This just means "this deployment missed v2 frames", not a guarantee about
+  peer — and since both relays use the same `SERVER_CAPABILITIES`, behavior
+  the message doesn't change just because the transport falls into the WSS.
+- **Peer proof (in-band, AEAD authentication):** sealed payload carrying `ackV: 2`
+(= "ratchet version that I can open"). New sender uses v2 after
+  sees `ackV: 2` from peer. The old client never received the v2 header.
+- **What is “frozen” — and what is not (important nuance).** What is frozen is
+  **header wire** v1 (`{ kemPk, ct, n, pn }`) and its primitives: fixed legacy client
+  read it as it is. What is **not** frozen is the **sealed payload content**:
+  v1 line now carries additional fields (`ackV`, `ktG`, `ackKem`) that only
+  ignored legacy clients — additive and invisible to the server. Consequences:
+  payload approaching the block limit of 8 KiB padding can move up to the next block, so
+  the packet size per message may change without protocol changes. Which is prohibited
+  remains the same: changing v1 headers, primitives, or padding.
+- **Header (new version, not patch):**
+  - v1: `{ kemPk, ct, n, pn }` — no version marker (§4.5).
+  - v2: `{ v: 2, b: [frame…] }` — `b` = one or more frame braid (base64url,
+    ≤16 frames, ≤4096 characters/frame). None `kemPk`/`ct` 1120 bytes; no
+    there is `n`/`pn` because the sequence & message are lost in handled braid.
+- **Message key** born from `spqr_send`/`spqr_recv` (ML-KEM Braid + erasure
+  coding) instead of the DH+KEM step. Remaining path **identical v1**: 8 KB padding,
+  nonce 24 bytes, XChaCha20-Poly1305 → the ciphertext on the wire is the same,
+  including MK reuse (duplicate messages) via MK cache.
+- **Contiguous state:** DR v1 state is never overwritten (rollback path),
+  braid state is stored per session in a separate line `kvStore`
+  (`nyx_spqr_state_v1:*`, sealed `ENC1:`) with write in-coalescence 250 ms.
+  Braid roots = secret X3DH (`sk`) which is the same on both sides; stored in the row
+  DR state as `spqrAuthKey`/`spqrDirection` (also sealed).
+- **Rollback:** peer stops asserting v2 (or kill switch operator
+  `VITE_SPQR_FORCE_V1=1`, and in the DEV build kill switch runtime
+  `localStorage['nyx_spqr_force_v1']`) → send back to v1, state braid
+  **maintained** so that past v2 messages are still read.
+  **Switch only stops send + ad — not read path**: refuses to read
+  v2 that has been sent will change the operator's action to a loss
+  message. Proof of two clients: `web/e2e/spqr.spec.ts` (test "kill switch one client").
+- **Anti-downgrade inbound direction:** v2 headers **never** read as v1
+  (and vice versa). No root braid (session established as v1) → error
+  visible, not silent failure.
 
 ## 4.6 Group sender-key ratchet (v2, libsignal model)
 
 - **Sender state** `{ CK, N, initialCK, chainId, metadataKey, ... }` per conversation; **receiver state** one per `(conversation, senderDeviceKey)` carrying `{CK, N, eraCK, chainId, metadataKey, skippedKeys, signingKeyV2, senderKeyId}` — both live in the SQLite `KeyStore` (`groupSenderStates` / `groupReceiverStates`), **encrypted at rest** (`ENC1:` prefix in `keychainDb.ts`). Era changes archive the old receiver state (max 5, `#era_<chainId>` ids).
-- **Era identity:** `chainId` is a RANDOM 64-bit value minted with each era (`group_init_sender_key` returns `{senderKeyB64, chainIdB64, metadataKeyB64}`) — not derived from the chain key. The `metadataKey` (256-bit) takes group metadata **out of the chain**: metadata v2 = `{v:2, kind:'group_metadata', sigV, chainId, ct (XChaCha), signature, senderDeviceKey, senderKeyId?}` — `sigV: 2` selects ML-DSA-65 (default `1` = Ed25519) and `senderKeyId` appears only when the sender has a v2 signing key (**`senderId` dihapus 2026-10-09**, docs/28 Tier 4: field itu memuat userId penulis dan tidak pernah dipakai reader — routing lewat `chainId`, verifikasi tanda tangan hanya atas byte `ct`; blob v1 — yang dulu membawa `senderId` — tidak lagi ditulis/dibaca, 2026-10).
+- **Era identity:** `chainId` is a RANDOM 64-bit value minted with each era (`group_init_sender_key` returns `{senderKeyB64, chainIdB64, metadataKeyB64}`) — not derived from the chain key. The `metadataKey` (256-bit) takes group metadata **out of the chain**: metadata v2 = `{v:2, kind:'group_metadata', sigV, chainId, ct (XChaCha), signature, senderDeviceKey, senderKeyId?}` — `sigV: 2` selects ML-DSA-65 (default `1` = Ed25519) and `senderKeyId` appears only when the sender has a v2 signing key (**`senderId` removed 2026-10-09**, docs/28 Tier 4: the field contains the writer's userId and is never used by the reader — routing via `chainId`, signature verification only on byte `ct` — which used to carry `senderId` — no longer written/read, 2026-10).
 - `group_ratchet_encrypt` / `group_ratchet_decrypt` / `group_decrypt_skipped` handle the ratchet (skipped message keys live **inside the receiver record**, `sender_message_keys` style). Distribution goes through the single `sendGroupSenderKeyDistribution` path. Wire shapes (`packages/shared/src/groupEnvelope.ts`): **v2** `[0x02][chainId(8)][u32 iter][CK(32)][metadataKey(32)]` = 77 B; **v3** = v2 + `senderKeyId(8)` = 85 B (interim, still accepted); **v4** = v3 + `signingKeyV2(1952)` = 2037 B. The sender writes **v4 when it has `signingV2`**, otherwise **v2**; `senderKeyId` is derived from the ML-DSA public key (`BLAKE2b-256("NYX-PQ-GROUP-V4" ‖ signingKeyV2)[:8]`). v4 carries the verification key inside the envelope so the recipient does not need a bundle lookup before group metadata is decryptable. Every shape is sealed per device via `pq_box_seal_v2`, relayed by `group:fulfilled_key` (client-side fan-out; server is blind). A v3/v4 `senderKeyId` must match the sender's `signingKeyV2`; a mismatch drops the envelope. **v1 (36 B) and v0 (32 B) envelopes are no longer readable** — `handleGroupKeyDistribution` accepts only the v2/v3/v4 shapes and any other length/version byte is dropped **with a warning + a system message + toast in the UI** ([2026-10 legacy purge], `docs/30`; see `docs/29` §5.5). Clients that predate v2 therefore cannot join a new era and their users see it, instead of silently losing group messages. Two mechanisms keep that from staying invisible: a new service worker **forces one page reload per tab per session** (the page otherwise keeps running the old bundle), and the server can refuse too-old clients outright with `426 CLIENT_TOO_OLD` when the operator sets `MIN_CLIENT_VERSION` (`docs/10` §10.14, `docs/12`).
 
 ## 4.7 Burner protocol (PQ-DR)
@@ -132,7 +132,7 @@ IndexedDB keychain values are wrapped: `"ENC1:" + base64url(worker_encrypt_sessi
 
 ## 4.10 Traffic cover
 
-- Every user message is padded to **8192 bytes** before encryption (`PADDING_BLOCK_SIZE`) to defeat size analysis — jalur v2 memakai padding yang sama (hanya penghasil message key yang berbeda). Field payload baru yang aditif (`ackV`/`ktG`/`ackKem`, §4.5.1) ikut masuk ke blok yang sudah dipad ini, bukan ke header wire.
+- Every user message is padded to **8192 bytes** before encryption (`PADDING_BLOCK_SIZE`) to defeat size analysis — the v2 path uses the same padding (only the message key generator is different). The new additive payload field (`ackV`/`ktG`/`ackKem`, §4.5.1) goes into this padded block instead of the header wire.
 - Idle WebTransport connections emit 1000-byte random datagrams every ~3s (`CHAFF` opcode 0x00 — ignored by the sidecar). Real frames are never delayed by chaff.
 
 ## 4.11 Worker operation catalog (50 ops)

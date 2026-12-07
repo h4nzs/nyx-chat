@@ -1,75 +1,73 @@
 # Pass 12 — Perbaikan
 
-Dua temuan pass 12 (`20-findings.md`), keduanya ditutup di sini. Tidak ada temuan
-pass 1–11 yang dibuka kembali.
+Two pass 12 finds (`20-findings.md`), both closed here. No findings
+reopened passes 1–11.
 
-## N12-01 — CIDR tanpa prefix diperlakukan sebagai `/0`: TERTUTUP
+## N12-01 — CIDR without prefix treated as `/0`: CLOSED
 
-**Yang salah.** `invalidTrustedProxyReason` memakai `Number(bitsRaw)`; `Number('')`
-adalah `0`, jadi `10.0.0.0/` dan `fd00::/` dinyatakan sah dan berlaku sebagai
-prefix `/0`. `proxyMatches` mengembalikan `true` untuk prefix `0`, sehingga
-entri itu berarti "percaya semua hop": `CF-Connecting-IP` kiriman klien dipakai
-untuk alamat apa pun — membatalkan N10-02/N10-03 pada salah-setel yang justru
-terlihat sah. Bentuk `10.0.0.0/8/8` juga lolos (dan dieksekusi sebagai `/8`)
-karena `split('/')` hanya mengambil dua bagian pertama.
+**Which is wrong.** `invalidTrustedProxyReason` uses `Number(bitsRaw)`; `Number('')`
+is `0`, so `10.0.0.0/` and `fd00::/` are declared valid and apply as
+prefix `/0`. `proxyMatches` returns `true` for prefix `0`, so
+that entry means "trust all hops": `CF-Connecting-IP` client post consumed
+for any address — cancels N10-02/N10-03 on exact mis-sets
+looks legit. The form `10.0.0.0/8/8` also passes (and executes as `/8`)
+because `split('/')` only takes the first two parts.
 
-**Yang berubah** (`server/src/ohttp/clientTag.ts`):
 
-1. Helper baru `parseProxyEntry` — satu tempat yang memutuskan bentuk entri.
-   `null` untuk lebih dari satu `/`, basis kosong, dan prefix yang bukan 1–3
-   digit desimal. `proxyMatches` **fail-closed**: entri `null` tidak pernah
-   cocok, tidak ada jalur yang mengembalikan `true` untuk prefix tak terbaca.
-2. `invalidTrustedProxyReason` melaporkan bentuk-bentuk itu per entri
-   (`prefix kosong setelah garis miring`, `prefix /eight bukan angka`,
-   `lebih dari satu tanda garis miring`), sehingga relay mencetaknya saat start
-   alih-alih menganggapnya sah.
-3. `/0` **eksplisit** (`0.0.0.0/0`, `::/0`) tetap berlaku: itu keputusan
-   operator yang tertulis, bukan salah-setel tanpa gejala. Yang dihapus adalah
-   `/0` yang lahir dari string kosong.
 
-**Tes** (`server/tests/ohttp.test.ts`):
+1. New helper `parseProxyEntry` — one place that decides the form of entry.
+   `null` for more than one `/`, empty base, and prefix that is not 1–3
+   decimal digits. `proxyMatches` **fail-closed**: entry `null` never occurred
+   match, no path returns `true` for unreadable prefix.
+2. `invalidTrustedProxyReason` reports the form per entry (`empty prefix after the slash`, `prefix /eight is not a number`, `more than one slash`), so the relay prints it when starting instead of considering
+   it legitimate.
+3. `/0` **explicit** (`0.0.0.0/0`, `::/0`) remains valid: it's a decision
+written operators, not asymptomatic mis-sets. What was deleted was
+`/0` is born from an empty string.
+
+**Test** (`server/tests/ohttp.test.ts`):
 
 - `addressOf('203.0.113.9', { trustedProxies: ['10.0.0.0/'] })` → alamat soket
-  (bukan header); sama untuk `fd00::/` dengan peer `fd00::5`.
+(not header); same for `fd00::/` with peer `fd00::5`.
 - `addressOf('172.18.0.5', { trustedProxies: ['172.16.0.0/8/8'] })` → alamat soket.
 - `addressOf('172.18.0.5', { trustedProxies: ['0.0.0.0/0'] })` → header (kontrol:
-  `/0` eksplisit masih dihormati).
-- `invalidTrustedProxyReason` memberi alasan untuk `10.0.0.0/`, `fd00::/`,
-  `10.0.0.0/8/8`, `10.0.0.0/eight`; `0.0.0.0/0` tetap `null`.
+explicit `/0` is still respected).
+- `invalidTrustedProxyReason` gives reasons for `10.0.0.0/`, `fd00::/`,
+  `10.0.0.0/8/8`, `10.0.0.0/eight`; `0.0.0.0/0` remains `null`.
 
-**Dokumentasi.** `docs/10` §10.18 menyebut bentuk yang kini ditolak dan alasan
-`/0`; `docs/34` mengoreksi klaim "CIDR IPv4 didukung" menjadi IPv4/IPv6 +
+**Documentation.** `docs/10` §10.18 mentions the forms now rejected and the reasons
+`/0`; `docs/34` corrected the "IPv4 CIDR supported" claim to IPv4/IPv6+
 fail-closed; `CHANGELOG.md` menambah entri pass 12.
 
-**Dampak.** Profil Docker yang lupa menulis angka prefix sekarang mendapat
-peringatan start dan entri itu tidak mencocokkan apa pun (hop tidak dipercaya →
-klien jatuh ke alamat soket/nginx, bukan tag pilihan klien). Profil selfhost
-tidak berubah: `OHTTP_TRUSTED_PROXIES` kosong, default loopback.
+**Impact.** Docker profiles that forgot to write prefix numbers now get
+start warning and that entry doesn't match anything (untrusted hop →
+client falls to the socket/nginx address, not the client's preferred tag). Selfhost profile
+unchanged: `OHTTP_TRUSTED_PROXIES` empty, default loopback.
 
-## N12-02 — perbaikan `clientVersion` hanya di working tree: TERTUTUP
+## N12-02 — fix `clientVersion` only in working tree: CLOSED
 
-Dua berkas yang pass 11 ukur sebagai perbaikan tetapi belum di-commit
-(`web/src/lib/api.ts`, `web/src/lib/__tests__/clientVersion.test.ts`) masuk
-commit pass 12 apa adanya. Ringkasnya: `getCsrfToken` melaporkan body `426`
-(`CLIENT_TOO_OLD`/`CLIENT_VERSION_REQUIRED`) ke `clientVersionGate` sebelum
-melempar, sehingga klien terlalu tua melihat layar pembaruan meski permintaan
-token CSRF itu sendiri yang ditolak; tes membedakan respons CSRF (200 + token)
-dari respons mutasi (426) dan menambah kasus "426 pada `GET /api/csrf-token`
-tetap menyalakan layar terlalu-tua".
+Two files that pass 11 measure as fixed but have not yet been committed
+(`web/src/lib/api.ts`, `web/src/lib/__tests__/clientVersion.test.ts`) entered
+commit pass 12 as is. In summary: `getCsrfToken` reports body `426`
+(`CLIENT_TOO_OLD`/`CLIENT_VERSION_REQUIRED`) to `clientVersionGate` before throws,
+so the client is too old to see the update screen despite the request the CSRF
+token itself is rejected; test differentiates CSRF responses (200+ tokens) of
+mutation response (426) and added case "426 on `GET /api/csrf-token` keep turning
+on the screen too-old".
 
-Dengan commit ini, `git status` bersih pada kedua berkas dan suite yang diukur
-pass 12 (137 berkas, 1136 tes) adalah suite pada commit, bukan pada working tree.
+With this commit, `git status` is clean on both measured files and suites
+pass 12 (137 files, 1136 tests) is a suite on commits, not on the working tree.
 
-## Cek yang dijalankan
+## Executed check
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | exit 0 |
 | `npx oxlint src/ohttp/clientTag.ts tests/ohttp.test.ts` | 0 error |
-| `npx tsx --test tests/ohttp.test.ts` | lulus semua |
+| `npx tsx --test tests/ohttp.test.ts` | pass all |
 | `vitest run` `clientVersion.test.ts` + `csrfTokenSingleFlight.test.ts` | 20/20 lulus |
 | `npx tsc --noEmit` (web) | exit 0 |
 
-Tidak dijalankan ulang pada pass ini: suite web penuh, `cargo test`, suite Go
-KT, DR oracle, fuzz, dan E2E/drill — tidak ada berkas di area itu yang berubah
-selain dua berkas web di atas, yang cakupannya sudah diuji langsung.
+No reruns on this pass: full web suite, `cargo test`, Go suite
+KT, DR oracle, fuzz, and E2E/drill — none of the files in that area changed
+apart from the two web files above, the coverage of which has been tested directly.

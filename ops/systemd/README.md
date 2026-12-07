@@ -1,59 +1,59 @@
-# `ops/systemd/` — proses prod yang tidak dikelola `deploy.yml`
+# `ops/systemd/` — unmanaged prod process `deploy.yml`
 
-Service yang **tidak** boleh hidup di dalam cluster `nyx-api` dipasang sebagai unit
-systemd. Repo ini mengirim unit-nya, jadi pembaruan binary tidak lagi manual.
+Services that **should not** live in cluster `nyx-api` are installed as units
+systemd. This repo ships its units, so binary updates are no longer manual.
 
-| Berkas | Tujuan |
+| File | Goals |
 |---|---|
-| `nyx-kt-query-v2.service` | Unit systemd untuk **log KT v2** (ML-DSA, pemilik LevelDB) |
+| `nyx-kt-query-v2.service` | Systemd units for **KT v2 log** (ML-DSA, LevelDB owner) |
 | `nyx-kt-query-v2.env.example` | Template `EnvironmentFile` log v2 (port 8089/8088/8087, snapshot v2) |
-| `nyx-kt-auditor-v2.service` | Unit systemd untuk **auditor v2** (ML-DSA, mode 3) |
+| `nyx-kt-auditor-v2.service` | Systemd units for **auditor v2** (ML-DSA, mode 3) |
 | `nyx-kt-auditor-v2.env.example` | Template `EnvironmentFile` auditor v2 |
-| `nyx-kt-query-v2` / `nyx-kt-auditor-v2` / `nyx-kt-v2-init` (binary) | Binary v2 + alat bootstrap; dibangun CI dan dikirim `deploy.yml` |
-| `nyx-prometheus-agent.service` | Unit **agent** Prometheus per host multi-host: scrape loopback host itu → remote-write ke Prometheus pusat di `pir-b-ops` lewat WireGuard; label `host` datang dari file_sd target (docs/10 §10.1.2) |
-| `nyx-prometheus-central.service` | Unit **Prometheus pusat** di `pir-b-ops`: receiver remote-write + evaluasi `alerts.yml`, loopback `:9090` (`ops/prometheus/central.yml`) |
-| `nyx-alertmanager.service` | Unit Alertmanager di `pir-b-ops`, loopback `:9093`, config bebas rahasia `ops/alertmanager/alertmanager.yml` |
-| `nyx-ntfy-relay.service` | Unit relay Alertmanager → ntfy di `pir-b-ops`, loopback `:9095`; topik di `/etc/nyx/alertmanager/ntfy-relay.env` (0600) |
-| `nyx-grafana.service` | Unit Grafana di `pir-b-ops`, loopback `:3001`, datasource + dashboard diprovisikan dari `ops/grafana/` |
-| `user/nyx-ohttp-relay.service` | Unit **user** (`systemctl --user`) untuk selfhost `~/nyx-selfhost`: relay OHTTP proses terpisah (docs/10 §10.18) |
-| `user/nyx-pir@.service` | Unit **user** templat untuk selfhost: dua sidecar PIR (`nyx-pir@a` :9470, `nyx-pir@b` :9471; `PIR_ROLE=%i`, docs/10 §10.19, docs/42 §42.8) |
+| `nyx-kt-query-v2` / `nyx-kt-auditor-v2` / `nyx-kt-v2-init` (binary) | Binary v2 + bootstrap tool; built CI and shipped `deploy.yml` |
+| `nyx-prometheus-agent.service` | Prometheus **agent** units per multi-host host: scrape loopback that host → remote-write to central Prometheus on `pir-b-ops` via WireGuard; label `host` coming from target_sd_file (docs/10 §10.1.2) |
+| `nyx-prometheus-central.service` | **Central Prometheus** unit in `pir-b-ops`: receiver remote-write + evaluation `alerts.yml`, loopback `:9090` (`ops/prometheus/central.yml`) |
+| `nyx-alertmanager.service` | Alertmanager unit on `pir-b-ops`, loopback `:9093`, secret free config `ops/alertmanager/alertmanager.yml` |
+| `nyx-ntfy-relay.service` | Alertmanager relay unit → ntfy on `pir-b-ops`, loopback `:9095`; topic in `/etc/nyx/alertmanager/ntfy-relay.env` (0600) |
+| `nyx-grafana.service` | Grafana unit on `pir-b-ops`, loopback `:3001`, datasource + dashboard provisioned from `ops/grafana/` |
+| `user/nyx-ohttp-relay.service` | **user** unit (`systemctl --user`) for selfhost `~/nyx-selfhost`: separate process OHTTP relay (docs/10 §10.18) |
+| `user/nyx-pir@.service` | Unit **user** template for selfhost: two PIR sidecars (`nyx-pir@a` :9470, `nyx-pir@b` :9471; `PIR_ROLE=%i`, docs/10 §10.19, docs/42 §42.8) |
 
-`nyx-api` dan `nyx-sidecar` **tetap di pm2** (dikelola `deploy.yml`); jangan
-membuat unit systemd untuk keduanya. Yang pindah ke systemd hanya proses yang
-punya lifecycle sendiri atau tidak boleh ikut `pm2 restart`: log/auditor KT,
-relay OHTTP, sidecar PIR, dan agent metrik.
+`nyx-api` and `nyx-sidecar` **fixed at pm2** (managed `deploy.yml`); don't
+created systemd units for both. The only ones that move to systemd are processes
+have their own lifecycle or may not participate `pm2 restart`: log/auditor KT,
+OHTTP relay, PIR sidecar, and metric agent.
 
-Peta unit ke tier 5-host (`docs/43` §43.6.4):
+Unit map to tier 5-host (`docs/43` §43.6.4):
 
-| Host | Unit / proses |
+| Host | Units/processes |
 |---|---|
 | `core` | pm2 `nyx-api` + nginx; agent Prometheus |
-| `edge` | pm2 atau systemd `nyx-sidecar`, `nyx-ohttp-relay`, coturn; agent Prometheus |
+| `edge` | pm2 or systemd `nyx-sidecar`, `nyx-ohttp-relay`, coturn; agent Prometheus |
 | `kt` | `nyx-kt-query-v2`; agent Prometheus |
 | `pir-a` | `nyx-pir@a`; agent Prometheus |
 | `pir-b-ops` | `nyx-pir@b`, `nyx-kt-auditor-v2`, Prometheus pusat + Alertmanager + Grafana; agent Prometheus |
 
 ### Host ops (`pir-b-ops`): Prometheus pusat, Alertmanager, Grafana
 
-Empat unit sistem di direktori ini menutup tumpukan observability host ops.
-Agent per host (di atas) tetap yang men-scrape; unit di bawah hanya menerima
-remote-write, mengevaluasi aturan, mengirim notifikasi, dan menampilkan
-dashboard. Semua listener **loopback** — `9090`, `9093`, `9095`, `3001` dibuka
-lewat tunnel/SSH, tidak pernah lewat nftables (`docs/10` §10.1.1 hanya
-mengizinkan `9090` dari alamat WG agent).
+The four system units in this directory cover the host ops observability stack.
+The agent per host (above) still does the scraping; the unit below only accepts
+remote-write, evaluate rules, send notifications, and display
+dashboards. All listeners **loopback** — `9090`, `9093`, `9095`, `3001` opened
+via tunnel/SSH, never via nftables (`docs/10` §10.1.1 only
+allow `9090` from the WG agent address).
 
-| Unit | Config (dari repo, jangan diedit di server) | Data/state |
+| Units | Config (from repo, don't edit on server) | Data/state |
 |---|---|---|
 | `nyx-prometheus-central` | `ops/prometheus/central.yml` + `alerts.yml` → `/etc/prometheus/` | `/var/lib/prometheus` (`StateDirectory`) |
 | `nyx-alertmanager` | `ops/alertmanager/alertmanager.yml` → `/etc/alertmanager/` | `/var/lib/alertmanager` |
-| `nyx-ntfy-relay` | `ops/alertmanager/ntfy-relay.mjs` → `/opt/nyx/ops/alertmanager/`; topik di `/etc/nyx/alertmanager/ntfy-relay.env` (0600) | — |
+| `nyx-ntfy-relay` | `ops/alertmanager/ntfy-relay.mjs` → `/opt/nyx/ops/alertmanager/`; topic in `/etc/nyx/alertmanager/ntfy-relay.env` (0600) | — |
 | `nyx-grafana` | `ops/grafana/ops-host/grafana.ini` → `/etc/grafana/`; datasource `ops/grafana/provisioning/datasources/prometheus.yml`; provider `ops/grafana/ops-host/dashboards.yml`; dashboard `ops/grafana/dashboards/nyx-overview.json` | `/var/lib/grafana` |
 
-Urutan pasang (sekali per host; butuh `prometheus`, `alertmanager`, Node.js, dan
-Grafana di `/usr/share/grafana`):
+Install sequence (once per host; requires `prometheus`, `alertmanager`, Node.js, and
+Grafana on `/usr/share/grafana`):
 
 ```bash
-# 1. Config — cek dulu, baru salin
+# 1. Config — check first, then copy
 promtool check config ops/prometheus/central.yml
 promtool test rules ops/prometheus/tests.yml
 amtool check-config ops/alertmanager/alertmanager.yml
@@ -61,7 +61,7 @@ install -d -m 755 /etc/prometheus /etc/alertmanager /etc/nyx/alertmanager
 install -m 644 ops/prometheus/central.yml ops/prometheus/alerts.yml /etc/prometheus/
 install -m 644 ops/alertmanager/alertmanager.yml /etc/alertmanager/
 
-# 2. Grafana: provisioning + rahasia (0600)
+# 2. Grafana: provisioning + secret (0600)
 install -d -m 755 /etc/grafana/provisioning/datasources \
                    /etc/grafana/provisioning/dashboards \
                    /var/lib/grafana/dashboards /etc/nyx/grafana
@@ -75,11 +75,11 @@ printf 'GF_SECURITY_ADMIN_PASSWORD=%s\nGF_SECURITY_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 24)" "$(openssl rand -base64 32)" > /etc/nyx/grafana/grafana.env
 chmod 600 /etc/nyx/grafana/grafana.env
 
-# 3. Relay ntfy: kode + topik
+# 3. ntfy relay: code + topic
 install -d -m 755 /opt/nyx/ops/alertmanager
 install -m 644 ops/alertmanager/ntfy-relay.mjs /opt/nyx/ops/alertmanager/
 install -m 600 ops/alertmanager/ntfy-relay.env.example \
-               /etc/nyx/alertmanager/ntfy-relay.env   # isi NTFY_TOPIC
+               /etc/nyx/alertmanager/ntfy-relay.env   # fill in NTFY_TOPIC
 node /opt/nyx/ops/alertmanager/ntfy-relay.mjs --self-test
 
 # 4. Unit
@@ -92,63 +92,62 @@ systemctl daemon-reload
 systemctl enable --now nyx-prometheus-central nyx-alertmanager nyx-ntfy-relay nyx-grafana
 ```
 
-Verifikasi (yang dibuktikan: seri benar-benar **masuk** dari agent, bukan hanya
-proses hidup):
+Verification (which is proven: the series really **comes** from the agent, not just
+live process):
 
 ```bash
 curl -s 127.0.0.1:9090/-/ready                        # "Prometheus Server is Ready."
-curl -s 127.0.0.1:9090/api/v1/alertmanagers           # activeAlertmanagers tidak kosong
-# Lima host harus muncul sebagai lima nilai `host` berbeda. Kalau kurang, agent
-# di host itu belum jalan / remote_write-nya ditolak (404 = receiver belum aktif).
+curl -s 127.0.0.1:9090/api/v1/alertmanagers           # activeAlertmanagers is not empty
+# The five hosts should appear as five different `host` values. If not enough, agent
+# on the host it hasn't started yet / remote_write has been rejected (404 = receiver is not active).
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count by (host) (up{job="node"})'
-curl -s 127.0.0.1:9090/api/v1/rules | grep -o '"name":"nyx[^"]*"' | wc -l   # jumlah aturan
+curl -s 127.0.0.1:9090/api/v1/rules | grep -o '"name":"nyx[^"]*"' | wc -l   # number of rules
 curl -s 127.0.0.1:9093/-/ready                        # "Alertmanager is Ready."
-curl -s 127.0.0.1:9095/                                # relay hidup (bukan 502)
+curl -s 127.0.0.1:9095/                                # relay on (not 502)
 curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" 127.0.0.1:3001/api/health
 curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" \
   127.0.0.1:3001/api/datasources/uid/prometheus/health   # "Successfully queried…"
 ```
 
-Batasan yang jujur: **alamat WG agent belum diizinkan siapa pun selain daftar
-di `docs/10` §10.1.2** — menambah host berarti memperbarui nftables host ops
-dan `agent.yml` (alamat `10.44.0.5:9090`). Semua unit di atas belum pernah
-dijalankan di host ops nyata (tidak ada host kedua di mesin pengembangan); yang
-sudah diperiksa hanya sintaks unit (`systemd-analyze verify`), config
-Prometheus, dan YAML provisioning.
+Honest limitations: **WG agent address has not been permitted by anyone other than the list
+in `docs/10` §10.1.2** — adding host means updating nftables host ops
+and `agent.yml` (address `10.44.0.5:9090`). All the units above have never been
+run on real ops host (no second host on development machine); which
+checked only unit syntax (`systemd-analyze verify`), config
+Prometheus, and YAML provisioning.
 
-> **Log KT v1 sudah pensiun (2026-10-28).** Unit `nyx-kt-query.service` dan
-> `nyx-kt-auditor.service` dihapus dari repo bersama penulis v1 (`docs/38`).
-> `deploy.yml` mematikan + menghapus unit v1 yang masih `enabled` di VPS;
-> LevelDB v1 dibiarkan di disk (arsip/rollback operator, docs/39).
+> **KT log v1 is retired (2026-10-28).** Units `nyx-kt-query.service` and
+> `nyx-kt-auditor.service` removed from co-author v1 repo (`docs/38`).
+> `deploy.yml` turns off + deletes v1 unit which is still `enabled` on VPS;
+> LevelDB v1 was left on disk (archive/rollback operator, docs/39).
 
-Yang **otomatis** sejak unit ini ada di repo (`.github/workflows/deploy.yml`, docs/10 §10.3):
-build binary dari vendor → masuk `nyx-deploy.zip` → disalin ke
-`/root/nyx-app/server/kt-query/` (+ unit disegarkan ke `/etc/systemd/system/`) →
-`systemctl restart nyx-kt-query-v2` lalu `nyx-kt-auditor-v2` **bila unit sudah
-`enabled`** (urutan itu penting: auditor memanggil `TreeSize`/`Audit`/`SetAuditorHead`
-ke layanan log). Sebelum restart, binary lama disimpan sebagai
-`nyx-kt-query-v2.prev` untuk rollback cepat.
+Which is **automatic** since this unit is in the repo (`.github/workflows/deploy.yml`, docs/10 §10.3):
+build binary from vendor → enter `nyx-deploy.zip` → copied to
+`/root/nyx-app/server/kt-query/` (+ units refreshed to `/etc/systemd/system/`) →
+`systemctl restart nyx-kt-query-v2` then `nyx-kt-auditor-v2` **if the unit has
+`enabled`** (the order is important: the auditor calls `TreeSize`/`Audit`/`SetAuditorHead`
+to the log service). Before restart, the old binary is saved as
+`nyx-kt-query-v2.prev` for fast rollback.
 
-Pemasangan pertama v2 juga otomatis bila `/etc/nyx/kt-v2/config.yaml` belum ada:
-`nyx-kt-v2-init` membuat config + kunci ML-DSA **di VPS** (tidak pernah melewati CI),
-lalu kedua unit di-`enable` dan `KT_V2_SERVER_URL=http://127.0.0.1:8088` ditambahkan
-ke `/root/nyx-app/.env` bila belum ada. `KT_QUERY_URL` **tidak** diubah deploy.
+The first installation of v2 is also automatic if `/etc/nyx/kt-v2/config.yaml` does not already exist:
+`nyx-kt-v2-init` creates ML-DSA config + key **on VPS** (never goes through CI),
+then the two units `enable` and `KT_V2_SERVER_URL=http://127.0.0.1:8088` are added
+to `/root/nyx-app/.env` if it doesn't already exist. `KT_QUERY_URL` **not** changed deploy.
 
-Kenapa systemd dan bukan pm2: service ini memegang **flock LevelDB** — harus satu
-proses. Dua proses sekaligus (mis. satu di pm2 + satu di systemd) mati dengan
-`resource temporarily unavailable`. Ia juga punya lifecycle sendiri: `pm2 restart
-nyx-api` tidak boleh memutus layanan baca KT.
+Why systemd and not pm2: this service holds a **LevelDB flock** — it must be one
+process. Two processes at once (e.g. one in pm2 + one in systemd) die with
+`resource temporarily unavailable`. It also has its own lifecycle: `pm2 restart nyx-api` should not disconnect KT read services.
 
-## Bootstrap v2 (yang dibuat `nyx-kt-v2-init`)
+## Bootstrap v2 (made by `nyx-kt-v2-init`)
 
 - `config.yaml` (seed signing ML-DSA 32 byte, prefix/opening 32 byte, entri
-  `api.auditors` berisi kunci publik ML-DSA-65 auditor, `distinguished: 1m`,
+`api.auditors` contains the auditor's ML-DSA-65 public key, `distinguished: 1m`,
   `db.file=/var/lib/nyx/kt-v2/tree.db`);
-- berkas seed auditor di path `NYX_KT_V2_AUDITOR_KEY_FILE`;
-- direktori `0700` untuk config, DB, snapshot, dan state auditor.
+- auditor seed file at path `NYX_KT_V2_AUDITOR_KEY_FILE`;
+- `0700` directory for config, DB, snapshot, and state auditor.
 
 ```bash
-# Status setelah deploy (semua loopback):
+# Status after deploy (all loopbacks):
 curl -s 127.0.0.1:8089/healthz
 systemctl status nyx-kt-query-v2 nyx-kt-auditor-v2 --no-pager
 journalctl -u nyx-kt-query-v2 -n 30 --no-pager
@@ -156,9 +155,9 @@ curl -s 127.0.0.1:9468/metrics | grep -E '^nyx_kt_query_(tree_size|writes)'
 curl -s 127.0.0.1:9469/metrics | grep -E '^nyx_kt_auditor_'
 ```
 
-**Jangan** menjalankan `nyx-kt-v2-init -force` pada log yang sudah berisi bukti:
-itu mengganti identitas log dan semua bukti lama menjadi tidak terverifikasi.
-Deploy berikutnya tidak pernah menimpa config/kunci yang ada.
+**Don't** run `nyx-kt-v2-init -force` on logs that already contain evidence:
+it replaces the log identity and all old evidence becomes unverified.
+Subsequent deployments never overwrite existing config/keys.
 
 ## Sisi server NYX (`/root/nyx-app/.env`, docs/10 §10.6)
 
@@ -169,109 +168,105 @@ KT_SNAPSHOT_DIR=/var/lib/nyx/kt-v2-snapshots  # = NYX_KT_V2_SNAPSHOT_DIR
 pm2 restart nyx-api
 ```
 
-`KT_SERVER_URL` tidak lagi dibaca: bila masih ada di `.env`, boot menuliskan satu
-peringatan dan mengabaikannya. Klien hanya menerima config `abiVersion: 2`, jadi
-`KT_QUERY_URL` yang masih menunjuk layanan v1 akan membuat semua verdict KT
-`unavailable` (terlihat), bukan terverifikasi diam-diam.
+`KT_SERVER_URL` is no longer read: if it is still on `.env`, boot writes one
+warning and ignore it. The client only receives config `abiVersion: 2`, so
+`KT_QUERY_URL` which still points to v1 service will make all KT verdicts
+`unavailable` (visible), not secretly verified.
 
 ```bash
-# Bukti sisi server sudah memakai KT (bukan jatuh ke TOFU):
+# Proof that the server side has used KT (not fallen into TOFU):
 curl -s 127.0.0.1:9464/metrics | grep '^nyx_kt_queries_total'
-curl -s https://api.nyx-app.my.id/health   # probe liveness tetap hijau
+curl -s https://api.nyx-app.my.id/health   # liveness probe remains green
 
-# Bukti proses log KT sendiri mengekspos metrik (job scrape `nyx-kt-query-v2`):
+# KT's own process log evidence exposes metrics (job scrape `nyx-kt-query-v2`):
 curl -s 127.0.0.1:9468/metrics | grep -E '^nyx_kt_query_(tree_size|distinguished_timestamp)'
 ```
 
-Tidak ada port yang perlu dibuka di firewall: semua listener loopback (docs/10 §10.9).
+No ports need to be opened on the firewall: all loopback listeners (docs/10 §10.9).
 
-## Auditor pihak ketiga (mode 3)
+## Third party auditor (mode 3)
 
-Log berjalan **mode 1** (`ContactMonitoring`) selama `api.auditors` kosong: bukti
-memuat byte tanda tangan auditor, tetapi nol auditor head berarti tidak ada yang
-memeriksanya (`docs/34` §34.5). Menambah entri `api.auditors` menyalakan mode 3 —
-dan sejak itu klien **mewajibkan** auditor head: sampai auditor pertama mengirim
-`SetAuditorHead`, verifikasi klien gagal dengan `auditor tree head not provided
-even though auditing is required`. Karena itu urutannya: siapkan auditor dulu,
-baru aktifkan mode 3.
+Running log **mode 1** (`ContactMonitoring`) while `api.auditors` is empty: proof
+contains the auditor's signature byte, but zero auditor head means none check it
+(`docs/34` §34.5). Adding entry `api.auditors` turns on mode 3 — and from then on the
+client **requires** the head auditor: until the first auditor sends `SetAuditorHead`,
+client verification failed with `auditor tree head not provided even though auditing is required`. Therefore the order is: prepare the auditor first, just activate mode 3.
 
-`nyx-kt-v2-init` sudah membuat seed auditor + entri `api.auditors` untuk satu nama
-(default dari `-auditor-name`). Verifikasi:
+`nyx-kt-v2-init` has created an auditor seed + entry `api.auditors` for one name
+(default to `-auditor-name`). Verification:
 
 ```bash
 systemctl status nyx-kt-auditor-v2 --no-pager
-journalctl -u nyx-kt-auditor-v2 -n 50 --no-pager   # cari "tree head DIKIRIM treeSize=..."
+journalctl -u nyx-kt-auditor-v2 -n 50 --no-pager   # search for "tree head SENT treeSize=..."
 /root/nyx-app/server/kt-query/nyx-kt-auditor-v2 \
   -name <nama> -key-file /etc/nyx/kt-v2/auditor.key -check
 ```
 
-Catatan operasional:
+Operational notes:
 
-- Auditor boleh mati tanpa mematikan log: bukti lama tetap dilayani, hanya tanda
-  tangan baru yang berhenti. Klien menolak auditor head yang lebih tua dari **7
-  hari** (`timeAuditorMaxBehind` upstream), jadi jangan pasang irama tanda tangan
-  lebih panjang dari 24 jam (`NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL`).
-- Bila auditor menemukan inkonsistensi, ia berhenti menandatangani (log
-  `TIDAK KONSISTEN — tree head tidak dikirim`) dan **tidak** menyimpan state;
-  restart tidak membuatnya melompat melewati update yang gagal.
-- State auditor ada di `NYX_KT_V2_AUDITOR_STATE_FILE` (default
-  `/var/lib/nyx/kt-auditor-v2/state.json`, mode 0600, bertanda tangan). Menghapusnya
-  = auditor mengaudit ulang dari posisi 0, bukan bencana, tetapi ia kehilangan
-  posisi terakhir yang sudah ia tandatangani.
-- Auditor di host yang sama membuktikan **konsistensi riwayat**, bukan independensi
+- Auditors can be turned off without turning off the log: old evidence is still served, only tokens
+  new hand that stops. The client rejects head auditors older than **7
+  day** (`timeAuditorMaxBehind` upstream), so don't put a signature beat
+  longer than 24 hours (`NYX_KT_V2_AUDITOR_SIGNATURE_INTERVAL`).
+- When the auditor finds inconsistencies, he stops signing (log
+`TIDAK KONSISTEN — tree head tidak dikirim`) and **doesn't** save state;
+  restarting doesn't make it skip past the failed update.
+- State auditor is in `NYX_KT_V2_AUDITOR_STATE_FILE` (default
+`/var/lib/nyx/kt-auditor-v2/state.json`, mode 0600, signed). Delete it = auditor
+re-audits from position 0, not a disaster, but he loses the last position he had
+signed.
+- Auditors on the same host prove **historical consistency**, not independence
   organisasi (`docs/38` §38.3).
 
 ## Pembaruan & rollback
 
-- **Binary:** otomatis tiap push ke `main` (§10.3). Jika unit sudah `enabled`,
-  deploy merestart dan memverifikasi `systemctl is-active`; kalau gagal, deploy
-  berhenti dengan status merah (log KT mati = kunci identitas baru tidak ter-audit).
-- **Unit:** ikut disalin ulang dari repo saat deploy. Perubahan unit di repo karena
-  itu berlaku pada deploy berikutnya — jangan mengeditnya hanya di VPS.
-- **Rollback cepat:** `/root/nyx-app/server/kt-query/nyx-kt-query-v2.prev` adalah
-  binary dari deploy sebelumnya; `install -m 755 nyx-kt-query-v2.prev nyx-kt-query-v2
-  && systemctl restart nyx-kt-query-v2`. Rollback ke **log v1** bukan lagi pilihan
-  env: klien menolak ABI 1 dan penulis v1 sudah dihapus — itu butuh redeploy commit
-  sebelumnya (`docs/38` §38.2).
-- **Config/kunci tidak pernah disentuh deploy** — itu satu-satunya bagian yang tidak
-  bisa dipulihkan otomatis.
+- **Binary:** automatically every push to `main` (§10.3). If the unit is already `enabled`,
+  deploy restarts and verifies `systemctl is-active`; if it fails, deploy
+  stopped with red status (KT log dead = new identity key not audited).
+- **Unit:** is also copied from the repo when deploying. Unit changes in repo due
+  it applies to the next deploy — don't edit it only on VPS.
+- **Fast rollback:** `/root/nyx-app/server/kt-query/nyx-kt-query-v2.prev` is binary
+  from previous deploy; `install -m 755 nyx-kt-query-v2.prev nyx-kt-query-v2 && systemctl restart nyx-kt-query-v2`. Rollback to **log v1** is no longer an option
+  env: client rejected ABI 1 and writer v1 was removed — it needs a redeploy commit
+  previously (`docs/38` §38.2).
+- **Config/keys are never touched by deploy** — that's the only part that isn't
+  can be restored automatically.
 
-## Kalau bermasalah
+## If you have problems
 
 | Gejala | Penyebab tersering |
 |---|---|
-| `resource temporarily unavailable` di journal | Ada proses lain memegang LevelDB — cek `pgrep -af nyx-kt-query` dan `ss -tlnp \| grep 8089`; unit v1 yang masih hidup harus dimatikan |
-| Service gagal dengan `baca config /etc/nyx/kt-v2/config.yaml` | Bootstrap belum jalan, atau izin/file salah (`ls -l /etc/nyx/kt-v2`) |
-| `read-only file system` | `db.file`/`-snapshot-dir` di luar `ReadWritePaths` unit (`ProtectSystem=strict`) |
-| Klien jatuh ke TOFU | `KT_QUERY_URL` kosong/ masih menunjuk v1, atau service mati — cek `nyx_kt_queries_total{result="disabled"}` |
-| Alert snapshot menyala | `KT_SNAPSHOT_DIR` (server) ≠ `NYX_KT_V2_SNAPSHOT_DIR` (unit), arsip belum pernah dibuat, atau kredensial R2 |
-| `distinguished` tidak maju | `api.distinguished` kosong di config YAML (unit tidak mengoper `-distinguished`); cek log `[kt-query-v2]` saat start |
-| Alert `NyxKtQueryDown` menyala | Proses log mati/terputus. Registrasi **tetap** jalan (fail-open), jadi tidak ada error di aplikasi — cek `systemctl status nyx-kt-query-v2`, `NYX_KT_V2_METRICS_ADDR`, dan `curl -s 127.0.0.1:9468/metrics` |
-| Alert `NyxKtQuerySnapshotStalled` menyala | Snapshot lokal tidak dibuat >48 jam padahal `NYX_KT_V2_SNAPSHOT_DIR` diisi — cek ruang disk + log `snapshot` di journal (arsip dibuat proses yang sama, jadi restart yang terlalu sering juga menutup jalannya) |
+| `resource temporarily unavailable` in journal | There is another process holding LevelDB — checks `pgrep -af nyx-kt-query` and `ss -tlnp \| grep 8089`; v1 units that are still on must be turned off |
+| Service failed with `baca config /etc/nyx/kt-v2/config.yaml` | Bootstrap is not working, or permissions/files are incorrect (`ls -l /etc/nyx/kt-v2`) |
+| `read-only file system` | `db.file`/`-snapshot-dir` outside `ReadWritePaths` unit (`ProtectSystem=strict`) |
+| Clients fall into TOFU | `KT_QUERY_URL` is empty/still pointing to v1, or the service is dead — check `nyx_kt_queries_total{result="disabled"}` |
+| Snapshot alert lights up | `KT_SNAPSHOT_DIR` (server) ≠ `NYX_KT_V2_SNAPSHOT_DIR` (unit), archive has never been created, or R2 credentials |
+| `distinguished` does not advance | `api.distinguished` is empty in config YAML (unit does not pass `-distinguished`); check log `[kt-query-v2]` at start |
+| Alert `NyxKtQueryDown` lights up | The log process is dead/disconnected. Registration **still** works (fail-open), so there are no errors in the application — check `systemctl status nyx-kt-query-v2`, `NYX_KT_V2_METRICS_ADDR`, and `curl -s 127.0.0.1:9468/metrics` |
+| Alert `NyxKtQuerySnapshotStalled` lights up | Local snapshots are not created >48 hours even though `NYX_KT_V2_SNAPSHOT_DIR` is filled — check disk space + log `snapshot` in journal (archives are created by the same process, so restarting too often also closes the path) |
 
-## `nyx-ohttp-relay` (relay OHTTP proses terpisah)
+## `nyx-ohttp-relay` (separate process OHTTP relay)
 
-Bukan layanan KT, tetapi dipasang dengan pola yang sama dan butuh
-`OHTTP_GATEWAY_TARGET` (loopback). Lihat `nyx-ohttp-relay.env.example` dan
-`docs/10` §10.18. Proses ini tidak memegang DB/Redis/kunci apa pun; kalau
-EnvironmentFile-nya mulai berisi `DATABASE_URL`/`JWT_SECRET`, ada tanggung jawab
-yang salah tempat. Status: `curl -fsS http://127.0.0.1:4100/healthz`.
+Not KT service, but installed with the same pattern and need
+`OHTTP_GATEWAY_TARGET` (loopback). See `nyx-ohttp-relay.env.example` and
+`docs/10` §10.18. This process doesn't hold any DB/Redis/locks; if
+The EnvironmentFile starts to contain `DATABASE_URL`/`JWT_SECRET`, there are responsibilities
+which is in the wrong place. Status: `curl -fsS http://127.0.0.1:4100/healthz`.
 
-## Yang masih belum otomatis (jujur)
+## Which is still not automatic (honestly)
 
-- Latihan pemulihan arsip KT **dari R2** masih langkah manual (§10.13). Drill
-  yang ada sekarang (`scripts/kt-v2-restore-drill.sh`, job CI `kt-recovery-v2`)
-  memakai snapshot **lokal** yang dibuat `nyx-kt-query-v2`; unduhan objek dari R2
-  belum termasuk. Mode `--bundle` (bundle `.age` nyata) disiapkan untuk operator
-  tetapi belum pernah dijalankan (`docs/39` §39.5c).
-- Auditor di mesin/operator lain: protokolnya sama, tetapi pemasangan kedua belum
-  dijalankan (`docs/34` §34.6).
-- **Prometheus pusat + Alertmanager + Grafana** sudah punya unit di direktori ini
-  (`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`,
-  `nyx-grafana`), tetapi pemasangannya tetap manual dan belum pernah dijalankan
-  di host ops nyata (§10.12). Coturn juga masih owner ops.
-- WireGuard/nftables: config per host dibangkitkan
-  `scripts/mesh/gen.sh` (inventaris `scripts/mesh/hosts.tsv` + link
-  `scripts/mesh/links.tsv`, keluaran `build/mesh/<host>/`), tetapi tetap
-  dipasang manual oleh owner ops — tidak ada unit systemd dan tidak ada yang
-  memaksakan alamat mesh `10.44.0.0/24` saat boot.
+- KT archive recovery exercise **from R2** is still a manual step (§10.13). Drill
+  currently available (`scripts/kt-v2-restore-drill.sh`, job CI `kt-recovery-v2`)
+  uses **local** created snapshot `nyx-kt-query-v2`; object download from R2
+  not included. `--bundle` mode (real `.age` bundle) is prepared for operators
+  but has never been executed (`docs/39` §39.5c).
+- Auditor on another machine/operator: protocol is the same, but second install not yet
+executed (`docs/34` §34.6).
+- **Prometheus central + Alertmanager + Grafana** already have units in this directory
+  (`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`, `nyx-grafana`), but
+  the installation is still manual and has never been run in real ops hosts (§10.12).
+  Coturn is also still owner ops. - WireGuard/nftables: config per host generated
+  `scripts/mesh/gen.sh` (inventory `scripts/mesh/hosts.tsv` + link
+  `scripts/mesh/links.tsv`, output `build/mesh/<host>/`), but still installed manually
+  by owner ops — no systemd units and nothing else enforces mesh address
+  `10.44.0.0/24` on boot.

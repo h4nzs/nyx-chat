@@ -165,8 +165,7 @@ planned changes, all implemented:
    still routed via keyId/eraCK matching.
 2. **Metadata is OUT of the chain.** Each era distributes a dedicated
    256-bit `metadataKey` inside the same per-device envelope. Metadata v2 =
-   `{ v: 2, kind: 'group_metadata', chainId, ct (XChaCha envelope), signature,
-   senderDeviceKey }` — encrypted with the era metadata key, signed by the
+   `{ v: 2, kind: 'group_metadata', chainId, ct (XChaCha envelope), signature, senderDeviceKey }` — encrypted with the era metadata key, signed by the
    writer. No chain position, no sender-state restore, so the "twin"
    (metadata + next message sharing a position/MK) is impossible by
    construction. v1 chain-encrypted metadata remains readable (reader kept).
@@ -207,7 +206,7 @@ found and fixed the remaining holes. All verified with the full unit suite
 - `listGroupReceiverStates` now returns `metadataKey` (decrypted at rest).
   It is the data source for `findGroupReceiverState` — the single routing
   door used by both message and metadata decryption — so metadata v2 was
-  failing with "metadataKey era belum tersedia" even with the state present.
+failing with "metadataKey era not yet available" even with the state present.
 - `storeReceivedSessionKey` skip-own now compares **`senderDeviceKey` with
   the local device identity key**, not the userId/pseudonym — distributions
   from another device of the same account were being skipped, breaking
@@ -228,17 +227,17 @@ found and fixed the remaining holes. All verified with the full unit suite
   wipes receiver states, era archives, or skipped keys (`deleteGroupStates`
   removed from the flow); old-era messages stay readable and
   `handleGroupKeyDistribution` archives eras on arrival (invariant 1).
-- **Kick ≠ hapus permanen (2026-10-18).** `conversation:deleted` dari jalur kick
-  kini membawa `reason: 'removed'`; klien menyembunyikan percakapan tetapi
-  **mempertahankan pesan ShadowVault + seluruh state grup** (sender/receiver,
-  arsip era, skipped keys). Sebelumnya listener ini memanggil
-  `removeConversation` → `deleteConversation()` yang menghapus semua receiver
-  state/arsip: anggota yang di-add kembali hanya bisa membaca pesan yang
-  message-key-nya sempat di-cache, sisanya `waiting_for_key` walau masih bagian
-  dari era yang sama. State yang dipertahankan hanya membuka era saat anggota
-  masih anggota — era pasca-kick tidak pernah diterima, jadi tidak ada
-  eskalasi akses. Hapus lokal (`reason: 'hidden'`) tetap membersihkan
-  riwayat + kunci.
+- **Kick ≠ permanent delete (2026-10-18).** `conversation:deleted` from kick path
+  now carries `reason: 'removed'`; the client hides the conversation but
+  **preserves ShadowVault messages + entire group state** (sender/receiver,
+  era archive, skipped keys). Previously this listener called
+  `removeConversation` → `deleteConversation()` which deletes all receivers
+  state/archive: the re-added member can only read messages
+  The message key was cached, the rest is `waiting_for_key`, although it's still part
+  from the same era. The retained state only opens the member's current era
+  still a member — the post-kick era was never accepted, so nothing
+  access escalation. Local delete (`reason: 'hidden'`) keeps cleaning
+  history + lock.
 - The self-receiver state minted in `ensureGroupSession` carries
   `signingKeyV2` — metadata v2 decryption demands `record.signingKeyV2`, so a
   writer re-reading its own blob failed otherwise.

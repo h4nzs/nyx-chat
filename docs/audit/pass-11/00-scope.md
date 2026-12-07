@@ -1,63 +1,63 @@
 # Pass 11 — Cakupan, metode, batasan
 
-Tanggal: 2026-11-02. Basis: `0c337be9` ("fix(audit): tutup temuan pass 10 —
-limiter OHTTP per klien, trust header relay, penanda era braid"). Working tree
-bersih (`git status --porcelain` kosong). Laporan pass 1–10 dibaca lebih dulu.
+Date: 2026-11-02. Base: `0c337be9` ("fix(audit): close finding pass 10 —
+OHTTP limiter per client, trust header relay, braid era marker"). Working tree
+clean (`git status --porcelain` is empty). Pass reports 1–10 are read first.
 
-Pass 11 memprioritaskan:
+Pass 11 prioritizes:
 
-1. **verifikasi lima fix pass 10** — N10-01 (urutan monitor KT), N10-02 (dua
+1. **verify five fix passes 10** — N10-01 (KT monitor sequence), N10-02 (two
    limiter OHTTP), N10-03 (`CF-Connecting-IP` relay), N10-04 (penanda
-   `advanced` arsip braid), N10-05 (tes wiring limiter);
-2. **regresi yang diperkenalkan fix itu**, terutama di jalur yang tidak
-   dijalankan saat fix dibuat — suite web penuh (selalu dinyatakan "tidak
-   dijalankan" di pass 4–10) dijalankan pass ini, dan justru di situ regresinya
+`advanced` archive braid), N10-05 (wiring limiter test);
+2. **regressions that the fix introduces**, especially on paths that don't
+   run when fix is created — full web suite (always stated "no
+   run" in passes 4–10) run this pass, and that's precisely where the regression occurs
    muncul;
-3. **area yang pass 1–10 nyatakan belum dieksekusi**: seluruh
-   `web/src/lib/__tests__` (109 berkas, 947 tes) dan `deploy/selfhost`
-   (README, `verify-boot.sh`, `install-user.sh`) yang ikut diubah commit ini;
-4. fokus khusus: **kripto & state klien** (`spqrState` / jalur ratchet v2) dan
+3. **areas that passes 1–10 indicate have not been executed**: all
+   `web/src/lib/__tests__` (109 files, 947 tests) and `deploy/selfhost`
+   (README, `verify-boot.sh`, `install-user.sh`) which this commit also changed;
+4. special focus: **crypto & client state** (`spqrState` / ratchet path v2) and
    **topologi edge OHTTP** (nginx `real_ip` → relay → gateway → API).
 
 ## Metode
 
-- `git show 0c337be9` dibaca per berkas; setiap klaim dicocokkan dengan
-  **pemanggil produksinya**, bukan hanya dengan tes yang ditambahkan. Untuk
-  N10-04 itu berarti: `grep -rn "saveSpqrState(" web/src` → hanya **dua**
-  pemanggil (`utils/crypto.ts:470`, `:574`), keduanya `advanced: true`.
-- Regresi N10-01 dicari dengan membaca badan `monitorKeyTransparency` setelah
-  early return (apakah `refreshKtAnchor` ikut hilang) dan mencari pemanggil
-  `refreshKtAnchor` lainnya.
-- N10-03 diuji dengan **fungsi asli** (`tsx` mengimpor
-  `server/src/ohttp/clientTag.ts`), termasuk bentuk yang tidak dicakup tes baru
+- `git show 0c337be9` read per file; each claim is matched against
+  **its production call**, not just with the added tests. For N10-04
+  means: `grep -rn "saveSpqrState(" web/src` → only **two** caller
+  (`utils/crypto.ts:470`, `:574`), both `advanced: true`.
+- Regression N10-01 is searched by reading the body `monitorKeyTransparency` after
+  early return (whether `refreshKtAnchor` is also missing) and look for the caller
+  Another `refreshKtAnchor`.
+- N10-03 tested with **native function** (`tsx` import
+  `server/src/ohttp/clientTag.ts`), including forms not covered by the new test
   (CIDR IPv6).
-- Kegagalan `clientVersion.test.ts` **di-bisect** dengan `git worktree` pada
-  `bfca57c7` (node_modules/dist di-symlink; worktree dihapus setelahnya) untuk
-  membedakan regresi commit ini dari kegagalan yang sudah ada.
+- Failure of `clientVersion.test.ts` **bisected** with `git worktree` on
+  `bfca57c7` (node_modules/dist symlinked; worktree removed afterwards) for
+  distinguish this commit regression from an existing failure.
 
-## Yang dijalankan pada pass ini
+## Which is executed on this pass
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | **exit 0** |
 | `npx tsc --noEmit` (web) | **exit 0** |
-| `pnpm --filter nyx-server run test` | **exit 0** (termasuk 20 tes `ohttp.test.ts` + 3 tes limiter baru) |
-| `vitest run` 5 berkas KT/SPQR (seperti pass 10) | **40/42**; `spqrEraArchive.test.ts` **2 gagal** |
-| `vitest run src/lib/__tests__` (109 berkas) | **943/947 lulus, 4 gagal** (2 arsip era, 1 `clientVersion` pre-existing, 1 interop oracle timeout) |
-| `vitest run src/lib/__tests__/clientVersion.test.ts` di `bfca57c7` | **gagal juga** → pre-existing |
-| `vitest run src/lib/__tests__/x3dhOracleInterop.test.ts` (cache Go hangat) | **lulus**, 11 detik |
-| Probe `ohttpClientAddress` (fungsi asli) | IPv4 CIDR **cocok**; IPv6 CIDR `fe80::/10` **DIABAIKAN**; `::1` persis cocok; peer tak tepercaya → alamat soket |
+| `pnpm --filter nyx-server run test` | **exit 0** (includes 20 tests `ohttp.test.ts` + 3 new limiter tests) |
+| `vitest run` 5 KT/SPQR files (like pass 10) | **40/42**; `spqrEraArchive.test.ts` **2 fails** |
+| `vitest run src/lib/__tests__` (109 files) | **943/947 pass, 4 fail** (2 era archives, 1 pre-existing `clientVersion`, 1 oracle interop timeout) |
+| `vitest run src/lib/__tests__/clientVersion.test.ts` in `bfca57c7` | **failed too** → pre-existing |
+| `vitest run src/lib/__tests__/x3dhOracleInterop.test.ts` (warm Go cache) | **pass**, 11 seconds |
+| Probe `ohttpClientAddress` (original function) | IPv4 CIDR **match**; IPv6 CIDR `fe80::/10` **IGNORED**; `::1` exactly matches; untrusted peer → socket address |
 
-## Yang TIDAK dijalankan (batasan)
+## What is NOT executed (limitations)
 
-- E2E Playwright/WebTransport, fuzz framing, 58 tes Go KT, drill DR/restore KT,
-  DR oracle `-check`, `cargo test` (tidak ada perubahan Rust), `pnpm audit --prod`.
-- `vitest run` penuh di luar `src/lib/__tests__` (komponen/store) tidak
-  dijalankan; suite web penuh butuh waktu lebih lama daripada anggaran pass ini
-  (109 berkas `src/lib` saja 530 detik).
-- Perubahan `ops/nginx/nyx.conf` dibaca, tidak di-`nginx -t` dan tidak diuji
-  lewat nginx sungguhan; klaim "header ditimpa" berasal dari direktif config,
-  bukan dari trafik nyata.
-- Apakah `OHTTP_INTERNAL_TOKEN` benar-benar sama antara proses API dan relay di
-  VPS tidak bisa diperiksa dari repo (rahasia hanya ada di sana); yang
-  diverifikasi adalah jalur kodenya (`app.ts:413`, `relay.ts:76`).
+- E2E Playwright/WebTransport, fuzz framing, 58 Go KT tests, drill DR/restore KT,
+  DR oracle `-check`, `cargo test` (no Rust changes), `pnpm audit --prod`.
+- Full `vitest run` outside `src/lib/__tests__` (component/store) no
+  executed; the full web suite took longer than this budget pass
+  (109 files `src/lib` only 530 seconds).
+- Change `ops/nginx/nyx.conf` read, not `nginx -t` and not tested
+  via real nginx; the "header overwritten" claim comes from the config directive,
+  not from real traffic.
+- Is `OHTTP_INTERNAL_TOKEN` really the same between the API process and the relay in
+  VPS cannot be checked out from the repo (the secret is only there); which
+  verified is the code path (`app.ts:413`, `relay.ts:76`).

@@ -1,54 +1,54 @@
 # Pass 3 — Cakupan, metode, batasan
 
-Tanggal: 2026-11-01. Basis: `3a658719` ("fix(audit): tutup residual pass 2 — bukti
-peserta per percakapan, daftar penerima view-once, CSRF fail-closed") di `main`.
+Date: 2026-11-01. Base: `3a658719` ("fix(audit): close residual pass 2 — proof
+participants per conversation, view-once recipient list, CSRF fail-closed") in `main`.
 
-Laporan sebelumnya dibaca lebih dulu (`AUDIT_REPORT.md`, `pass-2/*`). Pass 3
-**tidak** mengulang temuan yang sudah tertutup, dan memprioritaskan:
+Previous reports are read first (`AUDIT_REPORT.md`, `pass-2/*`). Pass 3
+**do not** repeat findings that have already been covered, and prioritize:
 
-1. verifikasi tiap perbaikan pass 2 dengan membaca kode yang berubah, lalu
-   mencocokkannya dengan **data yang benar-benar ditulis klien** (bukan komentar
-   atau tes);
-2. mencari bug baru yang diperkenalkan perbaikan itu;
-3. area yang pass 1 dan 2 nyatakan **belum dibaca**;
-4. fokus khusus pass ini: **crypto worker & handshake** (slot fokus di prompt
-   re-run kosong; dipilih karena dua pass sebelumnya hanya menyentuh permukaan
-   kripto lewat jalur server).
+1. verify each repair pass 2 by reading the changed code, then
+   matches it to **data the client actually wrote** (not comments
+   or test);
+2. look for new bugs that the fix introduces;
+3. areas that pass 1 and 2 declare **unread**;
+4. special focus of this pass: **crypto worker & handshake** (focus slot at prompt
+   empty re-run; chosen because the previous two passes only touched the surface
+   crypto via server route).
 
 ## Metode
 
-- Diff `3a658719` dibaca per berkas, lalu setiap **trust anchor baru** ditelusuri
-  sampai ke jalur yang menulisnya. Ini yang menemukan N3-01: gate pass 2 memakai
-  `SessionKey` sebagai bukti keanggotaan, dan `SessionKey` dapat ditulis klien
-  untuk `conversationId`/`deviceId` sembarang.
-- Jalur kripto dibaca dari dalam ke luar: transkrip handshake → verifikasi tanda
-  tangan → decapsulation → derivasi → penyimpanan state. Setiap primitif dicari
-  situs pemanggilnya, bukan hanya definisinya.
-- Lima klaim "Verified-OK" yang paling berisiko diperiksa ulang secara
-  independen: (a) autentikasi transkrip handshake v2, (b) tidak ada fallback v1,
-  (c) penanganan nonce, (d) zeroization material kunci, (e) pengikatan
-  `signingKeyV2` payload ke bundle peer.
+- Diff `3a658719` is read per file, then each **new trust anchor** is traced
+  down to the path that wrote it. This is what found N3-01: gate pass 2 using
+  `SessionKey` as proof of membership, and `SessionKey` is client writable
+  for any `conversationId`/`deviceId`.
+- Crypto path is read from inside to outside: handshake transcript → sign verification
+  hand → decapsulation → derivation → state storage. Each primitive is searched
+  the calling site, not just the definition.
+- The five most risky "Verified-OK" claims are re-examined
+  independent: (a) handshake transcript authentication v2, (b) no fallback v1,
+  (c) nonce handling, (d) key material zeroization, (e) bonding
+  `signingKeyV2` payload to bundle peer.
 
-## Yang dijalankan pada pass ini
+## Which is executed on this pass
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | exit 0 |
 | `npx oxlint server/src web/src` | **0 error**, 230 warning (`no-unused-vars`) |
-| `pnpm --filter nyx-server run test` | **764 tes, 762 lulus, 0 gagal, 2 skip** (79 s) |
+| `pnpm --filter nyx-server run test` | **764 tests, 762 passes, 0 fails, 2 skips** (79 s) |
 | `vitest run` (pqHandshake, x3dhOracleVectors, x3dhOracleInterop) | lihat `10-delta.md` §E |
 
-## Yang TIDAK dijalankan (batasan)
+## What is NOT executed (limitations)
 
-- E2E Playwright dan WebTransport E2E (butuh Postgres/Redis/sidecar/coturn).
-- `cargo test/clippy/audit`, 58 tes Go KT, drill backup/alert/load/fuzz, DR
-  oracle (`go run . -check`) — butuh toolchain/jaringan.
-- `pnpm audit --prod`: butuh jaringan. Pass 2 mencatat "No known vulnerabilities";
-  status itu **belum** saya verifikasi ulang sendiri.
-- `routes/auth.ts` (1875 baris): register/login/recovery/PoW tetap tidak dibaca
-  penuh; hanya pola token yang di-grep.
-- Kimia kripto yang tidak dibaca badan fungsinya: `packages/spqr-wasm` (Rust),
-  verifikasi KT di WASM (`packages/keytrans-wasm-v2`), dan aritmetika ML-DSA /
-  X-Wing di `packages/shared` (dipakai sebagai primitif, bukan diaudit ulang).
-- `web/src/components/*` selain `Lightbox.tsx`: pass 1 sudah menyapu seluruh
-  `web/src` untuk sink XSS; pass 3 tidak mengulang.
+- E2E Playwright and WebTransport E2E (requires Postgres/Redis/sidecar/coturn).
+- `cargo test/clippy/audit`, 58 Go KT tests, drill backup/alert/load/fuzz, DR
+  oracle (`go run . -check`) — requires toolchain/network.
+- `pnpm audit --prod`: need network. Pass 2 notes "No known vulnerabilities";
+  I have **not yet** re-verified that status myself.
+- `routes/auth.ts` (1875 lines): register/login/recovery/PoW remains unread
+  full; only token patterns are grep.
+- Unreadable crypto chemistry function body: `packages/spqr-wasm` (Rust),
+  KT verification in WASM (`packages/keytrans-wasm-v2`), and ML-DSA arithmetic /
+  X-Wing in `packages/shared` (used as a primitive, not re-audited).
+- `web/src/components/*` besides `Lightbox.tsx`: pass 1 has swept all over
+  `web/src` for XSS sinks; pass 3 does not repeat.

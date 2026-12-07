@@ -1,63 +1,63 @@
-# 40 — Arsip Riwayat Sekali-Pakai untuk Perangkat Hasil Link
+#40 — One-Time History Archive for Link Yield Devices
 
-> **Arsip (2026-11-16).** Fase 0–2 sudah landed dan dokumen ini **bukan rencana
-> aktif**; fase lanjutan tidak dijadwalkan. Kebijakan versi tunggal ada di
-> `38`/`43`. Format backup yang berlaku: `docs/31`.
+> **Archive (2026-11-16).** Phases 0–2 have landed and this document **is not a plan
+> active**; a follow-up phase was not scheduled. The single version policy is in place
+> `38`/`43`. Applicable backup format: `docs/31`.
 
-> **Status: FASE 0–2 LANDED (2026-10-29).** Yang sudah berjalan di kode: kirim
-> `pqPublicKey` di `auth:linking_request`, gerbang `history` di status/approve,
-> `/abort`, `limits`, dan lima endpoint arsip lainnya, ekspor **kontak + daftar percakapan + pesan**,
-> impor bertahap (batch 250, progres UI), `pushContactBundle` setelah impor, dan
-> e2e nyata yang membaca ulang pesan dengan kunci vault identitas baru. File:
+> **Status: PHASE 0–2 LANDED (2026-10-29).** Already running in code: submit
+> `pqPublicKey` in `auth:linking_request`, gate `history` in status/approve,
+> `/abort`, `limits`, and five other archive endpoints, export **contacts + conversation list + messages**,
+> incremental import (batch 250, UI progress), `pushContactBundle` after import, and
+> real e2e that rereads messages with new identity vault keys. Files:
 > `server/src/utils/linkHistory.ts`, `server/src/utils/linkHistoryObject.ts`,
 > `server/src/routes/linkHistory.ts`, `web/src/lib/linkHistory{Client,Export,Import}.ts`.
-> Termasuk percobaan ulang: kegagalan impor ditandai di `kvStore`
-> (`nyx_link_history_pending`, boolean tanpa timestamp), satu percobaan otomatis saat app start, dan
-> tombol "Ambil riwayat dari perangkat sebelumnya" di Settings → Active Sessions
+> Includes retries: import failure is flagged in `kvStore`
+> (`nyx_link_history_pending`, boolean no timestamp), one autotry on app start, and
+> "Retrieve history from previous devices" button in Settings → Active Sessions
 > (`web/src/lib/linkHistoryRetry.ts`).
 >
-> **Fase 3 sebagian LANDED (2026-10-30):** metrik `nyx_link_history_ops_total`
+> **Phase 3 partially LANDED (2026-10-30):** metrics `nyx_link_history_ops_total`
 > beserta alarm `NyxLinkHistoryConsumeFailing` + drill, `groupCachedParticipants`
-> ikut arsip, benchmark 10k pesan **terukur** (§40.7), dan test paginasi `seq`
-> setelah impor (§40.13 poin 2). **Belum:** e2e pesan grup setelah link (§40.13
-> poin 1) — belum terverifikasi, bukan diklaim bekerja.
+> join archive, **measurable** 10k message benchmark (§40.7), and pagination test `seq`
+> after import (§40.13 point 2). **Not yet:** e2e group message after link (§40.13
+> point 1) — not verified, not claimed to work.
 >
-> Tidak ada format pesan yang berubah: arsip memakai kontainer `NYXB` v1 apa
-> adanya dengan **kunci acak** (bukan turunan recovery phrase), dan tidak ada
-> tabel DB baru.
+> No message format changed: archive uses container `NYXB` v1 apa
+> presence with **random key** (not derived recovery phrase), and none
+> new DB table.
 >
-> Konteks: `docs/14` §14.10 (alur `/link`), `docs/31` (format `.nyxbak`),
-> `docs/28` (ancaman dump DB). Pengganti konsep "transfer vault lewat QR"
-> (`migration:*`) yang **dihapus 2026-10-29**.
+> Context: `docs/14` §14.10 (`/link` flow), `docs/31` (`.nyxbak` format),
+> `docs/28` (DB dump threat). Replacement of the concept of "transfer vault via QR"
+> (`migration:*`) which was **deleted 10-29-2026**.
 
 ---
 
-## 40.1 Masalah
+## 40.1 Problems
 
-Link perangkat (`/link`, 2026-10-18) membuat **identitas baru**: perangkat baru
+Device link (`/link`, 2026-10-18) creates **new identity**: new device
 memanggil `registerAndGenerateKeys(password)` sendiri (`web/src/pages/LinkDevicePage.tsx`),
-lalu `POST /api/auth/link/claim` mengirim **kunci publik** perangkat itu ke
-perangkat lama. Server membuat `Device` row baru dan menerbitkan entri KT.
+then `POST /api/auth/link/claim` sends the device's **public key** to
+old device. The server creates a new row `Device` and publishes a KT entry.
 
-Akibatnya, setelah link berhasil:
+As a result, after a successful link:
 
-| Yang diharapkan pengguna | Kenyataan hari ini |
+| What users expect | Today's reality |
 |---|---|
-| Riwayat chat ikut | Kosong. `docs/14` §14.10 menyebutnya eksplisit: "starts with a fresh identity and **no** history" |
-| Kontak ikut | Kosong **dan** bundle kontak di server (`User.encryptedContactBundle`) tidak bisa dibuka lagi (lihat §40.2 temuan 2) |
-| Lampiran lama bisa dibuka | Tidak, karena baris pesan (termasuk `fileKey`) tidak ada |
+| Chat history follow | Empty. `docs/14` §14.10 calls it explicit: "starts with a fresh identity and **no** history" |
+| Contact along | Empty **and** contact bundle on server (`User.encryptedContactBundle`) cannot be opened again (see §40.2 finding 2) |
+| Old attachments can be opened | No, because the message lines (including `fileKey`) are missing |
 
-Tujuan desain: satu arsip riwayat yang **ditujukan ke satu perangkat** (hasil
-link), **sekali pakai**, **tidak bisa dibaca server**, dengan jendela waktu
-terbatas. Bukan multi-device: NYX tetap satu akun satu sesi aktif.
+Design goal: one history archive **addressed to one device** (results
+link), **single use**, **not server read**, with time window
+limited. Not multi-device: NYX remains one account per active session.
 
 ---
 
-## 40.2 Tiga temuan kode yang menentukan desain
+## 40.2 Three code findings that determine the design
 
-### Temuan 1 — isi pesan disegel dengan kunci vault turunan *private key identitas*, bukan `masterSeed`
+### Finding 1 — message body is sealed with derived vault key *identity private key*, not `masterSeed`
 
-`web/src/lib/shadowVaultDb.ts` menurunkan kunci vault:
+`web/src/lib/shadowVaultDb.ts` lowers the vault key:
 
 ```ts
 const getVaultKey = async () => {
@@ -68,146 +68,146 @@ const getVaultKey = async () => {
 ```
 
 `content`, `repliedTo`, `senderName/Username/AvatarUrl`, `fileMeta`, `participants`,
-`decryptedMetadata` — semuanya `encryptVaultText` (kunci vault). `ENC1:`
-(`masterSeed`) hanya untuk kolom struktur (`seq`, `expiresAt`, `autoDelete`,
-`reactions`, `statuses`, dan state ratchet/grup).
+`decryptedMetadata` — all `encryptVaultText` (vault keys). `ENC1:`
+(`masterSeed`) only for structure columns (`seq`, `expiresAt`, `autoDelete`,
+`reactions`, `statuses`, and state ratchet/group).
 
-Konsekuensi: perangkat hasil link punya **private key identitas baru**, jadi
-menyalin baris `messages`/`conversations` apa adanya menghasilkan riwayat yang
-tampil **kosong** (dekripsi gagal per baris), tanpa error yang jelas.
+Consequence: the linked device has a **new identity private key**, so
+copying the lines `messages`/`conversations` as is produces a history that
+appears **blank** (decryption failed per line), with no obvious errors.
 
-Itulah bedanya dengan `.nyxbak`: restore berhasil karena recovery phrase
-mereproduksi `masterSeed` **dan** private key yang sama (`restoreFromPhrase`).
-Di link, tidak ada phrase yang diketik — perangkat baru membuat identitas baru.
+That's the difference with `.nyxbak`: the restore was successful because of the recovery phrase
+reproduce `masterSeed` **and** the same private key (`restoreFromPhrase`).
+In the link, no phrase is typed — the new device creates a new identity.
 
-### Temuan 2 — kontak juga vault-keyed, termasuk salinan di server
+### Finding 2 — contacts are also vault-keyed, including a copy on the server
 
-`web/src/lib/contactStore.ts` menyegel seluruh record kontak dengan
-`encryptVaultText` dan mengunggah `encryptedBundle` ke
-`PUT /api/users/me/contact-bundle` dengan kunci yang sama. Setelah identitas
-berganti, bundle lama di server **tidak bisa dibuka** perangkat baru
-(`restoreContactsFromBundle` → "Bundle korup/tak dikenal", gagal senyap).
+`web/src/lib/contactStore.ts` seals all contact records with
+`encryptVaultText` and upload `encryptedBundle` to
+`PUT /api/users/me/contact-bundle` with the same key. After identity
+changed, the old bundle on the server **cannot be opened** on the new device
+(`restoreContactsFromBundle` → "Corrupt/unknown bundle", silent failure).
 
-Celah ini **sudah ada** hari ini, bukan sesuatu yang diperkenalkan desain ini.
+This loophole **already exists** today, not something this design introduced.
 
-**Status 2026-10-29 (sudah diperbaiki sebagian):** alur link kini memanggil
-`replaceContactBundleWithLocal()` setelah `login()` dan sebelum navigasi, jadi
-blob mati itu tidak lagi tersimpan — perangkat hasil link menulis ulang bundle
-dari identitasnya sendiri (biasanya daftar kosong) dan restore berikutnya tidak
-mencetak "Bundle korup". Yang tetap belum kembali adalah **isi** kontak lama;
-itu bagian arsip ini (§40.8 langkah 6).
+**Status 2026-10-29 (partially fixed):** link flow now calls
+`replaceContactBundleWithLocal()` after `login()` and before navigation, so
+The dead blob is no longer stored — the link device rewrites the bundle
+from its own identity (usually an empty list) and the next restore does not
+prints "Bundle corrupt". What still hasn't come back is **content** old contacts;
+it's part of this archive (§40.8 step 6).
 
-### Temuan 3 — kontainer arsip sudah menerima kunci acak
+### Finding 3 — the archive container has received a random key
 
-`CreateBackupOptions.key` di `web/src/lib/backupRestore.ts` didokumentasikan
-sebagai *"Kunci backup 32 byte (acak untuk transfer, atau `deriveBackupKey`
-untuk berkas)"*. Jadi arsip berkunci-acak tidak menuntut perubahan format,
-versi, atau AAD. Yang berubah hanya **asal kunci** dan **bentuk payload**.
+`CreateBackupOptions.key` in `web/src/lib/backupRestore.ts` is documented
+as *"32 byte backup key (random for transfer, or `deriveBackupKey`
+for file)"*. So random-key archives do not require format changes,
+version, or AAD. The only things that change are **key origin** and **payload shape**.
 
-Kesimpulan desain: **ekspor lewat pembaca yang mendekripsi, impor lewat penulis
-yang menyegel ulang.** Tidak ada peta kolom baru yang harus dijaga manual, dan
-tidak ada kunci privat/kunci sesi yang menyeberang.
+Design conclusion: **export via decrypting reader, import via writer
+which re-seal.** There are no new column maps that must be maintained manually, and
+no private key/session key crossing.
 
 ---
 
-## 40.3 Properti yang dijanjikan
+## 40.3 Promised property
 
-| Properti | Bagaimana |
+| Property | How |
 |---|---|
-| Ditujukan ke satu perangkat | Kunci arsip `K` (32 B acak) diseal ke **X-Wing public key** perangkat baru (`pq_box_seal_v2`, envelope `NYS2`) |
-| Tidak bisa dibaca server | Server hanya menyimpan pointer: `sealedKey` (ciphertext), `size`, `digest`. Isi arsip AEAD dengan `K` |
-| Sekali pakai | Objek R2 dihapus saat `consume` (setelah impor sukses); state Redis TTL 30 menit; lifecycle rule `link-history/` sebagai jaring |
-| Hanya perangkat itu yang bisa mengunduh | Endpoint unduh memakai sesi; `req.deviceId` sendiri yang jadi nama state (tanpa parameter id yang bisa ditebak) |
-| Jendela sempit | Objek hanya boleh diunggah perangkat yang baru dibuat (≤30 menit), dan hanya bisa diambil ≤30 menit setelah `ready` |
-| Riwayat tetap bisa dibaca | Isi diarsipkan sebagai **objek domain** (`Message`, `Conversation`, kontak) yang sudah didekripsi, lalu disegel ulang dengan kunci perangkat baru saat impor |
-| Tidak menduplikasi logika kripto | Ekspor memakai pembaca yang ada; impor memakai penulis yang ada (`upsertMessages`, `saveConversation`, `encryptRecord`) |
+| Addressed to one device | Archive key `K` (32 B random) is sealed to **X-Wing public key** new device (`pq_box_seal_v2`, envelope `NYS2`) |
+| Server cannot read | The server only stores pointers: `sealedKey` (ciphertext), `size`, `digest`. Fill the AEAD archive with `K` |
+| Single use | Object R2 is deleted when `consume` (after successful import); state Redis TTL 30 minutes; lifecycle rule `link-history/` as net |
+| Only that device can download | Download endpoints use sessions; `req.deviceId` itself is the state name (without a predictable ID parameter) |
+| Narrow window | Objects may only be uploaded to newly created devices (≤30 minutes), and can only be retrieved ≤30 minutes after `ready` |
+| History can still be read | Contents are archived as **domain objects** (`Message`, `Conversation`, contacts) that have been decrypted, then resealed with new device keys on import |
+| Does not duplicate crypto logic | Export using existing reader; import using existing writers (`upsertMessages`, `saveConversation`, `encryptRecord`) |
 
-Yang **tidak** dijanjikan: kerahasiaan dari server tentang *ukuran* arsip dan
-*waktu* transfer (bocor lewat `size` dan timing), dan kerahasiaan dari perangkat
-lama (dialah sumbernya).
+What **isn't** promised: confidentiality from the server about the *size* of archives and
+*time* of transfer (leaked via `size` and timing), and confidentiality of the device
+long time (he is the source).
 
 ---
 
-## 40.4 Alur
+## 40.4 Flow
 
 ```mermaid
 sequenceDiagram
-    participant O as Perangkat lama
+    participant O as Old device
     participant S as Server (REST + Redis)
     participant R as R2
-    participant N as Perangkat baru
+    participant N as New device
 
-    N->>S: POST /link/claim {token, kunci publik baru}
+    N->>S: POST /link/claim {token, new public key}
     S-->>O: auth:linking_request {pendingId, deviceName, pqPublicKey, signingKeyV2, linkToken, linkTag}
-    Note over O: pengguna mencentang "Sertakan riwayat (N pesan)"
+    Note over O: user ticks "Include history (N messages)"
     O->>S: POST /link/approve {pendingId, expectHistory: true}
     S-->>O: {ok, deviceId}
-    O->>O: ekspor (reader) → K acak → NYXB(K)
+    O->>O: export (reader) → random K → NYXB(K)
     O->>S: POST /link/history/presign {deviceId, size}
     S-->>O: {uploadUrl}
-    O->>R: PUT arsip (application/octet-stream)
+    O->>R: PUT archive (application/octet-stream)
     O->>S: POST /link/history/ready {deviceId, size, digest, records, sealedKey(K→pqKey_new), signature, signingKeyV2}
     N->>S: GET /link/status/:pendingId → {state: approved, history: ready}
     N->>S: POST /link/complete {pendingId, password}
-    N->>S: POST /login (jalur sesi yang sudah ada)
+    N->>S: POST /login (existing session path)
     N->>S: POST /link/history/download
     S-->>N: {downloadUrl, sealedKey, size, digest}
-    N->>R: GET arsip
-    N->>N: verifikasi size+digest → buka K → parse → impor (writer)
+    N->>R: GET archive
+    N->>N: verify size+digest → open K → parse → import (writer)
     N->>S: POST /link/history/consume {digest}
-    S->>R: DELETE objek
+    S->>R: DELETE object
 ```
 
-### Gerbang `history` (penting)
+### Gate `history` (important)
 
-Perangkat lama ter-logout **begitu** perangkat baru login (satu device aktif).
-Kalau perangkat baru langsung memanggil `complete` setelah `approve`, unggahan
-yang lambat akan terpotong oleh pencabutan sesi.
+The old device is logged out **as soon as** the new device is logged in (one active device).
+If the new device immediately calls `complete` after `approve`, upload
+slow ones will be truncated by session revocation.
 
-Karena itu `approve` menerima `expectHistory: true`, dan
-`GET /link/status/:id` mengembalikan tambahan:
+Therefore `approve` receives `expectHistory: true`, and
+`GET /link/status/:id` returns additional:
 
 ```json
 { "state": "approved", "history": "preparing" | "ready" | "none" }
 ```
 
-`LinkDevicePage.waitForApproval` menunggu `history !== "preparing"` sebelum
-memanggil `complete`, dengan batas 60 detik (lalu lanjut tanpa riwayat; objek
-yang telat menjadi yatim dan dihapus lifecycle rule). Tanpa centang, `history`
-langsung `none` dan tidak ada penundaan.
+`LinkDevicePage.waitForApproval` waits for `history !== "preparing"` before
+calls `complete`, with a 60 second limit (then continue without history; object
+late ones become orphans and the lifecycle rule is removed). Unchecked, `history`
+directly `none` and no delay.
 
 ---
 
 ## 40.5 Format & kripto
 
-| Elemen | Nilai |
+| Element | Value |
 |---|---|
-| Kontainer | `NYXB` v1, header 32 B, frame AEAD, AAD `nyxb:v1:<type>:<index>:<count>` — **tidak berubah** |
-| Kunci isi `K` | 32 byte acak (`random_bytes`), hanya hidup di memori perangkat lama |
-| Panjang frame | Padding 1024 B yang sudah ada (ukuran total menyembunyikan panjang per pesan) |
-| Salt header | 16 byte acak (tidak dipakai jalur `K`; ditulis tetap agar header valid) |
-| `scramble` | `true` — frame bertipe sama tidak tersusun menurut struktur sosial |
+| Container | `NYXB` v1, header 32 B, frame AEAD, AAD `nyxb:v1:<type>:<index>:<count>` — **unchanged** |
+| Content key `K` | 32 random bytes (`random_bytes`), only lives in old device memory |
+| Frame length | Existing 1024 B padding (total size hides length per message) |
+| Salt headers | 16 random bytes (not used by `K` line; written anyway so header is valid) |
+| `scramble` | `true` — frames of the same type are not arranged according to social structure |
 | `digest` | BLAKE2b-256 atas byte arsip final, hex 64 |
-| Pembungkus kunci | `pq_box_seal_v2(JSON{v:1, k:b64, n:<jumlah pesan>, d:<ISO>}, pqPublicKey_new)` → envelope `NYS2` |
-| Tanda "ini bukan .nyxbak" | Setiap chunk membawa `k: "history"` **di dalam plaintext AEAD** (lihat bawah) |
+| Key wrapper | `pq_box_seal_v2(JSON{v:1, k:b64, n:<jumlah pesan>, d:<ISO>}, pqPublicKey_new)` → envelope `NYS2` |
+| Sign "this is not .nyxbak" | Each chunk carries `k: "history"` **inside plaintext AEAD** (see below) |
 
-### Mengapa penanda di dalam frame, bukan magic baru
+### Why is the marker in the frame, not new magic
 
-`readBackupChunk` memvalidasi bentuk chunk (`{table, records}`) dan tipe frame.
-Menambah field `k` di objek chunk:
+`readBackupChunk` validates the chunk shape (`{table, records}`) and frame type.
+Add field `k` in chunk object:
 
-- **terautentikasi** (ikut AEAD, bukan byte header yang tidak di-AAD),
-- tidak mengubah tata letak, versi, atau AAD,
-- memberi dua penolakan eksplisit yang mudah diuji:
-  - `BackupRestoreModal` menolak arsip riwayat: *"arsip ini arsip riwayat perangkat, bukan backup — buka dari alur link"*,
+- **authenticated** (follow AEAD, not unAADed header bytes),
+- does not change layout, version, or AAD,
+- gives two explicit objections that are easy to test:
+  - `BackupRestoreModal` rejects history archive: *"this archive is a device history archive, not a backup — open from link flow"*,
   - impor riwayat menolak `.nyxbak` biasa.
 
-Alternatif yang ditolak: magic baru (`NYXH`) — memaksa jalur parse kedua untuk
-manfaat yang sama, dan `docs/31` sengaja menjaga satu implementasi.
+Rejected alternative: new magic (`NYXH`) — forces a second parse path to
+the same benefits, and `docs/31` intentionally keeps one implementation.
 
-**Konsekuensi penting:** payload arsip riwayat adalah **objek domain**, bukan
-baris storage (`.nyxbak` = baris). Karena itu arsip ini **tidak boleh** pernah
-masuk `writeTables` restore — penanda `k` adalah pagar runtime untuk itu.
+**Important consequence:** the history archive payload is a **domain object**, not
+storage row (`.nyxbak` = row). Therefore this archive **shouldn't** ever be
+enter `writeTables` restore — marker `k` is the runtime fence for it.
 
 ---
 
@@ -215,251 +215,249 @@ masuk `writeTables` restore — penanda `k` adalah pagar runtime untuk itu.
 
 ### Endpoint
 
-| Metode | Path | Auth | Body / hasil |
+| Method | Path | Auth | Body / results |
 |---|---|---|---|
-| `GET` | `/api/auth/link/history/limits` | sesi perangkat lama | → `{maxBytes, verified}` (angka yang sama dengan penegakan presign) |
-| `POST` | `/api/auth/link/history/presign` | sesi **perangkat lama** | `{deviceId, size}` → `{uploadUrl, size, urlTtl}` |
-| `POST` | `/api/auth/link/history/ready` | sesi perangkat lama | `{deviceId, size, digest, records, sealedKey, signature, signingKeyV2}` → `{ok:true}`. `signingKeyV2` wajib sama dengan kunci device pengunggah |
-| `POST` | `/api/auth/link/history/abort` | sesi perangkat lama | `{deviceId}` → `{ok:true}` (bersihkan intent/presign/state + objek) |
-| `GET` | `/api/auth/link/history` | sesi **perangkat baru** | → `{state:'none'\|'ready', size?, digest?}` |
-| `POST` | `/api/auth/link/history/download` | sesi perangkat baru | → `{downloadUrl, sealedKey, size, digest, urlTtl}` |
-| `POST` | `/api/auth/link/history/consume` | sesi perangkat baru | `{digest}` → `{deleted:true}` |
+| `GET` | `/api/auth/link/history/limits` | old device session | → `{maxBytes, verified}` (same number as presign enforcement) |
+| `POST` | `/api/auth/link/history/presign` | session **old device** | `{deviceId, size}` → `{uploadUrl, size, urlTtl}` |
+| `POST` | `/api/auth/link/history/ready` | old device session | `{deviceId, size, digest, records, sealedKey, signature, signingKeyV2}` → `{ok:true}`. `signingKeyV2` must be the same as the uploading device key |
+| `POST` | `/api/auth/link/history/abort` | old device session | `{deviceId}` → `{ok:true}` (clear intent/presign/state + object) |
+| `GET` | `/api/auth/link/history` | session **new device** | → `{state:'none'\|'ready', size?, digest?}` |
+| `POST` | `/api/auth/link/history/download` | new device session | → `{downloadUrl, sealedKey, size, digest, urlTtl}` |
+| `POST` | `/api/auth/link/history/consume` | new device session | `{digest}` → `{deleted:true}` |
 
-`download` dan `consume` tidak menerima `deviceId`: state dibaca dari
-`req.deviceId` (`requireAuth` sudah mengisinya dari klaim JWT), jadi tidak ada
-id yang bisa dienumerasi dan tidak ada cek "apakah id ini milik saya" yang bisa
-salah tulis.
+`download` and `consume` do not receive `deviceId`: state read from
+`req.deviceId` (`requireAuth` already filled it from the JWT claim), so there is no
+enumerable ids and no "is this id mine" check can
+typo.
 
 ### Otorisasi unggah
 
-`presign`/`ready`/`abort` (perangkat lama) memeriksa:
+`presign`/`ready`/`abort` (old device) checks:
 
 1. `Device.userId === req.user.id`,
-2. `Device.createdAt` ≤ 30 menit lalu → di luar itu `409 DEVICE_LINK_WINDOW_CLOSED`
-   (arsip riwayat tidak boleh menjadi penyimpanan umum).
+2. `Device.createdAt` ≤ 30 minutes ago → beyond that `409 DEVICE_LINK_WINDOW_CLOSED`
+   (history archives should not be public storage).
 
-Akun **belum terverifikasi (sandbox) TIDAK ditolak** — beda dengan
-`/api/backup/presign`. Alasannya: arsip ini sekali pakai, hidup ≤30 menit,
-terhapus setelah diimpor, dan hanya bisa dibuat perangkat yang sudah login lewat
-token QR + approve. Menolaknya membuat mayoritas pengguna baru kehilangan kontak
-saat ganti HP. Batas ukurannya yang dipotong: **25 MB** sampai akun terverifikasi
-(`LINK_HISTORY_SANDBOX_MAX_BYTES`), lalu naik ke kuota tier.
+**Unverified (sandbox) accounts are NOT rejected** — unlike
+`/api/backup/presign`. The reason: this archive is single use, life ≤30 minutes,
+deleted after import, and can only be created on devices that have logged in
+QR token + approve. Rejecting it leaves the majority of new users out of touch
+when changing HP. Cut size limit: **25 MB** until account is verified
+(`LINK_HISTORY_SANDBOX_MAX_BYTES`), then move up to quota tier.
 
-> Catatan implementasi: `LINK_HISTORY_ENABLED` adalah satu-satunya env baru.
-> TTL (30 menit pointer, 10 menit presign/intent) sengaja konstanta di kode
-> supaya tidak ada dua sumber kebenaran; jadikan env bila operator benar-benar
-> butuh menalanya.
+> Implementation note: `LINK_HISTORY_ENABLED` is the only new env.
+> TTL (30 minute pointer, 10 minute presign/intent) is intentionally a constant in the code
+> so that there are no two sources of truth; make env if operator true
+> need to tune it.
 
-### State (Redis, ter-seal `sealAtRest` seperti `deviceLinking.ts`)
+### State (Redis, sealed `sealAtRest` like `deviceLinking.ts`)
 
-| Kunci | Isi | TTL |
+| Key | Contents | TTL |
 |---|---|---|
 | `link_history_presign:<deviceId>` | `{size, at}` | 10 menit |
 | `link_history:<deviceId>` | `{size, digest, sealedKey, records, signature, signingKeyV2, at}` | 30 menit |
 
-`ready` hanya sah bila ada presign dengan `size` yang **sama** (menangkap bug
-klien: presign 4 MB lalu PUT 40 MB), `digest` cocok `^[0-9a-f]{64}$`, dan
-`sealedKey` base64url ≤ 4096 karakter (X-Wing ct + payload kecil).
+`ready` is only valid if there is a presign with `size` that is **the same** (catches bug
+client: presign 4 MB then PUT 40 MB), `digest` matches `^[0-9a-f]{64}$`, and
+`sealedKey` base64url ≤ 4096 characters (X-Wing ct + small payload).
 
-Sejak 2026-10-30 `ready` juga melakukan **HEAD objek R2** (`headR2Object`) dan
-menolak `409 HISTORY_OBJECT_MISSING` / `409 HISTORY_OBJECT_SIZE_MISMATCH` bila
-objek tidak ada atau ukurannya berbeda dari yang disetujui presign. Presigned
-PUT hanya mengikat ukuran body yang dikirim lewat URL itu; tanpa HEAD, pointer
-`{size, digest, sealedKey}` bisa menunjuk objek yang tidak pernah dibuat, dan
-perangkat baru baru menyadarinya **setelah** login mencabut sesi perangkat lama.
-Keputusan murninya ada di `checkHistoryObject()` supaya bisa diuji tanpa R2.
-Semua `deviceId` di presign/ready/abort kini dibatasi `min(8).max(64)` di zod
-(CUID/UUID muat; nilai ini masuk HMAC nama objek dan query DB).
+Since 2026-10-30 `ready` also does **HEAD object R2** (`headR2Object`) and
+reject `409 HISTORY_OBJECT_MISSING` / `409 HISTORY_OBJECT_SIZE_MISMATCH` if
+the object is missing or the size is different from that approved by the presign. Presigned
+PUT only binds the size of the body sent via that URL; without HEAD, pointer
+`{size, digest, sealedKey}` can point to objects that were never created, and
+the new device only realizes it **after** logging in to revoke the old device's session.
+The pure decision is on `checkHistoryObject()` so it can be tested without R2.
+All `deviceId` in presign/ready/abort are now limited to `min(8).max(64)` in zod
+(CUID/UUID load; this value enters HMAC object name and DB query).
 
-### Kunci objek
+### Lock the object
 
 `linkHistoryObjectKey(secret, deviceId)` =
 `link-history/<hex HMAC-SHA256(secret, "nyx:link-history:" + deviceId)>.nyxhist`
 
-Ekstensinya `.nyxhist`, **bukan** `.nyxbak`: isinya bukan backup (payload =
-objek domain), dan operator yang menemukan objek yatim di bucket tidak boleh
-mencoba me-restore-nya sebagai backup.
+The extension is `.nyxhist`, **not** `.nyxbak`: the content is not a backup (payload =
+domain objects), and operators that find orphaned objects in the bucket are not permitted
+try restoring it as a backup.
 
-Pola yang sama dengan `backupObject.ts`: deterministik, tanpa `userId`/
-`deviceId` di nama objek, dan tanpa rahasia server tidak bisa diturunkan.
+Same pattern as `backupObject.ts`: deterministic, no `userId`/
+`deviceId` is in the object name, and without it the server secret cannot be derived.
 
 ### Kuota & rate limit
 
-- Batas ukuran = kuota tier yang sudah ada (`backupSizeLimit`: 100 MB FREE /
-  500 MB SUBSCRIBER), dipotong ke **25 MB** untuk akun belum terverifikasi
+- Size limit = existing tier quota (`backupSizeLimit`: 100 MB FREE /
+  500 MB SUBSCRIBER), cut to **25 MB** for unverified accounts
   (`LINK_HISTORY_SANDBOX_MAX_BYTES`).
-- `uploadLimiter` (20/jam) untuk presign; `generalLimiter` untuk sisanya.
-- Content-Type dikunci `application/octet-stream`; `urlTtl` dijepit 30–900 detik.
+- `uploadLimiter` (20/hour) for presign; `generalLimiter` for the rest.
+- Content-Type locked `application/octet-stream`; `urlTtl` clamped 30–900 seconds.
 
-### Konfigurasi
+### Configuration
 
-| Env | Default | Catatan |
+| Env | Default | Notes |
 |---|---|---|
-| `LINK_HISTORY_ENABLED` | `on` | `off`/`0`/`false` → semua endpoint `/link/history/*` tidak dipasang (404), bukan 403 |
+| `LINK_HISTORY_ENABLED` | `on` | `off`/`0`/`false` → all `/link/history/*` endpoints are not mounted (404), not 403 |
 
-TTL dan batas ukuran sengaja **konstanta di kode** (satu sumber kebenaran):
-`LINK_HISTORY_TTL_SECONDS` 1800, `LINK_HISTORY_PRESIGN_TTL_SECONDS` dan
+TTL and size limits are deliberately **constants in the code** (single source of truth):
+`LINK_HISTORY_TTL_SECONDS` 1800, `LINK_HISTORY_PRESIGN_TTL_SECONDS` and
 `LINK_HISTORY_INTENT_TTL_SECONDS` 600, batas sandbox 25 MB. Env
-`LINK_HISTORY_TTL_SECONDS`/`LINK_HISTORY_MAX_BYTES` yang sempat direncanakan
-**tidak** ada di build ini — jangan menyalakannya di `.env` dan mengira
+`LINK_HISTORY_TTL_SECONDS`/`LINK_HISTORY_MAX_BYTES` which was planned
+**not** present in this build — don't turn it on on `.env` and assume
 berpengaruh.
 
-`BACKUP_KEY_SECRET` dipakai ulang sebagai rahasia HMAC (sudah jadi pola; rotasi
-membuat arsip lama tak bisa ditemukan — sama seperti backup).
+`BACKUP_KEY_SECRET` is reused as an HMAC secret (already a pattern; rotation
+makes old archives undiscoverable — just like backups).
 
 ### Metrik — LANDED 2026-10-30
 
 `nyx_link_history_ops_total{op,result}` (`server/src/utils/metrics.ts` →
-`LINK_HISTORY_OPS`), tanpa label identitas (aturan WS-G; `deviceId` bentuk UUID
-sehingga penjaga metrik menolaknya):
+`LINK_HISTORY_OPS`), without identity label (WS-G rule; `deviceId` UUID form
+so metric keepers reject it):
 
 - `op ∈ presign|ready|abort|download|consume`,
 - `result ∈ ok|denied|missing|error`.
 
-`denied` = penolakan kebijakan yang disengaja (4xx: perangkat bukan milik akun,
-jendela link tutup, urutan protokol/ukuran salah, `NO_HISTORY`), `missing` =
-kondisi yang hilang karena TTL terpakai / sudah dikonsumsi (bukan kesalahan
-klien: `GET /` → `none`, `download` → 404, `consume` idempoten), `error` =
-kegagalan infrastruktur (R2/Redis/DB) — hanya yang terakhir yang layak jadi
-alarm. `GET /limits` dan `GET /` (status) sengaja tidak dihitung: keduanya murah
-dan dipanggil berulang saat klien memantau.
+`denied` = intentional policy denial (4xx: device does not belong to account,
+link window closed, wrong protocol/size order, `NO_HISTORY`), `missing` =
+the condition is lost because the TTL is used / has been consumed (not an error
+client: `GET /` → `none`, `download` → 404, `consume` idempotent), `error` =
+infrastructure failure (R2/Redis/DB) — only the latter is feasible
+alarms. `GET /limits` and `GET /` (status) are intentionally not counted: they are cheap
+and called repeatedly while the client monitors.
 
-Alarm `NyxLinkHistoryConsumeFailing`: `sum by (result)
-(increase(nyx_link_history_ops_total{op="consume",result="error"}[1h])) > 0`
-selama 10 menit (severity high) — konsumen gagal berarti arsip sudah diimpor
-tetapi objeknya tertinggal di R2, dan klien hanya menulis `console.warn`
-sehingga tanpa alarm ini tidak terlihat dari mana pun. Drill-nya ada di
-`ops/prometheus/tests.yml` (satu firing + satu non-firing yang membuktikan
-konsumsi sah `ok`/`missing` tidak memicunya); `scripts/drill-alerts.sh` lulus
-43 aturan.
+Alarm `NyxLinkHistoryConsumeFailing`: `sum by (result) (increase(nyx_link_history_ops_total{op="consume",result="error"}[1h])) > 0`
+for 10 minutes (severity high) — consumer failure means the archive has already been imported
+but the object is left on R2, and the client only writes `console.warn`
+so that without this alarm it is not visible from anywhere. The drill is in
+`ops/prometheus/tests.yml` (one firing + one non-firing which proves
+valid consumption of `ok`/`missing` does not trigger it); `scripts/drill-alerts.sh` passed
+43 rules.
 
 ---
 
-### 40.6.1 R2 tidak dikonfigurasi: 503, bukan 500 (2026-11-03)
+### 40.6.1 R2 not configured: 503 instead of 500 (2026-11-03)
 
-`POST /history/presign` memanggil presign R2 tanpa memeriksa kredensial, jadi
-deployment tanpa `R2_*` menjawab 500 dari SDK Aws ("No value provided for input
-HTTP label: Bucket"). Di e2e/CI itu terbaca seperti bug klien, dan perangkat
-lama tetap mengekspor arsip (bisa puluhan MB) sebelum ditolak. Sekarang:
+`POST /history/presign` calls presign R2 without checking credentials, so
+deployment without `R2_*` answered 500 from the Aws SDK ("No value provided for input
+HTTP label: Bucket"). In e2e/CI it reads like a client, and device bug
+keep exporting archives for a long time (can be tens of MB) before being rejected. Now:
 
-- `r2Configured()` (`server/src/utils/r2.ts`, satu sumber dengan
-  `/api/uploads`) diperiksa lebih dulu → **503 `LINK_HISTORY_UNAVAILABLE`**.
-- `GET /history/limits` menyertakan `available: boolean`; klien
-  (`getHistoryLimits`) memakainya untuk berhenti **sebelum** mengekspor arsip.
-- `web/e2e/deviceLinking.spec.ts` membaca nilai itu: bila `false`, asersi arsip
-ditandai **dilewati** lewat anotasi tes (alur QR → tag rahasia → approve → login tetap
-diuji penuh), dan yang dibuktikan justru kebalikannya — tidak ada kontak maupun
-percakapan yang menyeberang tanpa R2. Field yang tidak dikirim server lama
-diperlakukan sebagai "belum tahu" (`available !== false`), bukan "tidak
-tersedia".
+- `r2Configured()` (`server/src/utils/r2.ts`, one source with
+  `/api/uploads`) checked first → **503 `LINK_HISTORY_UNAVAILABLE`**.
+- `GET /history/limits` includes `available: boolean`; client
+  (`getHistoryLimits`) uses it to stop **before** exporting the archive.
+- `web/e2e/deviceLinking.spec.ts` reads that value: if `false`, archive assertion
+marked **skipped** via test annotation (QR flow → secret tag → approve → fixed login
+fully tested), and what was proven was just the opposite — no contact nor
+conversations that cross without R2. Fields that the old server did not send
+treated as “don't know” (`available !== false`), not “no
+available."
 
-## 40.7 Ekspor di perangkat lama
+## 40.7 Export on legacy devices
 
-Modul baru `web/src/lib/linkHistoryExport.ts`, memakai **pembaca yang sudah
-ada** — bukan query mentah ke penyimpanan:1. `HISTORY_TABLES = ['contacts','conversations','messages','groupCachedParticipants']`.
-   `groupCachedParticipants` (2026-10-30) ikut karena isinya hanya **id**
-   anggota grup — bukan rahasia, dan tanpanya grup hasil impor tampil tanpa
-   daftar anggota sampai server mengirim ulang cache-nya. Ia ditulis apa adanya
-   (tanpa penyegelan ulang), berbeda dari `profileCache` yang tetap dibuang
-   (blob profilnya disegel kunci lama).
-2. **Kontak**: `getAllContacts()` (sudah mendekripsi `data`), bentuk = record kontak biasa.
+New module `web/src/lib/linkHistoryExport.ts`, uses existing **reader
+exists** — not a raw query to storage:1. `HISTORY_TABLES = ['contacts','conversations','messages','groupCachedParticipants']`.
+   `groupCachedParticipants` (2026-10-30) joined because the content is only **id**
+   group members — are not secrets, and without them the imported groups appear without
+   member list until the server resends its cache. It was written as is
+   (without resealing), different from `profileCache` which remains thrown away
+   (the profile blob is sealed with the old key).
+2. **Contact**: `getAllContacts()` (already decrypted `data`), form = regular contact record.
 3. **Percakapan**: `shadowVault.getAllConversations()` → objek `Conversation`
-   dengan `participants`/`decryptedMetadata` sudah didekripsi. `unreadCount`
-   dinolkan di salinan (badge 99+ di perangkat baru = kebohongan).
-4. **Pesan**: `shadowVault.getMessagesForExport()` → `db.messages.toArray()`
-   lalu decode dengan **fungsi baris→`Message` yang sama** dipakai
-   `getMessagesByConversation`. Refaktor kecil **di dalam** `shadowVaultDb.ts`
-   (aturan "jangan pecah file crypto" tetap): `decodeMessageRecord(row)`
-   diekstrak dan dipanggil pembaca lama maupun ekspor. Tidak ada peta kolom baru.
-5. **Yang dibuang saat ekspor** (pilihan sadar, bukan lupa):
-   - baris `waiting_for_key` / `error` (tidak ada isi untuk ditampilkan),
-   - pesan yang `expiresAt`-nya sudah lewat,
-   - view-once (metadata media view-once **tidak** ikut; lihat §40.13 poin 4),
-   - `statuses` (centang baca) → kosong, supaya impor tidak mengirim receipt,
-   - `seq` **dipertahankan** (nomor urut server per percakapan masih valid untuk
-     akun yang sama; tanpa itu "muat pesan lama" kehilangan kursor),
-   - `offlineQueue`, `pendingHeaders`, `messageKeys`, `skippedKeys`, seluruh
+with `participants`/`decryptedMetadata` already decrypted. `unreadCount`
+   zeroed in the copy (badge 99+ on new device = lie).
+4. **Message**: `shadowVault.getMessagesForExport()` → `db.messages.toArray()`
+   then decode with the same **line→`Message`** function used
+   `getMessagesByConversation`. Small refactor **inside** `shadowVaultDb.ts`
+   (fixed “don't break crypto files” rule): `decodeMessageRecord(row)`
+   extracted and called old reader or export. There is no new column map.
+5. **What is discarded on export** (conscious choice, not forgetting):
+   - line `waiting_for_key` / `error` (no contents to display),
+   - messages whose `expiresAt` have passed,
+   - view-once (view-once media metadata **not** included; see §40.13 point 4),
+   - `statuses` (check read) → empty, so that import does not send a receipt,
+   - `seq` **maintained** (server sequence number per conversation is still valid for
+     the same account; without it "load old messages" loses cursor),
+   - `offlineQueue`, `pendingHeaders`, `messageKeys`, `skippedKeys`, all
      `identityKeys`/`preKeys`/`sessionKeys`/`ratchetSessions`/`pqDrSessionsV2`,
-     state grup, `kvStore`, `storyKeys` — lihat §40.11.
-6. Bangun arsip: `createFramedBackup({ store: historyStore, key: K, salt, tables:
-   HISTORY_TABLES, chunkBytes: 256 KB, scramble: true, marker: 'history' })`
-   (+ opsi `marker` kecil di `buildBackupFrames`). **`historyStore` bukan
-   `liveBackupStore()`**: `readTables`-nya mengembalikan objek domain hasil
-   langkah 2–4, bukan baris storage — itu inti pembeda arsip ini dari `.nyxbak`.
+state group, `kvStore`, `storyKeys` — see §40.11.
+6. Bangun arsip: `createFramedBackup({ store: historyStore, key: K, salt, tables: HISTORY_TABLES, chunkBytes: 256 KB, scramble: true, marker: 'history' })`
+(+ small `marker` option in `buildBackupFrames`). **`historyStore` it's not
+   `liveBackupStore()`**: `readTables` returns the result domain object
+   steps 2–4, not the storage row — that's the point that differentiates this archive from `.nyxbak`.
 7. `sealedKey = await sealForDevice(JSON.stringify({v:1,k,n,d}), pqPublicKey_new)`.
-8. Sebelum presign, baca `GET /link/history/limits` (kuota efektif akun: tier,
-   dipotong 25 MB bila belum terverifikasi). Bila `size > maxBytes`, batalkan
-   **tanpa mengunggah** dan lempar `HistoryArchiveTooLargeError` yang membawa
-   kedua angka; UI menampilkan "arsip {{size}} MB melebihi kuota {{limit}} MB —
-   hapus sebagian media lalu tautkan perangkat lagi" dan exporter memanggil
-   `abort` supaya perangkat baru tidak menunggu 60 detik. Endpoint `limits`
-   dipakai agar klien tidak menyimpan salinan konstanta kuota; bila endpoint itu
-   tidak terjangkau, presign server tetap penegak terakhir.
+8. Before presign, read `GET /link/history/limits` (account effective quota: tier,
+   25 MB deducted if not verified). If `size > maxBytes`, cancel
+   **no upload** and throw `HistoryArchiveTooLargeError` which brings
+both numbers; UI displays "archive {{size}} MB exceeds {{limit}} MB quota —
+delete some media then link the device again" and exporter calls
+   `abort` so new devices don't wait 60 seconds. Endpoint `limits`
+   used to prevent clients from saving copies of quota constants; if that endpoint
+   unreachable, the presign server remains the last enforcer.
 
 ### Biaya on-device (diukur 2026-10-30)
 
 `web/src/lib/linkHistoryBench.ts` (`pnpm --filter nyx-web run bench:linkhistory`,
-pola yang sama dengan `backupBench`) pada fixture 10.000 pesan (isi 160 B,
-10% dengan `fileMeta`) + 20 percakapan + 200 kontak + 7 cache partisipan grup:
+same pattern as `backupBench`) on a 10,000 message fixture (160 B contents,
+10% with `fileMeta`) + 20 conversations + 200 contacts + 7 group participant cache:
 
-| Fase | Waktu | Puncak heap | Puncak RSS |
+| Phase | Time | Top of the heap | RSS Peak |
 |---|---|---|---|
-| ekspor (tabel → frame AEAD + digest) | 932 ms | 106 MB | 268 MB |
-| impor (parse + verifikasi + tulis) | 240 ms | 106 MB | 282 MB |
+| export (table → AEAD frame + digest) | 932 ms | 106MB | 268MB |
+| import (parse + verify + write) | 240 ms | 106MB | 282 MB |
 
-Arsip final **3,46 MB / 17 frame**. Batas gate di kode
-(`LINK_HISTORY_BENCH_BUDGET`): 30 s per fase, 256 MB arsip — sengaja longgar,
-angkanya yang dilaporkan. Run ulang di sesi yang sama (setelah hardening link)
-memberi ekspor **960 ms** / impor **249 ms** dengan arsip tetap 3,46 MB / 17
-frame — variasi antar-run ±5%, gate tidak berubah.
+Final archive **3.46 MB / 17 frames**. Gate limits are coded
+(`LINK_HISTORY_BENCH_BUDGET`): 30 s per phase, 256 MB archive — deliberately loose,
+the figures reported. Rerun in the same session (after link hardening)
+gave export **960 ms** / import **249 ms** with a fixed archive of 3.46 MB / 17
+frame — inter-run variation ±5%, gate unchanged.
 
-Batasannya jujur: penulis impor di-inject sebagai no-op, jadi **penyegelan ulang
-(crypto worker) dan tulis SQLite/OPFS nyata tidak termasuk**; angka ini batas
-bawah untuk serialisasi + arsip. Angka 3,46 MB juga menunjukkan padding 1 KB
-per frame menyembunyikan panjang per pesan tetapi **bukan** volume total —
-ukuran arsip tetap membocorkan kasar banyaknya riwayat (§40.10).
+The limitations are honest: the import writer was injected as a no-op, so **resealing
+(crypto worker) and real SQLite/OPFS writes not included**; this figure is the limit
+bottom for serialization + archive. The 3.46 MB figure also indicates 1 KB padding
+per frame hides per message length but **not** total volume —
+archive size still gives away roughly the amount of history (§40.10).
 
-## 40.8 Impor di perangkat baru
+## 40.8 Import on new device
 
-Modul baru `web/src/lib/linkHistoryImport.ts`:
+New module `web/src/lib/linkHistoryImport.ts`:
 
-1. `GET /api/auth/link/history` → bila `none`, selesai tanpa UI.
-2. `POST …/download` → unduh (fetch biasa, bukan `api()` karena URL R2 penuh).
-3. Verifikasi `size` **dan** `digest` sebelum menyentuh kunci. Salah → berhenti
-   **tanpa** `consume` (arsip masih bisa diambil ulang sampai TTL).
-4. `openSealedForDevice(sealedKey, pqPrivateKey)` — `pqPrivateKey` dari
-   `useAuthStore.getState().getPqEncryptionKeyPair()` (sudah ada; tidak butuh
-   password lagi karena vault baru saja dibuka oleh `login()`).
-5. `parseBackupArchive(bytes, K)` → per chunk `readBackupChunk` → **wajib**
-   `k === 'history'`; lalu tulis **per batch 250** lewat penulis yang ada:
+1. `GET /api/auth/link/history` → if `none`, finished without UI.
+2. `POST …/download` → download (regular fetch, not `api()` because the R2 URL is full).
+3. Verify `size` **and** `digest` before touching the key. Wrong → stop
+   **without** `consume` (archives can still be retrieved up to the TTL).
+4. `openSealedForDevice(sealedKey, pqPrivateKey)` — `pqPrivateKey` from
+   `useAuthStore.getState().getPqEncryptionKeyPair()` (already there; don't need it
+   password again because the vault was just opened by `login()`).
+5. `parseBackupArchive(bytes, K)` → per chunk `readBackupChunk` → **required**
+   `k === 'history'`; then write **per batch 250** via existing writer:
    - `messages` → `shadowVault.upsertMessages(batch)` (menyegel ulang `content`
-     dengan kunci vault **baru**, mengisi `orderBucketMs`, dan filter "Shield"
-     membuat pengulangan idempoten),
+with **new** vault key, filling `orderBucketMs`, and filter "Shield"
+     create idempotent repetition),
    - `conversations` → `shadowVault.saveConversation(conv)`,
    - `contacts` → penulis kontak (`encryptRecord` + `notifyContactsChanged`),
-   - `groupCachedParticipants` → tulis langsung (bukan rahasia; cache nama).
-6. Setelah sukses: `pushContactBundle()` supaya bundle di server kembali bisa
-   dibuka identitas baru (menutup temuan 2), lalu `POST …/consume`.
-7. `consume` gagal (jaringan) → jangan gagalkan impor: baris sudah aman; server
-   menghapus objek lewat TTL.
+- `groupCachedParticipants` → direct write (not secret; name cache).
+6. After success: `pushContactBundle()` so that you can bundle on the server again
+   opened new identity (closing finding 2), then `POST …/consume`.
+7. `consume` failed (network) → do not fail import: row is safe; servers
+   delete objects via TTL.
 
-Karena impor **merge** (`bulkPut` per id, tanpa `clear()`), impor ulang tidak
-menduplikasi dan tidak menghapus apa pun yang dibuat perangkat baru sendiri.
-Ini alasan `writeTables` restore (yang mengganti isi tabel) **tidak** dipakai ulang.
+Due to import **merge** (`bulkPut` per id, without `clear()`), reimport does not
+duplicates and does not delete anything the new device creates itself.
+This is the reason `writeTables` restore (which replaces the contents of the table) **isn't** reused.
 
-UI: fase baru di `LinkDevicePage` (`'importing'`) dengan jumlah pesan yang sudah
-masuk ke vault; kegagalan → `markHistoryImportPending()` (boolean plaintext di
-`kvStore`, bukan data identitas dan tanpa waktu presisi), toast, dan
-`linkHistoryRetry.ts` yang:
-- menjalankan **satu** percobaan otomatis saat app start berikutnya (effect di
-  `App.tsx`, hanya setelah `user && hasRestoredKeys`; `autoAttempted` menahan
-  StrictMode agar tidak menembak dua kali, dan percobaan bersamaan berbagi satu
-  promise sehingga file 10 MB tidak diunduh dua kali),
-- menampilkan tombol "Ambil riwayat dari perangkat sebelumnya" di Settings →
-  Active Sessions selama penandanya ada,
-- membersihkan penanda pada sukses, pada `{state:'none'}` (TTL habis /
-  sudah dikonsumsi → tidak ada yang bisa diulang), dan pada impor normal yang
-  sukses; kegagalan berikutnya mempertahankan penanda selama arsip masih ada.
+UI: new phase in `LinkDevicePage` (`'importing'`) with number of messages already
+enter the vault; failure → `markHistoryImportPending()` (boolean plaintext in
+`kvStore`, not identity data and no precision time), toast, and
+`linkHistoryRetry.ts` which:
+- run **one** automatic test at next app start (effect in
+  `App.tsx`, just after `user && hasRestoredKeys`; `autoAttempted` holds
+  StrictMode so as not to fire twice, and concurrent attempts share one
+  promise so a 10 MB file isn't downloaded twice),
+- displays the "Retrieve history from previous devices" button in Settings →
+  Active Sessions as long as the marker exists,
+- clears marker on success, on `{state:'none'}` (TTL timed out /
+  already consumed → nothing can be repeated), and on normal imports that
+  success; subsequent failures retain the marker as long as the archive exists.
 
 ---
 
@@ -467,279 +465,278 @@ masuk ke vault; kegagalan → `markHistoryImportPending()` (boolean plaintext di
 
 | Kejadian | Perilaku |
 |---|---|
-| Perangkat lama tidak pernah mengunggah (crash/tutup tab) | `history: preparing` → timeout 60 s → link lanjut tanpa riwayat; tidak ada state yatim (TTL 10/30 menit) |
-| Unggah selesai, perangkat baru tidak pernah `download` | State + objek kedaluwarsa; lifecycle `link-history/` menghapus objek ≤24 jam |
-| Unduhan terpotong / objek ditukar | `size`/`digest` gagal → impor dibatalkan, state **tidak** dibakar, pengguna bisa coba lagi |
-| `sealedKey` tidak bisa dibuka (perangkat salah / kunci salah) | `openSealedForDevice` melempar → impor batal, state utuh |
-| Impor gagal di tengah (kuota penyimpanan browser, tab ditutup) | Batch sebelumnya sudah tersimpan; impor ulang melanjutkan (idempoten per id) |
-| `consume` gagal | Impor tetap sukses; objek dihapus TTL/lifecycle |
-| `LINK_HISTORY_ENABLED=off` | Semua endpoint `/link/history/*` tidak ada (404). Tautan tetap jalan; perangkat lama menampilkan toast gagal dan perangkat baru lanjut setelah tunggu ≤60 dtk |
-| Arsip riwayat dibuka lewat "Restore from .nyxbak" | Ditolak oleh penanda `k` (§40.5), bukan ditulis sebagai baris rusak |
-| `.nyxbak` diumpankan ke impor riwayat | Ditolak: tidak ada penanda `k` |
+| Old device never uploads (crashes/closes tab) | `history: preparing` → timeout 60 s → advanced link without history; no orphan states (TTL 10/30 minutes) |
+| Upload completed, new device never `download` | State + expired object; lifecycle `link-history/` deletes objects ≤24 hours |
+| Download truncated / objects swapped | `size`/`digest` failed → import aborted, state **not** burned, user can try again |
+| `sealedKey` cannot be opened (wrong device / wrong key) | `openSealedForDevice` throws → import abort, state intact |
+| Import failed in the middle (browser storage quota, tab closed) | The previous batch has been saved; reimport resume (idempotent per id) |
+| `consume` failed | Imports remain successful; object deleted TTL/lifecycle |
+| `LINK_HISTORY_ENABLED=off` | All endpoints `/link/history/*` are missing (404). Link still works; old device displays failed toast and new device continues after waiting ≤60 sec |
+| History archive opened via "Restore from .nyxbak" | Rejected by marker `k` (§40.5), instead written as broken line |
+| `.nyxbak` is fed to history import | Rejected: no marker `k` |
 
 ---
 
-## 40.10 Privasi & residual
+## 40.10 Privacy & residuals
 
-**Yang dilihat server:** ukuran arsip, digest (hash ciphertext), waktu unggah
-dan unduh, `deviceId` yang terlibat. Tidak ada isi, tidak ada daftar kontak,
-tidak ada jumlah pesan (jumlah pesan ada di dalam `sealedKey`, yang juga
+**What the server sees:** archive size, digest (ciphertext hash), upload time
+and download, `deviceId` is involved. No content, no contact list,
+no message count (message count is in `sealedKey`, which is also
 ciphertext).
 
-**Yang dilihat R2:** blob opaque di bawah `link-history/` (jangan disajikan
-domain publik — aturan yang sama dengan `backups/`, `docs/10`).
+**What R2 sees:** opaque blob below `link-history/` (do not render
+public domain — same rules as `backups/`, `docs/10`).
 
-**Residual yang jujur:**
+**Honest residual:**
 
-- Ukuran arsip membocorkan *kasar* banyaknya riwayat (padding 1 KB per frame
-  hanya menyembunyikan panjang per payload).
-- Stempel waktu pesan ikut terbawa; itu memang tujuan fitur, dan perangkat baru
-  menjadi salinan kedua riwayat (dump perangkat baru = riwayat lama).
-- Server bisa **menghilangkan** arsip (DoS) atau menolak `download`. Integritas
-  isi dijamin AEAD, jadi substitusi menghasilkan kegagalan, bukan data palsu.
-### 40.10.1 Keaslian kunci penerima: rahasia QR + tag (2026-12-03)
+- Archive size leaks *roughly* the amount of history (1 KB padding per frame
+  only hides the length per payload).
+- Message timestamps are carried over; that is indeed the purpose of the new feature, and device
+  into a second copy of history (new device dump = old history).
+- The server can **remove** the archive (DoS) or reject `download`. Integrity
+  contents are AEAD guaranteed, so substitution results in failure, not false data.
+### 40.10.1 Recipient key authenticity: QR secret + tag (2026-12-03)
 
-Sebelum ini perangkat lama menyegel `K` ke `pqPublicKey` yang **diterimanya lewat
-server** (`auth:linking_request`). Server yang jahat/terkompromi bisa menukar
-kunci itu dengan miliknya, menyegel `K` ke kunci palsu, lalu membaca seluruh
-arsip. Impor di perangkat baru gagal membuka `sealedKey`, tetapi kerahasiaan data
-sudah hilang — tanpa tanda apa pun di perangkat lama.
+Previously the old device sealed `K` to `pqPublicKey` which **it received via
+server** (`auth:linking_request`). A malicious/compromised server could swap
+key it with his own, sealing `K` into the fake key, then reading the entire thing
+archive. Import on new device fails to open `sealedKey`, but data confidentiality
+it's gone — with no sign of anything on the old device.
 
-Perbandingan kode 6 digit (SAS 2026-10-30) tidak menutup ini: kodenya hanya
-20 bit, dan server bisa membuat pasangan kunci X-Wing acak **offline** sampai
-kodenya kebetulan sama (±10^6 percobaan) sebelum mengirim kunci itu, sehingga
-kedua layar menampilkan angka yang sama. Kode juga tidak dikomit sebelum
-ditampilkan.
+A comparison of 6 digit codes (SAS 2026-10-30) does not close this: the codes only
+20 bits, and the server can generate random X-Wing key pairs **offline** until the
+code happened to be the same (±10^6 tries) before sending that key, so both
+screens display the same numbers. The code is also not committed before is
+displayed.
 
-**Model sekarang — rahasia di fragmen URL + MAC:**
+**Current model — secret in URL fragment + MAC:**
 
-- Perangkat lama membuat rahasia `s` 256-bit per QR dan menaruhnya di
+- Legacy devices create a 256-bit secret `s` per QR and put it in
   **fragmen** tautan (`/link?t=… #s=…`, `web/src/lib/deviceLinkTag.ts`).
-  Fragmen tidak pernah ikut HTTP request, jadi server tidak pernah melihat `s`.
-- Perangkat baru membaca `s` dari fragmen (hasil scan atau tautan yang
-  ditempel), lalu mengirim `tag = keyed-BLAKE2b(s, transkrip)` pada `claim`.
+The fragment never joins the HTTP request, so the server never sees `s`.
+- The new device reads `s` from the fragment (scan result or link
+  pasted), then send `tag = keyed-BLAKE2b(s, transkrip)` to `claim`.
   Transkrip = domain + versi + token QR + `pqPublicKey` + `signingKeyV2`;
-  semua byte dihitung kanonik.
-- Perangkat lama memverifikasi tag dengan `s` milik token itu **sebelum**
-  approve; tombol approve terkunci dan `sendHistoryArchive` menghitung ulang tag
-  tepat sebelum menyegel `K` (fail-closed: tidak ada `presign`, tidak ada
-  `ready`). Server hanya meneruskan `linkTag` dan `linkToken`; ia tidak bisa
-  membuat tag untuk kunci lain karena tidak punya `s`.
-- Server yang menukar `pqPublicKey` menghasilkan tag yang tidak cocok → tidak
-  ada persetujuan, tidak ada arsip. Tidak ada angka yang perlu dibandingkan
-  manusia; tidak ada jalur bergantung pada ketelitian pengguna.
-- `s` hilang (tautan tanpa fragmen, fragmen rusak, rahasia bukan 32 byte
-  base64url) → perangkat baru menunjukkan "tautan tidak lengkap" dan tombol
-  submit mati; perangkat lama menolak approve.
+all bytes are counted canonical.
+- Legacy devices verify tags with that token's `s` **before**
+  approve; approve button is locked and `sendHistoryArchive` recalculates tags
+  right before sealing `K` (fail-closed: no `presign`, no
+  `ready`). The server only forwards `linkTag` and `linkToken`; he couldn't
+  create a tag for another key because it doesn't have `s`.
+- Server swapping `pqPublicKey` generated mismatched tags → no
+  no approval, no archive. There are no numbers to compare
+  human; no path depends on user precision.
+- `s` missing (link without fragment, broken fragment, secret not 32 bytes
+  base64url) → new device shows “incomplete link” and button
+  submit dead; old device refuses to approve.
 
-**Residual yang tersisa (jujur):**
+**Remaining residual (honest):**
 
-- Tag mengikat **kunci penerima arsip** dan token QR, bukan seluruh sesi.
-  `/login` masih mengirim password ke server untuk memverifikasi akun, jadi
-  server yang jahat tetap bisa mencoba membaca bundel kunci terenkripsi lewat
-  password itu. Mekanisme ini menutup pencurian arsip, bukan menggantikan
-  asumsi server-jujur-tapi-penasaran pada jalur password.
-- [SEC 2026-12-03] Bukti pembuat arsip sekarang ADA: perangkat lama
+- Tags bind **archive recipient key** and QR token, not the entire session.
+  `/login` still sends the password to the server to verify the account, so
+  A malicious server can still try to read the encrypted key bundle through
+  that password. This mechanism covers archive theft, not replaces it
+  server-honest-but-curious assumption on password path.
+- [SEC 2026-12-03] Proof of filing now EXISTS: legacy device
   menandatangani manifest `domain‖versi‖deviceId penerima‖size‖records‖digest`
-  dengan kunci identitas ML-DSA-65 (`PQ_V2_DOMAINS.HISTORY`), dan perangkat baru
-  memverifikasinya SEBELUM membuka `sealedKey` atau menulis satu baris
-  (`web/src/lib/historyArchiveSignature.ts`). Server wajib mencocokkan
-  `signingKeyV2` dengan kunci device pengunggah, jadi sesi tidak bisa mengaku
-  memakai kunci device lain.
-- [SEC 2026-12-03] Kunci penanda tangan diikat ke QR: perangkat lama menaruh
-  `k = BLAKE2b-256(signingKeyV2)` di fragmen (`/link?t=…#s=…&k=…`). Fragmen
-  tidak pernah dikirim ke server, jadi server tidak bisa menyajikan kunci
-  buatannya sendiri: kunci yang datang bersama arsip harus ber-hash sama dengan
-  pin itu (`verifyHistoryManifest(..., expectedSignerPin)`), dan pin disimpan
-  di perangkat baru agar percobaan ulang impor tetap memeriksanya.
-- Mengapa bukan KT: saat `approve`/login, identitas akun sudah dirotasi ke
-  kunci perangkat BARU, jadi KT pada saat impor hanya memuat kunci baru.
-  Membandingkan dengan entri lama butuh pencarian historis yang tidak disediakan
-  API KT. Pin QR adalah saluran luar-jalur yang sudah ada dan tidak bergantung
-  pada KT maupun ketersediaannya.
-- `s` hidup di riwayat browser perangkat baru (fragmen) sampai halaman
-  ditutup; siapa pun yang membaca riwayat itu bisa mengklaim tautan lebih dulu.
-  Itu sama dengan memegang QR fisik, dan tautan tetap butuh persetujuan
-  perangkat lama.
-- Server tetap bisa menahan `sealedKey`; tanpa `K` blob tidak berguna.
+with the ML-DSA-65 identity key (`PQ_V2_DOMAINS.HISTORY`), and a new device
+  verify it BEFORE opening `sealedKey` or writing a single line
+  (`web/src/lib/historyArchiveSignature.ts`). The server must match
+  `signingKeyV2` with the upload device lock, so the session cannot be acknowledged
+  use another device key.
+- [SEC 2026-12-03] Signer key tied to QR: legacy device put
+  `k = BLAKE2b-256(signingKeyV2)` in fragment (`/link?t=…#s=…&k=…`). Fragment
+  is never sent to the server, so the server cannot present the key
+  self-made: the key that comes with the archive must hash the same as
+  that pin (`verifyHistoryManifest(..., expectedSignerPin)`), and the pin is saved
+  on the new device to keep import retries checking.
+- Why not KT: when `approve`/login, the account identity has been rotated to
+  NEW device key, so KT at import only loads the new key.
+  Comparing with older entries requires historical lookup which is not provided
+  KT API. QR pins are existing, independent off-line channels
+  on KT and its availability.
+- `s` lives in the new device's browser history (fragment) until the page
+  closed; whoever reads that history can claim the link first.
+  It's the same as holding a physical QR, and the link still requires approval
+  old device.
+- The server can still hold `sealedKey`; without `K` the blob is useless.
 
-### 40.10.2 Tinjauan adversarial jalur relay & Redis (2026-10-30)
+### 40.10.2 Overview of relay path adversarial & Redis (2026-10-30)
 
-Pertanyaan yang diuji: bila relay realtime (`realtimeHandlers.ts` →
-`socket.io`/sidecar → `redisBridge.ts` pub/sub) atau isi Redis dibaca penyerang,
-apakah arsip riwayat bisa dibaca, dipalsukan, atau diputar ulang?
+Tested question: when realtime relay (`realtimeHandlers.ts` →
+`socket.io`/sidecar → `redisBridge.ts` pub/sub) or the contents of Redis are read by the attacker,
+Can historical archives be read, falsified or replayed?
 
-| Permukaan | Yang lewat | Mengapa tidak membuka arsip |
+| Surface | The passing | Why not open the archive |
 |---|---|---|
-| Relay, `auth:request_linking_qr` | token 32 byte acak (hex), TTL 300 s | token hanya untuk perangkat yang menampilkan QR (`emitEventToUser(..., deviceId)` membatasi ke device itu) |
-| Relay, `auth:linking_request` | `pendingId`, nama perangkat, `pqPublicKey`/`signingKeyV2`, `linkToken`, `linkTag` | kunci PUBLIK + MAC; `K` dan isi arsip tidak ada. `linkTag` tidak berguna tanpa `s` (tidak pernah ke server) |
-| Redis `linking_token:<token>` | `{userId, deviceId}` | ter-seal `sealAtRest`, dan token kedaluwarsa 5 menit |
-| Redis `link_history*` | pointer ter-seal `{size, digest, sealedKey, records, signature, signingKeyV2}` | `sealedKey` = ciphertext X-Wing ke perangkat baru; server bisa membukanya tetapi isinya tetap tidak bisa didekripsi. `signature`/`signingKeyV2` = ML-DSA pembuat arsip, diverifikasi klien |
-| R2 `link-history/<hmac>.nyxhist` | blob arsip | di-PUT/GET langsung dari klien lewat URL presigned; byte arsip **tidak pernah** melewati relay maupun proses API |
-| HTTP `download` | `sealedKey`, `records`, `signature`, `signerSigningKeyV2`, `deviceId` + URL GET 300 s | hanya untuk sesi perangkat itu (`req.deviceId`), nama state = `deviceId` sesi, bukan parameter request → tidak ada id yang bisa dienumerasi |
+| Relays, `auth:request_linking_qr` | random 32 byte token (hex), TTL 300 s | token only for devices that display QR (`emitEventToUser(..., deviceId)` limits to that device) |
+| Relays, `auth:linking_request` | `pendingId`, device name, `pqPublicKey`/`signingKeyV2`, `linkToken`, `linkTag` | PUBLIC key + MAC; `K` and archive contents are missing. `linkTag` is useless without `s` (never goes to server) |
+| Redis `linking_token:<token>` | `{userId, deviceId}` | sealed `sealAtRest`, and token expires 5 minutes |
+| Redis `link_history*` | sealed pointer `{size, digest, sealedKey, records, signature, signingKeyV2}` | `sealedKey` = X-Wing ciphertext to new devices; the server can open it but the contents still cannot be decrypted. `signature`/`signingKeyV2` = ML-DSA archiver, client verified |
+| R2 `link-history/<hmac>.nyxhist` | archive blob | PUT/GET directly from the client via presigned URL; archive bytes **never** pass through relays or API processes |
+| HTTP `download` | `sealedKey`, `records`, `signature`, `signerSigningKeyV2`, `deviceId` + URL GET 300 s | only for that device session (`req.deviceId`), state name = `deviceId` session, not request parameter → no enumerable id |
 
-Kesimpulan tinjauan (tidak ada perubahan kode yang diperlukan):
+Review conclusion (no code changes required):
 
-- **Baca:** tidak ada jalur yang membawa `K` ke server. Satu-satunya jalur yang
-  dulu bisa membocorkannya — server menukar `pqPublicKey` — sudah ditutup tag rahasia QR (§40.10.1)
-  (§40.10.1), dan `sendHistoryArchive` menghitung ulang kode dari kunci yang
-  benar-benar dipakai menyegel.
-- **Palsukan:** byte arsip diikat AEAD; klien memverifikasi `size` **dan**
-  `digest` sebelum kunci dibuka (`receiveLinkedHistory`), jadi substitusi isi
-  berakhir sebagai kegagalan, bukan data palsu. Server juga tidak bisa
-  mendaftarkan pointer untuk objek yang tidak ada: `ready` melakukan `HEAD`
-  (`checkHistoryObject`) dan object key-nya HMAC, bukan nama yang bisa ditebak.
-- **Enumerasi:** `pendingId` = UUID v4 (122 bit) dan `GET /link/status/:id`
-  publik hanya membuka `pending`/`approved`/`history`, tanpa identitas akun;
-  status arsip sendiri tidak pernah bisa dibaca lewat id perangkat lain.
-- **DoSing/menghilangkan:** server bisa menahan `download`, menghapus objek,
-  atau tidak meneruskan `pqPublicKey` (perangkat lama lalu tidak bisa menurunkan
-  kode → arsip tidak dikirim, dan perangkat baru hanya kehilangan riwayat).
-  Semuanya kehilangan ketersediaan, bukan kerahasiaan — dan semuanya terlihat
-  sebagai kegagalan di klien, bukan impor diam-diam yang berhasil.
+- **Read:** no path takes `K` to the server. The only path that
+  used to be able to leak it — server swapped `pqPublicKey` — closed QR secret tag (§40.10.1)
+  (§40.10.1), and `sendHistoryArchive` recalculates the code from that key
+  actually used to seal.
+- **Fake:** AEAD bound archive bytes; client verifies `size` **and**
+  `digest` before the lock is opened (`receiveLinkedHistory`), so substitute the contents
+  ends up as a failure, not fake data. The server can't either
+  registering a pointer to a non-existent object: `ready` commits `HEAD`
+  (`checkHistoryObject`) and the object key is HMAC, not a predictable name.
+- **Enumeration:** `pendingId` = UUID v4 (122 bit) and `GET /link/status/:id`
+  public only opens `pending`/`approved`/`history`, without account identity;
+  the archive status itself can never be read via another device ID.
+- **DoSing/removing:** the server can hold `download`, delete objects,
+  or don't forward `pqPublicKey` (old device then can't downgrade
+  code → archive is not sent, and the new device only loses history).
+  Everything loses availability, not confidentiality — and it's all visible
+  as a failure at the client, not a successful silent import.
 
-**Residual baru yang tercatat di sini (belum ditutup):** server yang jahat dan
-menyimpan salinan `sealedKey` + objek dari tautan **sebelumnya ke perangkat yang
-sama** bisa memutar ulang arsip lama itu (object key deterministik per device,
-`sealedKey` lama juga masih bisa disimpan). Isinya asli — dibuat perangkat lama
-yang sah — jadi yang bisa dicapai hanyalah **rollback riwayat** ke snapshot
-lebih tua, bukan pemalsuan atau pembacaan. Menutupnya butuh nonce per tautan di
-dalam AAD arsip (atau penghitung yang dikomit server) dan itu perubahan format;
-belum dikerjakan.
+**New residuals logged here (not yet closed):** malicious servers and
+saves a copy of the `sealedKey` + object from the previous **link to the device
+Same** can play back the old archive (deterministic object key per device,
+The old `sealedKey` can also still be saved). The contents are original — made on old devices
+valid — so all that can be achieved is **rollback history** to the snapshot
+older, not a forgery or read. Closing it requires a nonce per link in
+in AAD archive (or server committed counter) and it changes format;
+not done.
 
 ---
 
-## 40.11 Yang tidak ikut (dan mengapa bukan "seperti Signal")
+## 40.11 The opt-outs (and why it's not "like Signal")
 
-Signal mentransfer **seluruh database** saat link karena identitasnya dibagi
-antar perangkat (multi-device, identity yang sama, sesi bisa dilanjutkan di
-perangkat mana pun). NYX sengaja berbeda: link = identitas **baru**, satu sesi
-aktif. Menyalin state kripto karena itu bukan hanya tidak perlu, tetapi salah:
-state itu terikat ke private key yang tidak ikut pindah.
+Signal transfers **entire database** on link because identity is shared
+between devices (multi-device, same identity, session can be continued on
+any device). NYX is intentionally different: link = **new** identity, one session
+active. Copying crypto state is therefore not only unnecessary, but wrong:
+The state is bound to a private key that does not move.
 
-| Tidak ikut | Alasan |
+| Not participating | Reason |
 |---|---|
-| `identityKeys`, `preKeys`, `sessionKeys`, `ratchetSessions`, `pqDrSessionsV2` | Terikat identitas baru; menyalinnya membuat state yang tidak bisa dipakai dan membingungkan `PROTOCOL_RESET` |
-| `groupKeys`, `groupSenderStates`, `groupReceiverStates`, `groupSkippedKeys` | Ditujukan ke `deviceKey` lama; pesan grup **baru** datang lewat distribusi ke kunci baru |
-| `messageKeys`, `skippedKeys` | Hanya untuk mendekripsi ciphertext; isi sudah dibawa sebagai plaintext-di-dalam-`K` |
-| `kvStore` | Preferensi lokal perangkat (tema, auto-unlock, state KT/gossip) — bukan riwayat |
-| `storyKeys`/story | Ephemeral (24 jam); memindahkannya menghidupkan konten yang seharusnya mati |
-| `offlineQueue`, `pendingHeaders` | Antrean kirim milik perangkat lama; membawanya = mengirim ulang pesan |
-| `profileCache` | Bisa diambil ulang dari server; ikut membawa blob profil yang disegel kunci lama |
+| `identityKeys`, `preKeys`, `sessionKeys`, `ratchetSessions`, `pqDrSessionsV2` | Bound to a new identity; copying it creates an unusable and confusing state `PROTOCOL_RESET` |
+| `groupKeys`, `groupSenderStates`, `groupReceiverStates`, `groupSkippedKeys` | Addressed to old `deviceKey`; **new** group messages arrive via distribution to new key |
+| `messageKeys`, `skippedKeys` | Just to decrypt ciphertext; content has been carried as plaintext-inside-`K` |
+| `kvStore` | Device local preferences (theme, auto-unlock, state KT/gossip) — not history |
+| `storyKeys`/story | Ephemeral (24 hours); moving it turns on content that would otherwise be dead |
+| `offlineQueue`, `pendingHeaders` | The send queue belongs to the old device; bring it = resend message |
+| `profileCache` | Can be re-fetched from the server; bring along the profile blob sealed with the old key |
 
 ---
 
-## 40.12 Rencana fase, file, dan gate
+## 40.12 Phase, file, and gate plans
 
-### Fase 0 — pembuka jalan (tanpa data) — **LANDED**
-- `server/src/routes/auth.ts`: `auth:linking_request` mengirim `pqPublicKey`
-  (tanpa ini kunci arsip tidak bisa diseal ke perangkat baru).
+### Phase 0 — road opening (no data) — **LANDED**
+- `server/src/routes/auth.ts`: `auth:linking_request` sends `pqPublicKey`
+  (without this the archive key cannot be sealed to the new device).
 - `GET /link/status/:id` + `approve {expectHistory}`: field `history`
   (`none|preparing|ready`).
-- Test: `server/tests/deviceLinking.test.ts` (payload memuat `pqPublicKey`).
+- Test: `server/tests/deviceLinking.test.ts` (payload contains `pqPublicKey`).
 
-### Fase 1 — transport & kunci (payload: kontak + percakapan) — **LANDED**
-- `server/src/utils/linkHistory.ts` (state machine murni di atas
-  `LinkingStore`/`LinkingSealer`) + `linkHistoryObject.ts` (kunci HMAC, kuota,
+### Phase 1 — transport & key (payload: contacts + conversations) — **LANDED**
+- `server/src/utils/linkHistory.ts` (pure state machine above
+  `LinkingStore`/`LinkingSealer`) + `linkHistoryObject.ts` (HMAC key, quota,
   clamp TTL).
-- `server/src/routes/linkHistory.ts` (7 endpoint, termasuk `abort` dan `limits`) dipasang di
-  `app.ts` di belakang `LINK_HISTORY_ENABLED`.
+- `server/src/routes/linkHistory.ts` (7 endpoints, including `abort` and `limits`) installed in
+  `app.ts` behind `LINK_HISTORY_ENABLED`.
 - `web/src/lib/linkHistoryClient.ts` (REST + seal/open + unggah/unduh),
-  `linkHistoryExport.ts`/`linkHistoryImport.ts` dengan tabel tahap 1.
-- `LinkDeviceModal` (centang + progres unggah) dan fase `importing` di
-  `LinkDevicePage`; kunci i18n di **4 bahasa** (`en/es/id/pt-BR`).
-- Gate: `server/tests/linkHistory.test.ts` (13 kasus) +
-  `web/src/lib/__tests__/linkHistory.test.ts` (6 kasus) + e2e
-  `web/e2e/deviceLinking.spec.ts` (kontak benar-benar sampai ke perangkat baru,
-  state server `none` setelah impor).
+`linkHistoryExport.ts`/`linkHistoryImport.ts` with stage 1 table.
+- `LinkDeviceModal` (tick + upload progress) and `importing` phase in
+  `LinkDevicePage`; i18n key in **4 languages** (`en/es/id/pt-BR`).
+- Gate: `server/tests/linkHistory.test.ts` (13 cases) +
+  `web/src/lib/__tests__/linkHistory.test.ts` (6 cases) + e2e
+  `web/e2e/deviceLinking.spec.ts` (contact actually reaches the new device,
+  server state `none` after import).
 
-Bukti e2e 2026-10-29: perangkat lama menyemai satu kontak → link → arsip
-terunggah → perangkat baru membacanya dengan kunci vault identitas baru →
-`GET /api/auth/link/history` menjadi `none`.
+Evidence e2e 2026-10-29: old device seeds one contact → link → archive
+uploaded → new device reads it with new identity vault key →
+`GET /api/auth/link/history` becomes `none`.
 
-### Fase 2 — pesan & progres — **LANDED**
-- `decodeMessageRecord` diekstrak di `shadowVaultDb.ts`; `getMessagesForExport()`
-  membuang pesan kedaluwarsa, view-once, dan `waiting_for_key`, serta
-  mengosongkan `statuses` (tidak ada receipt palsu saat impor).
-- Impor menulis pesan per batch 250 lewat `upsertMessages` dan melaporkan
-  `{frame, totalFrames, messages}` ke UI (`auth:link.import_progress`, 4 bahasa).
-  Sejak 2026-10-30 **semua** frame divalidasi (penanda `k` + nama tabel) sebelum
-  tulisan pertama, sehingga frame terakhir yang cacat tidak meninggalkan baris
-  parsial; dikunci `linkHistory.test.ts` (batch 1 + frame akhir bermarker salah).
-- `pushContactBundle()` setelah impor + `loadConversations()` supaya percakapan
-  hasil impor langsung muncul di sidebar.
-- Gate: `web/src/lib/__tests__/linkHistoryMessages.test.ts` (proyeksi pesan) +
-  kasus batch/progres di `linkHistory.test.ts`; e2e memperluas
-  `web/e2e/deviceLinking.spec.ts` (3 pesan lama → link → perangkat baru membaca
-  ulang ketiganya lewat `getMessagesByConversation`, kontak muncul,
-  `GET /history` → `none`). Spec terpisah `linkHistory.spec.ts` tidak dibuat:
-  alur QR + approve sudah mahal, dan menambah context kedua di spec yang sama
-  menjaga satu perjalanan pengguna.
-- Percobaan ulang: `web/src/lib/linkHistoryRetry.ts` + tombol di
-  `SessionManagerPage` + effect app start di `App.tsx`; tes
-  `web/src/lib/__tests__/linkHistoryRetry.test.ts` (7 kasus: tanpa penanda tidak
-  menyentuh server, sukses/expired membersihkan penanda, gagal
-  mempertahankannya, dua panggilan bersamaan = satu unduhan, auto attempt sekali
+### Phase 2 — messages & progress — **LANDED**
+- `decodeMessageRecord` extracted in `shadowVaultDb.ts`; `getMessagesForExport()`
+  discard expired, view-once, and `waiting_for_key` messages, as well
+  empty `statuses` (no fake receipts when importing).
+- Import write messages per batch of 250 via `upsertMessages` and report
+  `{frame, totalFrames, messages}` to UI (`auth:link.import_progress`, 4 languages).
+  Since 2026-10-30 **all** frames are validated (marker `k` + table name) before
+  first text, so that the final frame is deformed and does not leave a line
+  partial; locked `linkHistory.test.ts` (batch 1 + wrong marked end frame).
+- `pushContactBundle()` after import + `loadConversations()` for conversation
+  Import results immediately appear in the sidebar.
+- Gate: `web/src/lib/__tests__/linkHistoryMessages.test.ts` (message projection) +
+  batch/progress case in `linkHistory.test.ts`; e2e expands
+  `web/e2e/deviceLinking.spec.ts` (3 old messages → link → new device reading
+  repeat all three via `getMessagesByConversation`, contacts appear,
+  `GET /history` → `none`). Separate spec `linkHistory.spec.ts` not created:
+  The QR + approve flow is already expensive, and adds a second context in the same spec
+  maintain a single user journey.
+- Retry: `web/src/lib/linkHistoryRetry.ts` + on button
+  `SessionManagerPage` + effect app start on `App.tsx`; test
+`web/src/lib/__tests__/linkHistoryRetry.test.ts` (7 cases: no marker no
+  touches server, success/expired clears marker, fails
+  maintain it, two simultaneous calls = one download, auto attempt once
   per app start).
-- Belum: benchmark 10k pesan.
+- Not yet: 10k message benchmark.
 
-### Fase 3 — operasional & bukti — **SEBAGIAN LANDED (2026-10-30)**
-- `metrics.ts` (`LINK_HISTORY_OPS`) + kenaikan di 5 op + alarm
+### Phase 3 — operational & evidence — **PARTIALLY LANDED (2026-10-30)**
+- `metrics.ts` (`LINK_HISTORY_OPS`) + increment at 5 op + alarm
   `NyxLinkHistoryConsumeFailing` + drill `tests.yml` — **LANDED** (§40.6).
-- `LINK_HISTORY_ENABLED` sudah ada di `.env.example` dan dijaga
-  `server/tests/envExample.test.ts` (bagian Fase 1).
-- Benchmark 10k pesan (pola `backupBench`) — **LANDED**: harness
+- `LINK_HISTORY_ENABLED` is already in `.env.example` and is being guarded
+  `server/tests/envExample.test.ts` (Phase 1 section).
+- Benchmark 10k messages (pattern `backupBench`) — **LANDED**: harness
   `web/src/lib/linkHistoryBench.ts` + runner `linkHistoryBench.test.ts`
-  (`bench:linkhistory`), angka dicatat di §40.7.
-- Paginasi `seq` setelah impor — **LANDED**: `olderPageCursor`
-  (`web/src/utils/messageOrder.ts`) dipakai `loadPreviousMessages`,
+(`bench:linkhistory`), figure noted in §40.7.
+- Pagination `seq` after import — **LANDED**: `olderPageCursor`
+  (`web/src/utils/messageOrder.ts`) is used `loadPreviousMessages`,
   dikunci `web/src/lib/__tests__/linkHistoryPagination.test.ts`.
-- **BELUM:** e2e pesan grup setelah link (§40.13 poin 1). Bukan karena kode
-  dinyatakan benar, tetapi karena belum ada run yang sah: E2E di mesin ini
-  harus dijalankan terhadap API lokal (`docs/11` §11.2 — `VITE_API_URL` absolut
-  di `web/.env` dulu mengarahkan suite ke API produksi; sekarang dipaksa
-  relatif oleh `playwright.config.ts`).
+- **NOT:** e2e group message after link (§40.13 point 1). Not because of the code
+  declared correct, but because there has been no valid run: E2E on this machine
+  must be run against a local API (`docs/11` §11.2 — `VITE_API_URL` absolute
+  in `web/.env` used to point the suite to the production API; now forced
+  relative by `playwright.config.ts`).
 
-### Gate kualitas (sama dengan aturan repo)
+### Quality gate (same as repo rules)
 - `npx tsc --noEmit` server & web, `pnpm -r --if-present run test`, `pnpm run lint`
   (oxlint, 0 error), `npx oxlint <file> --report-unused-disable-directives`.
-- Fuzz: penanda `k` menyentuh `readBackupChunk` → jalankan
+- Fuzz: marker `k` touches `readBackupChunk` → execute
   `pnpm --filter nyx-web run fuzz:parsers`.
 
 ---
 
-## 40.13 Pertanyaan terbuka (butuh keputusan sebelum Fase 2)
+## 40.13 Open question (requires decision before Phase 2)
 
-1. **Pesan grup setelah link — BELUM TERVERIFIKASI (masih terbuka).**
-   Distribusi sender-key ditujukan ke `deviceKey`; setelah link kuncinya baru.
-   E2E dua klien (kirim ke grup setelah link, peer lama harus membaca) belum
-   pernah berjalan terhadap stack lokal yang benar, jadi tidak ada klaim
-   "bekerja" di dokumen ini. Yang diketahui dari pembacaan kode: perangkat hasil
-   link bisa mengirim ke grup hanya bila ia punya **metadata grup ter-dekripsi**
-   (pseudonymMap + peta token) — dan satu-satunya sumbernya adalah arsip ini
-   (`conversations.decryptedMetadata` ikut diekspor dan ditulis ulang oleh
-   `saveConversation`). Kalau impor riwayat gagal/dilewati, klien menolak
-   mengirim dengan `Pseudonym pengirim grup tidak tersedia … metadata grup
-   v2/v3 belum ter-dekripsi`; itu perilaku yang benar, tetapi UX-nya perlu
-   dilihat. Saat menjalankan e2e-nya: pastikan API lokal (§11.2), bukan API
+1. **Group message after link — NOT VERIFIED (still open).**
+   The distribution sender-key is addressed to `deviceKey`; after the new key link.
+   E2E two clients (send to the group after the link, the old peer must read) yet
+   never run against the correct local stack, so no claims
+   "work" in this document. What is known from reading the code: yield device
+   a link can send to a group only if it has **decrypted group metadata**
+   (pseudonymMap + token map) — and the only source is this archive
+   (`conversations.decryptedMetadata` co-exported and rewritten by
+   `saveConversation`). If the history import fails/is skipped, the client refuses
+   sending with `Group sender pseudonym not available … group metadata v2/v3 undecrypted`; that's the right behavior, but the UX is necessary
+   seen. When running its e2e: make sure the API is local (§11.2), not the API
    produksi.
-2. **`seq` impor — TERJAWAB.** Nomor urut server tetap valid untuk akun yang
-   sama. `olderPageCursor` (`web/src/utils/messageOrder.ts`) memilih `seq` pesan
-   **tertua** yang dimiliki (fallback `createdAt` hanya untuk baris legacy) dan
-   `loadPreviousMessages` mengirimnya sebagai `?before=<seq>`; test
+2. **`seq` import — RESPONDED.** The server sequence number remains valid for the account
+   same. `olderPageCursor` (`web/src/utils/messageOrder.ts`) selects `seq` message
+   **oldest** owned (fallback `createdAt` only for legacy lines) and
+   `loadPreviousMessages` sends it as `?before=<seq>`; test
    `web/src/lib/__tests__/linkHistoryPagination.test.ts` mengimpor arsip nyata
-   lalu memaginasi 60 pesan lebih lama: tidak ada duplikat, tidak ada lompatan,
-   berhenti saat `nextCursor` null.
-3. **Kontak.** Apakah `pushContactBundle()` setelah impor cukup, atau bundle di
-   server perlu ditandai "milik identitas X" agar perangkat lain tahu kapan
-   harus mengabaikannya? (Rekomendasi: cukup push; penanda baru jika muncul
-   kasus nyata.)
-4. **View-once.** Diputuskan: **tidak ditransfer sama sekali** (bukan tombstone)
-   — memindahkannya menghidupkan konten yang sudah "terbakar", dan tombstone
-   tanpa konteks hanya membingungkan. Lihat filter di `getMessagesForExport()`.
-5. **Rentang/pilihan.** Ekspor penuh bisa melebihi kuota FREE. Opsi Fase 3:
-   ekspor hanya N bulan terakhir atau percakapan terpilih, dengan pratinjau
-   ukuran sebelum unggah.
-6. **Retensi objek.** 30 menit cukup untuk satu impor, tetapi pengguna dengan
-   jaringan buruk mungkin butuh lebih. Alternatif: 2 jam + lifecycle 6 jam,
-   dengan biaya penyimpanan sementara yang lebih besar.
+then paginates 60 more messages: no duplicates, no skips,
+   stops when `nextCursor` is null.
+3. **Contact.** Is `pushContactBundle()` after import enough, or bundle in
+   the server needs to be marked "belongs to identity X" so that other devices know when
+   should I ignore it? (Recommendation: just push; new bookmark if it appears
+   real case.)
+4. **View-once.** Disconnected: **not transferred at all** (not tombstone)
+   — moving it animates already “burned” content, and tombstones
+   without context it's just confusing. View filters in `getMessagesForExport()`.
+5. **Range/options.** Full exports can exceed the FREE quota. Phase 3 Options:
+   export only the last N months or selected conversations, with preview
+   size before uploading.
+6. **Object retention.** 30 minutes is enough for one import, but users with
+   bad network may need more. Alternative: 2 hours + 6 hour lifecycle,
+   with greater temporary storage costs.

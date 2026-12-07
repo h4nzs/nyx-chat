@@ -1,27 +1,27 @@
-# testdata — vektor auditor (fixture, bukan kode NYX)
+# testdata — auditor vector (fixture, not NYX code)
 
-`katie_test_vectors.pb` disalin **apa adanya** dari implementasi auditor referensi
+`katie_test_vectors.pb` is copied **as is** from the reference auditor implementation
 Signal:
 
 - repo: `github.com/signalapp/keytransparency-auditor`
-- berkas: `src/test/resources/org/signal/keytransparency/audit/katie_test_vectors.pb`
+- file: `src/test/resources/org/signal/keytransparency/audit/katie_test_vectors.pb`
 - SHA-256: `c97e0e93eaf0b8c6377da1108b96b886a85e31bf97a8c8917ba3f2ca334d6ecb`
-- lisensi: AGPL-3.0 (`LICENSE.key-transparency-auditor` di direktori ini)
+- license: AGPL-3.0 (`LICENSE.key-transparency-auditor` in this directory)
 
-Isinya adalah pesan protobuf `TestVectors` (proto: `src/test/proto/test_vector.proto`,
-dependensi `kt.AuditorUpdate` dari `key-transparency-server`) yang dihasilkan
-`cmd/generate-auditing-test-vectors` di repo `key-transparency-server`:
+Its contents are the message protobuf `TestVectors` (proto: `src/test/proto/test_vector.proto`,
+dependency `kt.AuditorUpdate` of `key-transparency-server`) is generated
+`cmd/generate-auditing-test-vectors` in repo `key-transparency-server`:
 
-- `should_fail` — lima rangkaian update yang **harus** ditolak auditor
-  (`newTree` bukan proof pertama, `newTree` untuk pohon tidak kosong,
-  `differentKey`/`sameKey` tidak cocok dengan root lama, `sameKey` untuk update palsu);
-- `should_succeed` — sepuluh update berurutan + root hash pohon log yang diharapkan
-  **setelah tiap update**;
-- `signature` — kunci auditor (PKCS#8), mode deployment, kunci publik layanan
-  (tanda tangan + VRF), ukuran pohon, timestamp, root, `signature_input`, dan tanda tangan.
+- `should_fail` — five sets of updates that auditors **should** reject
+  (`newTree` is not the first proof, `newTree` is for a non-empty tree,
+  `differentKey`/`sameKey` does not match old root, `sameKey` for fake updates);
+- `should_succeed` — ten sequential updates + expected root hash of log tree
+  **after each update**;
+- `signature` — auditor key (PKCS#8), deployment mode, service public key
+  (signature + VRF), tree size, timestamp, root, `signature_input`, and signature.
 
-`vectors_test.go` memverifikasi port Go di direktori induk terhadap berkas ini:
-port diterima pada `should_succeed` (termasuk root hash tiap langkah), ditolak pada
-kelima `should_fail`, dan tanda tangan tree head-nya cocok byte-per-byte.
+`vectors_test.go` verifies the Go port in the parent directory of this file:
+port accepted on `should_succeed` (including the root hash of each step), rejected on
+the fifth is `should_fail`, and its tree head signatures match byte-for-byte.
 
-Berkas ini **tidak** dipakai saat runtime; ia hanya fixture uji.
+This file is **not** used at runtime; it's just a test fixture.

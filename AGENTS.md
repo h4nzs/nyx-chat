@@ -2,6 +2,12 @@
 
 NYX: zero-knowledge post-quantum messenger. pnpm monorepo: `web` (React 19 + Vite 8), `server` (Express 5 + Prisma 7 + Redis bridge), `marketing` (Astro), `packages/shared` (`@nyx/shared`), `server/transport-sidecar` (Rust WebTransport).
 
+## Documentation and comment language
+
+- **Always write documentation, code comments, commit messages, and explanatory text in English**, regardless of the language the user uses in chat.
+- Code identifiers, API names, event names, and existing UI strings follow the code conventions; do not translate identifiers.
+- Existing docs were migrated to English on 2026-12-07. Every new document or edited section must be written in English.
+
 ## Commands that matter
 
 - **`@nyx/shared` is consumed from `dist/`** — after editing `packages/shared/src`, run `pnpm --filter @nyx/shared run build` BEFORE typechecking web/server or the changes are invisible.

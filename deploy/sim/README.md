@@ -1,37 +1,37 @@
-# `deploy/sim` — lingkungan simulasi penuh (staging-like) di satu host
+# `deploy/sim` — full simulation environment (staging-like) on a single host
 
-Stack ini menyalakan **semua** layanan NYX dengan topologi yang sama seperti
-deployment: web (Vite dev atau bundle produksi, lihat *Mode web* di bawah) di
+This stack powers **all** NYX services with the same topology as
+deployment: web (Vite dev or production bundle, see *Web mode* below) on
 belakang nginx, API, **relay WSS (`nyx-relay`)
-proses terpisah dan tiga relay OHTTP (satu jalur umum + satu per share PIR)**,
+separate process and three OHTTP relays (one common path + one per share PIR)**,
 sidecar WebTransport (QUIC/UDP), dua sidecar XOR-PIR, log KT v2 + auditor,
-Postgres, Redis, dan coturn. API
-dijalankan dengan `WSS_GATEWAY=relay`, jadi `/socket.io` benar-benar melewati
-container `relay` — bukan kebetulan masih dilayani API. Ini sengaja lebih maju
-dari default prod (`WSS_GATEWAY=api`): stack menguji **target cutover**, dan
-rollback prod tetap bisa kembali ke gateway in-API tanpa deploy ulang. Tujuannya:
-E2E Playwright dan uji manual memakai aplikasi
-nyata, bukan dev server dengan separuh layanan dimatikan.
+Postgres, Redis, and coturn. API
+run with `WSS_GATEWAY=relay`, so `/socket.io` actually goes through
+container `relay` — not coincidentally still API served. This is intentionally more advanced
+from default prod (`WSS_GATEWAY=api`): stack tests **target cutover**, and
+rollback prod can still return to the in-API gateway without redeploying. The goal:
+E2E Playwright and manual testing using the application
+real, not a dev server with half the services turned off.
 
 ```bash
-bash scripts/sim/up.sh        # build + nyalakan, cetak URL
-bash scripts/sim/smoke.sh     # cek setiap layanan + isolasi jaringan
-bash scripts/sim/down.sh      # hentikan (volume dipertahankan)
-bash scripts/sim/e2e.sh       # Playwright penuh terhadap stack
+bash scripts/sim/up.sh        # build + power on, print URL
+bash scripts/sim/smoke.sh     # check each service + network isolation
+bash scripts/sim/down.sh      # stop (volume maintained)
+bash scripts/sim/e2e.sh       # Playwright is full against the stack
 ```
 
-Aplikasi: <http://localhost:8080> (API same-origin di `/api`).
+Application: <http://localhost:8080> (same-origin API in `/api`).
 
-Kalau Anda memanggil compose sendiri (bukan lewat skrip), **wajib** menyertakan
+If you call compose yourself (not via script), it is **required** to include
 `--env-file .sim/env`:
 
 ```bash
 docker compose -f docker-compose.yml --env-file .sim/env ps
 ```
 
-Tanpa itu `${SIM_*}` jatuh ke default `not-for-prod` bawaan compose: JWT sidecar
-≠ JWT API, cert hash WebTransport kosong, kunci manifest PIR hilang, dan token
-admin PIR berbeda. Stack tetap "hidup", tetapi WebTransport/PIR diam-diam mati.
+Without it `${SIM_*}` falls to compose's default `not-for-prod`: JWT sidecar
+≠ JWT API, WebTransport cert hash is empty, missing PIR manifest key, and token
+PIR admin is different. The stack remains "alive", but WebTransport/PIR silently turns off.
 
 Profil split-origin (meniru `app.*` / `api.*` produksi, docs/10 §10.20):
 
@@ -40,57 +40,56 @@ SIM_SPLIT_ORIGIN=1 bash scripts/sim/up.sh   # app.localhost:8080, api.localhost:
 SIM_SPLIT_ORIGIN=1 bash scripts/sim/smoke.sh
 ```
 
-Di profil itu origin aplikasi **tidak** melayani `/api` (404); API absolut,
-CORS, `COOKIE_DOMAIN=localhost`, dan socket.io ke origin API (nginx → `relay`)
-ikut diuji. Suite E2E tetap same-origin (`localhost:8080`) karena global setup-nya
-memakai port itu.
+In that profile the application origin **doesn't** serve `/api` (404); absolute API,
+CORS, `COOKIE_DOMAIN=localhost`, and socket.io to origin API (nginx → `relay`)
+get tested. The E2E suite remains same-origin (`localhost:8080`) because of its global setup
+use that port.
 
 ## Mode web: `dev` vs `prod`
 
-Satu service `web`, dua image, dipilih lewat `SIM_WEB_MODE`:
+One service `web`, two images, selected via `SIM_WEB_MODE`:
 
 ```bash
 bash scripts/sim/up.sh                      # dev (default): Vite dev server
 SIM_WEB_MODE=prod bash scripts/sim/up.sh    # prod: vite build + nginx statis
 ```
 
-| Mode | Image | Isi | Untuk |
+| Fashion | Image | Contents | For |
 |---|---|---|---|
-| `dev` (default) | `nyx-sim-web:dev` | Vite dev server, `/src/...` bisa diimpor | `scripts/sim/e2e.sh`, debug cepat |
-| `prod` | `nyx-sim-web:prod` | `vite build` (minify/tree-shake), service worker, disajikan nginx | tes manual seperti pengguna sungguhan |
+| `dev` (default) | `nyx-sim-web:dev` | Vite dev server, `/src/...` can be imported | `scripts/sim/e2e.sh`, fast debug |
+| `prod` | `nyx-sim-web:prod` | `vite build` (minify/tree-shake), service worker, served nginx | manual test like real users |
 
-Image `prod` memakai nginx Alpine + `nginx-mod-http-brotli` supaya `.br` yang
-di-emit `vite-plugin-compression2` disajikan (`brotli_static`), bukan dikompres
-ulang dinamis oleh `edge` — entri JS ~25% lebih kecil. Image resmi
-`nginx:alpine` tidak punya modul itu.
+Image `prod` uses Alpine nginx + `nginx-mod-http-brotli` so that `.br`
+emitted `vite-plugin-compression2` is served (`brotli_static`), not compressed
+dynamic reset by `edge` — ~25% smaller JS entries. Official image
+`nginx:alpine` does not have that module.
 
-Keduanya mendengarkan port `5173` di jaringan Compose, jadi `nginx` `edge`
-tetap menembak `web:5173` tanpa tahu mode mana yang aktif. Nama image berbeda
-per mode supaya berganti mode tidak menimpa image lain.
+Both listen to port `5173` on the Compose network, so `nginx` `edge`
+keeps shooting `web:5173` without knowing which mode is active. The image name is different
+per mode so that changing modes does not overwrite other images.
 
-Di mode `prod` semua `VITE_*` **dibakar saat build** (build arg dari
-`docker-compose.yml`); `SIM_TRANSPORT_CERT_HASH` sudah tersedia karena `up.sh`
-menghitung pin sertifikat sebelum `build web`. Konsekuensi yang perlu diingat:
+In `prod` mode all `VITE_*` **burned during build** (build arg from
+`docker-compose.yml`); `SIM_TRANSPORT_CERT_HASH` is already available as `up.sh`
+calculate the certificate pin before `build web`. Consequences to keep in mind:
 
-- suite E2E **tidak bisa** memakai mode prod — spec mengimpor `/src/...`;
+- E2E suite **cannot** use prod mode — spec imports `/src/...`;
   `scripts/sim/e2e.sh` selalu memaksa `SIM_WEB_MODE=dev`;
-- service worker dari build prod bisa menyajikan aset lama setelah Anda
-  berganti mode/kode. Lakukan hard reload atau *Clear site data* di
-  DevTools saat berpindah dari prod ke dev (dan sebaliknya);
-- **state browser terikat ke akun, bukan ke stack.** Vault SQLite/IndexedDB
-  disegel dengan `masterSeed` akun. Kalau stack dibangun ulang (DB kosong)
-  atau Anda berganti mode/akun di origin yang sama, baris lama tidak bisa
-  didekripsi (`Kunci database SQLite tidak dapat dibuka`, `ciphertext cannot
-  be decrypted using that key`) dan pre-key bundle gagal diunggah. Sebelum
-  mendaftar akun baru, hapus site data `localhost:8080` (IndexedDB, OPFS,
-  localStorage, sessionStorage, service worker, cookie) atau pakai
+- service workers from build prod can serve assets long after you
+  change mode/code. Perform a hard reload or *Clear site data* on
+  DevTools when moving from prod to dev (and vice versa);
+- **browser state is bound to the account, not to the stack.** Vault SQLite/IndexedDB
+  sealed with account `masterSeed`. If the stack is rebuilt (DB is empty)
+  or you change mode/account on the same origin, the old line won't work
+decrypted (`Kunci database SQLite tidak dapat dibuka`, `ciphertext cannot be decrypted using that key`) and the pre-key bundle failed to upload. Before
+  register a new account, delete site data `localhost:8080` (IndexedDB, OPFS,
+  localStorage, sessionStorage, service worker, cookie) or use
   profil/incognito bersih.
 
 ## Host-group (mirip tier 5-host)
 
-Setiap service diberi label `nyx.host` yang menyatakan host perannya di
-`docs/43` §43.6.4. `smoke.sh` memeriksa label itu, jadi batas "auditor bukan di
-host log" dan "PIR A ≠ PIR B" tidak bisa hilang diam-diam saat compose diubah.
+Each service is labeled `nyx.host` which states its role in the host
+`docs/43` §43.6.4. `smoke.sh` checks that label, so the "auditor's limit is not in
+host log" and "PIR A ≠ PIR B" cannot disappear silently when compose is changed.
 
 | `nyx.host` | Service |
 |---|---|
@@ -100,153 +99,151 @@ host log" dan "PIR A ≠ PIR B" tidak bisa hilang diam-diam saat compose diubah.
 | `pir-a` | pir-a |
 | `pir-b-ops` | pir-b, kt-auditor, ohttp-relay-b |
 
-Semua tetap satu mesin Docker; label + asersi yang membuat pemisahannya nyata
-untuk keperluan uji. Yang benar-benar dipisah di stack ini: auditor tidak
-me-mount `ktdata` (hanya `ktauditor-key` + state), dan PIR A/B memakai volume
-shard masing-masing.
+Everything remains one Docker machine; label + assertion that makes the separation real
+for testing purposes. What's really separated in this stack: auditors don't
+mount `ktdata` (only `ktauditor-key` + state), and PIR A/B uses volume
+each shard.
 
-## Yang dibuat `up.sh`
+## Created `up.sh`
 
-| Artefak | Lokasi | Catatan |
+| Artifacts | Location | Notes |
 |---|---|---|
-| Rahasia acak | `.sim/env` (0600, gitignored) | DB, JWT/CSRF/CHAT, pepper, token internal OHTTP/PIR, TURN; kunci yang hilang dari env lama dilengkapi otomatis tanpa mengganti nilai yang sudah dipakai |
-| Kunci VAPID | `.sim/env` | dibuat sekali untuk server + `VITE_VAPID_PUBLIC_KEY`; push tetap nonaktif di build dev |
-| Kunci gateway OHTTP | `.sim/env` | P-256 **dan** X-Wing (hybrid), dibuat sekali; rotasi = hapus baris `OHTTP_*` lalu `up.sh` |
-| Kunci manifest PIR | `.sim/pir-keys/{a,b}.key` + `.sim/env` | ML-DSA-65 deterministik per peran (`a` dan `b` memakai kunci berbeda) |
-| Sertifikat WebTransport | volume `sidecar-certs` | Self-signed, hash di-pin ke build web |
-| Config + kunci KT v2 | volume `ktdata` | Dibuat `nyx-kt-v2-init`; **tidak** pernah lewat CI |
+| Random secret | `.sim/env` (0600, gitignored) | DB, JWT/CSRF/CHAT, pepper, internal token OHTTP/PIR, TURN; missing keys from old env autocomplete without replacing already used values ​​|
+| VAPID Key | `.sim/env` | created once for server + `VITE_VAPID_PUBLIC_KEY`; push remains disabled in dev build |
+| OHTTP gateway key | `.sim/env` | P-256 **and** X-Wing (hybrid), built once; rotation = delete row `OHTTP_*` then `up.sh` |
+| PIR manifest key | `.sim/pir-keys/{a,b}.key` + `.sim/env` | ML-DSA-65 deterministic per role (`a` and `b` use different keys) |
+| WebTransport Certificate | volume `sidecar-certs` | Self-signed, hash pinned to build web |
+| Config + KT v2 key | volume `ktdata` | Created `nyx-kt-v2-init`; **never** ever went through CI |
 
-Build pertama beberapa menit (Rust sidecar + PIR, Go KT, Node, Vite). Berikutnya
-memakai cache layer.
+First build a few minutes (Rust sidecar + PIR, Go KT, Node, Vite). Next using
+layer cache.
 
-Dua hal yang membuat build pertama tahan jaringan buruk (jangan dihapus):
+Two things that make the first build resistant to bad networks (don't remove them):
 
-- `pnpm install` di `Dockerfile.node` / `Dockerfile.web.{dev,prod}` memakai
-  `--trust-lockfile`. Tanpa itu pnpm memverifikasi ulang kebijakan
-  supply-chain untuk ~1400 entri lockfile dengan menembak metadata registry
-  satu per satu; di jaringan yang lambat ini berakhir
-  `ERR_PNPM_MINIMUM_RELEASEAGE_VIOLATION` setelah belasan menit walau lockfile
-  valid. Lockfile sudah diverifikasi `pnpm install` di host/CI.
-- Store pnpm ada di BuildKit cache mount (`id=pnpm-store`) yang dibagi keenam
-  service Node, jadi tarball diunduh sekali dan bertahan antar build
-  (`docker builder prune` menghapusnya).
+- `pnpm install` in `Dockerfile.node` / `Dockerfile.web.{dev,prod}` wear
+  `--trust-lockfile`. Without that pnpm reverifies the policy
+  supply-chain for ~1400 lockfile entries by shooting registry metadata
+  one by one; on a slow network this ends
+  `ERR_PNPM_MINIMUM_RELEASEAGE_VIOLATION` after dozens of minutes despite lockfile
+  valid. Lockfile has been verified `pnpm install` on host/CI.
+- The pnpm store is in the sixth shared BuildKit cache mount (`id=pnpm-store`).
+  service Node, so the tarball is downloaded once and persists between builds
+  (`docker builder prune` deleted it).
 
 
 ## Port
 
-| Port | Layanan | Eksposur |
+| Ports | Services | Exposure |
 |---|---|---|
 | 8080/tcp | nginx: web + `/api` + `/socket.io` + `/uploads` + `/api/ohttp/relay{,a,b}` | host |
-| 8081/tcp | nginx API-only (profil `SIM_SPLIT_ORIGIN=1`): `/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}` | host (hanya profil split) |
+| 8081/tcp | nginx API-only (profile `SIM_SPLIT_ORIGIN=1`): `/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}` | host (split profile only) |
 | 33333/udp | sidecar WebTransport | host |
 | 3478/udp + 49160–49200/udp | coturn | host (`network_mode: host`) |
-| 55432/tcp, 56379/tcp | Postgres/Redis | **hanya** override E2E, loopback |
-| 19464/tcp | exporter metrics API (`/metrics`) | **hanya** override E2E, loopback |
+| 55432/tcp, 56379/tcp | Postgres/Redis | **only** E2E override, loopback |
+| 19464/tcp | exporter metrics API (`/metrics`) | **only** E2E override, loopback |
 
-Postgres, Redis, PIR, KT, relay WSS, dan ketiga relay OHTTP tidak pernah
-dipublikasikan ke host pada `up.sh` biasa. Klien mencapai relay WSS lewat nginx
-`/socket.io`; port `4001`/`4100` hanya hidup di jaringan Compose.
+Postgres, Redis, PIR, KT, WSS relay, and all three OHTTP relays never
+published to the host on a regular `up.sh`. The client reaches the WSS relay via nginx
+`/socket.io`; ports `4001`/`4100` live only on the Compose network.
 
-## Batas jaringan
+## Network limits
 
 - `edge` — web, API, relay WSS, relay OHTTP umum/A/B, sidecar, coturn (ingress nginx).
 - `appnet` (internal) — API ↔ relay OHTTP ↔ PIR ↔ KT.
-- `data` (internal) — Postgres/Redis; hanya API, relay WSS, dan sidecar.
+- `data` (internal) — Postgres/Redis; only API, WSS relay, and sidecar.
 - `split` (profil `SIM_SPLIT_ORIGIN=1`) — nginx mengekspos dua server blok:
-  `app.localhost:8080` (web saja, `/api` 404) dan `api.localhost:8081`
+`app.localhost:8080` (web only, `/api` 404) and `api.localhost:8081`
   (`/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}`).
-- `e2e-publish` (bridge, non-internal) — **hanya** saat override E2E; dipakai
-  Postgres/Redis. Docker tidak mempublikasikan port container yang hanya
-  terhubung ke network `internal: true`, jadi tanpa network ini
-  `127.0.0.1:55432`/`56379` tidak pernah listening walau config compose benar.
+- `e2e-publish` (bridge, non-internal) — **only** when overriding E2E; used
+  Postgres/Redis. Docker does not publish container ports only
+  connected to network `internal: true`, so without this network
+  `127.0.0.1:55432`/`56379` never listens even though the compose config is correct.
 
-`smoke.sh` memeriksa bahwa container `web` **tidak** bisa me-resolve
-`postgres`/`redis`. Itu batas nyata, bukan sekadar nama jaringan.
+`smoke.sh` checks that container `web` **cannot** resolve
+`postgres`/`redis`. That's a real limit, not just a network name.
 
-## Perbedaan yang disengaja dari produksi
+## Intentional differences from production
 
-- **Default `web` adalah Vite dev server, bukan bundle produksi.** Suite E2E
-  mengimpor modul sumber (`await import('/src/lib/…')` di dalam
-  `page.evaluate`), jadi mode `dev` menjalankan `vite` dan nginx hanya
-  mem-proxy `/` ke `web:5173`. Konsekuensinya `VITE_*` dibaca saat start
-  (bukan dibakar), dan minify/tree-shake tidak diuji di stack — itu tugas
-  `vite build` + job `build` di CI. Untuk tes manual terhadap bundle
-  produksi, jalankan `SIM_WEB_MODE=prod bash scripts/sim/up.sh` (lihat
-  *Mode web*); yang tetap diuji stack adalah integrasi layanan nyata: API,
-  coturn, WebTransport, OHTTP, PIR, KT, dan isolasi jaringan.
-- **Sertifikat WebTransport self-signed dan di-pin.** Mode `dev` membaca
-  `VITE_TRANSPORT_CERT_HASH` saat start; mode `prod` membakarnya sebagai build
-  arg. Tanpa pin, browser menolak
-  QUIC self-signed. Deployment produksi sungguhan membiarkan variabel ini kosong
-  dan memakai sertifikat CA publik.
-- **nginx me-resolve upstream lewat DNS Docker** (`resolver 127.0.0.11` +
-  `proxy_pass` variabel). `docker compose up -d` yang hanya membuat ulang
-  `server`/`web` memberi IP baru; tanpa ini edge yang tidak ikut dibuat ulang
-  menembak IP lama dan seluruh stack tampak "API tidak siap" (502).
-- **`NODE_ENV=development` di API.** Halaman disajikan `http://localhost`;
-  cookie `secure` tidak akan terkirim. Selfhost produksi memakai TLS di edge.
-- **PIR klien hidup di E2E** (`SIM_PIR_CLIENT=1`). Override E2E mengubah cron
-  dirty dari 3 menit menjadi 5 detik (`PIR_DIRTY_REFRESH_CRON` di
-  `docker-compose.e2e.yml`), dan helper pencarian menunggu satu tick sebelum
-  mencari user baru. Uji manual memakai default 3 menit — tunggu ≤3 menit atau
-  jalankan `docker compose exec server pnpm exec tsx scripts/pir-snapshot.ts`.
-  Kedua share memakai relay OHTTP berbeda (`ohttp-relay-a`/`-b`), sesuai
-  docs/42 §42.7.
-- **Tidak ada R2, Turnstile, atau pembayaran.** Jalur itu membutuhkan
-  kredensial pihak ketiga; layanannya tetap boot dengan peringatan. VAPID lokal
-  dibuat `up.sh`, tetapi push tetap nonaktif di build dev (`isPushSupported()`),
-  jadi fitur push baru teruji di build produksi.
-- **Satu mesin, lima label host.** KT auditor, PIR B, dan relay OHTTP share B
-  berbagi label `pir-b-ops`; PIR A dan relay OHTTP share A terpisah. Itu
-  membuktikan batas volume/mount dan jaringan, bukan independensi organisasi —
-  operator yang sama tetap memegang semua host.
-- **Split-origin manual, bukan gate CI.** Profil `SIM_SPLIT_ORIGIN=1` menguji
-  CORS/cookie/absolute API URL dengan Chromium; ia tidak dijalankan suite E2E
-  (yang butuh one-origin untuk `global.setup.ts`). `*.localhost` dipetakan
-  Chromium, bukan semua resolver sistem — curl di `smoke.sh` memakai header
-  `Host` agar tidak bergantung pada DNS.
+- **Default `web` is Vite dev server, not production bundle.** Suite E2E import source module
+  (`await import('/src/lib/…')` inside `page.evaluate`), so `dev` mode runs `vite` and nginx
+  only proxies `/` to `web:5173`. consequently `VITE_*` is read at start (not burned), and
+  minify/tree-shake is not tested on the stack — it's a chore `vite build` + job `build` in
+  CI. For manual testing of bundles production, run `SIM_WEB_MODE=prod bash scripts/sim/up.sh`
+  (see *Web mode*); what remains to be tested on the stack is the integration of real
+  services: APIs, coturn, WebTransport, OHTTP, PIR, KT, and network isolation.
+- **WebTransport certificate is self-signed and pinned.** `dev` reading mode
+  `VITE_TRANSPORT_CERT_HASH` on start; `prod` mode burns it as a build
+  arg. Without a pin, the browser refuses
+  QUIC self-signed. Real production deployments leave this variable empty
+  and use a public CA certificate.
+- **nginx resolves upstream via Docker DNS** (`resolver 127.0.0.11` +
+  variable `proxy_pass`). `docker compose up -d` which is just a remake
+  `server`/`web` gives new IP; without this the edge is not regenerated
+  shot the old IP and the whole stack looked "API not ready" (502).
+- **`NODE_ENV=development` in API.** Page served `http://localhost`;
+  cookie `secure` will not be sent. Production selfhost uses TLS at the edge.
+- **PIR client is live on E2E** (`SIM_PIR_CLIENT=1`). E2E override changes cron
+  dirty from 3 minutes to 5 seconds (`PIR_DIRTY_REFRESH_CRON` in
+  `docker-compose.e2e.yml`), and the search helper waits one tick before looking
+  for new users. Manual test uses default 3 minutes — wait ≤3 minutes or run
+  `docker compose exec server pnpm exec tsx scripts/pir-snapshot.ts`. Both
+  shares use different OHTTP relays (`ohttp-relay-a`/`-b`), according to docs/42
+  §42.7.
+- **No R2, Turnstiles, or payouts.** The lane requires
+  third party credentials; the service keeps booting with a warning. Local VAPID
+  created `up.sh`, but push remains disabled in dev build (`isPushSupported()`),
+  so the new push feature was tested in the production build.
+- **One machine, five host labels.** KT auditor, PIR B, and share B OHTTP relay
+  shares label `pir-b-ops`; PIR A and OHTTP relay share A are separate. That
+  proves volume/mount and network limits, not organizational independence —
+  the same operator retains all hosts.
+- **Manual split-origin, not gate CI.** Profile `SIM_SPLIT_ORIGIN=1` tests
+  CORS/cookie/absolute API URL with Chromium; it does not run the E2E suite
+  (which requires one-origin for `global.setup.ts`). `*.localhost` is mapped
+  Chromium, not all system resolvers — curl on `smoke.sh` uses headers
+  `Host` to not depend on DNS.
 
 ## E2E
 
-`scripts/sim/e2e.sh` memakai `web/playwright.stack.config.ts`:
+`scripts/sim/e2e.sh` uses `web/playwright.stack.config.ts`:
 
 - project `chrome` (WebTransport/QUIC nyata), `workers: 1`;
-- tidak ada `webServer` — halaman dilayani Vite dev di container `web`
-  (nginx stack mem-proxy `/`); API, coturn, WebTransport, OHTTP, PIR, dan KT
-  adalah layanan nyata di jaringan Compose;
-- global setup tetap `web/e2e/global.setup.ts`; Postgres/Redis dipublikasikan
-  loopback lewat `deploy/sim/docker-compose.e2e.yml` karena
+- no `webServer` — page served Vite dev in container `web`
+  (nginx stack proxies `/`); API, coturn, WebTransport, OHTTP, PIR, and KT
+  is a real service on the Compose network;
+- global setup fixed `web/e2e/global.setup.ts`; Postgres/Redis published
+  loopback via `deploy/sim/docker-compose.e2e.yml` because
   `reset-test-env.ts` sengaja menolak host non-loopback;
-- himpunan spec sama dengan snapshot gate `chrome` (a11y/PIR/storage/opfsApp
-  punya stack sendiri), lalu `verify-required-tests.mjs --project chrome`
-  dijalankan.
-- `ohttp.spec.ts` **benar-benar berjalan** di sini, bukan skip: relay proses
-  terpisah, kunci P-256 + X-Wing, token internal relay → gateway yang sama di
-  kedua proses (`OHTTP_INTERNAL_TOKEN`), dan exporter metrics API dipublikasikan
-  di `127.0.0.1:19464` supaya counter tag klien bisa dibaca. Karena klien PIR
-  aktif, pencarian memakai dua relay share (`relay-a`/`relay-b`); relay umum
-  (`/api/ohttp/relay`) tetap dipakai jalur OHTTP lain. Kalau OHTTP mati di stack
-  ini, spec gagal (bukan skip) karena `NYX_STACK_BASE_URL` diset.
-- `PP_SYNC_REQUIRED=1` hanya di override E2E: gate Privacy Pass adalah
-  konfigurasi produk yang lebih ketat dari default build ini (docs/43 §43.14),
-  dan `up.sh` biasa membiarkannya kosong supaya perilaku manual = perilaku
-  produk. Di harness, `privacyPassSync.spec.ts` membuktikan sync tanpa bukti
-  ditolak 403 `PP_PROOF_REQUIRED` dan token sekali pakai diterima.
-- `OHTTP_TRUSTED_PROXIES` diisi rentang jaringan Docker (`172.16.0.0/12`) di
-  stack ini: nginx berada di jaringan container, bukan loopback, jadi tanpa itu
-  relay mengabaikan `CF-Connecting-IP` dan semua klien berbagi satu tag limiter.
-  Jangan pakai rentang selebar ini di host tanpa isolasi jaringan.
-- **`up.sh` menunggu setiap service siap**, bukan hanya `/health` API: server,
-  relay WSS, ketiga relay OHTTP, KT query/auditor, PIR A/B, sidecar, web, dan
-  edge. Kalau satu gagal, skrip mencetak log service itu dan keluar non-zero,
-  sehingga stack setengah hidup tidak lagi terlihat seperti sukses.
+- the spec set is the same as snapshot gate `chrome` (a11y/PIR/storage/opfsApp
+  has its own stack), then `verify-required-tests.mjs --project chrome`
+executed.
+- `ohttp.spec.ts` **actually runs** here, not skip: relay process
+  separate, P-256 + X-Wing key, internal token relay → same gateway in
+  both processes (`OHTTP_INTERNAL_TOKEN`), and the exporter metrics API are published
+  in `127.0.0.1:19464` so that the client counter tag can be read. Because PIR clients
+  active, search uses two share relays (`relay-a`/`relay-b`); general relay
+  (`/api/ohttp/relay`) is still used by another OHTTP line. If OHTTP dies on the stack
+  this, the spec fails (not skip) because `NYX_STACK_BASE_URL` is set.
+- `PP_SYNC_REQUIRED=1` is only overridden E2E: gate Privacy Pass is
+  stricter product configuration than this build default (docs/43 §43.14),
+  and `up.sh` used to leave it blank so that manual behavior = behavior
+  product. In the harness, `privacyPassSync.spec.ts` proves sync without proof
+  rejected 403 `PP_PROOF_REQUIRED` and single use token accepted.
+- `OHTTP_TRUSTED_PROXIES` filled Docker network range (`172.16.0.0/12`) in
+  this stack: nginx is in the container network, not loopback, so without it
+  relay ignores `CF-Connecting-IP` and all clients share one limiter tag.
+  Do not use a range this wide on a host without network isolation.
+- **`up.sh` waits for every service to be ready**, not just `/health` API: server,
+  WSS relay, three OHTTP relays, KT query/auditor, PIR A/B, sidecar, web, and
+edges. If one fails, the script prints that service's log and exits non-zero,
+  so a half-life stack no longer looks like success.
 
-Spec PIR tetap diuji job terpisah (`test:e2e:pir`) karena membutuhkan snapshot
-yang dibangun di tengah spec. Stack ini memverifikasi PIR di level layanan
-(`smoke.sh` + job cron internal), bukan lewat UI.
+The PIR spec is still tested on a separate job (`test:e2e:pir`) because it requires a snapshot
+which is built in the middle of the spec. This stack verifies the PIR at the service level
+(`smoke.sh` + internal cron job), not via UI.
 
 ## CI
 
-Job `e2e-stack` di `.github/workflows/ci.yml` menjalankan `scripts/sim/e2e.sh`
-di runner Linux: Docker Compose membangun seluruh image, menyalakan stack, lalu
-Playwright berjalan di host terhadap `http://localhost:8080`.
+Job `e2e-stack` in `.github/workflows/ci.yml` executes `scripts/sim/e2e.sh`
+in the Linux runner: Docker Compose builds the entire image, fires up the stack, then
+Playwright runs on the host against `http://localhost:8080`.

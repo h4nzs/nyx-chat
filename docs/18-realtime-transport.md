@@ -31,11 +31,11 @@ flowchart LR
 - Terminates WebTransport; **one user = one device** (a new session kicks the previous with `KICK` / "Logged in on another device").
 - **Server-initiated `KICK` (opcode `0x07`) is forwarded as a frame *before* the connection is closed** (payload intact: `{reason?, deviceId?}`) and only then torn down with "Kicked by server". The client maps that payload to the same device-scoped `force_logout` flow the WSS gateway uses (`SESSION_REVOKED`, session revoke, device kick, hardware mismatch → `auth:banned` when the payload carries only a `reason`). Without the frame the WT path could never log a revoked device out immediately — it only saw a generic disconnect reason.
 - Two auth paths: URL `?ticket=` JWT (HS256, 15 s) or the bidi AUTH frame.
-- **WSS fallback auth:** `handshake.auth.token` (access token di memori) selain
-  cookie `at`. Sejak 2026-10-25 jalur WSS selalu mengirim keduanya — cookie saja
-  tidak cukup ketika REST dan relay berada di subdomain berbeda dan cookie sesi
-  host-only (`docs/10` §10.20). `connect_error` dari gateway kini dicatat dan
-  menurunkan status koneksi klien (dulu sunyi, klien diam di `connecting`).
+- **WSS fallback auth:** `handshake.auth.token` (access token in memory) aside
+  cookie `at`. Since 2026-10-25 the WSS line always sends both — cookies only
+  not enough when REST and relay are on different subdomains and session cookies
+  host-only (`docs/10` §10.20). `connect_error` of the gateway is now logged and
+  lowers client connection state (used to be silent, client was silent at `connecting`).
 - **WSS fallback process:** `server/src/realtime/relay.ts` serves only
   `/socket.io` on loopback `:4001` when `WSS_GATEWAY=relay`. It runs on `core`
   beside the API (identity + Redis/Postgres trust boundary), never on `edge`;
@@ -61,7 +61,7 @@ flowchart LR
 
 - Signaling (SDP/ICE) is relayed through the transport (`WEBRTC_SIGNAL`/`WEBRTC_ICE`), wrapped in E2EE (`encryptCallSignal`). The server only pathfinds; media flows P2P.
 - `callStore.ts` manages call state (incoming/outgoing, video/audio, streams); `CallOverlay` is the UI.
-- TURN credentials come from `GET /api/keys/turn`: coturn self-host primer (`TURN_URLS` + `TURN_STATIC_AUTH_SECRET`, HMAC time-limited) → Cloudflare TURN → STUN milik operator (`ICE_STUN_URLS`) → 503/502. **Tidak ada** STUN pihak ketiga (Google STUN sudah dihapus, `docs/29` §5.7).
+- TURN credentials come from `GET /api/keys/turn`: coturn self-host primary (`TURN_URLS` + `TURN_STATIC_AUTH_SECRET`, HMAC time-limited) → Cloudflare TURN → carrier-owned STUN (`ICE_STUN_URLS`) → 503/502. **None** third party STUN (Google STUN has been removed, `docs/29` §5.7).
 
 ## 18.7 Push notifications
 

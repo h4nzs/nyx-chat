@@ -1,56 +1,57 @@
 # Pass 9 — Cakupan, metode, batasan
 
-Tanggal: 2026-11-02. Basis: `09bc7d04` **plus** satu perubahan working tree yang
-belum di-commit (`web/src/lib/__tests__/ktMonitoring.test.ts`: batas waktu tes
-naik ke 20 dtk, tanpa perubahan asersi). Laporan pass 1–8 dibaca lebih dulu.
+Date: 2026-11-02. Base: `09bc7d04` **plus** one working tree change
+not yet committed (`web/src/lib/__tests__/ktMonitoring.test.ts`: test timeout
+up to 20 sec, with no change in assertion). Pass reports 1–8 are read first.
 
-Pass 9 memprioritaskan:
+Pass 9 prioritizes:
 
-1. **verifikasi dua commit fix yang lahir dari pass 8** —
-   `0a8a2e2b` (N8-01…N8-04) dan `09bc7d04` (N5-01, N7-01);
-2. **mencari bug baru yang diperkenalkan fix itu**, terutama pada jalur yang
-   belum pernah dijalankan: route KT anonim + OHTTP tanpa token, dan arsip era
+1. **verify two commit fixes born from pass 8** —
+   `0a8a2e2b` (N8-01…N8-04) and `09bc7d04` (N5-01, N7-01);
+2. **look for new bugs that the fix introduces**, especially on paths
+   never run: anonymous KT route + tokenless OHTTP, and era archive
    braid v2;
-3. **fokus khusus: crypto worker & handshake** — arsip era SPQR dan KDF yang
-   dipakai state KT.
+3. **special focus: crypto workers & handshake** — SPQR and KDF era archives
+   KT state is used.
 
 ## Metode
 
-- Fix dibaca sebagai **diff**, lalu sebagai kode akhir; setiap klaim dipetakan ke
-  pemanggilnya (`fetchKtProofAnonymously` → route → limiter → tag; rotate →
-  arsip → `decryptSpqrMessage`; pin → `resolveConfig` → `commitKtConfigPin`).
-- Untuk klaim kripto, **dijalankan**, bukan disimpulkan:
-  - `crypto_kdf_derive_from_key` dipanggil dengan paket yang dipakai app
-    (`libsodium-wrappers@^0.8.4`) untuk bentuk yang benar dan untuk seed
-    berukuran salah;
-  - arsip era v2 diuji dengan **modul WASM sungguhan** dari `/tmp/era-probe`
-    (repo tidak disentuh): 2/3/5/10/20/40 pesan, plus urutan terbalik.
-- Satu hipotesis saya (state arsip harus dimajukan agar pesan kedua terbuka)
-  **terbantah oleh probe** dan dicatat sebagai Verified-OK, supaya pass
-  berikutnya tidak mengulanginya.
+- Fix reads as **diff**, then as final code; each claim is mapped to
+the caller (`fetchKtProofAnonymously` → route → limiter → tag; rotate →
+archive → `decryptSpqrMessage`; pins → `resolveConfig` →
+`commitKtConfigPin`).
+- For crypto claims, **executed**, not concluded:
+  - `crypto_kdf_derive_from_key` is called by the package the app uses
+    (`libsodium-wrappers@^0.8.4`) for correct form and for seed
+    wrong size;
+  - v2 era archive tested with **real WASM module** from `/tmp/era-probe`
+    (untouched repo): 2/3/5/10/20/40 messages, plus reverse order.
+- My one hypothesis (archive state must be advanced for the second message to open)
+  **refuted by probe** and recorded as Verified-OK, so it passes
+  the next one doesn't repeat it.
 
-## Yang dijalankan pada pass ini
+## Which is executed on this pass
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | **exit 0** |
 | `npx tsc --noEmit` (web) | **exit 0** |
 | `npx oxlint server/src web/src` | **0 error**, 229 warning |
 | `tsx --test` ktQuery + ohttp + rateLimitIdentity | **36/36 lulus** |
-| `vitest run` 5 berkas (ktSearchIndexKey, ktConfigPinScope, spqrEraArchive, spqrState, ktMonitoring) | **39/39 lulus** |
-| `vitest run` 10 berkas KT + Dexie + spqrMessagePath | **100/100 lulus** |
-| Probe KDF (bentuk benar) | 32 byte, deterministik, berbeda per seed |
+| `vitest run` 5 files (ktSearchIndexKey, ktConfigPinScope, spqrEraArchive, spqrState, ktMonitoring) | **39/39 pass** |
+| `vitest run` 10 KT file + Dexie + spqrMessagePath | **100/100 pass** |
+| KDF probe (correct shape) | 32 bytes, deterministic, different per seed |
 | Probe KDF (seed 64/16/31 byte) | **THREW** `invalid key length` |
-| Probe arsip era: 40 pesan + urutan terbalik | **semua key cocok** |
+| Era archive probe: 40 messages + reverse order | **all keys match** |
 
-## Yang TIDAK dijalankan (batasan)
+## What is NOT executed (limitations)
 
-- E2E Playwright/WebTransport, fuzz, 58 tes Go KT, drill DR/restore KT, DR
-  oracle, `cargo test` (sidecar maupun `packages/spqr-wasm`), seluruh suite
+- E2E Playwright/WebTransport, fuzz, 58 tests Go KT, drill DR/restore KT, DR
+  oracle, `cargo test` (both sidecar and `packages/spqr-wasm`), entire suite
   vitest web.
-- Dampak N9-01 dihitung dari kode (bucket 240/menit vs relay 120/menit), bukan
-  dari uji beban dengan OHTTP menyala.
-- N9-02 bergantung pada urutan hidrasi `useAuthStore`; urutan itu dibaca dari
-  kode, tidak dipicu di browser.
-- N9-03 (churn arsip) bergantung pada seberapa sering sesi X3DH baru lahir di
-  lapangan — tidak diukur.
+- The impact of N9-01 is calculated from the code (bucket 240/min vs relay 120/min), not
+  from a load test with OHTTP on.
+- N9-02 depends on the hydration sequence `useAuthStore`; that sequence is read from
+  code, is not triggered in the browser.
+- N9-03 (archive churn) depends on how often new X3DH sessions are born in
+  field — not measured.

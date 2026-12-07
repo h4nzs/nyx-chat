@@ -2,72 +2,71 @@
 
 ## 10.1 Topology (prod)
 
-Topologi produksi mengikuti **tier 5-host** `docs/43` §43.6.4. Kolom `Host`
-memakai nama/alamat WG mesh `10.44.0.0/24`; deployment satu host (VPS sekarang)
-tetap sah, tetapi itu setara tier 4-host dengan semua kompromi yang ditulis di
-§43.6.3 — bukan "topologi produksi yang benar".
+Production topology follows **tier 5-host** `docs/43` §43.6.4. Column `Host`
+use the name/address of WG mesh `10.44.0.0/24`; single host deployment (VPS now)
+remains legal, but it's the equivalent of a tier 4-host with all the compromises written in
+§43.6.3 — not "correct production topology".
 
 | Component | Host (tier 5) | Where | Notes |
 |---|---|---|---|
 | Web app | `core` `10.44.0.1` | `https://app.nyx-app.my.id` | Static build in `/var/www/nyx-web` (nginx) |
-| API | `core` `10.44.0.1` | `https://api.nyx-app.my.id` → `localhost:4000` | pm2 `nyx-api` (cluster); gateway WSS hanya ada di sini bila `WSS_GATEWAY=api` (default) |
-| Relay WSS | `core` `10.44.0.1` | `127.0.0.1:4001` (loopback) | pm2 `nyx-relay` (fork), gateway socket.io yang sama; ingress `/socket.io` dari nginx/cloudflared; kelas I, jadi **tidak** di `edge`; `WSS_GATEWAY=relay` memindahkan gateway ke sini (§10.10.0) |
+| API | `core` `10.44.0.1` | `https://api.nyx-app.my.id` → `localhost:4000` | pm2 `nyx-api` (cluster); The WSS gateway is only here when `WSS_GATEWAY=api` (default) |
+| WSS Relays | `core` `10.44.0.1` | `127.0.0.1:4001` (loopback) | pm2 `nyx-relay` (fork), same socket.io gateway; ingress `/socket.io` from nginx/cloudflared; class I, so **not** in `edge`; `WSS_GATEWAY=relay` move gateway here (§10.10.0) |
 | Marketing | `core` `10.44.0.1` | `https://nyx-app.my.id` | `/var/www/nyx-marketing` |
-| DB | `core` `10.44.0.1` | `127.0.0.1:5432/nyx_app` (user `nyx`) | Local PostgreSQL 18 (versi prod dari dump — `docs/28` §28.7); wajib satu host dengan API |
-| Redis | `core` `10.44.0.1` | `127.0.0.1:6379` (atau `10.44.0.1:6379` dari `edge`) | pub/sub bridge + caches; klien Rust tanpa TLS → WG + `requirepass` (§10.1.1) |
-| WebTransport | `edge` `10.44.0.2` | `https://rt.nyx-app.my.id:33333` | pm2 `nyx-sidecar` (Rust, satu fork) atau unit systemd; lihat §10.1.1 untuk Redis lintas-host |
-| Relay OHTTP | `edge` `10.44.0.2` | `127.0.0.1:4100` (proses terpisah) | unit `nyx-ohttp-relay` dikirim `deploy.yml` pada deployment satu host; di tier 5-host operator memasangnya di `edge`, dan gateway API ada di `10.44.0.1:4000` lewat WG (§10.1.1, §10.18) |
-| TURN (WebRTC) | `edge` `10.44.0.2` | coturn `:3478/udp+tcp`, `:5349/tls` + rentang relay | **primer** untuk kredensial `/api/keys/turn`; Cloudflare TURN hanya cadangan; prosesnya systemd = owner ops (§10.9) |
-| Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP baca), `:8088` (gRPC tulis), `:8087` (gRPC auditor) — loopback saja bila satu host | binary Go `nyx-kt-query-v2` + LevelDB miliknya — **satu-satunya** pemilik log KT sejak v1 pensiun (`docs/38`); binary + unit systemd dikirim `deploy.yml` (config + kunci log tetap owner ops, §10.15) |
-| Sidecar PIR A/B | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` di alamat WG masing-masing | binary `server/pir-sidecar`; **tidak** ikut `deploy.yml` — owner ops memasang unit `nyx-pir@.service` (§10.19); dua host terpisah adalah syarat privasi XOR-PIR |
-| Storage | (eksternal) | Cloudflare R2 | Encrypted blobs + arsip snapshot KT v2 (`kt-snapshots/`); kredensial hanya di proses server |
-| Observability | `pir-b-ops` `10.44.0.5` + agent di tiap host | NYX `127.0.0.1:9464`, sidecar `:9465`, log KT v2 `:9468`, auditor KT v2 `:9469`; Prometheus pusat `:9090` (remote-write receiver, loopback + izin WG agent); Alertmanager `:9093` + relay ntfy `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`; Grafana | exporter tetap loopback **per host**; agent me-remote-write ke `pir-b-ops` lewat WG (§10.1.2). Konfigurasi di-commit di `ops/`; pemasangan manual |
+| DB | `core` `10.44.0.1` | `127.0.0.1:5432/nyx_app` (user `nyx`) | Local PostgreSQL 18 (prod version of dump — `docs/28` §28.7); mandatory one host with API |
+| Redis | `core` `10.44.0.1` | `127.0.0.1:6379` (or `10.44.0.1:6379` from `edge`) | pub/sub bridge + caches; Rust client without TLS → WG + `requirepass` (§10.1.1) |
+| WebTransport | `edge` `10.44.0.2` | `https://rt.nyx-app.my.id:33333` | pm2 `nyx-sidecar` (Rust, one fork) or systemd unit; see §10.1.1 for cross-host Redis |
+| OHTTP Relays | `edge` `10.44.0.2` | `127.0.0.1:4100` (separate process) | unit `nyx-ohttp-relay` shipped `deploy.yml` on single-host deployment; in tier 5-host the operator installs it on `edge`, and the API gateway is on `10.44.0.1:4000` via WG (§10.1.1, §10.18) |
+| TURN (WebRTC) | `edge` `10.44.0.2` | coturn `:3478/udp+tcp`, `:5349/tls` + relay range | **primary** for credential `/api/keys/turn`; Cloudflare TURN is backup only; the process systemd = owner ops (§10.9) |
+| Key Transparency | `kt` `10.44.0.3` | `10.44.0.3:8089` (HTTP read), `:8088` (gRPC write), `:8087` (gRPC auditor) — loopback only if one host | his Go binary `nyx-kt-query-v2` + LevelDB — **the only** owner of KT logs since v1 was retired (`docs/38`); binary + systemd unit sent `deploy.yml` (config + fixed log key owner ops, §10.15) |
+| PIR A/B Sidecar | `pir-a` `10.44.0.4`, `pir-b-ops` `10.44.0.5` | `:9470` / `:9471` at their respective WG addresses | binary `server/pir-sidecar`; **not** included `deploy.yml` — owner ops installed unit `nyx-pir@.service` (§10.19); two separate hosts is a XOR-PIR | ​​privacy requirement
+| Storage | (external) | Cloudflare R2 | Encrypted blobs + KT v2 snapshot archive (`kt-snapshots/`); credentials only in the server process |
+| Observability | `pir-b-ops` `10.44.0.5` + agent on each host | NYX `127.0.0.1:9464`, sidecar `:9465`, KT v2 log `:9468`, KT v2 auditor `:9469`; Prometheus center `:9090` (remote-write receiver, loopback + WG agent permission); Alertmanager `:9093` + ntfy relay `:9095`; exporter node `:9100`, postgres `:9187`, redis `:9121`; Grafana | fixed exporter loopback **per host**; agent remote-writes to `pir-b-ops` via WG (§10.1.2). Configuration committed on `ops/`; manual installation |
 
-`deploy.yml` mengurus **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + unit systemd log/auditor KT v2, dan unit `nyx-ohttp-relay`** pada satu target VPS (relay di-restart hanya bila unitnya `enabled`); di tier 5-host hanya `core` yang dijangkau pipeline, sedangkan `edge`/`kt`/`pir-*` dipasang operator. Yang **tidak pernah** dikirim otomatis (owner ops, sinkron manual): `ops/nginx/nyx.conf` (§10.9), config + kunci log KT (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; confignya dibangkitkan `scripts/mesh/gen.sh`), dan `.env` (hanya disalin lokal di VPS).
+`deploy.yml` manages **web, marketing, `nyx-api`, `nyx-relay`, `nyx-sidecar`, binary + systemd log/auditor KT v2 units, and `nyx-ohttp-relay`** units on one VPS target (the relay is restarted only when the unit is `enabled`); in tier 5-host only `core` is reached by the pipeline, while `edge`/`kt`/`pir-*` is installed by the operator. What **never** gets sent automatically (owner ops, manual sync): `ops/nginx/nyx.conf` (§10.9), config + KT log key (§10.15), coturn, `ops/prometheus` + `ops/grafana` (§10.12), sysctl/PostgreSQL/Redis (§10.11), WireGuard/nftables (§10.1.1; config generated `scripts/mesh/gen.sh`), and `.env` (only copied locally on VPS).
 
-Host dev/staging saat ini: Debian 13, 4 core / 8GB RAM / 4GB swap. **Spesifikasi host bukan batasan desain**: angka di §10.11 adalah default satu host gabungan (tier 4), bukan plafon. Prinsip `docs/26` §26.9 tetap: kapasitas dipakai untuk fitur privasi, bukan bloat.
+Current dev/staging host: Debian 13, 4 cores / 8GB RAM / 4GB swap. **Host specifications are not design limitations**: the numbers in §10.11 are the default of one combined host (tier 4), not the ceiling. The principle of `docs/26` §26.9 remains: capacity is used for privacy features, not bloat.
 
 ### 10.1.1 Interkoneksi privat (WireGuard + firewall per host)
 
-Tidak ada layanan internal yang boleh mendengar di internet. Satu-satunya link
-antar-host adalah **WireGuard** `wg0` (mesh `10.44.0.0/24`, satu `/32` per host,
-`ListenPort=51820/udp` hanya menerima alamat publik peer). Di atas link itu,
-tetap berlaku autentikasi aplikasi: Redis `requirepass`, token internal OHTTP,
-dan token admin PIR. Port publik per host hanya yang tercantum di §10.1; sisanya
+No internal services should listen on the internet. The only link
+inter-host is **WireGuard** `wg0` (mesh `10.44.0.0/24`, one `/32` per host,
+`ListenPort=51820/udp` only accepts the peer's public address). Above that link,
+persist application authentication: Redis `requirepass`, OHTTP internal token,
+and PIR admin token. Public ports per host are only those listed in §10.1; the rest
 default-deny.
 
-| Link | Protokol / port | Enkripsi | Izin firewall |
+| Links | Protocol / port | Encryption | Firewall permissions |
 |---|---|---|---|
-| klien → `core` | HTTPS/WSS 443 (tunnel) | TLS | publik |
-| klien → `edge` | QUIC 33333/udp, TURN 3478 tcp+udp, 5349/tcp, rentang relay | DTLS/TLS | publik (hanya di `edge`) |
-| `edge` → `core` | Redis 6379, gateway OHTTP `:4000/api/ohttp/gateway`, rate-limit/presence | WG (Redis plaintext di dalamnya) | `wg0` dari `10.44.0.2` saja |
-| `core` → `kt` | HTTP `:8089` (baca), gRPC `:8088` (tulis) | WG | `wg0` dari `10.44.0.1` |
-| `pir-b-ops` (auditor) → `kt` | gRPC `:8087` (`SetAuditorHead`), HTTP `:8089` (`Audit`/`TreeSize`) | WG | `wg0` dari `10.44.0.5` |
-| `core` → `pir-a`/`pir-b` | HTTP `:9470`/`:9471` (`/query`, `/admin/rebuild`) | WG + token admin | `wg0` dari `10.44.0.1` |
-| agent → `pir-b-ops` | remote-write `:9090/api/v1/write` | WG | `wg0` dari `10.44.0.1`–`.4` |
+| client → `core` | HTTPS/WSS 443 (tunnel) | TLS | public |
+| client → `edge` | QUIC 33333/udp, TURN 3478 tcp+udp, 5349/tcp, range relay | DTLS/TLS | public (only on `edge`) |
+| `edge` → `core` | Redis 6379, OHTTP gateway `:4000/api/ohttp/gateway`, rate-limit/presence | WG (Redis plaintext inside) | `wg0` from `10.44.0.2` only |
+| `core` → `kt` | HTTP `:8089` (read), gRPC `:8088` (write) | WG | `wg0` from `10.44.0.1` |
+| `pir-b-ops` (auditor) → `kt` | gRPC `:8087` (`SetAuditorHead`), HTTP `:8089` (`Audit`/`TreeSize`) | WG | `wg0` from `10.44.0.5` |
+| `core` → `pir-a`/`pir-b` | HTTP `:9470`/`:9471` (`/query`, `/admin/rebuild`) | WG + admin token | `wg0` from `10.44.0.1` |
+| agent → `pir-b-ops` | remote-write `:9090/api/v1/write` | WG | `wg0` from `10.44.0.1`–`.4` |
 
-Hal yang mudah salah:
+Things that can easily go wrong:
 
-- **Redis.** `requirepass` dari `/etc/nyx/redis.pass` (0600), `REDIS_URL=redis://:<pass>@10.44.0.1:6379` di `nyx-api` dan sidecar. `redis-server` tetap bind `127.0.0.1` + `10.44.0.1` (jangan `0.0.0.0`), dan nftables hanya mengizinkan `6379` dari alamat WG `edge`. Klien Rust memang tidak memakai TLS; WG adalah lapisan enkripsinya, jadi jangan pernah menaruh Redis di link publik "sementara".
-- **Gateway OHTTP.** Di `edge`, set `OHTTP_GATEWAY_TARGET=http://10.44.0.1:4000/api/ohttp/gateway` **dan** `OHTTP_GATEWAY_TRUSTED_HOSTS=10.44.0.1`. Tanpa pasangan itu relay menolak start (target non-loopback) atau gagal meneruskan tag klien. API `core` harus mendengar di alamat WG (`HOST=10.44.0.1`, **bukan** `0.0.0.0`) atau relay diarahkan ke nginx yang mem-proxy ke loopback; jangan membuka `:4000` ke internet. Relay tetap tidak boleh berada di `core`.
-- **KT.** `KT_QUERY_URL=http://10.44.0.3:8089`, `KT_V2_SERVER_URL=http://10.44.0.3:8088` di `.env` `core`; `NYX_KT_V2_AUDITOR_ADDR=10.44.0.3:8087` dan `NYX_KT_V2_QUERY_URL=http://10.44.0.3:8089` di unit auditor. LevelDB tetap dimiliki satu proses; WG tidak mengubah aturan flock. Tambahkan `10.44.0.3` ke `ReadWritePaths`? Tidak — path itu lokal; yang berubah hanya alamat listener.
-- **PIR.** `PIR_SERVERS='[{"id":"a","url":"http://10.44.0.4:9470"},{"id":"b","url":"http://10.44.0.5:9471"}]'` dan `PIR_ALLOW_INSECURE_HTTP=1` **hanya** bila semua URL adalah alamat WG. Flag itu kasar (mengizinkan host apa pun yang lolos parse), jadi yang menjaganya adalah firewall + aturan "hanya alamat WG". Sidecar PIR bind ke alamat WG (`PIR_BIND=10.44.0.4:9470`, `PIR_ALLOW_NON_LOOPBACK_BIND=1`) dan tidak pernah ke `0.0.0.0`.
-- **Cookie/CORS saat origin dipecah.** REST relatif di `app.*`, relay di `api.*`: `CORS_ORIGIN` harus memuat origin app, `COOKIE_DOMAIN` harus domain induk (`.nyx-app.my.id`), dan socket tetap mengirim `handshake.auth.token` sebagai jalur kedua (insiden 2026-10-25, §10.20).
+- **Redis.** `requirepass` from `/etc/nyx/redis.pass` (0600), `REDIS_URL=redis://:<pass>@10.44.0.1:6379` in `nyx-api` and sidecar. `redis-server` still binds `127.0.0.1` + `10.44.0.1` (not `0.0.0.0`), and nftables only allows `6379` from WG address `edge`. The Rust client does not use TLS; WG is the encryption layer, so never put Redis on a "temporary" public link.
+- **OHTTP Gateway.** On `edge`, set `OHTTP_GATEWAY_TARGET=http://10.44.0.1:4000/api/ohttp/gateway` **and** `OHTTP_GATEWAY_TRUSTED_HOSTS=10.44.0.1`. Without that pair the relay refuses start (non-loopback target) or fails to forward the client tag. The `core` API should listen on the WG address (`HOST=10.44.0.1`, **not** `0.0.0.0`) or relay directed to the nginx that proxies to loopback; do not open `:4000` to the internet. The fixed relay must not be in `core`.
+- **KT.** `KT_QUERY_URL=http://10.44.0.3:8089`, `KT_V2_SERVER_URL=http://10.44.0.3:8088` in `.env` `core`; `NYX_KT_V2_AUDITOR_ADDR=10.44.0.3:8087` and `NYX_KT_V2_QUERY_URL=http://10.44.0.3:8089` in the auditor unit. LevelDB remains owned by one process; WG does not change flock rules. Add `10.44.0.3` to `ReadWritePaths`? No — the path is local; the only thing that changes is the listener address.
+- **PIR.** `PIR_SERVERS='[{"id":"a","url":"http://10.44.0.4:9470"},{"id":"b","url":"http://10.44.0.5:9471"}]'` and `PIR_ALLOW_INSECURE_HTTP=1` **only** when all URLs are WG addresses. The flag is coarse (allows any host to pass parse), so what guards against it is the firewall + "WG address only" rule. Sidecar PIR binds to WG addresses (`PIR_BIND=10.44.0.4:9470`, `PIR_ALLOW_NON_LOOPBACK_BIND=1`) and never to `0.0.0.0`.
+- **Cookie/CORS when origin is split.** Relative REST on `app.*`, relay on `api.*`: `CORS_ORIGIN` must load origin app, `COOKIE_DOMAIN` must be parent domain (`.nyx-app.my.id`), and socket still sends `handshake.auth.token` as second path (incident 2026-10-25, §10.20).
 
-Config per host dibangkitkan **`scripts/mesh/gen.sh`** dari dua berkas data:
-`scripts/mesh/hosts.tsv` (alamat WG, IP publik atau `-` = di belakang NAT,
-`ListenPort`, port publik TCP/UDP) dan `scripts/mesh/links.tsv` (tabel link di
-atas: sumber, tujuan, protokol, port). Keluarannya
-`build/mesh/<host>/{wg0.conf,nyx.nft}` — `AllowedIPs` `/32` untuk setiap peer,
-aturan input `drop` dengan handshake WG dibatasi `ip saddr` alamat publik peer,
-lalu aturan link hanya di host tujuan. `--keys` membuat kunci privat (`wg
-genkey`, 0600) + `pubkeys.txt` untuk didistribusikan; tanpa itu kuncinya
-placeholder yang sengaja tidak bisa dipakai. Skrip **tidak** memasang apa pun dan
-menolak inventaris tak konsisten (alamat/host ganda, port tidak sah, link ke host
-tak dikenal); host tanpa IP publik hanya bisa mendial, dan link yang tujuannya
-host seperti itu diperingatkan. Pemakaian + batasan: `scripts/mesh/README.md`.
+The per host config is generated **`scripts/mesh/gen.sh`** from two data files:
+`scripts/mesh/hosts.tsv` (WG address, public IP or `-` = behind NAT, `ListenPort`,
+TCP/UDP public port) and `scripts/mesh/links.tsv` (link table in top: source,
+destination, protocol, port). The output `build/mesh/<host>/{wg0.conf,nyx.nft}` —
+`AllowedIPs` `/32` for each peer, input rule `drop` with WG handshake restricted
+`ip saddr` peer public address, then link rules only on the destination host.
+`--keys` creates private key (`wg genkey`, 0600) + `pubkeys.txt` to distribute;
+without that key purposely unusable placeholders. The script **does** not install
+anything and reject inconsistent inventory (dual addresses/hosts, invalid ports,
+links to hosts unknown); hosts without a public IP can only dial, and link to its
+destination such hosts are warned. Usage + limitations: `scripts/mesh/README.md`.
 
-Contoh nftables minimum di `core` (bentuk yang dibangkitkan skrip, sisanya
+Minimum nftables example in `core` (script generated form, rest
 default deny):
 
 ```nft
@@ -76,62 +75,61 @@ table inet nyx {
     type filter hook input priority 0; policy drop;
     ct state established,related accept
     iif lo accept
-    # Skrip membatasi saddr ke alamat publik peer; tanpa itu 51820 terbuka:
+    # The script limits saddr to the peer's public address; without it 51820 opens:
     udp dport 51820 accept
     tcp dport { 22, 443 } accept           # SSH admin + nginx/tunnel
-    ip saddr 10.44.0.2 tcp dport { 6379, 4000 } accept       # edge saja
+    ip saddr 10.44.0.2 tcp dport { 6379, 4000 } accept       # edge only
   }
 }
 ```
 
-Di `pir-b-ops`, ganti baris izin WG `edge` dengan `ip saddr { 10.44.0.1,
-10.44.0.2, 10.44.0.3, 10.44.0.4 } tcp dport 9090 accept` (remote-write receiver)
-dan `ip saddr 10.44.0.1 tcp dport 9471 accept` untuk PIR B (auditor hanya
-koneksi keluar ke KT, tidak listen).
-Firewall host lain mengikuti tabel di atas; **jangan** menyalin izin `core` ke
-`edge` (edge tidak butuh 6379 terbuka ke siapa pun kecuali keluar).
+In `pir-b-ops`, replace the WG permission line `edge` with `ip saddr { 10.44.0.1, 10.44.0.2, 10.44.0.3, 10.44.0.4 } tcp dport 9090 accept` (remote-write receiver)
+and `ip saddr 10.44.0.1 tcp dport 9471 accept` for PIR B (auditor only
+outgoing connection to KT, not listening).
+Other host firewalls follow the table above; **do not** copy permission `core` to
+`edge` (edge doesn't need 6379 open to anyone but out).
 
 ### 10.1.2 Observability multi-host (agent + remote-write)
 
-Exporter NYX sengaja loopback-only (§10.12), jadi Prometheus pusat tidak bisa
-men-scrape host lain. Yang dipakai: **satu Prometheus agent per host** yang hanya
-men-scrape loopback host itu dan me-remote-write ke Prometheus pusat di
+The NYX exporter is intentionally loopback-only (§10.12), so Prometheus central cannot
+scrape another host. Used: **one Prometheus agent per host** only
+scrape the loopback host and remote-write to the central Prometheus in
 `pir-b-ops`.
 
 | Host | Agent men-scrape | Job |
 |---|---|---|
-| `core` | API (`9464`, semua worker pm2), node `9100`, postgres `9187`, redis `9121` | `nyx-api` (file_sd), `node`, `postgres`, `redis` |
+| `core` | API (`9464`, all workers pm2), node `9100`, postgres `9187`, redis `9121` | `nyx-api` (sd_file), `node`, `postgres`, `redis` |
 | `edge` | sidecar WT `9465`, node `9100` | `nyx-sidecar`, `node` |
 | `kt` | log KT `9468`, node `9100` | `nyx-kt-query-v2`, `node` |
 | `pir-a` | node `9100` | `node` |
 | `pir-b-ops` | auditor `9469`, node `9100` | `nyx-kt-auditor-v2`, `node` |
 
-- Unit: `ops/systemd/nyx-prometheus-agent.service` (tanpa `EnvironmentFile`;
-  agent tidak butuh rahasia). Config agent: `ops/prometheus/agent.yml` (satu
-  `file_sd` per job, mis.
-  `/etc/prometheus/file_sd/nyx-sidecar.json`; file yang tidak dibuat berarti
-  host itu tidak menjalankan layanan tersebut — host tanpa layanan tidak boleh
-  memunculkan `up == 0` palsu). Setiap entri **wajib** berlabel
-  `"labels":{"host":"edge"}`: mode agent menolak `external_labels`, jadi label
-  itulah yang membedakan `node`/`postgres`/`redis` antar-host.
-- Pusat: `ops/prometheus/prometheus.yml` tetap dipakai untuk deployment satu
-  host; di multi-host pakai `ops/prometheus/central.yml` (**tanpa**
-  `scrape_configs`, hanya receiver) dengan `--web.enable-remote-write-receiver`.
-  Aturan alert + `promtool test rules` tetap di pusat. Menyalin target loopback
-  ke pusat akan membuat seri host ops ganda (agent + pusat).
-- **Host ops punya unit sendiri** di `ops/systemd/`:
+- Unit: `ops/systemd/nyx-prometheus-agent.service` (without `EnvironmentFile`;
+  agents don't need secrets). Config agent: `ops/prometheus/agent.yml` (one
+  `file_sd` per job, e.g.
+  `/etc/prometheus/file_sd/nyx-sidecar.json`; files are not created meaningfully
+  that host is not running the service — a host without the service is a no-go
+  raises false `up == 0`). Each entry **requires** to be labeled
+  `"labels":{"host":"edge"}`: agent mode rejects `external_labels`, so label
+  that's what differentiates `node`/`postgres`/`redis` between hosts.
+- Center: `ops/prometheus/prometheus.yml` is still used for deployment one
+  hosts; on multi-host use `ops/prometheus/central.yml` (**without**
+  `scrape_configs`, receiver only) with `--web.enable-remote-write-receiver`.
+  The alert rule +`promtool test rules` remains in the center. Copies the loopback target
+  to the center will create a dual host ops series (agent + center).
+- **Host ops has his own unit** in `ops/systemd/`:
   `nyx-prometheus-central` (config `central.yml`, storage `/var/lib/prometheus`),
-  `nyx-alertmanager` (`:9093`), `nyx-ntfy-relay` (`:9095`, topik ntfy di
-  `/etc/nyx/alertmanager/ntfy-relay.env` 0600), dan `nyx-grafana` (`:3001`,
-  provisioning dari `ops/grafana/ops-host/`). Urutan pasang + perintah verifikasi
-  ada di `ops/systemd/README.md`; semuanya loopback dan tidak masuk zip deploy.
-- **Alarm host bisu.** `up{job="nyx-api"} == 0` hanya menyala bila agent masih
-  hidup dan scrape gagal. Bila seluruh host mati, tidak ada sampel sama sekali;
-  karena itu aturan `NyxMetricsSourceSilent` memakai `absent_over_time(...)` per
-  job (lihat `alerts.yml`). Tanpa aturan itu, agent multi-host justru lebih buta
-  daripada scrape langsung.
-- Jangan membuka `9464`–`9469`, `9090`, `9093`, atau `3001` ke WG publik; UI
-  Grafana/Prometheus diakses lewat tunnel/SSH, dan remote-write hanya menerima
+`nyx-alertmanager` (`:9093`), `nyx-ntfy-relay` (`:9095`, ntfy topic in
+  `/etc/nyx/alertmanager/ntfy-relay.env` 0600), and `nyx-grafana` (`:3001`,
+  provisioning from `ops/grafana/ops-host/`). Install sequence + verification command
+  is at `ops/systemd/README.md`; everything loopbacks and doesn't enter zip deploy.
+- **Mute host alarm.** `up{job="nyx-api"} == 0` only lights up when the agent is still
+  life and scrape fail. If the entire host dies, there are no samples at all;
+  therefore the rule `NyxMetricsSourceSilent` uses `absent_over_time(...)` per
+  job (see `alerts.yml`). Without these rules, multi-host agents are even more blind
+  rather than scrape directly.
+- Do not open `9464`–`9469`, `9090`, `9093`, or `3001` to a public WG; UI
+  Grafana/Prometheus is accessed via tunnel/SSH, and remote-write only accepts
   alamat WG agent.
 
 > ℹ️ The pre-upgrade sizing notes ("low-memory Postgres", replica caps, `password.ts` Argon2 "sweet spot") were written for the 1 GB box — treat them as historical context, not current constraints.
@@ -142,30 +140,30 @@ On PR and push to `main`:
 
 | Job | Content |
 |---|---|
-| `build` | gate cepat `scripts/check-wasm-artifacts.sh` + `scripts/check-vendor.sh` → Go build/vet/test `server/kt-query` **dari vendor** → frozen-lockfile install → prisma generate → `pnpm run build` |
-| `wasm` | [R1] bangun ULANG `packages/spqr-wasm` dan `packages/keytrans-wasm-v2` (fork lokal) lalu bandingkan hash dengan `packages/wasm-artifacts.json` (`scripts/wasm-repro-build.sh --verify`) — biner yang dikirim ke browser harus bisa dibuktikan asalnya |
-| `unit` | `pnpm run test` + `test:coverage` — seluruh test server (`node:test` + `tsx`) dan web (vitest), dengan lantai coverage per-glob (`docs/11` §11.1d); pada PR, `scripts/check-changed-lines.mjs` melaporkan baris baru yang belum teruji (non-blocking). Sengaja tanpa angka di dokumen ini: hitungannya berubah tiap penambahan test, dan angka basi di sini pernah menyesatkan |
-| `lint` | **BLOCKING** — `pnpm run lint` = `oxlint src` per paket (ESLint dihapus 2026-10-15). Nol temuan untuk rule level `error` + kategori `correctness`; `no-unused-vars` sengaja `warn` |
-| `alerts` | `SKIP_LIVE=1 scripts/drill-alerts.sh` — drill aturan Prometheus 4 lapis (§10.12); aturan yang merujuk metrik tak terdeklarasi ditolak di sini |
-| `dr-oracle` | [WS-G(6)] `tools/dr-oracle` (Go, implementasi kedua tanpa libsodium): vet/test + gate drift vektor ter-commit + test NYX↔oracle & interop dua arah |
+| `build` | fast gate `scripts/check-wasm-artifacts.sh` + `scripts/check-vendor.sh` → Go build/vet/test `server/kt-query` **from vendor** → frozen-lockfile install → prism generate → `pnpm run build` |
+| `wasm` | [R1] REBUILD `packages/spqr-wasm` and `packages/keytrans-wasm-v2` (local fork) then compare hash with `packages/wasm-artifacts.json` (`scripts/wasm-repro-build.sh --verify`) — binary sent to browser must be able to prove its origin |
+| `unit` | `pnpm run test` + `test:coverage` — all test servers (`node:test` + `tsx`) and web (vitest), with per-glob coverage floor (`docs/11` §11.1d); on the PR, `scripts/check-changed-lines.mjs` reports a new untested line (non-blocking). Deliberately without numbers in this document: the calculations change with each additional test, and the stale numbers here are misleading |
+| `lint` | **BLOCKING** — `pnpm run lint` = `oxlint src` per package (ESLint removed 2026-10-15). Zero findings for rule level `error` + category `correctness`; `no-unused-vars` accidentally `warn` |
+| `alerts` | `SKIP_LIVE=1 scripts/drill-alerts.sh` — 4-layer Prometheus rules drill (§10.12); rules referencing undeclared metrics are rejected here |
+| `dr-oracle` | [WS-G(6)] `tools/dr-oracle` (Go, second implementation without libsodium): vet/test + gate drift vector committed + test NYX↔oracle & two-way interop |
 | `audit` | `pnpm audit --prod` |
-| `e2e` | Postgres+Redis services, `prisma db push` (consent env), Playwright chromium — transport specs auto-skip; setelah suite, `nyx-api` dinyalakan dan drill alert dijalankan terhadap exporter nyata (`METRICS_URL`) |
+| `e2e` | Postgres+Redis services, `prisma db push` (consent env), Playwright chromium — transport specs auto-skip; after suite, `nyx-api` is powered on and drill alert is run against the real exporter (`METRICS_URL`) |
 | `e2e-chrome` | Full Chrome via apt + Rust sidecar built & started; cert hash parsed into `VITE_TRANSPORT_CERT_HASH`; **coturn installed & started** (loopback relay, `allow-loopback-peers` only in CI) with `TURN_URLS`/`TURN_STATIC_AUTH_SECRET` in the job env; runs only the WebTransport/TURN subset (`e2e/wt-specs.json`) with gate `--core --core-specs e2e/wt-specs.json` |
 | `e2e-stack` | Full Chrome via apt + `bash scripts/sim/e2e.sh`: Docker Compose brings up nginx/Vite, API, WebTransport sidecar, OHTTP relay, two PIR sidecars, KT v2 + auditor, Postgres/Redis and coturn. **Owner of the full `chrome` suite** (32 tests) and its `--project chrome` gate since 2026-11-29 |
 
-Pemulihan tidak hanya per-PR: **`drills.yml`** berjalan terjadwal (Senin 04:00 UTC) + `workflow_dispatch` dan menjalankan tiga drill sekaligus — alert promtool (`SKIP_LIVE=1`), pemulihan KT v2 11 langkah, dan restore klien (`.nyxbak` di atas dump Postgres sementara). Ini satu-satunya jalur otomatis untuk `client-restore`; rincian prosedur di `docs/39` §39.4b/§39.5.
+Recovery is not just per-PR: **`drills.yml`** runs scheduled (Monday 04:00 UTC) + `workflow_dispatch` and runs three drills at once — alert promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and restore client (`.nyxbak` on top of a temporary Postgres dump). This is the only automatic path for `client-restore`; procedural details in `docs/39` §39.4b/§39.5.
 
 ## 10.3 Deploy pipeline (`deploy.yml`)
 
-`deploy.yml` bersifat **manual** (`workflow_dispatch`) — push ke `main` hanya menjalankan `ci.yml`, tidak men-deploy apa pun. Saat dijalankan, ia menjalankan:
+`deploy.yml` is **manual** (`workflow_dispatch`) — push to `main` just runs `ci.yml`, doesn't deploy anything. When run, it runs:
 
-- **Guards (gagal cepat, sebelum install):** `scripts/check-wasm-artifacts.sh` (artefak WASM ter-commit + cocok hash manifest `packages/wasm-artifacts.json`) dan `scripts/check-vendor.sh` (sumber Signal ter-vendor cocok pin `NOTICE`) — tanpa keduanya, clone bersih tidak bisa dibangun ulang.
-1. Install (frozen lockfile) → assert secrets (`VITE_TURNSTILE_SITE_KEY` — satu-satunya yang di-assert hari ini) → build shared → web → marketing → server (incl. `prisma generate`) → Rust sidecar (`cargo build --release`) → binary layanan log KT (`bash server/kt-query/build.sh`, dari vendor; §10.15).
-2. Package ke `nyx-deploy.zip`: manifest root + `packages/shared` (+ `dist`) + `web/dist` + `marketing/dist` + `server/{src,dist,package.json,tsconfig.json,prisma}` + binary sidecar + `server/kt-query/{nyx-kt-query-v2,nyx-kt-auditor-v2,nyx-kt-v2-init}` + `ops/systemd/`. **Tidak** ikut: `ops/nginx/nyx.conf`, `ops/{prometheus,grafana}`, `scripts/`, `docker-compose.yml`.
-3. SCP to VPS (`root@…`) → `pm2 stop nyx-api nyx-sidecar` → binary KT lama disimpan sebagai `nyx-kt-query-v2.prev` (rollback cepat) → unzip ke `/root/nyx-app` (menimpa; `server/{src,dist}`, `web/`, `marketing/` dihapus lebih dulu).
-4. On VPS: `pnpm install --frozen-lockfile` → **copy `/root/nyx-app/.env` → `server/.env`** (prod secrets live only on the VPS) → `prisma generate` → `prisma db push` (consent env, `|| true`) → deploy web/marketing to `/var/www/…` → reload nginx → `pm2 delete` + `pm2 start` `nyx-api` (`-i max`, `--max-old-space-size=1024`) dan `nyx-sidecar` → `pm2 save --force`.
-5. Layanan log KT v2 (§10.15): unit v1 yang masih `enabled` dimatikan + dihapus (pensiun, `docs/38`), binary di-`chmod +x`, unit `/etc/systemd/system/nyx-kt-query-v2.service` (+ auditor v2) disegarkan dari `ops/systemd/` + `systemctl daemon-reload`. Kalau config belum ada, `nyx-kt-v2-init` menjalankan bootstrap. Kalau unit **`enabled`**: `systemctl restart nyx-kt-query-v2` → tunggu 2 s → `is-active` + `curl 127.0.0.1:8089/healthz`; gagal ⇒ deploy berhenti **merah** (log KT mati = kunci identitas baru tidak ter-audit). Kalau belum `enabled`: hanya pesan informatif — pemasangan pertama ada di `ops/systemd/README.md`.
-6. Relay OHTTP (§10.18): unit `/etc/systemd/system/nyx-ohttp-relay.service` disegarkan dari `ops/systemd/`. Kalau unit **`enabled`**: pastikan `server/dist/ohttp/relay.js` ada, `systemctl restart nyx-ohttp-relay`, lalu `is-active` + `curl 127.0.0.1:4100/healthz`; gagal ⇒ deploy merah. Kalau belum `enabled`: pesan informatif (relay masih dilayani API bila `OHTTP_RELAY_EXTERNAL` tidak diset). Sidecar PIR **tidak** ikut deploy (belum ada unit sistem/pm2).
+- **Guards (fail fast, before install):** `scripts/check-wasm-artifacts.sh` (committed WASM artifact + manifest hash match `packages/wasm-artifacts.json`) and `scripts/check-vendor.sh` (vendor-matched Signal source pin match `NOTICE`) — without these two, a clean clone cannot be rebuilt.
+1. Install (frozen lockfile) → secrets assert (`VITE_TURNSTILE_SITE_KEY` — the only one asserted today) → build shared → web → marketing → server (incl. `prisma generate`) → Rust sidecar (`cargo build --release`) → KT log service binary (`bash server/kt-query/build.sh`, from vendor; §10.15).
+2. Package to `nyx-deploy.zip`: manifest root + `packages/shared` (+ `dist`) + `web/dist` + `marketing/dist` + `server/{src,dist,package.json,tsconfig.json,prisma}` + binary sidecar + `server/kt-query/{nyx-kt-query-v2,nyx-kt-auditor-v2,nyx-kt-v2-init}` + `ops/systemd/`. **Not** included: `ops/nginx/nyx.conf`, `ops/{prometheus,grafana}`, `scripts/`, `docker-compose.yml`.
+3. SCP to VPS (`root@…`) → `pm2 stop nyx-api nyx-sidecar` → old KT binary saved as `nyx-kt-query-v2.prev` (fast rollback) → unzip to `/root/nyx-app` (overwrite; `server/{src,dist}`, `web/`, `marketing/` deleted first).
+4. On VPS: `pnpm install --frozen-lockfile` → **copy `/root/nyx-app/.env` → `server/.env`** (product secrets live only on the VPS) → `prisma generate` → `prisma db push` (consent env, `|| true`) → deploy web/marketing to `/var/www/…` → reload nginx → `pm2 delete` + `pm2 start` `nyx-api` (`-i max`, `--max-old-space-size=1024`) and `nyx-sidecar` → `pm2 save --force`.
+5. KT v2 log service (§10.15): still v1 unit `enabled` shut down + removed (retired, `docs/38`), binary on-`chmod +x`, unit `/etc/systemd/system/nyx-kt-query-v2.service` (+auditor v2) refreshed from `ops/systemd/` + `systemctl daemon-reload`. If the config doesn't exist yet, `nyx-kt-v2-init` runs bootstrap. If unit **`enabled`**: `systemctl restart nyx-kt-query-v2` → wait 2 s → `is-active` + `curl 127.0.0.1:8089/healthz`; failed ⇒ deploy stopped **red** (KT log dead = new identity key not audited). If not `enabled`: just an informative message — first installation is on `ops/systemd/README.md`.
+6. OHTTP Relay (§10.18): unit `/etc/systemd/system/nyx-ohttp-relay.service` is refreshed from `ops/systemd/`. If the unit is **`enabled`**: make sure `server/dist/ohttp/relay.js` is there, `systemctl restart nyx-ohttp-relay`, then `is-active` + `curl 127.0.0.1:4100/healthz`; failed ⇒ deploy red. If not `enabled`: informative message (the relay is still served by the API if `OHTTP_RELAY_EXTERNAL` is not set). Sidecar PIR **not** participating in deployment (no system unit/pm2 yet).
 
 > ⚠ Any change to `.env` on the VPS will be **overwritten from `/root/nyx-app/.env`** on the next deploy. Edit the root file, not `server/.env`.
 
@@ -178,140 +176,140 @@ pm2 list                                # nyx-api (cluster), nyx-sidecar (fork),
 pm2 logs nyx-api --lines 100 --nostream # API logs
 pm2 restart nyx-api                     # restart after .env change
 systemctl status postgresql redis-server
-systemctl status nginx coturn            # reverse proxy + TURN primer (bila sudah dipasang)
+systemctl status nginx coturn            # reverse proxy + TURN primary (if already installed)
 pg_isready && redis-cli ping
 free -m                                 # RAM pressure watch
 ls /root/backups/                       # nightly pg_dumps
 curl -s 127.0.0.1:9464/metrics | head    # exporter metrik NYX (loopback, §10.12)
-curl -s 127.0.0.1:8089/healthz           # layanan KT v2: {treeSize,timestamp} (§10.15)
+curl -s 127.0.0.1:8089/healthz           # KT v2 service: {treeSize,timestamp} (§10.15)
 ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10.13)
 ```
 
 ## 10.5 Post-deploy checklist
 
 1. `curl https://api.nyx-app.my.id/health` → `{"status":"ok bang"}`.
-2. `pm2 logs nyx-api` — no `DatabaseNotReachable` / `TlsConnectionError`; sweeper started. Bila `WSS_GATEWAY=relay`, cek `pm2 status nyx-relay`, handshake `/socket.io` lewat ingress, dan API menjawab **404** untuk `/socket.io` (gateway tidak boleh tetap menempel di dua proses).
+2. `pm2 logs nyx-api` — no `DatabaseNotReachable` / `TlsConnectionError`; sweeper started. If it's `WSS_GATEWAY=relay`, checks `pm2 status nyx-relay`, handshakes `/socket.io` via ingress, and the API replies **404** for `/socket.io` (the gateway must not remain attached to two processes).
 3. Open the app with a **hard reload** (service worker update) — check console for `missingKey` or CSP violations.
 4. Register + send a message between two accounts.
 5. Confirm no `unsafe-eval` CSP errors (Zod jitless must be intact).
-6. [R11] Baca peringatan boot `⚠️  [startup]` di `pm2 logs nyx-api`: guard
-   anti-abuse dan rahasia admin cleanup yang belum diset dilaporkan di sana, dan
-   gauge `nyx_abuse_guard_enabled` harus membuat alert `NyxAbuseGuardDisabled`
-   menyala bila guard memang sengaja dimatikan. Jangan biarkan alert itu menyala
-   tanpa keputusan eksplisit.
-7. [R1] Pastikan job CI `wasm` hijau: biner WASM yang di-deploy terbukti berasal
-   dari `vendor/signal/*` (`scripts/wasm-repro-build.sh --verify`).
-8. [§10.15] Layanan KT v2 hidup: `systemctl is-active nyx-kt-query-v2` → `active`,
-   lalu `curl -s http://127.0.0.1:8089/healthz` → `{treeSize,timestamp}`, dan
-   `/api/keys/kt/*` menjawab bukti (bukan 503 `KT_QUERY_DISABLED`). `GET /config`
-   harus `abiVersion: 2`. Health check penuh `nyx-kt-query-v2 -check` membuka
-   LevelDB, jadi **hentikan service dulu** (`systemctl stop`, lalu `start`) — beda
-   tree head dengan `latest.json` terakhir berarti basis data dan arsip tidak sinkron.
-9. [§10.12] `curl -s http://127.0.0.1:9464/metrics` hidup, dan
-   `nyx_metrics_rejected_total` tetap **0**.
+6. [R11] Read boot warning `⚠️  [startup]` in `pm2 logs nyx-api`: guard
+   anti-abuse and unset admin cleanup secrets are reported there, and
+   gauge `nyx_abuse_guard_enabled` should generate alert `NyxAbuseGuardDisabled`
+   lights up if the guard is intentionally turned off. Don't leave the alert on
+   without an explicit decision.
+7. [R1] Make sure CI job `wasm` is green: the deployed WASM binary is proven to originate
+   from `vendor/signal/*` (`scripts/wasm-repro-build.sh --verify`).
+8. [§10.15] KT v2 service on: `systemctl is-active nyx-kt-query-v2` → `active`,
+   then `curl -s http://127.0.0.1:8089/healthz` → `{treeSize,timestamp}`, and
+   `/api/keys/kt/*` answers the proof (not 503 `KT_QUERY_DISABLED`). `GET /config`
+   should be `abiVersion: 2`. Full health check `nyx-kt-query-v2 -check` opens
+   LevelDB, so **stop service first** (`systemctl stop`, then `start`) — different
+   tree head with `latest.json` last means database and archive are out of sync.
+9. [§10.12] `curl -s http://127.0.0.1:9464/metrics` is on, and
+   `nyx_metrics_rejected_total` remains **0**.
 
 ## 10.6 Environment variables (full table)
 
 ### Server (`/root/nyx-app/.env`)
 
-**Wajib di production.** `config.ts` memperingatkan var wajib yang kosong (`PORT`, `CORS_ORIGIN`, `JWT_SECRET`) dan **menolak boot** bila `JWT_SECRET` kosong / bernilai `dev-secret`; `NYX_AT_REST_PEPPER` melempar error begitu dipakai tanpa nilai di produksi. Privacy Pass tidak punya issuer key sejak `docs/43` §43.4.1.
+**Required in production.** `config.ts` warns of empty mandatory vars (`PORT`, `CORS_ORIGIN`, `JWT_SECRET`) and **refuses boot** if `JWT_SECRET` is empty / has a value of `dev-secret`; `NYX_AT_REST_PEPPER` throws an error once used with no value in production. Privacy Pass does not have an issuer key since `docs/43` §43.4.1.
 
 | Var | Purpose |
 |---|---|
-| `DATABASE_URL` | `postgres://nyx:<pw>@127.0.0.1:5432/nyx_app` (PostgreSQL lokal, plaintext — `server/src/lib/prisma.ts` menambahkan `sslmode=require` **hanya** untuk host non-lokal) |
-| `DIRECT_URL` | (opsional) URL untuk `prisma db push`; `prisma.config.ts` memakai `DIRECT_URL \|\| DATABASE_URL` |
-| `PORT` | Port Express (default `4000`) — ikut daftar env wajib `config.ts` |
-| `CORS_ORIGIN` | Origin yang diizinkan, dipisah koma (default produksi `https://app.nyx-app.my.id`) |
-| `JWT_SECRET` | Token signing (≥32 chars). Produksi menolak boot bila kosong / bernilai `dev-secret` |
-| `CSRF_SECRET` | CSRF state secret. Kosong di produksi → jatuh ke `JWT_SECRET` + peringatan boot (isolasi lebih lemah) |
-| `NYX_AT_REST_PEPPER` | [docs/28 Tier 0] Pepper hash identifier at-rest + kunci seal `p1`. **Wajib**: `utils/atRestSecrets.ts` melempar error di produksi tanpa ini; bocor = dump DB bisa dibalik |
-| `NYX_AT_REST_KEYRING` / `NYX_AT_REST_KEYRING_FILE` | [docs/43 §43.3.3, docs/10 §10.17] Key ring untuk `ENC2:<keyId>:…` (AAD). Kosong = hanya kunci `p1` turunan pepper. Isi JSON `{active,keys}` atau path file 0400. Tidak ada job re-seal: jangan rotasi selama ada baris ter-seal |
-| `NODE_ENV` | `production` — **diset `deploy.yml`** (`NODE_ENV=production pm2 start …`), bukan lagi diandalkan dari `.env`. Menentukan cookie `Secure`, CSP/HSTS produksi, guard `JWT_SECRET`, dan matinya access-log morgan (§10.20) |
+| `DATABASE_URL` | `postgres://nyx:<pw>@127.0.0.1:5432/nyx_app` (local PostgreSQL, plaintext — `server/src/lib/prisma.ts` adds `sslmode=require` **only** for non-local hosts) |
+| `DIRECT_URL` | (optional) URL for `prisma db push`; `prisma.config.ts` uses `DIRECT_URL \|\| DATABASE_URL` |
+| `PORT` | Express Port (default `4000`) — join mandatory env list `config.ts` |
+| `CORS_ORIGIN` | Allowed origins, separated by commas (production default `https://app.nyx-app.my.id`) |
+| `JWT_SECRET` | Token signing (≥32 chars). Production refuses to boot if empty / value `dev-secret` |
+| `CSRF_SECRET` | CSRF state secret. Empty in production → falls to `JWT_SECRET` + boot warning (weaker isolation) |
+| `NYX_AT_REST_PEPPER` | [docs/28 Tier 0] Pepper hash identifier at-rest + key seal `p1`. **Required**: `utils/atRestSecrets.ts` throws an error in production without this; leak = reversible DB dump |
+| `NYX_AT_REST_KEYRING` / `NYX_AT_REST_KEYRING_FILE` | [docs/43 §43.3.3, docs/10 §10.17] Key ring for `ENC2:<keyId>:…` (AAD). Blank = only pepper derived `p1` keys. Fill in JSON `{active,keys}` or file path 0400. No job re-seal: do not rotate as long as there is a sealed line |
+| `NODE_ENV` | `production` — **set `deploy.yml`** (`NODE_ENV=production pm2 start …`), no longer relied on from `.env`. Defining cookie `Secure`, production CSP/HSTS, guard `JWT_SECRET`, and morgan access-log shutdown (§10.20) |
 
-**Perilaku & fitur** (kosong = fitur mati / degradasi yang terlihat):
+**Behavior & features** (blank = dead feature / visible degradation):
 
 | Var | Purpose |
 |---|---|
-| `HOST` | Interface bind, default `127.0.0.1` (`server/src/index.ts`) — tunnel satu host. Di tier 5-host, relay OHTTP di `edge` membutuhkan `HOST=10.44.0.1` (alamat WG), bukan `0.0.0.0`; jangan buka tanpa alasan |
-| `APP_URL` | Origin publik API (dipakai pada tautan/redirect) |
-| `REDIS_URL` | `redis://127.0.0.1:6379` — bridge pub/sub, rate limit, presence. Lintas-host: `redis://:<pass>@10.44.0.1:6379` lewat WG + `requirepass` (§10.1.1) |
-| `CHAT_SECRET` | Rahasia umum (masih dipakai beberapa fitur) — **fallback** kunci `/api/admin/cleanup` |
-| `ADMIN_CLEANUP_SECRET` | [R6] Rahasia KHUSUS `/api/admin/cleanup` (endpoint destruktif). Sangat disarankan terpisah dari `CHAT_SECRET`; kosong → `CHAT_SECRET` + peringatan boot |
-| `ADMIN_CLEANUP_IP_ALLOWLIST` | [R6] CSV IP yang boleh memicu `/api/admin/cleanup`. Kosong = tanpa batasan IP. Diperiksa **sebelum** kunci |
-| `BACKUP_KEY_SECRET` | HMAC kunci objek backup R2 (fallback `JWT_SECRET` + peringatan; harus **STABIL** — rotasi JWT_SECRET akan membuat backup awan lama tak ditemukan, `docs/31` §31.6b) |
+| `HOST` | Interface bind, default `127.0.0.1` (`server/src/index.ts`) — single host tunnel. In tier 5-host, the OHTTP relay at `edge` requires `HOST=10.44.0.1` (WG address), not `0.0.0.0`; do not open without reason |
+| `APP_URL` | Origin public API (used in links/redirects) |
+| `REDIS_URL` | `redis://127.0.0.1:6379` — bridge pub/sub, rate limit, presence. Cross-host: `redis://:<pass>@10.44.0.1:6379` via WG + `requirepass` (§10.1.1) |
+| `CHAT_SECRET` | Open secret (some features still used) — **fallback** key `/api/admin/cleanup` |
+| `ADMIN_CLEANUP_SECRET` | [R6] SPECIAL Secret `/api/admin/cleanup` (destructive endpoint). Highly recommended separately from `CHAT_SECRET`; blank → `CHAT_SECRET` + boot warning |
+| `ADMIN_CLEANUP_IP_ALLOWLIST` | [R6] CSV of IPs that can trigger `/api/admin/cleanup`. Blank = no IP restrictions. Checked **before** key |
+| `BACKUP_KEY_SECRET` | HMAC lock backup object R2 (fallback `JWT_SECRET` + warning; must be **STABLE** — JWT_SECRET rotation will leave old cloud backups undiscovered, `docs/31` §31.6b) |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_DOMAIN` | Cloudflare R2: blob terenkripsi + arsip snapshot KT |
-| `UPLOAD_DIR` | Direktori fallback upload lokal bila tidak memakai bucket R2 (default `uploads`) |
-| `GROUP_RELEASE_JITTER_MS` | [docs/37 P8] Jitter rilis pesan grup (ms, default kosong = mati, clip 2000). Menambah latensi ACK? Tidak — ACK dikirim dulu; hanya relay yang ditunda. Metrik `nyx_group_release_delay_ms` |
-| `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/35 Fase 3] Pasangan kunci gateway P-256 (key id 1); `OHTTP_NEXT_*` untuk rotasi (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key hanya di `/root/nyx-app/.env` (0600) |
-| `OHTTP_XWING_PRIVATE_KEY` / `OHTTP_XWING_PUBLIC_KEY` | [docs/43 §43.12.4] Slot hybrid X-Wing (key id 3; public 1216 byte). Opsional dan harus diisi berdua. Klien baru meminta lewat `Accept: application/ohttp-keys+xwing`; klien lama tetap P-256. `OHTTP_XWING_NEXT_*` untuk rotasi (key id 4). Generate: `pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing` |
-| `OHTTP_RELAY_EXTERNAL` | [docs/37 P7] `1` = relay OHTTP dijalankan proses terpisah; API tidak memasang `/api/ohttp/relay`. Butuh `nyx-ohttp-relay`; klien memakai default same-origin `/api/ohttp/relay` (nginx → `:4100`), `VITE_OHTTP_RELAY_URL` hanya bila relay berada di origin lain (§10.18) |
-| `OHTTP_TOKEN_MODE` | `on` (default) \| `off`. `off` = relay mencetak token sendiri (butuh sesi/CSRF, hanya loopback) — wajib `OHTTP_INTERNAL_TOKEN` atau `JWT_SECRET` yang sama di semua worker (§10.18) |
-| `OHTTP_INTERNAL_TOKEN` | [audit F-06/N9-01] Rahasia relay → gateway **dan** kunci HMAC tag klien relay (≥32 karakter). Saat `OHTTP_TOKEN_MODE=off` kosong = HMAC(`JWT_SECRET`) deterministik (tanpa keduanya boot gagal); pada mode `on` kosong = tanpa tag klien. Isi eksplisit **juga pada mode `on`** bila relay adalah proses/systemd sendiri, dengan nilai sama di API dan relay (§10.18) |
-| `OHTTP_GATEWAY_TARGET` / `OHTTP_GATEWAY_TRUSTED_HOSTS` | [docs/37 P7] Tujuan gateway untuk relay proses terpisah (wajib loopback kecuali host disebut di CSV `TRUSTED_HOSTS`) — §10.18 |
-| `PP_SYNC_REQUIRED` | [docs/43 §43.4.1] `1` = sync anonim tanpa bukti Privacy Pass sah dijawab `403 PP_PROOF_REQUIRED` (fail-closed). Kosong = bukti hanya dihabiskan bila klien mengirimnya. Token 256-bit dibuat klien; server hanya menyimpan HMAC komitmen (`NYX_AT_REST_PEPPER` harus stabil). Nyalakan setelah semua klien memakai protokol baru; metrik `nyx_privacy_pass_total{route,result}` + alert `NyxPrivacyPassDenied`. Prosedur: §10.22 |
+| `UPLOAD_DIR` | Local upload fallback directory if not using R2 bucket (default `uploads`) |
+| `GROUP_RELEASE_JITTER_MS` | [docs/37 P8] Group message release jitter (ms, default empty = off, clip 2000). Increase ACK latency? No — ACK is sent first; only the relay is delayed. Metric `nyx_group_release_delay_ms` |
+| `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/35 Phase 3] P-256 gateway key pair (key id 1); `OHTTP_NEXT_*` for rotation (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key only at `/root/nyx-app/.env` (0600) |
+| `OHTTP_XWING_PRIVATE_KEY` / `OHTTP_XWING_PUBLIC_KEY` | [docs/43 §43.12.4] X-Wing hybrid slot (key id 3; public 1216 bytes). Optional and must be filled in both. New clients request via `Accept: application/ohttp-keys+xwing`; The old client remains P-256. `OHTTP_XWING_NEXT_*` for rotation (key id 4). Generate: `pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing` |
+| `OHTTP_RELAY_EXTERNAL` | [docs/37 P7] `1` = OHTTP relay is executed by a separate process; The API does not install `/api/ohttp/relay`. Need `nyx-ohttp-relay`; client uses default same-origin `/api/ohttp/relay` (nginx → `:4100`), `VITE_OHTTP_RELAY_URL` only if the relay is on another origin (§10.18) |
+| `OHTTP_TOKEN_MODE` | `on` (default) \| `off`. `off` = relay prints own token (requires session/CSRF, loopback only) — required same `OHTTP_INTERNAL_TOKEN` or `JWT_SECRET` on all workers (§10.18) |
+| `OHTTP_INTERNAL_TOKEN` | [audit F-06/N9-01] Relay secret → gateway **and** relay client tag HMAC key (≥32 characters). When `OHTTP_TOKEN_MODE=off` is empty = HMAC(`JWT_SECRET`) deterministic (without both boot fails); in mode `on` empty = no client tag. Explicit content **also in `on` mode** if the relay is its own process/systemd, with the same values ​​in API and relay (§10.18) |
+| `OHTTP_GATEWAY_TARGET` / `OHTTP_GATEWAY_TRUSTED_HOSTS` | [docs/37 P7] Gateway destination for separate process relay (required loopback unless host is named in CSV `TRUSTED_HOSTS`) — §10.18 |
+| `PP_SYNC_REQUIRED` | [docs/43 §43.4.1] `1` = anonymous sync without proof Privacy Pass valid answer `403 PP_PROOF_REQUIRED` (fail-closed). Blank = proof is only used when the client sends it. Client generated 256-bit token; the server only stores HMAC commits (`NYX_AT_REST_PEPPER` must be stable). Turn it on after all clients use the new protocol; metrics `nyx_privacy_pass_total{route,result}` + alerts `NyxPrivacyPassDenied`. Procedure: §10.22 |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile verify (register/PoW) |
 | `VAPID_SUBJECT` / `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push |
-| `TURN_URLS` / `TURN_STATIC_AUTH_SECRET` / `TURN_TTL` | coturn self-host **primer** (WebRTC): kredensial HMAC time-limited, username memakai `identityTag` (bukan userId). Kosong → jatuh ke Cloudflare. `docs/30` §30.9 |
-| `ICE_STUN_URLS` | STUN milik operator (opsional, dipisah koma). Kosong = **tidak ada** STUN pihak ketiga; kegagalan TURN jadi 503/502 yang terlihat (`docs/29` §5.7) |
-| `CF_ACCOUNT_ID` / `CF_TURN_KEY_ID` / `CF_TURN_API_TOKEN` | Cloudflare TURN (WebRTC) — **cadangan** sejak WS-E(1) |
-| `KT_V2_SERVER_URL` / `KT_TIMEOUT_MS` | gRPC test-update log KT v2; samakan dengan `-write-addr` `nyx-kt-query-v2` (`http://127.0.0.1:8088`). Kosong = penulisan log nonaktif (`docs/32` §32.8). `KT_SERVER_URL` (v1) tidak dibaca lagi — hanya memicu peringatan boot |
-| `KT_QUERY_URL` / `KT_QUERY_TIMEOUT_MS` | Layanan baca KT v2 (`http://127.0.0.1:8089`). Kosong = `/api/keys/kt/*` menjawab 503 `KT_QUERY_DISABLED` dan klien jatuh ke TOFU (metrik `result="disabled"`). Menunjuk layanan v1 = semua verdict `unavailable` (klien hanya menerima `abiVersion: 2`) |
-| `KT_SNAPSHOT_DIR` | Direktori arsip milik `nyx-kt-query-v2` (default `/var/lib/nyx/kt-v2-snapshots`); diisi = unggahan harian 03:30 ke R2 + retensi 30 hari (§10.13) |
-| `MIN_CLIENT_VERSION` | [R2] Versi klien minimum (mis. `3.0.0`). Klien dengan versi lebih kecil ditolak `426 CLIENT_TOO_OLD` + pesan "perbarui aplikasi" — bukan kehilangan kunci grup secara senyap. Kosong = gerbang mati; klien **tanpa** header versi selalu lolos kecuali `CLIENT_VERSION_REQUIRE_MUTATIONS=1` (§10.14) |
-| `CLIENT_VERSION_REQUIRE_MUTATIONS` | [D1] `1` = **mutasi** (non-GET/HEAD/OPTIONS) tanpa header versi yang bisa dibaca ditolak `426 CLIENT_VERSION_REQUIRED`; baca tetap fail-open. Kosong = perilaku lama (fail-open). Nyatakan hanya saat cutover — lihat §10.14 |
-| `METRICS_HOST` / `METRICS_PORT` | Exporter metrik loopback (default `127.0.0.1:9464`; `0` = mati) — §10.12 |
-| `WSS_GATEWAY` | `api` (default) = gateway socket.io menempel di proses API; `relay` = hanya proses `nyx-relay` yang melayaninya. Ubah SETELAH nginx meneruskan `/socket.io` ke `RELAY_PORT` — §10.10.0 |
-| `RELAY_PORT` / `RELAY_HOST` | Alamat relay WSS (default `4001` / `127.0.0.1`). Port tidak sah menolak boot; host kosong jatuh ke loopback |
-| `RELAY_METRICS_PORT` | Exporter metrik relay (default `9466`; `0` = mati). Saat `WSS_GATEWAY=relay`, `nyx_wss_ingress_seconds` keluar dari sini — §10.10.0 |
-| `ABUSE_REGISTRATION_GUARD` | `on` \| `shadow` \| `off`. `on` = guard burst registrasi (per IP ter-HMAC, per instalasi, per ASN) **menahan**; `shadow` = evaluasi penuh tapi tidak menahan siapa pun (mengukur false-positive NAT lewat `nyx_registration_guard_observed_total`); default `off` (no-op). `docs/30` §30.12 |
-| `ABUSE_REQUIRE_ATTESTATION` | `on` = SEMUA akun baru wajib attestation perangkat keras. Heuristik burst sybil per-ASN tetap meminta attestation walau ini `off` |
-| `ABUSE_ATTESTATION_FORMATS` / `ABUSE_ATTESTATION_BLOCKED_AAGUIDS` / `ABUSE_ATTESTATION_ROOTS` | Kebijakan attestation: format yang diterima, AAGUID yang diblokir, fingerprint root yang dipercaya |
-| `ABUSE_ATTESTATION_ALLOW_SELF` / `ABUSE_ATTESTATION_ALLOW_NONE` / `ABUSE_ATTESTATION_ALLOW_SYNCED` / `ABUSE_ATTESTATION_ALLOW_UNATTESTED` / `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN` / `ABUSE_ATTESTATION_ALLOW_NO_AIK_EKU` | Pelonggaran verifikasi. `ALLOW_NONE=on` + `ALLOW_SYNCED=on` + `none` di `ABUSE_ATTESTATION_FORMATS` = **mode passkey**: menerima passkey tersinkron Google/Apple (`fmt: none`, `multiDevice`) yang dipakai default di Android/iOS; gate hanya membuktikan authenticator ber-UV. `ALLOW_UNATTESTED=on` = perangkat tanpa authenticator sama sekali boleh mendaftar tanpa bukti (hanya bila permintaan datang dari kebijakan global, bukan dari burst per-ASN). Kedua jalur membuat akun `isVerified=false` (sandbox: upload & pencarian luas tertutup) dan memunculkan peringatan boot. `ALLOW_SELF`/`ALLOW_UNVERIFIED_CHAIN` tetap **hanya untuk test** — keduanya membuat tier "hardware" bisa dipalsukan |
-| `ASN_DB_FILE` | Tabel `prefix,asn` LOKAL (ekspor GeoLite2-ASN). Kosong = lapisan ASN nonaktif; IP mentah tidak pernah disimpan, yang masuk Redis hanya nilai ter-pepper |
+| `TURN_URLS` / `TURN_STATIC_AUTH_SECRET` / `TURN_TTL` | coturn self-host **primary** (WebRTC): time-limited HMAC credentials, username uses `identityTag` (not userId). Empty → dropped to Cloudflare. `docs/30` §30.9 |
+| `ICE_STUN_URLS` | Operator's STUN (optional, separated by commas). Blank = **none** third party STUN; TURN failure becomes visible 503/502 (`docs/29` §5.7) |
+| `CF_ACCOUNT_ID` / `CF_TURN_KEY_ID` / `CF_TURN_API_TOKEN` | Cloudflare TURN (WebRTC) — **backup** as of WS-E(1) |
+| `KT_V2_SERVER_URL` / `KT_TIMEOUT_MS` | gRPC test-update log KT v2; equate to `-write-addr` `nyx-kt-query-v2` (`http://127.0.0.1:8088`). Blank = log writing disabled (`docs/32` §32.8). `KT_SERVER_URL` (v1) no longer read — only triggers boot warning |
+| `KT_QUERY_URL` / `KT_QUERY_TIMEOUT_MS` | KT v2 read service (`http://127.0.0.1:8089`). Blank = `/api/keys/kt/*` answers 503 `KT_QUERY_DISABLED` and the client falls to TOFU (metric `result="disabled"`). Designate service v1 = all verdicts `unavailable` (client receives only `abiVersion: 2`) |
+| `KT_SNAPSHOT_DIR` | Archive directory belongs to `nyx-kt-query-v2` (default `/var/lib/nyx/kt-v2-snapshots`); filled = 03:30 daily upload to R2 + 30 day retention (§10.13) |
+| `MIN_CLIENT_VERSION` | [R2] Minimum client version (e.g. `3.0.0`). Clients with smaller versions are rejected `426 CLIENT_TOO_OLD` + “update application” message — not a silent loss of group keys. Empty = gate is off; clients **without** version headers always pass except `CLIENT_VERSION_REQUIRE_MUTATIONS=1` (§10.14) |
+| `CLIENT_VERSION_REQUIRE_MUTATIONS` | [D1] `1` = **mutation** (non-GET/HEAD/OPTIONS) no readable version header rejected `426 CLIENT_VERSION_REQUIRED`; read remains fail-open. Empty = old behavior (fail-open). State only at cutover — see §10.14 |
+| `METRICS_HOST` / `METRICS_PORT` | Loopback metrics exporter (default `127.0.0.1:9464`; `0` = off) — §10.12 |
+| `WSS_GATEWAY` | `api` (default) = socket.io gateway attached to API process; `relay` = only process `nyx-relay` serves it. Change AFTER nginx passes `/socket.io` to `RELAY_PORT` — §10.10.0 |
+| `RELAY_PORT` / `RELAY_HOST` | WSS relay address (default `4001` / `127.0.0.1`). Invalid port refuses boot; empty host falls into loopback |
+| `RELAY_METRICS_PORT` | Exporter metric relay (default `9466`; `0` = off). When `WSS_GATEWAY=relay`, `nyx_wss_ingress_seconds` leave here — §10.10.0 |
+| `ABUSE_REGISTRATION_GUARD` | `on` \| `shadow` \| `off`. `on` = guard burst registration (per HMACized IP, per installation, per ASN) **hold**; `shadow` = full evaluation but did not arrest anyone (measuring NAT false-positives via `nyx_registration_guard_observed_total`); default `off` (no-op). `docs/30` §30.12 |
+| `ABUSE_REQUIRE_ATTESTATION` | `on` = ALL new accounts require hardware attestation. The per-ASN sybil burst heuristic still requests attestation even though this `off` |
+| `ABUSE_ATTESTATION_FORMATS` / `ABUSE_ATTESTATION_BLOCKED_AAGUIDS` / `ABUSE_ATTESTATION_ROOTS` | Attestation policy: accepted formats, blocked AAGUID, trusted root fingerprint |
+| `ABUSE_ATTESTATION_ALLOW_SELF` / `ABUSE_ATTESTATION_ALLOW_NONE` / `ABUSE_ATTESTATION_ALLOW_SYNCED` / `ABUSE_ATTESTATION_ALLOW_UNATTESTED` / `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN` / `ABUSE_ATTESTATION_ALLOW_NO_AIK_EKU` | Relaxation of verification. `ALLOW_NONE=on` + `ALLOW_SYNCED=on` + `none` in `ABUSE_ATTESTATION_FORMATS` = **passkey mode**: accepts Google/Apple synchronized passkeys (`fmt: none`, `multiDevice`) used by default on Android/iOS; gate only proves the authenticator has UV. `ALLOW_UNATTESTED=on` = devices without an authenticator at all may register without proof (only if the request comes from a global policy, not from a per-ASN burst). Both paths create a `isVerified=false` account (sandbox: upload & broad search closed) and raise a boot warning. `ALLOW_SELF`/`ALLOW_UNVERIFIED_CHAIN` remain **test only** — both allow the "hardware" tier to be faked |
+| `ASN_DB_FILE` | LOCAL `prefix,asn` table (GeoLite2-ASN export). Blank = ASN layer is disabled; The raw IP is never saved, only the peppered | value enters Redis
 | `NOWPAYMENTS_API_KEY` / `NOWPAYMENTS_IPN_SECRET` | Payments (crypto-only) |
 | `DISCORD_REPORT_WEBHOOK_URL` | Abuse reports |
 
-> Catatan: `RESEND_API_KEY` dan `SUPABASE_URL/SUPABASE_SERVICE_KEY` yang dulu ada di tabel ini **sudah tidak ada di kode** (tidak ada pemakaian `process.env.*`-nya maupun di `.env.example`) — jangan diset lagi.
+> Note: `RESEND_API_KEY` and `SUPABASE_URL/SUPABASE_SERVICE_KEY` which were previously in this table **are no longer in the code** (there is no use of `process.env.*` or `.env.example`) — do not set them again.
 
-### `nyx-sidecar` (env proses Rust, `docs/08` §8.2)
+### `nyx-sidecar` (Rust process env, `docs/08` §8.2)
 
-`JWT_SECRET` (harus sama dengan API — token AUTH diverifikasi di sidecar), `REDIS_URL`, `TRANSPORT_PORT` (default `33333`, **UDP**), opsional `PROD_CERT_PATH` / `PROD_KEY_PATH` (sertifikat CA di produksi; tanpa keduanya sidecar membuat self-signed dan mencetak hash-nya), `TRANSPORT_METRICS_ADDR` (default `127.0.0.1:9465`; **wajib loopback** — alamat non-loopback ditolak saat start; `0` = exporter mati).
+`JWT_SECRET` (must be the same as API — AUTH token verified in sidecar), `REDIS_URL`, `TRANSPORT_PORT` (default `33333`, **UDP**), optional `PROD_CERT_PATH` / `PROD_KEY_PATH` (CA certificate in production; without both sidecar creates self-signed and prints its hash), `TRANSPORT_METRICS_ADDR` (default `127.0.0.1:9465`; **required loopback** — non-loopback address rejected on start;
 
-### `nyx-kt-query-v2` (env proses log KT, §10.15) — satu-satunya log sejak 2026-10-28
+### `nyx-kt-query-v2` (KT log process env, §10.15) — the only log since 2026-10-28
 
-`KT_V2_CONFIG_FILE` (config YAML berisi kunci ML-DSA + `db.file`),
+`KT_V2_CONFIG_FILE` (config YAML contains ML-DSA key + `db.file`),
 `NYX_KT_V2_QUERY_ADDR` (default `127.0.0.1:8089`), `NYX_KT_V2_WRITE_ADDR`
 (`:8088`), `NYX_KT_V2_AUDITOR_ADDR` (`:8087`), `NYX_KT_V2_SNAPSHOT_DIR`,
 `NYX_KT_V2_SNAPSHOT_INTERVAL` (`24h`), `NYX_KT_V2_SNAPSHOT_KEEP` (`7`),
-`NYX_KT_V2_METRICS_ADDR` (default `127.0.0.1:9468`; wajib loopback, `0` = mati).
-Unit + contoh env: `ops/systemd/nyx-kt-query-v2.*`; auditor ML-DSA:
-`nyx-kt-auditor-v2.*` (`NYX_KT_V2_AUDITOR_*`, metrics `:9469`). Saat
-`/etc/nyx/kt-v2/config.yaml` belum ada, `deploy.yml` menjalankan
-`nyx-kt-v2-init` lalu meng-`enable` kedua unit (bootstrap otomatis); setelah
-`enabled`, setiap deploy me-restart + health-check. Semua alamat = loopback;
-tidak ada port KT yang boleh publik.
+`NYX_KT_V2_METRICS_ADDR` (default `127.0.0.1:9468`; mandatory loopback, `0` = off).
+Unit + example env: `ops/systemd/nyx-kt-query-v2.*`; ML-DSA auditors:
+`nyx-kt-auditor-v2.*` (`NYX_KT_V2_AUDITOR_*`, metrics `:9469`). Moment
+`/etc/nyx/kt-v2/config.yaml` doesn't exist yet, `deploy.yml` is running
+`nyx-kt-v2-init` then `enable` both units (automatic bootstrap); after
+`enabled`, every deploy restart + health-check. All addresses = loopback;
+no KT ports should be public.
 
-### Web (`web/.env` → build-time `VITE_*`, disuntik `deploy.yml` dari secrets)
+### Web (`web/.env` → build-time `VITE_*`, injected `deploy.yml` from secrets)
 
 | Var | Purpose |
 |---|---|
 | `VITE_API_URL` | Origin REST API |
-| `VITE_TRANSPORT_URL` | Origin WebTransport (mis. `https://rt.nyx-app.my.id:33333`); kosong = diturunkan dari `VITE_API_URL` **hanya bila absolut**. Dengan `VITE_API_URL` relatif, WebTransport dilewati dan klien langsung memakai WSS (§10.20) |
-| `VITE_TRANSPORT_CERT_HASH` | Pin sertifikat sidecar. Dipakai bila variabel ini diset — dev/localhost dan build produksi stack simulasi; produksi sungguhan membiarkannya kosong sehingga memakai trust CA `rt.nyx-app.my.id` |
-| `VITE_TURNSTILE_SITE_KEY` | Situs Turnstile — satu-satunya secret yang di-assert `deploy.yml` |
-| `VITE_VAPID_PUBLIC_KEY` | Kunci publik Web Push |
-| `VITE_APP_SECRET` | Secret aplikasi klien (diambil dari secrets CI saat build) |
-| `VITE_WSS_TRANSPORTS` | Transports socket.io untuk fallback WSS (mis. `websocket` di belakang LB tanpa sticky) — §10.10 |
-| `VITE_WSS_URL` | Origin relay WSS bila klien tidak lewat nginx `/socket.io`; kosong = origin API — §10.10.0 |
-| `VITE_SPQR_FORCE_V1` / `VITE_SPQR_FORCE_V2` | Kill switch operator jalur ratchet v2 / override uji-E2E (`docs/33` §33.10) |
-| `INDEXNOW_API_KEY` | Ping IndexNow setelah build |
+| `VITE_TRANSPORT_URL` | Origin WebTransport (ex. `https://rt.nyx-app.my.id:33333`); empty = derived from `VITE_API_URL` **only if absolute**. With the relative `VITE_API_URL`, WebTransport is bypassed and the client directly uses WSS (§10.20) |
+| `VITE_TRANSPORT_CERT_HASH` | Sidecar certificate pin. Used when this variable is set — dev/localhost and simulation stack production build; real production leaves it blank so uses trust CA `rt.nyx-app.my.id` |
+| `VITE_TURNSTILE_SITE_KEY` | Turnstile site — the only secret that is asserted `deploy.yml` |
+| `VITE_VAPID_PUBLIC_KEY` | Web Push public key |
+| `VITE_APP_SECRET` | Client application secret (taken from CI secrets during build) |
+| `VITE_WSS_TRANSPORTS` | Transports socket.io for WSS fallback (e.g. `websocket` behind LB without sticky) — §10.10 |
+| `VITE_WSS_URL` | Origin relay WSS if the client does not pass nginx `/socket.io`; empty = origin API — §10.10.0 |
+| `VITE_SPQR_FORCE_V1` / `VITE_SPQR_FORCE_V2` | Kill switch ratchet line operator v2 / override test-E2E (`docs/33` §33.10) |
+| `INDEXNOW_API_KEY` | Ping IndexNow after build |
 
 ## 10.7 Secrets policy
 
-- `.env` files are gitignored; `.env.example` (root) and `server/.env.example` are the templates — setiap var di §10.6 punya komentarnya di sana.
-- GitHub Actions secrets: `VPS_HOST/PORT/USER/SSH_KEY`, `VITE_API_URL`, `VITE_TRANSPORT_URL`, `VITE_TURNSTILE_SITE_KEY` (di-assert saat deploy), `VITE_APP_SECRET`, `VITE_VAPID_PUBLIC_KEY`, `INDEXNOW_API_KEY`, `CI_DATABASE_URL` (optional). **`VPS_SSH_KEY`** = private key OpenSSH utuh (header/footer ikut) yang public key-nya ada di `/root/.ssh/authorized_keys`; `VPS_PASSWORD` sudah **tidak** dibaca sejak 2026-11-29 (docs/43 §43.15.2 #9), jadi pasang secret itu sebelum deploy berikutnya atau langkah scp/ssh gagal. `VITE_TRANSPORT_CERT_HASH` **bukan** secret deploy — ia di-parse dari banner sidecar hanya di job `e2e-chrome` dan untuk dev lokal.
+- `.env` files are gitignored; `.env.example` (root) and `server/.env.example` are the templates — each var in §10.6 has its comment there.
+- GitHub Actions secrets: `VPS_HOST/PORT/USER/SSH_KEY`, `VITE_API_URL`, `VITE_TRANSPORT_URL`, `VITE_TURNSTILE_SITE_KEY` (assert on deploy), `VITE_APP_SECRET`, `VITE_VAPID_PUBLIC_KEY`, `INDEXNOW_API_KEY`, `CI_DATABASE_URL` (optional). **`VPS_SSH_KEY`** = intact OpenSSH private key (header/footer included) whose public key is in `/root/.ssh/authorized_keys`; `VPS_PASSWORD` has been **not** read since 2026-11-29 (docs/43 §43.15.2 #9), so install that secret before the next deploy or the scp/ssh step fails. `VITE_TRANSPORT_CERT_HASH` is **not** a secret deploy — it is parsed from the sidecar banner only on job `e2e-chrome` and for local dev.
 - Do not commit: DB passwords (VPS: `/root/.nyx_db_pass`), VAPID private keys, R2 secret keys, sidecar private keys (`*.der`).
-- Kunci yang **wajib** ada hanya di `.env` produksi (bukan di DB, bukan di backup): `NYX_AT_REST_PEPPER` dan config YAML `nyx-kt-v2` (kunci ML-DSA `signing-key`/`prefix-key`/`opening-key` log KT). Bocornya pepper = identifier at-rest bisa dibalik; bocornya kunci log KT = log bisa ditulis oleh pihak lain.
+- **required** keys only in production `.env` (not in DB, not in backup): `NYX_AT_REST_PEPPER` and config YAML `nyx-kt-v2` (ML-DSA keys `signing-key`/`prefix-key`/`opening-key` log KT). Leaking pepper = at-rest identifier can be reversed; leak of KT log key = log can be written by other parties.
 
 ## 10.8 Rollback
 
@@ -391,28 +389,28 @@ IP (`103.169.207.156`). The mitigation is to make that knowledge worthless:
      `ss -tlnp | grep 4000` → `127.0.0.1:4000`).
    - nginx: both server blocks now `listen 127.0.0.1:3000;` (cloudflared connects
      over loopback, unaffected). Verify after sync: `ss -tlnp | grep 3000`.
-   - Result: satu-satunya soket publik yang tersisa adalah QUIC sidecar di
-     `:33333` — dirancang untuk P2P langsung (auth JWT + pinning cert-hash di klien)
-     — plus listener coturn begitu TURN primer dipasang, yang memang **harus**
-     dapat dijangkau publik supaya panggilan bisa direlay.
+- Result: the only public socket remaining is the QUIC sidecar on
+     `:33333` — designed for direct P2P (JWT auth + cert-hash pinning on client)
+     — plus a coturn listener once the TURN primary is installed, which it **has to be**
+     accessible to the public so calls can be relayed.
 2. **Firewall default-deny inbound** (owner ops on the VPS):
    ```bash
    ufw default deny incoming
    ufw allow 22/tcp          # or restrict to your admin IP(s)
    ufw allow 33333/udp       # WebTransport sidecar (QUIC)
-   # Bila coturn berjalan (TURN primer, §10.6 / docs/30 §30.9): TURN memang harus
-   # bisa dijangkau dari internet — samakan rentang relay dengan min-port/max-port
-   # di turnserver.conf (CI memakai 49160-49200; instalasi umum 49152-65535).
+   # If a coturn is running (primary TURN, §10.6 / docs/30 §30.9): TURN must be
+   # can be reached from the internet — equate the relay range with min-port/max-port
+   # in turnserver.conf (CI uses 49160-49200; general installation 49152-65535).
    ufw allow 3478/udp
    ufw allow 3478/tcp
    ufw allow 5349/tcp
    ufw allow 49152:65535/udp
    ufw enable && ufw status verbose
    ```
-   cloudflared egress (:7844 outbound) is unaffected. Port Prometheus/exporter dan
-   `nyx-kt-query-v2` **tidak** pernah dibuka ke internet: exporter tetap loopback
-   (§10.12); di tier 5-host listener KT berpindah ke alamat WG `10.44.0.3` dan
-   hanya diizinkan dari peer WG yang relevan (§10.1.1, §10.15).
+cloudflared egress (:7844 outbound) is unaffected. Prometheus port/exporter and
+   `nyx-kt-query-v2` **never** opens to internet: exporter keeps loopback
+   (§10.12); in tier 5-host listener KT moves to WG address `10.44.0.3` and
+   permitted only from relevant WG peers (§10.1.1, §10.15).
 3. ~~Front `rt.` with Tunnel/Spectrum~~ — not feasible today (no CF WebTransport
    proxying); revisit if Cloudflare ships it or budget allows Spectrum.
 
@@ -457,84 +455,84 @@ Implications:
    - Keep the VPS firewall deny-all inbound except SSH and the `rt.` QUIC port.
    - Optional: route `api.*` through nginx too (tunnel → nginx :3001 → Express) for
      uniform logging/limits; not required for security once (1) is deployed.
-   - **Cutover relay WSS:** `api.*` saat ini masuk langsung ke Express `:4000`.
-     Sebelum `WSS_GATEWAY=relay`, tambahkan ingress cloudflared untuk path
-     `/socket.io*` ke `http://127.0.0.1:4001` (atau pindahkan `api.*` ke nginx dan
-     proxy `/socket.io` ke `:4001`). Tanpa langkah ini API sudah melepas gateway
-     tetapi path `/socket.io` tetap menuju `:4000` → 404 (§10.10.0).
+- **WSS relay cutover:** `api.*` currently goes directly to Express `:4000`.
+     Before `WSS_GATEWAY=relay`, add cloudflared ingress for the path
+     `/socket.io*` to `http://127.0.0.1:4001` (or move `api.*` to nginx and
+     proxy `/socket.io` to `:4001`). Without this step the API would have released the gateway
+     but the path `/socket.io` still goes to `:4000` → 404 (§10.10.0).
 
 ## 10.10 Realtime horizontal scaling (added 2026-08-24)
 
 The WSS fallback gateway (`server/src/realtime/gateway.ts`) was designed so a single
 Node process today can become N replicas later without protocol changes.
 
-### 10.10.0 Proses relay WSS terpisah (2026-11-29)
+### 10.10.0 Separate WSS relay process (2026-11-29)
 
-Gateway socket.io tidak harus menempel pada proses API. `server/src/realtime/relay.ts`
-menjalankan **hanya** `/socket.io` di port sendiri (`RELAY_PORT`, default `4001`,
-bind `127.0.0.1`), sehingga host relay pada topologi `docs/43` §43.6 tidak perlu
-membawa permukaan REST (upload, preview, admin, KT/PIR).
+The socket.io gateway does not have to attach to the API process. `server/src/realtime/relay.ts`
+running **only** `/socket.io` on own port (`RELAY_PORT`, default `4001`, bind `127.0.0.1`), so
+that the relay host in the `docs/43` §43.6 topology does not need brings REST surfaces (upload,
+preview, admin, KT/PIR).
 
-**Penempatan:** `nyx-relay` berada di **`core`**, bukan `edge`. Relay memegang
-token sesi, id perangkat, dan metadata koneksi (kelas I) serta membutuhkan Redis
-(rate limit, pub/sub, gerbang perangkat) dan Postgres (gerbang token); `edge`
-sengaja hanya untuk layanan buta isi. Di tier 5-host relay tetap satu host dengan
-API/Redis. Host relay fisik terpisah baru masuk akal setelah link Redis-over-WG
-diuji — belum ada hari ini.
+**Placement:** `nyx-relay` is in **`core`**, not `edge`. Relay holds
+session token, device id, and connection metadata (class I) and requires Redis
+(rate limit, pub/sub, device gateway) and Postgres (token gateway); `edge`
+deliberately only for blind content services. In tier 5-host relay remains one host with
+API/Redis. Separate physical relay hosts only make sense after Redis-over-WG links
+tested — not yet today.
 
-Kontraknya — yang membuat pemisahan ini tidak mengubah perilaku klien:
+The contract — which keeps this separation from changing client behavior:
 
-- **Satu gateway, bukan salinan.** Relay memanggil `attachWssGateway()` yang sama.
-  Tabel inbound (`wssInboundTable()`) dan pemetaan downstream (`wssDownstreamRoute()`)
-  tetap satu sumber, jadi event WSS tidak bisa "hilang, kurang, atau berbeda" dari
-  jalur WT yang memakai `realtimeHandlers` yang sama. `server/tests/relayGateway.test.ts`
-  menolak daftar event lokal di relay; `gatewayParity.test.ts` menolak case
-  `handleKeySync` yang tidak punya rute WSS (daftar gap kini kosong).
-- **Tanpa langganan upstream ganda.** Relay tidak memanggil
-  `initializeRedisBridge()`; ia hanya butuh `redisClient` + klien publish
-  (`connectRelayPublishClient()`). Dua proses yang berlangganan `nyx:upstream:*`
-  akan memproses satu pesan klien WT dua kali.
-- **Outbound tetap broadcast-and-filter.** Relay berlangganan `nyx:downstream`
-  sendiri dan hanya mengirim ke socket yang dipegangnya — tidak ada socket.io
-  Redis adapter, tidak ada pengiriman ganda ke satu socket.
+- **One gateway, not a copy.** The relay calls the same `attachWssGateway()`.
+  Inbound table (`wssInboundTable()`) and downstream mapping (`wssDownstreamRoute()`)
+  remains one source, so WSS events cannot be "missing, lacking, or different" from
+  WT line that uses the same `realtimeHandlers`. `server/tests/relayGateway.test.ts`
+  reject local event listings in relay; `gatewayParity.test.ts` rejects case
+  `handleKeySync` which does not have a WSS route (gap list is now empty).
+- **No dual upstream subscription.** Relay does not call
+  `initializeRedisBridge()`; it just needs `redisClient` + publish client
+  (`connectRelayPublishClient()`). Two processes subscribed to `nyx:upstream:*`
+  would process one WT client message twice.
+- **Outbound stays broadcast-and-filter.** The relay holds the `nyx:downstream`
+  subscription itself and only sends to the socket it holds — no socket.io
+  Redis adapter, no multiple sends to one socket.
 
-Cutover (default tetap satu proses, jadi deploy tanpa langkah ini tidak berubah).
-Topologi produksi sekarang melewati **cloudflared → Express `:4000` langsung**
-untuk `api.*` (§10.6 Step 6), bukan nginx; memindahkan flag tanpa memindahkan
-path `/socket.io` akan membuat endpoint itu 404.
+Cutover (the default stays one process, so a deploy without this step changes
+nothing). Production traffic now goes through **cloudflared → Express `:4000`
+directly** for `api.*` (§10.6 Step 6), not nginx; moving the flag without moving
+the `/socket.io` route will make that endpoint 404.
 
 ```bash
-# 1. jalankan relay (deploy.yml sudah melakukannya sebagai pm2 `nyx-relay`)
+# 1. run relay (deploy.yml already does it as pm2 `nyx-relay`)
 pm2 start server/dist/realtime/relay.js --name nyx-relay --cwd server
-# 2. pindahkan ingress /socket.io ke relay. Pilih SALAH SATU:
-#    a) cloudflared (topologi sekarang): path api.nyx-app.my.id/socket.io*
+# 2. move ingress /socket.io to relay. Select one:
+#    a) cloudflared (current topology): path api.nyx-app.my.id/socket.io*
 #       → http://127.0.0.1:4001
-#    b) nginx: pindahkan api.* ke nginx, lalu
+#    b) nginx: move api.* to nginx, then
 #       location /socket.io/ { proxy_pass http://127.0.0.1:4001; ... }
-# 3. baru lepas gateway dari API
+# 3. Just remove the gateway from the API
 #    server/.env: WSS_GATEWAY=relay
 pm2 restart nyx-api --update-env
 ```
 
-Rollback: hapus `WSS_GATEWAY=relay` (API memasang gateway lagi) lalu kembalikan
-nginx ke port API — tanpa deploy ulang. Klien yang memakai `VITE_WSS_URL`
-langsung ke relay tidak perlu nginx; klien lain tetap memakai origin API.
+Rollback: delete `WSS_GATEWAY=relay` (API installed gateway again) then rollback
+nginx to API port — no redeployment. Clients using `VITE_WSS_URL`
+directly to relay no need for nginx; other clients still use the origin API.
 
-Metrik relay memakai exporter sendiri (`RELAY_METRICS_PORT`, default `9466`,
-loopback) karena `METRICS_PORT` 9464 milik worker API; deploy menulis
-`/etc/prometheus/file_sd/nyx-relay.json`. Kalau `WSS_GATEWAY=api`, histogram
-`nyx_wss_ingress_seconds` tetap keluar dari `nyx-api` dan target relay hanya
-menyajikan seri nol.
+Relay metrics use their own exporter (`RELAY_METRICS_PORT`, default `9466`,
+loopback) because `METRICS_PORT` 9464 belongs to the worker API; deploy write
+`/etc/prometheus/file_sd/nyx-relay.json`. If `WSS_GATEWAY=api`, histogram
+`nyx_wss_ingress_seconds` remains out of `nyx-api` and relay targets only
+presents a zero series.
 
-Alarmnya `NyxRelayDown` (`up{job="nyx-relay"} == 0`, 10 menit, grup
-`nyx-relay` di `ops/prometheus/alerts.yml`). Ia sengaja tidak membedakan
-`WSS_GATEWAY`: dengan `api` relay memang menganggur, tetapi proses yang mati
-tetap kehilangan visibilitas — dan saat `relay`, matinya berarti klien yang
-mundur dari WebTransport tidak punya jalur WSS sama sekali. Drill-nya punya tiga
-kasus (`ops/prometheus/tests.yml`): menyala saat `up == 0`, diam saat hidup, dan
-diam di host yang tidak menulis `nyx-relay.json`.
+The alarm is `NyxRelayDown` (`up{job="nyx-relay"} == 0`, 10 minutes, group
+`nyx-relay` in `ops/prometheus/alerts.yml`). He deliberately did not differentiate
+`WSS_GATEWAY`: with `api` the relay is indeed idle, but the process is dead
+keeps losing visibility — and when `relay`, the shutdown means the client that
+fallback from WebTransport has no WSS path at all. The drill has three
+case (`ops/prometheus/tests.yml`): on when `up == 0`, silent when on, and
+silent on hosts that do not write `nyx-relay.json`.
 
-**Why the design is already replica-safe** (relay proses terpisah maupun gateway in-API)
+**Why the design is already replica-safe** (separate process relay or in-API gateway)
 
 | Concern | Mechanism | Multi-instance status |
 |---|---|---|
@@ -558,26 +556,26 @@ diam di host yang tidak menulis `nyx-relay.json`.
 3. **Redis & Postgres stay shared singletons** — they are already the coordination
    layer; nothing else to change.
 4. **Memory budget**: each extra Node replica adds roughly the current RSS of
-   `nyx-api`. Jumlah replika mengikuti RAM host peran itu — di host 8 GB dengan
-   Postgres/Redis bersama, ~4–6 replika muat; di topologi produksi (`docs/43`
-   §43.6) Postgres dan relay ada di host sendiri, jadi batas itu bukan batas
-   sistem.
+`nyx-api`. The number of replicas follows that role's host RAM — on the host 8 GB with
+   Postgres/Redis together, ~4–6 replicas load; in production topology (`docs/43`
+   §43.6) Postgres and relay are on the host itself, so the limit is not a limit
+   system.
 5. The Rust WebTransport sidecar keeps its own session map per replica — if you ever
    run multiple sidecars, device targeting already tolerates unknown device IDs
    (continue-on-nonmatch), but presence fan-out assumes one sidecar; treat multi-sidecar
    as unsupported until it needs to exist.
 
-## 10.11 Default tuning satu host (bukan batasan)
+## 10.11 Default tuning one host (not a limitation)
 
-Nilai di bawah adalah default untuk **satu host gabungan** (dev/staging, setara
-tier 4-host). Di tier 5-host (`docs/43` §43.6.4) setiap peran punya host sendiri,
-jadi persentase RAM di sini dihitung ulang per host — bukan angka yang diwarisi
-seluruh sistem. Owner ops di VPS; `deploy.yml` tidak mengelola
+The values below are default for **one combined host** (dev/staging, equivalent
+tier 4-host). In tier 5-host (`docs/43` §43.6.4) each role has its own host,
+so the RAM percentage here is recalculated per host — not an inherited number
+entire system. Owner ops on VPS; `deploy.yml` does not manage
 sysctl/Postgres/Redis.
 
 **Sysctl / kernel**
 
-- `vm.swappiness=10` — swap sebagai buffer darurat, bukan area kerja.
+- `vm.swappiness=10` — swap as emergency buffer, not work area.
 - Optional: `vm.vfs_cache_pressure=50` — retains more inode/dentry cache now that RAM is not scarce.
 
 **PostgreSQL (replaces the old low-memory tuning)**
@@ -602,202 +600,201 @@ Restart Postgres after the change and confirm with `SHOW shared_buffers;`.
 
 **PM2 / Node**
 
-- `deploy.yml` starts `nyx-api` with `-i max` (cluster = 1 worker per core) and `--max-old-space-size=1024`. Worst case ≈ core × 1 GB; bandingkan dengan RAM host peran itu — di topologi produksi (`docs/43` §43.6) Postgres dan Redis tidak berbagi host dengan API. Naikkan ke `1536` hanya kalau RSS benar-benar naik; jangan preemptive.
+- `deploy.yml` starts `nyx-api` with `-i max` (cluster = 1 worker per core) and `--max-old-space-size=1024`. Worst case ≈ cores × 1 GB; compare with host RAM that role — in production topologies (`docs/43` §43.6) Postgres and Redis do not share a host with the API. Raise to `1536` only if RSS is really up; don't be preemptive.
 - The Rust sidecar's tokio runtime now gets real parallelism — leave `nyx-sidecar` as a single fork instance; it no longer competes with the API cluster for the one core.
 
 
 
-## 10.12 Observability tanpa telemetry (added 2026-10-11, docs/30 WS-G)
+## 10.12 Observability without telemetry (added 2026-10-11, docs/30 WS-G)
 
-Prinsipnya dari `docs/27` §27.7 dan `docs/30` §30.1: **hitung event, jangan
-pernah identitas.** Yang menegakkan itu bukan disiplin penulis kode, melainkan
+The principle from `docs/27` §27.7 and `docs/30` §30.1: **count events, do not
+ever identity.** What enforces it is not the code writer's discipline, but rather
 `server/src/utils/metrics.ts`:
 
-1. Metrik wajib dideklarasikan lebih dulu (`defineCounter/Gauge/Histogram`) →
-   tidak ada deret waktu yang lahir dari nilai runtime (kardinalitas tak
-   terbatas adalah jalur exfil paling mudah).
-2. Label wajib ada di deklarasi; nilai label wajib pendek (≤24 char) dan bukan
+1. Metrics must be declared first (`defineCounter/Gauge/Histogram`) →
+   no time series is born from runtime values (cardinality is not
+   limited is the easiest exfil path).
+2. The label must be on the declaration; label value must be short (≤24 char) and not
    bentuk UUID / heksadesimal ≥32 / base64url ≥22 / IPv4 / IPv6 / email.
-3. Pelanggaran **ditolak lalu dihitung** di `nyx_metrics_rejected_total` →
-   percobaan menaruh identitas ke metrik justru memicu alert
-   (`NyxMetricsIdentityLeakAttempt`), bukan hilang diam-diam.
+3. Violation **rejected then counted** at `nyx_metrics_rejected_total` →
+   Attempts to assign identities to metrics actually trigger alerts
+   (`NyxMetricsIdentityLeakAttempt`), not quietly disappeared.
 
-**Endpoint.** `GET /metrics` dilayani oleh HTTP listener terpisah yang hanya
-bind loopback (`METRICS_HOST=127.0.0.1`, `METRICS_PORT=9464`; `0` = mati) —
-**bukan** route Express: jalur publik ke Express (`/api`, `/uploads`,
-`/.well-known` lewat nginx, dan `api.*` yang bahkan melewati nginx) sengaja tidak
-pernah membawa endpoint metrik. pm2 cluster membuka satu port per worker
-(`METRICS_PORT + NODE_APP_INSTANCE * 10`, jadi 9464, 9474, 9484, … — stride
-10 menghindari sidecar :9465 dan KT :9466–:9469); job `nyx-api` di
-`ops/prometheus/` memakai `file_sd` `/etc/prometheus/file_sd/nyx-api.json` yang
-dibuat deploy dengan `scripts/metrics-targets.mjs` setelah pm2 start. Jangan
-membuka port ini ke internet, dan jangan menambah relabel Prometheus yang
-menyuntikkan header/query ke label.
+**Endpoint.** `GET /metrics` is served by a separate HTTP listener only
+bind loopback (`METRICS_HOST=127.0.0.1`, `METRICS_PORT=9464`; `0` = off) —
+**not** Express route: public path to Express (`/api`, `/uploads`,
+`/.well-known` via nginx, and `api.*` which even bypasses nginx) intentionally not
+never carry metrics endpoints. pm2 cluster opens one port per worker
+(`METRICS_PORT + NODE_APP_INSTANCE * 10`, so 9464, 9474, 9484, … — stride
+10 avoid sidecar :9465 and KT :9466–:9469); job `nyx-api` in
+`ops/prometheus/` uses `file_sd` `/etc/prometheus/file_sd/nyx-api.json` which
+made deploy with `scripts/metrics-targets.mjs` after pm2 start. Don't
+open this port to the internet, and do not add to the Prometheus relabel
+inject header/query into label.
 
-**Metrik yang tersedia hari ini** (daftar ini harus sama dengan
-`server/src/utils/metrics.ts` — aturan alert yang merujuk metrik tak terdeklarasi
-akan ditolak lapis kontrak metrik di `scripts/drill-alerts.sh`):
+**Metrics available today** (this list should be the same as
+`server/src/utils/metrics.ts` — alert rule that references undeclared metrics
+will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 
 | Metrik | Arti |
 |---|---|
 | `nyx_relay_ops_total{op,result}` | Operasi relay upstream (`accepted`/`blocked`/`unhandled`/`error`) per opcode |
-| `nyx_security_blocks_total{op,reason}` | Blokir keamanan sesi/perangkat (`device_inactive`, `session_revoked`, `identity_missing`, `hardware_mismatch`) |
+| `nyx_security_blocks_total{op,reason}` | Block session/device security (`device_inactive`, `session_revoked`, `identity_missing`, `hardware_mismatch`) |
 | `nyx_sweeper_duration_seconds{result}` | Durasi putaran sweeper |
-| `nyx_sweeper_last_run_timestamp_seconds{result}` | Kapan sweeper terakhir selesai (termasuk yang gagal) |
-| `nyx_sweeper_deleted_rows_total{kind}` | Baris dibersihkan (`refresh_token`, `session_key`, `account`, `subscription`, `story`) |
-| `nyx_backup_ops_total{op,result}` | Operasi endpoint backup R2 (presign/unduh/hapus) per hasil — `docs/31` |
-| `nyx_kt_writes_total{result}` | Penulisan entri log KT **v2**, per hasil (nama lama dipertahankan; `nyx_kt_v2_writes_total` dihapus 2026-10-28) |
-| `nyx_kt_last_success_timestamp_seconds` | Unix timestamp penulisan log KT v2 terakhir yang **berhasil** (lag = selisihnya) |
-| `nyx_kt_queries_total{result}` | Permintaan bukti lewat `/api/keys/kt/*`; `result="disabled"` = `KT_QUERY_URL` kosong (klien jatuh ke TOFU) |
-| `nyx_kt_snapshot_upload_total{result}` | Unggahan arsip snapshot KT ke R2 (§10.13) |
-| `nyx_kt_snapshot_deleted_total{result}` | Arsip snapshot KT yang dihapus karena retensi |
-| `nyx_registration_guard_observed_total{action,reason}` | Hasil evaluasi guard registrasi (mode `shadow` = keputusan hipotetis) |
-| `nyx_attestation_registration_total{result,reason}` | Hasil gerbang attestation saat pendaftaran (`accepted`/`rejected`/`missing`/`challenge_invalid`/`malformed`; `reason` = kode enum pendek, `unmapped` = kode baru yang belum dipetakan) |
-| `nyx_attestation_roots_expired_certs` | Jumlah sertifikat di bundle root attestation yang sudah lewat `validTo` (alert `NyxAttestationRootExpired`) |
-| `nyx_attestation_roots_next_update_timestamp_seconds` | `nextUpdate` FIDO MDS dari metadata bundle root (alert `NyxAttestationRootBundleStale`); seri tidak ada bila metadata tidak ada |
-| `nyx_admin_cleanup_total{result}` | Pemanggilan `/api/admin/cleanup` — termasuk yang DITOLAK (`forbidden`, `rate_limited`) |
-| `nyx_abuse_guard_enabled{guard}` | 1 = guard menyala saat boot, 0 = off (alert `NyxAbuseGuardDisabled`) |
-| `nyx_client_version_rejected_total{result}` | Request ditolak gerbang versi (§10.14): `too-old` = versi terbaca tapi < minimum; `strict-no-header` = mutasi tanpa header saat `CLIENT_VERSION_REQUIRE_MUTATIONS=1` |
-| `nyx_metrics_rejected_total{reason}` | Harus **selalu 0** di produksi; >0 = ada kode yang mencoba mengirim identitas ke metrik |
-| `nyx_wss_capability_total{capability}` | Kapabilitas hasil negosiasi jalur WSS (socket.io), per kapabilitas — `none` = klien mengiklankan sesuatu yang tak dikenal gateway (`docs/29` §5.6). Seri datar = tidak ada klien yang mengiklankan apa pun, bukan "semua sudah v2" |
-| `nyx_wss_ingress_seconds` (histogram) | Latensi ingress jalur **WSS**: dari event socket.io diterima sampai handler selesai (validasi + rate limit + perangkat + publish). Pembanding `nyx_transport_ingress_seconds` — lihat "Latensi jalur" di bawah. Rendah tanpa label → tetap dirender (bernilai 0) sejak boot, jadi `rate(..._count[15m])` = **0**, bukan "No data" |
+| `nyx_sweeper_last_run_timestamp_seconds{result}` | When was the last sweeper completed (including failed ones) |
+| `nyx_sweeper_deleted_rows_total{kind}` | Rows cleared (`refresh_token`, `session_key`, `account`, `subscription`, `story`) |
+| `nyx_backup_ops_total{op,result}` | R2 backup endpoint operations (presign/download/delete) per result — `docs/31` |
+| `nyx_kt_writes_total{result}` | KT **v2** log entry write, per result (old name retained; `nyx_kt_v2_writes_total` removed 2026-10-28) |
+| `nyx_kt_last_success_timestamp_seconds` | Unix timestamp of last **successful** KT v2 log write (lag = difference) |
+| `nyx_kt_queries_total{result}` | Request evidence via `/api/keys/kt/*`; `result="disabled"` = `KT_QUERY_URL` empty (client dropped to TOFU) |
+| `nyx_kt_snapshot_upload_total{result}` | Upload KT snapshot archive to R2 (§10.13) |
+| `nyx_kt_snapshot_deleted_total{result}` | KT snapshot archive deleted due to retention |
+| `nyx_registration_guard_observed_total{action,reason}` | Registration guard evaluation results (mode `shadow` = hypothetical decision) |
+| `nyx_attestation_registration_total{result,reason}` | Attestation gate results at registration (`accepted`/`rejected`/`missing`/`challenge_invalid`/`malformed`; `reason` = short enum code, `unmapped` = new unmapped code) |
+| `nyx_attestation_roots_expired_certs` | Number of certificates in the root attestation bundle that have passed `validTo` (alert `NyxAttestationRootExpired`) |
+| `nyx_attestation_roots_next_update_timestamp_seconds` | `nextUpdate` FIDO MDS from bundle root metadata (alert `NyxAttestationRootBundleStale`); series does not exist if metadata is missing |
+| `nyx_admin_cleanup_total{result}` | `/api/admin/cleanup` calls — including REJECTED (`forbidden`, `rate_limited`) |
+| `nyx_abuse_guard_enabled{guard}` | 1 = guard on at boot, 0 = off (alert `NyxAbuseGuardDisabled`) |
+| `nyx_client_version_rejected_total{result}` | Request rejected version gate (§10.14): `too-old` = readable version but < minimum; `strict-no-header` = mutation without current header `CLIENT_VERSION_REQUIRE_MUTATIONS=1` |
+| `nyx_metrics_rejected_total{reason}` | Must **always be 0** in production; >0 = there is code trying to send identity to metric |
+| `nyx_wss_capability_total{capability}` | WSS path negotiated capabilities (socket.io), per capability — `none` = client advertises something unknown to gateway (`docs/29` §5.6). Flat series = no clients advertise anything, not "everything is v2" |
+| `nyx_wss_ingress_seconds` (histogram) | **WSS** path ingress latency: from socket.io event received until handler completes (validation + rate limit + device + publish). Comparator `nyx_transport_ingress_seconds` — see "Path latency" below. Low no label → remains rendered (value 0) since boot, so `rate(..._count[15m])` = **0**, not "No data" |
 
-**Metrik auditor log KT** (`server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go`,
-exporter loopback terpisah di `NYX_KT_V2_AUDITOR_METRICS_ADDR`, default
-`127.0.0.1:9469`) — scrape config-nya job `nyx-kt-auditor-v2`. Aturan privasinya sama (deklarasi dulu,
-label enum, penolakan dihitung):
-
-| Metrik | Arti |
-|---|---|
-| `nyx_kt_auditor_rounds_total{result}` | Putaran audit selesai: `ok` / `error` (layanan log tak menjawab) / `inconsistent` (**peristiwa keamanan**) |
-| `nyx_kt_auditor_updates_verified_total` | Update log yang berhasil diverifikasi (detak log) |
-| `nyx_kt_auditor_head_sends_total{result}` | Pengiriman tree head bertanda tangan, per hasil; `error` = `SetAuditorHead` ditolak/mati |
-| `nyx_kt_auditor_tree_size` | Ukuran pohon menurut auditor (sudah diverifikasi) |
-| `nyx_kt_auditor_head_tree_size` | Ukuran pohon pada tree head terakhir yang **DITERIMA** log (selisihnya = belum ditandatangani) |
-| `nyx_kt_auditor_last_round_timestamp_seconds` | Putaran audit terakhir selesai (hasil apa pun) |
-| `nyx_kt_auditor_last_consistent_timestamp_seconds` | Putaran terakhir yang seluruh buktinya konsisten |
-| `nyx_kt_auditor_last_head_timestamp_seconds` | Tree head terakhir yang diterima log — **tidak ada** sebelum kiriman pertama berhasil |
-| `nyx_kt_auditor_uptime_seconds` | Umur proses: pembeda "proses baru (head pertama masih menunggu irama)" dari "proses lama yang tak pernah menandatangani" |
-| `nyx_kt_auditor_metrics_rejected_total{reason}` | Penjaga privasi sisi auditor; harus **selalu 0** |
-
-**Metrik proses LOG KT** (`server/kt-query/cmd/nyx-kt-query-v2/metrics.go`,
-exporter loopback terpisah di `NYX_KT_V2_METRICS_ADDR`, default `127.0.0.1:9468`)
-— job `nyx-kt-query-v2`. Ini
-proses yang **menulis** riwayat, bukan yang mengauditnya: kegagalannya fail-open
-(registrasi tetap sukses tanpa jejak audit), jadi tidak ada satu pun error di
-aplikasi yang menunjuk kemari:
+**KT log auditor metrics** (`server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go`, separate loopback exporter in
+`NYX_KT_V2_AUDITOR_METRICS_ADDR`, default `127.0.0.1:9469`) — scrape config job `nyx-kt-auditor-v2`. The
+privacy rules are the same (declaration first, enum label, rejection counted):
 
 | Metrik | Arti |
 |---|---|
-| `nyx_kt_query_writes_total{result}` | Penulisan entri oleh proses log sendiri; `ok`, `duplicate` (idempoten, **bukan** kegagalan), `invalid` (permintaan klien salah), `error` (pohon/basis data gagal) |
-| `nyx_kt_query_reads_total{op,result}` | Operasi baca (`search`, `distinguished`, `monitor`, `config`, `head`, `health`); `not_found` dipisah dari `invalid`/`error` karena "belum ada di log" adalah jawaban sah |
-| `nyx_kt_query_snapshot_total{result}` | Percobaan snapshot lokal; `ok` = arsip tersimpan **dan** terverifikasi |
-| `nyx_kt_query_snapshot_last_timestamp_seconds` | Arsip lokal terverifikasi terakhir — **tidak ada** sebelum snapshot pertama (karena itu aturannya memakai `absent_over_time`) |
-| `nyx_kt_query_distinguished_timestamp_seconds` | Timestamp anchor `distinguished` yang tersimpan; ditulis ulang setiap putaran yang berhasil, jadi seri yang diam = loop berhenti (§10.15) |
-| `nyx_kt_query_tree_size` | Ukuran pohon menurut proses log |
-| `nyx_kt_query_uptime_seconds` | Umur proses (pembeda restart cepat) |
-| `nyx_kt_query_metrics_rejected_total{reason}` | Penjaga privasi sisi log; harus **selalu 0** |
+| `nyx_kt_auditor_rounds_total{result}` | Audit loop completed: `ok` / `error` (log service not responding) / `inconsistent` (**security event**) |
+| `nyx_kt_auditor_updates_verified_total` | Verified successful log update (log beat) |
+| `nyx_kt_auditor_head_sends_total{result}` | Delivery of signed tree heads, per result; `error` = `SetAuditorHead` rejected/dead |
+| `nyx_kt_auditor_tree_size` | Tree size according to auditor (verified) |
+| `nyx_kt_auditor_head_tree_size` | The size of the tree at the last **ACCEPTED** log tree head (difference = not yet signed) |
+| `nyx_kt_auditor_last_round_timestamp_seconds` | Last audit round completed (any results) |
+| `nyx_kt_auditor_last_consistent_timestamp_seconds` | The final round where all the evidence is consistent |
+| `nyx_kt_auditor_last_head_timestamp_seconds` | Last tree head received log — **none** before first successful send |
+| `nyx_kt_auditor_uptime_seconds` | Process lifetime: differentiating "new process (first head still waiting for beat)" from "old process that never signed" |
+| `nyx_kt_auditor_metrics_rejected_total{reason}` | Auditor side privacy guard; should **always be 0** |
 
-Nama metrik `nyx_kt_query_*`/`nyx_kt_auditor_*` sengaja tidak diberi sufiks v2:
-sejak log v1 pensiun hanya ada satu log, dan nama lama menjaga dashboard/alert
-serta histori seri tetap berlaku.
+**LOG KT process metrics** (`server/kt-query/cmd/nyx-kt-query-v2/metrics.go`,
+separate loopback exporter in `NYX_KT_V2_METRICS_ADDR`, default `127.0.0.1:9468`)
+— job `nyx-kt-query-v2`. This
+the process that **writes** history, not the one that audits it: the failure is fail-open
+(registration was still successful without an audit trail), so there wasn't a single error in
+app pointing here:
+
+| Metrik | Arti |
+|---|---|
+| `nyx_kt_query_writes_total{result}` | Writing of entries by the log process itself; `ok`, `duplicate` (idempotent, **not** failure), `invalid` (incorrect client request), `error` (tree/database failure) |
+| `nyx_kt_query_reads_total{op,result}` | Read operations (`search`, `distinguished`, `monitor`, `config`, `head`, `health`); `not_found` is split from `invalid`/`error` because "it's not in the logs yet" is a valid answer |
+| `nyx_kt_query_snapshot_total{result}` | Local snapshot experiment; `ok` = saved archive **and** verified |
+| `nyx_kt_query_snapshot_last_timestamp_seconds` | Last verified local archive — **none** before first snapshot (hence rule uses `absent_over_time`) |
+| `nyx_kt_query_distinguished_timestamp_seconds` | Stored timestamp anchor `distinguished`; rewritten every successful loop, so idle series = stopped loop (§10.15) |
+| `nyx_kt_query_tree_size` | Tree size by log process |
+| `nyx_kt_query_uptime_seconds` | Process life (fast restart differentiator) |
+| `nyx_kt_query_metrics_rejected_total{reason}` | Log side privacy guard; should **always be 0** |
+
+The metric name `nyx_kt_query_*`/`nyx_kt_auditor_*` is intentionally not given the v2 suffix:
+since the v1 log was retired there is only one log, and the old name keeps the dashboard/alerts
+and series history remains valid.
 
 **Metrik sidecar WebTransport** (`server/transport-sidecar/src/metrics.rs`,
-`TRANSPORT_METRICS_ADDR`, default `127.0.0.1:9465`) — job `nyx-sidecar`. "Aplikasi
-hidup" tidak berarti jalur ini hidup: klien yang gagal handshake **turun ke WSS
-secara senyap** (`web/src/lib/transportMode.ts`), jadi tanpa metrik ini sidecar
-boleh mati berhari-hari tanpa satu pun error di mana pun:
+`TRANSPORT_METRICS_ADDR`, default `127.0.0.1:9465`) — job `nyx-sidecar`. "Application
+alive" does not mean this path is alive: clients who failed the handshake **drop to WSS
+silently** (`web/src/lib/transportMode.ts`), so without metrics this is a sidecar
+can be dead for days without a single error anywhere:
 
 | Metrik | Arti |
 |---|---|
-| `nyx_transport_connections_total{result}` | Handshake masuk: `accepted` / `rejected` / `failed` |
-| `nyx_transport_auth_total{method}` | Sesi terautentikasi (`ticket` / `bwh`) |
-| `nyx_transport_auth_failures_total{reason}` | Gagal auth (`ticket_invalid`, `token_too_large`, `bwh_invalid`, `no_identifier`, `revoked`) |
-| `nyx_transport_session_kicks_total` | Sesi lama diputus aturan satu-perangkat-aktif |
-| `nyx_transport_rejected_frames_total{reason}` | Frame dibuang sebelum diteruskan (`chaff` = traffic-cover normal, bukan anomali) |
-| `nyx_transport_relay_published_total{path}` | Frame yang **berhasil** diteruskan ke `nyx:upstream` (`bidi` / `uni` / `datagram`) |
-| `nyx_transport_downstream_total{result}` | Pesan `nyx:downstream` (`delivered` / `no_session` / `dropped`) |
+| `nyx_transport_connections_total{result}` | Incoming handshake: `accepted` / `rejected` / `failed` |
+| `nyx_transport_auth_total{method}` | Authenticated session (`ticket` / `bwh`) |
+| `nyx_transport_auth_failures_total{reason}` | Failed auth (`ticket_invalid`, `token_too_large`, `bwh_invalid`, `no_identifier`, `revoked`) |
+| `nyx_transport_session_kicks_total` | Old session disconnected one-device-active rule |
+| `nyx_transport_rejected_frames_total{reason}` | Frames are discarded before forwarding (`chaff` = normal traffic-cover, not anomaly) |
+| `nyx_transport_relay_published_total{path}` | **Successful** frames are forwarded to `nyx:upstream` (`bidi` / `uni` / `datagram`) |
+| `nyx_transport_downstream_total{result}` | Order `nyx:downstream` (`delivered` / `no_session` / `dropped`) |
 | `nyx_transport_bytes_total{direction}` | Byte payload per arah (`in` / `out`) |
-| `nyx_transport_active_sessions` | Sesi WebTransport aktif saat scrape |
-| `nyx_transport_uptime_seconds` | Umur proses (restart terlihat dari nilai yang turun) |
-| `nyx_transport_ingress_seconds` (histogram) | Latensi ingress jalur **WebTransport**: dari frame klien utuh diterima sampai diteruskan ke Redis (`nyx:upstream`). Hop inilah satu-satunya bagian ingress yang dimiliki sidecar — lihat "Latensi jalur" di bawah |
+| `nyx_transport_active_sessions` | The WebTransport session is active when scrape |
+| `nyx_transport_uptime_seconds` | Process life (restart seen from decreasing value) |
+| `nyx_transport_ingress_seconds` (histogram) | **WebTransport** path ingress latency: from full client frame received until forwarded to Redis (`nyx:upstream`). This hop is the only part of the ingress that the sidecar has — see "Path latency" below |
 
-Tidak ada `…metrics_rejected_total` di sisi sidecar: semua nilai label di sana
-**bertipe enum** (bukan string bebas), jadi nilai berbentuk identitas tidak bisa
-masuk by construction — berbeda dari dua exporter lain yang menerima string dari
-pemanggil. Yang tetap berlaku sama: nama metrik wajib dideklarasikan lebih dulu,
-sehingga salah tulis nama ketahuan dari lapis kontrak `scripts/drill-alerts.sh`.
+There is no `…metrics_rejected_total` on the sidecar side: all the label values are there
+**is of type enum** (not a free string), so values cannot be in the form of an identity
+enter by construction — different from the other two exporters that accept strings from
+caller. What remains the same: the metric name must be declared first,
+so that the wrong name was discovered from the contract layer `scripts/drill-alerts.sh`.
 
-**Catatan penting soal `increase()` dan restart** (akar satu alarm palsu nyata,
-2026-10-16): `prom-client` (nyx-api) **baru membuat label child saat `.inc()`
-pertama**, jadi setelah restart seri `{result="ok"}` bisa hilang dari eksposisi —
-dan `increase()` atas seri yang tak ada = 0, sehingga pola
-`increase(counter) == 0` menyala palsu. Kedua exporter Go/Rust di atas tidak
-punya sifat itu: keduanya merender **seluruh** nilai enum bernilai 0 sejak awal
-proses (`ALL` di `metrics.rs`, tabel nilai di `metrics.go`). Karena itu aturan
-untuk keduanya boleh memakai `increase(...) > 0` ("ada kegagalan **baru**") tanpa
-takut restart, dan justru itulah bentuk yang dipakai. Untuk metrik yang memang
-hanya lahir dari peristiwa (nyx-api), polanya diganti **gauge yang diturunkan
-dari kenyataan luar** (mis. daftar objek R2, `…_remote_latest_timestamp_seconds`)
-— bukan counter, lihat §10.13.
+**Important note about `increase()` and restart** (the root of a real false alarm,
+2026-10-16): `prom-client` (nyx-api) **just created child label when `.inc()`
+first**, so after restarting the `{result="ok"}` series may disappear from the exposition —
+and `increase()` over the missing series = 0, so the pattern
+`increase(counter) == 0` lights up false. The two Go/Rust exporters above do not
+have that property: they both render **all** enum values as 0 from the start
+process (`ALL` in `metrics.rs`, value table in `metrics.go`). Because it's a rule
+for both you can use `increase(...) > 0` ("there was a **new** failure") without
+afraid of restarting, and that is precisely the form used. For that metric indeed
+only born from events (nyx-api), the pattern is replaced **gauge lowered
+from external reality** (e.g. object list R2, `…_remote_latest_timestamp_seconds`)
+— not a counter, see §10.13.
 
-**Pemasangan (ops di VPS).** Prometheus + Grafana + exporter node/postgres/redis
-di host yang sama (`nyx-api` :9464, sidecar :9465, log KT v2 :9468, auditor KT
-v2 :9469 — semuanya **loopback**). Teks ini adalah pemasangan **satu host**; di
-tier 5-host target dipisah per host dan Prometheus pusat menerima remote-write
-dari agent (lihat §10.1.2 + `ops/systemd/nyx-prometheus-agent.service`, lalu
+**Installation (ops on VPS).** Prometheus + Grafana + exporter node/postgres/redis
+on the same host (`nyx-api` :9464, sidecar :9465, KT v2 log :9468, KT auditor
+v2 :9469 — all **loopback**). This text is a **single host** installation; in
+tier 5-host targets are split per host and the central Prometheus accepts remote-writes
+from the agent (see §10.1.2 + `ops/systemd/nyx-prometheus-agent.service`, then
 unit host ops `nyx-prometheus-central` / `nyx-alertmanager` / `nyx-ntfy-relay` /
-`nyx-grafana` — langkahnya di `ops/systemd/README.md`).
+`nyx-grafana` — step in `ops/systemd/README.md`).
 
-Alertmanager juga di-commit, tetapi **tanpa
-rahasia**: `ops/alertmanager/alertmanager.yml` hanya menunjuk relay loopback,
-dan topik ntfy hidup di EnvironmentFile 0600 di VPS (§10.12 sub-bagian
+Alertmanager is also committed, but **without
+secret**: `ops/alertmanager/alertmanager.yml` only designates the loopback relay,
+and the ntfy topic lives in EnvironmentFile 0600 on the VPS (§10.12 subsection
 notifikasi).
-Semua listener **loopback**: nginx tidak mem-proxy `/metrics`, `:9090`, maupun
-`:3001` — jangan menambahkan route untuk itu.
+All listeners **loopback**: nginx does not proxy `/metrics`, `:9090`, or
+`:3001` — don't add a route to it.
 
 ```bash
-# 1. Prometheus — config + aturan dari repo (bukan diedit di server)
+# 1. Prometheus — config + rules from repo (not edited on server)
 install -d -m 755 /etc/prometheus /var/lib/prometheus /etc/prometheus/file_sd
 install -m 644 ops/prometheus/prometheus.yml /etc/prometheus/
 install -m 644 ops/prometheus/alerts.yml    /etc/prometheus/
-promtool check config /etc/prometheus/prometheus.yml   # WAJIB: menolak config/aturan rusak
-promtool test rules ops/prometheus/tests.yml           # kasus menyala + tidak-menyala
+promtool check config /etc/prometheus/prometheus.yml   # MANDATORY: reject damaged config/rules
+promtool test rules ops/prometheus/tests.yml           # lighted + non-lit case
 prometheus --config.file=/etc/prometheus/prometheus.yml \
   --storage.tsdb.path=/var/lib/prometheus --web.listen-address=127.0.0.1:9090 \
   --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB
 
-# 2. Grafana — port 3001, karena 127.0.0.1:3000 sudah dipakai nyx-nginx.
-#    Datasource + dashboard DIPROVISIKAN dari berkas (tanpa impor manual):
+# 2. Grafana — port 3001, because 127.0.0.1:3000 is already used by nyx-nginx.
+#    Datasource + dashboard PROVISIONED from file (no manual import):
 #      conf/custom.ini                     → http_addr=127.0.0.1, http_port=3001, path
-#      provisioning/datasources/prometheus.yml → uid `prometheus` (WAJIB sama dengan
+#      provisioning/datasources/prometheus.yml → uid `prometheus` (MUST be the same as
 #                                                datasource.uid di JSON dashboard)
 #      provisioning/dashboards/nyx.yml     → provider folder NYX, muat ulang 60 s
 #      dashboards/nyx-overview.json        → SALINAN ops/grafana/dashboards/
-#    Password admin + secret key cookie lewat GF_SECURITY_ADMIN_PASSWORD /
-#    GF_SECURITY_SECRET_KEY (EnvironmentFile 0600), bukan di berkas config.
+#    Admin password + secret key cookie via GF_SECURITY_ADMIN_PASSWORD /
+#    GF_SECURITY_SECRET_KEY (EnvironmentFile 0600), not in the config file.
 
 # 3. Exporter host: node_exporter :9100, postgres_exporter :9187, redis_exporter :9121
-#    (job `node`/`postgres`/`redis` sudah ada di prometheus.yml; tanpa exporter ini
-#     target-nya `up == 0` dan alert host/Redis menyala tanpa sebab nyata)
+#    (job `node`/`postgres`/`redis` already exists in prometheus.yml; without this exporter
+#     the target is `up == 0` and the host/Redis alert fires for no apparent reason)
 ```
 
-Verifikasi pemasangan (yang dibuktikan di sini: scrape **nyata**, bukan sekadar
-proses hidup):
+Installation verification (which is proven here: scrape is **real**, not just
+live process):
 
 ```bash
 curl -s 127.0.0.1:9090/-/ready                       # "Prometheus Server is Ready."
 curl -s 127.0.0.1:9090/api/v1/targets | grep -o '"health":"[a-z]*"' | sort | uniq -c
-curl -s 127.0.0.1:9090/api/v1/rules   | grep -o '"name":"nyx[^"]*"' | wc -l   # 50 aturan
-# Jumlah target nyx-api = jumlah worker pm2 (-i max); 0 bila METRICS_PORT=0.
+curl -s 127.0.0.1:9090/api/v1/rules   | grep -o '"name":"nyx[^"]*"' | wc -l   # 50 rules
+# Number of nyx-api targets = number of pm2 workers (-i max); 0 if METRICS_PORT=0.
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=count(up{job="nyx-api"})'
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=up{job="nyx-kt-auditor-v2"}'
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=up{job="nyx-kt-query-v2"}'
 curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=up{job="nyx-sidecar"}'
-# Semua target harus `up` — target yang mati TIDAK menyalakan alarm lain (aturan
-# yang bergantung padanya "diam" karena tidak ada data), jadi `up` diperiksa eksplisit.
+# All targets must be `up` — dead targets DO NOT set off another alarm (rule
+# those that depend on it are "silent" because there is no data), so `up` is checked explicitly.
 curl -s 127.0.0.1:9090/api/v1/targets | python3 -c 'import json,sys; [print(t["labels"]["job"], t["health"]) for t in json.load(sys.stdin)["data"]["activeTargets"]]'
-curl -s 127.0.0.1:9090/api/v1/alertmanagers   # activeAlertmanagers TIDAK boleh kosong
+curl -s 127.0.0.1:9090/api/v1/alertmanagers   # activeAlertmanagers must NOT be empty
 curl -s 127.0.0.1:9093/-/ready                # "Alertmanager is Ready."
 # Grafana (basic auth: admin + GF_SECURITY_ADMIN_PASSWORD)
 curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" 127.0.0.1:3001/api/health
@@ -806,375 +803,371 @@ curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" \
 curl -s -u admin:"$GF_SECURITY_ADMIN_PASSWORD" '127.0.0.1:3001/api/search?type=dash-db'
 ```
 
-**Pemasangan tanpa root** (dev/self-host, diverifikasi 2026-10-16): berkas dan
-aturan yang **sama**, hanya path-nya di bawah `$HOME` — biner di
-`~/nyx-selfhost/{prometheus,grafana}/bin`, config di `…/prometheus/conf`, data di
-`…/prometheus/data`, unit `systemd --user`. Langkah lengkap + catatan lingkupnya
-ada di `~/nyx-selfhost/README.md`; intinya identik dengan blok di atas.
+**Rootless installation** (dev/self-host, verified 2026-10-16): files and
+**same** rules, only the path is under `$HOME` — binary in
+`~/nyx-selfhost/{prometheus,grafana}/bin`, config in `…/prometheus/conf`, data in
+`…/prometheus/data`, `systemd --user` units. Complete steps + scope notes
+is at `~/nyx-selfhost/README.md`; essentially identical to the block above.
 
-**Dashboard yang di-commit** memakai metrik yang sama dengan alert — ambang di
-panel dijaga identik dengan `alerts.yml` supaya tidak ada dua kebenaran. Panel
-`nyx_metrics_rejected_total` (harus 0) dan `Redis key ter-evict` sengaja diberi
-warna merah pada nilai > 0: keduanya berarti jaminan privasi/rate-limit sudah
-bocor, bukan sekadar performa. Sejak 2026-10-16 dashboard punya baris **Key
-Transparency (auditor mode 3 + log nyx-kt-query-v2)**: auditor hidup, umur tree head
-terakhir **dan** umur proses (batang kedua — pembeda "proses baru" dari "tak
-pernah menandatangani"), penjaga label identitas auditor, posisi pohon
-(diverifikasi vs head yang diterima), tulis/baca log KT, putaran audit + head per
-hasil, snapshot KT, dan umur tulis KT sukses terakhir. Sejak 2026-10-17 ada dua
-baris lagi, sejajar dengan aturan alertnya: **Transport WebTransport
-(`nyx-sidecar`)** — sidecar hidup, sesi aktif + handshake per hasil, auth gagal
-per alasan, frame dibuang selain chaff — dan **Log KT: prosesnya sendiri
-(`nyx-kt-query-v2`)** — proses hidup, tulisan per hasil, baca per operasi, umur
-snapshot lokal, umur anchor `distinguished`, plus panel **ukuran pohon: pandangan
-log vs auditor** (selisih yang melebar = auditor tertinggal, padahal itu satu-
-satunya hal yang membuat log KT punya jaminan auditas).
+**Committed dashboard** uses the same metric as alerts — threshold at panels are kept
+identical to `alerts.yml` so that there are no two truths. Panels
+`nyx_metrics_rejected_total` (must be 0) and `Redis key ter-evict` are given intentionally
+red color at value > 0: both mean privacy guarantees/rate-limits are in place leaking, not
+just performance. Since 2026-10-16 the dashboard has a **Key row Transparency (auditor mode
+3 + log nyx-kt-query-v2)**: auditor alive, tree head alive finally **and** process life
+(second bar — differentiating “new process” from “no ever signed"), auditor identity label
+guard, tree position (verified vs received heads), write/read KT logs, audit loop + heads
+per results, KT snapshot, and last successful KT write lifetime. Since 2026-10-17 there are
+two another line, parallel to the alert rule: **Transport WebTransport (`nyx-sidecar`)** —
+live sidecar, active session + handshake per result, auth failed per reason, frames are
+discarded in addition to chaff — and **Log KT: own process (`nyx-kt-query-v2`)** — process
+alive, writes per result, reads per operation, lifetime local snapshot, anchor lifetime
+`distinguished`, plus panel **tree size: views log vs auditor** (a widening gap = auditors
+are lagging behind, even though it is the only one the only thing that makes KT logs have
+an auditability guarantee).
 
-Dua panel lama diperbaiki judulnya karena menyesatkan: "Eksporter metrik hidup"
-kini menampilkan `up{job=~"nyx-.*"}` (keempat proses, bukan hanya nyx-api), dan
-panel "Tulis/baca log KT" yang memakai `nyx_kt_writes_total`/`nyx_kt_queries_total`
-kini berjudul **"… dari sisi API (nyx-api)"** — metrik itu milik server, sedangkan
-yang PROSES log tulis ada di baris barunya. Dua hal berbeda: satu mengukur apa yang
-dikirim server, satu mengukur apa yang benar-benar diterima log.
+Two old panels had their titles corrected because they were misleading: "Live metrics exporter"
+now displays `up{job=~"nyx-.*"}` (all four processes, not just nyx-api), and
+"Write/read KT log" panel using `nyx_kt_writes_total`/`nyx_kt_queries_total`
+now titled **"… from the API side (nyx-api)"** — those metrics belong to the server, whereas
+the PROCESS write log is on its new line. Two different things: one measures what is
+sent by the server, one measures what the logs actually receive.
 
-**Fuzz parser (gate §30.11 butir 4) — bukan bagian deploy, jalankan nightly:**
-`pnpm --filter nyx-web run fuzz:parsers:hour` dan
+**Fuzz parser (gate §30.11 item 4) — not deploy section, run nightly:**
+`pnpm --filter nyx-web run fuzz:parsers:hour` and
 `cd server/transport-sidecar && NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing`
-(lihat docs/11 §11.1c). Per-PR cukup `cargo test` + kampanye pendek vitest.
+(see docs/11 §11.1c). Per-PR simply `cargo test` + vitest short campaign.
 
 **Load test relay:** `scripts/load/relay.k6.js` (500 VU, ambang p95 < 200 ms,
-error < 1%). Pakai pembungkusnya, `scripts/load/run-relay-load.sh`: ia memeriksa
-API hidup, menyiapkan akun+device+percakapan uji (`server/scripts/load-test-user.ts`,
-idempoten), menjalankan **SMOKE 5 VU lebih dulu** (tanpa langkah ini, kegagalan
-autentikasi/CSRF tampak seperti beban ringan — ditolak cepat tanpa menyentuh DB),
-baru beban penuh. Skrip ini **menulis** pesan — jalankan hanya ke server uji,
-bukan produksi. Terukur 2026-10-14 (500 VU): send p95 74,4 ms, fetch p95 68,8 ms,
-`http_req_failed` 0%. Jalur biner WebTransport/WSS diukur terpisah lewat harness
-browser (`docs/11`), karena k6 tidak punya WebTransport.
+error < 1%). Put on the wrapper, `scripts/load/run-relay-load.sh`: it checks
+Live API, setting up account+device+test conversation (`server/scripts/load-test-user.ts`,
+idempotent), running **SMOKE 5 VU first** (without this step, failure
+auth/CSRF seems like a light load — quickly rejected without touching the DB),
+just full load. This script **writes** messages — run only to the test server,
+not production. Measured 2026-10-14 (500 VU): send p95 74.4 ms, fetch p95 68.8 ms,
+`http_req_failed` 0%. WebTransport/WSS binary paths are measured separately via the harness
+browser (`docs/11`), because k6 doesn't have WebTransport.
 
-**Drill alert (gate M1) — jalankan sebelum percaya pada aturan apa pun:**
+**Drill alert (gate M1) — run before trusting any rules:**
 
 ```bash
 scripts/drill-alerts.sh                              # 4 lapis, promtool di-cache
 METRICS_URL=http://127.0.0.1:9464/metrics scripts/drill-alerts.sh
-SKIP_LIVE=1 scripts/drill-alerts.sh                   # tanpa exporter hidup
+SKIP_LIVE=1 scripts/drill-alerts.sh                   # without a live exporter
 ```
 
-Empat lapis: config + kompilasi aturan → **`promtool test rules`** (kasus
-menyala **dan** tidak-menyala per aturan) → kontrak metrik (nama `nyx_*` yang
-dirujuk aturan **atau panel dashboard** harus ada **di salah satu dari empat
+Four layers: config + compile rules → **`promtool test rules`** (case
+on **and** not-on per rule) → metric contract (name `nyx_*` which
+referenced rules **or dashboard panels** must be **in one of the four
 sumber deklarasi**: `server/src/utils/metrics.ts`,
 `server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go`,
 `server/kt-query/cmd/nyx-kt-query-v2/metrics.go`,
-`server/transport-sidecar/src/metrics.rs`) → cakupan drill (aturan baru wajib
-punya kasus). Lapis terakhir opsional men-scrape `/metrics` nyata dari keempat
-exporter. Kontrak untuk dashboard ditambahkan bersama panel baris transport/log
-(2026-10-17): panel dengan nama metrik salah tulis **tidak** menghasilkan error
-apa pun, hanya "No data" — dan "No data" di produksi paling sering dibaca
-sekadar sebagai "sedang sepi". **Sebuah aturan yang merujuk metrik yang
-salah tulis tidak akan pernah menyala dan tidak menghasilkan error apa pun** —
-itu yang dicegah lapis ketiga. Ini juga jalan per-PR (job CI `alerts`, dan versi
-scrape-nyata di job `e2e`).
+`server/transport-sidecar/src/metrics.rs`) → drill coverage (mandatory new rule
+have a case). The optional final layer scrapes the real `/metrics` of the four
+exporter. The contract for the dashboard is added along with the transport/log line panel
+(2026-10-17): panels with misspelled metric names **do not** produce errors
+whatever, just “No data” — and “No data” in production is most often read
+simply as "it's quiet". **A rule that references a metric
+typos will never fire and will not produce any errors** —
+that's what the third layer prevents. This is also a per-PR path (CI job `alerts`, and version
+scrape-real in job `e2e`).
 
-Kelompok `nyx-transport` (6 aturan) dan `nyx-kt-query-v2` (5 aturan) ditambahkan
-2026-10-17, saat kedua proses itu akhirnya punya exporter — justru keduanya
-adalah kelas kegagalan **senyap**: sidecar yang mati hanya membuat klien turun ke
-WSS, dan proses log yang mati hanya menghilangkan jejak audit (fail-open).
-Keduanya berbagi dua aturan bentuk sama: `…Down` (proses/exporter hilang) dan
-`…Restarting` (`changes(up[1h]) > 2` **atau** `resets(uptime[1h]) > 1`, karena
-restart yang lebih cepat dari satu irama scrape tidak pernah terlihat sebagai
+Groups `nyx-transport` (6 rules) and `nyx-kt-query-v2` (5 rules) are added
+10-17-2026, when both processes finally have exporters — both of them, in fact
+is a class of **silent** failure: a dead sidecar just brings the client down to
+WSS, and dead log processes only remove the audit trail (fail-open).
+Both share the same two form rules: `…Down` (missing process/exporter) and
+`…Restarting` (`changes(up[1h]) > 2` **or** `resets(uptime[1h]) > 1`, because
+a faster restart of a scrape rhythm has never been seen as
 `up == 0`).
 
 **Latensi jalur: WebTransport vs WSS (`…IngressSlow` + `…SlowerThanWss` + `…Unused`).**
-Jalur cepat yang **melambat** tidak menghasilkan satu pun error: klien tidak tahu
-ia sedang memakai jalur yang seharusnya lebih cepat, sidecar tetap `up`, dan
-`…Down` diam — sampai handshake-nya gagal dan semua klien mundur ke WSS. Dua
-aturan menutup jendela itu dengan dua histogram dari dua proses berbeda:
+The **slow** fast path doesn't produce a single error: the client doesn't know
+he was using the supposedly faster lane, the sidecar remained `up`, and
+`…Down` is silent — until its handshake fails and all clients fall back to WSS. Two
+the rule closes that window with two histograms of two different processes:
 
-| Jalur | Metrik | Titik awal → titik akhir |
+| Track | Metric | Starting point → ending point |
 |---|---|---|
-| WebTransport | `nyx_transport_ingress_seconds` (sidecar :9465) | frame klien utuh diterima → diteruskan ke Redis (`nyx:upstream`) |
-| WSS | `nyx_wss_ingress_seconds` (nyx-api :9464, atau relay :9466 bila `WSS_GATEWAY=relay` — §10.10.0) | event socket.io diterima → handler selesai (validasi + rate limit + perangkat + publish) |
+| WebTransport | `nyx_transport_ingress_seconds` (sidecar :9465) | intact client frame received → forwarded to Redis (`nyx:upstream`) |
+| WSS | `nyx_wss_ingress_seconds` (nyx-api :9464, or relay :9466 if `WSS_GATEWAY=relay` — §10.10.0) | socket.io event received → handler completed (validation + rate limit + device + publish) |
 
-Cakupan keduanya **tidak identik, dan itu disengaja**: pekerjaan yang di jalur WSS
-ada di dalam span-nya (rate limit, pemeriksaan perangkat) justru terjadi di proses
-Node SETELAH hop yang diukur di sidecar. Jadi span WSS memuat lebih banyak
-pekerjaan, dan aturan pembandingnya (`NyxTransportSlowerThanWss`, p95 WT > p95 WSS
-selama 30 menit) hanya menyala ketika jalur cepat benar-benar sudah kehilangan
-keunggulannya — arah yang salah untuk alarm palsu. Aturan `NyxTransportIngressSlow`
-(250 ms) adalah jaring terakhir yang tidak bergantung pembanding.
+The scope of the two is **not identical, and that is intentional**: work that is in the WSS line
+what is in the span (rate limit, device check) actually occurs in the process
+The node AFTER the hop is measured in the sidecar. So the WSS span contains more
+jobs, and their comparison rules (`NyxTransportSlowerThanWss`, p95 WT > p95 WSS
+for 30 minutes) only turns on when the fast lane has completely lost
+the advantage — wrong direction for false alarms. Rule `NyxTransportIngressSlow`
+(250 ms) is the final comparison-independent net.
 
-Yang membuat perbandingan ini sah: **bucket kedua histogram wajib sama**
-(`INGRESS_BUCKETS` di `server/transport-sidecar/src/metrics.rs` ↔
-`WSS_INGRESS_SECONDS` di `server/src/utils/metrics.ts`). p95 dari dua histogram
-dengan pembagian bucket berbeda tidak sebanding, dan itu tidak memunculkan error
-apa pun — hanya perbandingan yang bohong. Keduanya juga **dirender bernilai 0
-sejak proses hidup** (nol observasi), jadi panel laju menampilkan 0 dan penjaga
-`rate(..._count[15m]) > 0` bekerja seperti yang dimaksud; kuantilnya sendiri
-bernilai NaN sampai ada sampel pertama (`histogram_quantile` atas histogram kosong
-memang tidak punya jawaban) — dan `NaN > ambang` bernilai salah, jadi tidak ada
-alarm dari data yang belum ada.
+What makes this comparison valid: **the buckets of both histograms must be the same**
+(`INGRESS_BUCKETS` in `server/transport-sidecar/src/metrics.rs` ↔
+`WSS_INGRESS_SECONDS` in `server/src/utils/metrics.ts`). p95 of two histograms
+with different bucket divisions is not comparable, and it does not raise an error
+anything — just a false comparison. Both are also **rendered as 0
+since the process is alive** (zero observations), so the rate panel displays 0 and guard
+`rate(..._count[15m]) > 0` works as intended; its own quantile
+value NaN until there is a first sample (`histogram_quantile` above the empty histogram
+does not have an answer) — and `NaN > ambang` evaluates to false, so it doesn't exist
+alarm from data that does not yet exist.
 
-Bentuk penurunan **ketiga** ditangkap `NyxTransportUnused`: sesi WT **pernah ada
-lalu habis** sementara WSS terus melayani dan prosesnya masih `up`. Di sini tidak
-ada yang melambat dan tidak ada yang mati — yang hilang adalah pemakaiannya, dan
-keempat aturan transport lain (handshake, auth, frame, latensi) tetap diam;
-fallback memang dirancang berjalan senyap, jadi tidak ada satu pun keluhan yang
-muncul sampai seseorang kebetulan membuka dashboard. Penjaganya
-`max_over_time(nyx_transport_active_sessions[1h]) > 0`: instalasi yang memang belum
-pernah memakai jalur cepat (host ini salah satunya selama WT belum terjangkau dari
-publik) tidak ikut berteriak, karena "selalu nol sejak awal" bukan penurunan.
+The **third** drop form is captured `NyxTransportUnused`: WT **session ever existed
+then it expires** while WSS continues to serve and the process is still `up`. Not here
+there's slowing down and there's no deadening — what's lost is the usage, and
+the other four transport rules (handshake, auth, frame, latency) remain silent;
+fallback is designed to run silently, so there is not a single complaint
+appeared until someone happened to open the dashboard. The guard
+`max_over_time(nyx_transport_active_sessions[1h]) > 0`: not yet installed
+ever used the fast lane (this host is one of them as long as WT is not yet reachable from
+public) don't join in the shouting, because "always zero from the start" is not a decline.
 
-Kelompok `nyx-kt-auditor-v2` (8 aturan) memisahkan kelas kegagalan yang tindakannya
-berbeda: proses mati (`…Down`), hidup tapi tak maju (`…RoundStalled`), layanan log
-tak terhubung (`…RoundFailing`), riwayat tidak konsisten (`…ProofInconsistent` —
-insiden keamanan), head ditolak (`…HeadRejected`), dan dua pasangan yang saling
-menutup: `…HeadStale` + `…Restarting`. Pasangan itu lahir dari drill 2026-10-16:
-cabang "belum pernah ada tree head" pada `…HeadStale` **menyala 30 menit setelah
-setiap restart** (head pertama memang menunggu irama tanda tangan), jadi
-sekarang cabang itu dijaga `nyx_kt_auditor_uptime_seconds > 2 jam`; sementara
-proses yang start ulang terus (umurnya selalu muda, jadi `…HeadStale` buta)
-ditangkap `…Restarting` lewat `changes(up[1h])` **atau**
-`resets(nyx_kt_auditor_uptime_seconds[1h])` — sinyal kedua untuk restart yang
-lebih cepat dari satu irama scrape. Aturan yang menyala setiap deploy akan
-berakhir diabaikan, dan itu sama saja dengan tidak ada aturan.
+The group `nyx-kt-auditor-v2` (8 rules) separates the classes of failures whose actions
+different: process dead (`…Down`), alive but not progressing (`…RoundStalled`), service log
+not connected (`…RoundFailing`), inconsistent history (`…ProofInconsistent` —
+security incident), head rejected (`…HeadRejected`), and two mutual pairs
+close: `…HeadStale` + `…Restarting`. The couple was born from drill 2026-10-16:
+branch "never had a tree head" on `…HeadStale` **fires 30 minutes after
+every restart** (the first head does wait for the signature beat), so
+now that branch is guarded `nyx_kt_auditor_uptime_seconds > 2 jam`; temporary
+process that keeps restarting (it's always young, so `…HeadStale` is blind)
+captured `…Restarting` via `changes(up[1h])` **or**
+`resets(nyx_kt_auditor_uptime_seconds[1h])` — second signal for restart
+faster than a scrape beat. Rules that fire every deploy will
+ends up being ignored, and that's the same as there are no rules.
 
-Kalau ingin mereproduksi gejalanya dengan tangan: matikan exporter →
-`NyxMetricsExporterDown`; isi disk sampai <12% → `NyxHostDiskLow`; hentikan
+If you want to reproduce the symptoms by hand: turn off exporter →
+`NyxMetricsExporterDown`; fill disk to <12% → `NyxHostDiskLow`; stop it
 sweeper → `NyxSweeperStale`.
 
-**Notifikasi: Alertmanager → relay loopback → ntfy (ditambahkan 2026-10-17).**
-Sampai blok `alerting:` ada di `prometheus.yml`, semua aturan di atas hanya
-terlihat di UI `/alerts`: tidak ada yang diberi tahu, dan alarm yang tidak pernah
-sampai sama saja dengan tidak ada. Blok itu menunjuk Alertmanager di loopback
-(`127.0.0.1:9093`); dari sana notifikasi melewati `ops/alertmanager/ntfy-relay.mjs`
-(127.0.0.1:9095) ke topik ntfy.
+**Notification: Alertmanager → relay loopback → ntfy (added 2026-10-17).** Until the block
+`alerting:` is in `prometheus.yml`, all the above rules are just visible in UI `/alerts`:
+nothing notified, and never alarmed until it's as good as nothing. The block points to
+Alertmanager in loopback (`127.0.0.1:9093`); from there the notification goes through
+`ops/alertmanager/ntfy-relay.mjs` (127.0.0.1:9095) to the ntfy topic.
 
-Kenapa relay, bukan receiver ntfy langsung: Alertmanager 0.34.1 tidak punya
-receiver `ntfy` (`amtool check-config` → `field ntfy_configs not found`), dan
-payload `webhook_configs` (JSON v4) bukan bentuk pesan yang terbaca di aplikasi
-ntfy. Relay menerjemahkan payload itu → judul + pesan + prioritas (skala ntfy
-1–5 dari label `severity`: `critical`→5, `high`→4, `warning`→3, `resolved`→2,
-jadi kabar "sudah pulih" tetap terlihat tetapi tidak berkedip seperti alarm).
-Yang **tidak** dikirim ke mana pun: topik dan token tidak pernah dicetak log
-(`ntfy-relay.mjs` hanya mencatat panjang topik), dan isi alert hanya enum NYX
-(job, severity, port, umur snapshot) — bukan identitas pengguna.
+Why relay, not direct ntfy receiver: Alertmanager 0.34.1 doesn't have it
+receiver `ntfy` (`amtool check-config` → `field ntfy_configs not found`), and
+payload `webhook_configs` (JSON v4) is not a form of message that can be read in the application
+ntfy. Relay translates that payload → title + message + priority (ntfy scale
+1–5 of label `severity`: `critical`→5, `high`→4, `warning`→3, `resolved`→2,
+so the "recovered" news is still visible but doesn't flash like an alarm).
+That **isn't** sent anywhere: topics and tokens are never logged
+(`ntfy-relay.mjs` only records the topic length), and the alert content is only the NYX enum
+(job, severity, port, snapshot age) — not user identity.
 
 ```bash
-# 1. Biner + config (config TANPA rahasia — aman di-commit, disalin apa adanya)
+# 1. Binary + config (config WITHOUT secrets — safe to commit, copied as is)
 install -m 644 ops/alertmanager/alertmanager.yml <conf-dir>/alertmanager.yml
-amtool check-config <conf-dir>/alertmanager.yml          # WAJIB sebelum start
+amtool check-config <conf-dir>/alertmanager.yml          # MANDATORY before starting
 
-# 2. Topik ntfy di EnvironmentFile 0600 (BUKAN di config, jangan di repo)
+# 2. NTfy topic in EnvironmentFile 0600 (NOT in config, not in repo)
 install -m 600 ops/alertmanager/ntfy-relay.env.example \
-                ~/nyx-selfhost/alertmanager/ntfy-relay.env   # lalu isi NTFY_TOPIC
+                ~/nyx-selfhost/alertmanager/ntfy-relay.env   # then fill in NTFY_TOPIC
 
 # 3. Dua unit systemd: nyx-alertmanager (:9093) + nyx-ntfy-relay (:9095).
-#    Port relay sengaja 9095, BUKAN 9094: 9094/tcp dipakai Alertmanager sebagai
-#    listener gossip HA — memakai 9094 membuat prosesnya gagal start
+#    The relay port is intentionally 9095, NOT 9094: 9094/tcp is used by Alertmanager as
+#    gossip listener HA — using 9094 makes the process fail to start
 #    (`listen tcp 0.0.0.0:9094: bind: address already in use`, terlihat 2026-10-17).
-#    Cluster gossip juga dimatikan (`--cluster.listen-address=`) karena ini satu
-#    instance tanpa HA — gossip hanya menambah port dan peringatan.
+#    The gossip cluster is also turned off (`--cluster.listen-address=`) because this is one
+#    instances without HA — gossip just adds ports and warnings.
 
-# 4. Verifikasi (bukan hanya "proses hidup")
-node ops/alertmanager/ntfy-relay.mjs --self-test          # format pesan, tanpa jaringan
+# 4. Verification (not just “live processes”)
+node ops/alertmanager/ntfy-relay.mjs --self-test          # message format, without network
 curl -s 127.0.0.1:9093/-/ready                            # "Alertmanager is Ready."
 curl -s 127.0.0.1:9090/api/v1/alertmanagers               # activeAlertmanagers terisi
 amtool alert add alertname=NyxChannelTest severity=critical \
-  --alertmanager.url=http://127.0.0.1:9093                # uji ujung-ke-ujung
+  --alertmanager.url=http://127.0.0.1:9093 # end-to-end test
 ```
 
-Langkah 4 terakhir adalah satu-satunya bukti yang benar: alert uji harus benar-
-benar sampai ke perangkat. Jurnal relay mencatat `terkirim: "1 firing: …"`
-untuk setiap kiriman yang diterima ntfy, jadi kegagalan jaringan tidak bisa
-menyamar sebagai "sudah dikirim".
+The final step 4 is the only correct proof: the test alert must actually
+right up to the device. The relay journal records `terkirim: "1 firing: …"`
+for every shipment that ntfy receives, so network failure is not possible
+disguised as "already sent".
 
-Aturan routing & peredaman yang dipakai (`ops/alertmanager/alertmanager.yml`):
-`critical` dikirim seketika (`group_wait: 0s`, ulang tiap 1 jam), `high` setelah
-1 menit (ulang tiap 2 jam), sisanya 30 detik (ulang tiap 4 jam) — `repeat_interval`
-sengaja tidak lebih lama dari itu supaya alarm yang menyala berhari-hari (mis.
-guard OFF) tidak terlupakan. Empat inhibit rule mencegah notifikasi turunan yang
-menyesatkan: (a) proses/exporter yang mati (`NyxMetricsExporterDown`,
-`NyxKtAuditorDown`, `NyxKtQueryDown`, `NyxTransportSidecarDown`) meredam semua
-alarm `high`/`warning` berbasis metriknya — nilai yang "diam" tidak lagi berarti
-"sehat"; (b) `…Restarting` meredam `…HeadStale` (auditor) dan lonjakan
-auth/frame (sidecar), karena keduanya gejala dari satu sebab yang sama.
+Routing & damping rules used (`ops/alertmanager/alertmanager.yml`):
+`critical` sent immediately (`group_wait: 0s`, reset every 1 hour), `high` after
+1 minute (repeat every 2 hours), remaining 30 seconds (repeat every 4 hours) — `repeat_interval`
+deliberately not longer than that so that the alarm lasts for days (eg.
+guard OFF) is not forgotten. Four inhibit rules prevent derivative notifications
+misleading: (a) dead process/exporter (`NyxMetricsExporterDown`,
+`NyxKtAuditorDown`, `NyxKtQueryDown`, `NyxTransportSidecarDown`) suppress all
+the `high`/`warning` alarm is based on its metrics — “silent” values are no longer meaningful
+"healthy"; (b) `…Restarting` dampens `…HeadStale` (auditor) and spikes
+auth/frame (sidecar), because both are symptoms of the same cause.
 
-**Residual yang disadari:** topik ntfy default memakai server publik `ntfy.sh`,
-jadi judul+ringkasan alert melewati pihak ketiga (tidak ada identitas pengguna di
-dalamnya, dan topik bisa diset ke instance sendiri lewat `NTFY_URL`). Satu server
-ntfy yang mati juga berarti notifikasi berhenti tanpa alarm — itu sebabnya
-`up{job="prometheus"}` tidak dipakai sebagai alarm (Prometheus yang mati tidak
-bisa mengalarmkan dirinya sendiri).
+**Aware residuals:** default ntfy topic uses public server `ntfy.sh`,
+so the title+summary of the alert goes through a third party (no user identity in
+in it, and topics can be set to their own instances via `NTFY_URL`). One server
+a dead ntfy also means notifications stopped without alarm — that's why
+`up{job="prometheus"}` is not used as an alarm (dead Prometheus is not
+can alarm himself).
 
-## 10.13 Operasional harian: pembersihan & snapshot log KT (added 2026-10-14)
+## 10.13 Daily operations: KT log cleanup & snapshot (added 2026-10-14)
 
-Dua pekerjaan latar ini berjalan tanpa intervensi, tetapi **keduanya gagal secara
-senyap kalau tidak dipantau** — karena itu metriknya wajib ada di dashboard.
+These two background jobs run without intervention, but **both fail miserably
+silent if not monitored** — that's why the metrics must be on the dashboard.
 
-**Pembersihan basis data.** Cron `jobs/systemSweeper.ts` (00:00) dan endpoint
-manual `POST /api/admin/cleanup` (header `x-admin-key`) menjalankan **kode yang
-sama** (`jobs/cleanup.ts`): refresh token kadaluarsa/revoked, session key
-kadaluarsa/basi (> 30 hari), dead-man's switch (akun dorman, baris ter-sealnya,
-lampiran R2 lewat ledger, dan backup `.nyxbak`), langganan jatuh tempo → FREE,
-story kadaluarsa (media R2 dihapus sebelum barisnya). Setiap langkah diisolasi: satu
-tabel yang gagal tidak menahan langkah lain, dan kegagalannya dilaporkan per
-langkah.
+**Database cleanup.** Cron `jobs/systemSweeper.ts` (00:00) and endpoint
+manual `POST /api/admin/cleanup` (header `x-admin-key`) executes **code
+same** (`jobs/cleanup.ts`): refresh expired/revoked token, session key
+expired/stale (> 30 days), dead-man's switch (dormant account, sealed line,
+attachment R2 via ledger, and backup `.nyxbak`), subscription due → FREE,
+story expired (media R2 deleted before its row). Each step is isolated: one
+Failed tables do not hold other steps, and their failure is reported per
+step.
 
-**Pembersihan pesan (tiap menit).** `jobs/messageSweeper.ts` berjalan
-`* * * * *` dengan `noOverlap`: menghapus pesan yang sudah lewat `expiresAt`
-**dan** semua pesan yang lebih tua dari **14 hari** (retensi tetap, bukan
-pengaturan per-pesan), lalu memberi tahu klien lewat event
-`message:deleted_batch` supaya barisnya hilang dari UI tanpa menunggu reload.
-Job ini tidak muncul di metrik sweeper harian — kalau retensi macet, satu-satunya
-gejala adalah tabel `Message` yang tumbuh. Urutannya `expiresAt` paling lama
-dulu (NULL = baris >14 hari, didahulukan) dan satu run menguras sampai 20 halaman
-× 500 baris (10.000 pesan/menit); kalau batas itu tercapai, log menulis
-`Message Sweeper mencapai batas … halaman`. Backlog yang terus tersisa berarti
-burst kedaluwarsa > 10k/menit — naikkan batas, jangan mengandalkan run berikutnya.
+**Message cleanup (every minute).** `jobs/messageSweeper.ts` is running
+`* * * * *` with `noOverlap`: delete past messages `expiresAt`
+**and** all messages older than **14 days** (fixed retention, no
+per-message settings), then notifies the client via an event
+`message:deleted_batch` so that the row disappears from the UI without waiting for a reload.
+This job doesn't show up in the daily sweeper metrics — if retention is stuck, that's the only thing
+symptom is a growing table `Message`. The sequence is `expiresAt` the longest
+first (NULL = row >14 days, precedence) and one run drains up to 20 pages
+× 500 lines (10,000 messages/minute); if the limit is reached, the log writes
+`Message Sweeper mencapai batas … halaman`. The continuing backlog matters
+burst expiration > 10k/min — increase the limit, don't rely on the next run.
 
-- Respons endpoint memuat hitungan per jenis + `errors`. **HTTP 500 bila ada
-  langkah gagal** — jangan membaca 200 sebagai "semua bersih".
+- Endpoint response contains count per type + `errors`. **HTTP 500 if available
+  failed step** — don't read 200 as "all clear".
 - Metrik: `nyx_sweeper_last_run_timestamp_seconds{result}` (alert
   `NyxSweeperStale`), `nyx_sweeper_deleted_rows_total{kind}`,
   `nyx_sweeper_duration_seconds`.
-- **Endpoint ini destruktif** — sejak 2026-10-15 ia benar-benar menghapus baris
-  (sebelumnya stub yang hanya menjawab "Cleanup triggered"). Pengamanannya:
-  rahasia khusus `ADMIN_CLEANUP_SECRET` (fallback `CHAT_SECRET`), allow-list IP
-  opsional `ADMIN_CLEANUP_IP_ALLOWLIST`, rate limit 5/jam per IP, dan metrik
+- **This endpoint is destructive** — as of 2026-10-15 it completely deletes rows
+  (previously a stub that simply answered "Cleanup triggered"). Security:
+  special secret `ADMIN_CLEANUP_SECRET` (fallback `CHAT_SECRET`), allow-list IP
+  optional `ADMIN_CLEANUP_IP_ALLOWLIST`, rate limit 5/hour per IP, and metrics
   `nyx_admin_cleanup_total{result}` (`ok`/`partial`/`error`/`forbidden`/
-  `rate_limited`) — jadi pemanggilan yang **ditolak** pun terlihat, bukan senyap.
-- Jalur manual untuk operator (rahasia khusus dulu, fallback `CHAT_SECRET`):
+`rate_limited`) — so **rejected** calls are visible, not silent.
+- Manual path for operators (private secret first, fallback `CHAT_SECRET`):
   `curl -sS -X POST -H "x-admin-key: $ADMIN_CLEANUP_SECRET" https://api.nyx-app.my.id/api/admin/cleanup`
 
-**Snapshot log Key Transparency.** Log KT hanya ada di LevelDB milik
-`nyx-kt-query-v2` (§10.15). Setel `NYX_KT_V2_SNAPSHOT_DIR` di service itu (mis.
-`/var/lib/nyx/kt-v2-snapshots`) untuk menyalakan arsip harian:
+**Key Transparency log snapshot.** KT logs only exist in proprietary LevelDB
+`nyx-kt-query-v2` (§10.15). Set `NYX_KT_V2_SNAPSHOT_DIR` in that service (eg.
+`/var/lib/nyx/kt-v2-snapshots`) to turn on daily archive:
 
-1. Penulisan dijeda (mutex yang sama dengan penulis log), direktori LevelDB
-   disalin, salinan **dibuka ulang** dan tree head + root-nya dibandingkan dengan
-   pohon hidup. Beda → arsip dibuang, langkah dilaporkan gagal, `latest.json`
-   tidak ditulis. Snapshot yang belum terverifikasi tidak pernah diunggah.
-   Manifes juga mencatat **auditor head** yang ikut tersimpan
-   (`auditorName`/`auditorTreeSize`/`auditorTimestamp`). Kosong = auditor belum
-   menandatangani head saat arsip dibuat, sehingga instance hasil pulih butuh
-   auditor berjalan lebih dulu (`docs/39` §39.5d). Proses log menulis peringatan
-   saat itu terjadi; snapshot tetap dibuat (menghentikannya justru menghapus
-   jalur pemulihan tepat saat risikonya naik).
-2. Arsip `kt-snapshot-<waktu>Z.tar.gz` + `latest.json`; arsip lokal dipangkas ke
+1. Write paused (same mutex as log writer), LevelDB directory
+   copied, the copy is **reopened** and the tree head + root is compared with
+   living tree. Difference → archive discarded, step reported failed, `latest.json`
+   not written. Unverified snapshots are never uploaded.
+   The manifest also records **auditor head** which is also saved
+   (`auditorName`/`auditorTreeSize`/`auditorTimestamp`). Blank = auditor not yet
+   signing head when the archive is created, so that the resulting instance recovers need
+   the auditor goes first (`docs/39` §39.5d). The log process writes a warning
+   when it happens; the snapshot is still created (stopping it deletes it instead
+   recovery path just as the risk rises).
+2. Archive `kt-snapshot-<waktu>Z.tar.gz` + `latest.json`; local archive pruned to
    `NYX_KT_V2_SNAPSHOT_KEEP` (default 7).
-3. Proses server NYX (`KT_SNAPSHOT_DIR` di `.env`) mengunggah arsip terbaru ke R2
-   tiap 03:30 (`kt-snapshots/<nama arsip>`, kredensial objek hanya di sana),
-   idempoten, dan menghapus objek lebih tua dari **30 hari**.
+3. The NYX server process (`KT_SNAPSHOT_DIR` in `.env`) uploads the latest archive to R2
+every 03:30 (`kt-snapshots/<nama arsip>`, object credentials only there),
+   idempotent, and deletes objects older than **30 days**.
 
-- Metrik: `nyx_kt_snapshot_upload_total{result}` (alert bila `error` bertambah)
-  dan `nyx_kt_snapshot_deleted_total`.
-- Tanpa `KT_SNAPSHOT_DIR`, job log satu peringatan dan tidak mengunggah apa pun —
-  ini kondisi yang harus terlihat, bukan dianggap normal.
-- **Latihan pemulihan: otomatis lagi sejak 2026-10-29.** `bash
-  scripts/kt-v2-restore-drill.sh` (11 langkah, job CI `kt-recovery-v2`) menulis
-  lewat penulis produksi, menunggu snapshot terverifikasi, menghapus DB,
-  memulihkan **hanya** dari arsip, memverifikasi bukti dengan
-  `transparency.VerifySearch`, lalu membuktikan log bisa tumbuh tanpa memutus
-  anchor pra-bencana — ditambah empat kontrol negatif dan skenario rollback.
-  Prosedur manual (bila drill tidak bisa dijalankan) ada di `docs/39` §39.5b:
-  hentikan layanan (LevelDB single-process), pindahkan DB hidup, ekstrak arsip,
-  `-check` **lalu bandingkan treeSize/root** (`-check` exit 0 saja bukan bukti
-  integritas), jalankan layanan, **jalankan auditor**, baru verifikasi klien.
-  Mode `--bundle <file.tar.gz.age>` (bundle backup nyata) disiapkan untuk operator.
+- Metric: `nyx_kt_snapshot_upload_total{result}` (alert when `error` increases)
+  and `nyx_kt_snapshot_deleted_total`.
+- Without `KT_SNAPSHOT_DIR`, job logs one warning and uploads nothing —
+  This is a condition that should be seen, not considered normal.
+- **Recovery training: automatic again since 2026-10-29.** `bash scripts/kt-v2-restore-drill.sh` (11 steps, CI job `kt-recovery-v2`) wrote
+  via production writer, wait for verified snapshot, delete DB,
+  restore **only** from archive, verify evidence with
+  `transparency.VerifySearch`, then proves the log can grow without breaking
+  pre-disaster anchor — plus four negative controls and a rollback scenario.
+  The manual procedure (if the drill cannot be run) is in `docs/39` §39.5b:
+  stop service (LevelDB single-process), move live DB, extract archive,
+  `-check` **then compare treeSize/root** (`-check` exit 0 alone is not proof
+  integrity), run service, **run auditor**, then verify client.
+  `--bundle <file.tar.gz.age>` (real backup bundle) mode is set up for operators.
 
-## 10.14 Versi klien minimum (`MIN_CLIENT_VERSION`) — added 2026-10-15, R2
+## 10.14 Minimum client version (`MIN_CLIENT_VERSION`) — added 2026-10-15, R2
 
-Sejak 2026-10-10 envelope distribusi sender-key **v0/v1 tidak lagi dibaca** dan
-metadata grup non-v2 menjadi `null`. Klien yang masih memegang bundel lama
-(cache service worker/PWA) karena itu kehilangan pesan grup — sebelumnya **tanpa
-gejala apa pun**. Dua sisi memperbaikinya:
+Since 2026-10-10 sender-key distribution envelope **v0/v1 is no longer read** and
+non-v2 group metadata becomes `null`. Clients who still hold the old bundle
+(cache service worker/PWA) therefore loses group messages — previously **without
+any symptoms**. Two sides fix it:
 
-- **Sisi klien:** drop itu sekarang terlihat (pesan sistem + toast, kunci i18n
-  `common:security_legacy_group_key`) dan service worker baru **memaksa satu kali
-  muat ulang** per tab per sesi, jadi bundel lama tidak bertahan diam-diam.
-- **Sisi server:** gerbang versi klien. Klien mengirim
-  `x-nyx-client-version: <versi build>` di setiap request REST; bila
-  `MIN_CLIENT_VERSION` diset dan versi klien lebih kecil, request ditolak
-  **`426 CLIENT_TOO_OLD`** dengan pesan "perbarui aplikasi" (metrik
+- **Client side:** the drop is now visible (system message + toast, i18n key
+  `common:security_legacy_group_key`) and new service worker **force one time
+  reload** per tab per session, so old bundles don't persist silently.
+- **Server side:** client version gateway. Client sends
+  `x-nyx-client-version: <versi build>` in every REST request; when
+  `MIN_CLIENT_VERSION` is set and the client version is smaller, the request was rejected
+  **`426 CLIENT_TOO_OLD`** with the message "update app" (metric
   `nyx_client_version_rejected_total{result="too-old"}`).
 
-Dua kelonggaran yang disengaja — jangan "perbaiki" tanpa alasan kuat:
+Two intentional concessions — don't "fix" without good reason:
 
-1. **Kosong = gerbang mati.** Tanpa `MIN_CLIENT_VERSION`, tidak ada yang ditolak.
-2. **Tanpa header versi = lolos (fail-open).** Semua klien yang dirilis sebelum
-   3.0.0 tidak mengirim header ini; menolaknya berarti mematikan basis pengguna
-   yang sudah ada. Konsekuensinya gerbang ini mengikat **mulai 3.0.0**, jadi ia
-   bukan pengganti catatan migrasi/pemberitahuan rilis.
+1. **Empty = dead gate.** Without `MIN_CLIENT_VERSION`, nothing is rejected.
+2. **No version header = fail-open).** All clients released before
+   3.0.0 does not send this header; to reject it would be to turn off the user base
+   which already exists. Consequently this gate binds **from 3.0.0**, so it
+   not a replacement for migration notes/release notices.
 
-**Mode ketat untuk mutasi ([D1] 2026-10-27).** Karena kelonggaran #2 membuat
-penyerang bisa lolos hanya dengan tidak mengirim header, gerbang ini **tidak**
-bisa dipakai sebagai kontrol keamanan apa adanya. Setel
-`CLIENT_VERSION_REQUIRE_MUTATIONS=1` bila gerbang perlu mengikat:
+**Strict mode for mutations ([D1] 2026-10-27).** Due to relaxation #2 makes
+an attacker can get away with just not sending a header, this gateway **does**
+can be used as a security control as is. Set
+`CLIENT_VERSION_REQUIRE_MUTATIONS=1` when the gate needs binding:
 
-- **Mutasi** (`POST`/`PUT`/`PATCH`/`DELETE`, plus metode tak dikenal) tanpa header
-  versi yang bisa diurai → `426 CLIENT_VERSION_REQUIRED`
+- **Mutation** (`POST`/`PUT`/`PATCH`/`DELETE`, plus unknown method) no header
+  parsable version → `426 CLIENT_VERSION_REQUIRED`
   (`nyx_client_version_rejected_total{result="strict-no-header"}`).
-- **Baca** (`GET`/`HEAD`/`OPTIONS`) tetap lolos: klien lama masih bisa memuat
-  data dan melihat pesan "perbarui aplikasi" saat mencoba menulis, alih-alih
-  kehilangan akses baca sekaligus. Versi yang **menyatakan diri** dan terlalu tua
-  tetap `CLIENT_TOO_OLD` di metode apa pun.
+- **Read** (`GET`/`HEAD`/`OPTIONS`) still passes: old client can still load
+  data and see an "update app" message when trying to write, instead
+  lose read access altogether. A version that is **self-declared** and too old
+  fixed `CLIENT_TOO_OLD` in any method.
 
-Default kosong = perilaku lama persis (fail-open), jadi menyalakannya adalah
-keputusan operator, bukan efek samping upgrade. Urutan yang aman: umumkan rilis →
-set `MIN_CLIENT_VERSION` lebih dulu dan pantau `too-old` → setelah metrik itu
-datar (klien sudah mengirim header), baru set `CLIENT_VERSION_REQUIRE_MUTATIONS=1`.
+Default empty = exact old behavior (fail-open), so turning it on is
+operator decision, not a side effect of the upgrade. Safe order: announce release →
+set `MIN_CLIENT_VERSION` first and monitor `too-old` → after that metric
+flat (the client has sent headers), then set `CLIENT_VERSION_REQUIRE_MUTATIONS=1`.
 
-`/api/health` tidak pernah digerbang (probe liveness). Endpoint ops seperti
-`/api/admin/cleanup` dipanggil `curl` tanpa header versi; dengan mode ketat ia
-**ikut ditolak** (POST tanpa header) — setel header versi di perintah ops atau
-lakukan pemeliharaan sebelum menyalakan mode ini.
+`/api/health` is never gated (liveness probe). Endpoint ops like
+`/api/admin/cleanup` is called with `curl` without a version header; with strict mode it is
+**also rejected** (POST without header) — set the version header in the ops command or
+perform maintenance before turning on this mode.
 
-**Yang dilihat pengguna.** Klien web tidak menampilkan 426 sebagai toast: kedua
-kode (`CLIENT_TOO_OLD`, `CLIENT_VERSION_REQUIRED`) masuk ke store
-`web/src/store/clientVersionGate.ts` dan dirender sebagai layar penuh
-(`web/src/pages/ClientVersionRequiredPage.tsx`) yang menyebut build yang dipakai
-+ minimum dari server, dengan tombol muat ulang. `too-old` **tidak** bisa
-ditutup (semua request gagal); `version-required` bisa ditutup untuk melanjutkan
-membaca, dan layar tidak berkedip terbuka lagi pada setiap percobaan kirim.
-Konsekuensi operasional: lonjakan `strict-no-header` di metrik akan tampak
-sebagai layar pada klien, bukan sekadar toast yang lewat.
+**What the user sees.** The web client does not display 426 as the second toast:
+code (`CLIENT_TOO_OLD`, `CLIENT_VERSION_REQUIRED`) enter the store
+`web/src/store/clientVersionGate.ts` and rendered as full screen
+(`web/src/pages/ClientVersionRequiredPage.tsx`) which states the build used
++ minimum from server, with reload button. `too-old` **not** possible
+closed (all requests failed); `version-required` can be closed to continue
+reading, and the screen does not flash open again on each send attempt.
+Operational consequences: `strict-no-header` spike in metrics will be visible
+as a screen on the client, not just a passing toast.
 
-**Urutan menaikkan angka ini saat rilis breaking berikutnya:** umumkan dulu →
-beri jeda minimal satu siklus rilis (biar PWA pengguna memperbarui diri) → baru
-naikkan `MIN_CLIENT_VERSION` ke versi rilis sebelumnya → pantau
-`nyx_client_version_rejected_total` (lonjakan = masih ada klien lama); turunkan
-kembali ke kosong bila lonjakannya besar dan pesan-pesannya belum sampai.
+**The order of increasing this number when the next breaking release:** announce first →
+give a break of at least one release cycle (let the user's PWA update itself) → new
+upgrade `MIN_CLIENT_VERSION` to previous release version → monitor
+`nyx_client_version_rejected_total` (spike = old clients still present); lower it
+returns to blank if the spike is large and the messages have not arrived.
 
-## 10.15 Layanan Key Transparency v2 (`nyx-kt-query-v2`) — added 2026-10-15, v1 pensiun 2026-10-28
+## 10.15 Key Transparency Service v2 (`nyx-kt-query-v2`) — added 2026-10-15, v1 retired 2026-10-28
 
-Log KT tidak ada di Postgres dan tidak di R2: ia hidup di LevelDB yang **dimiliki
-satu proses** — `server/kt-query/` (Go), dijalankan sebagai `nyx-kt-query-v2`.
-Dua alasan bentuknya begitu (layanan query upstream tidak bisa melayani nilai log
-NYX; LevelDB menolak dibuka dua proses) ada di `server/kt-query/README.md` —
-baca itu sebelum menyentuh service ini.
+The KT log is not in Postgres and not in R2: it lives in the **owned LevelDB
+one process** — `server/kt-query/` (Go), running as `nyx-kt-query-v2`.
+Two reasons for this form (upstream query service cannot serve log values
+NYX; LevelDB refused to open two processes) is at `server/kt-query/README.md` —
+read it before touching this service.
 
-Sejak 2026-10-28 hanya ada **satu** log (`docs/38`): penulis v1, layanan v1,
-auditor v1, `nyx-kt-check`, dan drill v1 dihapus. `deploy.yml` mematikan +
-menghapus unit v1 (`nyx-kt-query`, `nyx-kt-auditor`) yang masih `enabled` di VPS
-sebelum men-deploy v2; LevelDB v1 dibiarkan di disk untuk arsip operator
-(`docs/39`). `KT_SERVER_URL` sisa di `.env` hanya memicu satu peringatan boot dan
-diabaikan.
+Since 2026-10-28 there is only **one** log (`docs/38`): writer v1, service v1,
+auditor v1, `nyx-kt-check`, and drill v1 removed. `deploy.yml` turns off + delete
+v1 units (`nyx-kt-query`, `nyx-kt-auditor`) which are still `enabled` on VPS before
+deploying v2; LevelDB v1 was left on disk for carrier archives (`docs/39`).
+`KT_SERVER_URL` remaining in `.env` only triggers one boot warning and ignored.
 
-**Bangun** (dari vendor, tanpa jaringan dan tanpa checkout upstream):
+**Build** (from vendor, no network and no upstream checkout):
 
 ```bash
 server/kt-query/build.sh          # → nyx-kt-query-v2 + nyx-kt-auditor-v2 + nyx-kt-v2-init + nyx-kt-v2-check
 server/kt-query/build.sh test     # go vet + go test
 ```
 
-`nyx-kt-v2-check` adalah verifier eksternal (pengganti `nyx-kt-check` v1):
-`config`/`head`/`verify-search`/`tree-size`/`audit`, dengan berkas **anchor**
-klien. Ia dipakai drill pemulihan (`scripts/kt-v2-restore-drill.sh`, 11 langkah,
-CI job `kt-recovery-v2`) dan bisa dipakai operator untuk memeriksa instance
-yang sedang pulih — prosedur lengkapnya di `docs/39` §39.5.
+`nyx-kt-v2-check` is an external verifier (replacement for `nyx-kt-check` v1):
+`config`/`head`/`verify-search`/`tree-size`/`audit`, with file **anchor**
+client. He used a recovery drill (`scripts/kt-v2-restore-drill.sh`, 11 steps,
+CI job `kt-recovery-v2`) and can be used by operators to examine instances
+who are recovering — complete procedure in `docs/39` §39.5.
 
-**Jalankan** (semua listener loopback; config YAML berisi kunci ML-DSA + `db.file`):
+**Run** (all loopback listeners; config YAML contains ML-DSA key + `db.file`):
 
 ```bash
 nyx-kt-query-v2 \
@@ -1189,271 +1182,271 @@ Flag/env lengkap (`-config`/`KT_V2_CONFIG_FILE`, `-read-addr`/`NYX_KT_V2_QUERY_A
 `-write-addr`/`NYX_KT_V2_WRITE_ADDR`, `-auditor-addr`/`NYX_KT_V2_AUDITOR_ADDR`,
 `-snapshot-dir`/`NYX_KT_V2_SNAPSHOT_DIR`, `NYX_KT_V2_SNAPSHOT_INTERVAL`,
 `NYX_KT_V2_SNAPSHOT_KEEP`, `-metrics-addr`/`NYX_KT_V2_METRICS_ADDR`, `-check`,
-`-expect-size`/`-expect-root` — pasangan terakhir hanya berlaku bersama `-check`:
-head hasil ekstrak dibandingkan dengan manifes arsip, karena `-check` exit 0
-sendiri tidak membuktikan integritas (`docs/39` §39.5d))
-ada di `server/kt-query/README.md`; sisi server NYX memakai `KT_V2_SERVER_URL`
-(tulis, `:8088`) dan `KT_QUERY_URL` (baca, `:8089`).
+`-expect-size`/`-expect-root` — the last pair is valid only with `-check`:
+The extracted head is compared with the archive manifest, because `-check` exit 0
+alone does not prove integrity (`docs/39` §39.5d))
+is at `server/kt-query/README.md`; NYX server side uses `KT_V2_SERVER_URL`
+(write, `:8088`) and `KT_QUERY_URL` (read, `:8089`).
 
-Perannya hari ini:
+His role today:
 
-- **Satu-satunya penulis log** — protokolnya tetap
-  `KeyTransparencyTestService.Update`, nilai selalu format v2 (ML-DSA-65).
-- **Penyaji bukti** untuk `/api/keys/kt/*` (proxy loopback dari Express) →
-  verifikasi di klien WASM (`docs/34`). Config hanya `abiVersion: 2`.
-- **Pembuat arsip snapshot terverifikasi** yang diunggah server NYX ke R2 (§10.13).
-- **Layanan auditor pihak ketiga** di listener terpisah (`:8087`), dan auditor
-  nyatanya `nyx-kt-auditor-v2` (unit `ops/systemd/nyx-kt-auditor-v2.service`).
-  Log berjalan **mode 3** begitu `api.auditors` diisi: klien mewajibkan auditor
-  head yang segar, dan auditor yang berhenti > 7 hari membuat klien menolak head
-  (jadi prosesnya bagian dari ketersediaan verifikasi kunci, bukan hiasan).
-  Pemasangan ada di `ops/systemd/README.md`.
+- **Sole log writer** — protocol fixed
+  `KeyTransparencyTestService.Update`, value is always v2 format (ML-DSA-65).
+- **Proof renderer** for `/api/keys/kt/*` (loopback proxy from Express) →
+  verify in WASM client (`docs/34`). Config only `abiVersion: 2`.
+- **Verified snapshot archiver** that NYX servers upload to R2 (§10.13).
+- **Third party auditor service** in separate listener (`:8087`), and auditor in
+  fact `nyx-kt-auditor-v2` (unit `ops/systemd/nyx-kt-auditor-v2.service`). Log
+  runs **mode 3** once `api.auditors` is filled in: client requires auditor a
+  fresh head, and an auditor who stops > 7 days makes the client reject the head
+  (so the process is part of key verification of availability, not decoration).
+  Installation is at `ops/systemd/README.md`.
 
-**Deploy: otomatis, termasuk bootstrap pertama.** Unit-nya ada di repo
+**Deploy: automatic, including first bootstrap.** The units are in the repo
 (`ops/systemd/nyx-kt-query-v2.service` + template
 `nyx-kt-query-v2.env.example` + `ops/systemd/README.md`):
 
-| Bagian | Siapa yang mengerjakan |
+| Section | Who does |
 |---|---|
-| Build binary dari vendor (`nyx-kt-query-v2`, `nyx-kt-auditor-v2`, `nyx-kt-v2-init`) | `deploy.yml` (CI) |
-| Salin binary + `ops/systemd/` ke VPS, segarkan unit, `daemon-reload` | `deploy.yml` |
-| Matikan + hapus unit v1 yang masih `enabled` (pensiun, `docs/38`) | `deploy.yml` |
-| Bootstrap v2: `nyx-kt-v2-init` (config + kunci ML-DSA di VPS), salin env contoh, `enable` kedua unit, isi `KT_V2_SERVER_URL`, `pm2 restart --update-env` | `deploy.yml` (bila `/etc/nyx/kt-v2/config.yaml` belum ada) |
-| Restart + verifikasi (`is-active`, `/healthz`) bila unit `enabled`; gagal ⇒ deploy merah | `deploy.yml` |
-| Restart `nyx-kt-auditor-v2` setelah log hidup (bila unit auditor `enabled`) | `deploy.yml` |
-| Simpan binary sebelumnya sebagai `nyx-kt-query-v2.prev` | `deploy.yml` |
-| Isi `KT_V2_SERVER_URL` / `KT_QUERY_URL` / `KT_SNAPSHOT_DIR` di `/root/nyx-app/.env`, lalu `pm2 restart nyx-api` | **owner ops, sekali** (deploy mengisi `KT_V2_SERVER_URL` sendiri) |
+| Build binary from vendor (`nyx-kt-query-v2`, `nyx-kt-auditor-v2`, `nyx-kt-v2-init`) | `deploy.yml` (CI) |
+| Copy binary + `ops/systemd/` to VPS, refresh unit, `daemon-reload` | `deploy.yml` |
+| Power off + delete v1 unit that is still `enabled` (retired, `docs/38`) | `deploy.yml` |
+| Bootstrap v2: `nyx-kt-v2-init` (config + ML-DSA key on VPS), copy example env, `enable` both units, fill `KT_V2_SERVER_URL`, `pm2 restart --update-env` | `deploy.yml` (if `/etc/nyx/kt-v2/config.yaml` doesn't exist yet) |
+| Restart + verify (`is-active`, `/healthz`) if unit is `enabled`; failed ⇒ deploy red | `deploy.yml` |
+| Restart `nyx-kt-auditor-v2` after live log (if auditor unit is `enabled`) | `deploy.yml` |
+| Save the previous binary as `nyx-kt-query-v2.prev` | `deploy.yml` |
+| Fill in `KT_V2_SERVER_URL` / `KT_QUERY_URL` / `KT_SNAPSHOT_DIR` in `/root/nyx-app/.env`, then `pm2 restart nyx-api` | **owner ops, once** (deploy fills in `KT_V2_SERVER_URL` itself) |
 
-Aturan yang tidak boleh dilanggar:
+Rules that must not be broken:
 
-1. **systemd, bukan pm2, dan hanya satu proses.** Service ini memegang flock
-   LevelDB; dua proses (mis. satu di pm2 + satu di systemd) mati dengan
+1. **systemd, not pm2, and only one process.** This service holds the flock
+   LevelDB; two processes (e.g. one in pm2 + one in systemd) die with
    `resource temporarily unavailable`.
-2. Jangan pernah membuka `:8088`/`:8089`/`:8087` ke publik: hanya `nyx-api`
-   lewat loopback yang boleh menulis/membaca (§10.9 step 2).
-3. Config YAML + kunci log hidup di `/etc/nyx/kt-v2/` (mode `0600`, §10.7) —
-   **tidak** di repo dan **tidak** di DB. Jangan regenerate setelah produksi:
-   kunci itu identitas log, dan menggantinya membuat semua bukti lama tak bisa
-   diverifikasi klien (`nyx-kt-v2-init -force` menghapusnya — jangan).
-4. `-check` membuka basis data ⇒ hentikan service dulu (§10.5 butir 8).
-5. Kalau `db.file`/`-snapshot-dir` tidak di dalam `ReadWritePaths` unit
-   (`/var/lib/nyx/kt-v2`, `/var/lib/nyx/kt-v2-snapshots`), service mati dengan
-   "read-only file system" — tambahkan path-nya di unit, jangan melepas
+2. Never open `:8088`/`:8089`/`:8087` to the public: only `nyx-api`
+   via loopback that can write/read (§10.9 step 2).
+3. Config YAML + live log key on `/etc/nyx/kt-v2/` (mode `0600`, §10.7) —
+   **not** in repo and **not** in DB. Do not regenerate after production:
+   The key is the identity log, and replacing it renders all old evidence ineffective
+   verified client (`nyx-kt-v2-init -force` deletes it — don't).
+4. `-check` opens database ⇒ stop service first (§10.5 point 8).
+5. If `db.file`/`-snapshot-dir` is not in the `ReadWritePaths` unit
+   (`/var/lib/nyx/kt-v2`, `/var/lib/nyx/kt-v2-snapshots`), service shuts down with
+   "read-only file system" — add the path to the unit, don't remove it
    hardening-nya.
-6. Service ini mengekspos `/metrics` di loopback (`NYX_KT_V2_METRICS_ADDR`,
+6. This service exposes `/metrics` in loopback (`NYX_KT_V2_METRICS_ADDR`,
    default `127.0.0.1:9468`, job scrape `nyx-kt-query-v2`). Alamat non-loopback
-   ditolak saat start. Tambahkan job scrape **bersamaan** dengan exporter-nya
-   hidup, jangan sebelumnya (`up == 0` palsu).
+rejected at start. Add the job scrape **simultaneously** with the exporter
+   live, not before (fake `up == 0`).
 7. Pin upstream naik = `scripts/vendor-signal.sh` + `go mod vendor`
-   (`server/kt-query/README.md`); vendor-nya ikut di-commit dan dibuktikan bisa
-   dibangun oleh job CI `build`.
-8. Rollback ke log v1 **bukan** env flip: klien menolak ABI 1 dan penulis v1
-   sudah dihapus — itu butuh redeploy commit sebelumnya (`docs/38` §38.3).
+(`server/kt-query/README.md`); the vendors also committed and proved they could do it
+   built by job CI `build`.
+8. Rollback to log v1 **not** env flip: client rejects ABI 1 and writer v1
+   has been removed — it requires a previous redeploy commit (`docs/38` §38.3).
 
-## 10.16 Guard anti-abuse registrasi (WS-H) — menyalakan & memantau (added 2026-10-16)
+## 10.16 Guard anti-abuse registration (WS-H) — enable & monitor (added 2026-10-16)
 
-Pendaftaran massal (sybil) ditahan berlapis **tanpa PII**: tidak ada IP mentah
-yang disimpan, tidak ada CAPTCHA baru, tidak ada ML atas data pribadi. Semua
-lapisan default **mati**, jadi deployment produksi yang lupa menyalakannya
-tampak sehat — karena itu §10.16 ini ada, dan kenapa boot-nya berisik.
+Bulk registration (sybil) is held in layers **no PII**: no raw IP
+saved, no new CAPTCHAs, no ML on personal data. All
+The default layer is **off**, so production deployments forget to turn it on
+looks healthy — that's why this §10.16 exists, and why the boot is noisy.
 
-**Menyalakan (urutan yang disarankan).**
+**Turning on (recommended order).**
 
-1. **Ukur dulu, jangan blokir:** `ABUSE_REGISTRATION_GUARD=shadow`. Guard
-   menghitung **semua** lapisan persis seperti mode `on`, tetapi tidak menahan
-   siapa pun; keputusan hipotetisnya terlihat di
+1. **Measure first, don't block:** `ABUSE_REGISTRATION_GUARD=shadow`. Guard
+   computes **all** layers exactly like `on` mode, but does not hold
+   anyone; His hypothetical decision is seen in
    `nyx_registration_guard_observed_total{action="would_block"|"would_attest"|"allowed"}`
-   + log `[RegistrationGuard][shadow]` (hanya angka counter, tanpa identitas).
-   Yang diukur: berapa pengguna **sah** yang akan tertahan (mis. kantor ber-NAT
-   besar yang ramai dalam 10 menit).
-2. **Isi tabel ASN:** `ASN_DB_FILE=/etc/nyx/asn-blocks.csv` (ekspor
-   `GeoLite2-ASN-Blocks-IPv4/6.csv`, dua kolom pertama `network,asn_number`).
-   Tanpa berkas ini lapisan per-ASN dilewati (fail-open) dan `would_attest`
-   tidak pernah bisa menyala — jadi mode shadow tanpa ASN bukan pengukuran penuh.
-3. **Nyalakan:** `ABUSE_REGISTRATION_GUARD=on`. Batas: sumber (IP ter-HMAC)
-   20/jam, instalasi 10/jam, ASN **100/jam** (akun ke-100 ditahan) → `429
-   REGISTRATION_BURST_LIMIT`; burst ASN ≥25/10 menit → **wajib attestation
-   perangkat** (`428 ATTESTATION_REQUIRED`), bukan blokir.
-4. **Attestation (opsional, paling keras):** `ABUSE_REQUIRE_ATTESTATION=on`
-   mewajibkan attestation perangkat untuk **semua** akun baru. Kebijakan
-   format/root/AAGUID lewat `ABUSE_ATTESTATION_*` (§10.6).
++ log `[RegistrationGuard][shadow]` (counter numbers only, no identity).
+   What is measured: how many **legitimate** users will be stuck (e.g. NATed office
+   big crowd within 10 minutes).
+2. **Fill in the ASN table:** `ASN_DB_FILE=/etc/nyx/asn-blocks.csv` (export
+   `GeoLite2-ASN-Blocks-IPv4/6.csv`, first two columns `network,asn_number`).
+   Without this file the per-ASN layer is skipped (fail-open) and `would_attest`
+   can never turn on — so shadow mode without ASN is not a full measurement.
+3. **Turn on:** `ABUSE_REGISTRATION_GUARD=on`. Limit: source (HMACized IP)
+20/hour, installation 10/hour, ASN **100/hour** (100th account on hold) → `429 REGISTRATION_BURST_LIMIT`; ASN burst ≥25/10 minutes → **attestation required
+   device** (`428 ATTESTATION_REQUIRED`), not block.
+4. **Attestation (optional, loudest):** `ABUSE_REQUIRE_ATTESTATION=on`
+   require device attestation for **all** new accounts. Policy
+   format/root/AAGUID via `ABUSE_ATTESTATION_*` (§10.6).
 
-   Perlu diketahui sebelum menyalakannya: passkey default di Android/iOS adalah
+Please note before turning it on: the default passkey on Android/iOS is
    **kredensial tersinkron** (`fmt: none`, `multiDevice`) — Chrome/Safari sengaja
-   tidak melampirkan attestation perangkat, dan desktop Linux tidak punya
-   platform authenticator sama sekali. Kebijakan ketat karena itu hanya bisa
-   dipenuhi security key FIDO2 atau perangkat berbiometrik yang membuat
-   kredensial device-bound. Bila mayoritas pengguna memakai passkey, pilih
-   **mode passkey** secara sadar: `ABUSE_ATTESTATION_ALLOW_NONE=on`,
-   `ABUSE_ATTESTATION_ALLOW_SYNCED=on`, dan `none` ditambahkan ke
-   `ABUSE_ATTESTATION_FORMATS`. Gate lalu = "punya authenticator WebAuthn ber-UV"
-   (bukan bukti silikon), sybil resistance bertumpu pada Turnstile +
-   `ABUSE_REGISTRATION_GUARD`, dan akun lewat jalur itu dibuat
-   `isVerified=false` sehingga fitur ber-verifikasi tetap tertutup. `ALLOW_SELF`
-   dan `ALLOW_UNVERIFIED_CHAIN` tetap hanya untuk test.
-5. **Root perangkat nyata (wajib untuk `packed`/`tpm`/`android-key`/`apple`):**
-   `x5c` dari TPM/Windows Hello, Android Key Attestation, YubiKey, dan Apple
-   biasanya berhenti di **intermediate** — root-nya tidak ikut. Dengan
-   `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN=off` (default), rantai seperti itu
-   ditolak kecuali root-nya dipin:
+doesn't attach a device attestation, and the Linux desktop doesn't have one
+   authenticator platform at all. A strict policy can therefore only be
+   filled with FIDO2 security keys or biometric devices that create it
+   device-bound credentials. If the majority of users use a passkey, select it
+   **passkey mode** consciously: `ABUSE_ATTESTATION_ALLOW_NONE=on`,
+   `ABUSE_ATTESTATION_ALLOW_SYNCED=on`, and `none` are added to
+   `ABUSE_ATTESTATION_FORMATS`. Gate then = "has a UV WebAuthn authenticator"
+   (not silicone proof), sybil resistance rests on Turnstile+
+   `ABUSE_REGISTRATION_GUARD`, and an account via that route is created
+   `isVerified=false` so the verified feature remains closed. `ALLOW_SELF`
+   and `ALLOW_UNVERIFIED_CHAIN` remains for test only.
+5. **Real device root (required for `packed`/`tpm`/`android-key`/`apple`):**
+   `x5c` from TPM/Windows Hello, Android Key Attestation, YubiKey, and Apple
+   usually stops at **intermediate** — the root doesn't come along. With
+   `ABUSE_ATTESTATION_ALLOW_UNVERIFIED_CHAIN=off` (default), chain like that
+   rejected unless root is pinned:
 
    ```bash
-   # unduh + VERIFIKASI JWS FIDO MDS, lalu ambil root Android & Apple;
-   # filter: hanya CA, hanya yang masih berlaku, entri MDS kompromi dibuang.
-   # Metadata nextUpdate ikut ditulis ke <bundle>.meta.json (dipakai peringatan
-   # boot + alert). Tanpa restart: bundle dibaca ulang berdasarkan mtime.
+   # download + VERIFY JWS FIDO MDS, then take root Android & Apple;
+   # filter: CA only, valid only, compromise MDS entries discarded.
+   # NextUpdate metadata is also written to <bundle>.meta.json (used warning
+   # boot + alert). No restart: bundles are reread based on mtime.
    node scripts/attestation-roots.mjs refresh --out /etc/nyx/attestation-roots.pem
    node scripts/attestation-roots.mjs check --bundle /etc/nyx/attestation-roots.pem
-   # lalu set ABUSE_ATTESTATION_ROOTS_FILE=/etc/nyx/attestation-roots.pem
-   # (fingerprint ABUSE_ATTESTATION_ROOTS hanya cukup untuk root yang ikut di x5c)
+   # then set ABUSE_ATTESTATION_ROOTS_FILE=/etc/nyx/attestation-roots.pem
+   # (Fingerprint ABUSE_ATTESTATION_ROOTS is only enough for root on x5c)
    ```
 
-   Rantai JWS MDS diverifikasi terhadap kunci leaf `x5c` (RS256/ES256), dan
-   fingerprint rantainya dipin di metadata (TOFU) — perubahan rantai adalah
-   error kecuali `--accept-new-mds-chain`; `--mds-root <pem>` menutup celah itu
-   dengan anchor GlobalSign yang dipin operator. Sertifikat yang bukan CA dan
-   yang kedaluwarsa **dibuang** (tidak bisa memverifikasi tanda tangan baru),
-   dan seluruh root milik entri MDS berstatus `REVOKED`/
+The JWS MDS chain is verified against leaf key `x5c` (RS256/ES256), and
+   the chain's fingerprint is pinned in the metadata (TOFU) — chain changes are
+   error except `--accept-new-mds-chain`; `--mds-root <pem>` closes that gap
+   with operator-pinned GlobalSign anchors. Certificates that are not CA and
+   expired ones are **discarded** (unable to verify new signature),
+   and all roots belonging to MDS entries have status `REVOKED`/
    `ATTESTATION_KEY_COMPROMISE`/`USER_KEY_*`/`USER_VERIFICATION_BYPASS`
-   dibuang. Detail alur, sumber sertifikat, dan rotasinya:
+thrown away. Flow details, certificate sources and rotation:
    `ops/attestation/README.md`.
 
-   Jalankan `check` (atau `refresh`) berkala — mis. cron mingguan — karena
-   MDS memberi `nextUpdate` yang harus disegarkan sebelum tanggal itu. Boot akan
-   memperingatkan bila attestation ketat menyala tanpa root dipin, bila
-   `ALLOW_UNVERIFIED_CHAIN=on` (menerima self-signed buatan siapa pun sebagai
-   "hardware"), bila metadata bundle tidak ada, bila `nextUpdate` MDS sudah/
-   hampir lewat (≤30 hari), bila bundle memuat root kedaluwarsa, atau bila
-   sha256 bundle berbeda dari yang dicatat metadata (diganti manual).
-6. `TURNSTILE_SECRET_KEY` tetap wajib (pendaftaran menolak tanpa token sah).
+Run `check` (or `refresh`) periodically — e.g. weekly cron — because
+   MDS gives `nextUpdate` which must be refreshed before that date. Boot will
+   warns if strict attestation is on without root pinned, if
+   `ALLOW_UNVERIFIED_CHAIN=on` (accepts anyone's self-signed as
+   "hardware"), if bundle metadata is missing, if `nextUpdate` MDS is/
+   almost expired (≤30 days), if the bundle contains expired root, or if
+   sha256 bundle is different from the one recorded metadata (changed manually).
+6. `TURNSTILE_SECRET_KEY` remains mandatory (registration refused without valid token).
 
-**Memantau.** Gauge `nyx_abuse_guard_enabled{guard="registration"|"attestation"}`
-(1 = menahan; mode `shadow` dihitung **0** karena ia tidak menahan) + alert
-`NyxAbuseGuardDisabled`. Peringatan boot (`utils/startupSignals.ts`) menyebut
-lingkungan produksi tanpa guard/attestation. Riwayat keputusan guard:
-`nyx_registration_guard_observed_total`; blokirnya: `nyx_security_blocks_total`
+**Monitoring.** Gauge
+`nyx_abuse_guard_enabled{guard="registration"|"attestation"}` (1 = hold; mode
+`shadow` counts **0** because it does not hold) + alert `NyxAbuseGuardDisabled`.
+Boot warning (`utils/startupSignals.ts`) calls production environment without
+guard/attestation. Guard decision history:
+`nyx_registration_guard_observed_total`; block: `nyx_security_blocks_total`
 + `nyx_relay_errors_total{result}`.
 
-**Gerbang attestation sendiri** punya empat alert, karena kegagalannya tidak
-pernah terlihat sebagai error server — hanya `403 ATTESTATION_REJECTED: <KODE>`
-per percobaan, atau bundle root yang diam-diam basi:
+**The attestation gate itself** has four alerts, for failure there are none
+never seen as a server error — just `403 ATTESTATION_REJECTED: <KODE>`
+per try, or a secretly stale root bundle:
 
-| Alert | Menyala saat | Tindakan |
+| Alerts | Lights up when | Action |
 |---|---|---|
-| `NyxAttestationRootNotTrusted` | ada penolakan `reason="root_not_trusted"` (1 jam) | segarkan bundle (`refresh`) atau pin fingerprint vendor; jangan longgarkan `ALLOW_UNVERIFIED_CHAIN` |
-| `NyxAttestationRejectionRateHigh` | >50% dari (accepted+rejected) ditolak selama 30 menit **dan** ≥3 penolakan/jam | kode alasan di body 403: `format_not_allowed`/`synced_authenticator`/`user_verification` = kebijakan vs perangkat; `root_not_trusted`/`certificate_expired` = bundle |
-| `NyxAttestationRootExpired` | `nyx_attestation_roots_expired_certs > 0` selama 1 jam | `refresh` lalu restart `nyx-api` (gauge diisi saat boot) |
-| `NyxAttestationRootBundleStale` | `nextUpdate` MDS di metadata sudah lewat | `refresh` sebelum perangkat baru mulai ditolak `root_not_trusted` |
+| `NyxAttestationRootNotTrusted` | there is rejection `reason="root_not_trusted"` (1 hour) | refresh bundle (`refresh`) or vendor fingerprint pin; do not loosen `ALLOW_UNVERIFIED_CHAIN` |
+| `NyxAttestationRejectionRateHigh` | >50% of (accepted+rejected) rejected within 30 minutes **and** ≥3 rejections/hour | reason code in body 403: `format_not_allowed`/`synced_authenticator`/`user_verification` = policy vs device; `root_not_trusted`/`certificate_expired` = bundle |
+| `NyxAttestationRootExpired` | `nyx_attestation_roots_expired_certs > 0` for 1 hour | `refresh` then restart `nyx-api` (gauge filled at boot) |
+| `NyxAttestationRootBundleStale` | `nextUpdate` MDS in metadata is past | `refresh` before new devices started being rejected `root_not_trusted` |
 
-`nyx_attestation_registration_total{result,reason}` adalah sumber utama untuk
-diagnosis: `reason` hanya kode enum pendek (`root_not_trusted`,
-`certificate_expired`, `synced_authenticator`, …), jadi angka ini aman dipantau
-tanpa memuat identitas siapa pun. Alasan yang belum dipetakan masuk `unmapped`.
+`nyx_attestation_registration_total{result,reason}` is the ultimate source for
+diagnosis: `reason` short enum code only (`root_not_trusted`,
+`certificate_expired`, `synced_authenticator`, …), so these numbers are safe to monitor
+without containing anyone's identity. Uncharted reason entered `unmapped`.
 
-**Menjaga bucket tetap segar.** `refresh` menulis metadata berisi `nextUpdate`
-MDS; `check` memperingatkan bila tanggal itu lewat atau bundle memuat root
-kedaluwarsa. Jadwalkan mingguan (contoh):
+**Keeps the bucket fresh.** `refresh` writes metadata containing `nextUpdate`
+MDS; `check` warns if the date is past or the bundle contains root
+expired. Schedule weekly (example):
 
 ```bash
 0 4 * * 1 cd /opt/nyx && node scripts/attestation-roots.mjs refresh \
   --out /etc/nyx/attestation-roots.pem >> /var/log/nyx-roots-refresh.log 2>&1
 ```
 
-Bundle dipakai tanpa restart (cache `path + mtime`), tetapi **gauge** dan
-peringatan boot hanya diperbarui saat proses start — restart `nyx-api` setelah
-refresh bila ingin alert ikut segar.
+Bundle is used without restart (cache `path + mtime`), but **gauge** and
+boot warnings are only updated during process start — restart `nyx-api` after
+refresh if you want the alert to be fresh.
 
-**Rollback.** Kembalikan env ke `off` lalu restart `nyx-api` — tidak ada state
-yang perlu dibersihkan. Counter guard ber-TTL (1 jam / 10 menit) dan key-nya
-adalah **HMAC pepper** dari IP/ASN/instalasi, bukan nilai mentah.
+**Rollback.** Restore env to `off` then restart `nyx-api` — no state
+that needs to be cleaned. Counter guard has TTL (1 hour / 10 minutes) and key
+is the **HMAC pepper** of the IP/ASN/installation, not the raw value.
 
-**Yang tidak boleh diregresikan.** Semua key Redis yang menyebut klien harus
-tetap ter-pepper: `regburst:src|inst|asn|asnfast`, `pow:user|inst|fp|ip`
-(`powRateKey`), dan key limiter `express-rate-limit` (`clientIpTag`). Snapshot
-Redis karena itu tidak bisa dipakai untuk mengenumerasi alamat pengguna —
-mengganti salah satunya kembali ke IP mentah = membatalkan kriteria audit WS-H
+**Which should not be regressed.** All Redis keys that mention the client must be
+still peppered: `regburst:src|inst|asn|asnfast`, `pow:user|inst|fp|ip`
+(`powRateKey`), and key limiter `express-rate-limit` (`clientIpTag`). Snapshots
+Redis therefore cannot be used to enumerate user addresses —
+changing one of them back to raw IP = invalidates WS-H audit criteria
 (`docs/30` §30.12).
 
-**Sisa yang disadari:** pengukuran false-positive lapangan (langkah 1) butuh
-trafik produksi nyata. Attestation browser sudah diuji E2E (2026-10-17) dengan
-authenticator platform virtual Chromium pada kebijakan ketat + sertifikat uji
-dipin: `428` → upacara WebAuthn → `201` dengan `isVerified` + baris
-`Authenticator`. Yang **belum** dibuktikan: kunci privat di dalam silikon
-sungguhan (TPM/SE/Titan) dan rantai vendor nyata — keduanya butuh perangkat fisik
-+ bundle root dari `ops/attestation/README.md`, bukan kode baru.
+**Remaining aware:** field false-positive measurements (step 1) need
+real production traffic. Browser attestation has been tested E2E (2026-10-17) with
+Chromium virtual platform authenticator on strict policy + test certificate
+pinned: `428` → WebAuthn ceremony → `201` with `isVerified` + row
+`Authenticator`. What **hasn't** been proven: private keys in silicon
+real (TPM/SE/Titan) and real vendor chains — both need physical devices
++ root bundle from `ops/attestation/README.md`, not a new code.
 
-## 10.17 Rotasi kunci at-rest (`ENC2` + key ring) — added 2026-10-25, docs/37 P6
+## 10.17 At-rest key rotation (`ENC2` + key ring) — added 2026-10-25, docs/37 P6
 
-Kolom ter-seal (`UserHiddenConversation.userId`, `Story.authorTag`,
+Sealed columns (`UserHiddenConversation.userId`, `Story.authorTag`,
 `BlockedUser.*Tag`, `Message.senderId|sessionId|repliedToId`, `Device.nameSealed`,
-`PushSubscription.endpointSealed`, device id di `content` SYSTEM) disegel dengan
-`ENC2:<keyId>:<base64url(nonce‖ct)>` dan AAD `NYX_AT_REST_ENV_V2:<keyId>`.
-Hanya ada satu format: baris bare base64url (kunci id `0`) TIDAK dibaca lagi
+`PushSubscription.endpointSealed`, device id in `content` SYSTEM) is sealed with
+`ENC2:<keyId>:<base64url(nonce‖ct)>` and AAD `NYX_AT_REST_ENV_V2:<keyId>`.
+There is only one format: the bare base64url line (id key `0`) is NOT read anymore
 (docs/43 §43.3.3).
 
-**Format.** AAD mengikat ciphertext ke key id, jadi memindahkan id pada
-envelope membuat dekripsi gagal. Key id yang tidak ada di ring → `openAtRest`
-mengembalikan `null` (gagal baca terlihat), bukan plaintext/tebakan. Tanpa key
-ring, kunci `p1` diturunkan dari `NYX_AT_REST_PEPPER`.
+**Format.** AAD binds the ciphertext to the key id, so moves the id on
+envelope makes decryption fail. Key id that is not in the ring → `openAtRest`
+returns `null` (visible read failure), not plaintext/guess. No key
+ring, key `p1` is derived from `NYX_AT_REST_PEPPER`.
 
-**Konfigurasi.**
+**Configuration.**
 
 ```bash
-# /root/nyx-app/.env (jangan commit; JANGAN disimpan di DB)
+# /root/nyx-app/.env (do not commit; DO NOT save in DB)
 NYX_AT_REST_KEYRING='{"active":"k2026-11","keys":{"k2026-11":"<32+ char>","k2026-10":"<lama>"}}'
-# atau custody file (systemd-creds, izin 0400/0600):
+# or custody file (systemd-creds, permissions 0400/0600):
 # NYX_AT_REST_KEYRING_FILE=/run/credentials/nyx-api.service/at-rest-keyring.json
 ```
 
-Id `p1` dicadangkan. Key ring yang **ada tetapi tidak valid** (JSON rusak, id
-aktif tidak ada, materi <16 char) membuat request gagal — bukan diam-diam
-kembali ke kunci pepper. Status aman dilihat di `GET /api/admin/system-status`
+Id `p1` is reserved. Key ring that **exists but is invalid** (corrupt JSON, id
+active is missing, material <16 char) makes the request fail — not silently
+back to the pepper key. The safe status is seen in `GET /api/admin/system-status`
 → `atRest: { ok, activeKeyId, keyCount, envelope, custody }`.
 
-**Rotasi (batas pre-launch).** Tidak ada job re-seal lagi. Menambah slot baru
-hanya mengubah kunci tulisan baru; baris lama tetap bisa dibuka selama slot
-lamanya masih ada, tetapi lookup memakai kunci aktif sehingga baris lama TIDAK
-ditemukan. Karena itu jangan merotasi key ring selama database berisi baris
-ter-seal; untuk instalasi baru, set key ring sebelum ada data.
+**Rotation (pre-launch limit).** No more job re-seal. Added new slots
+just change the new writing key; Old rows can still be opened during the slot
+The old row is still there, but the lookup uses an active key so the old row is NOT
+found. Therefore do not rotate the key ring as long as the database contains rows
+sealed; For new installations, set the key ring before data is available.
 
-**Rollback.** Kembalikan `active` ke slot lama sebelum ada tulisan dengan slot
-baru. Jangan mengosongkan key ring setelah ada baris `ENC2`: nilai yang ditulis
-dengan slot baru hanya bisa dibuka bila slot itu masih ada di `keys`; tanpa slot
-itu `openAtRest` mengembalikan `null` (gagal baca terlihat).
+**Rollback.** Return `active` to the old slot before there was writing with the slot
+new. Do not clear the key ring after the line `ENC2`: value has been written
+with a new slot that can only be opened if the slot is still in `keys`; without slots
+the `openAtRest` returns `null` (visible read failure).
 
-**Yang tidak ikut berubah.** Blind index (`HMAC(pepper, nilai)`), tag instalasi,
-tag receipt, dan seed OPRF tetap memakai pepper: HMAC satu arah + plaintext tidak
-disimpan server, jadi tidak bisa di-reindex dari sisi server (docs/28 §R4).
-Menjadwalkan "rotasi pepper" dengan harapan kolom itu berganti adalah kesalahan.
+**What doesn't change.** Blind index (`HMAC(pepper, nilai)`), installation tag,
+receipt tags, and OPRF seeds still use pepper: one-way HMAC + no plaintext
+stored on the server, so it cannot be reindexed from the server side (docs/28 §R4).
+Scheduling a “pepper rotation” in the hope that the column will change is a mistake.
 
-**Batas jujur.** Ini bukan KMS/HSM: kunci ada di memori `nyx-api` dan root host
-bisa membacanya. Custody `file` hanya memindahkan materi dari environment ke file
-terbatas izin (`utils/keyCustody.ts`); belum ada Vault/TPM di mesin ini.
+**Borderline honest.** This is not KMS/HSM: the key is in the memory of `nyx-api` and the host root
+can read it. Custody `file` simply moves materials from the environment to files
+limited permissions (`utils/keyCustody.ts`); there is no Vault/TPM on this machine yet.
 
-## 10.18 Relay OHTTP proses terpisah (`nyx-ohttp-relay`) — added 2026-10-25, docs/37 P7
+## 10.18 Split process OHTTP relay (`nyx-ohttp-relay`) — added 2026-10-25, docs/37 P7
 
-Sebelumnya `/api/ohttp/relay` dan `/api/ohttp/gateway` berada di proses `nyx-api`
-yang sama. Itu membuat klaim "relay melihat IP, gateway melihat isi" hanya
-arsitektur di atas kertas: satu proses (dan satu log) bisa mengorelasikan
-keduanya. Sekarang relay bisa dijalankan sebagai proses sendiri.
+Previously `/api/ohttp/relay` and `/api/ohttp/gateway` were in the `nyx-api` process
+the same. It makes the claim "relay sees IP, gateway sees content" only
+architecture on paper: one process (and one log) can correlate
+both. Now the relay can be run as its own process.
 
 **Komponen.**
 
-| Bagian | Berkas | Catatan |
+| Section | File | Notes |
 |---|---|---|
-| App relay | `server/src/ohttp/relayApp.ts` | `POST /relay` + `GET /healthz`; meneruskan **byte** amplop, membuang seluruh header klien |
-| Unit user (selfhost) | `ops/systemd/user/nyx-ohttp-relay.service` | `systemctl --user`, tanpa root |
-| Entrypoint | `server/src/ohttp/relay.ts` | baca env, validasi loopback, listen; tanpa DB/Redis/JWT |
+| App relay | `server/src/ohttp/relayApp.ts` | `POST /relay` + `GET /healthz`; forward **byte** envelope, discarding entire client header |
+| User units (selfhost) | `ops/systemd/user/nyx-ohttp-relay.service` | `systemctl --user`, no root |
+| Entrypoint | `server/src/ohttp/relay.ts` | read env, validate loopback, listen; without DB/Redis/JWT |
 | Script | `pnpm --filter nyx-server run relay` | dev lokal |
 | Unit | `ops/systemd/nyx-ohttp-relay.service` + `.env.example` | VPS/pm2 (`/etc/systemd/system`) |
 
 **Menyalakan.**
 
 ```bash
-# 1. relay (loopback). Hanya host loopback yang diterima untuk gateway target.
+# 1. relay (loopback). Only loopback hosts are accepted for the target gateway.
 install -d -m 0750 /etc/nyx/ohttp
 install -m 0600 ops/systemd/nyx-ohttp-relay.env.example /etc/nyx/ohttp/nyx-ohttp-relay.env
-#    isi OHTTP_GATEWAY_TARGET=http://127.0.0.1:4000/api/ohttp/gateway
+#    fill in OHTTP_GATEWAY_TARGET=http://127.0.0.1:4000/api/ohttp/gateway
 install -m 0644 ops/systemd/nyx-ohttp-relay.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now nyx-ohttp-relay
 curl -fsS http://127.0.0.1:4100/healthz
@@ -1461,218 +1454,215 @@ curl -fsS http://127.0.0.1:4100/healthz
 # 2. API berhenti memasang /relay sendiri
 #    /root/nyx-app/.env: OHTTP_RELAY_EXTERNAL=1  → restart nyx-api
 
-# 3. nginx meneruskan jalur publik ke relay (bukan ke API)
+# 3. nginx forwards the public path to the relay (not to the API)
 #    location = /api/ohttp/relay { proxy_pass http://127.0.0.1:4100/relay; … }
 
-# 4. klien: default memakai `/api/ohttp/relay` di origin sendiri (nginx → :4100),
-#    jadi tidak perlu env apa pun. Set VITE_OHTTP_RELAY_URL hanya bila relay
-#    berada di origin/host lain.
+# 4. client: default uses `/api/ohttp/relay` in origin itself (nginx → :4100),
+#    so no need for any env. Set VITE_OHTTP_RELAY_URL only if relay
+#    is on another origin/host.
 ```
 
-**Dual-suite X-Wing (`docs/43` §43.12.4).** Collection P-256 tetap di
-`GET /api/ohttp/config` untuk klien lama. Klien baru mengirim
-`Accept: application/ohttp-keys+xwing` dan menerima collection hybrid (key id
-3/4) pada URL yang sama; response memakai `Vary: Accept` dan `Cache-Control:
-no-store`. Isi slot dengan:
+**Dual-suite X-Wing (`docs/43` §43.12.4).** Collection P-256 remains in
+`GET /api/ohttp/config` for old clients. New client sends
+`Accept: application/ohttp-keys+xwing` and accepts hybrid collection (key id
+3/4) on the same URL; response using `Vary: Accept` and `Cache-Control: no-store`. Fill the slots with:
 
 ```bash
 pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing
-# salin OHTTP_XWING_PRIVATE_KEY / OHTTP_XWING_PUBLIC_KEY ke /root/nyx-app/.env
+# copy OHTTP_XWING_PRIVATE_KEY / OHTTP_XWING_PUBLIC_KEY to /root/nyx-app/.env
 pm2 restart nyx-api --update-env
 ```
 
-Jangan mengisi separuh slot (boot gagal). Menghapus slot hybrid setelah klien
-memin-nya membuat klien baru gagal `OHTTP_HYBRID_REMOVED` (anti-downgrade);
-rollback memerlukan reset pin klien, jadi rotasi lebih aman daripada pencabutan.
+Do not fill half the slots (boot fails). Removed hybrid slot after client
+his min makes new clients fail `OHTTP_HYBRID_REMOVED` (anti-downgrade);
+rollback requires resetting client pins, so rotation is safer than revocation.
 
-**Batasan yang ditegakkan saat boot.** Target gateway non-loopback ditolak
-(relay akan menjadi open proxy) kecuali host itu disebut eksplisit di
+**Restrictions enforced at boot.** Non-loopback gateway targets are rejected
+(the relay will be an open proxy) unless the host is called explicitly in
 `OHTTP_GATEWAY_TRUSTED_HOSTS` (Docker: `server`); `OHTTP_TOKEN_MODE=off` ditolak
-(relay tidak punya sesi/DB untuk mencetak token); bind non-loopback ditolak
-kecuali `OHTTP_RELAY_ALLOW_PUBLIC_BIND=1` (dipakai compose — bind lebar di
-jaringan container, nginx yang mengekspos). Body kosong = 400; upstream
-mati/timeout = 502 tanpa detail internal.
+(the relay has no session/DB to print the token); non-loopback bind rejected
+except `OHTTP_RELAY_ALLOW_PUBLIC_BIND=1` (used compose — bind width in
+container network, exposing nginx). Empty body = 400; upstream
+dead/timeout = 502 without internal details.
 
-**Token internal relay → gateway (`OHTTP_INTERNAL_TOKEN`, audit F-06).** Saat
-`OHTTP_TOKEN_MODE=off`, relay menandai panggilannya dengan header
-`x-nyx-ohttp-internal` dan gateway membandingkannya timing-safe. Nilainya dulu
-`randomBytes(32)` **per proses**, sementara `nyx-api` berjalan `-i max` — relay
-di worker A ditolak gateway di worker B (403 acak). Sekarang: (1)
-`OHTTP_INTERNAL_TOKEN` bila diset (wajib ≥32 karakter; pakai ini bila relay
-adalah proses/systemd sendiri dengan `JWT_SECRET` berbeda), atau (2) HMAC-SHA256
-dari `JWT_SECRET` dengan label tetap — deterministik dan sama di semua worker.
-Tanpa keduanya **boot gagal** (bukan token acak). Header ini bukan rahasia
-klien: ia hanya membedakan "dipanggil relay" dari "dipanggil langsung", dan
-klien tidak pernah memegang `JWT_SECRET`.
+**Internal relay token → gateway (`OHTTP_INTERNAL_TOKEN`, audit F-06).** When
+`OHTTP_TOKEN_MODE=off`, the relay marks its call with a header
+`x-nyx-ohttp-internal` and the gateway compare it to timing-safe. The value first
+`randomBytes(32)` **per process**, while `nyx-api` runs `-i max` — relay
+on worker A the gateway on worker B is rejected (403 random). Now: (1)
+`OHTTP_INTERNAL_TOKEN` if set (required ≥32 characters; use this if relay
+is its own process/systemd with a different `JWT_SECRET`), or (2) HMAC-SHA256
+from `JWT_SECRET` with a fixed label — deterministic and the same across all workers.
+Without both **boot fails** (not a random token). This header is not a secret
+client: it only differentiates "relay called" from "direct called", and
+the client never holds `JWT_SECRET`.
 
-**[audit N9-01] Tag klien relay.** Alamat klien hanya terlihat oleh relay, jadi
-relay menghitung `HMAC(OHTTP_INTERNAL_TOKEN, alamat)` dan mengirimnya sebagai
-`x-nyx-ohttp-client-tag` bersama `x-nyx-ohttp-internal`. Gateway **membuang**
-klaim kedua header itu dari dalam amplop lalu memasang nilai dari relay, dan API
-(`utils/clientIp.ts`) memakai tag itu setelah di-pepper lagi — yang masuk Redis
-tetap opaque (bukan IP, bukan id akun). Tanpa tag, jalur OHTTP **tanpa akun**
-(bukti KT, N7-01) berbagi satu bucket `127.0.0.1` sebesar 240/menit; dua klien
-wajar sudah cukup menghabiskannya. Konsekuensi operasional:
-`OHTTP_INTERNAL_TOKEN` harus diset (≥32 karakter, sama persis) di **kedua**
-proses meski `OHTTP_TOKEN_MODE=on`. Bila kosong, relay menulis peringatan saat
-start dan limiter kembali ke perilaku lama — bukan jalur yang lebih longgar,
-karena tag tanpa token yang sah tidak pernah dipercaya.
+**[audit N9-01] Relay client tag.** The client address is only visible to the relay, so
+the relay calculates `HMAC(OHTTP_INTERNAL_TOKEN, alamat)` and sends it as
+`x-nyx-ohttp-client-tag` with `x-nyx-ohttp-internal`. Gateway **discard**
+claim the two headers from inside the envelope then install the values from the relay, and the API
+(`utils/clientIp.ts`) uses that tag after peppering it again — which goes into Redis
+remains opaque (not IP, not account ID). No tag, OHTTP line **no account**
+(exhibit KT, N7-01) shares one bucket `127.0.0.1` at 240/minute; two clients
+It's natural to have enough to spend. Operational consequences:
+`OHTTP_INTERNAL_TOKEN` must be set (≥32 characters, exact match) in **both**
+process though `OHTTP_TOKEN_MODE=on`. If empty, the relay writes a current warning
+start and limiter return to old behavior — not looser lines,
+because tags without valid tokens are never trusted.
 
-Status tag terekspos sebagai `nyx_ohttp_client_tag_total{status}` (dihitung per
-request gateway): `tagged`, `untagged`, `untrusted`, dan `no-token`. Labelnya
-enum saja — tidak ada alamat, nilai tag, atau id akun.
+The tag status is exposed as `nyx_ohttp_client_tag_total{status}` (calculated per
+request gateway): `tagged`, `untagged`, `untrusted`, and `no-token`. The label
+enum only — no addresses, tag values, or account ids.
 
-**[audit N10-02/N10-03] Dua limiter lain dan trust proxy.** `ohttpLimiter`
-gateway dan limiter relay dulu memakai `req.ip` (loopback/alamat nginx) sehingga
-140 klien berbeda kena 429 di request #121; keduanya kini memakai identitas
-klien seperti tag di atas. `CF-Connecting-IP` hanya dipercaya bila hop langsung
-ada di `OHTTP_TRUSTED_PROXIES` (CSV alamat atau CIDR IPv4/IPv6; kosong = hanya
-loopback). **Deployment dengan nginx di jaringan container wajib menyetelnya**
-(mis. `172.16.0.0/12`), kalau tidak semua klien kembali berbagi tag alamat
-nginx. Deployment selfhost (nginx + relay sama-sama di host, `127.0.0.1:4100`)
-**tidak** boleh mengisinya — default loopback sudah benar; `verify-boot.sh`
-bagian 9 memeriksa nilai itu dan baris `CF-Connecting-IP $remote_addr` di site
-config (`deploy/selfhost/README.md`). nginx menimpa header itu dengan `$remote_addr` (hasil `real_ip` dari
-rentang Cloudflare) di blok relay dan `/api`, jadi nilai yang diteruskan bukan
-header kiriman klien. Sejak audit N11-04 relay mencetak saran hanya bila target
-gateway bukan loopback; untuk selfhost baris log-nya justru menegaskan bahwa
-nilai kosong memang benar, sehingga tidak menuntun operator ke nilai yang
-ditolak `verify-boot.sh`. Entri `OHTTP_TRUSTED_PROXIES` yang tidak bisa diparse
-(CIDR IPv6 salah prefix, nama host) dilaporkan per entri saat start dan entri
-itu tidak dipercaya (audit N11-05). Bentuk `10.0.0.0/` (garis miring tanpa
-angka) dan `10.0.0.0/8/8` kini ikut ditolak: dulu `Number('')` membuat yang
-pertama berlaku sebagai `/0`, yaitu "percaya semua hop", sehingga salah-setel
-justru membuka `CF-Connecting-IP` (audit N12-01). Prefix `/0` hanya berlaku bila
-ditulis eksplisit (`0.0.0.0/0`), dan entri cacat tidak pernah mencocokkan apa pun.
+**[audit N10-02/N10-03] Two other limiters and a trust proxy.** `ohttpLimiter`
+gateway and limiter relay used to use `req.ip` (loopback/nginx address) so
+140 different clients hit 429 on request #121; both of them now use identities
+clients like the tag above. `CF-Connecting-IP` is only trusted if the hop is direct
+is in `OHTTP_TRUSTED_PROXIES` (CSV of IPv4/IPv6 addresses or CIDR; empty = only
+loopback). **Deployment with nginx in a container network requires setting it**
+(e.g. `172.16.0.0/12`), otherwise all return clients share an address tag
+nginx. Selfhost deployment (nginx + relay both on host, `127.0.0.1:4100`)
+**cannot** fill it in — the loopback default is true; `verify-boot.sh`
+section 9 checks that value and the line `CF-Connecting-IP $remote_addr` in site
+config (`deploy/selfhost/README.md`). nginx overwrites that header with `$remote_addr` (result of `real_ip` from
+Cloudflare range) in the relay block and `/api`, so the passed value is not
+client submission header. Since audit N11-04 the relay prints suggestions only when the target is
+gateway is not loopback; for selfhost the log line actually confirms that
+An empty value is true, so it doesn't lead the operator to a valid value
+rejected `verify-boot.sh`. Unparsable entry `OHTTP_TRUSTED_PROXIES`
+(Incorrect IPv6 CIDR prefix, hostname) reported per entry at start and entry
+it is not trusted (audit N11-05). Form `10.0.0.0/` (slash without
+number) and `10.0.0.0/8/8` is now also rejected: previously `Number('')` created the one
+The first goes as `/0`, i.e. "trust all hops", so it is mis-set
+instead it opens `CF-Connecting-IP` (audit N12-01). The prefix `/0` is only valid if
+written explicitly (`0.0.0.0/0`), and the malformed entry never matches anything.
 
 ```promql
-# Operasi tanpa OHTTP_INTERNAL_TOKEN (kondisi yang harus ditindak)
+# Operation without OHTTP_INTERNAL_TOKEN (condition to act on)
 sum(rate(nyx_ohttp_client_tag_total{status="no-token"}[15m])) by (job)
-# Relay hidup tetapi tidak menandatangani / token beda antar proses
+# Relay is on but not signing/token differs between processes
 sum(rate(nyx_ohttp_client_tag_total{status=~"untagged|untrusted"}[15m])) by (status)
 ```
 
-`no-token` muncul saat proses API tidak punya token (set juga di relay);
-`untagged` saat API punya token tetapi relay tidak mengirim tag; `untrusted`
-saat header tag ada tetapi tokennya tidak cocok (salah konfigurasi atau tag
-dikarang lewat gateway langsung).
+`no-token` appears when the API process does not have a token (set also in relay);
+`untagged` when the API has a token but the relay does not send a tag; `untrusted`
+when the header tag is present but the token doesn't match (misconfigured or tag
+composed via direct gateway).
 
-Alert `NyxOhttpClientTagMissing` (warning, `for: 10m`) menyala bila lebih dari
-separuh request gateway berstatus `no-token|untagged|untrusted` selama 10
-menit — rasio, bukan satu request, supaya probe/panggilan langsung ke gateway
-tidak membunyikan alarm. Aturannya punya satu kasus **firing** dan dua kasus
-**tidak menyala** (tag dipakai; hanya sebagian kecil untagged) di
+Alert `NyxOhttpClientTagMissing` (warning, `for: 10m`) lights up if more than
+half of the gateway requests have status `no-token|untagged|untrusted` for 10
+minutes — ratio, not one request, so that probes/calls go directly to the gateway
+does not sound the alarm. The rules have one **firing** case and two cases
+**not lit** (tag worn; only small portion untagged) on
 `ops/prometheus/tests.yml`, dijaga `scripts/drill-alerts.sh`. Dashboard
-`nyx-overview` memuat baris **OHTTP (relay & gateway)**: panel rasio tanpa tag
-(ambang sama dengan alert: kuning 10%, merah 50%) dan laju per status, sehingga
-penyebabnya (`no-token` vs `untagged` vs `untrusted`) terlihat sebelum alarm
+`nyx-overview` contains line **OHTTP (relay & gateway)**: tagless ratio panel
+(same threshold as alert: yellow 10%, red 50%) and rate per status, so
+the cause (`no-token` vs `untagged` vs `untrusted`) is visible before the alarm
 10 menit berbunyi.
 
 **Selfhost (`~/nyx-selfhost`, systemd user).** `scripts/sync-selfhost.sh`
-memasang `ops/nginx/nyx.conf` (setelah transformasi path) dan
-`ops/systemd/user/nyx-ohttp-relay.service`; symlink unit ke
-`~/.config/systemd/user/`, `systemctl --user daemon-reload`, lalu
+installed `ops/nginx/nyx.conf` (after path transformation) and
+`ops/systemd/user/nyx-ohttp-relay.service`; symlink unit to
+`~/.config/systemd/user/`, `systemctl --user daemon-reload`, then
 `systemctl --user enable --now nyx-ohttp-relay`. Env terpisah:
-`~/nyx-selfhost/ohttp/relay.env` (jangan mewarisi `server/.env`). Reload nginx:
-`systemctl --user reload nyx-nginx`. Jangan enable selama `OHTTP_ENABLED` belum
+`~/nyx-selfhost/ohttp/relay.env` (do not inherit `server/.env`). Reload nginx:
+`systemctl --user reload nyx-nginx`. Don't enable it until `OHTTP_ENABLED`
 diset.
 
-**Docker (`docker-compose.yml`).** Service `ohttp-relay` sudah ada: build dari
-`./server`, `command: pnpm run relay`, `OHTTP_GATEWAY_TARGET=http://server:4000/api/ohttp/gateway`,
-`OHTTP_GATEWAY_TRUSTED_HOSTS=server`, `OHTTP_RELAY_HOST=0.0.0.0` +
-`OHTTP_RELAY_ALLOW_PUBLIC_BIND=1`. nginx meneruskan `location = /api/ohttp/relay`
-ke `http://ohttp-relay:4100/relay`. Jangan lupa `OHTTP_RELAY_EXTERNAL=1` pada
-service `server`.
+**Docker (`docker-compose.yml`).** Service `ohttp-relay` already exists: build from `./server`,
+`command: pnpm run relay`, `OHTTP_GATEWAY_TARGET=http://server:4000/api/ohttp/gateway`,
+`OHTTP_GATEWAY_TRUSTED_HOSTS=server`, `OHTTP_RELAY_HOST=0.0.0.0`+
+`OHTTP_RELAY_ALLOW_PUBLIC_BIND=1`. nginx forwards `location = /api/ohttp/relay` to
+`http://ohttp-relay:4100/relay`. Don't forget `OHTTP_RELAY_EXTERNAL=1` on service `server`.
 
-**Rollback.** Hapus `OHTTP_RELAY_EXTERNAL` (API memasang `/relay` lagi), hentikan
-unit, kembalikan `VITE_OHTTP_RELAY_URL`. Tidak ada state.
+**Rollback.** Remove `OHTTP_RELAY_EXTERNAL` (API installs `/relay` again), stop
+units, return `VITE_OHTTP_RELAY_URL`. There are no states.
 
-**Batas jujur.** Bila relay dan API dijalankan di satu host, operator host masih
-bisa mengorelasikan lewat jaringan/waktu; yang hilang hanya korelasi di
-log/state aplikasi. Di tier 5-host relay pindah ke `edge` dan API tetap di
+**Honest limits.** When the relay and API run on one host, the host operator still
+can correlate via network/time; the only thing missing is the correlation in
+application log/state. In tier 5-host the relay moves to `edge` and the API remains on
 `core`: set `OHTTP_GATEWAY_TARGET` + `OHTTP_GATEWAY_TRUSTED_HOSTS=10.44.0.1`
-(§10.1.1) — validasinya sudah ada, tidak perlu perubahan kode. Pemisahan fisik
-juga menambah pola waktu koneksi sebagai sinyal bagi operator `edge`, jadi
-jangan menaruh relay di host yang menyimpan log akses API.
+(§10.1.1) — validation is in place, no code changes required. Physical separation
+also adds a connection time pattern as a signal for the operator `edge`, so
+do not put relays on hosts that store API access logs.
 
 **Bukti round-trip lokal (2026-11-29).** `pnpm --filter nyx-web run test:e2e:ohttp`
-menyalakan API + gateway/relay OHTTP sungguhan dengan kunci P-256 dan X-Wing
-segar, lalu spec membuktikan: `/api/ohttp/config` tersedia, request pencarian
-benar-benar dikirim sebagai amplop (`content-type: message/ohttp-req`) lewat
-relay, tidak ada request langsung ke API untuk pencarian, klien memakai pin
-hybrid X-Wing setelah pemakaian pertama, dan tidak jatuh ke P-256. Hasil run:
-`1 passed (1.8m)`. Ini bukti lokal di DB uji, bukan produksi — aktivasi VPS tetap
-butuh kunci relay/gateway nyata dan `OHTTP_RELAY_EXTERNAL=1`.
+powering API + real OHTTP gateway/relay with P-256 and X-Wing keys
+fresh, then spec proves: `/api/ohttp/config` available, search request
+actually sent as an envelope (`content-type: message/ohttp-req`) via
+relay, there is no direct request to the API for search, the client uses a pin
+hybrid X-Wing after first use, and did not fall to the P-256. Run results:
+`1 passed (1.8m)`. This is local proof in the test DB, not production — fixed VPS activation
+need real relay/gateway key and `OHTTP_RELAY_EXTERNAL=1`.
 
-## 10.19 PIR dua server (`nyx-pir@a`/`nyx-pir@b`) — ditulis ulang 2026-11-09
+## 10.19 PIR two servers (`nyx-pir@a`/`nyx-pir@b`) — rewritten 2026-11-09
 
 > **Kontrak: `xor-pir-v1`, dua server + sharding (docs/42).** Endpoint `/params`
-> dan payload snapshot PIR satu-server **sudah tidak ada**. Satu instance saja tidak
-> cukup: klien menolak berjalan tanpa dua server, dan XOR atas dua share hanya
-> menyembunyikan indeks bila share dikirim lewat dua relay berbeda.
+> and single-server PIR snapshot payload **no longer exists**. Just one instance doesn't
+> enough: the client refuses to run without two servers, and XORs over two shares only
+> hides the index if the share is sent via two different relays.
 
-Pencarian memakai **PIR XOR dua server**: klien menyusun `q1` acak dan
-`q2 = q1 ⊕ e_i`, mengirim masing-masing ke server berbeda lewat relay OHTTP
-berbeda, lalu XOR atas kedua jawaban. Tidak ada satu pun server yang melihat
-indeks yang dicari. Shard membatasi biaya per query: `shard = sha256(index)
-mod shardCount`.
+Search uses **PIR XOR two servers**: client constructs random `q1` and
+`q2 = q1 ⊕ e_i`, sending each to a different server via OHTTP relay
+different, then XOR both answers. None of the servers are looking
+searched index. Shard limits cost per query: `shard = sha256(index) mod shardCount`.
 
 **Komponen.**
 
-| Bagian | Berkas | Catatan |
+| Section | File | Notes |
 |---|---|---|
-| Sidecar | `server/pir-sidecar` (`pir-service`) | Rust; shard in-memory, satu proses per role |
+| Sidecar | `server/pir-sidecar` (`pir-service`) | Rust; in-memory shards, one process per role |
 | Unit user (selfhost) | `ops/systemd/user/nyx-pir@.service` | template `%i` = role; `nyx-pir@a` (:9470), `nyx-pir@b` (:9471) |
-| Proxy API | `server/src/routes/pir.ts` | auth + rate limit, verifikasi manifest, byte opaque |
-| Builder | `server/src/pir/rebuild.ts` + `shards.ts` | artefak bertanda tangan per shard, `dbRoot` wajib sama A/B |
-| Snapshot manual | `pnpm --filter nyx-server run pir:snapshot` | tulis `shard-<n>.bin` + `shard-<n>.json`, lalu kirim |
-| Refresh harian | `server/src/jobs/pirSnapshot.ts` | cron `15 4 * * *`, jaring pengaman |
-| Refresh perubahan | `server/src/jobs/pirSnapshot.ts` + `server/src/pir/dirty.ts` | cron `*/3 * * * *`, hanya bila generasi naik |
-| Klien | `web/src/lib/pirManifest.ts`, `pirClient.ts` | OHTTP wajib; tanpa fallback |
+| Proxy API | `server/src/routes/pir.ts` | auth + rate limit, manifest verification, opaque bytes |
+| Builders | `server/src/pir/rebuild.ts` + `shards.ts` | signed artifact per shard, `dbRoot` must be A/B |
+| Manual snapshots | `pnpm --filter nyx-server run pir:snapshot` | write `shard-<n>.bin` + `shard-<n>.json`, then send |
+| Daily refresh | `server/src/jobs/pirSnapshot.ts` | cron `15 4 * * *`, safety net |
+| Refresh changes | `server/src/jobs/pirSnapshot.ts` + `server/src/pir/dirty.ts` | cron `*/3 * * * *`, only when generation up |
+| Client | `web/src/lib/pirManifest.ts`, `pirClient.ts` | Mandatory OHTTP; no fallback |
 
-**Endpoint sidecar** (loopback, tidak pernah lewat nginx langsung):
+**Endpoint sidecar** (loopback, never via nginx directly):
 
-| Endpoint | Isi |
+| Endpoints | Contents |
 |---|---|
-| `GET /manifest` | ringkasan `{suite, shardCount, epoch}` dari shard yang termuat |
-| `GET /manifest?shard=N` | manifest bertanda tangan (ML-DSA-65, domain `nyx-pir-manifest-v1`) |
-| `POST /query?shard=N` | body = satu share biner; jawaban = share biner |
+| `GET /manifest` | `{suite, shardCount, epoch}` summary of loaded shards |
+| `GET /manifest?shard=N` | signed manifest (ML-DSA-65, domain `nyx-pir-manifest-v1`) |
+| `POST /query?shard=N` | body = one binary share; answer = share binary |
 | `POST /admin/rebuild` | `{manifest, signature, slots}` + header `x-nyx-pir-internal` |
-| `GET /health` | role + jumlah shard termuat |
+| `GET /health` | role + number of loaded shards |
 
-Proxy meneruskan ke `/api/pir/<id>/manifest` dan `/api/pir/<id>/query?shard=N`;
-router `/api/pir` **tidak dipasang** tanpa `PIR_ENABLED=1` (404). Manifest
-diverifikasi proxy dengan kunci ter-pin sebelum diteruskan (pertahanan
-berlapis); klien tetap memverifikasi sendiri.
+The proxy forwards to `/api/pir/<id>/manifest` and `/api/pir/<id>/query?shard=N`;
+router `/api/pir` **not installed** without `PIR_ENABLED=1` (404). Manifest
+verified proxy with pinned key before forwarding (defense
+layered); the client still verifies it himself.
 
-**Env yang harus cocok.**
+**Envs must match.**
 
 - `server/.env`: `PIR_ENABLED=1`, `PIR_SERVERS` (JSON `[{id,url,relay}, …]`, ≥2
-  saat aktif — kurang dari 2 = gagal boot), `PIR_MANIFEST_KEYS`
-  (`{a,b}` = publik ML-DSA-65 base64url), `PIR_SIGNING_KEYS`
-  (`{a,b}` = path berkas kunci, 0600), `PIR_SHARD_DIR` (artefak lokal per
-  server), `PIR_ADMIN_TOKEN` (**sama** dengan kedua sidecar),
+when on — less than 2 = boot failure), `PIR_MANIFEST_KEYS`
+  (`{a,b}` = public ML-DSA-65 base64url), `PIR_SIGNING_KEYS`
+  (`{a,b}` = key file path, 0600), `PIR_SHARD_DIR` (local artifact per
+  server), `PIR_ADMIN_TOKEN` (**same** as both sidecars),
   `PIR_RECORD_BYTES` (default 2048), `PIR_DIRTY_REFRESH_CRON` (default
-  `*/3 * * * *`), `PIR_OPRF_ENABLED=1` (tanpa ini register/
-  login tidak mengisi `oprfIndex` dan snapshot kosong).
+`*/3 * * * *`), `PIR_OPRF_ENABLED=1` (without this register/
+  login does not populate `oprfIndex` and snapshot is empty).
 - Env sidecar `pir-a.env` / `pir-b.env`: `PIR_BIND` (loopback `:9470`/`:9471`),
-  `PIR_ADMIN_TOKEN`, `PIR_SHARD_DIR` (direktori berisi shard server itu).
-  `PIR_ROLE` diisi unit dari nama instance (`PIR_ROLE=%i`), bukan dari env.
+`PIR_ADMIN_TOKEN`, `PIR_SHARD_DIR` (directory containing that server shard).
+  `PIR_ROLE` is filled with units from the instance name (`PIR_ROLE=%i`), not from the env.
 - `web/.env`: `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`,
   `VITE_OHTTP_ENABLED=1`, `VITE_PIR_MANIFEST_KEYS`, `VITE_PIR_RELAYS`
-  (dua relay; satu relay ditolak saat build-mode ketat).
+(two relays; one relay is rejected during strict build-mode).
 
-**Kesegaran shard.** Shard adalah artefak build, bukan view DB: user yang
-mendaftar setelah build terakhir tidak terlihat sampai rebuild berikutnya — dan
-klien tidak punya fallback saat miss (`[]`). Setiap penulisan yang bentuknya
-masuk snapshot menaikkan generasi di Redis (`pir:snapshot:gen` via
-`markPirSnapshotDirty`): registrasi, login yang mengubah `oprfIndex`/kunci
-perangkat, `PUT /api/users/me`, verifikasi (PoW & WebAuthn device-bound),
-`complete-onboarding`, `POST /api/keys/prekey-bundle`, tautan perangkat QR, dan
-`DELETE /api/users/me`. Job interval membaca generasi itu dan membangun ulang
-hanya bila `pir:snapshot:built` masih di belakang — satu rebuild per jendela 3
-menit. Penanda **tidak pernah** menggagalkan request bila Redis mati; cron 04:15
-tetap menutup ketertinggalan.
+**Shard freshness.** Shards are build artifacts, not DB views: user ones
+registering after the last build is not visible until the next rebuild — and
+The client has no fallback on miss (`[]`). Every form of writing
+enter snapshot raise generation in Redis (`pir:snapshot:gen` via
+`markPirSnapshotDirty`): registration, login that changes `oprfIndex`/key
+device, `PUT /api/users/me`, verify (PoW & WebAuthn device-bound),
+`complete-onboarding`, `POST /api/keys/prekey-bundle`, QR device link, and
+`DELETE /api/users/me`. The interval job reads that generation and rebuilds it
+only if `pir:snapshot:built` is still behind — one rebuild per window 3
+minutes. The marker **never** fails requests if Redis is down; cron 04:15
+keep closing the gap.
 
 **Menyalakan (selfhost).**
 
@@ -1688,348 +1678,340 @@ curl -fsS http://127.0.0.1:9470/health
 curl -fsS http://127.0.0.1:9471/health
 ```
 
-Shard dimuat **saat boot**; penggantian hanya lewat `/admin/rebuild` (hot-swap
-per shard, shard lama tetap melayani sampai shard baru tiba). Karena itu user
-baru tidak perlu restart sidecar: cron `*/3` mengirim shard yang berubah.
+Shards are loaded **on boot**; replacement only via `/admin/rebuild` (hot-swap
+per shard, the old shard continues to serve until the new shard arrives). Because it's a user
+new no need to restart sidecar: cron `*/3` sends changed shard.
 
-**Metrik dan alert.** Semua metrik PIR berasal dari exporter **`nyx-api`**
-(`127.0.0.1:9464`, `server/src/utils/metrics.ts`) — proxy dan job rebuild ada di
-proses itu, jadi tidak ada exporter baru dan id server (`a`/`b`) tidak pernah
-jadi label.
+**Metrics and alerts.** All PIR metrics come from exporter **`nyx-api`**
+(`127.0.0.1:9464`, `server/src/utils/metrics.ts`) — proxy and job rebuild are in
+that process, so there are no new exporters and the server id (`a`/`b`) is never
+so labels.
 
 | Metrik | Arti |
 |---|---|
 | `nyx_pir_query_total{result}` | `ok|invalid|shard_unknown|unavailable` |
-| `nyx_pir_query_seconds` | histogram latensi proxy satu query share |
+| `nyx_pir_query_seconds` | proxy latency histogram one query share |
 | `nyx_pir_rebuild_total{result}` | `ok|error|mismatch` (`mismatch` = dbRoot A≠B) |
-| `nyx_pir_rebuild_seconds` | histogram durasi rebuild + pengiriman |
-| `nyx_pir_last_rebuild_timestamp_seconds` | umur shard (0 = belum pernah) |
-| `nyx_pir_entries`, `nyx_pir_shards` | isi rebuild terakhir |
-| `nyx_pir_manifest_mismatch_total` | manifest ditolak proxy (tanda tangan/bentuk/shard) |
+| `nyx_pir_rebuild_seconds` | histogram of rebuild + delivery duration |
+| `nyx_pir_last_rebuild_timestamp_seconds` | shard age (0 = never) |
+| `nyx_pir_entries`, `nyx_pir_shards` | contents of last rebuild |
+| `nyx_pir_manifest_mismatch_total` | manifest rejected proxy (signature/form/shard) |
 
-Alert (`ops/prometheus/alerts.yml`, grup `nyx-pir`, masing-masing punya kasus
-menyala/tidak di `tests.yml`): `NyxPirTampered` (setiap kenaikan),
+Alert (`ops/prometheus/alerts.yml`, group `nyx-pir`, each has a case
+on/off on `tests.yml`): `NyxPirTampered` (every increment),
 `NyxPirDesync` (`result="mismatch"`), `NyxPirSidecarDown` (query unavailable
 10 menit), `NyxPirRebuildStale` (umur > 30 menit, guard `> 0`).
 
-**CSRF pada query PIR.** `POST /api/pir/:server/query` lewat OHTTP tidak membawa
-cookie (relay membuang header klien); identitasnya token OHTTP ber-scope di
-dalam amplop. Karena itu lapisan CSRF global melewati jalur ini **hanya** bila
-request tidak membawa cookie sesi sama sekali (`app.ts`); request berbasis cookie
-tetap wajib CSRF. Jangan melonggarkan aturan itu ke path lain tanpa alasan yang
-sama.
+**CSRF on PIR query.** `POST /api/pir/:server/query` via OHTTP does not carry
+cookies (relay dumps client headers); The identity of the OHTTP token is scoped at
+in an envelope. Therefore the global CSRF layer passes this path **only** if
+request does not carry session cookies at all (`app.ts`); cookie-based requests
+CSRF is still mandatory. Don't relax that rule to another path without good reason
+same.
 
-**Kegagalan yang terlihat, bukan diam.** Klien fail-closed dengan verdict
-eksplisit: `PIR_DESYNC` (ringkasan/manifest A-B tidak sepakat), `PIR_TAMPERED`
-(panjang jawaban ≠ manifest), `PIR_MANIFEST_INVALID` (tanda tangan), `PIR_ROLLBACK`
-(epoch mundur), `PIR_UNAVAILABLE` (satu server mati). Tidak ada satu pun yang
-jatuh ke `/api/users/search`.
+**Failures are visible, not silent.** Client fail-closed with verdict
+explicit: `PIR_DESYNC` (summary/manifest A-B disagree), `PIR_TAMPERED`
+(answer length ≠ manifest), `PIR_MANIFEST_INVALID` (signature), `PIR_ROLLBACK`
+(backward epoch), `PIR_UNAVAILABLE` (one server down). There's not a single one
+falls to `/api/users/search`.
 
-**Bukti round-trip lokal (2026-11-29), urutan gate dijalankan apa adanya.**
-(1) `oprf:readiness --require-ready` pada DB kosong **gagal** (exit 1: "snapshot
-PIR menolak indeks kosong") — gerbang tidak bisa dilewati dengan DB kosong.
-(2) `pnpm --filter nyx-web run test:e2e:pir` menyalakan dua sidecar Rust
-(`pir-service` role a/b), mendaftarkan dua akun lewat UI dengan
-`PIR_OPRF_ENABLED=1`, membangun shard dari DB lewat `pir-snapshot.ts`, lalu
-mencari satu akun lewat XOR-PIR; spec juga memastikan tidak ada request ke
-`/api/users/search`. Hasil: `1 passed (2.2m)`. (3) Setelah itu
-`oprf:readiness --require-ready` lulus: `total=2 usable=2 missing=0`.
-Catatan harness: bila stack memakai `NYX_E2E_DATABASE_URL`, spec meneruskan
-nilai itu sebagai `DATABASE_URL` ke subprocess snapshot — sebelumnya subprocess
-membaca `server/.env` (DB dev) dan gagal "snapshot kosong" walau akun uji sudah
-ber-oprfIndex.
+**Local round-trip evidence (2026-11-29), gate sequence executed as is.** (1)
+`oprf:readiness --require-ready` on empty DB **failed** (exit 1: "snapshot PIR rejects
+empty index") — gate cannot be bypassed with an empty DB. (2) `pnpm --filter nyx-web run test:e2e:pir` powers two Rust sidecars (`pir-service` role a/b), register two accounts via
+UI with `PIR_OPRF_ENABLED=1`, build shard from DB via `pir-snapshot.ts`, then search for an
+account via XOR-PIR; The spec also ensures there are no requests to `/api/users/search`.
+Result: `1 passed (2.2m)`. (3) After that `oprf:readiness --require-ready` pass: `total=2 usable=2 missing=0`. Harness note: if the stack uses `NYX_E2E_DATABASE_URL`, the spec
+continues that value as `DATABASE_URL` to subprocess snapshot — previously subprocess reads
+`server/.env` (DB dev) and fails "snapshot is empty" even though the test account has
+oprfIndex.
 
-**Uji UI di dev lokal (2026-11-29).** Setelah sidecar permanen (`nyx-pir@a/b` +
-`nyx-ohttp-relay`) dan kunci persisten di `~/nyx-selfhost/pir/keys`, pencarian
-dari UI nyata (daftar akun baru → kolom pencarian → hasil tampil) berhasil:
-`nyx_pir_query_total{result="ok"} 12` tanpa error, `nyx_ohttp_client_tag_total
-{status="tagged"} 36`, **tanpa** satu pun request langsung ke
-`/api/users/search` maupun `/api/pir/*` (manifest dan query seluruhnya di dalam
-amplop `message/ohttp-req`). Dua jebakan yang ditemukan saat menyiapkan ini:
-(1) **setiap role harus memakai kunci manifest sendiri** — klien memverifikasi
-tiap manifest dengan kunci yang di-pin per server dan tidak membandingkan
-`keyId`; satu kunci untuk dua role membuat satu kunci menandatangani keduanya
-(lihat `scripts/pir-e2e-keys.ts`); (2) rebuild terjadwal saat query berjalan bisa
-membuat epoch A/B berbeda sesaat — jalankan `pir:snapshot` sebelum menguji, atau
-ulangi pencarian (klien fail-closed, bukan hasil salah).
+**Test UI in local dev (2026-11-29).** After permanent sidecar (`nyx-pir@a/b` +
+`nyx-ohttp-relay`) and persistent key in `~/nyx-selfhost/pir/keys`, search
+from the real UI (register new account → search field → results show) it works:
+`nyx_pir_query_total{result="ok"} 12` no error, `nyx_ohttp_client_tag_total {status="tagged"} 36`, **without** a single direct request to
+`/api/users/search` and `/api/pir/*` (manifest and query all inside
+envelope `message/ohttp-req`). Two pitfalls encountered while setting this up:
+(1) **each role must use its own manifest key** — client verifies
+each manifest with a key pinned per server and does not compare
+`keyId`; one key for two roles makes one key sign both
+(see `scripts/pir-e2e-keys.ts`); (2) scheduled rebuild while the query is running is possible
+create different A/B epochs momentarily — run `pir:snapshot` before testing, or
+repeat search (client fail-closed, not false results).
 
-**Rollback.** Hapus `PIR_ENABLED` (router hilang, 404) dan `PIR_OPRF_ENABLED`
-(search kembali ke `usernameHash` legacy), lalu restart API. Sidecar boleh
-dibiarkan mati.
+**Rollback.** Delete `PIR_ENABLED` (router lost, 404) and `PIR_OPRF_ENABLED`
+(search back to `usernameHash` legacy), then restart the API. Sidecar is allowed
+left to die.
 
-## 10.20 Cookie sesi lintas subdomain — insiden realtime 2026-10-25
+## 10.20 Cross-subdomain session cookies — realtime incident 10-2026-25
 
-**Gejala.** Setelah login, dasbor `/chat` menampilkan banner kuning
-`ESTABLISHING_UPLINK` terus-menerus; konsol mencatat `WebTransport connection
-rejected` dua kali, lalu `wss://api.nyx-app.my.id/socket.io` **101 Switching
-Protocols** tanpa satu pun error lanjutan. Tidak ada `GET /api/users/me/devices`
-maupun `GET /api/conversations` sesudahnya — realtime memang tidak pernah naik.
+**Symptom.** After logging in, the `/chat` dashboard displays a yellow banner
+`ESTABLISHING_UPLINK` continuously; console logs `WebTransport connection rejected` twice, then `wss://api.nyx-app.my.id/socket.io` **101 Switching
+Protocols** without a single follow-up error. There is no `GET /api/users/me/devices`
+nor `GET /api/conversations` after that — realtime never went up.
 
 **Sebab (dua lapis).**
 
-1. **Cookie sesi host-only.** `web/src/lib/api.ts` memakai basis relatif (`/api`),
-   jadi `at`/`rt` diterbitkan oleh `app.nyx-app.my.id`. `setAuthCookies` tidak
-   pernah menyetel `Domain`, sehingga browser **tidak** mengirimkannya ke
-   `api.nyx-app.my.id` — host yang dipakai socket.io (`resolveApiOrigin()`).
-   Gateway lalu menjawab `44{"message":"unauthorized"}` dan menutup transport.
-   socket.io **tidak** mencoba ulang untuk error middleware, jadi gejalanya
-   diam-diam menggantung, bukan gagal-ulang (terverifikasi: `connect_error`
-   `unauthorized` tanpa satu pun `reconnect_attempt`).
-2. **`NODE_ENV` tidak pernah `production` di VPS.** `deploy.yml` menjalankan
-   `pm2 start server/dist/index.js --name nyx-api -i max` **tanpa** NODE_ENV,
-   sedangkan `pm2` tidak menebaknya. Akibatnya `env.nodeEnv = 'development'`:
-   cookie `at` kehilangan `Secure`/`SameSite=None`, dan `cookieOptions.domain`
-   (dulu `isProd ? '.nyx-app.my.id' : undefined`) tidak pernah aktif — terbukti
-   dari `Set-Cookie` CSRF produksi yang tidak membawa `Domain`.
-   **Diperbaiki 2026-10-26** (audit F-02): `deploy.yml` sekarang menjalankan
-   `NODE_ENV=production pm2 start …`, sehingga `Secure`/`SameSite`, CSP/HSTS
-   produksi, penolakan `JWT_SECRET` dev, dan matinya access-log morgan (yang
-   mencetak URL+query) benar-benar aktif. Sebelum `pm2 delete`, deploy
-   memverifikasi `JWT_SECRET` (≥32 karakter, bukan `dev-secret`) dan
-   **menghentikan deploy** bila gagal — supaya crash-loop `nyx-api` tidak pernah
-   menjadi cara menemukan masalahnya.
+1. **Host-only session cookie.** `web/src/lib/api.ts` uses relative base (`/api`),
+   so `at`/`rt` is published by `app.nyx-app.my.id`. `setAuthCookies` no
+   once set `Domain`, so the browser **doesn't** send it to
+   `api.nyx-app.my.id` — host used by socket.io (`resolveApiOrigin()`).
+   The gateway then replies `44{"message":"unauthorized"}` and closes the transport.
+   socket.io **doesn't** retry for middleware errors, so that's the symptom
+   silently hangs, not fail-restart (verified: `connect_error`
+   `unauthorized` without one `reconnect_attempt`).
+2. **`NODE_ENV` never `production` on VPS.** `deploy.yml` running
+   `pm2 start server/dist/index.js --name nyx-api -i max` **without** NODE_ENV,
+   while `pm2` didn't guess it. As a result `env.nodeEnv = 'development'`:
+   cookie `at` loses `Secure`/`SameSite=None`, and `cookieOptions.domain`
+   (was `isProd ? '.nyx-app.my.id' : undefined`) is never active — proven
+   from `Set-Cookie` CSRF production that does not carry `Domain`.
+   **Fixed 2026-10-26** (audit F-02): `deploy.yml` now runs
+   `NODE_ENV=production pm2 start …`, so `Secure`/`SameSite`, CSP/HSTS
+   production, deprecation of `JWT_SECRET` dev, and the death of morgan's access-log (which
+   print URL+query) is actually active. Before `pm2 delete`, deploy
+verify `JWT_SECRET` (≥32 characters, not `dev-secret`) and
+   **stop deploy** if it fails — so that `nyx-api` crash-loop never occurs
+   be a way to find the problem.
 
-**Perbaikan yang sudah masuk repo.**
+**Fixes that are already in the repo.**
 
-- `COOKIE_DOMAIN` (`server/src/config.ts`) — satu nilai untuk cookie sesi
-  (`authCookieOptions()` di `utils/sessionUtils.ts`, dipakai set **dan** clear)
-  dan cookie CSRF. Isi `.nyx-app.my.id` pada deployment yang memisah REST dan
-  realtime; kosongkan pada self-host satu domain.
-- Jalur WSS kini juga mengirim `handshake.auth.token` (access token di memori),
-  jadi handshake tidak lagi bergantung pada cookie lintas-subdomain. Gateway
-  sudah menerimanya sebagai cadangan.
-- `connect_error` socket.io sekarang dicatat + status koneksi dibuat jujur
-  (dulu sunyi total, klien tertinggal di `connecting`).
+- `COOKIE_DOMAIN` (`server/src/config.ts`) — one value for the session cookie
+  (`authCookieOptions()` in `utils/sessionUtils.ts`, use set **and** clear)
+  and CSRF cookies. Fill in `.nyx-app.my.id` in the deployment that separates REST and
+  realtime; blank on self-hosted one domain.
+- WSS lines now also send `handshake.auth.token` (access token in memory),
+  so the handshake no longer relies on cross-subdomain cookies. Gateways
+  already received it as a backup.
+- `connect_error` socket.io is now logged + connection status is made honest
+  (it used to be completely silent, the client was left at `connecting`).
 
-**Langkah operator (sekali).**
+**Operator step (once).**
 
 ```bash
-# 1. /root/nyx-app/.env  (di-overwrite deploy dari sini, jadi aman)
+# 1. /root/nyx-app/.env (overwritten deploy from here, so it's safe)
 #    COOKIE_DOMAIN=.nyx-app.my.id
-#    NODE_ENV=production            # lihat peringatan di bawah
-# 2. deploy ulang, lalu verifikasi dari browser:
+#    NODE_ENV=production # see warning below
+# 2. redeploy, then verify from browser:
 #    - Set-Cookie `at` membawa Domain=.nyx-app.my.id; Secure
-#    - wss://api.nyx-app.my.id/socket.io menerima CONNECT (tidak ada 44 unauthorized)
-#    - banner hilang setelah <=2 dtk dan `GET /api/users/me/devices` muncul
+#    - wss://api.nyx-app.my.id/socket.io accepts CONNECT (no 44 unauthorized)
+#    - banner disappears after <=2 sec and `GET /api/users/me/devices` appears
 ```
 
-> ⚠ **`NODE_ENV=production` mengaktifkan guard `config.ts`**: API **menolak
-> boot** bila `JWT_SECRET` kosong/`dev-secret`. Sejak 2026-10-26 `deploy.yml`
-> memeriksanya **sebelum** `pm2 delete`, jadi guard ini menghentikan deploy
-> (proses lama tetap jalan) alih-alih menghasilkan crash-loop. `CSRF_SECRET`
-> dan `COOKIE_DOMAIN` hanya **diperingatkan** (CSRF jatuh ke `JWT_SECRET`,
-> cookie jadi host-only) — setel keduanya tetap disarankan.
+> ⚠ **`NODE_ENV=production` enable guard `config.ts`**: API **deny
+> boot** if `JWT_SECRET` is empty/`dev-secret`. Since 2026-10-26 `deploy.yml`
+> checks it **before** `pm2 delete`, so this guard stops the deploy
+> (the old process keeps running) instead of resulting in a crash-loop. `CSRF_SECRET`
+> and `COOKIE_DOMAIN` is only **warned** (CSRF falls to `JWT_SECRET`,
+> cookie to host-only) — setting both is still recommended.
 >
-> Verifikasi pasca-deploy: `Set-Cookie` `at` membawa `Secure` (+ `Domain` bila
-> `COOKIE_DOMAIN` diset), dan tidak ada baris access-log morgan berisi `?…`.
+> Post-deploy verification: `Set-Cookie` `at` carries `Secure` (+`Domain` if
+> `COOKIE_DOMAIN` is set), and there are no morgan access-log lines containing `?…`.
 
-> Catatan WebTransport: dengan `VITE_API_URL` relatif, `VITE_TRANSPORT_URL`
-> **harus** absolut (`https://rt.nyx-app.my.id:33333`). Klien sekarang melewati
-> percobaan WT bila tidak ada URL absolut (dulu mencoba
-> `https://api.nyx-app.my.id/transport` yang tidak menyajikan sidecar, sehingga
-> setiap sesi ditolak) dan langsung memakai WSS.
+> WebTransport Note: with relative `VITE_API_URL`, `VITE_TRANSPORT_URL`
+> **must** be absolute (`https://rt.nyx-app.my.id:33333`). The client is now through
+> WT try when no absolute URL (used to try
+> `https://api.nyx-app.my.id/transport` does not provide sidecars, so
+> every session is rejected) and immediately use WSS.
 
-## 10.21 Deteksi server down & halaman fallback — added 2026-10-25
+## 10.21 Server down detection & fallback page — added 2026-10-25
 
-Saat VPS/tunnel/nginx mati, web ikut mati (frontend disajikan nginx di VPS yang
-sama). Tiga lapis menangani ini; masing-masing menutup celah yang tidak ditutup
-lapis lain.
+When the VPS/tunnel/nginx dies, the web dies too (the frontend is served by nginx on the VPS
+same). Three layers takes care of this; each one closes an unclosed gap
+another layer.
 
-| Lapis | Berkas | Melayani | Catatan |
+| Layer | File | Serving | Notes |
 |---|---|---|---|
-| Worker Cloudflare | `ops/cloudflare/worker/server-down-worker.js` (hasil build) | Pengunjung baru / browser tanpa SW | Berjalan di edge, **di luar VPS** |
-| Service worker | `web/src/sw.ts` (`NavigationRoute` → `/index.html`) | Pengguna yang sudah memuat app (PWA) | Shell statis saja; `/api`, `/uploads`, `/.well-known` tidak pernah dibalas shell |
-| Overlay in-app | `web/src/pages/ServerDownPage.tsx`, `systemStore.checkStatus` | Pengguna yang sedang membuka app | Dibedakan dari `MaintenancePage` (terencana, flag Redis) |
+| Cloudflare Workers | `ops/cloudflare/worker/server-down-worker.js` (build result) | New visitors / browsers without SW | Runs at the edge, **outside the VPS** |
+| Service workers | `web/src/sw.ts` (`NavigationRoute` → `/index.html`) | Users who have already loaded the app (PWA) | Static shell only; `/api`, `/uploads`, `/.well-known` never replied shell |
+| In-app overlays | `web/src/pages/ServerDownPage.tsx`, `systemStore.checkStatus` | The user who is currently opening the app | Distinguished from `MaintenancePage` (planned, Redis flag) |
 
-**Worker.** Route `app.nyx-app.my.id/*` dan `nyx-app.my.id/*` (dua route khusus,
-bukan wildcard — wildcard ikut menangkap subdomain lain dan menghabiskan kuota).
-Meneruskan semua request; hanya saat `fetch` gagal / 502·503·504 / 520–530 ia
-mengganti respons: navigasi HTML → halaman fallback (503, `no-store`,
-`Retry-After`), selain itu → JSON 503 `{"error":"server_unreachable"}`. 502/503/504
-untuk non-navigasi diteruskan apa adanya; 500/429 dari app tidak pernah diganti.
-Halaman fallback satu berkas, tanpa sumber eksternal, CSP berbasis hash.
+**Worker.** Routes `app.nyx-app.my.id/*` and `nyx-app.my.id/*` (two special routes,
+not wildcards — wildcards catch other subdomains and use up quota).
+Forward all requests; only when `fetch` fails / 502·503·504 / 520–530 does it
+replacing response: HTML navigation → fallback page (503, `no-store`,
+`Retry-After`), else → JSON 503 `{"error":"server_unreachable"}`. 502/503/504
+for non-navigation it continues as is; 500/429 of the app has never been replaced.
+Single-file fallback page, no external sources, hash-based CSP.
 
-Mengubah teks/tampilan atau menambah tautan status:
+Change the text/appearance or add a status link:
 
 ```bash
-# edit ops/cloudflare/worker/src/fallback.html, lalu:
+# edit ops/cloudflare/worker/src/fallback.html, then:
 STATUS_URL="https://status.example" node ops/cloudflare/worker/build.mjs
 node --test ops/cloudflare/worker/server-down-worker.test.mjs
-# tempel isi server-down-worker.js ke editor Worker `nyx-server-down` → Deploy
+# paste the contents of server-down-worker.js into the Worker editor `nyx-server-down` → Deploy
 ```
 
-**Jangan edit `server-down-worker.js` langsung.** Hash CSP `style-src`/`script-src`
-dihitung oleh `build.mjs`; HTML yang berubah tanpa build membuat browser memblokir
-skripnya dan halaman tak berfungsi. Test memeriksa kecocokan hash ini.
+**Do not edit `server-down-worker.js` directly.** CSP Hash `style-src`/`script-src`
+calculated by `build.mjs`; HTML that changes without a build makes the browser block
+the script and page don't work. Test checks for a match of these hashes.
 
-**Mengetes tanpa mematikan produksi.** Buat record DNS A `down-test` →
-`192.0.2.1` (Proxied) dan route sementara `down-test.nyx-app.my.id/*` ke Worker;
-Cloudflare mengembalikan 522 dan halaman fallback harus muncul. Hapus keduanya
-setelah selesai. Membuka alamat `*.workers.dev` milik Worker menampilkan "There is
-nothing here yet" — itu normal (tak ada origin di belakangnya).
+**Testing without shutting down production.** Create DNS record A `down-test` →
+`192.0.2.1` (Proxied) and temporary route `down-test.nyx-app.my.id/*` to Worker;
+Cloudflare returns 522 and the fallback page should appear. Delete both
+after completion. Opening the Worker's `*.workers.dev` address displays "There is
+nothing here yet" — that's normal (no origin behind it).
 
-**Deteksi di klien.** `systemStore.checkStatus` memanggil `/api/system/status`
-(timeout 8 dtk) tiap 60 dtk; kegagalan "server tak terjangkau" (`isServerUnreachable`:
-timeout, 502/503/504, 520–530, `TypeError`) dikonfirmasi sekali lagi setelah 2,5 dtk
-sebelum `serverUnreachable=true`. 401/403/404/429/500 **bukan** server-down. Overlay
-mencoba ulang dengan backoff 15→120 dtk + jitter dan hilang sendiri saat pulih.
-Karena `VITE_API_URL` lintas-origin (`api.nyx-app.my.id`), respons error Cloudflare
-tanpa header CORS muncul di browser sebagai `TypeError` — itu sebabnya `TypeError`
-ikut diklasifikasi.
+**Detection on client.** `systemStore.checkStatus` calls `/api/system/status` (timeout 8 sec)
+every 60 sec; "server unreachable" failure (`isServerUnreachable`: timeout, 502/503/504,
+520–530, `TypeError`) confirmed once again after 2.5 sec before `serverUnreachable=true`.
+401/403/404/429/500 **not** server-down. Overlays retried with backoff 15→120 sec + jitter and
+cleared itself on recovery. Due to cross-origin `VITE_API_URL` (`api.nyx-app.my.id`),
+Cloudflare error response without the CORS header it appears in the browser as `TypeError` —
+that's why it's `TypeError` also classified.
 
-**Pemantauan eksternal.** Prometheus/Alertmanager hidup di VPS yang sama dan ikut
-mati bersamanya, jadi pasang pemantau di luar VPS:
+**External monitoring.** Prometheus/Alertmanager lives on the same VPS and tags along
+dies with it, so install the monitor outside the VPS:
 
-- `GET https://api.nyx-app.my.id/health/ready` — keyword `ready`. Memeriksa Redis
-  (`ping`) dan Postgres (`SELECT 1`), timeout 2 dtk per cek; 503 `{"status":"unready"}`
-  bila gagal (nama dependensi hanya di log server). `/health` tetap liveness murni
-  dan **tidak** mendeteksi Redis/Postgres mati.
-- `GET https://app.nyx-app.my.id/` — HTTP 200 (menangkap nginx/tunnel/frontend mati).
-- Alarm setelah 2 kegagalan beruntun.
+- `GET https://api.nyx-app.my.id/health/ready` — keyword `ready`. Checking Redis
+  (`ping`) and Postgres (`SELECT 1`), 2 sec timeout per check; 503 `{"status":"unready"}`
+  if it fails (dependency names only in server logs). `/health` remains pure liveness
+  and **does** detect Redis/Postgres down.
+- `GET https://app.nyx-app.my.id/` — HTTP 200 (catching nginx/tunnel/frontend down).
+- Alarm after 2 consecutive failures.
 
-Batas yang disengaja: `/api/system/status` tetap menjawab 200 saat Redis mati
-("jangan block user"), sehingga overlay server-down **tidak** muncul bila hanya
-Redis yang mati — hanya `/health/ready` yang mendeteksinya. WebTransport sidecar
-(UDP :33333) dan `nyx-kt-query-v2` tidak tercakup pemantau HTTP ini.
+Intentional limit: `/api/system/status` still answers 200 when Redis is down
+("don't block users"), so the server-down overlay **doesn't** appear if only
+Redis is down — only `/health/ready` detects it. WebTransport sidecar
+(UDP :33333) and `nyx-kt-query-v2` are not covered by this HTTP monitor.
 
-## 10.22 Privacy Pass: menyalakan gate sync anonim — added 2026-10-27
+## 10.22 Privacy Pass: turn on anonymous gate sync — added 2026-10-27
 
-`PP_SYNC_REQUIRED=1` membuat `POST /api/groups/sync` menolak (403
-`PP_PROOF_REQUIRED`) setiap sync anonim tanpa bukti Privacy Pass yang sah. Gate
-ini **fail-closed**: kalau klien tidak bisa menerbitkan bukti, discovery grup
-mati sementara API tampak sehat. Karena itu urutan menyalakannya penting.
+`PP_SYNC_REQUIRED=1` makes `POST /api/groups/sync` reject (403
+`PP_PROOF_REQUIRED`) any anonymous sync without valid proof of Privacy Pass. Gates
+this is **fail-closed**: if the client cannot publish evidence, discovery group
+is off while the API appears healthy. Therefore the order in which they are turned on is important.
 
 **Prasyarat**
 
-1. `NYX_AT_REST_PEPPER` stabil di `/root/nyx-app/.env`. Nilainya dipakai HMAC
-   komitmen token; mengganti pepper membuat semua token terbitan lama tidak sah
-   (dan, seperti sebelumnya, membuat kolom ter-seal legacy tak terbaca — lihat
-   §10.17). Tidak ada issuer key yang perlu digenerate.
-2. Klien yang beredar sudah memakai protokol token acak (`docs/43` §43.4.1)
-   dan jalur retry `PP_PROOF_REQUIRED` (`ensurePrivacyPassProof`). Klien lama
-   yang masih mengirim Blind RSA akan ditolak; jangan nyalakan gate sebelum
-   rollout klien selesai.
-3. Semua worker memakai env yang sama (pm2 cluster membaca `server/.env` yang
-   sama; tidak ada kunci per-proses).
+1. `NYX_AT_REST_PEPPER` is stable at `/root/nyx-app/.env`. The value is used by HMAC
+   token commitment; replacing pepper makes all old issued tokens invalid
+   (and, as before, makes legacy sealed columns unreadable — see
+   §10.17). There is no issuer key that needs to be generated.
+2. Outstanding clients already use random token protocol (`docs/43` §43.4.1)
+   and retry path `PP_PROOF_REQUIRED` (`ensurePrivacyPassProof`). Old client
+   those still sending Blind RSA will be rejected; do not turn on the gate before
+   Client rollout is complete.
+3. All workers use the same env (pm2 cluster reads `server/.env` which
+   the same; no per-process locks).
 
 **Menyalakan**
 
 ```bash
 # di VPS
-sed -i 's/^PP_SYNC_REQUIRED=.*/PP_SYNC_REQUIRED=1/' /root/nyx-app/.env   # atau tambahkan barisnya
+sed -i 's/^PP_SYNC_REQUIRED=.*/PP_SYNC_REQUIRED=1/' /root/nyx-app/.env   # or add the line
 pm2 restart nyx-api --update-env
 ```
 
-**Verifikasi (10–15 menit setelah restart)**
+**Verify (10–15 minutes after restart)**
 
 - `curl -s localhost:${METRICS_PORT:-9464}/metrics | grep nyx_privacy_pass_total`
-  — `route="issue",result="ok"` harus bertambah (klien mengirim komitmen) dan
-  `route="sync",result="ok"` bertambah; `result="denied"` hanya boleh spike
-  singkat saat klien lama mencoba pertama kali.
-- `POST /api/groups/pp/issue` dengan `{groupToken, memberToken, commitments}`
-  menjawab `{accepted, suite:"nyx-pp-token-v1"}`; rute lama
-  `GET /api/groups/pp/issuer` sudah tidak ada (404).
-- Alert `NyxPrivacyPassDenied` (rasio `denied` > 20% selama 15 menit) **tidak**
-  menyala. Kalau menyala: cek versi klien yang beredar, `NYX_AT_REST_PEPPER`
-  (berubah antar worker), dan `nyx_privacy_pass_total{route="issue",result=…}`.
+— `route="issue",result="ok"` should increment (client sends commit) and
+  `route="sync",result="ok"` incremented; `result="denied"` can only spike
+  short when an old client tries it for the first time.
+- `POST /api/groups/pp/issue` with `{groupToken, memberToken, commitments}`
+  answer `{accepted, suite:"nyx-pp-token-v1"}`; old route
+  `GET /api/groups/pp/issuer` no longer exists (404).
+- Alert `NyxPrivacyPassDenied` (ratio `denied` > 20% for 15 minutes) **no**
+  on. If it lights up: check the current client version, `NYX_AT_REST_PEPPER`
+  (changes between workers), and `nyx_privacy_pass_total{route="issue",result=…}`.
 
 **Rotasi**
 
-Tidak ada kunci issuer untuk dirotasi. Mengganti `NYX_AT_REST_PEPPER`
-menghanguskan token yang belum dipakai; klien menerbitkan token baru pada sync
-berikutnya, jadi gejalanya hanya 403 singkat. Ikuti prosedur reseal §10.17 bila
-perubahan pepper memang diperlukan.
+There are no issuer keys to rotate. Replaced `NYX_AT_REST_PEPPER`
+burn unused tokens; The client issues a new token on sync
+next, so the symptoms are just a short 403. Follow reseal procedures §10.17 if
+pepper changes are necessary.
 
 **Rollback**
 
-Hapus/`0`-kan `PP_SYNC_REQUIRED` lalu `pm2 restart nyx-api --update-env`. Bukti
-yang sudah terbit tetap sah sampai TTL 24 jam; tidak ada data yang perlu
-dibersihkan (key `pp:spent:*` ber-TTL).
+Delete/`0`-right `PP_SYNC_REQUIRED` then `pm2 restart nyx-api --update-env`. Evidence
+those that have been published remain valid until TTL 24 hours; no data is necessary
+cleared (key `pp:spent:*` has TTL).
 
-**Batas yang jujur** (docs/37 §37.9.4): token Privacy Pass adalah komitmen
-SHA-256 atas byte acak klien, **bukan** unforgeability pasca-kuantum;
-unlinkability issuance↔redemption bergantung pada OHTTP dan ketiadaan log waktu
-(metrik hanya enum hasil, tanpa token/commitment).
+**Frank boundaries** (docs/37 §37.9.4): Privacy Pass tokens are a commitment
+SHA-256 over client random bytes, **not** post-quantum unforgeability;
+unlinkability issuance↔redemption relies on OHTTP and the absence of a time log
+(metric is just an enum of results, no token/commitment).
 
-## 10.23 Tulisan KT yang dilewati (`nyx_kt_writes_total{result="invalid"}`) — added 2026-10-29
+## 10.23 Skipped KT posts (`nyx_kt_writes_total{result="invalid"}`) — added 2026-10-29
 
-`invalid` bukan kegagalan sistem: ia adalah cara server **menolak menulis** entri
-yang tidak bisa diverifikasi siapa pun. Sejak 2026-10-28 satu-satunya sebab yang
-diharapkan adalah **perangkat tanpa `signingKeyV2`** (ML-DSA-65, kolom nullable
-`Device.signingKeyV2`): `buildKtLogEntry` melempar `KT_V2_SIGNING_KEY_INVALID`,
-entri dilewati, dan akun itu **tidak punya entri log yang ter-update** sampai
-perangkatnya merotasi ke kunci PQ (`docs/38` §38.3). Sebab kedua adalah input
-cacat (base64/hash rusak, panjang kunci salah) — bug klien atau percobaan
-menyuntikkan entri cacat.
+`invalid` is not a system failure: it is the server **refusing to write** the entry
+which no one can verify. Since 2026-10-28 the only reason that expected is **device
+without `signingKeyV2`** (ML-DSA-65, nullable column `Device.signingKeyV2`):
+`buildKtLogEntry` throws `KT_V2_SIGNING_KEY_INVALID`, the entry is skipped, and the
+account has **no updated log entries** until the device rotates to the PQ key
+(`docs/38` §38.3). The second reason is input flawed (base64/hash broken, wrong key
+length) — client or test bug inject disabled entries.
 
-Yang **tidak** tercampur di sini: identifier ter-pepper (64 hex) dihitung
-`unsupported_identifier`, bukan `invalid` (`server/src/utils/keyTransparency.ts`).
+What **isn't** mixed up here: the ter-pepper identifier (64 hex) counts
+`unsupported_identifier`, not `invalid` (`server/src/utils/keyTransparency.ts`).
 
 ### 10.23.1 Baseline (diukur 2026-10-29, self-host)
 
-| Ukuran | Nilai | Sumber |
+| Size | Value | Source |
 |---|---|---|
-| tulisan `ok` | 37 dalam 90 hari (≈0,4/hari) | Prometheus, `sum by (result) (increase(nyx_kt_writes_total[90d]))` |
-| tulisan `invalid` | **0 sepanjang riwayat log v2** (seri tidak pernah lahir) | idem |
-| perangkat total / tanpa `signingKeyV2` | 4 / **1** (aktif ≤30 hari) | Postgres, `BEGIN READ ONLY` |
-| baris `[KT] Entri log dilewati` di journal | 0 (journal sudah terotasi) | `journalctl --user -u nyx-api` |
+| writing `ok` | 37 in 90 days (≈0.4/day) | Prometheus, `sum by (result) (increase(nyx_kt_writes_total[90d]))` |
+| writing `invalid` | **0 all v2 log history** (series never born) | idem |
+| total devices / without `signingKeyV2` | 4 / **1** (active ≤30 days) | Postgres, `BEGIN READ ONLY` |
+| line `[KT] Entri log dilewati` in journal | 0 (journal has been rotated) | `journalctl --user -u nyx-api` |
 
-Angka itu yang menentukan ambang: **volume sangat rendah**, jadi hitungan mentah
-tidak berarti apa-apa dan satu kejadian bukan sinyal. Seri `invalid` baru ada
-**setelah** kejadian pertama; semua kueri harus menoleransi seri kosong
+That number determines the threshold: **very low volume**, so raw count
+doesn't mean anything and one event is not a signal. New `invalid` series available
+**after** the first incident; all queries must tolerate empty series
 (`or vector(0)` / `absent_over_time`).
 
 ### 10.23.2 Alarm
 
-| Aturan | Menyala bila | Artinya |
+| Rules | Illuminates when | Meaning |
 |---|---|---|
-| `NyxKeyTransparencyInvalidWrites` (warning, `for: 1h`) | ≥3 kejadian dalam 6 jam **dan** >5% dari seluruh tulisan | aliran persisten: perangkat PQ belum bergerak |
-| `NyxKeyTransparencyInvalidSpike` (warning, `for: 0m`) | ≥5 kejadian dalam 15 menit | burst: bug klien / input cacat |
+| `NyxKeyTransparencyInvalidWrites` (warning, `for: 1h`) | ≥3 events in 6 hours **and** >5% of all posts | persistent flow: PQ device has not moved |
+| `NyxKeyTransparencyInvalidSpike` (warning, `for: 0m`) | ≥5 events in 15 minutes | burst: client bug / input defect |
 
-Keduanya punya kasus **menyala dan tidak menyala** di `ops/prometheus/tests.yml`,
-termasuk kasus "seri `invalid` belum pernah ada" (tidak menyala, tanpa error).
-Panel "Pangsa tulisan KT yang dilewati (invalid)" ada di dashboard
-`nyx-overview` (ambang warna sama dengan aturan: 1% kuning, 5% merah).
+Both have the case of **lighting on and not turning on** on `ops/prometheus/tests.yml`,
+including the case "`invalid` series has never existed" (no power on, no error).
+The "Share of KT posts skipped (invalid)" panel is on the dashboard
+`nyx-overview` (color threshold is the same as the rule: 1% yellow, 5% red).
 
-### 10.23.3 Laporan harian (baca-saja, agregat)
+### 10.23.3 Daily reports (read-only, aggregate)
 
 ```bash
 bash scripts/kt-invalid-report.sh
 # PROMETHEUS_URL=… NYX_API_JOURNAL_UNIT=nyx-api SKIP_DB=1 SKIP_JOURNAL=1
 ```
 
-Ia mencetak tiga hal dan tidak satu pun identitas: (1) tulisan per `result` 24
-jam/7 hari + pangsa `invalid`, (2) hitungan perangkat total / tanpa
-`signingKeyV2` / yang aktif ≤30 dan ≤90 hari (satu transaksi `READ ONLY`), (3)
-`<reason>` dari journal dikelompokkan, tanpa identifier. Kalau journal sudah
-terotasi, bagian 3 kosong — itu keterbatasan yang dilaporkan apa adanya, bukan
+It prints three things and none of them identify: (1) writing per `result` 24
+hours/7 days + share `invalid`, (2) total device count / w/o
+`signingKeyV2` / active ≤30 and ≤90 days (one transaction `READ ONLY`), (3)
+`<reason>` of grouped journals, without identifier. If you journal already
+rotated, section 3 is empty — those are limitations reported as is, right
 "nol kejadian".
 
-### 10.23.4 Apa yang diamati setelah deploy
+### 10.23.4 What to observe after deploy
 
-| Jendela | Yang dilihat | Sehat | Bermasalah |
+| Window | What to see | Healthy | Troubled |
 |---|---|---|---|
-| 24 jam | pangsa `invalid` | 0% (belum ada perangkat lama yang menulis) | >5% sejak jam pertama → input cacat, bukan migrasi |
-| 7 hari | tren pangsa | turun/mendatar, perangkat lama aktif ≤ jumlah yang sama | naik atau tetap >5% → rotasi perangkat tidak berjalan |
-| 30 hari | perangkat tanpa `signingKeyV2` | angka menurun | angka tidak bergerak **dan** `invalid` tetap → akun tak terlihat di log |
+| 24 hours | share `invalid` | 0% (no legacy devices writing yet) | >5% since first hour → defective input, not migration |
+| 7 days | share trends | down/flat, old active devices ≤ same amount | increases or remains >5% → device rotation does not work |
+| 30 days | devices without `signingKeyV2` | decreasing numbers | numbers don't move **and** `invalid` remains → invisible account in log |
 
-Tanda bermasalah yang lebih tajam dari angka: `NyxKeyTransparencyInvalidSpike`
-menyala berulang (bug klien), atau `invalid` muncul dengan `<reason>` selain
-`KT_V2_SIGNING_KEY_INVALID` (input cacat/serangan).
+A sharper sign of trouble than numbers: `NyxKeyTransparencyInvalidSpike`
+turns on repeatedly (client bug), or `invalid` appears with `<reason>` besides
+`KT_V2_SIGNING_KEY_INVALID` (input defect/attack).
 
-### 10.23.5 Opsi keputusan (milik pemilik, bukan operator)
+### 10.23.5 Decision options (owner's, not operator's)
 
-1. **Dorong rotasi perangkat di klien** — paksa pembuatan `signingKeyV2` saat
-   login berikutnya (atau gate ringan: fitur yang butuh KT menolak perangkat
-   lama). Menutup celah, tetapi menambah friksi dan menuntut rilis klien.
-2. **Terima dan dokumentasikan** — akun di perangkat lama memang tidak terlihat
-   di log; `invalid` menjadi metrik yang dipantau, bukan diperbaiki. Nol kerja,
-   tetapi klaim "setiap perubahan kunci ter-audit" tidak berlaku untuk akun itu.
-3. **Pecah label** (`invalid_signing_key` vs `invalid_input`) — membuat alert
-   lebih tepat sasaran, tetapi mengubah kontrak metrik yang sengaja dipertahankan
-   (`metrics.ts`, `docs/38` §38.2 baris 3) dan menuntut perubahan alert + panel +
-   kasus drill sekaligus. Belum dilakukan; butuh persetujuan pemilik.
+1. **Encourage device rotation on the client** — force creation of `signingKeyV2` when
+   next login (or light gate: features that require KT to reject the device
+   long). Closes the gap, but adds friction and demands for client releases.
+2. **Accept and document** — accounts on old devices are simply invisible
+   in logs; `invalid` becomes a metric that is monitored, not corrected. Zero work,
+   but the claim "every key change is audited" doesn't apply to that account.
+3. **Broken label** (`invalid_signing_key` vs `invalid_input`) — create alert
+   more targeted, but changes the metrics contracts intentionally maintain
+   (`metrics.ts`, `docs/38` §38.2 line 3) and demands change of alert + panel +
+   drill case at once. Not done; requires owner approval.
 
-Apa pun pilihannya, jangan menaikkan `invalid` menjadi `error`: keduanya punya
-penyebab dan tindakan yang berbeda, dan `NyxKeyTransparencyWriteFailing` sudah
+Either way, don't raise `invalid` to `error`: they both have it
+different causes and actions, and `NyxKeyTransparencyWriteFailing` already
 menjaga jalur `error`.

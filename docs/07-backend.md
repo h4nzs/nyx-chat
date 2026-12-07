@@ -13,8 +13,8 @@
 |---|---|---|
 | `requireAuth` | `middleware/auth.ts` | Cookie/Bearer JWT, Redis JTI blacklist, ban check (Redis cache 15m, invalidated on ban/unban) |
 | `requireAdmin` | `middleware/auth.ts` | Role gate |
-| `generalLimiter`/`authLimiter`/`uploadLimiter` | `middleware/rateLimiter.ts` | RedisStore; key = `clientIpTag(req)` — **HMAC pepper** dari alamat klien (CF-Connecting-IP dulu, lalu `ipKeyGenerator`), bukan alamat mentah → key Redis tidak menyimpan IP (`docs/30` §30.12 WS-H) |
-| CSRF | `app.ts` | `csrf-csrf`, state keyed per `x-nyx-installation-id`. `/api/pir/query` dilewati **hanya** bila request tidak membawa cookie sesi (`at`/`rt`) — jalur OHTTP membawa token ber-scope di amplop, bukan cookie |
+| `generalLimiter`/`authLimiter`/`uploadLimiter` | `middleware/rateLimiter.ts` | RedisStore; key = `clientIpTag(req)` — **HMAC pepper** of client address (CF-Connecting-IP first, then `ipKeyGenerator`), not raw address → key Redis does not store IP (`docs/30` §30.12 WS-H) |
+| CSRF | `app.ts` | `csrf-csrf`, state keyed per `x-nyx-installation-id`. `/api/pir/query` is skipped **only** if the request does not carry a session cookie (`at`/`rt`) — OHTTP lines carry scoped tokens in the envelope, not cookies |
 
 ## 7.3 Route modules
 
@@ -33,14 +33,14 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 | `previews.ts` | Link preview fetch / image proxy |
 | `subscriptions.ts` | NOWPayments webhook (HMAC verified, constant-time) — crypto-only |
 | `admin.ts` | Admin console: status, ban/unban |
-| `reports.ts` | Report user/bug (detail ter-seal di DB; Discord hanya reportId) |
+| `reports.ts` | Report user/bug (details sealed in DB; Discord only reportId) |
 | `system.ts` | `/status` (VPS metrics) |
 | `wellKnown.ts` | RFC 9727 API catalog + OAuth/OIDC/MCP discovery docs |
-| `ohttp.ts` | OHTTP relay + gateway (`/api/ohttp/config`, `/relay`, `/gateway`), hanya dipasang bila `OHTTP_ENABLED=1` |
-| `pir.ts` | Proxy byte opaque ke sidecar PIR dua server (`/api/pir/:server/manifest`, `/query`), verifikasi tanda tangan manifest, hanya bila `PIR_ENABLED=1` |
-| `groups.ts` | Sync anonim grup (token di body, tanpa cookie/JWT), mailbox + epoch |
-| `callTokens.ts` | Token relay panggilan (userId tidak masuk envelope) |
-| `ktQuery.ts` | Proxy bukti Key Transparency (protobuf base64url, tanpa parsing) |
+| `ohttp.ts` | OHTTP relay + gateway (`/api/ohttp/config`, `/relay`, `/gateway`), only installed when `OHTTP_ENABLED=1` |
+| `pir.ts` | Opaque byte proxy to two servers' PIR sidecars (`/api/pir/:server/manifest`, `/query`), manifest signature verification, only when `PIR_ENABLED=1` |
+| `groups.ts` | Sync anonymous groups (token in body, no cookies/JWT), mailbox + epoch |
+| `callTokens.ts` | Call relay token (userId not included in envelope) |
+| `ktQuery.ts` | Proxy Key Transparency proof (protobuf base64url, no parsing) |
 
 ## 7.4 Jobs
 
@@ -48,8 +48,8 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 |---|---|---|
 | `messageSweeper` | every minute (`noOverlap`) | Deletes expired (or >14d) messages **oldest `expiresAt` first**, page size 500, draining up to 20 pages per run (10k/min) so a burst never builds a backlog; notifies recipients via `message:deleted_batch`; fetches affected `UserHiddenConversation` rows in ONE query |
 | `systemSweeper` | daily 00:00 | Expired session keys, stale devices/OTPKs, Dead-Man's-Switch account deletion |
-| `ktSnapshot` | daily 03:30 | Unggah snapshot KT terverifikasi ke R2 (retensi 30 hari) |
-| `pirSnapshot` | daily 04:15 **dan** every 3 min | Snapshot `oprfIndex` + hot-swap sidecar PIR (`/admin/rebuild`); tick 3 menit hanya rebuild bila penanda generasi (`pir/dirty.ts`) naik, jadi user/profil baru muncul dalam hitungan menit |
+| `ktSnapshot` | daily 03:30 | Upload verified KT snapshot to R2 (30 day retention) |
+| `pirSnapshot` | daily 04:15 **and** every 3 min | Snapshot `oprfIndex` + hot-swap sidecar PIR (`/admin/rebuild`); 3 minute tick only rebuilds when the generation marker (`pir/dirty.ts`) goes up, so new users/profiles appear in minutes |
 
 ## 7.5 Redis inventory
 

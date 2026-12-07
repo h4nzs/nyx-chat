@@ -1,92 +1,92 @@
 # NYX — Void Cross
 
-Identitas tipografis NYX. Wordmark "NYX" dalam Fraunces bold, dengan satu lubang
-kecil tepat di titik temu huruf X: **server melihat nol, tapi namanya tetap
-terbaca penuh.**
+NYX typographic identity. Wordmark "NYX" in Fraunces bold, with one hole
+small right at the intersection of the letters X: **server sees zero, but the name remains
+read in full.**
 
-Lubang itu bukan ornamen. Ia satu-satunya detail yang boleh dipakai, dan hanya
-boleh muncul di titik temu X — kalau dipakai di tempat lain, idenya hilang.
+The hole is not an ornament. It is the only detail that can be worn, and only
+may appear at intersection point X — if used elsewhere, the idea is lost.
 
-## Berkas
+## File
 
-| Berkas | Isi | Pakai untuk |
+| File | Contents | Use for |
 |---|---|---|
-| `nyx-wordmark.svg` | "NYX" hitam, tanpa lubang | teks besar, cetak, dokumen |
-| `nyx-wordmark-void.svg` | "NYX" hitam + lubang di X | **wordmark utama** |
-| `nyx-wordmark-void-reversed.svg` | versi putih di atas gelap | header gelap, iklan |
-| `nyx-mark.svg` | glyph X hitam + lubang (bbox ketat) | simbol saja |
-| `nyx-mark-reversed.svg` | versi putih | di atas gelap |
-| `nyx-mark-small.svg` | glyph X **tanpa lubang** | ≤ 40 px, favicon, bordir |
+| `nyx-wordmark.svg` | "NYX" black, no holes | large text, print, document |
+| `nyx-wordmark-void.svg` | "NYX" black + hole in X | **main wordmark** |
+| `nyx-wordmark-void-reversed.svg` | white on dark version | dark header, advertising |
+| `nyx-mark.svg` | black X glyph + hole (tight bbox) | symbols only |
+| `nyx-mark-reversed.svg` | white version | above dark |
+| `nyx-mark-small.svg` | glyph X **no hole** | ≤ 40 px, favicon, embroidery |
 | `nyx-lockup-horizontal.svg` | X + NYX sejajar baseline | header web, kop surat |
-| `nyx-lockup-stacked.svg` | X di atas NYX | ikon persegi, sampul |
-| `icons/favicon.svg` | 32×32, tile gelap, X tanpa lubang | `favicon.ico` / tab browser |
-| `icons/icon-rounded.svg` | 512×512, tile radius 22%, X + lubang | PWA `any` |
-| `icons/icon-maskable.svg` | 512×512, tanpa radius, ink ≤ 80% | PWA `maskable` |
-| `icons/icon-rounded-reversed.svg` | tile transparan, X hitam | latar terang |
-| `icons/*.png`, `icons/favicon.ico` | raster siap pakai | web, PWA, iOS |
-| `build_kit.py` | generator semua SVG di atas | regenerasi |
+| `nyx-lockup-stacked.svg` | X above NYX | square icon, cover |
+| `icons/favicon.svg` | 32×32, dark tile, X without holes | `favicon.ico` / browser tab |
+| `icons/icon-rounded.svg` | 512×512, tile radius 22%, X + hole | PWA `any` |
+| `icons/icon-maskable.svg` | 512×512, no radius, ink ≤ 80% | PWA `maskable` |
+| `icons/icon-rounded-reversed.svg` | transparent tile, black X | bright background |
+| `icons/*.png`, `icons/favicon.ico` | ready-to-use raster | web, PWA, iOS |
+| `build_kit.py` | generator of all the above SVGs | regeneration |
 
 ## Konstruksi
 
 - Font: **Fraunces** (SIL OFL 1.1), instans variabel `wght 800`, `opsz 40`,
-  `letter-spacing -0.02em`. Semua glyph sudah **di-outline** — tidak ada
-  `<text>` maupun dependensi font di berkas akhir.
-- Skala wordmark: `upem 2000`, `cap-height 1400`, digambar pada `font-size 200`
-  → tinggi huruf kapital **140 px**, lebar tinta **422,22 px**.
-- Lubang: lingkaran berpusat di titik tengah bbox tinta glyph X (diukur ulang
-  terhadap pusat persilangan sebenarnya: selisih hanya 0,18 × 1,45 px, jadi
-  bbox sudah cukup akurat).
-  - wordmark dan ikon sama-sama `r = 0,24 × lebar X` (≈ 34,4 px)
-  - angka ini bukan pilihan estetis: pelabelan komponen pada render 600 px
-    menunjukkan ambang putus keempat lengan X ada di rasio 0,17 (0,16 masih
-    menyisakan tiga bagian). 0,24 menjaga jarak dari ambang itu sekaligus
-    menutup persilangan secara simetris — sisa lengan horizontal (37,3 px)
-    hampir sama dengan vertikal (35,6 px), jadi void terbaca sebagai satu
-    bentuk, bukan detail kecil yang tanggung. Di atas 0,26 lengan menyusut
-    jadi potongan pendek dan serif terminal X kehilangan porsi visualnya.
+`letter-spacing -0.02em`. All glyphs are **outlined** — nothing
+  `<text>` as well as font dependencies in the final file.
+- Wordmark scale: `upem 2000`, `cap-height 1400`, drawn on `font-size 200`
+→ capital letter height **140 px**, ink width **422.22 px**.
+- Hole: circle centered at the midpoint of glyph X's ink bbox (remeasured
+  to the actual intersection center: the difference is only 0.18 × 1.45 px, so
+  bbox is quite accurate).
+  - wordmark and icon are both `r = 0,24 × lebar X` (≈ 34.4 px)
+  - this number is not an aesthetic choice: component labeling on 600 px render
+    shows that the breaking threshold for the four arms of X is at a ratio of 0.17 (0.16 still
+    leaving three parts). 0.24 keeps the distance from that threshold altogether
+    closes crosses symmetrically — remaining horizontal arm (37.3 px)
+    almost the same as vertical (35.6 px), so voids are read as one
+    shape, not small details that are responsible. Above 0.26 the arm shrinks
+    so the short cut and serif of the terminal X loses its visual portion.
 
-Lubang dibentuk lewat `<mask>`, bukan boolean, karena glyph serif Fraunces
-punya kontur yang saling menumpuk di persilangan — `fill-rule="evenodd"` akan
-melubangi sambungan itu.
+The hole is formed via `<mask>`, not a boolean, because of Fraunces' serif glyph
+have overlapping contours at the intersection — `fill-rule="evenodd"` will
+punch a hole in the connection.
 
-## Ukuran minimum
+## Minimum size
 
-| Bentuk | Minimum | Di bawah itu |
+| Shape | Minimum | Below that |
 |---|---|---|
-| wordmark + lubang | 120 px lebar | pakai `nyx-wordmark.svg` (tanpa lubang) |
+| wordmark + hole | 120 px wide | use `nyx-wordmark.svg` (without hole) |
 | mark | 40 px | pakai `nyx-mark-small.svg` |
-| lockup horizontal | 160 px lebar | pakai mark saja |
-| favicon | 16 px | gunakan `icons/favicon.ico` |
+| horizontal lockup | 160 px wide | just use mark |
+| favicon | 16px | use `icons/favicon.ico` |
 
-Di bawah 40 px lubang menyusut dan keempat lengan X menyatu kembali jadi huruf
-padat — itu degradasi yang benar (hurufnya tetap utuh, detailnya yang hilang),
-dan karena itu versi kecil memakai `nyx-mark-small.svg` yang memang solid.
+Below 40 px the hole shrinks and the four arms of the X merge back into the letter
+solid — that's correct degradation (the letters remain intact, the details are lost),
+and because of that the small version uses `nyx-mark-small.svg` which is indeed solid.
 
 ## Clear space
 
-Ruang kosong minimum di sekeliling logo = **0,4 × tinggi huruf kapital**
-(≈ 56 px pada skala wordmark 140). Tidak ada elemen lain di dalam area itu.
+Minimum white space around logo = **0.4 × capital letter height**
+(≈ 56 px at wordmark scale 140). There are no other elements within that area.
 
 ## Warna
 
-| Peran | Nilai | Catatan |
+| Role | Value | Notes |
 |---|---|---|
-| Tinta utama | `#000000` | hitam murni, satu warna |
-| Reversed | `#ffffff` | di atas latar ≤ 20% luminance |
-| Tile ikon | `#0a0a0a` | hampir hitam, bukan hitam murni (menghindari tepi keras) |
-| Aksen (opsional) | `hsl(263 85% 48%)` | ungu brand; hanya untuk aksen, bukan isi wordmark |
+| Main ink | `#000000` | pure black, one color |
+| Reversed | `#ffffff` | above background ≤ 20% luminance |
+| Icon tiles | `#0a0a0a` | almost black, not pure black (avoid hard edges) |
+| Accents (optional) | `hsl(263 85% 48%)` | purple brand; only for accents, not wordmark content |
 
-Logo harus tetap bekerja tanpa warna. Versi satu warna dan greyscale adalah
-bentuk utamanya, bukan pengecualian.
+The logo should still work without color. The single color and greyscale versions are
+the main form, not the exception.
 
-## Jangan
+## Don't
 
-- Menambah lubang kedua, atau memindahkan lubang keluar dari titik temu X.
-- Memakai lubang pada ukuran di bawah 40 px (lengan menyatu, jadi pakai versi solid).
-- Meregangkan, memiringkan, atau memberi bayangan/glow pada wordmark.
-- Mengganti Fraunces dengan font lain — keseluruhan identitas bertumpu pada
-  kontras serif ini terhadap ikon sans-serif di kategori yang sama.
-- Menaruh wordmark di atas foto atau gradien tanpa bidang penopang.
+- Add a second hole, or move the hole out of the X intersection.
+- Uses holes at sizes below 40 px (arms are fused, so use the solid version).
+- Stretch, tilt, or give a shadow/glow to the wordmark.
+- Replacing Fraunces with another font — the whole identity rests on
+  contrast this serif against the sans-serif icons in the same category.
+- Place wordmarks on top of photos or gradients without support.
 
 ## Regenerasi
 
@@ -94,7 +94,7 @@ bentuk utamanya, bukan pengecualian.
 # SVG (butuh fontTools + woff2_decompress)
 python3 design/logo/build_kit.py
 
-# raster dari SVG
+# rasters from SVG
 R=.agents/skills/logo-design/scripts/render_png.py
 python3 $R design/logo/icons/favicon.svg --ico design/logo/icons/favicon.ico --ico-sizes 16 32 48
 python3 $R design/logo/icons/favicon.svg -o design/logo/icons/favicon-16.png --size 16
@@ -107,10 +107,10 @@ python3 $R design/logo/icons/icon-maskable.svg -o design/logo/icons/apple-touch-
 
 Font sumber: `marketing/public/fonts/fraunces-latin.woff2`.
 
-## Catatan
+## Notes
 
-- Fraunces dilisensikan SIL OFL 1.1; nama font tidak boleh dipakai sebagai nama
-  produk. Glyph di sini sudah di-outline, jadi tidak ada berkas font yang ikut
-  didistribusikan.
-- Kebaruan merek tidak dijamin oleh berkas ini. Sebelum dipakai komersial,
-  lakukan pencarian merek dagang dan reverse image search secara profesional.
+- Fraunces licensed to SIL OFL 1.1; the font name may not be used as a name
+  product. The glyphs here have been outlined, so there are no font files involved
+  distributed.
+- Brand newness is not guaranteed by this file. Before commercial use,
+  carry out trademark searches and reverse image searches professionally.

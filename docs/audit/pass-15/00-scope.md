@@ -1,50 +1,50 @@
 # Pass 15 — cakupan, metode, batasan
 
-Tanggal: 2026-12-03. Basis: `f0818e71` (pass 14, tanda tangan ML-DSA arsip).
-Pass ini menutup residual pass 14: kunci verifikasi penanda tangan dikirim
-server bersama arsip.
+Date: 2026-12-03. Base: `f0818e71` (pass 14, archive ML-DSA signature).
+This pass closes residual pass 14: the signer verification key is sent
+archive shared server.
 
 ## Sudut pandang
 
-Penyerang **server jahat**: menyajikan arsip dengan kunci publik buatannya
-sendiri + tanda tangan yang cocok. Pertanyaan: bagaimana perangkat baru tahu
-kunci mana yang milik perangkat lama tanpa mempercayai server?
+Attacker **malicious server**: serves an archive with a crafted public key
+own + matching signature. Question: how does the new device know
+which key belongs to the old device without trusting the server?
 
-## Keputusan desain (dan mengapa bukan KT)
+## Design decisions (and why not KT)
 
-Sempat dipertimbangkan membandingkan dengan entri Key Transparency. Tidak
-dipakai karena **urutan**: `approve`/login merotasi identitas ke kunci perangkat
-baru, jadi pada saat impor entri KT akun sudah berisi kunci baru, bukan kunci
-perangkat lama. API KT hanya menyajikan nilai terbaru (tidak ada pencarian historis
-yang dipakai klien), sehingga perbandingan itu tidak bisa membuktikan kunci
-lama.
+Had considered comparing it with the Key Transparency entry. No
+used because **sequence**: `approve`/login rotates identity to device key
+new, so when importing the account KT entry already contains the new key, not the key
+old device. The KT API only serves the most recent values (no historical lookup
+that the client uses), so the comparison cannot prove the key
+long.
 
-Yang dipakai: pin di **fragmen QR** (`#k=`), saluran luar-jalur yang sudah
-membawa rahasia `s` pada pass 13. Fragmen tidak pernah dikirim ke server.
-`k = BLAKE2b-256(signingKeyV2)` (43 char) cukup kecil untuk QR dan tidak bisa
+Used: pin on **QR fragment** (`#k=`), off-line channel that has been
+carries secret `s` on pass 13. The fragment is never sent to the server.
+`k = BLAKE2b-256(signingKeyV2)` (43 char) is small enough for QR and can't
 dibalik.
 
-## Area dan berkas yang dibaca
+## Area and files read
 
 - `web/src/lib/historyArchiveSignature.ts`, `web/src/lib/deviceLinking.ts`,
   `web/src/components/LinkDeviceModal.tsx`, `web/src/pages/LinkDevicePage.tsx`,
   `web/src/lib/linkHistoryImport.ts`, `web/src/lib/linkHistoryRetry.ts`,
   `web/src/lib/storage/appKv.ts` (pola penyimpanan penanda retry).
-- `web/src/lib/ktBundleProof.ts` (pencarian KT berbasis `usernameHash`),
+- `web/src/lib/ktBundleProof.ts` (KT search based on `usernameHash`),
   `web/src/store/auth.ts` (urutan login/rotasi), `server/src/routes/auth.ts`
-  (approve menulis KT + device baru).
+(approve writing KT + new device).
 - docs/40 §40.10.1.
 
-## Yang dijalankan
+## Executed
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` web | exit 0 |
 | `vitest` deviceLinking + historyArchiveSignature + linkHistory + linkHistoryRetry | **37/37 lulus** |
-| `oxlint` berkas berubah | lihat laporan akhir |
+| `oxlint` file changed | see final report |
 
-## Tidak dijalankan
+## Not executed
 
-- E2E `deviceLinking.spec.ts` (butuh Postgres/Redis/server/Vite/R2): alur QR
-  sekarang membawa `#s=…&k=…` dan impor memerlukan pin; belum dibuktikan di
+- E2E `deviceLinking.spec.ts` (requires Postgres/Redis/server/Vite/R2): QR flow
+  now brings `#s=…&k=…` and import requires pin; not yet proven in
   browser nyata.

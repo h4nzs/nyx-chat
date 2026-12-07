@@ -1,121 +1,121 @@
-# Pass 2 — Regresi yang diperkenalkan oleh perbaikan
+# Pass 2 — Regression introduced by the fix
 
-Dua-duanya berpola sama: **gate di server benar secara logika, tetapi tidak
-pernah bisa dipenuhi kontrak klien / data yang ada.** Tes baru lulus karena
-memakai fake yang mengembalikan hasil yang "seharusnya", bukan bentuk data
+Both have the same pattern: **gate on the server is logically correct, but not
+can never be fulfilled by existing client contracts / data.** New test passed due
+using fake which returns the "supposed" result, not the form of data
 produksi.
 
 ---
 
-## REG-1 (High, keyakinan tinggi) — view-once tidak lagi terhapus & tidak ada receipt
+## REG-1 (High, high confidence) — view-once is no longer deleted & no receipt
 
-**Perbaikan:** F-01 — `message:view_once_opened` sekarang butuh bukti sebelum
-menghapus (`server/src/network/realtimeHandlers.ts:889-905`):
+**Fix:** F-01 — `message:view_once_opened` now requires proof before
+delete (`server/src/network/realtimeHandlers.ts:889-905`):
 
-- pengirim: `openSenderId(msg.senderId) === userId` **atau** `deleteSecret` cocok;
-- penerima: `targetRecipient === userId` **dan** ada baris `messageStatus`
+- sender: `openSenderId(msg.senderId) === userId` **or** `deleteSecret` matches;
+- recipient: `targetRecipient === userId` **and** there is a line `messageStatus`
   ber-tag per-percakapan.
 
-**Kenyataan klien** (`web/src/components/Lightbox.tsx:38`):
+**Client statement** (`web/src/components/Lightbox.tsx:38`):
 
 ```ts
 transportClient.sendEvent('message:view_once_opened', {
   messageId: message.id,
   conversationId: message.conversationId,
-  targetRecipient: message.senderId,   // ← id PENGIRIM, bukan id diri sendiri
+  targetRecipient: message.senderId,   // ← SENDER ID, not your own ID
 });
 ```
 
-Tidak ada `deleteSecret` di payload. Akibatnya, untuk penerima:
+There is no `deleteSecret` in the payload. As a result, for the recipient:
 
-- `isSender` = false (bukan pengirim, tanpa `deleteSecret`);
-- `isRecipient` = false karena `targetRecipient === userId` tidak pernah benar
-  (nilainya id lawan bicara; di grup nilainya pseudonym);
-- handler `return` di baris 903-905 **sebelum** `message:viewed` (918) dan
-  **sebelum** `prisma.message.delete` (920).
+- `isSender` = false (not sender, no `deleteSecret`);
+- `isRecipient` = false because `targetRecipient === userId` is never true
+  (the value is the ID of the interlocutor; in the group the value is pseudonym);
+- handler `return` in lines 903-905 **before** `message:viewed` (918) and
+  **before** `prisma.message.delete` (920).
 
 **Dampak nyata**
 
-1. Sifat "sekali lihat" hilang: baris pesan tetap ada sampai sweeper TTL
-   (14 hari / `expiresAt`), jadi penerima bisa memuat ulang riwayat dan
-   mendekripsi ulang isi yang seharusnya sudah dibuka.
-2. Klien sudah menandai `isViewed: true` dan membuang berkas lokal
-   (`Lightbox.tsx:33`), sehingga UI menyatakan "sudah dilihat" sementara server
-   masih menyimpan salinan — dua sumber kebenaran yang saling bertentangan.
-3. Pengirim tidak pernah menerima `message:viewed`, jadi indikator view-once
+1. The "one look" property is lost: the message line persists until the TTL sweeper
+   (14 days / `expiresAt`), so recipients can reload history and
+   re-decrypt the contents that should have been opened.
+2. The client has marked `isViewed: true` and removed the local files
+   (`Lightbox.tsx:33`), so that the UI says "already seen" while the server
+   still keeps a copy — two conflicting sources of truth.
+3. The sender never received `message:viewed`, so the view-once indicator
    macet.
 
-**Kenapa tes tidak menangkap:** `server/tests/realtimeAuthorization.test.ts`
-memanggil handler dengan `targetRecipient` = id diri sendiri dan baris
-`messageStatus` palsu; bentuk payload klien tidak diuji.
+**Why the test didn't catch:** `server/tests/realtimeAuthorization.test.ts`
+calls the handler with `targetRecipient` = self and row id
+fake `messageStatus`; the form of the client payload is not tested.
 
-**Perbaikan minimum (salah satu):**
+**Minimum repair (one):**
 
-- klien mengirim `targetRecipient: <user id sendiri>` (dan, bila tersedia,
-  `deleteSecret: message.deleteSecret`), atau
-- server menerima bukti alternatif yang tidak bergantung klien: baris
-  keanggotaan penerima pada percakapan itu (lihat REG-2 — untuk 1:1 tidak ada),
-  atau receipt `DELIVERED/READ` yang memang sudah ditulis server.
-- tambahkan satu tes yang memakai bentuk payload `Lightbox.tsx` apa adanya.
+- the client sends `targetRecipient: <user id sendiri>` (and, when available,
+  `deleteSecret: message.deleteSecret`), or
+- the server receives a client-independent alternative proof: row
+  recipient's membership to that conversation (see REG-2 — for 1:1 none),
+  or receipt `DELIVERED/READ` which has been written by the server.
+- add one test that uses the payload form `Lightbox.tsx` as is.
 
 ---
 
-## REG-2 (High, keyakinan tinggi) — typing & `session:fulfill_response` mati di 1:1 (dan untuk pembuat grup)
+## REG-2 (High, high confidence) — typing & `session:fulfill_response` off at 1:1 (and for group creators)
 
-**Perbaikan:** F-05 & F-11 menyaring target lewat
+**Fix:** F-05 & F-11 screen passing targets
 `collectPresencePeers(userId)` (`server/src/network/realtimeHandlers.ts:530-537`
-dan `608-615`).
+and `608-615`).
 
-**Cara `collectPresencePeers` bekerja** (`server/src/utils/presencePeers.ts:77-101`):
+**How ​​`collectPresencePeers` works** (`server/src/utils/presencePeers.ts:77-101`):
 
-1. ambil `userHiddenConversation` yang `userId`-nya **saya** (baris keanggotaan
-   milik saya) → kumpulan `conversationId`;
-2. ambil baris lain di conversation itu → itulah peer.
+1. take `userHiddenConversation` whose `userId` is **my** (membership row
+mine) → collection `conversationId`;
+2. take another line in the conversation → that's peer.
 
 **Kenyataan data:**
 
-- Baris keanggotaan hanya ditulis untuk **peserta yang dikirimi delivery token
-  dan bukan pembuat** (`server/src/routes/conversations.ts:238-244`;
-  `upsertMembership` di `server/src/utils/routingIdentity.ts:101-137`).
-  Pembuat percakapan **tidak pernah** mendapat baris.
-- Percakapan 1:1 dibuat tanpa token sama sekali
-  (`web/src/store/conversation.ts:578-584` hanya mengirim
-  `{ userIds, isGroup: false }`), jadi **tidak ada satu pun baris keanggotaan**
-  untuk percakapan itu.
+- Membership lines are only written for **participants who were sent delivery tokens
+  and not the author** (`server/src/routes/conversations.ts:238-244`;
+  `upsertMembership` in `server/src/utils/routingIdentity.ts:101-137`).
+  Conversation makers **never** get lines.
+- 1:1 conversations are created with no tokens at all
+  (`web/src/store/conversation.ts:578-584` only send
+  `{ userIds, isGroup: false }`), so **no single membership row**
+  for that conversation.
 
-Akibatnya:
+As a result:
 
-| Kasus | `collectPresencePeers` | Efek |
+| Case | `collectPresencePeers` | Effects |
 |---|---|---|
-| 1:1 A↔B | `[]` untuk kedua pihak (kecuali mereka juga berbagi grup) | `typing:start/stop` **tidak pernah diteruskan** |
-| Grup dibuat A | A tidak punya baris → typing A tidak sampai ke anggota; anggota juga tidak melihat A sebagai peer | indikator "sedang mengetik" pembuat grup mati |
-| `session:fulfill_response` di 1:1 | requester tidak ada di peer set → ditolak di baris 612-615 | pemulihan kunci sesi yang hilang **tidak pernah terjadi**; klien menunggu `waiting_for_key` tanpa error |
+| 1:1 A↔B | `[]` for both parties (unless they also share a group) | `typing:start/stop` **never forwarded** |
+| The group is created A | A has no rows → typing A does not reach members; members also do not see A as a peer | group creator's "currently typing" indicator is off |
+| `session:fulfill_response` in 1:1 | requester is not in peer set → rejected in lines 612-615 | lost session key recovery **never happens**; client waits for `waiting_for_key` without error |
 
-Yang kedua lebih berbahaya daripada spam yang hendak ditutup: kegagalan bersifat
-hening (hanya `console.warn` di server, tidak ada event ke klien), dan ini satu-
-satunya jalur `fulfillKeyRequest` untuk 1:1 (`web/src/lib/socketListeners.ts:489-501`
+The second is more dangerous than the spam that is intended to be closed: failure is nature
+silent (only `console.warn` on the server, no events to the client), and this is the only
+the only path is `fulfillKeyRequest` for 1:1 (`web/src/lib/socketListeners.ts:489-501`
 → `emitSessionKeyFulfillment`, `web/src/lib/transportClient.ts:982-984`).
 
-**Kenapa tes tidak menangkap:** fake `userHiddenConversation.findMany` di tes
-mengembalikan baris "peer" secara langsung, sehingga langkah 1 (baris milik
-saya) dan bentuk data 1:1 tidak pernah diuji.
+**Why the test didn't catch:** fake `userHiddenConversation.findMany` in the test
+returns the "peer" row directly, so step 1 (belonging row
+i) and the 1:1 data form was never tested.
 
 **Perbaikan minimum:**
 
-- gate harus **per percakapan**, bukan union global:
-  `filterConversationMembers(prisma, conversationId, targetRecipients)` untuk
-  grup; dan
-- untuk 1:1 (tanpa roster), pakai bukti yang memang dimiliki server — baris
-  `messageStatus` / `Message` terbaru antara kedua pihak — **atau** tulis baris
-  keanggotaan untuk pembuat percakapan saat create/`startConversation`
-  mengirim token. Opsi pertama lebih kecil dan tidak mengubah skema.
-- tambahkan satu tes yang meniru 1:1 nyata: `findMany` pertama (baris milik
-  saya) kosong → typing tetap harus sampai ke lawan bicara yang terverifikasi.
+- gate must be **per conversation**, not union global:
+  `filterConversationMembers(prisma, conversationId, targetRecipients)` for
+  group; and
+- for 1:1 (without roster), use evidence that the server actually has — line
+  The latest `messageStatus` / `Message` between the two parties — **or** write line
+  membership for conversation creators at create/`startConversation`
+  send tokens. The first option is smaller and does not change the schema.
+- add one test that emulates real 1:1: first `findMany` (own row
+  i) empty → typing must still reach the verified interlocutor.
 
 ---
 
-## Catatan: F-11 sendiri sudah benar untuk vektor spam
+## Note: F-11 itself is correct for spam vectors
 
-`session:fulfill_response` memang tidak lagi bisa menyemprot id sembarang.
-Masalahnya hanya sumber bukti "peer" yang terlalu sempit (REG-2), bukan
+`session:fulfill_response` can no longer spray any ID.
+The problem is just that the "peer" source of evidence is too narrow (REG-2), isn't it
 logika gate-nya.

@@ -1,116 +1,115 @@
 # Pass 9 — Perbaikan
 
-Tiga temuan dari `20-findings.md`. Tidak ada temuan pass 1–8 yang dibuka ulang.
+Three findings from `20-findings.md`. There were no findings of passes 1–8 being reopened.
 
-## N9-01 — bukti KT anonim lewat OHTTP berbagi satu bucket: **TERTUTUP**
+## N9-01 — anonymous KT proof via OHTTP sharing one bucket: **CLOSED**
 
-**Akar masalah.** Gateway memanggil API lewat loopback, jadi `req.ip` = `127.0.0.1`
-untuk semua pengguna OHTTP. Perbaikan N8-02 memakai subjek token OHTTP, tetapi
-jalur bukti KT sengaja tanpa token (N7-01) → `clientIpTag('127.0.0.1')` untuk
-semua orang, satu counter 240/menit. Relay membatasi 120/menit per klien, jadi
-dua klien wajar sudah cukup menghabiskannya, dan kegagalan itu dipetakan ke
-`unavailable` + backoff — verifikasi kontak berhenti untuk semua orang.
+**Root of the problem.** Gateway calls API via loopback, so `req.ip` = `127.0.0.1`
+for all OHTTP users. The N8-02 fix uses an OHTTP token subject, however
+KT proof path intentionally without token (N7-01) → `clientIpTag('127.0.0.1')` for
+everyone, one counter 240/minute. Relay limits 120/minute per client, so
+two reasonable clients was enough to drain it, and the failure was mapped to
+`unavailable` + backoff — contact verification stops for everyone.
 
-**Perbaikan.** Relay menjadi penandatangan identitas klien, bukan penerus IP:
+**Fix.** Relay becomes client identity signer, not IP forwarder:
 
-- `server/src/ohttp/clientTag.ts` (baru) — `relayClientTag(secret, alamat)` =
+- `server/src/ohttp/clientTag.ts` (new) — `relayClientTag(secret, alamat)` =
   `HMAC-SHA256(secret, 'nyx-ohttp-client-tag-v1:' + alamat)`, base64url; bentuk
-  tag divalidasi (`^[A-Za-z0-9_-]{16,128}$`). Modul ini **tidak** mengimpor
-  `atRestSecrets`/Prisma/sodium, karena relay proses terpisah memakainya.
-- `server/src/ohttp/relayApp.ts` — bila `internalToken` ada, mengirim
-  `x-nyx-ohttp-internal` + `x-nyx-ohttp-client-tag`. Header klien tetap tidak
-  pernah diteruskan; alamat hanya hidup di dalam proses relay.
-- `server/src/ohttp/relay.ts` — membaca `OHTTP_INTERNAL_TOKEN` (≥32 karakter),
-  memperingatkan saat start bila kosong (tag mati → bucket bersama lagi).
-- `server/src/routes/ohttp.ts` — `/relay` in-proses memasang pasangan header yang
-  sama; `/gateway` hanya meneruskan tag bila `trustedRelayClientTag(req)` lolos
-  (token internal cocok + bentuk tag sah).
+tag validated (`^[A-Za-z0-9_-]{16,128}$`). This module **does** import
+  `atRestSecrets`/Prisma/sodium, because separate process relays use them.
+- `server/src/ohttp/relayApp.ts` — if `internalToken` exists, sends
+  `x-nyx-ohttp-internal` + `x-nyx-ohttp-client-tag`. Fixed client header no
+  ever forwarded; the address only lives inside the relay process.
+- `server/src/ohttp/relay.ts` — reads `OHTTP_INTERNAL_TOKEN` (≥32 characters),
+  warns on start if empty (tag off → shared bucket again).
+- `server/src/routes/ohttp.ts` — `/relay` in-process installs the header pair
+the same; `/gateway` only passes the tag if `trustedRelayClientTag(req)` passes
+(internal token matches + valid tag form).
 - `server/src/ohttp/gateway.ts` — klaim `x-nyx-ohttp-internal` /
-  `x-nyx-ohttp-client-tag` dari **dalam amplop** selalu dibuang; nilai relay
-  dipasang setelah sanitasi.
-- `server/src/utils/clientIp.ts` — `ohttpRelayClientTag()` lalu
+`x-nyx-ohttp-client-tag` from **in envelope** is always discarded; relay value
+  installed after sanitation.
+- `server/src/utils/clientIp.ts` — `ohttpRelayClientTag()` ago
   `clientRateLimitTag = tag relay ?? subjek token ?? IP`.
 - `server/src/ohttp/config.ts` + `server/src/app.ts` —
-  `OHTTP_INTERNAL_TOKEN` sekarang juga diresolusi pada `OHTTP_TOKEN_MODE=on`
-  (eksplisit saja; relay tidak memegang `JWT_SECRET`), dan `app.ts` menyetelnya
-  ke modul tag saat boot.
+`OHTTP_INTERNAL_TOKEN` is now also resolved at `OHTTP_TOKEN_MODE=on`
+  (explicit only; the relay does not hold `JWT_SECRET`), and `app.ts` sets it
+  to the tag module at boot time.
 
-**Kenapa tidak bisa dipalsukan.** Tag dipercaya hanya bersama token internal yang
-dibandingkan timing-safe. Tanpa itu, penyerang yang memanggil gateway langsung
-cukup mengarang tag baru per request untuk bucket tanpa batas; sekarang ia jatuh
-ke tag IP seperti sebelumnya.
+**Why it can't be faked.** Tags are trusted only with an internal token
+compared to timing-safe. Without it, the attacker calls the gateway directly
+simply create a new tag per request for unlimited buckets; now he falls
+to the IP tag as before.
 
-**Tes.** `rateLimitIdentity.test.ts` (+2): dua tag relay berbeda → bucket berbeda
-dan bukan tag IP; tag tanpa/bernilai salah token → fallback IP; proses tanpa token
-tidak mempercayai tag apa pun. `ohttp.test.ts` (+2): tag relay diteruskan sekali
-dan klaim dari amplop dibuang; tanpa `clientTag` kedua header tidak muncul.
-`clientIp.ts` tidak lagi mengubah perilaku trafik non-OHTTP (tes lama tetap lulus).
+**Test.** `rateLimitIdentity.test.ts` (+2): two different relay tags → different buckets
+and not IP tags; tag without/wrong value token → IP fallback; tokenless process
+doesn't trust any tags. `ohttp.test.ts` (+2): tag relay forwarded once
+and the claim from the envelope is discarded; without `clientTag` both headers do not appear.
+`clientIp.ts` no longer changes the behavior of non-OHTTP traffic (old tests still pass).
 
 **Observabilitas.** `nyx_ohttp_client_tag_total{status}` (`utils/metrics.ts`)
 dihitung per request gateway: `tagged`, `untagged`, `untrusted`, `no-token`.
-`no-token` adalah tanda `OHTTP_INTERNAL_TOKEN` kosong di proses API (atau relay);
-sebelumnya keadaan itu hanya terlihat sebagai `unavailable` + backoff di klien.
-Label hanya enum, tanpa alamat/nilai tag/id akun. Dikunci tes di
+`no-token` is an empty `OHTTP_INTERNAL_TOKEN` flag in the API process (or relay);
+previously that state was only visible as `unavailable` + backoff on the client.
+Labels are just enums, without addresses/tag values/account ids. Locked test in
 `rateLimitIdentity.test.ts` (klasifikasi + eksposisi Prometheus). Alert
-`NyxOhttpClientTagMissing` (warning, `for: 10m`) menyala bila >50% request
-gateway berstatus `no-token|untagged|untrusted` — rasio, supaya satu probe atau
-panggilan langsung ke gateway tidak membunyikan alarm. Drill: satu kasus firing
-+ dua kasus tidak menyala di `ops/prometheus/tests.yml`; `SKIP_LIVE=1
-scripts/drill-alerts.sh` lulus (44 aturan, 44 ber-drill).
+`NyxOhttpClientTagMissing` (warning, `for: 10m`) lights up when >50% requests
+gateway status `no-token|untagged|untrusted` — ratio, so that one probe or
+a direct call to the gateway does not raise an alarm. Drill: one case firing
++ two cases do not turn on in `ops/prometheus/tests.yml`; `SKIP_LIVE=1 scripts/drill-alerts.sh` pass (44 rules, 44 drilled).
 
-**Batas yang tetap ada.** Tag adalah identitas per **alamat**, bukan per akun —
-beberapa akun di satu IP berbagi bucket. Operasi tanpa `OHTTP_INTERNAL_TOKEN` di
-kedua proses kembali ke bucket bersama (diperingatkan relay, didokumentasikan di
-`docs/10` §10.18 dan `docs/34` §34.7).
+**Limits remain.** Tags are per **address** identification, not per account —
+multiple accounts on one IP share a bucket. Operation without `OHTTP_INTERNAL_TOKEN` in
+both processes return to the shared bucket (relay alerted, documented in
+`docs/10` §10.18 and `docs/34` §34.7).
 
-## N9-02 — pin "tidak ada" dan "akun tidak diketahui" tidak dibedakan: **TERTUTUP**
+## N9-02 — "none" and "unknown account" pins are not differentiated: **CLOSED**
 
-**Perbaikan.** `web/src/lib/ktConfigPin.ts` menambah `resolveKtConfigPin()` dengan
-empat keadaan: `pin`, `empty` (TOFU), `unknown-account`, `unreadable` (baris ada
-tetapi tidak bisa dibuka/di-parse). `loadKtConfigPin()` tetap ada sebagai bentuk
-lama (`pin` atau `undefined`).
+**Fix.** `web/src/lib/ktConfigPin.ts` adds `resolveKtConfigPin()` with
+four states: `pin`, `empty` (TOFU), `unknown-account`, `unreadable` (line exists
+but cannot be opened/parsed). `loadKtConfigPin()` persists as a shape
+old (`pin` or `undefined`).
 
-`resolveConfig` (`web/src/lib/ktBundleProof.ts`) hanya menerima `pin`/`empty`;
-`unknown-account` dan `unreadable` melempar error polos sehingga verdict menjadi
-`unavailable` dan dicoba lagi nanti — bukan diterima tanpa perbandingan, dan bukan
-`unverifiable` (tidak ada bukti penyerangan).
+`resolveConfig` (`web/src/lib/ktBundleProof.ts`) only accepts `pin`/`empty`;
+`unknown-account` and `unreadable` throw plain errors resulting in a verdict
+`unavailable` and try again later — not accepted without comparison, and not
+`unverifiable` (no evidence of attack).
 
-**Tes.** `ktConfigPinScope.test.ts` (+1): `empty` → `pin` → `unknown-account`
-setelah logout → `unreadable` untuk JSON rusak dan untuk pin ABI 2 berbentuk tidak
-sah. Tes N8-03 yang ada tetap lulus tanpa perubahan.
+**Test.** `ktConfigPinScope.test.ts` (+1): `empty` → `pin` → `unknown-account`
+after logout → `unreadable` for JSON is corrupted and for ABI pin 2 is not shaped
+legal. Existing N8-03 tests continue to pass without changes.
 
-**Batas.** Pin tetap TOFU lokal: penyerang yang menguasai IndexedDB dan
-`masterSeed` saat vault terbuka masih bisa menulis pin. Itu batas yang sudah
-dinyatakan di header modul, bukan yang ditutup pass ini.
+**Limit.** Local TOFU fixed pin: attackers who take control of IndexedDB and
+`masterSeed` when the vault is open can still write pins. That's the limit
+declared in the module header, not the one closed this pass.
 
-## N9-03 — setiap rotasi menggeser arsip era: **TERTUTUP**
+## N9-03 — each rotation shifts the era archive: **CLOSED**
 
 **Perbaikan.** `rotateSpqrStateForNewSession` (`web/src/lib/spqrState.ts`)
-membandingkan state aktif dengan slot arsip 0 (versi + byte) sebelum menggeser.
-Bila identik — era belum pernah maju karena sesi X3DH lahir ulang tanpa pesan v2 —
-arsip **tidak** digeser dan tidak ditulis ulang; baris aktif tetap dihapus seperti
-biasa. Rotasi setelah state maju berperilaku persis seperti sebelumnya.
+compares active state with archive slot 0 (version + bytes) before shifting.
+If identical — the era has never advanced because the X3DH session was reborn without the v2 message —
+archives are **not** shifted and not rewritten; the active row remains deleted as is
+normal. Rotation after the forward state behaves exactly as before.
 
-**Tes.** `spqrState.test.ts` (+2): rotasi tanpa kemajuan tidak menambah slot kedua
-dan tetap mengosongkan baris aktif; rotasi setelah state maju menghasilkan
+**Test.** `spqrState.test.ts` (+2): rotation without progress does not add a second slot
+and keep the active row blank; rotation after the forward state results
 `[terbaru, sebelumnya]`.
 
-**Batas.** Perbandingan byte berarti state yang berubah lalu kembali ke bentuk
-semula tetap dianggap maju (tidak berbahaya: hanya menambah satu slot). Seberapa
-sering sesi baru lahir di lapangan tetap tidak diukur — perbaikan ini menutup
-kerugiannya, bukan mengukur frekuensinya.
+**Limit.** Byte comparison means the state changes and then returns to form
+originally still considered advanced (not dangerous: just adds one slot). How much
+often nascent sessions in the field remain unmeasured — these improvements close
+the loss, not measuring the frequency.
 
-## Cek yang dijalankan
+## Executed check
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | **exit 0** |
 | `npx tsc --noEmit` (web) | **exit 0** |
 | `npx oxlint server/src server/tests web/src/lib` | **0 error**, 66 warning |
 | `tsx --test` ohttp + rateLimitIdentity + envExample + ktQuery | **42/42 lulus** |
 | `vitest run` spqrState + ktConfigPinScope + ktBundleProofV2 + spqrEraArchive + spqrMessagePath | **39/39 lulus** |
-| `npx oxlint` berkas tes yang diubah | **0 warning, 0 error** |
+| `npx oxlint` changed test file | **0 warnings, 0 errors** |
 
-Tidak dijalankan: E2E Playwright, fuzz, 58 tes Go KT, drill DR/restore KT, DR
-oracle, suite vitest web penuh, uji beban OHTTP nyata (dampak N9-01 dihitung dari
-kode, dan sekarang dibuktikan di tingkat unit).
+Not run: E2E Playwright, fuzz, 58 tests Go KT, drill DR/restore KT, DR
+oracle, full vitest web suite, real OHTTP load test (N9-01 impact calculated from
+code, and now proven at the unit level).

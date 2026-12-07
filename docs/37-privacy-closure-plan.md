@@ -1,89 +1,89 @@
 # 37 — Privacy closure plan (tokens, anonymous sync, mailbox, rotation)
 
-Status: **rencana eksekusi**, ditulis 2026-10-24 setelah audit kode + inspeksi
-`~/nyx-selfhost`. Semua item di sini adalah pekerjaan yang **belum ada** atau
-**setengah** di kode, kecuali yang dinyatakan sebagai pengecualian.
+Status: **execution plan**, written 2026-10-24 after code audit + inspection
+`~/nyx-selfhost`. All items here are jobs that **do not yet exist** or
+**half** in the code, unless stated as an exception.
 
 ## 37.1 Ruang lingkup
 
 Termasuk:
 
-1. Token grup ber-epoch + TTL + hash-at-rest (menggantikan token 128-bit tanpa
+1. Epoch group token + TTL + hash-at-rest (replaces 128-bit tokens without
    epoch/kedaluwarsa).
-2. Anonymous sync `POST /api/groups/sync` (token di body, tanpa JWT, tanpa
+2. Anonymous sync `POST /api/groups/sync` (token in body, no JWT, no
    penulisan `userId`), dibungkus OHTTP.
-3. Revocation: epoch bump oleh admin capability, holder-initiated revoke, tanpa
-   serial di log.
-4. Transport distribusi kunci yang menyembunyikan graf (`group:request_key` /
-   `group:fulfilled_key` sekarang membocorkan requester→fulfiller dan
+3. Revocation: epoch bump by admin capability, holder-initiated revoke, without
+   serial in log.
+4. Graph-hiding key distribution transport (`group:request_key` /
+   `group:fulfilled_key` now leaks requester→fulfiller and
    mempersist `targetDeviceKey`).
-5. PCS kasar untuk grup tanpa MLS (rotasi epoch terjadwal + redistribusi).
-6. Verifikasi presentasi credential (body biner, binding ke
-   `groupId+epoch+keyVersion+suite+expiry`, allowlist, fail-closed) — **tanpa
-   issuer**, karena tidak ada primitif PQ blind-signature yang sudah diaudit.
-7. At-rest: satu envelope `ENC2:` ber-AAD + key ring; tanpa job re-seal (rotasi pre-launch).
-8. Custody kunci: abstraksi provider + kunci ter-seal (tanpa klaim HSM).
-9. KT v2: cutover **baca** + jalur reset pin + auditor proses terpisah.
-10. OHTTP: relay proses terpisah, allowlist POST untuk sync, carriage token
-    untuk jalur sync.
-11. PIR: wiring selfhost, snapshot harian, angka host nyata (tanpa audit).
-12. Cover traffic lanjutan: batched/jittered release (opt-in per grup).
-13. Ops: config nginx + unit selfhost masuk repo (`ops/nginx`, `ops/selfhost`).
-14. Penyelarasan dokumen yang sekarang bertentangan dengan kode.
+5. Coarse PCS for groups without MLS (scheduled epoch rotation + redistribution).
+6. Verify credential presentation (binary body, binding to
+   `groupId+epoch+keyVersion+suite+expiry`, allowlist, fail-closed) — **without
+   issuer**, because there are no audited blind-signature PQ primitives.
+7. At-rest: one envelope `ENC2:` with AAD + key ring; without job re-seal (pre-launch rotation).
+8. Custody key: provider abstraction + sealed key (no HSM claim).
+9. KT v2: cutover **read** + pin reset path + separate process auditor.
+10. OHTTP: separate process relay, allowlist POST for sync, carriage token
+    for sync path.
+11. PIR: selfhost wiring, daily snapshot, real host numbers (no audit).
+12. Advanced traffic cover: batched/jittered release (opt-in per group).
+13. Ops: config nginx + selfhost unit enter repo (`ops/nginx`, `ops/selfhost`).
+14. Alignment of current documents against code.
 
-Pengecualian eksplisit (tidak dikerjakan di sini):
+Explicit exceptions (not worked out here):
 
-- **PQ-MLS / MLS penuh** dan PCS per-pesan setara MLS.
+- **PQ-MLS / full MLS** and MLS equivalent per-message PCS.
 - **Auditor eksternal / dua auditor berdampingan / review kripto eksternal**
-  (`docs/36` tetap permintaan, bukan hasil).
-- Angka produksi PIR + audit eksternalnya; benchmark baterai perangkat fisik.
-- KMS/HSM nyata (tidak ada `/dev/tpm*`, tidak ada Vault di mesin ini).
+(`docs/36` remains a request, not a result).
+- PIR production figures + external audit; physical device battery benchmark.
+- Real KMS/HSM (no `/dev/tpm*`, no Vault on this machine).
 
-## 37.2 Kondisi nyata hari ini (bukti kode)
+## 37.2 Real conditions today (proof code)
 
-> Diperbarui 2026-10-24 setelah P1–P3. Baris bertanda ✅ sudah tertutup; sisanya
-> masih terbuka dan itulah pekerjaan yang tersisa.
+> Updated 2026-10-24 after P1–P3. The row marked ✅ is closed; the rest
+> is still open and that's the work that remains.
 
 | Klaim | Kenyataan |
 |---|---|
-| Token punya epoch/expiry | ✅ `Conversation.groupEpoch`/`groupTokenExpiresAt`, `UserHiddenConversation.tokenHash`+`tokenEpoch`+`expiresAt`; tulis selalu hash, TTL + grace 24 jam (`utils/groupTokens.ts`) |
-| Sync anonim | ✅ `POST /api/groups/sync` (token di body, tanpa cookie/JWT, dipasang sebelum CSRF); `GET /api/conversations/sync` hanya untuk id yang sudah diketahui |
-| Graf kunci hilang | ✅ klien: envelope kunci ditulis ke mailbox grup (`web/src/lib/groupMailbox.ts`, tag HMAC per penerima) dengan fallback `group:fulfilled_key` hanya bila metadata/token belum tersedia; ⚠️ server masih melayani jalur legacy itu (matikan setelah semua klien baru) |
-| Revocation | ✅ `POST /:id/epoch` (admin capability) + `DELETE /:id/membership`; kick merotasi epoch, leave menghapus baris |
-| Credential | ✅ dihapus 2026-11-23 (rute + verifier tidak pernah punya issuer, jadi hanya fail-closed tanpa pemilik); ❌ spike BRaccoon ditutup tanpa implementasi (§37.9) — signature level 1 11,5 KB sudah melewati batas 8 KiB |
-| PCS kasar | ✅ rotasi terjadwal (24 jam / 500 pesan, admin online) + rotasi manual yang menaikkan epoch (`lib/groupEpochRotation.ts`); ❌ bukan PCS per-pesan — kompromi satu anggota tetap membaca era berjalan sampai rotasi berikutnya |
-| at-rest | ✅ satu format `ENC2:<keyId>:…` + AAD + key ring (`NYX_AT_REST_KEYRING`/`_FILE`) + custody env/file (`docs/43` §43.3.3, `docs/10` §10.17). Tanpa job re-seal: lookup memakai kunci aktif. ❌ blind index (`HMAC(pepper, nilai)`) tetap tidak bisa dirotasi dari server — HMAC satu arah, plaintext tak disimpan |
-| KT baca | ✅ v2 live di selfhost (`nyx-kt-query-v2` :8089 + `nyx-kt-auditor-v2` :8088), `KT_QUERY_URL` menunjuk v2 |
-| OHTTP | ✅ allowlist POST `sync` (+ batas body 64 KB di gateway) dan token scope mengikuti pasangan method+path; ❌ relay masih satu proses dengan API |
-| nginx | ❌ hanya ada di `~/nyx-selfhost/nginx/`, tidak di repo (CF `set_real_ip_from` sudah benar di sana) |
+| Token has epoch/expiry | ✅ `Conversation.groupEpoch`/`groupTokenExpiresAt`, `UserHiddenConversation.tokenHash`+`tokenEpoch`+`expiresAt`; always write hash, TTL + 24 hour grace (`utils/groupTokens.ts`) |
+| Anonymous Sync | ✅ `POST /api/groups/sync` (token in body, no cookies/JWT, installed before CSRF); `GET /api/conversations/sync` only for known ids |
+| Missing key graph | ✅ client: key envelope written to group mailbox (`web/src/lib/groupMailbox.ts`, HMAC tag per recipient) with fallback `group:fulfilled_key` only when metadata/token is not yet available; ⚠️ server still serving that legacy path (turn off after all new clients) |
+| Revocation | ✅ `POST /:id/epoch` (admin capability) + `DELETE /:id/membership`; kick rotates epoch, leave deletes row |
+| Credentials | ✅ deleted 2026-11-23 (route + verifier never had an issuer, so just fail-closed without owner); ❌ BRaccoon spike closed without implementation (§37.9) — 11.5 KB level 1 signature has crossed the 8 KiB limit |
+| Rough PCS | ✅ scheduled rotation (24 hours / 500 messages, admin online) + manual rotation that increments the epoch (`lib/groupEpochRotation.ts`); ❌ not PCS per-message — compromise one member keeps reading the current era until the next rotation |
+| at-rest | ✅ one format `ENC2:<keyId>:…` + AAD + key ring (`NYX_AT_REST_KEYRING`/`_FILE`) + custody env/file (`docs/43` §43.3.3, `docs/10` §10.17). No job re-seal: lookup uses active key. ❌ blind index (`HMAC(pepper, nilai)`) still cannot be rotated from server — one-way HMAC, plaintext not saved |
+| KT read | ✅ v2 live on selfhost (`nyx-kt-query-v2` :8089 + `nyx-kt-auditor-v2` :8088), `KT_QUERY_URL` points v2 |
+| OHTTP | ✅ allowlist POST `sync` (+ 64 KB body limit on gateway) and token scope following method+path pairs; ❌ relay is still one process with API |
+| nginx | ❌ only in `~/nyx-selfhost/nginx/`, not in the repo (CF `set_real_ip_from` is correct there) |
 
 ## 37.3 Arsitektur target
 
-### 37.3.1 Dua jenis token, satu sumbu epoch
+### 37.3.1 Two token types, one epoch axis
 
-- **Group token** (per grup per epoch): 256-bit opaque, server menyimpan
-  `SHA-256(token)` + `conversationId` + `epoch` + `expiresAt` **saja**. Dipakai
-  untuk anonymous sync dan posting ke mailbox grup. Rotasi = epoch naik + token
-  baru; token lama tidak dihapus dari DB tetapi ditolak karena epoch/expiry
-  (baris lama dibersihkan job).
-- **Member token** (per anggota): 256-bit opaque, hash-at-rest, epoch terikat,
-  expiry sendiri. Dipakai untuk pull mailbox (sync) dan routing delivery.
-  Kick = epoch naik + baris target dihapus; leave = baris dihapus tanpa epoch.
-  Saat epoch naik, semua baris anggota yang tersisa ikut dipindah ke epoch baru
-  dalam transaksi yang sama — tanpa itu setiap rotasi membuat seluruh anggota
-  `stale` dan `/token/refresh` menjawab 410.
-- **TTL**: group token 24 jam; rotasi terjadwal admin (24 jam / 500 pesan)
-  harus berjalan sebelum TTL habis. Bila token grup kedaluwarsa, admin tetap
-  bisa `POST /:id/epoch` (capability admin, bukan token grup) dan anggota
-  menarik envelope baru dengan member token; member token 7 hari dengan refresh
-  saat app online. Grace eksplisit: sync menerima token yang kedaluwarsa ≤ 24
-  jam **hanya** untuk pull + refresh, tidak untuk post. TTL group token
-  ditegakkan juga di mutasi anggota/metadata (`utils/groupAccess.ts`), bukan
-  hanya mailbox: hash cocok tapi lewat `groupTokenExpiresAt` = 403.
+- **Group token** (per group per epoch): 256-bit opaque, server save
+  `SHA-256(token)` + `conversationId` + `epoch` + `expiresAt` **only**. Worn
+  to anonymously sync and post to group mailboxes. Rotation = up epoch + token
+  new; old tokens are not removed from the DB but are rejected due to epoch/expiry
+  (old lines are cleaned by job).
+- **Member token** (per member): 256-bit opaque, hash-at-rest, bound epoch,
+  expire yourself. Used for mailbox pull (sync) and delivery routing.
+  Kick = epoch up + target row cleared; leave = row deleted without epoch.
+  When an epoch rises, all remaining member rows are also moved to the new epoch
+  in the same transaction — without it each rotation creates an entire member
+  `stale` and `/token/refresh` answered 410.
+- **TTL**: 24 hour token group; admin scheduled rotation (24 hours / 500 messages)
+  must run before the TTL expires. When a group token expires, the admin remains
+  can be `POST /:id/epoch` (capability admin, not group token) and member
+  withdraw new envelopes with member tokens; member token 7 days with refresh
+  when the app is online. Explicit grace: sync accepts tokens that expire ≤ 24
+  hours **only** for pull + refresh, not for posting. TTL group token
+  enforced also in member/metadata mutations (`utils/groupAccess.ts`), no
+  mailbox only: hash matches but passes `groupTokenExpiresAt` = 403.
 
-### 37.3.2 Mailbox grup (menyembunyikan graf)
+### 37.3.2 Group mailbox (hiding graph)
 
-Tabel baru:
+New table:
 
 ```prisma
 model GroupMailboxItem {
@@ -92,7 +92,7 @@ model GroupMailboxItem {
   epoch          Int
   kind           String   // KEY_REQUEST | KEY_ENVELOPE | META | COVER
   tag            String?  // HMAC-SHA256(targetMemberToken, "nyx-mailbox-v1")
-  payload        String   // ciphertext (base64url), opaque bagi server
+  payload        String   // ciphertext (base64url), opaque for the server
   createdAt      DateTime @default(now())
   expiresAt      DateTime
   @@index([conversationId, createdAt])
@@ -100,39 +100,38 @@ model GroupMailboxItem {
 }
 ```
 
-- **Post** (`kind=KEY_REQUEST`): siapa pun pemegang group token menulis blob
-  ter-seal ke public key fulfiller; tidak ada field pengirim.
-- **Fulfill** (`kind=KEY_ENVELOPE`): blob ter-seal ke public key requester,
-  `tag = HMAC(memberTokenRequester, ...)` supaya hanya target yang mencoba buka.
-- **Pull**: `POST /api/groups/:id/mailbox/pull` dengan group token era berjalan
-  **atau** member token era berjalan (fallback setelah rotasi: group token lama
-  sudah mati, tetapi member token di baris yang sama masih sah; baris yang
-  di-kick/leave sudah dihapus sehingga tetap tidak bisa pull). Post tetap wajib
-  group token. Cursor adalah `createdAt|id` (batch post berbagi `createdAt`, jadi
-  id menjadi tie-break; cursor ISO lama tetap diterima). Server melihat "grup G
-  menerima item", bukan tepi requester→fulfiller. Klien memanggil post/pull
-  lewat `api(..., { anonymous: true })`: tanpa cookie sesi, installation ID,
-  atau CSRF — jadi log akses tidak bisa mengaitkan poll mailbox ke akun.
-- Pesan chat tetap lewat jalur normal (bukan mailbox): yang dihilangkan adalah
-  **graf distribusi kunci**, sesuai klaim `docs/26` §26.4.
+- **Post** (`kind=KEY_REQUEST`): whoever holds the group token writes the blob
+  sealed to public key fulfiller; there is no sender field.
+- **Fulfill** (`kind=KEY_ENVELOPE`): blob sealed to public key requester,
+  `tag = HMAC(memberTokenRequester, ...)` so that only the target tries to open.
+- **Pull**: `POST /api/groups/:id/mailbox/pull` with current era token group
+  **or** current era token member (fallback after rotation: old token group
+  is dead, but member tokens in the same row are still valid; that line
+  the kick/leave has been removed so it still can't be pulled). Posting is still mandatory
+  group tokens. Cursor is `createdAt|id` (batch post shares `createdAt`, so
+  id becomes tie-breaker; old ISO cursors are still accepted). The server sees "group G
+  received item”, not the requester→fulfiller edge. The client calls post/pull
+  via `api(..., { anonymous: true })`: no session cookies, installation ID,
+  or CSRF — so the access log cannot associate the poll mailbox to the account.
+- Chat messages still go through normal channels (not mailbox): what is removed is
+  **key distribution graph**, as per claim `docs/26` §26.4.
 
-**Batas yang eksplisit (D3).** `tag = base64url(HMAC-SHA256(memberToken,
-"nyx-mailbox-v1"))` (`server/src/utils/groupMailbox.ts`). Untuk **satu item yang
-sedang dipull**, server bisa menghitung tag dari token yang dipresentasikan dan
-melihat item mana yang ditujukan ke token itu — sifat ini yang membuat fulfiller
-tahu envelope mana miliknya tanpa server menyimpan alamat. Yang **tidak** bisa
-dilakukan: membalik tag menjadi identitas (token mentah tidak pernah disimpan;
-yang ada hanya SHA-256-nya di `UserHiddenConversation.tokenHash`), dan membentuk
-graf requester→fulfiller (baris mailbox tidak punya kolom pengirim). Sisa
-korelasi yang diterima: satu token yang dipakai berulang membuat server bisa
-mengelompokkan item yang dibaca token itu dalam satu grup — **tanpa** tautan ke
-akun, karena post/pull memakai `anonymous: true` (tanpa cookie, installation ID,
-atau CSRF). Ini batas yang disepakati, bukan klaim yang dilanggar; perubahan
-di sini adalah keputusan protokol (`docs/03` §3.7.1).
+**Explicit limit (D3).** `tag = base64url(HMAC-SHA256(memberToken, "nyx-mailbox-v1"))` (`server/src/utils/groupMailbox.ts`). For **one item that
+is being pulled**, the server can calculate the tag of the presented token and
+see which items are addressed to that token — this trait is what makes a fulfiller
+knows which envelope it belongs to without the server storing the address. Which **can't** do
+done: reverse tag to identity (raw token is never stored;
+there is only the SHA-256 in `UserHiddenConversation.tokenHash`), and form
+requester→fulfiller graph (mailbox row has no sender column). Leftovers
+accepted correlation: one token used repeatedly makes the server able
+groups the items that the token reads into one group — **without** links to
+account, because post/pull uses `anonymous: true` (without cookies, installation ID,
+or CSRF). This is an agreed limit, not a claim that it has been violated; change
+here is the protocol decision (`docs/03` §3.7.1).
 
 ### 37.3.3 Anonymous sync
 
-`POST /api/groups/sync` (tanpa cookie, tanpa CSRF, tanpa `requireAuth`):
+`POST /api/groups/sync` (no cookies, no CSRF, no `requireAuth`):
 
 ```
 { tokens: [base64url(32B), ...], ids?: string[], proofs?: string[] }
@@ -140,261 +139,259 @@ di sini adalah keputusan protokol (`docs/03` §3.7.1).
 ```
 
 - Resolusi `sha256(token)` → row token (unique) → conversation + epoch.
-  `memberships[].index` menunjuk indeks array `tokens` **asli** (token duplikat
-  tetap menghasilkan entri per indeks) supaya klien me-refresh token yang benar;
-  token duplikat dicari sekali dan dihitung sekali di `unknown`.
-- Metadata percakapan hanya dikembalikan bila ada baris keanggotaan berstatus
-  `ok`/`refresh`; token `stale` (epoch lama / lewat grace) hanya menerima status
-  membership, bukan metadata grup.
-- Bukti Privacy Pass divalidasi terhadap `conversationId` semua membership yang
-  dikirim (termasuk `stale`): bukti adalah anti-abuse, bukan izin baca, jadi
-  bukti dari grup yang barisnya sudah stale tetap boleh mengesahkan satu sync
-  selama token grup lain masih sah (`PP_SYNC_REQUIRED=1`).
-- **Gate ini dipertahankan** (keputusan maintainer 2026-10-27); cara aman
-  menyalakannya, memverifikasi, merotasi kunci, dan rollback ada di `docs/10`
-  §10.22. Klien menutup cold-start: saat sync dijawab `403 PP_PROOF_REQUIRED`
-  ia menerbitkan satu bukti secara sinkron (`ensurePrivacyPassProof`) lalu
-  mengulang **sekali**. Sejak `docs/43` §43.4.1 tidak ada issuer key: token
-  dibuat klien dan server hanya menyimpan HMAC komitmennya.
-- **Tidak ada** penulisan `userId`/`routingIdentity` di jalur ini; log hanya
-  memuat `conversationId`, `epoch`, `result` (metrik event-only).
+`memberships[].index` points to array index `tokens` **original** (duplicate
+token still generate entries per index) so that the client refreshes the correct
+token; Duplicate tokens were searched once and counted once in `unknown`.
+- Conversation metadata is only returned when there is a status membership row
+  `ok`/`refresh`; token `stale` (old epoch / past grace) only accepts status
+  membership, not group metadata.
+- Proof of Privacy Pass validated against `conversationId` of all existing memberships
+  sent (including `stale`): proof is anti-abuse, not read permission, so
+  evidence from groups whose rows are stale can still validate a sync
+  as long as the other group's token is still valid (`PP_SYNC_REQUIRED=1`).
+- **This gate is maintained** (maintainer decision 2026-10-27); safe way
+  turning it on, verifying, rotating keys, and rollback are in `docs/10`
+  §10.22. Client closes cold-start: when sync answered `403 PP_PROOF_REQUIRED`
+  it publishes one proof synchronously (`ensurePrivacyPassProof`) then
+  repeat **once**. Since `docs/43` §43.4.1 there is no issuer key: token
+  created the client and the server only stores the HMAC of its commitments.
+- **No** writing `userId`/`routingIdentity` on this path; log only
+loads `conversationId`, `epoch`, `result` (event-only metrics).
 - Rate limit per token-hash (Redis bucket) + batas **200 item per request**
-  (`MAX_SYNC_TOKENS` di `server/src/utils/groupSync.ts`, dipaksakan juga oleh
-  skema zod). Respons di atas itu dipotong dan dilaporkan sebagai
-  `truncated: true` — tidak ada paginasi; token di luar 200 pertama tersinkron
-  pada panggilan berikutnya. Batas byte 256 KB **tidak** ditegakkan terpisah:
-  isi per item adalah metadata terenkripsi, dan batas 200 item yang menjaga
-  biaya lookup + ukuran respons. Replay: cursor monotonik (`createdAt|id`),
+(`MAX_SYNC_TOKENS` in `server/src/utils/groupSync.ts`, forced also by
+  zod scheme). The response above was truncated and reported as
+  `truncated: true` — no pagination; tokens beyond the first 200 are synchronized
+  on the next call. The 256 KB byte limit is **not** separately enforced:
+  The content per item is encrypted metadata, and a limit of 200 items is maintained
+  lookup cost + response size. Replay: monotonic cursor (`createdAt|id`),
   TTL item 7 hari.
-- OHTTP: allowlist `POST /api/groups/sync`; OHTTP token diperluas ke POST
-  **hanya path ini**, body ≤ 64 KB.
+- OHTTP: allowlist `POST /api/groups/sync`; OHTTP token expands to POST
+  **only this path**, body ≤ 64 KB.
 
 ### 37.3.4 Revocation
 
 - `POST /api/groups/:id/epoch` (admin capability, `X-Admin-Token`):
-  `epoch += 1`, group token baru, distribusi token baru ke anggota lewat
-  mailbox (`kind=META`, tag per anggota), item epoch lama dihapus.
+`epoch += 1`, new token group, distribution of new tokens to members via
+  mailbox (`kind=META`, tags per member), old epoch items removed.
 - `DELETE /api/groups/:id/membership` (holder-initiated, member token):
-  hapus baris member token milik pemanggil; epoch **tidak** naik.
-- Kick (admin) = hapus token target (member token langsung mati) + epoch bump +
-  rotasi group token. Log hanya `{conversationId, epoch, reason}`; tidak ada
-  serial/token di log. Metrik: `nyx_group_epoch_bumps_total{reason}`,
+delete the caller's member token line; epoch **does** rise.
+- Kick (admin) = delete target token (member token dies immediately) + epoch bump +
+  token group rotation. Log only `{conversationId, epoch, reason}`; nothing
+  serial/token in log. Metric: `nyx_group_epoch_bumps_total{reason}`,
   `nyx_group_sync_total{result}`.
 
-### 37.3.5 Credential presentation — **DIHAPUS 2026-11-23**
+### 37.3.5 Credential presentation — **REMOVED 11-23-2026**
 
 Rute `POST /api/groups/:id/credential/present`, parser/verifier biner, metrik
-`nyx_credential_present_total`, dan `CREDENTIAL_SUITE_ALLOWLIST` dihapus. Build
-ini tidak pernah punya issuer/verifier, jadi rute itu hanya fail-closed tanpa
-pemilik (`docs/16` §16.5.1 D4, `docs/43` §43.15.2 #4). Wire format lama tetap
-tersimpan di riwayat dokumen ini; jangan menghidupkan kembali tanpa suite PQ
-yang lulus review **dan** verifier nyata.
+`nyx_credential_present_total`, and `CREDENTIAL_SUITE_ALLOWLIST` are removed. Build
+it never had an issuer/verifier, so the route just failed-closed without
+owner (`docs/16` §16.5.1 D4, `docs/43` §43.15.2 #4). The old wire format remains
+stored in the history of this document; do not restart without the PQ suite
+which passed the review **and** real verifier.
 
-### 37.3.6 PCS kasar tanpa MLS
+### 37.3.6 PCS rugged without MLS
 
-- `Conversation.epochRotatedAt`; rotasi otomatis bila `now - epochRotatedAt >
-  GROUP_EPOCH_MAX_AGE` (default 24 jam) **atau** ≥ `GROUP_EPOCH_MAX_MESSAGES`
-  (default 500) saat admin sedang online.
-- Rotasi = group key sender-chain baru per anggota + distribusi lewat mailbox.
-- Batas jujur: ini bukan PCS per-pesan; kompromi satu anggota masih membaca era
-  berjalan sampai rotasi berikutnya. Ditulis di `docs/26` §26.4.
+- `Conversation.epochRotatedAt`; autorotation if `now - epochRotatedAt > GROUP_EPOCH_MAX_AGE` (default 24 hours) **or** ≥ `GROUP_EPOCH_MAX_MESSAGES`
+  (default 500) when admin is online.
+- Rotation = new group key sender-chain per member + distribution via mailbox.
+- Honest limits: this is not a per-message PCS; one member's compromise is still reading the era
+  running until the next rotation. Written in `docs/26` §26.4.
 
-## 37.4 Fase eksekusi (berurutan, tiap fase bisa di-deploy sendiri)
+## 37.4 Execution phases (sequential, each phase can be deployed independently)
 
-### P0 — Fondasi skema + token hash (tanpa perubahan perilaku klien)
+### P0 — Scheme foundation + hash token (no client behavior changes)
 
 - `prisma/schema.prisma`: `Conversation.groupEpoch`,
   `groupTokenExpiresAt`, `epochRotatedAt`; `UserHiddenConversation.tokenHash`,
   `tokenEpoch`, `expiresAt`; `GroupMailboxItem`.
-- **Hard cut 2026-10-24, tanpa backfill/dual-read.** Kolom `deliveryToken`
-  dihapus, bukan dimigrasikan: `prisma db push` pada tabel lama akan gagal
-  (kolom wajib baru). Sejak 2026-10-26 (audit F-04) `deploy.yml` **tidak**
-  menelan kegagalan: `prisma db push` yang gagal menghentikan deploy sebelum
-  `pm2` restart, lalu kolom/tabel yang dipakai build ini diverifikasi langsung
-  ke `information_schema` (`UserHiddenConversation.tokenHash`/`tokenEpoch`,
-  `Conversation.adminSecretHash`, `GroupMailboxItem`). Reset DB **tidak**
-  dilakukan otomatis — itu keputusan operator dengan backup terverifikasi.
-  Klien lama tidak bisa
-  discovery sampai di-update bersama server. Token grup awal memakai
-  `newOpaqueToken()` (43-char base64url), bukan 64-hex.
-- Tes: `tests/groupTokens.test.ts` (hash lookup, epoch, expiry, rotasi
-  memindahkan semua baris anggota) + `tests/deliveryTokens.test.ts` (kontrak
+- **Hard cut 2026-10-24, no backfill/dual-read.** Column `deliveryToken`
+  deleted, not migrated: `prisma db push` on the old table will fail
+  (new required column). Since 2026-10-26 (audit F-04) `deploy.yml` **no**
+  swallow failure: `prisma db push` failed to stop deploy before
+  `pm2` restarts, then the columns/tables used by this build are verified directly
+  to `information_schema` (`UserHiddenConversation.tokenHash`/`tokenEpoch`,
+  `Conversation.adminSecretHash`, `GroupMailboxItem`). DB reset **no**
+  done automatically — it's the operator's decision with verified backups.
+  Existing clients can't
+  discovery until it is updated with the server. The initial group token uses
+  `newOpaqueToken()` (43-char base64url), not 64-hex.
+- Test: `tests/groupTokens.test.ts` (hash lookup, epoch, expiry, rotation
+  move all member rows) + `tests/deliveryTokens.test.ts` (contract
   skema/token/hard cut).
 
 ### P1 — Endpoint sync + epoch + revocation
 
-- `server/src/routes/groups.ts` (baru): `POST /sync`, `POST /token/refresh`,
+- `server/src/routes/groups.ts` (new): `POST /sync`, `POST /token/refresh`,
   `POST /:id/epoch`, `DELETE /:id/membership`.
 - `utils/groupTokens.ts`: issue/rotate/verify (timing-safe compare hash),
   rate limit per token hash, Redis bucket.
 - `utils/groupAccess.ts`: kick/leave memanggil rotate/delete token.
-- Web: `lib/groupTokens.ts` (simpan token per grup, rotasi, refresh), ganti
-  header `X-Delivery-Tokens` → body `POST /api/groups/sync` (dual sampai P2).
-- Tes: gate order (token → expiry → epoch → rate limit), revocation behavior,
-  no-userId assertion (source test: route tidak memanggil `req.user`).
+- Web: `lib/groupTokens.ts` (save tokens per group, rotation, refresh), replace
+header `X-Delivery-Tokens` → body `POST /api/groups/sync` (dual to P2).
+- Tests: gate order (token → expiry → epoch → rate limit), revocation behavior,
+  no-userId assertion (source test: route does not call `req.user`).
 
-### P2 — Mailbox + transport kunci graph-hiding
+### P2 — Mailbox + graph-hiding key transport
 
-- `utils/groupMailbox.ts`: post/pull/GC (TTL), tag HMAC, ukuran/limit.
-- Server: `group:request_key`/`group:fulfilled_key` jadi **legacy no-op**
-  (ACK error) setelah klien baru; kirim/terima lewat mailbox.
-- Web: `lib/pairwiseKeyDelivery.ts` dipindah ke mailbox (post request, poll
+- `utils/groupMailbox.ts`: post/pull/GC (TTL), HMAC tag, size/limit.
+- Server: `group:request_key`/`group:fulfilled_key` so **legacy no-op**
+  (ACK error) after new client; send/receive via mailbox.
+- Web: `lib/pairwiseKeyDelivery.ts` moved to mailbox (post request, poll
   sync, fulfill), `groupPseudonyms.ts` tag helper, `transportClient.ts` wiring.
-- E2E: grup 3 anggota, rotasi kunci setelah kick tetap sampai, dan tes sumber
-  bahwa jalur lama tidak menulis SYSTEM row ber-`targetDeviceKey`.
+- E2E: 3 member group, key rotation after kick stays up, and source test
+  that the old path does not write the SYSTEM row with `targetDeviceKey`.
 
-### P3 — OHTTP untuk sync + relay terpisah
+### P3 — OHTTP for sync + separate relay
 
-- Allowlist POST `/api/groups/sync`; OHTTP token scope POST untuk path itu.
-- `server/src/ohttp/relay` proses terpisah (`ops/selfhost/nyx-ohttp-relay.service`),
-  `OHTTP_RELAY_TARGET` mengarah ke proses relay (bukan app yang sama).
-- Web: `ohttpClient` dukung POST sync; fallback langsung (tanpa OHTTP) tetap ada,
-  dicatat di metrik `nyx_ohttp_sync_total{mode}`.
+- Allowlist POST `/api/groups/sync`; OHTTP token scope POST for that path.
+- `server/src/ohttp/relay` separate process (`ops/selfhost/nyx-ohttp-relay.service`),
+  `OHTTP_RELAY_TARGET` points to a relay process (not the same app).
+- Web: `ohttpClient` supports POST sync; direct fallback (without OHTTP) remains,
+  recorded in metric `nyx_ohttp_sync_total{mode}`.
 
 ### P4 — PCS kasar
 
-- Rotasi terjadwal sesuai 37.3.6, wiring admin capability, distribusi mailbox.
-- Tes waktu (`GROUP_EPOCH_MAX_AGE` di-inject), tes idempoten.
+- Scheduled rotation according to 37.3.6, wiring admin capability, mailbox distribution.
+- Timing test (`GROUP_EPOCH_MAX_AGE` injected), idempotent test.
 
 ### P5 — Credential verifier skeleton — **DIBATALKAN 2026-11-23**
 
-Parser/verifier, rute, metrik, dan flag allowlist dihapus; lihat §37.3.5 dan
+Removed parser/verifier, routes, metrics, and allowlist flags; see §37.3.5 and
 `docs/43` §43.15.2 #4.
 
-### P6 — At-rest v2 + custody — **SELESAI (2026-10-25)**
+### P6 — At-rest v2 + custody — **COMPLETE (2026-10-25)**
 
-- ✅ Satu format `ENC2:<keyId>:<nonce||ct>` dengan AAD
+- ✅ One format `ENC2:<keyId>:<nonce||ct>` with AAD
   `NYX_AT_REST_ENV_V2:<keyId>`; key ring `NYX_AT_REST_KEYRING` (JSON,
-  `{active,keys}`) atau `NYX_AT_REST_KEYRING_FILE`, dan `p1` turunan
-  `NYX_AT_REST_PEPPER` selalu dimuat. Format bare base64url (kunci id 0) tidak
-  dibaca lagi (docs/43 §43.3.3).
+`{active,keys}`) or `NYX_AT_REST_KEYRING_FILE`, and the derivative `p1`
+  `NYX_AT_REST_PEPPER` is always loaded. The bare base64url format (key id 0) does not
+  read again (docs/43 §43.3.3).
 - ✅ `utils/keyCustody.ts`: provider `env` / `file` (systemd-creds
-  `--with-key=host`), status di `/api/admin/system-status` (`atRest`, tanpa nilai).
-- ✅ Lookup memakai satu nilai deterministik (`routingCandidates` mengembalikan
-  satu elemen) untuk routing, story, block, dan push subscription. Tidak ada
-  job re-seal; rotasi key ring hanya aman sebelum ada baris ter-seal.
-- ✅ Tes: `atRestSecrets` (format ENC2, AAD, key ring dua slot, key id tak
-  dikenal → null, key ring rusak → throw, format lama ditolak) + `keyCustody`
-  (env menang atas file, file hilang, status tanpa rahasia).
-- ❌ **Tidak** ada re-index blind index (identifier HMAC): HMAC satu arah dan
-  plaintext tidak disimpan server. Ini batas, bukan pekerjaan yang terlewat —
-  jangan jadwalkan rotasi pepper dengan harapan kolom itu berganti.
+`--with-key=host`), state in `/api/admin/system-status` (`atRest`, no value).
+- ✅ Lookup uses one deterministic value (`routingCandidates` returns
+  one element) for routing, story, block, and push subscription. Nothing
+  job re-seal; Key ring rotation is only safe before the line is sealed.
+- ✅ Test: `atRestSecrets` (ENC2 format, AAD, two slot key ring, no key id
+  known → null, broken key ring → throw, old format rejected) + `keyCustody`
+  (env win over file, file lost, state without secret).
+- ❌ **No** re-index blind index (HMAC identifier): one-way HMAC and
+  plaintext is not stored by the server. It's a boundary, not a missed job —
+  don't schedule a pepper rotation in the hope that the column will change.
 
-### P7 — KT v2 read + auditor terpisah + PIR/OHTTP ops — **SELESAI (2026-10-25)**
+### P7 — KT v2 read + separate auditor + PIR/OHTTP ops — **COMPLETE (2026-10-25)**
 
-- ✅ KT v2 baca sudah live di selfhost (`nyx-kt-query-v2` :8089, auditor v2
-  :8088, `KT_QUERY_URL` menunjuk v2); `KT_READ_MODE` + jalur reset pin ada di
-  kode dan sudah diuji di klien (`ktMonitoring`/`keyTransparency`).
-- ✅ Auditor v2 proses terpisah (`ops/systemd/nyx-kt-auditor-v2.service`).
-- ✅ PIR: `bench:pir` dijalankan ulang di mesin ini dan angkanya cocok dengan
-  catatan 2026-10-24 (`docs/35` §35.7) — N=1000 startup 20,6 s, hint 9,39 MB,
-  query ~138 ms / 5,5 KB. Angka ini **bukan** angka produksi dan belum diaudit.
-- ✅ OHTTP relay proses terpisah: `server/src/ohttp/{relay,relayApp}.ts`,
+- ✅ KT v2 read is live on selfhost (`nyx-kt-query-v2` :8089, auditor v2
+  :8088, `KT_QUERY_URL` pointing v2); `KT_READ_MODE` + reset pin line is on
+  code and already tested on the client (`ktMonitoring`/`keyTransparency`).
+- ✅ Auditor v2 separate process (`ops/systemd/nyx-kt-auditor-v2.service`).
+- ✅ PIR: `bench:pir` was rerun on this machine and the numbers matched
+  note 2026-10-24 (`docs/35` §35.7) — N=1000 startup 20.6 s, hint 9.39 MB,
+  query ~138 ms / 5.5 KB. These figures are **not** production figures and have not been audited.
+- ✅ OHTTP separate process relay: `server/src/ohttp/{relay,relayApp}.ts`,
   script `pnpm --filter nyx-server run relay`, unit
-  `ops/systemd/nyx-ohttp-relay.service`, `OHTTP_RELAY_EXTERNAL=1` membuat API
-  berhenti memasang `/relay`. Ditegakkan saat boot: target non-loopback ditolak
-  (bukan open proxy), `OHTTP_TOKEN_MODE=off` ditolak (relay tanpa sesi/DB),
-  header klien dibuang (cookie/authorization/x-forwarded-for/UA). Tes:
-  `tests/ohttpRelay.test.ts` (6 kasus) + relay nyata dijalankan & di-curl.
-- ❌ Yang tetap terbuka: relay dan API masih satu host pada konfigurasi default,
-  jadi pemisahan jaringan belum ada; PIR tetap default mati sampai ada audit dan
-  angka host produksi (lihat `docs/35` §35.11 #3).
+`ops/systemd/nyx-ohttp-relay.service`, `OHTTP_RELAY_EXTERNAL=1` created API
+  stop installing `/relay`. Enforced on boot: non-loopback targets rejected
+  (not open proxy), `OHTTP_TOKEN_MODE=off` rejected (relay without session/DB),
+  client headers are discarded (cookie/authorization/x-forwarded-for/UA). Test:
+  `tests/ohttpRelay.test.ts` (6 cases) + real relay run & curl.
+- ❌ That remains open: relay and API are still one host in the default configuration,
+  so there is no network separation yet; PIR remains default off until there is an audit and
+production host number (see `docs/35` §35.11 #3).
 
-### P8 — Cover traffic lanjutan + ops repo — **SELESAI (2026-10-25)**
+### P8 — Advanced traffic cover + repo ops — **COMPLETE (2026-10-25)**
 
-- ✅ Jitter rilis grup: `utils/releaseJitter.ts` + histogram
-  `nyx_group_release_delay_ms`; opt-in `GROUP_RELEASE_JITTER_MS` (default mati,
-  clip 2000 ms), hanya grup, dijalankan **setelah ACK** di kedua jalur kirim
-  (WT `realtimeHandlers` dan REST `routes/messages.ts`). Padding 8 KB / envelope /
-  header tidak berubah. Tes: `tests/releaseJitter.test.ts` (7 kasus).
-  **Bukan batching** — jitter menyebar satu pesan, tidak menyembunyikan volume.
-- ✅ Ops masuk repo: `ops/nginx/nyx.conf` (+ `README.md`; master `nginx.conf` tetap lokal), `location =
-  /api/ohttp/relay` untuk relay terpisah, unit systemd (termasuk
+- ✅ Group release jitter: `utils/releaseJitter.ts` + histogram
+  `nyx_group_release_delay_ms`; opt-in `GROUP_RELEASE_JITTER_MS` (default off,
+  clip 2000 ms), group only, executed **after ACK** on both send paths
+  (WT `realtimeHandlers` and REST `routes/messages.ts`). Padding 8 KB / envelope /
+  header does not change. Test: `tests/releaseJitter.test.ts` (7 cases).
+  **Not batching** — jitter spreads out a single message, does not hide volume.
+- ✅ Repo login ops: `ops/nginx/nyx.conf` (+`README.md`; master `nginx.conf` remains local), `location= /api/ohttp/relay` for separate relays, systemd units (incl
   `nyx-ohttp-relay` + unit user `ops/systemd/user/`), `scripts/sync-selfhost.sh`
-  (profil `selfhost`/`docker`, dry-run default, `--apply`, `--check` exit 1 saat
-  drift; transformasi path selfhost eksplisit di skrip). `deploy.yml` memasang unit relay bila sudah
-  `enabled` + menjalankan `--check` selfhost sebagai peringatan non-blocking.
-- ✅ Penyelarasan dokumen: `docs/26` §26.8.4 (status implementasi),
+(profile `selfhost`/`docker`, default dry-run, `--apply`, `--check` exit 1 second
+  drift; explicit selfhost path transformation in the script). `deploy.yml` install the relay unit if so
+  `enabled`+ runs `--check` selfhost as a non-blocking alert.
+- ✅ Document alignment: `docs/26` §26.8.4 (implementation status),
   `docs/28` R4 (ENC2 + batas rotasi blind index), `docs/34` header (cutover KT
-  v2 = operasional, bukan flag kode), `docs/35` §35.11 (BRaccoon no-go + angka
+v2 = operational, not code flag), `docs/35` §35.11 (BRaccoon no-go + number
   PIR ulang), `docs/10` §10.17–§10.18.
-- ❌ Tidak dikerjakan (batas yang disadari): sharding/epoch inkremental PIR,
-  pemisahan jaringan relay↔API (masih satu host pada default), dan batching
-  pesan yang benar-benar menyembunyikan volume.
+- ❌ Not worked on (limit aware): PIR incremental sharding/epoch,
+  relay↔API network separation (still one host by default), and batching
+  message that completely hides the volume.
 
-## 37.5 Dampak ke format tersimpan
+## 37.5 Impact on saved formats
 
-- `ENC1:` **tidak diubah**; `ENC2:` ditambahkan sebagai format baru. Semua
-  pembaca mencoba ENC1 → ENC2. **Pembaruan 2026-11-16:** kebijakan versi
-  tunggal (`docs/38`, `docs/43` §43.3) menghapus jalur baca format tanpa
-  key-id; sejak fase D hanya ada satu format `ENC2:<keyId>:<payload>` dengan
-  AAD, sehingga tidak ada lagi pembaca "coba ENC1 → ENC2". Tidak ada perubahan padding 8 KB, envelope
-  XChaCha, atau skema `tempId`.
-- Group token/member token menggantikan `deliveryToken` **di kolom baru**
-  dengan hard cut: tidak ada dual-accept, `deliveryToken` dihapus, dan klien
-  lama kehilangan discovery sampai di-update bersama server.
-- Header `X-Delivery-Tokens` dihapus; sync anonim memakai body
+- `ENC1:` **unchanged**; `ENC2:` added as a new format. All
+reader tries ENC1 → ENC2. **Update 2026-11-16:** version policy single
+(`docs/38`, `docs/43` §43.3) deletes the format read path without key-id; since
+phase D there is only one format `ENC2:<keyId>:<payload>` with AAD, so no more
+"try ENC1 → ENC2" readers. No changes to 8 KB padding, envelope XChaCha, or
+schema `tempId`.
+- Group token/member token replaces `deliveryToken` **in new column**
+  with hard cut: no dual-accept, `deliveryToken` removed, and client
+  lost discovery for a long time until it was updated with the server.
+- Removed header `X-Delivery-Tokens`; anonymous sync using body
   `POST /api/groups/sync`.
 
 ## 37.6 Wiring selfhost (target akhir)
 
-| Proses | Port | Perubahan |
+| Process | Ports | Change |
 |---|---|---|
-| nyx-api | 4000 | route groups baru, mailbox, credential verifier, ENC2 |
-| nyx-ohttp-relay | 4100 (loopback) | **baru**, terpisah dari API |
-| nyx-kt-query-v2 | 8089 baca / 8087 tulis | **baru**, setelah backfill |
-| nyx-kt-auditor-v2 | — | **baru**, proses terpisah |
-| nyx-pir-sidecar | 9470 (loopback) | **baru**, `PIR_ENABLED=1`, unit user `ops/systemd/user/nyx-pir-sidecar.service` (docs/10 §10.19) |
-| existing | 3000/33333/9464-9469/9090/3001 | tidak berubah |
+| nyx-fire | 4000 | new route groups, mailbox, credential verifier, ENC2 |
+| nyx-ohttp-relay | 4100 (loopback) | **new**, separate from API |
+| nyx-kt-query-v2 | 8089 read / 8087 write | **new**, after backfill |
+| nyx-kt-auditor-v2 | — | **new**, separate process |
+| nyx-pear-sidecar | 9470 (loopback) | **new**, `PIR_ENABLED=1`, user unit `ops/systemd/user/nyx-pir-sidecar.service` (docs/10 §10.19) |
+| existing | 3000/33333/9464-9469/9090/3001 | unchanged |
 
-Verifikasi per fase: `systemctl --user status`, `curl` loopback untuk sync
-(tanpa cookie), `psql` untuk memastikan tidak ada `userId` baru di jalur sync,
-`/metrics` untuk metrik baru, lalu E2E grup (chrome + sidecar) untuk P2.
+Verification per phase: `systemctl --user status`, `curl` loopback for sync
+(no cookies), `psql` to ensure there are no new `userId` in the sync path,
+`/metrics` for the new metric, then E2E group (chrome + sidecar) for P2.
 
 ## 37.7 Risiko & rollback
 
-- **Hard cut token**: tidak ada dual-accept; rollback berarti deploy build
-  lama **dan** memulihkan skema/DB (kolom `deliveryToken` sudah dihapus).
-  Deploy web + server bersamaan.
-- **Mailbox**: bila klien lama masih memakai `group:request_key`, server
-  menolak dengan ACK eksplisit (bukan hening) → klien lama harus di-update
-  sebelum server mematikan jalur itu (urutan deploy: web dulu, server kemudian).
-- **ENC2/key ring**: tidak ada job re-seal; jangan rotasi ring selama ada baris
-  ter-seal. Key id yang hilang dari ring = gagal-baca terlihat, bukan silent.
-- **KT v2**: cutover hanya setelah backfill; rollback = `KT_READ_MODE=v1` +
-  reset pin klien.
+- **Hard cut token**: no dual-accept; rollback means deploy build
+  old **and** restore the schema/DB (column `deliveryToken` was deleted).
+  Deploy web + server together.
+- **Mailbox**: if the old client still uses `group:request_key`, the server
+  reject with an explicit ACK (not silent) → the old client must be updated
+  before the server kills that path (deploy order: web first, server later).
+- **ENC2/key ring**: no job re-seal; do not rotate the ring while there is a row
+  sealed. Key ID missing from ring = visible read failure, not silent.
+- **KT v2**: cutover only after backfill; rollback = `KT_READ_MODE=v1` +
+  reset client pin.
 
-## 37.8 Keputusan yang menunggu jawaban
+## 37.8 Decisions awaiting response
 
-Lihat pertanyaan yang menyertai dokumen ini (5 keputusan: PCS, anti-abuse sync,
+See questions accompanying this document (5 decisions: PCS, anti-abuse sync,
 custody, credential, rollout).
 
-## 37.9 Spike BRaccoon (P5) — hasil dan keputusan
+## 37.9 Spike BRaccoon (P5) — result and decision
 
-Status: **selesai dijalankan 2026-10-25**, keputusan **tidak diimplementasikan**.
-Spike berarti evaluasi terbatas + keputusan, bukan kode produksi; tidak ada
-satu baris kripto baru yang ditambahkan karena alasan di §37.9.3.
+Status: **completed 2026-10-25**, decision **not implemented**.
+Spike means limited evaluation + decision, not production code; nothing
+one new crypto line added for reasons in §37.9.3.
 
-### 37.9.1 Yang dievaluasi
+### 37.9.1 What is evaluated
 
 - **BRaccoon** (Hanzlik, Manulis, Mula, Pulval-Dady, Silde, Slamanig —
   ePrint [2026/1084](https://eprint.iacr.org/2026/1084), rev. 2026-09-25):
-  blind signature lattice pertama yang **concurrently secure** dan menghasilkan
-  signature dengan **format serta relasi verifikasi Raccoon** — jadi signature
-  blind dan non-blind bisa hidup di infrastruktur yang sama (persis pola
+The first blind signature lattice that is **concurrently secure** and delivers
+  signature with **format and Raccoon verification relationship** — becomes a signature
+  blind and non-blind can live in the same infrastructure (exact pattern
   "blind signatures from a signature assumption").
-- Konstruksi: blinding di tahap komitmen, hubungan challenge/response dipaksa
-  benar lewat *linearly homomorphic encryption* + NIZK (ZK-LaBRADOR),
-  SHA3-256/SHAKE256. Analisis one-more unforgeability lewat varian
-  `Raccoon*`; protokol yang dipakai tetap memakai rounding.
-- Alternatif yang disebut di `docs/35` Fase 5/6 (blind UOV) tidak dievaluasi
-  lebih dalam: blind UOV belum punya konstruksi concurrently secure yang
-  menghasilkan signature "format biasa", jadi ia bukan pengganti satu-ke-satu.
+- Construction: blinding at the commitment stage, forced challenge/response relationship
+  correct via *linearly homomorphic encryption* + NIZK (ZK-LaBRADOR),
+  SHA3-256/SHAKE256. One-more unforgeability analysis via variance
+  `Raccoon*`; The protocol used still uses rounding.
+- Alternatives mentioned in `docs/35` Phase 5/6 (blind UOV) were not evaluated
+  deeper: blind UOV does not yet have a concurrently secure construction
+  produces a "regular format" signature, so it is not a one-to-one replacement.
 
-### 37.9.2 Angka yang relevan
+### 37.9.2 Relevant figures
 
-Raccoon (skema dasar, implementasi referensi, Intel i7-12700 @2.1 GHz, tanpa
-masking `d=1`) — angka dari halaman resmi Raccoon:
+Raccoon (basic schematic, reference implementation, Intel i7-12700 @2.1 GHz, no
+masking `d=1`) — numbers from the official Raccoon page:
 
 | Level | vk | sk | **signature** | keygen | sign | verify |
 |---|---|---|---|---|---|---|
@@ -402,61 +399,61 @@ masking `d=1`) — angka dari halaman resmi Raccoon:
 | 3 | 3.160 kB | 18.840 kB | **14.544 kB** | 1.5 ms | 3.2 ms | 1.3 ms |
 | 5 | 4.064 kB | 26.016 kB | **20.330 kB** | 2.5 ms | 4.8 ms | 2.2 ms |
 
-BRaccoon: penulis mengestimasi **total komunikasi ≈862 KB** untuk protokol
-issuance dengan hingga 2^32 kueri tanda tangan. Belum ada implementasi publik,
-belum ada test vector yang bisa dijalankan, dan belum ada audit — jadi angka itu
-estimasi penulis, bukan hasil pengukuran kami.
+BRaccoon: authors estimate **total communication ≈862 KB** for the protocol
+issuance with up to 2^32 signature queries. There is no public implementation yet,
+there are no test vectors that can be run yet, and there have been no audits — so that's the number
+the author's estimates, not our measurements.
 
-### 37.9.3 Kenapa belum layak di NYX sekarang
+### 37.9.3 Why isn't it eligible on NYX now
 
-1. **Tidak muat di batas yang sudah frozen.** Batas kontrak biner 8 KiB
-   (parser/verifier dihapus 2026-11-23), envelope cover-traffic 8 KB,
-   item mailbox ≤8 KB, body OHTTP ≤64 KB. Satu signature Raccoon level 1 saja
-   11,5 KB — sudah melewati tiga dari empat batas itu sebelum ada proof apa pun.
-   Menaikkan batas berarti mengubah format frozen + padding, yang justru dilarang.
-2. **Issuance tidak muat satu request.** 862 KB butuh ≥14 request 64 KB, atau
-   jalur non-OHTTP yang membocorkan IP **dan** isi ke gateway — persis yang
-   ingin dihindari OHTTP. Multi-putaran juga membuat state issuance harus
-   disimpan di klien, menambah permukaan baru.
-3. **Tidak ada implementasi.** NIZK proving (LaBRADOR) di WASM belum ada; biaya
-   proving di perangkat kelas menengah tidak bisa diklaim tanpa pengukuran.
-   Menulis lattice/NIZK sendiri dilarang oleh aturan repo, dan menyalin kode
-   riset tanpa audit hanya memindahkan risiko ke pengguna.
-4. **Kompleksitasnya tidak dibayar oleh ancaman yang tersisa.** Setelah P1–P4,
-   grup sudah memakai token ber-epoch + rotasi terjadwal; credential PQ akan
-   menambah unlinkability issuance, bukan menutup kebocoran yang masih terbuka
-   (relay OHTTP masih satu proses, at-rest masih `ENC1:`).
+1. **Does not fit frozen boundaries.** Binary contract limit is 8 KiB
+   (parser/verifier removed 2026-11-23), envelope cover-traffic 8 KB,
+   mailbox item ≤8 KB, OHTTP body ≤64 KB. Just one level 1 Raccoon signature
+   11.5 KB — already passed three of those four limits before there was any proof.
+   Increasing the limit means changing the frozen + padding format, which is actually prohibited.
+2. **Issuance does not fit one request.** 862 KB requires ≥14 requests of 64 KB, or
+   a non-OHTTP path that leaks IP **and** content to the gateway — exactly that
+   want to avoid OHTTP. Multi-turn also makes state issuance mandatory
+   saved in the client, adding new surfaces.
+3. **No implementation.** NIZK proving (LaBRADOR) in WASM does not yet exist; cost
+   Proving in mid-range devices cannot be claimed without measurements.
+   Writing lattice/NIZK itself is prohibited by the repo rules, and copying the code
+   research without audits simply shifts the risk to the user.
+4. **The complexity is not compensated by the remaining threats.** After P1–P4,
+   the group already uses epoch tokens + scheduled rotation; PQ credentials will
+   increasing unlinkability issuance, not closing leaks that are still open
+   (OHTTP relay is still one process, at-rest is still `ENC1:`).
 
-### 37.9.4 Keputusan dan konsekuensinya
+### 37.9.4 Decisions and their consequences
 
-- **Tidak implementasi BRaccoon/blind UOV sekarang.** Rute presentasi dan
-  verifier-nya **dihapus 2026-11-23** (tidak pernah ada issuer/verifier),
-  sehingga tidak ada lagi kontrak fail-closed tanpa pemilik.
-- **Wire format credential tidak diubah.** `sigLen` tetap u16 dan batas 8 KiB,
-  jadi suite PQ kelak bisa masuk tanpa migrasi format bila signature-nya muat.
-- **Yang tidak boleh diklaim:** token grup ber-epoch bukan credential PQ; token
-  Privacy Pass (token acak + komitmen, `docs/43` §43.4.1) hanya bukti anti-abuse
-  untuk sync anonim — **bukan** unforgeability pasca-kuantum, dan
-  unlinkability-nya bergantung pada OHTTP yang belum terpisah prosesnya.
-- **Privacy Pass dipakai (bukan dihapus)**: anti-replay `SET {EX,NX}` (F-01),
-  tanpa issuer key, gate `PP_SYNC_REQUIRED=1` opsional dengan alert
-  `NyxPrivacyPassDenied`. Exception PQ-nya tetap di
+- **No BRaccoon/blind UOV implementation now.** Presentation routes and
+  the verifier **deleted 2026-11-23** (never had an issuer/verifier),
+  so there are no more fail-closed contracts without an owner.
+- **Wire credential format is not changed.** `sigLen` remains u16 and 8 KiB limit,
+  so the PQ suite will be able to enter without format migration if the signature fits.
+- **What should not be claimed:** epoch group tokens that are not PQ credentials; tokens
+  Privacy Pass (random token + commitment, `docs/43` §43.4.1) anti-abuse proof only
+  for anonymous sync — **not** post-quantum unforgeability, and
+  Its unlinkability depends on OHTTP not being a separate process.
+- **Privacy Pass used (not deleted)**: anti-replay `SET {EX,NX}` (F-01),
+  without issuer key, optional gate `PP_SYNC_REQUIRED=1` with alert
+  `NyxPrivacyPassDenied`. Exception PQ remains on
   `scripts/pq-only-exceptions.json` (tier B, gate BRaccoon §37.9.5).
 
-### 37.9.5 Gate untuk membuka kembali (semua wajib)
+### 37.9.5 Gate to reopen (all mandatory)
 
-1. Implementasi referensi yang lolos test vector paper, dipakai sebagai
-   dependensi (bukan ditulis ulang di repo).
-2. Parameter level ≥1 dengan **signature + proof ≤8 KiB**, atau keputusan
-   eksplisit menaikkan `CREDENTIAL_MAX_BYTES` + versi envelope baru (bukan
-   menumpang di `ENC1`/padding 8 KB).
-3. Total komunikasi issuance ≤64 KB (satu body OHTTP) atau jalur multi-putaran
-   dengan state yang teruji dan tetap lewat relay terpisah.
-4. Proving terukur di WASM: issuance p95 ≤2 s pada perangkat kelas menengah,
-   angka dicatat di dokumen ini (bukan "cukup cepat").
-5. Audit eksternal tercakup di paket `docs/36` (bukan hanya paper).
-6. Dual-verify + kill switch (suite lama tetap bisa diverifikasi selama migrasi).
+1. Reference implementations that pass the test vector paper are used as
+   dependencies (not rewritten in the repo).
+2. Parameter level ≥1 with **signature + proof ≤8 KiB**, or decision
+   explicitly raise `CREDENTIAL_MAX_BYTES` + new envelope version (not
+   riding on `ENC1`/padding 8 KB).
+3. Total communication issuance ≤64 KB (one body OHTTP) or multi-turn path
+   with a tested and fixed state via a separate relay.
+4. Proving scalable in WASM: issuance p95 ≤2 s on mid-range devices,
+   numbers are noted in this document (not "fast enough").
+5. External audit is included in the `docs/36` package (not just paper).
+6. Dual-verify + kill switch (old suite can still be verified during migration).
 
-Sampai keenam gate itu terpenuhi, baris `docs/35` Fase 5 "BRaccoon/blind UOV +
-dual verify/kill switch" tetap berstatus **riset**, dan tidak ada kode yang
+Until all six gates are met, line `docs/35` Phase 5 "BRaccoon/blind UOV +
+dual verify/kill switch" remains in **research** status, and there is no code
 mengklaim credential PQ.

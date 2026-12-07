@@ -1,20 +1,20 @@
-# Pass 14 — perbaikan
+# Pass 14 — improvements
 
-| ID | Masalah (file:baris) | Skenario kegagalan | Perbaikan | Bukti |
+| ID | Issue (file:line) | Failure scenarios | Repair | Evidence |
 |---|---|---|---|---|
-| P14-01 | `web/src/lib/linkHistoryExport.ts` (sebelum `presign`), `web/src/lib/historyArchiveSignature.ts` (baru) | `ready` hanya membawa `size`/`digest`/`sealedKey`; tidak ada bukti siapa pembuat arsip. Server/penyimpanan bisa mengarahkan perangkat baru ke blob lain yang ukuran+digest-nya cocok dengan pointer yang dipalsukan. | Perangkat lama menandatangani manifest `domain‖versi‖deviceId penerima‖size‖records‖digest` dengan ML-DSA-65 (`PQ_V2_DOMAINS.HISTORY`). Tanpa kunci identitas V2, arsip tidak dikirim (fail-closed). | `historyArchiveSignature.test.ts` (6 tes: manifest kanonik, tanda tangan sah, tamper digest/size/records/deviceId, kunci lain, domain lain, bentuk rusak). |
-| P14-02 | `web/src/lib/linkHistoryImport.ts` | Impor membuka kunci dan menulis baris tanpa memeriksa pembuat arsip. | Tanda tangan diverifikasi SEBELUM `openArchiveKey`; jumlah catatan hasil impor harus sama dengan `records` yang ditandatangani. | `linkHistory.test.ts` (13 tes lulus, termasuk "mengirim tanda tangan ML-DSA manifest bersama ready"). |
-| P14-03 | `server/src/routes/linkHistory.ts`, `server/src/utils/linkHistory.ts` | `ready` menerima pointer tanpa bukti; sesi mana pun bisa mengaku memakai kunci device lain. | `ready` wajib `records` + `signature` (4412 char) + `signingKeyV2` (2603 char), dan `signingKeyV2` harus byte-identik dengan `Device.signingKeyV2` milik device pengunggah. State ter-seal menyimpan semuanya; `download` mengembalikan `deviceId`, `records`, `signature`, `signerSigningKeyV2`. State lama tanpa tanda tangan dianggap tidak ada. | `server/tests/linkHistory.test.ts` (validasi panjang, field state baru). |
-| P14-04 | `docs/40` §40.6/§40.10.1, `docs/12` | Dokumen menyatakan tanda tangan pembuat "tidak dikerjakan". | Ditulis ulang: manifest + domain `NYX-PQ-HISTORY-V1`, urutan verifikasi, dan residual jujur (server masih bisa menyajikan kunci buatannya sendiri). | Review dokumen. |
+| P14-01 | `web/src/lib/linkHistoryExport.ts` (previously `presign`), `web/src/lib/historyArchiveSignature.ts` (new) | `ready` only carries `size`/`digest`/`sealedKey`; there is no evidence of who created the archive. The server/storage can point the new device to another blob whose size+digest matches the forged pointer. | Older devices sign manifest `domain‖versi‖deviceId penerima‖size‖records‖digest` with ML-DSA-65 (`PQ_V2_DOMAINS.HISTORY`). Without the V2 identity key, the archive is not sent (fail-closed). | `historyArchiveSignature.test.ts` (6 tests: canonical manifest, valid signature, tamper digest/size/records/deviceId, other key, other domain, corrupted form). |
+| P14-02 | `web/src/lib/linkHistoryImport.ts` | Import unlocks and writes lines without checking the archiver. | Signature verified BEFORE `openArchiveKey`; The number of imported records must be equal to the signed `records`. | `linkHistory.test.ts` (13 tests passed, including "send signature ML-DSA manifest with ready"). |
+| P14-03 | `server/src/routes/linkHistory.ts`, `server/src/utils/linkHistory.ts` | `ready` accepts pointers without proof; any session can claim to use another device's key. | `ready` must be `records` + `signature` (4412 char) + `signingKeyV2` (2603 char), and `signingKeyV2` must be byte-identical to the uploading device's `Device.signingKeyV2`. The sealed state keeps it all; `download` returns `deviceId`, `records`, `signature`, `signerSigningKeyV2`. Old states without signatures are considered non-existent. | `server/tests/linkHistory.test.ts` (length validation, new state field). |
+| P14-04 | `docs/40` §40.6/§40.10.1, `docs/12` | The document states the maker's signature is "unworked." | Rewritten: manifest + domain `NYX-PQ-HISTORY-V1`, verification sequence, and honest residual (server can still serve its own generated keys). | Document review. |
 
-## Masih terbuka
+## Still open
 
-- **Ditutup di pass 15**: kunci penanda tangan diikat ke fragmen QR (`#k=`), jadi server tidak bisa menyajikan kunci buatannya sendiri. Lihat `docs/audit/pass-15/40-fixes.md`. Catatan lama di bawah dipertahankan sebagai riwayat.
-- **Anker KT untuk kunci penanda tangan** (tidak dipakai; lihat pass 15): kunci verifikasi masih datang dari
-  server bersama arsip, jadi server jahat bisa menyajikan kunci buatannya
-  sendiri + tanda tangan yang cocok. Opsi: setelah `complete`, perangkat baru
-  membandingkan `signerSigningKeyV2` dengan entri KT akun. Butuh keputusan
-  urutan (login merotasi kunci identitas dan menulis KT baru) dan penanganan
-  saat KT `unavailable`. Rekomendasi: jadikan perbandingan "wajib bila KT
-  tersedia, tandai belum terverifikasi bila tidak", jangan blokir impor.
-- **E2E**: `deviceLinking.spec.ts` belum dijalankan (butuh stack + R2).
+- **Closed at pass 15**: the signing key is tied to a QR fragment (`#k=`), so the server cannot serve its own generated key. See `docs/audit/pass-15/40-fixes.md`. Older records below are preserved as history.
+- **Anker KT for signing key** (not used; see pass 15): verification key still comes from
+  servers share archives, so a malicious server can serve up its crafted keys
+  own + matching signature. Option: after `complete`, new device
+  compares `signerSigningKeyV2` with the account KT entry. Need a decision
+  sequence (login rotates identity key and writes new KT) and handling
+  when KT `unavailable`. Recommendation: make comparison "mandatory when KT
+  available, mark unverified if not", do not block import.
+- **E2E**: `deviceLinking.spec.ts` has not been executed (requires stack + R2).

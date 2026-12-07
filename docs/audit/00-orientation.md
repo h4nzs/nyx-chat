@@ -1,43 +1,43 @@
 # 00 — Orientasi (Phase 0)
 
-> Catatan kerja audit. Status: read-only, tidak ada source yang diubah.
-> Tanggal: 2026-10-31. Commit: `b320c957`.
+> Audit work notes. Status: read-only, no source changed.
+> Date: 2026-10-31. Commit: `b320c957`.
 
-## Komponen (dari `pnpm-workspace.yaml`, `package.json`, docs/01)
+## Component (from `pnpm-workspace.yaml`, `package.json`, docs/01)
 
 | Komponen | Path | Peran | Trust boundary |
 |---|---|---|---|
-| Client PWA | `web/` | React 19 + Vite 8, Zustand, Dexie (IndexedDB), OPFS | **Pemegang kunci & plaintext.** Satu-satunya tempat plaintext ada. |
-| Crypto worker | `web/src/workers/crypto.worker.ts` | libsodium + WASM (ML-KEM-768/X-Wing, ML-DSA-65, XChaCha20-Poly1305, secretstream) | Di dalam browser, tapi thread terpisah; hanya lewat `crypto-worker-proxy.ts`. |
-| Transport worker | `web/src/workers/transport.worker.ts` | WebTransport (QUIC) client | Frame ke sidecar. |
-| API | `server/src` | Express 5, Prisma 7, Redis | **Blind relay.** Tidak boleh punya plaintext/kunci privat. |
-| Sidecar | `server/transport-sidecar` (Rust) | WebTransport server, frame → `nyx:upstream:<op>` | Memverifikasi JWT sendiri lalu meneruskan. |
-| KT log | `server/kt-query` (Go) | LevelDB ML-DSA-65 log, satu proses | Menyimpan kunci publik + proof. |
-| OHTTP relay / PIR | proses terpisah (`nyx-ohttp-relay`, `nyx-pir-sidecar`) | menyembunyikan IP/query pencarian | Loopback. |
-| DB | PostgreSQL | ciphertext + metadata ter-seal/tag | Dianggap bisa di-dump penyerang. |
-| Redis | pub/sub + rate limit + presence | metadata sesi | Dianggap setara dump (docs/28). |
-| R2 | blob terenkripsi | attachment/backup/snapshot | Operator R2 tidak bisa membaca. |
+| PWA Clients | `web/` | React 19 + Vite 8, Zustand, Dexie (IndexedDB), OPFS | **Keyholder & plaintext.** The only place plaintext exists. |
+| Crypto workers | `web/src/workers/crypto.worker.ts` | libsodium + WASM (ML-KEM-768/X-Wing, ML-DSA-65, XChaCha20-Poly1305, secretstream) | In the browser, but separate thread; only via `crypto-worker-proxy.ts`. |
+| Transport workers | `web/src/workers/transport.worker.ts` | WebTransport (QUIC) client | Frame to sidecar. |
+| API | `server/src` | Express 5, Prisma 7, Redis | **Blind relay.** Cannot have plaintext/private key. |
+| Sidecar | `server/transport-sidecar` (Rust) | WebTransport server, frames → `nyx:upstream:<op>` | Verifies the JWT itself then continues. |
+| KT log | `server/kt-query` (Go) | LevelDB ML-DSA-65 logs, one process | Store public key + proof. |
+| OHTTP relay / PIR | separate processes (`nyx-ohttp-relay`, `nyx-pir-sidecar`) | hide IP/search query | Loopback. |
+| DB | PostgreSQL | ciphertext + sealed/tagged metadata | It is considered that it can be dumped by attackers. |
+| Redis | pub/sub + rate limit + presence | session metadata | Considered dump equivalent (docs/28). |
+| R2 | encrypted blob | attachment/backup/snapshot | Operator R2 cannot read. |
 
-## Yang server secara desain TIDAK boleh tahu
+## Which the server by design should NOT know
 
-1. Isi pesan, lampiran, profil, story — ciphertext saja.
-2. Username plaintext — hanya Argon2id client + `HMAC(pepper, hash)`.
-3. Siapa bicara dengan siapa — routing eksplisit dari klien; keanggotaan disimpan sebagai tag/`sealAtRest`.
-4. Kunci privat / master seed / recovery phrase.
-5. IP mentah di DB/Redis — hanya `clientIpTag` (HMAC).
+1. Contents of messages, attachments, profiles, stories — ciphertext only.
+2. Plaintext username — just Argon2id client + `HMAC(pepper, hash)`.
+3. Who talks to whom — explicit routing of clients; membership is saved as tag/`sealAtRest`.
+4. Private key / master seed / recovery phrase.
+5. Raw IP in DB/Redis — only `clientIpTag` (HMAC).
 
-## Batas kepercayaan yang jujur (dari docs, untuk diverifikasi)
+## Honest trust limits (from docs, to be verified)
 
-- Server menyajikan JS → **tidak ada** proteksi terhadap server yang menyajikan bundle jahat (docs/03 §3.7). Ini keterbatasan fundamental, bukan bug.
-- `GET /api/messages/:conversationId` tanpa cek keanggotaan (docs/03 §3.7.1 D2) — trade-off eksplisit.
+- Server serving JS → **no** protection against server serving malicious bundles (docs/03 §3.7). This is a fundamental limitation, not a bug.
+- `GET /api/messages/:conversationId` without membership check (docs/03 §3.7.1 D2) — explicit trade-off.
 - Mailbox `tag` terlihat server (D3).
-- Timing pesan tidak disembunyikan (docs/03 §3.1).
-- Auditor KT = proses terpisah, bukan organisasi terpisah.
+- Message timings are not hidden (docs/03 §3.1).
+- KT auditors = separate process, not separate organization.
 
-## Daftar fitur yang diaudit
+## List of audited features
 
-Registrasi/login/recovery/device-link, 1:1 (DR v1 + SPQR v2), grup (sender key, epoch, mailbox), attachment, story, burner, calls (TURN token), KT v2 verify/monitor/gossip, backup `.nyxbak`, PIR/OHTTP/Privacy Pass, trust tier (PoW/WebAuthn/attestation), rate limiting, observability.
+Registration/login/recovery/device-link, 1:1 (DR v1 + SPQR v2), group (sender key, epoch, mailbox), attachment, story, burner, calls (TURN token), KT v2 verify/monitor/gossip, backup `.nyxbak`, PIR/OHTTP/Privacy Pass, trust tier (PoW/WebAuthn/attestation), rate limiting, observability.
 
 ## Metode
 
-Static review + baseline otomatis (build/tsc/lint/test/audit). E2E **tidak** dijalankan (butuh Postgres+Redis+sidecar+coturn). Lihat `01-baseline.md` untuk yang bisa/tidak bisa dijalankan.
+Static review + automatic baseline (build/tsc/lint/test/audit). E2E **doesn't** run (needs Postgres+Redis+sidecar+coturn). See `01-baseline.md` for what can/cannot be done.

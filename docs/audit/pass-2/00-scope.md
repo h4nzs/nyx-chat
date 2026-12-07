@@ -1,44 +1,44 @@
 # Pass 2 — Cakupan, metode, batasan
 
-Tanggal: 2026-10-31. Basis: `73a5d656` ("fix(audit): tutup temuan otorisasi realtime,
-fail-closed perangkat, dan batas input") di atas `main`.
+Date: 2026-10-31. Base: `73a5d656` ("fix(audit): close realtime authorization findings,
+fail-closed device, and input limit") above `main`.
 
-Laporan pass 1 (`docs/audit/AUDIT_REPORT.md`) dibaca lebih dulu; pass 2 **tidak**
-mengulang temuan yang sudah ada kecuali masih terbuka, dan memprioritaskan:
+Pass report 1 (`docs/audit/AUDIT_REPORT.md`) is read first; pass 2 **no**
+repeat existing findings unless they are still open, and prioritize:
 
-1. verifikasi tiap klaim perbaikan dengan membaca kode yang berubah;
-2. mencari bug baru yang **diperkenalkan** oleh perbaikan itu;
-3. area yang di pass 1 tidak dibaca (`routes/users.ts` penuh, `routes/stories.ts`,
+1. verify each repair claim by reading the changed code;
+2. look for new bugs **introduced** by that fix;
+3. the area in pass 1 is not read (full `routes/users.ts`, `routes/stories.ts`,
    `routes/sessions.ts`, `routes/backup.ts`, `routes/previews.ts`, `routes/callTokens.ts`);
-4. fokus khusus pass ini: **otorisasi di setiap endpoint** (dipilih karena slot
-   fokus di prompt re-run kosong).
+4. specific focus of this pass: **authorization at each endpoint** (chosen because of slot
+   focus at the re-run prompt is empty).
 
 ## Metode
 
-- Diff commit perbaikan dibaca per berkas, lalu **setiap gate** dicocokkan dengan
-  **payload yang benar-benar dikirim klien** (bukan dengan komentar/tests).
-  Ini yang menemukan dua regresi: gate server benar, kontrak klien tidak.
-- Setiap temuan diberi tingkat keyakinan dan bukti `berkas:baris`.
-- Klaim "Verified-OK" pass 1 diperiksa ulang minimal lima yang paling berisiko:
-  otorisasi view-once, gate grup realtime, single-active-device, blind delete,
-  dan derivasi peer.
+- Diff commit fixes are read per file, then **each gate** is matched against
+  **payload that the client actually sent** (not with comments/tests).
+  This found two regressions: the gate server was correct, the client contract was not.
+- Each finding is assigned a confidence and evidence level of `berkas:baris`.
+- Pass 1 "Verified-OK" claims are rechecked at a minimum of the five most at risk:
+  view-once authorization, realtime group gate, single-active-device, blind delete,
+  and peer derivation.
 
-## Yang dijalankan pada pass ini
+## Which is executed on this pass
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | exit 0 |
 | `npx oxlint server/src web/src` | 0 error, 236 warning (`no-unused-vars`) |
-| `pnpm --filter nyx-server run test` | **739 tes, 737 lulus, 0 gagal, 2 skip** (97 s) |
+| `pnpm --filter nyx-server run test` | **739 tests, 737 passes, 0 fails, 2 skips** (97 s) |
 
-## Yang TIDAK dijalankan (batasan yang sama dengan pass 1, ditambah)
+## What is NOT executed (same constraints as pass 1, added)
 
-- Web vitest (tidak ada berkas `web/src` yang berubah sejak pass 1 yang lulus
-  134/134 berkas), E2E Playwright, WebTransport E2E.
-- `cargo test/clippy/audit`, 58 tes Go KT, drill backup/alert/load, fuzz parser,
+- Web vitest (no `web/src` files changed since pass 1 passed
+  134/134 files), E2E Playwright, WebTransport E2E.
+- `cargo test/clippy/audit`, 58 Go KT tests, drill backup/alert/load, fuzz parser,
   DR oracle — butuh Postgres/Redis/sidecar/coturn/toolchain.
-- `pnpm audit --prod`: butuh jaringan. `pnpm-lock.yaml` berubah di commit
-  perbaikan, jadi status 3 advisory pass 1 **belum diverifikasi ulang**.
-- `routes/auth.ts` (1875 baris) tetap hanya di-grep untuk pola token; alur
-  register/login/recovery/PoW tidak dibaca penuh.
-- WASM verifier KT, crate SPQR, dan sidecar Rust tidak diaudit.
+- `pnpm audit --prod`: need network. `pnpm-lock.yaml` changed in commit
+  repair, so status 3 advisory pass 1 **not yet re-verified**.
+- `routes/auth.ts` (1875 lines) fixed grep only for token patterns; flow
+  register/login/recovery/PoW is not fully read.
+- KT verifier WASM, SPQR crate, and Rust sidecars are not audited.

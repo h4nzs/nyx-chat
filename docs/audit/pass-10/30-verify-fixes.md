@@ -1,90 +1,90 @@
-# Pass 10 — Verifikasi fix pass 9 (commit `bfca57c7`)
+# Pass 10 — Verify fix pass 9 (commit `bfca57c7`)
 
-## N9-01 — tag klien relay untuk trafik OHTTP tanpa akun: **TERTUTUP SEBAGIAN**
+## N9-01 — relay client tag for accountless OHTTP traffic: **PARTIALLY CLOSED**
 
-Mekanismenya benar dan teruji:
+The mechanism is true and tested:
 
-- Relay menghitung `HMAC(secret, alamat)` dan mengirimnya bersama token internal
+- The relay calculates `HMAC(secret, alamat)` and sends it along with the internal token
   (`server/src/ohttp/relayApp.ts:112-126`, `server/src/ohttp/clientTag.ts:79-83`);
-  alamat mentah tidak keluar dari proses.
-- Gateway membuang klaim `x-nyx-ohttp-internal` / `x-nyx-ohttp-client-tag` dari
-  **dalam amplop**, lalu memasang nilai relay
-  (`server/src/ohttp/gateway.ts:118-146`); tes `ohttp.test.ts` mengunci ini.
-- API memakai tag itu lebih dulu: `clientRateLimitTag` =
+raw addresses do not exit the process.
+- Gateway dumps claim `x-nyx-ohttp-internal` / `x-nyx-ohttp-client-tag` from
+  **in an envelope**, then install the relay value
+  (`server/src/ohttp/gateway.ts:118-146`); test `ohttp.test.ts` locks this.
+- The API uses that tag first: `clientRateLimitTag` =
   `ohttpRelayClientTag ?? ohttpTokenSubjectTag ?? clientIpTag`
   (`server/src/utils/clientIp.ts:96-98`).
-- Tag tanpa token internal yang sah tidak dipercaya
-  (`clientTag.ts:93-105`) — probe dengan tag palsu tidak menghasilkan bucket.
+- Tags without a valid internal token are not trusted
+  (`clientTag.ts:93-105`) — probes with false tags do not return buckets.
 
-**Yang tidak tertutup:** dua limiter 120/menit lain di jalur yang sama masih
-memakai `req.ip` loopback — `ohttpLimiter` gateway (`routes/ohttp.ts:62-66`) dan
-limiter relay (`relayApp.ts:105-108`). Probe: 140 request dengan dua tag sah →
-429 di #121; 140 `cf-connecting-ip` berbeda di relay → 429 di #121. Jadi
-kegagalan ketersediaan yang menjadi inti N9-01 masih ada, dan batas efektifnya
-(120/menit) lebih ketat daripada bucket 240/menit yang digantikan. Dicatat
-sebagai **N10-02**; spoofing header CF sebagai **N10-03**.
+**Not covered:** two other 120/min limiters on the same line still
+using `req.ip` loopback — `ohttpLimiter` gateway (`routes/ohttp.ts:62-66`) and
+limiter relay (`relayApp.ts:105-108`). Probe: 140 requests with two valid tags →
+429 at #121; 140 `cf-connecting-ip` different in relay → 429 in #121. So
+the availability failures that were at the heart of N9-01 are still present, and the limits of their effectiveness
+(120/min) is tighter than the 240/min bucket it replaces. Noted
+as **N10-02**; spoofing CF header as **N10-03**.
 
-## N9-02 — pin konfigurasi fail-closed: **TERTUTUP, dengan regresi urutan**
+## N9-02 — fail-closed configuration pin: **CLOSED, with sequence regression**
 
-`resolveKtConfigPin` (`web/src/lib/ktConfigPin.ts:147-171`) membedakan empat
-keadaan; `resolveConfig` melempar untuk `unknown-account` dan `unreadable`
-(`ktBundleProof.ts:539-544`), dan hanya menerima config tanpa perbandingan pada
-`empty`. Isolasi per akun tetap: PK `kt-config:<userId>`, logout tidak menghapus,
-`clearKtConfigPin` hanya untuk rotasi/wipe; `ktConfigPinScope.test.ts` lulus
-(termasuk kasus `unknown-account` dan baris rusak).
+`resolveKtConfigPin` (`web/src/lib/ktConfigPin.ts:147-171`) distinguishes four
+circumstances; `resolveConfig` throws for `unknown-account` and `unreadable`
+(`ktBundleProof.ts:539-544`), and only accepts config without comparison on `empty`.
+Fixed per-account isolation: PK `kt-config:<userId>`, logout does not delete,
+`clearKtConfigPin` is for rotation/wipe only; `ktConfigPinScope.test.ts` passed
+(including case `unknown-account` and broken lines).
 
-Regresi: `monitorKeyTransparency` memanggil `resolveConfig` **sebelum**
-memeriksa daftar state (`ktBundleProof.ts:855`), sehingga jalur "belum ada yang
-dimonitor" melempar ketika akun belum terhidrasi — tes `ktMonitoring` yang sudah
-ada gagal (`N10-01`). Fail-closed pada jalur verifikasi itu sendiri tetap benar;
-yang salah adalah urutannya.
+Regression: `monitorKeyTransparency` calls `resolveConfig` **before**
+check the state list (`ktBundleProof.ts:855`), so the path "does not exist yet
+monitored” throws when the account is not yet hydrated — test `ktMonitoring` which is
+there is a failure (`N10-01`). Fail-closed on the verification path itself remains true;
+what's wrong is the order.
 
-## N9-03 — rotasi tanpa lalu lintas v2 tidak menggeser arsip: **SEBAGIAN**
+## N9-03 — rotation without traffic v2 does not shift archives: **PARTIAL**
 
 `sameState` + guard `unchanged` (`web/src/lib/spqrState.ts:322-348`) mencegah
-penulisan ulang bila state aktif **byte-identik** dengan slot 0. Dua tes baru
-lulus untuk kasus itu.
+rewrite if active state is **byte-identical** to slot 0. Two new tests
+pass for that case.
 
-Namun state awal sesi X3DH baru bergantung pada `authKey`, jadi selalu berbeda.
-Probe dengan `spqr.wasm` asli: dua era tanpa pesan menghasilkan state awal
-118 byte yang **tidak sama**, dan arsip berisi **2 slot** — churn yang
-dijelaskan N9-03 tetap terjadi. Tes barunya memakai `stateBytes(1)` dua kali,
-jadi ia menguji keadaan yang tidak dihasilkan alur nyata. Dicatat sebagai
+However the initial state of a new X3DH session depends on `authKey`, so it is always different.
+Probe with original `spqr.wasm`: two messageless epochs generate initial state
+118 bytes are **not the same**, and the archive contains **2 slots** — churn ones
+explained N9-03 still occurs. The new test uses `stateBytes(1)` twice,
+so it tests for states that no real flow produces. Noted as
 **N10-04**.
 
-## Lima klaim "Verified-OK" yang ditantang ulang
+## Five re-challenged "Verified-OK" claims
 
-1. **Allowlist OHTTP hanya target sempit** — bertahan. Seluruh 20 tes
-   `ohttp.test.ts` lulus pada suite server pass ini (satu-satunya kegagalan ada
-   di `ipKey.test.ts`), termasuk pasangan method+path `POST /api/keys/kt/search`
-   dan penolakan `GET`-nya.
-2. **State KT tidak ditulis sebelum verifikasi** — bertahan di
-   `runKtMonitorOnce` (state disimpan setelah `verifyMonitor`); yang rusak adalah
-   pembungkusnya yang melempar sebelum sampai ke sana (N10-01), bukan urutan
+1. **Allowlist OHTTP only narrow targets** — persist. All 20 tests
+   `ohttp.test.ts` passed on this pass server suite (the only failure there
+   in `ipKey.test.ts`), including the method+path pair `POST /api/keys/kt/search`
+   and his `GET` rejection.
+2. **State KT not written before verification** — persist in
+   `runKtMonitorOnce` (state saved after `verifyMonitor`); what is broken is
+   it's the wrapper that throws before it gets there (N10-01), not the sequence
    penulisan state.
-3. **Pin tidak bocor antar akun** — bertahan. `ktConfigPinScope.test.ts` lulus
-   5/5 pada pass ini (pin A tidak terbaca akun B, tanpa id akun tidak ada
+3. **Pins don't leak between accounts** — persist. `ktConfigPinScope.test.ts` passed
+   5/5 on this pass (A's pin can't be read, B's account, no account ID
    baca/tulis).
-4. **Arsip era read-only cukup untuk banyak pesan** — bertahan. Tes
-   `spqrState` lulus; probe pass 9 (40 pesan + urutan terbalik) tidak diulang
-   karena tidak ada perubahan pada jalur baca, dan pass ini menambah bukti
-   bahwa masalahnya hanya churn (N10-04).
-5. **Pengecualian CSRF hanya tanpa cookie sesi** — bertahan.
+4. **Read-only era archives are sufficient for many messages** — survive. Test
+   `spqrState` pass; probe pass 9 (40 messages + reverse order) is not repeated
+   because there is no change in the read path, and this pass adds to the evidence
+   that the problem is just churn (N10-04).
+5. **CSRF exception only without session cookies** — persisted.
    `hasSessionCookie` mencakup `at`/`rt`/`embed_at` (`server/src/app.ts:430-434`)
-   dan pengecualian hanya untuk `/api/pir/query` + `/api/keys/kt/search`
-   (`app.ts:445-452`); jalur ber-cookie tetap melewati `doubleCsrfProtection`.
+and the only exception is `/api/pir/query` + `/api/keys/kt/search`
+   (`app.ts:445-452`); the cookied path still goes through `doubleCsrfProtection`.
 
-## Catatan eksekusi Rust (pertama kali dalam rangkaian audit)
+## Rust execution log (first time in audit series)
 
-`cargo test --offline` di `server/transport-sidecar`:
+`cargo test --offline` in `server/transport-sidecar`:
 
 ```
 19 passed (protocol.rs: framing/CHAFF/HELLO/limit)
  6 passed (main.rs: rotasi & validitas sertifikat lokal)
 ```
 
-Ini menutup sebagian celah cakupan pass 4–9 yang selalu menyatakan "Rust tidak
-dijalankan". `cargo test --offline` untuk `packages/spqr-wasm` juga selesai:
-**0 tes** (satu target, `test result: ok. 0 passed`). Artinya perilaku wrapper
-WASM tetap hanya diuji lewat harness TypeScript terhadap artefak build — bukan
-oleh tes Rust di crate itu sendiri.
+This partially closes the 4–9 pass coverage gap that always said “Rust doesn't
+executed." `cargo test --offline` to `packages/spqr-wasm` also completed:
+**0 tests** (one target, `test result: ok. 0 passed`). This means wrapper behavior
+WASM is still only tested via the TypeScript harness against build artifacts — no
+by Rust tests in the crate itself.

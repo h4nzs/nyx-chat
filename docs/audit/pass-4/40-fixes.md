@@ -1,23 +1,23 @@
 # Pass 4 — Perbaikan
 
-Tanggal: 2026-11-01. Basis temuan: `10-delta.md`, `20-findings.md`,
-`30-sidecar.md`. Tidak ada perubahan protokol wire (frame transport, payload
-E2EE, envelope) — perbaikan ada di validasi jalur tulis, batas baca sidecar, dan
-kelengkapan anchor bukti peserta.
+Date: 2026-11-01. Finding base: `10-delta.md`, `20-findings.md`,
+`30-sidecar.md`. There are no changes to the wire protocol (transport frame, payload
+E2EE, envelope) — improvements are in write path validation, sidecar read limits, and
+completeness of participant evidence anchor.
 
-| ID | Perbaikan | Berkas | Bukti/tes |
+| ID | Repair | File | Proof/test |
 |---|---|---|---|
-| **N4-01** | `POST /api/conversations` kini memvalidasi `initialSession` dengan aturan yang sama dengan guard ratchet lewat `authorizeInitialSessionKeys`: `sessionId` ≤128, cap **500** entri (zod `.refine` + validator), `deviceId` 1–128, `encryptedKey`/`initiatorCiphertext` **base64 standar** ≤8 KB, duplikat digabung, dan **pemilik setiap `deviceId` harus ada di `userIds ∪ pembuat`** (`SESSION_KEY_FOREIGN_DEVICE`); perangkat tak dikenal → `SESSION_KEY_UNKNOWN_DEVICE`; daftar kosong → `400 INITIAL_SESSION_EMPTY`. Penolakan terjadi **di dalam transaksi**, jadi percakapan tidak ikut dibuat dan kuota sandbox dikembalikan (jalur `catch` yang sudah ada). | `server/src/utils/sessionKeyRelayGuard.ts` (`authorizeInitialSessionKeys`), `server/src/routes/conversations.ts`, `server/src/utils/conversationSchemas.ts` | `server/tests/sessionKeyRelayGuard.test.ts` (+4 tes): perangkat pihak ketiga 403 dan tidak ada baris ditulis; perangkat peserta lolos (ciphertext opsional); device hantu/base64 salah/kosong ditolak; cap 500 ditegakkan |
-| **N4-02** | Anchor bukti peserta kini **mencakup pembuat**: `buildInitialSessionForConversation` menambahkan `myId` ke daftar peserta dan memakai `includeSelf: true`, sehingga perangkat pembuat sendiri juga mendapat baris `issuedByServer` — tanpa itu pembuat 1:1 tidak punya bukti apa pun (1:1 tanpa baris keanggotaan, receipt baru ada setelah peer membaca) dan ratchet-nya sendiri akan 403. Rotasi (`ensureAndRatchetSession`) tetap melewati perangkat sendiri karena kunci disimpan lokal. Klaim "sudah dipanggil otomatis" **dikoreksi**: endpoint aman dan siap, tetapi belum ada pemanggil otomatis di UI. | `web/src/utils/crypto.ts` (`sealSessionKeyForParticipants` + `buildInitialSessionForConversation`), `CHANGELOG.md` | `tsc` web 0; suite handshake 17/17 |
-| **N4-03** | Sidecar: jalur **uni** kini berhenti membaca di `FRAME_HEADER_BYTES + MAX_BIDI_PAYLOAD_BYTES + 1` byte (dulu `extend_from_slice` tanpa batas sampai stream ditutup) dan mem-parse dengan `MAX_BIDI_PAYLOAD_BYTES` (dulu `usize::MAX`), jadi payload >32 KB menjadi `TooLarge` dan tidak pernah diteruskan ke `nyx:upstream:*`. Batas memori per stream kini sama dengan jalur bidi. | `server/transport-sidecar/src/main.rs` | `cargo test` sidecar (lihat hasil di commit); jalur datagram dibiarkan memakai QUIC sebagai batas ukuran |
-| **N4-04** | Info, tanpa perubahan kode: tiket URL yang hanya membawa salah satu dari `id`/`deviceId` sengaja diperlakukan seperti tanpa tiket (fail-closed). Dicatat di sini supaya operator yang menerbitkan tiket setengah tidak mengira jalur tiketnya aktif. | — | — |
+| **N4-01** | `POST /api/conversations` now validates `initialSession` with the same rules as guard ratchet via `authorizeInitialSessionKeys`: `sessionId` ≤128, cap **500** entries (zod `.refine` + validator), `deviceId` 1–128, `encryptedKey`/`initiatorCiphertext` **default base64** ≤8 KB, duplicates merged, and **owner of each `deviceId` must be in `userIds ∪ pembuat`** (`SESSION_KEY_FOREIGN_DEVICE`); unknown device → `SESSION_KEY_UNKNOWN_DEVICE`; empty list → `400 INITIAL_SESSION_EMPTY`. The rejection occurs **inside the transaction**, so the conversation is not created and the sandbox quota is returned (existing path `catch`). | `server/src/utils/sessionKeyRelayGuard.ts` (`authorizeInitialSessionKeys`), `server/src/routes/conversations.ts`, `server/src/utils/conversationSchemas.ts` | `server/tests/sessionKeyRelayGuard.test.ts` (+4 tests): third party device 403 and no lines written; participant device passes (optional ciphertext); ghost/base64 device false/empty rejected; 500 cap enforced |
+| **N4-02** | Participant's proof anchor now **includes author**: `buildInitialSessionForConversation` adds `myId` to the participant list and uses `includeSelf: true`, so the author's own device also gets row `issuedByServer` — without it the 1:1 author doesn't have any proof (1:1s have no membership row, the receipt only comes after the peer reads) and the ratchet itself will be 403. The rotation (`ensureAndRatchetSession`) still passes through own device because the key is stored local. Claim "already autodialed" **corrected**: endpoint is secure and ready, but there is no autodialer in the UI yet. | `web/src/utils/crypto.ts` (`sealSessionKeyForParticipants` + `buildInitialSessionForConversation`), `CHANGELOG.md` | `tsc` web 0; handshake suite 17/17 |
+| **N4-03** | Sidecar: **uni** path now stops reading at `FRAME_HEADER_BYTES + MAX_BIDI_PAYLOAD_BYTES + 1` bytes (was `extend_from_slice` indefinitely until stream closed) and parses with `MAX_BIDI_PAYLOAD_BYTES` (was `usize::MAX`), so payload >32 KB becomes `TooLarge` and never passes to `nyx:upstream:*`. Memory limit per stream is now the same as bidi lane. | `server/transport-sidecar/src/main.rs` | `cargo test` sidecar (see results in commit); datagram paths are allowed to use QUIC as the size limit |
+| **N4-04** | Info, no code changes: URL tickets carrying only one of `id`/`deviceId` are intentionally treated as ticketless (fail-closed). It is noted here so that the operator issuing the half ticket does not think the ticket line is active. | — | — |
 
-## Yang masih terbuka (jujur)
+## Which is still open (honest)
 
 | Item | Status |
 |---|---|
-| **F-13** `pnpm audit --prod` | Belum dijalankan (butuh jaringan); klaim pass 2 tetap belum diverifikasi ulang. |
-| **`style-src 'unsafe-inline'`** | Disengaja (blok `<style>` loader). Bukan vektor eksekusi skrip. |
-| **Tiket "setengah" (N4-04)** | Perilaku fail-closed dipertahankan, bukan diubah: menerima tiket tanpa `deviceId` akan membuka jalur auth yang lebih lemah. |
-| **Race single-active-device di sidecar** | Dicatat pass 4 sebagai celah verifikasi (iterasi `DashMap` + `insert` tidak atomik). Tidak diubah di pass ini — butuh keputusan desain, bukan patch mekanis. |
-| **Cakupan** | `routes/auth.ts` penuh, `packages/spqr-wasm`, `spqrRatchet.ts`, WASM KT, dan eksekusi fuzz transport tetap belum diaudit. |
+| **F-13** `pnpm audit --prod` | Not yet running (needs network); Pass 2 claims remain unverified. |
+| **`style-src 'unsafe-inline'`** | Intentional (block `<style>` loader). Not a script execution vector. |
+| **"Half" ticket (N4-04)** | The fail-closed behavior is maintained, not changed: accepting a ticket without `deviceId` opens a weaker auth path. |
+| **Race single-active-device in sidecar** | Note pass 4 as a verification gap (iterations `DashMap` + `insert` are not atomic). Not changed in this pass — it needed a design decision, not a mechanical patch. |
+| **Coverage** | Full `routes/auth.ts`, `packages/spqr-wasm`, `spqrRatchet.ts`, WASM KT, and fuzz transport executions remain unaudited. |

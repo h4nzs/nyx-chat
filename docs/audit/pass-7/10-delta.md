@@ -1,77 +1,77 @@
-# Pass 7 — Laporan delta
+# Pass 7 — Delta report
 
 Basis: `dd1426be`. Pass 1: `AUDIT_REPORT.md`. Pass 2–6: `pass-2/`…`pass-6/`.
-Temuan baru: `20-findings.md`. Verifikasi fokus KT: `30-kt.md`.
+New find: `20-findings.md`. Verify KT focus: `30-kt.md`.
 
-## Ringkasan satu paragraf
+## One paragraph summary
 
-Fix pass 6 **terverifikasi**: `/logout` kini mengirim `force_logout` + `KICK`
-device-scoped lewat planner murni (dan `null` bila `deviceId` tidak diketahui —
-tidak berubah menjadi logout global), id guest Burner memakai UUID penuh, dan
-komentar `isVerified` dikoreksi. Fix pass 5 (`b774116c`) juga terverifikasi.
-Fokus baru — state KT di klien — **fail-closed-nya benar** (state hanya ditulis
-setelah verifikasi; pin konfigurasi menolak kunci pengganti; gossip tidak
-menambah data ke server), tetapi dua kebocoran metadata muncul dari sana:
-kueri KT mengirim `usernameHash` kontak ke server NYX di URL GET (N7-01, Medium),
-dan PK `ktMonitoring` menyimpan search key kontak plaintext sehingga sealing
-nilai tidak melindungi kontak yang dimonitor dari dump IndexedDB (N7-02, Medium).
-Tidak ada temuan Critical/High.
+Fix pass 6 **verified**: `/logout` now sends `force_logout` + `KICK`
+device-scoped via pure planner (and `null` if `deviceId` is unknown —
+does not change to global logout), the Burner guest id uses the full UUID, and
+comment `isVerified` corrected. Fix pass 5 (`b774116c`) is also verified.
+New focus — KT state on the client — **fail-closed is true** (state is only written
+after verification; configuration pin rejects replacement key; gossip doesn't
+adding data to the server), but two metadata leaks emerge from there:
+KT query sends contact `usernameHash` to NYX server at URL GET (N7-01, Medium),
+and PK `ktMonitoring` stores the plaintext contact search key so that it is sealed
+value does not protect monitored contacts from IndexedDB dumps (N7-02, Medium).
+There are no Critical/High findings.
 
-## A. Diperbaiki dan terverifikasi
+## A. Fixed and verified
 
-| ID | Klaim perbaikan | Bukti | Verdict |
+| ID | Claim repairs | Proof | Verdict |
 |---|---|---|---|
-| N6-01 | `/logout` mengirim kick device-scoped, `null` bila `deviceId` tidak ada | `utils/logoutKick.ts` (planner murni), `auth.ts:1461-1505` (`loggedOutDeviceId = stored.deviceId`, kedua emitter menerima `kick.deviceId`), `tests/logoutKick.test.ts` (4 tes: planner + pemasangan) | **Tertutup.** Tidak ada jalur yang mengubah `deviceId` hilang menjadi kick global. |
-| N6-02 | Id guest Burner = UUID penuh | `auth.ts:791-798` (`guest_${crypto.randomUUID()}`, `burner_${crypto.randomUUID()}`), `tests/guestIdEntropy.test.ts` menolak pola lama | **Tertutup.** Prefix tetap → `isEphemeralGuestSubject`/limiter tidak berubah. |
-| N6-03 | `isVerified` bukan bukti perangkat | komentar di `/pow/verify` (`auth.ts:1617-1622`) | **Tertutup sebagai dokumentasi.** |
-| N5-02 | Dokumen `spqrRatchet` menyatakan modul dipakai produksi | commit `b774116c` + diff terverifikasi sebelumnya | **Tertutup.** |
-| N5-03 | Suite SPQR gagal bila WASM hilang | commit `b774116c`, tes baru `HAS_WASM` | **Tertutup.** |
-| N5-04 | Komentar batas uni dikoreksi | commit `b774116c` (`main.rs:803-812`) | **Tertutup sebagai dokumentasi.** |
+| N6-01 | `/logout` sends a device-scoped kick, `null` if `deviceId` does not exist | `utils/logoutKick.ts` (pure planner), `auth.ts:1461-1505` (`loggedOutDeviceId = stored.deviceId`, both emitters accept `kick.deviceId`), `tests/logoutKick.test.ts` (4 tests: planner + installation) | **Closed.** There is no path that converts a `deviceId` loss into a global kick. |
+| N6-02 | Burner guest id = full UUID | `auth.ts:791-798` (`guest_${crypto.randomUUID()}`, `burner_${crypto.randomUUID()}`), `tests/guestIdEntropy.test.ts` rejects old pattern | **Closed.** Fixed prefix → `isEphemeralGuestSubject`/limiter unchanged. |
+| N6-03 | `isVerified` is not device proof | comments on `/pow/verify` (`auth.ts:1617-1622`) | **Closed as documentation.** |
+| N5-02 | Document `spqrRatchet` states the module is used in production | commit `b774116c` + previously verified diff | **Closed.** |
+| N5-03 | SPQR suite fails if WASM is missing | commit `b774116c`, new test `HAS_WASM` | **Closed.** |
+| N5-04 | Uni limit comment corrected | commit `b774116c` (`main.rs:803-812`) | **Closed as documentation.** |
 
-## B. Masih terbuka
+## B. Still open
 
-| ID | Status | Catatan |
+| ID | Status | Notes |
 |---|---|---|
-| N5-01 | **Terbuka** | Pesan v2 lintas-era tanpa arsip braid — keputusan protokol. |
-| N7-04 | **UNVERIFIED** | State KT tidak ter-scope akun; `clearKtStates`/`clearKtConfigPin` tanpa pemanggil. Perlu uji logout→login akun lain. |
-| F-13 | **Tidak diverifikasi** sejak pass 1 | `pnpm audit --prod` butuh jaringan. |
-| CSP `style-src 'unsafe-inline'` | Terbuka, disengaja | Bukan vektor eksekusi skrip. |
-| Race single-active-device sidecar | **Tidak diverifikasi** | Diwarisi pass 4. |
-| Cakupan | Terbuka | WASM KT internal, `metrics.rs` rinci, eksekusi Rust/fuzz/E2E. |
+| N5-01 | **Open** | Cross-era v2 messages without braid archive — protocol decision. |
+| N7-04 | **UNVERIFIED** | State KT is not account scoped; `clearKtStates`/`clearKtConfigPin` no caller. Need to test logout→login another account. |
+| F-13 | **Not verified** since pass 1 | `pnpm audit --prod` needs network. |
+| CSP `style-src 'unsafe-inline'` | Open, deliberate | Not a script execution vector. |
+| Race single-active-device sidecar | **Not verified** | Inherited pass 4. |
+| Coverage | Open | Internal WASM KT, detailed `metrics.rs`, Rust/fuzz/E2E execution. |
 
-## C. Regresi baru
+## C. New regression
 
-Tidak ada. Perubahan `dd1426be` hanya menambah kick pada `/logout` (dengan
-planner yang menolak `deviceId` kosong) dan memperpanjang id guest; tidak ada
-jalur lain yang tersentuh.
+There isn't any. The `dd1426be` change only adds a kick to `/logout` (with
+planner rejecting `deviceId` is empty) and extends guest id; nothing
+other paths are touched.
 
-## D. Temuan baru
+## D. New findings
 
-| ID | Tingkat | Ringkas |
+| ID | Level | Concise |
 |---|---|---|
-| N7-01 | **Medium** (High confidence) | `defaultFetchProof` mengirim `hash = Argon2id(username)` kontak sebagai query GET ke `/api/keys/kt/search` lewat `api()` ber-cookie (bukan OHTTP/PIR). Server/log/proxy dapat merekonstruksi social graph dari rangkaian verifikasi. |
-| N7-02 | **Medium** (High confidence) | PK `ktMonitoring.searchKeyHex` plaintext berisi `0x75||Argon2id(username)`; parameter Argon2id publik + salt statis, jadi dump IndexedDB tanpa masterSeed bisa dicocokkan dengan kandidat username → himpunan kontak yang dimonitor bocor, membatalkan alasan sealing nilai. |
-| N7-03 | Low | Dokumen `ktMonitoring` menyatakan modul belum dipanggil produksi, padahal `App.tsx` menjalankan loop monitor. |
-| N7-04 | UNVERIFIED | `clearKtStates`/`clearKtConfigPin` tidak punya pemanggil; apakah logout biasa menghapus `NyxUnifiedDB` belum dibuktikan. |
+| N7-01 | **Medium** (High confidence) | `defaultFetchProof` sends contact `hash = Argon2id(username)` as a GET query to `/api/keys/kt/search` via `api()` with a cookie (not OHTTP/PIR). The server/log/proxy can reconstruct the social graph from a series of verifications. |
+| N7-02 | **Medium** (High confidence) | PK `ktMonitoring.searchKeyHex` plaintext contains `0x75||Argon2id(username)`; public Argon2id parameters + static salt, so IndexedDB dumps without masterSeed can be matched against username candidates → the set of monitored contacts leaks, invalidating the reason for value sealing. |
+| N7-03 | Low | The `ktMonitoring` document states the module has not been called production, even though `App.tsx` is running a monitor loop. |
+| N7-04 | UNVERIFIED | `clearKtStates`/`clearKtConfigPin` has no caller; whether a regular logout deletes `NyxUnifiedDB` has not been proven. |
 
-## E. Tes & checks pass ini
+## E. Test & checks this pass
 
 - `npx tsc --noEmit` server **exit 0**; web **exit 0**.
 - `npx oxlint server/src web/src`: **0 error**, 230 warning.
-- `pnpm --filter nyx-server run test`: **785 tes, 783 lulus, 0 gagal, 2 skip**
-  (naik 6 dari pass 6 — `logoutKick` + `guestIdEntropy`).
-- `vitest run` 6 berkas KT (`ktMonitoring`, `ktGossip`, `keyTransparencyV2`,
-  `ktBundleProofV2`, `ktConfigPin`, `privacyStatus`): **60 tes, 60 lulus**.
-- Tidak dijalankan: `cargo test`, E2E, `pnpm audit --prod`, tes Go KT, drill, fuzz.
+- `pnpm --filter nyx-server run test`: **785 tests, 783 passes, 0 fails, 2 skips**
+  (up 6 from pass 6 — `logoutKick` + `guestIdEntropy`).
+- `vitest run` 6 KT files (`ktMonitoring`, `ktGossip`, `keyTransparencyV2`,
+  `ktBundleProofV2`, `ktConfigPin`, `privacyStatus`): **60 tests, 60 passes**.
+- Not executed: `cargo test`, E2E, `pnpm audit --prod`, Go KT test, drill, fuzz.
 
-## F. Rekomendasi urutan tindak lanjut
+## F. Recommended follow-up sequence
 
-1. **N7-01** — bungkus kueri KT dengan OHTTP + token scoped (pola
-   `POST /api/pir/query`), atau minimal pindahkan hash ke body POST agar tidak
-   masuk log URL. Ini menyentuh rute, bukan format wire E2EE.
-2. **N7-02** — ganti PK `searchKeyHex` menjadi HMAC ber-masterSeed; simpan search
-   key hanya di nilai ter-seal. Perlu migrasi Dexie (versi baru), bukan
-   perubahan format kripto.
-3. **N7-04** — jalankan uji logout→login akun lain; bila baris bertahan, panggil
-   `clearKtStates` + `clearKtConfigPin` di jalur logout.
-4. **N7-03** — koreksi dokumen; lalu F-13 dan N5-01 sebelum rilis.
+1. **N7-01** — wrap KT query with OHTTP + token scoped (pattern
+   `POST /api/pir/query`), or at least move the hash to the body of the POST so it doesn't
+   log in URL. This touches the route, not the E2EE wire format.
+2. **N7-02** — change PK `searchKeyHex` to HMAC with masterSeed; save search
+   the key is only in sealed value. Need to migrate Dexie (new version), no
+   crypto format change.
+3. **N7-04** — run another account logout→login test; if the line holds, call
+   `clearKtStates` + `clearKtConfigPin` in the logout path.
+4. **N7-03** — document correction; then F-13 and N5-01 before release.

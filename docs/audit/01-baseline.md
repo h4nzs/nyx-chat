@@ -1,48 +1,48 @@
 # 01 — Baseline Otomatis
 
-Dijalankan pada 2026-10-31, Node v26.8.2, pnpm 11.4.0, commit `b320c957`.
-Tidak ada kegagalan yang saya perbaiki (fase read-only) — hanya dicatat.
+Running on 2026-10-31, Node v26.8.2, pnpm 11.4.0, commit `b320c957`.
+There were no failures that I fixed (read-only phase) — they were just logged.
 
 ## 1.1 Install & build
 
-| Langkah | Perintah | Exit | Catatan |
+| Step | Command | Exit | Notes |
 |---|---|---|---|
-| Prisma client | `cd server && npx prisma generate` | 0 | Client sebelumnya **belum ada**; tanpa langkah ini `tsc` server gagal (`PrismaClient` tidak diekspor). Dokumentasi AGENTS sudah menyebut ini — terkonfirmasi. |
-| `@nyx/shared` | `pnpm --filter @nyx/shared run build` | 0 | Wajib sebelum typecheck konsumen (dikonfirmasi). |
-| Build semua | `pnpm -r run build` | **0** | marketing ✓ (32 halaman), server `tsc` ✓, web `tsc -b && vite build` ✓ (1399 modul), postbuild ✓ (IndexNow dilewati tanpa key). |
+| Prisma client | `cd server && npx prisma generate` | 0 | Previous client **not yet available**; without this step `tsc` server fails (`PrismaClient` is not exported). AGENTS documentation already mentions this — confirmed. |
+| `@nyx/shared` | `pnpm --filter @nyx/shared run build` | 0 | Mandatory before consumer typecheck (confirmed). |
+| Build all | `pnpm -r run build` | **0** | marketing ✓ (32 pages), `tsc` server ✓, `tsc -b && vite build` web ✓ (1399 modules), postbuild ✓ (IndexNow skipped without key). |
 
-Catatan build web: peringatan `Module "crypto"/"node:fs" has been externalized for browser compatibility` dari `@hpke/common`, `@cloudflare/blindrsa-ts`, dan `libsodium` — **warning, bukan error**. Tidak saya nilai sebagai bug (build lolos), tetapi menandakan jalur Node di dependensi ikut ter-bundle; layak dicek bila ada perilaku aneh saat runtime (bukan temuan).
+Web build notes: warning `Module "crypto"/"node:fs" has been externalized for browser compatibility` from `@hpke/common`, `@cloudflare/blindrsa-ts`, and `libsodium` — **warning, not error**. I don't consider it a bug (the build passes), but it indicates that the Node path in the dependencies is also bundled; worth checking if there is any strange behavior at runtime (not a finding).
 
-## 1.2 Lint (oxlint, satu-satunya linter)
+## 1.2 Lint (oxlint, the only linter)
 
 `pnpm run lint` → **exit 0**. Web: **190 warning, 0 error**. Server: **45 warning, 0 error**.
 
-Semua warning adalah `no-unused-vars`. CI memblokir pada `error`, jadi baseline hijau. Yang relevan untuk audit (bukan gaya): variabel mati di jalur kripto (`web/src/lib/messagePipeline.ts:350,713,715,818`) — dicatat sebagai F-12.
+All warnings are `no-unused-vars`. CI blocks on `error`, so baseline is green. Relevant for auditing (not style): dead variable in crypto path (`web/src/lib/messagePipeline.ts:350,713,715,818`) — recorded as F-12.
 
-`--report-unused-disable-directives`: tidak ada direktif mati yang dilaporkan pada dua paket yang saya jalankan.
+`--report-unused-disable-directives`: no dead directives reported on the two packages I'm running.
 
-## 1.3 Tes unit
+## 1.3 Unit tests
 
-| Suite | Hasil |
+| Suites | Results |
 |---|---|
-| Server (`node:test` via `tsx`, 92 berkas terdaftar eksplisit) | **711 tes, 709 lulus, 2 skip, 0 gagal**, 118.9 s |
-| Web (`vitest`) | **134 berkas / 1108 tes, semua lulus, exit 0**, 531.3 s |
+| Server (`node:test` via `tsx`, 92 explicit registered files) | **711 tests, 709 passes, 2 skips, 0 fails**, 118.9 s |
+| Web (`vitest`) | **134 files / 1108 tests, all passed, exit 0**, 531.3 s |
 
-Catatan metrik: run pertama terpotong oleh timeout alat (600 s) dan **bukan** kegagalan tes — log tanpa `FAIL`, hanya `[ELIFECYCLE]` akibat proses dihentikan. Run penuh yang dijalankan ulang menyelesaikan **134/134 berkas, 1108/1108 tes**. Durasi 531 s patut diperhatikan untuk CI (lihat `06-tests-docs.md`).
+Metrics note: first run truncated by tool timeout (600 s) and **not** test failure — log without `FAIL`, just `[ELIFECYCLE]` due to process termination. Full rerun completed **134/134 files, 1108/1108 tests**. The duration of 531 s is noteworthy for CI (see `06-tests-docs.md`).
 
-2 tes server yang di-skip tidak saya identifikasi satu per satu.
+I did not identify the 2 test servers that were skipped one by one.
 
-## 1.4 Tes yang tidak dijalankan
+## 1.4 Unexecuted tests
 
 | Suite | Alasan |
 |---|---|
-| Playwright E2E (`--project=chromium`) | Butuh Postgres + Redis + `nyx-server dev` + `nyx-web dev`; tidak tersedia di sesi ini. `call.spec` juga butuh coturn. |
+| Playwright E2E (`--project=chromium`) | Need Postgres + Redis + `nyx-server dev` + `nyx-web dev`; not available in this session. `call.spec` also needs coturn. |
 | `--project=chrome` (WebTransport) | Butuh sidecar Rust + Chrome full build + pinning cert hash. |
-| `cargo test` / `cargo clippy` / `cargo audit` | Toolchain ada (`cargo 1.95.0`) tetapi suite tidak dijalankan dalam audit ini. |
-| `server/kt-query/build.sh test` (58 tes Go) | `go1.27.1` ada; tidak dijalankan. |
-| `scripts/drill-alerts.sh`, `scripts/load/run-relay-load.sh`, `scripts/client-restore-drill.sh`, `scripts/kt-v2-restore-drill.sh` | Butuh Prometheus/pg/k6/waktu; tidak dijalankan. |
-| `tools/dr-oracle -check` | Tidak dijalankan. |
-| Fuzz parser (`fuzz:parsers`, sidecar fuzz) | Tidak dijalankan. |
+| `cargo test` / `cargo clippy` / `cargo audit` | The toolchain exists (`cargo 1.95.0`) but the suite was not executed in this audit. |
+| `server/kt-query/build.sh test` (58 Go tests) | `go1.27.1` exists; not executed. |
+| `scripts/drill-alerts.sh`, `scripts/load/run-relay-load.sh`, `scripts/client-restore-drill.sh`, `scripts/kt-v2-restore-drill.sh` | Need Prometheus/pg/k6/time; not executed. |
+| `tools/dr-oracle -check` | Not executed. |
+| Fuzz parser (`fuzz:parsers`, sidecar fuzz) | Not executed. |
 
 ## 1.5 Dependency audit
 
@@ -54,15 +54,15 @@ Catatan metrik: run pertama terpotong oleh timeout alat (600 s) dan **bukan** ke
 | `i18next-http-backend` | low | <4.0.4 | ≥4.0.4 | `web`, `marketing` |
 | `i18next-http-backend` | low | <4.0.3 | ≥4.0.3 | `web`, `marketing` |
 
-CI menjalankan `pnpm audit --prod`; baseline ini berarti job tersebut **merah** saat ini kecuali ada mekanisme allowlist (tidak saya temukan di `.github/workflows/ci.yml` — tidak saya baca penuh).
+CI runs `pnpm audit --prod`; This baseline means the job is **red** currently unless there is an allowlist mechanism (I didn't find it in `.github/workflows/ci.yml` — I didn't read it fully).
 
-## 1.6 Pemindaian rahasia / debug
+## 1.6 Confidential scanning / debugging
 
-- **`console.log/warn/error`:** banyak dan disengaja (server ops). Yang saya periksa tidak mencetak kunci/plaintext: log memakai `sanitizeForLog()` untuk id, dan `morgan` hanya aktif non-produksi (alasan: query sensitif). Tidak ditemukan `console.log` yang mencetak token/password/private key di jalur yang saya baca.
-- **Rahasia hard-coded:** tidak ditemukan di `server/src` / `web/src` (grep pola key/token tidak menghasilkan nilai literal; `JWT_SECRET`/`CSRF_SECRET`/`NYX_AT_REST_PEPPER` dibaca dari env, dan `getAtRestPepper()` **melempar** di production bila pepper kosong).
-- **`TODO/FIXME/HACK`:** tidak saya hitung/klasifikasi menyeluruh — keterbatasan cakupan.
-- **`.env`:** tidak dibaca (dan tidak bisa — file env dikecualikan dari pembacaan/searce). `.env.example` ada sebagai template.
+- **`console.log/warn/error`:** multiple and intentional (server ops). The one I checked doesn't print the key/plaintext: the log uses `sanitizeForLog()` for the id, and `morgan` is only active in non-production (reason: sensitive query). No `console.log` printed token/password/private key was found in the path I read.
+- **Hard-coded secret:** not found in `server/src` / `web/src` (grep pattern key/token does not return literal values; `JWT_SECRET`/`CSRF_SECRET`/`NYX_AT_REST_PEPPER` is read from env, and `getAtRestPepper()` **throws** in production if pepper is empty).
+- **`TODO/FIXME/HACK`:** I did not calculate/completely classify — limited coverage.
+- **`.env`:** not read (and cannot be — env file excluded from reading/searce). `.env.example` exists as a template.
 
-## 1.7 Ringkas baseline
+## 1.7 Summarize the baseline
 
-Build & lint **hijau**; server test (711) dan web test (1108) **hijau**; `pnpm audit` **merah** karena 3 advisory; E2E/Rust/Go **tidak dijalankan**. Semua ini tercermin di bagian "Scope & limitations" laporan akhir.
+Build & lint **green**; server test (711) and web test (1108) **green**; `pnpm audit` **red** due to 3 advisories; E2E/Rust/Go **not running**. All of this is reflected in the "Scope & limitations" section of the final report.

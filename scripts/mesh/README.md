@@ -1,82 +1,82 @@
 # `scripts/mesh` — pembangkit config WireGuard + nftables
 
-Topologi produksi multi-host (`docs/43` §43.6.4) menghubungkan lima host lewat
-WireGuard `10.44.0.0/24` dengan firewall default-deny. Skrip di sini
-menerjemahkan **dua berkas data** menjadi config per host:
+The multi-host production topology (`docs/43` §43.6.4) connects five hosts via
+WireGuard `10.44.0.0/24` with default firewall-deny. Script here
+translate **two data files** into config per host:
 
-| Berkas | Isi |
+| File | Contents |
 |---|---|
-| `hosts.tsv` | daftar host: alamat WG, IP publik (atau `-` = di belakang NAT), `ListenPort`, port publik TCP/UDP, keterangan |
-| `links.tsv` | siapa boleh menghubungi siapa di atas `wg0`, beserta portnya (matriks `docs/10` §10.1.1) |
-| `gen.sh` | pembangkit; keluarannya `build/mesh/<host>/{wg0.conf,nyx.nft}` |
+| `hosts.tsv` | host list: WG address, public IP (or `-` = behind NAT), `ListenPort`, TCP/UDP public port, description |
+| `links.tsv` | who can contact whom on `wg0`, along with the port (matrix `docs/10` §10.1.1) |
+| `gen.sh` | generator; the output is `build/mesh/<host>/{wg0.conf,nyx.nft}` |
 
-`build/` gitignored, jadi config hasil generate tidak pernah masuk repo — dan
-begitu juga kunci privat.
+`build/` is gitignored, so the generated config never enters the repo — and
+so does the private key.
 
 ## Pakai
 
 ```bash
-bash scripts/mesh/gen.sh                  # placeholder kunci, ke build/mesh/
-bash scripts/mesh/gen.sh --keys           # kunci privat nyata (butuh `wg`)
-bash scripts/mesh/gen.sh --host edge      # satu host saja (distribusi per host)
-bash scripts/mesh/gen.sh --out /tmp/mesh  # direktori lain
+bash scripts/mesh/gen.sh                  # key placeholder, to build/mesh/
+bash scripts/mesh/gen.sh --keys           # real private key (need `wg`)
+bash scripts/mesh/gen.sh --host edge      # one host only (distribution per host)
+bash scripts/mesh/gen.sh --out /tmp/mesh  # another directory
 ```
 
-Setiap `wg0.conf` berisi `[Interface]` host itu dan satu `[Peer]` untuk setiap
-host lain dengan `AllowedIPs = <alamat>/32`. `nyx.nft` adalah tabel `inet nyx`
-lengkap (input policy `drop`, established, loopback, ICMP, handshake WG yang
-dibatasi `ip saddr`, port publik dari `hosts.tsv`, lalu aturan link dari
+Each `wg0.conf` contains that host's `[Interface]` and one `[Peer]` for each
+another host with `AllowedIPs = <alamat>/32`. `nyx.nft` is table `inet nyx`
+complete (input policy `drop`, established, loopback, ICMP, WG handshake
+restricted `ip saddr`, public port from `hosts.tsv`, then link rules from
 `links.tsv`).
 
-## Kunci
+## Key
 
-Tanpa `--keys`, semua kunci adalah placeholder (`REPLACE_WITH_…`) yang sengaja
-tidak bisa dipakai — salah tempel langsung terlihat. Dengan `--keys`, skrip
-memanggil `wg genkey`/`wg pubkey`, menyimpan `build/mesh/keys/<host>.key` (0600),
-dan menulis `build/mesh/pubkeys.txt`. Bagikan **hanya** `pubkeys.txt`; kunci
-privat dipindahkan ke host masing-masing lewat kanal aman (mis. `ssh` +
-`install -m 600`). Skrip tidak mendistribusikan kunci dan tidak menyimpan apa pun
-di git.
+Without `--keys`, all keys are placeholders (`REPLACE_WITH_…`) on purpose
+can't be used — mis-stitching is immediately visible. With `--keys`, script
+calling `wg genkey`/`wg pubkey`, saving `build/mesh/keys/<host>.key` (0600),
+and write `build/mesh/pubkeys.txt`. Share **only** `pubkeys.txt`; key
+private is transferred to the respective host via a secure channel (eg. `ssh` +
+`install -m 600`). The script does not distribute keys and does not store anything
+in git.
 
-Kunci yang sudah ada tidak ditimpa: `--keys` memakai ulang
-`keys/<host>.key`, jadi menjalankan ulang setelah mengubah `links.tsv` aman.
-Menghapus berkas itu = membuat identitas WG baru untuk host tersebut (semua peer
-harus dibangkitkan ulang).
+Existing keys are not overwritten: `--keys` reuses them
+`keys/<host>.key`, so rerunning after changing `links.tsv` is safe.
+Deleting that file = creating a new WG identity for that host (all peers
+must be resurrected).
 
 ## Pasang (manual, per host)
 
 ```bash
 install -m 600 wg0.conf /etc/wireguard/wg0.conf
 systemctl enable --now wg-quick@wg0
-wg show                                # semua peer harus handshake
+wg show                                # all peers must handshake
 
-nft -c -f nyx.nft                      # uji sintaks + isi
-nft -f nyx.nft                         # pasang (mengganti tabel inet nyx)
+nft -c -f nyx.nft                      # test syntax + content
+nft -f nyx.nft                         # install (replace nyx inet table)
 ```
 
-`nyx.nft` memakai idiom `table inet nyx` + `delete table inet nyx` sehingga
-aman dijalankan berulang (sudah diuji), tetapi ia **tidak** menghapus tabel lain
-dan tidak menyentuh `nftables.service`/`iptables`. Aturan `policy drop` pada
-`input` berlaku untuk semua yang tidak tercantum — pastikan sesi SSH Anda lolos
-sebelum memasangnya di host remote, dan pertimbangkan `nft -f` lewat `at`/
-timer dengan rollback.
+`nyx.nft` uses the idiom `table inet nyx` + `delete table inet nyx` so
+safe to run repeatedly (tested), but it **doesn't** delete other tables
+and don't touch `nftables.service`/`iptables`. Rule `policy drop` on
+`input` applies to everything not listed — make sure your SSH session passes
+before installing it on a remote host, and consider `nft -f` via `at`/
+timer with rollback.
 
-## Batasan yang jujur
+## Honest boundaries
 
-- **Host di belakang NAT** (`public_ip = -`) hanya bisa mendial. Skrip
-  memperingatkan link yang tujuannya host NAT, dan peringatan yang sama muncul
-  sebagai komentar di `nyx.nft` host lawan. Mesh dengan lebih dari satu host NAT
-  butuh relay/endpoint perantara — tidak didukung di sini.
-- **Tidak ada sysctl, NAT, atau routing.** Untuk mesh `/32` murni tidak perlu
-  `ip_forward`; kalau kelak ada subnet di belakang host, itu pekerjaan manual.
-- **Tidak memasang apa pun.** `deploy.yml` tidak menyentuh WireGuard/nftables
-  (`docs/10` §10.1) — tetap owner ops.
-- **Port publik di `hosts.tsv` adalah placeholder TEST-NET-3** (RFC 5737). Isi
-  IP nyata sebelum dipakai; skrip tidak memvalidasi bahwa IP itu milik Anda.
-- **`--keys` butuh `wireguard-tools`.** Jalur itu belum dijalankan di repo ini
-  (mesin dev tidak punya `wg`); jalur tanpa kunci dan validasi nft sudah diuji.
+- **Host behind NAT** (`public_ip = -`) can only dial. Script
+  warns the link whose destination is a NAT host, and the same warning appears
+  as a comment on the opposing host's `nyx.nft`. Mesh with more than one NAT host
+  requires relay/intermediate endpoint — not supported here.
+- **No sysctl, NAT, or routing.** For pure `/32` mesh there is no need
+  `ip_forward`; if there is a subnet behind the host, that's manual work.
+- **Not installing anything.** `deploy.yml` does not touch WireGuard/nftables
+  (`docs/10` §10.1) — remains owner ops.
+- **The public port in `hosts.tsv` is a TEST-NET-3** (RFC 5737) placeholder. Contents
+  Real IP before use; the script does not validate that the IP is yours.
+- **`--keys` needs `wireguard-tools`.** That path is not yet executed in this repo
+  (dev machine doesn't have `wg`); keyless path and nft validation already tested.
 
-## Verifikasi
+## Verify
 
 ```bash
 shellcheck scripts/mesh/gen.sh
@@ -84,5 +84,5 @@ bash scripts/mesh/gen.sh --out /tmp/mesh
 unshare -rn sh -c 'nft -c -f /tmp/mesh/core/nyx.nft'   # butuh CAP_NET_ADMIN
 ```
 
-`nft -c` butuh hak root/CAP_NET_ADMIN; `unshare -rn` memberi namespace jaringan
-sendiri tanpa menyentuh firewall host.
+`nft -c` requires root/CAP_NET_ADMIN privileges; `unshare -rn` gives the network namespace
+itself without touching the host's firewall.

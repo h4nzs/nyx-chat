@@ -2,1287 +2,1278 @@
 
 All notable changes to this project will be documented in this file.
 
-## 🔐 Identitas klasik perangkat dihapus: satu identitas PQ (2026-12-04)
+## 🔐 Device classic identity removed: one PQ identity (2026-12-04)
 
-**Satu perangkat kini punya satu identitas: X-Wing untuk KEM dan ML-DSA-65
-untuk tanda tangan.** `Device.publicKey`/`signingKey`/`cryptoVersion`,
-`PreKeyBundle.identityKey`/`key`/`signature`, dan
-`OneTimePreKey.publicKey` hilang dari skema Prisma, kontrak `@nyx/shared`,
-worker, klien, dan server; bundle menjadi
+**One device now has one identity: X-Wing for KEM and ML-DSA-65
+for signature.** `Device.publicKey`/`signingKey`/`cryptoVersion`,
+`PreKeyBundle.identityKey`/`key`/`signature`, and
+`OneTimePreKey.publicKey` is missing from Prisma schema, contract `@nyx/shared`,
+workers, clients, and servers; bundle becomes
 `{pqIdentityKey, signingKeyV2, signedPreKey:{pqKey}}` + OTPK `{keyId,pqKey}`.
-Ikut dibersihkan: aksesor kunci klasik di auth store, `sealForDevice` (kini
-X-Wing murni, tanpa parameter klasik), akar kunci vault (dari private key
-X-Wing), tanda tangan ratchet grup (hanya ML-DSA-65), safety number (kanonik
-1.216 B + 1.952 B), tautan burner 4 bagian tanpa `burnerVersion`, dan
-`classicalPk` pada bundle host burner. Gate `check-pq-only` sekarang 0 berkas
-dengan baseline dan exceptions `{}`; tier `hybrid-v2-identity` dihapus. Catatan
-review keamanan: `docs/audit/pass-19/03-security-review-c.md`.
+Also cleared: classic key accessory in auth store, `sealForDevice` (now
+Pure X-Wing, no classic parameters), root vault key (from private key
+X-Wing), signature ratchet group (ML-DSA-65 only), safety number (canonical
+1.216 B + 1.952 B), 4-section burner link without `burnerVersion`, and
+`classicalPk` in the host burner bundle. Gate `check-pq-only` now has 0 files
+with baseline and exceptions `{}`; tier `hybrid-v2-identity` removed. Note
+security review: `docs/audit/pass-19/03-security-review-c.md`.
 
-## 🪶 Bundle pre-key lebih kecil: `pqSignature` dibuang (2026-12-03)
+## 🪶 Smaller pre-key bundle: `pqSignature` removed (2026-12-03)
 
-**Field tanda tangan yang tidak pernah dibaca jalur v2 dihapus dari DB, kontrak
-`@nyx/shared`, server, dan klien.** `PreKeyBundle.pqSignature` (Ed25519 atas
-`pqKey`) tidak diverifikasi di mana pun sejak X3DH v2: autentikasi bundle
-berpindah ke `signatureV2` (ML-DSA-65 atas seluruh material kunci) dan
-autentikasi handshake ke tanda tangan transkrip. Efeknya satu bundle turun
-±4,4 KB base64url (±30%), dan satu panggilan `crypto_sign_detached` hilang dari
-`web/src/store/auth.ts`. Sisa identitas klasik perangkat (X25519/Ed25519) belum
-dihapus; rencana, peta berkas, dan urutan kerjanya ada di
-`docs/audit/pass-19/00-scope.md` dan `docs/43` §43.4.2.
+**Never read signature fields v2 path removed from DB, contract
+`@nyx/shared`, server, and client.** `PreKeyBundle.pqSignature` (top Ed25519
+`pqKey`) is not verified anywhere since X3DH v2: bundle authentication
+move to `signatureV2` (ML-DSA-65 over all key material) and
+handshake authentication to transcript signature. The effect is that one bundle goes down
+±4.4 KB base64url (±30%), and one `crypto_sign_detached` call missing from
+`web/src/store/auth.ts`. The rest of the classic identity of the device (X25519/Ed25519) is not yet
+deleted; plans, file maps, and work sequences are in
+`docs/audit/pass-19/00-scope.md` and `docs/43` §43.4.2.
 
-## 🧭 PIR dua server: bukti WP8 dan penutupan WP9 (2026-11-10)
+## 🧭 PIR two servers: proof of WP8 and closure of WP9 (2026-11-10)
 
-**Klaim PIR sekarang punya bukti, bukan janji.** Vektor XOR-PIR dipakai bersama
-oleh Node (`server/tests/pirVectors.test.ts`) dan Rust
-(`cross_impl_vectors_match_fixture`) dari satu fixture, dan `web/e2e/pir.spec.ts`
-menjalankan dua sidecar nyata lewat dua relay OHTTP — hit, miss, dan nol
-permintaan ke `/api/users/search` — di job `pir-e2e` (`drills.yml`). `STATUS.md`
-kini mencatat suite `xor-pir-v1` dan rute `/api/pir/:server/{manifest,query}`,
-dan `scripts/check-status.mjs` memverifikasi keduanya terhadap kode. Dokumen yang
-masih menggambarkan PIR satu-server ditandai superseded; fitur tetap default mati.
+**PIR claims now have proof, not promises.** XOR-PIR vectors are shared
+by Node (`server/tests/pirVectors.test.ts`) and Rust
+(`cross_impl_vectors_match_fixture`) from one fixture, and `web/e2e/pir.spec.ts`
+running two real sidecars via two OHTTP relays — hit, miss, and zero
+request to `/api/users/search` — in job `pir-e2e` (`drills.yml`). `STATUS.md`
+now records suite `xor-pir-v1` and route `/api/pir/:server/{manifest,query}`,
+and `scripts/check-status.mjs` verifies both against the code. Documents that
+still depicts single-server PIR marked superseded; the feature remains default off.
 
-## 🔐 KT live, backup/restore, dan a11y ber-sesi terbukti di jalur nyata (2026-11-08)
+## 🔐 KT live, backup/restore, and a11y session proven on real track (2026-11-08)
 
-**Tiga lubang bukti ditutup tanpa melonggarkan gate.** `web/e2e/ktLive.spec.ts`
-menguji jalur KT yang dipakai klien — config ABI 2 + kunci ML-DSA-65, tree head,
-anchor `distinguished`, dan bukti publik `POST /search` — **lulus 1,4 menit**
-terhadap `nyx-kt-query-v2`. `web/e2e/backupRestore.spec.ts` membuat `.nyxbak`
-lewat Settings (magic `NYXB`, unduhan nyata) lalu merestore berkas itu dengan
-recovery phrase yang dibaca dari onboarding — **lulus 2,1 menit** dan masuk
-`mustPass`. `a11y.spec.ts` kini juga memindai Settings ber-sesi; pelanggaran yang
-ditemukan (label select/input, nama tombol swatch, kontras tombol Register dan
-`DefaultAvatar`) diperbaiki di UI, bukan dengan mematikan aturan. Contract test
-HTTP menjadi **8/8** dengan kasus 429. Perbaikan nightly ikut masuk: job contract
-membangun `@nyx/shared/dist`, k6 ephemeral memakai `GENERAL_RATE_LIMIT_MAX`
-(default produksi tetap 300) agar 100 VU satu IP tidak diukur sebagai limiter,
-dan cookie CSRF mengikuti opsi cookie sesi sehingga WebKit di stack http tidak
-lagi menolak double-submit.
+**Three proof holes closed without loosening the gate.** `web/e2e/ktLive.spec.ts`
+test the KT path used by the client — config ABI 2 + ML-DSA-65 key, tree head,
+anchor `distinguished`, and public proof `POST /search` — **1.4 minute pass**
+against `nyx-kt-query-v2`. `web/e2e/backupRestore.spec.ts` makes `.nyxbak`
+via Settings (magic `NYXB`, real download) then restore the file with
+recovery phrase read from onboarding — **pass 2.1 minutes** and log in
+`mustPass`. `a11y.spec.ts` now also scans Session Settings; that violation
+found (select/input label, swatch button name, Register button contrast and
+`DefaultAvatar`) is fixed in the UI, not by turning off the rule. Contract test
+HTTP becomes **8/8** with case 429. Nightly fix comes in: job contract
+build `@nyx/shared/dist`, k6 ephemeral uses `GENERAL_RATE_LIMIT_MAX`
+(production default remains 300) so that 100 VU one IP is not measured as a limiter,
+and CSRF cookies follow the session cookie option so WebKit in the http stack doesn't
+again refused double-submit.
 
-## 🛡️ Sinyal CI bisa dipercaya: coverage ber-lantai, gate tes wajib, drill terjadwal, main terproteksi (2026-11-05)
+## 🛡️ CI signals can be trusted: multi-story coverage, mandatory test gates, scheduled drills, protected play (2026-11-05)
 
-**Nightly dan a11y mengisi celah yang tidak muat di PR.**
-`.github/workflows/nightly.yml` menjalankan fuzz web + framing sidecar 1 jam,
-k6 100 VU di stack ephemeral, smoke Firefox/WebKit, a11y, dan contract test HTTP
-(7 tes: helmet, JSON 400, CSRF 403, body 413, csrf-token, CORS) — tes kontrak
-itu opt-in karena butuh Redis/Postgres, jadi suite unit tetap bebas infra.
-`web/e2e/quarantine.json` + `evaluateQuarantine` memberi karantina flake yang
-kedaluwarsa (owner/reason/expiry; self-test 12/12). Pemindaian axe menemukan
-kontras gagal di Login/Register; **warnanya diperbaiki**, bukan aturannya
-dimatikan. Seam `R2_ENDPOINT` menyiapkan jalur sukses object storage untuk MinIO; jalur
-presign → PUT → HEAD → GET → DELETE kini benar-benar dijalankan (opt-in
-`NYX_R2_SMOKE=1`, lulus 5/5 terhadap `rclone serve s3`), dan job `unit` di CI
-menjalankan `rclone serve s3` versi terpin untuk mengulang jalur yang sama di
-setiap PR (image/binary MinIO sudah tidak didistribusikan gratis).
+**Nightly and a11y fill in gaps that didn't fit in PR.**
+`.github/workflows/nightly.yml` runs web fuzz + sidecar framing 1 hour,
+k6 100 VU on ephemeral stack, smoke Firefox/WebKit, a11y, and contract test HTTP
+(7 tests: helmet, JSON 400, CSRF 403, body 413, csrf-token, CORS) — contract tests
+it's opt-in because it requires Redis/Postgres, so the unit suite remains infra-free.
+`web/e2e/quarantine.json` + `evaluateQuarantine` gives flake quarantine
+expired (owner/reason/expiry; self-test 12/12). Ax scan found
+contrast failed at Login/Register; **the color is fixed**, not the rules
+turned off. Seam `R2_ENDPOINT` sets up the object storage success path for MinIO; path
+presign → PUT → HEAD → GET → DELETE is now actually executed (opt-in
+`NYX_R2_SMOKE=1`, pass 5/5 against `rclone serve s3`), and job `unit` at CI
+run the terpin version of `rclone serve s3` to repeat the same path in
+every PR (image/binary MinIO is no longer distributed free).
 
-**Coverage akhirnya punya arti.** Web memakai `@vitest/coverage-v8` dengan
-**lantai per-glob** (SPQR 90/66, KT 58/46, grup 45/41, privacy 52/56,
-`keychainDb` 30/21, `messagePipeline` 2/3 lines/branches) dan angka global 0
-supaya kenaikan global tidak menutupi modul kritis; server memakai reporter
-native Node lewat `server/scripts/test-coverage.mjs` (lantai 72/78/74 dari
-baseline 77,34/84,65/79,44). `scripts/check-changed-lines.mjs` melaporkan baris
-baru yang tidak teruji pada PR (web saja — Node tidak mengeluarkan lcov) dan
-sengaja masih `continue-on-error` sampai angka global stabil 10 run.
+**Coverage finally has meaning.** Web uses `@vitest/coverage-v8` with
+**per-glob floor** (SPQR 90/66, KT 58/46, group 45/41, privacy 52/56,
+`keychainDb` 30/21, `messagePipeline` 2/3 lines/branches) and global number 0
+so that global increases do not cover critical modules; the server uses a reporter
+native Node via `server/scripts/test-coverage.mjs` (floor 72/78/74 of
+baseline 77.34/84.65/79.44). `scripts/check-changed-lines.mjs` reports row
+new untested on PR (web only — Node doesn't output lcov) and
+deliberately still `continue-on-error` until the global number stabilizes at 10 runs.
 
-**Suite E2E tidak bisa lagi hijau karena tesnya tidak jalan.**
-`web/e2e/required-tests.json` + `web/e2e/verify-required-tests.mjs` membaca
-report JSON Playwright: `minTotal` (suite tidak menyusut), `mustPass` (tes yang
-wajib benar-benar jalan di project itu) dan `allowedSkipReasons` (skip hanya sah
-bila alasannya terdaftar). `--self-test` 12 skenario (8 gate + 4 karantina) membuktikan gate bisa gagal.
+**The E2E suite can no longer be green because the test is not running.**
+`web/e2e/required-tests.json` + `web/e2e/verify-required-tests.mjs` reading
+report JSON Playwright: `minTotal` (non-shrinking suite), `mustPass` (test that
+must actually work on the project) and `allowedSkipReasons` (skip is only valid
+if the reason is listed). `--self-test` 12 scenarios (8 gates + 4 quarantines) prove gates can fail.
 Manifest mencakup auth, profile, security, settings, recovery, deviceLinking,
-transport, chat, grup — 9 tes wajib di chromium, 12 di chrome, `minTotal` 22.
+transport, chat, groups — 9 required tests in chromium, 12 in chrome, `minTotal` 22.
 
-**Flake E2E dibereskan di akarnya, bukan dengan retry.** Logout kini
-membuktikan sesi tercabut sebelum login ulang, dan pembersihan state lokal
-pindah ke halaman yang stabil sehingga navigasi keras `window.location.replace`
-tidak lagi membatalkan `goto()` (`Execution context was destroyed`).
+**E2E flakes are resolved at the root, not by retry.** Log out now
+proving the session was revoked before re-logging in, and cleaning up local state
+move to stable page so navigation is hard `window.location.replace`
+no longer cancels `goto()` (`Execution context was destroyed`).
 
-**PR Dependabot berhenti mati di lockfile.** `dependabot-lockfile.yml`
-meregenerasi `pnpm-lock.yaml` root (`--lockfile-only`) dan mendorongnya ke branch
-PR lewat GitHub App, karena push `GITHUB_TOKEN` tidak memicu CI ulang; CI tetap
-memakai `--frozen-lockfile`.
+**Dependabot PR stops dead on lockfile.** `dependabot-lockfile.yml`
+regenerate the root `pnpm-lock.yaml` (`--lockfile-only`) and push it to the branch
+PR via GitHub App, because pushing `GITHUB_TOKEN` doesn't trigger re-CI; Fixed CI
+using `--frozen-lockfile`.
 
-**Tiga drill pemulihan dijadwalkan** (`drills.yml`, Senin 04:00 UTC): alert
-promtool, pemulihan KT v2 11 langkah, dan restore klien (`.nyxbak` di atas dump
-Postgres nyata, satu-satunya jalur otomatisnya).
+**Three recovery drills scheduled** (`drills.yml`, Monday 04:00 UTC): alert
+promtool, KT v2 11 step recovery, and client restore (`.nyxbak` above dump
+Postgres is real, its only automatic path).
 
-**CI hygiene + `main` terproteksi.** 12 job `ci.yml` punya `timeout-minutes`
-(5–45) dan `concurrency` yang membatalkan run PR yang tersalip (push ke `main`
-tidak pernah dibatalkan). Branch protection aktif dengan **14 required
-contexts** — 12 job `ci.yml` + kedua job CodeQL — `enforce_admins: false`,
-tanpa wajib PR/review, force-push dan penghapusan branch diblokir.
+**CI hygiene + `main` protected.** 12 jobs `ci.yml` have `timeout-minutes`
+(5–45) and `concurrency` which cancels the overtaken PR run (push to `main`
+never cancelled). Branch protection is active with **14 required contexts**
+— 12 jobs `ci.yml` + both jobs CodeQL — `enforce_admins: false`, without
+mandatory PR/review, force-push and deletion of blocked branches.
 
-**Audit pass 12:** N12-01/N12-02 tertutup dan F-13 terverifikasi
+**Audit pass 12:** N12-01/N12-02 closed and F-13 verified
 (`docs/audit/pass-12/10-delta.md`).
 
-## 🧪 CI hijau: privacyPass deterministik, PIR WASM ter-pin, link-history tanpa R2 (2026-11-03)
+## 🧪 Green CI: deterministic privacyPass, pinned PIR WASM, link-history without R2 (2026-11-03)
 
-**`Unit Tests` — tes privacyPass gagal sesekali (1 dari 1136 di CI).** Mock
-issuer menandatangani blinded representative dengan pasangan kunci LAIN. RFC 9474
-menandatangani representative apa adanya (`rsasp1(sk, m)`), dan representative
-hasil blinding dijamin < modulus *issuer* — belum tentu < modulus kunci lain.
-Bila lebih besar, pustaka melempar `signature representative out of range` dari
-DALAM mock; error itu lolos lewat `api()` (bukan jalur verifikasi klien) sehingga
-tes merah dengan pesan pustaka. Mock kini merusak satu byte tanda tangan jujur:
-sama-sama tidak bisa diverifikasi oleh klien, tanpa bergantung keberuntungan
+**`Unit Tests` — privacyPass test fails occasionally (1 in 1136 on CI).** Mock
+The issuer signs the blinded representative with ANOTHER key pair. RFC 9474
+sign representative as is (`rsasp1(sk, m)`), and representative
+blinding results are guaranteed < *issuer* modulus — not necessarily < other key modulus.
+If greater, the library throws `signature representative out of range` from
+IN mock; the error passes through `api()` (not the client verification path) so
+red test with library message. Mock now corrupts one honest signature byte:
+neither can be verified by the client, without relying on luck
 modulus.
 
-**`WASM reproducible` — `pir-client.wasm` tidak reprodusibel.**
-`packages/pir-wasm` satu-satunya paket tanpa `rust-toolchain.toml`, jadi
-`build.sh` memakai toolchain AKTIF milik pemanggil. `stable` dan `1.95.0`
-sama-sama melaporkan `rustc 1.95.0` tetapi membawa build std wasm32 yang berbeda
-(hash `b7379440…` vs `f3a3bd7d…`). Pin ditambahkan (paritas dengan `spqr-wasm` dan
-`keytrans-wasm-v2`), artefak + manifest di-build ulang dari resep ter-pin, dan
-`--verify` hijau dari root kanonik.
+**`WASM reproducible` — `pir-client.wasm` is not reproducible.**
+`packages/pir-wasm` is the only package without `rust-toolchain.toml`, so
+`build.sh` uses the caller's ACTIVE toolchain. `stable` and `1.95.0`
+both report `rustc 1.95.0` but carry different wasm32 std builds
+(hash `b7379440…` vs `f3a3bd7d…`). Pin added (parity with `spqr-wasm` and
+`keytrans-wasm-v2`), artifact + manifest rebuilt from pinned recipe, and
+`--verify` green from the canonical root.
 
-**`E2E` — deviceLinking gagal karena R2 tidak dikonfigurasi.** Presign tanpa
-kredensial R2 menghasilkan 500 dari SDK ("No value provided for input HTTP
-label: Bucket"), yang terbaca seperti bug klien. `POST /history/presign` kini
-menjawab **503 `LINK_HISTORY_UNAVAILABLE`**, `GET /history/limits` menyertakan
-`available`, klien berhenti **sebelum** mengekspor arsip, dan spec menandai
-asersi arsip sebagai dilewati (dengan alasan tertulis) sementara alur tautan QR
-tetap diuji penuh.
+**`E2E` — deviceLinking failed because R2 is not configured.** Presign without
+R2 credentials returns 500 from SDK ("No value provided for HTTP input label:
+Bucket"), which reads like a client bug. `POST /history/presign` now answered
+**503 `LINK_HISTORY_UNAVAILABLE`**, `GET /history/limits` includes
+`available`, client stops **before** exporting archive, and spec flags file
+assertions as skipped (with written reasons) during QR link flow remains fully
+tested.
 
 ## 🛡️ Sidecar WebTransport: single-active-device atomik (2026-11-03)
 
-**Race lama (dicatat pass 4, tidak pernah ditutup).** `main.rs` mencari sesi
-user dengan `sessions.iter()`, menghapusnya, lalu meng-insert sesi baru sebagai
-tiga langkah terpisah. Dua AUTH yang selesai bersamaan bisa sama-sama tidak
-melihat sesi lawan (belum di-insert) sehingga keduanya lolos — kebijakan
-satu-perangkat-aktif bolong justru pada jalur tercepat.
+**Old race (noted pass 4, never closed).** `main.rs` looking for session
+user with `sessions.iter()`, delete it, then insert a new session as
+three separate steps. Two AUTHs that complete at the same time may not be the same
+look at the opponent's session (not yet inserted) so that both pass — policy
+one-active-device perforates precisely on the fastest path.
 
-**Perbaikan.** Registry sesi pindah ke `src/sessions.rs` (`SessionTable`) dengan
-lock per shard user: find+remove+insert menjadi satu blok kritis, jadi AUTH user
-yang sama selalu serial dan sesi terakhir adalah satu-satunya yang hidup.
-Fan-out downstream memakai `matching_prefix()` yang menyalin koneksi lebih dulu,
-sehingga tidak ada kunci DashMap yang dipegang saat mengirim frame. Uji konkuren
-16 AUTH × 50 putaran menuntut tepat satu sesi tersisa dan tepat 15 pemutusan.
+**Fix.** Session registry moved to `src/sessions.rs` (`SessionTable`) with
+lock per shard user: find+remove+insert becomes one critical block, so AUTH user
+the same one is always serial and the last session is the only one alive.
+The downstream fan-out uses `matching_prefix()` which copies the connection first,
+so no DashMap lock is held when sending frames. Concurrent test
+16 AUTH × 50 spins require exactly one remaining session and exactly 15 disconnections.
 
-## 🛠️ Audit pass 12: validator trust proxy fail-closed, perbaikan 426 di-commit (2026-11-03)
+## 🛠️ Audit pass 12: validator trust proxy fail-closed, fix 426 committed (2026-11-03)
 
-**N12-01 — `OHTTP_TRUSTED_PROXIES` menerima CIDR tanpa prefix sebagai `/0`.**
-`Number('')` adalah `0`, jadi entri seperti `10.0.0.0/` atau `fd00::/` dinyatakan
-sah dan berlaku sebagai "percaya semua hop": `CF-Connecting-IP` kiriman klien
-dipakai untuk alamat apa pun, persis lubang yang ditutup N10-02/N10-03. Validator
-kini menolak prefix kosong dan garis miring ganda (`10.0.0.0/8/8` dulu dieksekusi
-sebagai `/8`), dan `proxyMatches` fail-closed untuk entri yang tidak bisa
-diparse. `/0` hanya berlaku bila ditulis eksplisit (`0.0.0.0/0`). Dua asersi baru
-mengunci alasan penolakan dan alamat soket yang dipakai.
+**N12-01 — `OHTTP_TRUSTED_PROXIES` received CIDR without prefix as `/0`.**
+`Number('')` is `0`, so an entry like `10.0.0.0/` or `fd00::/` is expressed
+valid and acts as a "trust all hop": `CF-Connecting-IP` client submission
+used for any address, exactly the hole that is closed N10-02/N10-03. Validator
+now rejects empty prefixes and double slashes (`10.0.0.0/8/8` used to be executed
+as `/8`), and `proxyMatches` fail-closed for entries that cannot be
+parsed. `/0` only applies when written explicitly (`0.0.0.0/0`). Two new assertions
+locks the rejection reason and socket address used.
 
-**N12-02 — perbaikan `clientVersion` hanya di working tree.** `getCsrfToken`
-sekarang melaporkan body `426` ke `clientVersionGate` sebelum melempar, sehingga
-klien terlalu tua melihat layar pembaruan meski permintaan token CSRF sendiri
-yang ditolak; tesnya membedakan jalur CSRF dari mutasi. Kedua berkas di-commit
-sehingga CI pada commit (bukan hanya mesin maintainer) hijau.
+**N12-02 — fix `clientVersion` in working tree only.** `getCsrfToken`
+now reports body `426` to `clientVersionGate` before throwing, so that
+the client is too old to see the update screen despite its own CSRF token request
+the rejected; the test differentiates CSRF pathways from mutations. Both files are committed
+so that CI on commits (not just maintainer machines) is green.
 
-## 🛠️ Audit pass 11: arsip braid aman-default, CIDR IPv6, pesan relay, timeout oracle (2026-11-02)
+## 🛠️ Audit pass 11: default-secure braid archive, IPv6 CIDR, message relay, oracle timeout (2026-11-02)
 
-**N11-01/N11-02 — suite web merah dan default `advanced` yang salah arah.**
-Dua tes arsip era braid menulis state tanpa penanda, sehingga `expected [] to
-have a length of 1`. Akarnya lebih dalam: default `advanced: false` membuat
-pemanggil baru yang lupa menandai diam-diam membuang era lama (kelas bug N5-01).
-Sekarang state dianggap sudah maju **kecuali** pemanggil menulis
-`advanced: false` eksplisit; hanya state awal era tanpa lalu lintas yang boleh
-memakainya, dan tidak ada penulis produksi seperti itu. Fixture arsip kembali
-hijau tanpa melonggarkan asersi, ditambah kasus era tanpa lalu lintas.
+**N11-01/N11-02 — misdirected red and default web suite `advanced`.**
+Two braid era archive tests write state without markers, so `expected [] to have a length of 1`. The root goes deeper: the default `advanced: false` create
+new summoners who forgot to tag silently dumped the old era (bug class N5-01).
+Now the state is considered advanced **unless** the caller writes
+`advanced: false` explicit; only the initial state of the era without traffic is allowed
+wear it, and there is no author of such production. Back archive fixture
+green without relaxing the assertion, plus the case of the no-traffic era.
 
-**N11-03 — `docs/33` mengklaim hasil tes yang merah.** Angka dikoreksi: era
-tanpa lalu lintas menghasilkan nol slot (bukan satu); era yang maju menggeser ke
-`[baru, lama]`. Paragraf merujuk berkas dan kasus tes, bukan ringkasan bebas.
+**N11-03 — `docs/33` claims red test results.** Figures corrected: era
+no traffic results in zero slots (instead of one); the advanced era shifts to
+`[baru, lama]`. Paragraphs refer to files and test cases, not loose summaries.
 
-**N11-04 — peringatan start relay bertentangan dengan selfhost.** Relay mencetak
-saran menyetel `OHTTP_TRUSTED_PROXIES` setiap boot, padahal profil selfhost wajib
-mengosongkannya. Sekarang selfhost mendapat satu baris informasi bahwa nilai
-kosong benar; saran CIDR hanya untuk target gateway non-loopback (Docker).
+**N11-04 — relay start warning conflicting with selfhost.** Relay prints
+suggestion to set `OHTTP_TRUSTED_PROXIES` every boot, even though selfhost profile is mandatory
+empty it. Now selfhost gets one line of information that value
+true empty; CIDR suggestions only for non-loopback gateway targets (Docker).
 
-**N11-05 — CIDR IPv6 diabaikan diam-diam.** `proxyMatches` hanya mendukung
-IPv4, jadi `OHTTP_TRUSTED_PROXIES=fd00::/8` membuat hop nginx tidak dipercaya dan
-semua klien berbagi satu tag tanpa error. CIDR IPv6 kini didukung (perbandingan
-128-bit), dan entri yang tidak bisa diparse dilaporkan per entri saat start
-relay. `.env.example`, unit env example, dan `docs/10` §10.18 diperbarui;
-`verify-boot.sh` §9 tetap menolak CIDR apa pun untuk selfhost.
+**N11-05 — IPv6 CIDR is silently ignored.** `proxyMatches` supports only
+IPv4, so `OHTTP_TRUSTED_PROXIES=fd00::/8` makes the nginx hop untrusted and
+all clients share one tag without errors. IPv6 CIDR is now supported (compare
+128-bit), and unparsable entries are reported per entry at start
+relays. `.env.example`, unit env example, and `docs/10` §10.18 updated;
+`verify-boot.sh` §9 keeps rejecting any CIDR for selfhost.
 
-**N11-06 — interop oracle timeout saat cache Go dingin.** Dua tes
-`x3dhOracleInterop` memakai batas 180 dtk (dulu bawaan 60 dtk) supaya `go run .`
-yang mengompilasi oracle tidak membuat suite tampak merah di mesin bersih.
+**N11-06 — oracle interop timeout when Go cache is cold.** Two tests
+`x3dhOracleInterop` uses a limit of 180 seconds (previously the default was 60 seconds) so that `go run .`
+that compiling oracle doesn't make the suite appear red on a clean machine.
 
-## 🛠️ Audit pass 10: limiter OHTTP per klien, trust header relay, penanda era braid, urutan monitor KT (2026-11-02)
 
-**N10-02 — dua limiter OHTTP lain masih satu bucket.** `ohttpLimiter` gateway
-dan limiter relay sama-sama memakai `req.ip` (loopback untuk gateway, alamat
-nginx untuk relay), jadi 140 klien berbeda tetap kena 429 di request #121.
-Keduanya kini memakai identitas klien: gateway `clientRateLimitTag(req)`, relay
-`HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` — key di memori relay pun bukan
-alamat mentah. Batas 120/menit dan kontrol per klien tetap berlaku.
 
-**N10-03 — `CF-Connecting-IP` dipercaya tanpa syarat.** Relay sekarang memakai
-alamat **soket** lebih dulu dan hanya membaca header itu bila hop langsung ada di
+**N10-02 — two other OHTTP limiters still in one bucket.** `ohttpLimiter` gateway
+and the limiter relay both use `req.ip` (loopback for gateway, address
+nginx for relay), so 140 different clients still get 429 on request #121.
+Both now use the client identity: gateway `clientRateLimitTag(req)`, relay
+`HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` — not even a key in the relay memory
+raw address. The 120/minute limit and per-client controls remain in effect.
+
+**N10-03 — `CF-Connecting-IP` unconditionally trusted.** Relay now wears
+**socket** address first and only reads that header if the immediate hop is on
 `OHTTP_TRUSTED_PROXIES` (CSV alamat/CIDR IPv4; default loopback). nginx menimpa
-header dengan `$remote_addr` hasil `real_ip` di blok relay dan `/api`, sehingga
-klien yang menjangkau origin langsung tidak bisa memilih tag/bucket sendiri.
-Deployment nginx-di-container wajib mengisi `OHTTP_TRUSTED_PROXIES`.
+header with `$remote_addr` results in `real_ip` in the relay block and `/api`, so
+clients that reach the origin directly cannot select their own tags/buckets.
+The nginx-in-container deployment must fill in `OHTTP_TRUSTED_PROXIES`.
 
-**N10-04 — arsip era braid hanya mengenali state byte-identik.** State awal sesi
-X3DH baru selalu berbeda, jadi dua era tanpa pesan tetap memakan dua slot.
-Baris state kini menyimpan penanda `advanced` yang hanya disetel langkah ratchet
-nyata; rotasi mengarsipkan **hanya** era yang pernah maju. Baris lama tanpa
+**N10-04 — braid era archive only recognizes byte-identical states.** Session start state
+The new X3DH is always different, so two eras without messages still take up two slots.
+The state line now holds a marker `advanced` that only has ratchet stroke set
+real; rotation archives **only** eras that were ever advanced. Long line without
 penanda dianggap pernah maju.
 
-**N10-01 — monitor KT melempar sebelum tahu ada pekerjaan.** Regresi dari pin
-fail-closed N9-02: `monitorKeyTransparency` meresolusi config sebelum memeriksa
-daun state, sehingga tick saat akun belum terhidrasi selalu error. Sekarang
-perencanaan (`planKtMonitor`) dijalankan lebih dulu dan tanpa state siap
-hasilnya `{checked:0}` tanpa membaca config; fail-closed pada jalur verifikasi
-tidak berubah.
+**N10-01 — KT monitor throws before knowing there is work.** Regression from pin
+fail-closed N9-02: `monitorKeyTransparency` resolves config before checking
+state leaf, so ticks when the account has not been hydrated always have an error. Now
+planning (`planKtMonitor`) is executed first and without a ready state
+result is `{checked:0}` without reading config; fail-closed on the verification path
+unchanged.
 
-**N10-05 — suite server merah.** Tes wiring `ipKey` kembali menegaskan nama
-keyGenerator yang benar (`clientRateLimitTag`), tanpa melonggarkan asersi lain.
+**N10-05 — red server suite.** Test wiring `ipKey` again confirmed the name
+correct keyGenerator (`clientRateLimitTag`), without relaxing other assertions.
 
 ## 🚦 Tiga penutupan audit pass 9: bucket OHTTP anonim, pin KT fail-closed, arsip braid (2026-11-02)
 
-**N9-01 — bukti KT anonim berbagi satu bucket.** Jalur `POST /api/keys/kt/search`
-sengaja tanpa token (N7-01), jadi limiter jatuh ke `req.ip` = `127.0.0.1` untuk
-semua pengguna OHTTP: dua klien wajar sudah cukup menghabiskan 240/menit, dan
-efeknya (backoff + `unavailable`) menghentikan verifikasi untuk semua orang.
-Sekarang relay — satu-satunya pihak yang melihat alamat klien — mengirim
-`HMAC(OHTTP_INTERNAL_TOKEN, alamat)` di header internal; gateway membuang klaim
-header itu dari dalam amplop dan memasang nilai relay; API memakai tag itu setelah
-di-pepper lagi. Tag tanpa token internal yang sah tidak dipercaya, jadi tidak bisa
-dikarang. Statusnya terekspos sebagai `nyx_ohttp_client_tag_total{status}`
-(`tagged`/`untagged`/`untrusted`/`no-token`), supaya operasi tanpa
-`OHTTP_INTERNAL_TOKEN` terlihat di Prometheus — bukan hanya sebagai `unavailable`
-+ backoff di klien. Alert `NyxOhttpClientTagMissing` menyala bila lebih dari
-separuh request gateway tidak bertag selama 10 menit, dengan kasus firing dan
-dua kasus tidak-menyala di drill `ops/prometheus/tests.yml`. `OHTTP_INTERNAL_TOKEN` kini juga berarti pada
-`OHTTP_TOKEN_MODE=on` (harus sama di API dan relay).
+**N9-01 — anonymous KT proof shares one bucket.** Path `POST /api/keys/kt/search`
+accidentally without a token (N7-01), so the limiter falls to `req.ip` = `127.0.0.1` for
+all OHTTP users: two reasonable clients is enough to spend 240/minute, and
+the effect (backoff + `unavailable`) stops verification for everyone.
+Now the relay — the only party that sees the client's address — sends
+`HMAC(OHTTP_INTERNAL_TOKEN, alamat)` in internal header; the gateway discards the claim
+header it from inside the envelope and set the relay value; The API uses that tag after
+peppered again. Tags without a valid internal token are not trusted, so they can't
+made up. The status is exposed as `nyx_ohttp_client_tag_total{status}`
+(`tagged`/`untagged`/`untrusted`/`no-token`), so that operation without
+`OHTTP_INTERNAL_TOKEN` is visible in Prometheus — not just as `unavailable`
++ backoff in the client. Alert `NyxOhttpClientTagMissing` lights up if more than
+half of the gateway requests were tagged for 10 minutes, with cases of firing and
+two no-light cases in drill `ops/prometheus/tests.yml`. `OHTTP_INTERNAL_TOKEN` now also means on
+`OHTTP_TOKEN_MODE=on` (must be the same in API and relay).
 
-**N9-02 — pin KT "tidak ada" vs "akun tidak diketahui".** `resolveKtConfigPin`
-membedakan `pin`/`empty`/`unknown-account`/`unreadable`; dua yang terakhir
-**fail-closed** (`unavailable`), bukan diterima sebagai TOFU. Jendela
-logout/hidrasi tidak lagi mematikan TOFU untuk satu sesi verifikasi.
+**N9-02 — KT pin "none" vs "unknown account".** `resolveKtConfigPin`
+differentiate `pin`/`empty`/`unknown-account`/`unreadable`; the last two
+**fail-closed** (`unavailable`), not accepted as TOFU. Window
+logout/hydration no longer turns off TOFU for a single verification session.
 
-**N9-03 — churn arsip era braid.** Rotasi sesi yang tidak menghasilkan pesan v2
-tidak lagi menggeser arsip tiga slot; era yang masih dibutuhkan tidak terbuang
-oleh handshake ulang, sehingga "tiga era terakhir" benar-benar tiga era.
+**N9-03 — braid era archive churn.** Session rotation that does not produce v2 messages
+no longer shifts archives three slots; the era that is still needed is not wasted
+by repeated handshake, so the "last three eras" are really three eras.
 
-Dokumentasi: `docs/10` §10.18, `docs/33` §33.8, `docs/34` §34.7, ringkasan
-perbaikan di `docs/audit/pass-9/40-fixes.md`.
+Documentation: `docs/10` §10.18, `docs/33` §33.8, `docs/34` §34.7, summary
+fixed in `docs/audit/pass-9/40-fixes.md`.
 
-## 🕵️ Bukti Key Transparency diambil tanpa akun (2026-11-02, audit N7-01)
+## 🕵️ Proof of Key Transparency taken without account (2026-11-02, audit N7-01)
 
-Pass 7 memindahkan hash kontak dari URL ke body, tetapi server tetap menerima
-pasangan "akun X meminta hash Y" karena route masih membaca sesi cookie. Selama
-itu terjadi, rekonstruksi social graph oleh server tidak bisa diputus dengan
-perubahan transport apa pun.
+Pass 7 moves the contact hash from the URL to the body, but the server still accepts
+pair "account X requested Y hash" because the route is still reading the session cookie. During
+If that happens, the reconstruction of the social graph by the server cannot be interrupted
+any transport changes.
 
-Sekarang `POST /api/keys/kt/search` **tidak lagi memerlukan autentikasi**, dan
-klien mengambil bukti dengan `credentials: 'omit'` (tanpa cookie, tanpa header
-Authorization, tanpa CSRF) — juga tanpa token di dalam amplop OHTTP
-(`withToken: false`). Bukti log KT adalah data publik; yang dilindungi adalah
-ketertarikan akun terhadap hash tertentu, dan server tidak lagi menerima akun
-itu sama sekali. Route monitor/config/head/distinguished tetap terautentikasi
-karena bukan pencarian kontak, dan GET search lama (hash di URL) tetap untuk
-klien lama.
+Now `POST /api/keys/kt/search` **no longer requires authentication**, and
+client fetches proof with `credentials: 'omit'` (no cookie, no header
+Authorization, no CSRF) — also no token in the OHTTP envelope
+(`withToken: false`). KT log evidence is public data; what is protected is
+the account's interest in a particular hash, and the server no longer accepts the account
+that's totally it. Route monitor/config/head/distinguished remains authenticated
+because it's not a contact search, and the old GET search (hash in URL) remains for
+old client.
 
-Penyalahgunaan dibatasi limiter khusus `ktProofLimiter` (240/menit per IP, store
-`rl:ktproof:` terpisah dari bucket group sync/PIR) plus limiter relay. Batas yang
-tetap ada dan didokumentasikan di `docs/34` §34.7: tanpa OHTTP server masih
-melihat IP peminta, dan request anonim lewat OHTTP berbagi satu bucket loopback.
+Abuse is limited by a special limiter `ktProofLimiter` (240/minute per IP, store
+`rl:ktproof:` separate from bucket group sync/PIR) plus limiter relay. That's the limit
+persists and is documented in `docs/34` §34.7: without OHTTP the server still viewing
+the requester's IP, and anonymous requests via OHTTP share one loopback bucket.
 
-## 🔁 Arsip era braid SPQR: pesan v2 lintas sesi tetap bisa dibuka (2026-11-02, audit N5-01)
+## 🔁 SPQR braid era archive: cross-session v2 messages can still be opened (2026-11-02, audit N5-01)
 
-Jalur v1 menyelamatkan pesan dari era sesi lama lewat tiga slot arsip; jalur v2
-tidak punya padanannya. `spqrState` hanya menyimpan satu baris per percakapan
-dan baris itu dihapus saat sesi X3DH baru lahir, sehingga pesan v2 yang tertunda
-(peer offline, transport putus) lalu melewati rotasi sesi menjadi tidak terbaca
+The v1 line saves messages from old session times via three archive slots; line v2
+has no equivalent. `spqrState` only stores one line per conversation
+and that line is removed when a new X3DH session is born, resulting in pending v2 messages
+(peer offline, transport disconnected) then going through session rotation becomes unreadable
 permanen.
 
-Sekarang rotasi sesi **mengarsipkan** state braid lebih dulu
-(`rotateSpqrStateForNewSession`): baris aktif digeser ke `#era_0..2` (FIFO tiga
-slot, ter-seal `ENC1:`), baru dihapus. Pembaca mencoba era sekarang dulu, lalu
-setiap era arsip; arsip tidak pernah dipromosikan dan tidak disimpan maju supaya
-braid era sekarang tidak terputar balik. Dua titik sesi baru (pengirim dan
-penerima) memakai rotate, bukan delete. Dikunci `spqrState.test.ts` dan
-`spqrEraArchive.test.ts` dengan modul WASM sungguhan (dua era X3DH, key harus
-cocok, baris aktif tidak berubah). Detail: `docs/33` §33.8.
+Now rotate the **archive** state braid sessions first
+(`rotateSpqrStateForNewSession`): active row is shifted to `#era_0..2` (FIFO three
+slot, sealed `ENC1:`), just removed. Readers try the current era first, then
+every archival era; Archives are never promoted and are not kept in order
+Braids in today's era are not reversed. Two new session points (sender and
+recipient) uses rotate, not delete. Locked `spqrState.test.ts` and
+`spqrEraArchive.test.ts` with real WASM module (two X3DH era, key must
+matches, active row does not change). Details: `docs/33` §33.8.
 
-## 🔑 State KT pulih setelah KDF-nya melempar; OHTTP punya bucket per akun; pin TOFU bertahan lintas sesi (2026-11-02, audit pass 8)
+## 🔑 State KT recovers after his KDF throw; OHTTP has buckets per account; TOFU pins persist across sessions (2026-11-02, audit pass 8)
 
-Pass 8 memverifikasi fix pass 7 dengan **menjalankan** panggilan library, bukan
-membaca tipe — dan menemukan bahwa perbaikan keamanan itu justru mematikan
-Key Transparency di klien:
+Pass 8 verifies pass 7's fix by **executing** the library call, not just
+reading the type — and discovered that the security fix had actually broken
+Key Transparency in clients:
 
-- **N8-01 (High) — `deriveKtSearchIndexKey` selalu melempar.** Ia memanggil
-  `crypto_kdf_derive_from_key` dengan bentuk API C (menulis ke buffer keluaran),
-  padahal binding JS mengembalikan `Uint8Array` dan argumen pertamanya panjang →
-  `TypeError: subkey_len must be an unsigned integer`. Akibatnya `saveKtState`
-  reject sebelum `put`: tidak ada anchor monitoring, tidak ada deteksi rotasi,
-  dan setiap verifikasi kontak menjadi `unavailable`. Tes hijau karena fungsi
-  yang rusak di-mock. Kini memakai bentuk JS yang benar; tes baru memanggil
-  libsodium **asli**.
-- **N8-02 (Medium) — semua trafik OHTTP berbagi satu bucket 300/15 menit.**
-  Gateway meneruskan lewat loopback sehingga `req.ip` = `127.0.0.1` untuk semua
-  pengguna; satu klien yang memverifikasi banyak kontak bisa memblokir pengguna
-  OHTTP lain (termasuk group sync). Limiter umum kini memakai subjek token OHTTP
-  yang sudah bertanda tangan → satu akun satu bucket, sementara trafik non-OHTTP
-  tetap per IP dan tag tetap HMAC pepper (tanpa userId/IP mentah di Redis).
-- **N8-03 (Low) — logout menghapus pin konfigurasi KT.** Perlindungan TOFU turun
-  jadi per-sesi: server bisa menukar `signatureKey` di sela logout→login tanpa
-  terdeteksi. Pin kini ber-PK per akun dan **tidak** dihapus saat logout, jadi
-  isolasi lintas-akun tetap terjaga tanpa kehilangan kontinuitas.
-- **N8-04 (Low) — fallback OHTTP mengirim ulang semua non-2xx.** `404
-  KT_NOT_FOUND` (jawaban sah) diperlakukan sebagai kegagalan, sehingga hash
-  kontak yang belum terdaftar tetap sampai ke server lewat cookie. Fallback kini
-  hanya untuk gangguan transport/5xx; 4xx fail-closed + log struktur
+- **N8-01 (High) — `deriveKtSearchIndexKey` always throws.** It calls
+`crypto_kdf_derive_from_key` with API C form (writing to output buffer), even
+though the JS binding returns `Uint8Array` and its first argument is too long →
+`TypeError: subkey_len must be an unsigned integer`. As a result `saveKtState`
+rejected before `put`: no anchor monitoring, no rotation detection, and each contact
+verification became `unavailable`. The test stayed green because the broken function was
+mocked. Now using the correct JS form; the new test calls libsodium **original**.
+- **N8-02 (Medium) — all OHTTP traffic shares one 300/15 minute bucket.**
+  The gateway continues via loopback so that `req.ip` = `127.0.0.1` for all
+  user; one client verifying many contacts could block a user
+  Other OHTTP (including group sync). General limiters now use OHTTP token subjects
+  those who have signed → one account one bucket, while non-OHTTP traffic
+  fixed per IP and fixed HMAC pepper tags (no raw userId/IP in Redis).
+- **N8-03 (Low) — logout clears KT configuration pins.** TOFU protection is down
+  so per-session: the server can swap `signatureKey` between logout→login without
+  detected. Pins are now PKed per account and **not** deleted when logged out, so
+  cross-account isolation is maintained without loss of continuity.
+- **N8-04 (Low) — OHTTP fallback resends all non-2xx.** `404 KT_NOT_FOUND` (valid answer) is treated as a failure, so it is hashed
+  Unregistered contacts still reach the server via cookies. Fallback now
+  only for transport/5xx disruptions; 4xx fail-closed + structure log
   `kt.ohttp-degraded`.
 
-N7-01 tetap **PARTIAL**: hash kontak tidak lagi di URL/log, tetapi server masih
-melihat akun→hash di body. Ringkasan: `docs/audit/pass-8/40-fixes.md`.
+N7-01 fixed **PARTIAL**: contact hash is no longer in the URL/log, but the server still is
+view account→hash in body. Summary: `docs/audit/pass-8/40-fixes.md`.
 
-## 🔐 Logout perangkat kini memutus socket-nya; id guest Burner dilebarkan (2026-11-01, audit pass 6)
+## 🔐 Logging out the device now disconnects its socket; Burner guest id expanded (2026-11-01, audit pass 6)
 
-Pass 6 membaca penuh `server/src/routes/auth.ts` — satu-satunya berkas auth yang
-lima pass sebelumnya hanya di-grep — dan tidak menemukan celah Critical/High:
-rotasi refresh + klasifikasi replay, recovery ML-DSA dengan nonce sekali pakai,
-linking QR, WebAuthn UV-wajib, dan identitas PoW semuanya ter-gate benar. Dua
+Pass 6 reads full `server/src/routes/auth.ts` — the only auth file that
+the previous five passes were just grep — and didn't find the Critical/High gap:
+refresh rotation + replay classification, ML-DSA recovery with single use nonce,
+QR linking, UV-required WebAuthn, and PoW identity are all properly gated. Two
 cacat Low diperbaiki:
 
-- **`POST /api/auth/logout` tidak memutus socket.** Ia mencabut refresh family,
-tetapi tidak mengirim `force_logout`/`KICK` seperti `logout-all` dan
-`DELETE /api/sessions/:jti`, sementara relay tidak memeriksa blacklist JTI per
-frame — perangkat yang "logout" tetap menerima pesan sampai socket-nya sendiri
-putus. Kini kick dikirim **device-scoped**; planner
-(`utils/logoutKick.ts`) mengembalikan `null` bila `deviceId` tidak diketahui,
-sehingga id yang hilang tidak pernah berubah menjadi "logout semua perangkat".
-- **Id guest Burner hanya 32 bit** (`randomUUID().substring(0, 8)`). Id itu `sub`
-JWT sekaligus kunci routing relay, dan guest tidak punya baris User/Device
-(tidak ada uniqueness check) — pada ~10.000 guest peluang tabrakan ~1,2%, dan
-dua guest ber-id sama berbagi kanal relay. Sekarang UUID penuh; isi pesan tetap
-E2EE, jadi yang ditutup adalah kebocoran metadata/alamat.
+- **`POST /api/auth/logout` does not disconnect the socket.** It disconnects the refresh family,
+but it doesn't send `force_logout`/`KICK` like `logout-all` and
+`DELETE /api/sessions/:jti`, while the relay does not check the JTI blacklist per
+frame — the "logged out" device continues to receive messages through its own socket
+separated. Now kick is sent **device-scoped**; planner
+(`utils/logoutKick.ts`) returns `null` if `deviceId` is unknown,
+so the lost id never changes to "logout all devices".
+- **Burner guest ID is 32 bit only** (`randomUUID().substring(0, 8)`). The ID is `sub`
+The JWT is also the relay routing key, and the guest does not have a User/Device line
+(no uniqueness check) — at ~10,000 guests collision chance is ~1.2%, and
+two guests with the same ID share a relay channel. Now UUID is full; the contents of the message remain
+E2EE, so what is covered is metadata/address leaks.
 
-Dicatat sebagai Info, bukan diperbaiki: `isVerified` dinaikkan oleh PoW tanpa
-memandang tier attestation, jadi ia **bukan** bukti perangkat — komentar di
-`/pow/verify` kini menyatakan itu. Regresi dikunci oleh
-`tests/logoutKick.test.ts` dan `tests/guestIdEntropy.test.ts`.
+Logged as Info, not fixed: `isVerified` raised by PoW without
+looking at tier attestation, so it's **not** device proof — comments on
+`/pow/verify` now states that. The regression is keyed by
+`tests/logoutKick.test.ts` and `tests/guestIdEntropy.test.ts`.
 
-## 🔭 Jalur ratchet v2 diaudit: dokumen dikoreksi, skip senyap ditutup (2026-11-01, audit pass 5)
+## 🔭 Ratchet path v2 audited: docs corrected, silent skip closed (2026-11-01, audit pass 5)
 
-Pass 5 membaca jalur braid SPQR yang tiga pass sebelumnya lewati. Kriptonya tidak
-ditemukan cacat: transkrip v2 tetap X3DH yang sama, deklarasi versi hanya dibaca
-dari payload yang lolos AEAD (`ackV`), header v2 tidak pernah dibaca sebagai v1,
-parser header fail-closed, dan kill switch hanya menghentikan kirim/iklan tanpa
-pernah menghentikan baca. Yang diperbaiki adalah hal-hal yang menyesatkan
-reviewer dan CI:
+Pass 5 reads the SPQR braid path that the previous three passes passed. The crypto doesn't
+found defect: v2 transcript remains the same X3DH, version declaration is read only
+from the payload that passes AEAD (`ackV`), the v2 header is never read as v1,
+parser header fail-closed, and kill switch just stops send/ad without
+never stopped reading. What is corrected are things that are misleading
+reviewers and CI:
 
-- `spqrRatchet.ts` masih menyatakan modul itu "belum dipakai jalur pesan
-  produksi" padahal worker memakainya di setiap pesan v2 — dokumennya dikoreksi
-  beserta tiga gerbang yang mengelilinginya.
-- Suite kripto v2 dulu memakai `describe.skip` saat `packages/spqr-wasm/dist/spqr.wasm`
-  tidak ada, sehingga CI bisa **hijau tanpa menjalankan satu pun tes handshake
-  v2**. Sekarang ketiadaan artefak menjadi tes yang **gagal** (pola yang sama
-  dengan `transport.spec` sebelum pass 1).
-- Komentar perbaikan batas 32 KB di sidecar tidak lagi menjanjikan penolakan
-  yang tidak ada: parser hanya membaca frame pertama, byte sisa diabaikan.
+- `spqrRatchet.ts` still says the module "has not used a message path
+  production" even though worker uses it in every v2 message — docs corrected
+  along with three gates that surround it.
+- Crypto suite v2 used to use `describe.skip` when it was `packages/spqr-wasm/dist/spqr.wasm`
+  none, so CI can be **green without running a single handshake test
+  v2**. Now the absence of artifacts becomes a **failed** test (same pattern
+  with `transport.spec` before pass 1).
+- Comments fixed 32 KB limit in sidecar no longer promise rejection
+  which is missing: the parser only reads the first frame, the remaining bytes are ignored.
 
-Satu keputusan yang dicatat, bukan ditambal: jalur **v2 tidak punya arsip era
-sesi** seperti v1 (`previous_session_states`). Pesan v2 yang tertunda melewati
-rotasi sesi karena itu gagal dibuka; pesan v1 pada posisi yang sama tetap
-diselamatkan arsip. Perilaku ini sekarang eksplisit di `docs/33` §33.8 — memori
-braid per-`sessionId` akan menjadi perubahan protokol tersendiri (butuh tes dua
-era + E2E), bukan patch.
+One decision that is noted, not patched: the **v2 line has no era archive
+session** like v1 (`previous_session_states`). Pending v2 messages pass through
+session rotation therefore failed to open; v1 message at the same position remains
+saved archive. This behavior is now explicit in `docs/33` §33.8 — memory
+braid per-`sessionId` will be a separate protocol change (needs two tests
+era + E2E), not a patch.
 
-## 🧱 Anchor bukti peserta divalidasi, sidecar berhenti membaca tanpa batas (2026-11-01, audit pass 4)
+## 🧱 Participant proof anchor validated, sidecar stops reading indefinitely (2026-11-01, audit pass 4)
 
-Pass 3 menutup pencetakan keanggotaan lewat endpoint ratchet, lalu memperkenalkan
-anchor baru: baris `SessionKey.issuedByServer` yang hanya ditulis server saat
-percakapan dibuat. Pass 4 menemukan jalur penulis anchor itu —
-`POST /api/conversations` — menerima `deviceId` apa pun: tanpa cek pemilik,
-tanpa cap, tanpa validasi base64. Akibatnya siapa pun bisa mendaftarkan
-perangkat nyata milik orang lain ke percakapan yang ia buat tanpa notifikasi, dan
-korban menjadi "peserta terbukti" (muncul di presence, bisa dikirimi `typing`,
-boleh ditulisi baris ratchet). `authorizeInitialSessionKeys` kini menegakkan
-aturan guard ratchet di jalur itu: cap 500, base64 ≤8 KB, dan pemilik setiap
-perangkat harus peserta percakapan.
+Pass 3 closes membership printing via the ratchet endpoint, then introduces
+new anchor: line `SessionKey.issuedByServer` that the server only writes when
+conversation is made. Pass 4 finds the anchor writer's path —
+`POST /api/conversations` — accept any `deviceId`: no owner check,
+no stamp, no base64 validation. As a result anyone can register
+someone else's real device to conversations he or she creates without notification, and
+the victim becomes a "proven participant" (appears in presence, can be sent `typing`,
+can be written as ratchet line). `authorizeInitialSessionKeys` now enforces
+guard ratchet rules on that line: cap 500, base64 ≤8 KB, and owner every
+the device must be a participant in the conversation.
 
-`buildInitialSessionForConversation` juga ikut menyegel untuk perangkat pembuat
-(`includeSelf`), sehingga pembuat 1:1 punya bukti peserta sendiri — sebelumnya
-hanya penerima yang punya, dan ratchet milik pembuat akan ditolak 403 oleh gate
-buatannya sendiri. Di sidecar, jalur uni berhenti membaca di batas
-`header + 32 KB + 1` dan mem-parse dengan batas yang sama (dulu membaca seluruh
-stream tanpa cap dan meneruskan payload besar ke `nyx:upstream:*`).
+`buildInitialSessionForConversation` also seals for manufacturing devices
+(`includeSelf`), so the 1:1 creator has his own proof of participant — beforehand
+only the receiver has, and the manufacturer's ratchet will be rejected 403 by the gate
+made by himself. In the sidecar, the uni line stops reading at the limit
+`header + 32 KB + 1` and parse with the same limits (used to read the entire
+uncapped stream and forwards a large payload to `nyx:upstream:*`).
 
-## 🔒 Tulisan kunci sesi, akuntansi OTPK, dan gerbang identitas peer (2026-11-01, audit pass 3)
+## 🔒 Session key writing, OTPK accounting, and peer identity gateway (2026-11-01, audit pass 3)
 
-Pass 3 menemukan bahwa `POST /api/session-keys/:conversationId/ratchet` hanya
-memeriksa percakapan **ada**, lalu menulis baris `SessionKey` untuk `deviceId`
-apa pun. Karena pass 2 memakai `SessionKey` sebagai bukti keanggotaan, siapa pun
-yang punya akun bisa mencetak "saya peserta" lalu memakai gate itu untuk
-menghapus view-once 1:1 orang lain, mengirim `typing` ke id sembarang, dan
+Pass 3 finds that `POST /api/session-keys/:conversationId/ratchet` only
+checks for conversation **exists**, then writes line `SessionKey` to `deviceId`
+whatever. Because pass 2 uses `SessionKey` as proof of membership, anyone
+Those who have an account can print "I am a participant" then use the gate to
+delete someone else's 1:1 view-once, send `typing` to an arbitrary id, and
 menyubscribe presence korban. Endpoint kini **fail-closed**
-(`utils/sessionKeyRelayGuard.ts`): payload divalidasi dan dibatasi 500 kunci,
-pemanggil harus peserta terbukti lewat bukti yang tidak ia tulis sendiri
-(keanggotaan bertoken atau receipt bertag — bukan `SessionKey`), dan setiap
-`deviceId` harus perangkat nyata yang **sudah terdaftar** di percakapan itu, dan
-perangkat orang lain hanya boleh bila pemiliknya peserta terbukti. Sebagai
-lapisan kedua, pesan view-once yang punya daftar penerima hanya bisa dibuka oleh
-orang di daftar itu.
+(`utils/sessionKeyRelayGuard.ts`): payload validated and limited to 500 keys,
+The summoner must be proven by evidence that he did not write himself
+(token membership or tagged receipt — not `SessionKey`), and each
+`deviceId` must be a real device that is **already registered** in that conversation, and
+other people's devices are allowed only if the participant's owner is proven. As
+second layer, view-once messages that have a list of recipients can only be opened by
+people on that list.
 
-Gate itu tidak mematikan fiturnya: `SessionKey.issuedByServer` menandai baris
-yang ditulis server saat percakapan dibuat, dan itulah bukti peserta untuk
-kontak pertama yang tidak punya roster. `startConversation` kembali mengirim
-`initialSession` (kunci sesi awal disegel ke perangkat peer, best-effort), dan
-`ensureAndRatchetSession` hidup lagi memakai penyegel yang sama — menyimpan kunci
-lokal hanya setelah server menerima, serta meneruskan `status` 403 agar
-"belum punya bukti peserta" tidak tertukar dengan bug lokal. Dua bug laten jalur
-pembuatan ikut diperbaiki: kolom `initiatorCiphertext` yang tidak ada di schema,
-dan kewajiban ciphertext X3DH pada distribusi kunci sesi biasa.
+The gate does not turn off the feature: `SessionKey.issuedByServer` marks the row
+that the server writes when the conversation is created, and that's what the participant is proof of
+first contact who doesn't have a roster. `startConversation` re-sent
+`initialSession` (initial session key sealed to peer device, best-effort), and
+`ensureAndRatchetSession` comes back to life using the same seal — holding the key
+local only after the server receives, as well as forwards `status` 403 order
+"have no proof of participant" is not confused with a local bug. Two path latent bugs
+creation also fixed: column `initiatorCiphertext` which does not exist in the schema,
+and the obligation of the X3DH ciphertext to regular session key distribution.
 
-Di klien: jalur regenerate OTPK kini benar-benar menghapus prekey lokal setelah
-derivasi (dulu `return` sebelum `deleteOneTimePreKey`), derivasi `keyId` OTPK
-memakai little-endian eksplisit (tidak lagi bergantung endianness host), dan
-pembentukan sesi **berhenti** saat kunci identitas peer berubah atau bertentangan
-dengan log KT — sebelumnya hanya `console.warn` lalu pesan tetap dienkripsi ke
-kunci yang belum diterima user. Verdict `unavailable` (log mati) tetap tidak
-memblokir, sesuai audit F-09.
+On the client: the OTPK regenerate path now completely removes local prekeys after
+derivation (was `return` before `deleteOneTimePreKey`), derivation `keyId` OTPK
+uses explicit little-endian (no longer depends on host endianness), and
+session establishment **stops** when peer identity keys change or conflict
+with KT logs — previously only `console.warn` then messages remained encrypted to
+keys that have not been received by the user. Verdict `unavailable` (dead log) still doesn't work
+blocking, as per audit F-09.
 
-## ⏱️ View-once grup dihapus begitu semua penerima membuka (2026-11-01)
+## ⏱️ Group view-once deleted once all recipients open (2026-11-01)
 
-`Message` tidak menyimpan daftar penerima, sehingga "semua sudah membuka" tidak
-bisa dihitung dan baris view-once di grup bertahan sampai `expiresAt` (14 hari)
-walau seluruh anggotanya sudah membukanya. Tabel aditif
-`MessageViewOnceRecipient` (kolom `recipientTag` = `conversationScopedTag`, HMAC
-ber-pepper per percakapan — bukan userId) kini diisi saat kirim, hanya dari id
-yang lolos bukti peserta server dan tanpa pengirim. `message:view_once_opened`
-menghapus baris pesan pada pembukaan **terakhir**, sehingga ciphertext tidak lagi
-menganggur setelah dikonsumsi; 1:1 tidak berubah. Daftar penerima bukan
-pengetahuan baru bagi server (ia sudah memakainya untuk relay) dan tidak bisa
-dibalik jadi akun tanpa pepper, jadi model ancaman dump (`docs/28`) hanya
-bertambah retensi metadata, bukan identitas. Penerima yang tidak pernah membuka
-tidak menambah mekanisme tunggu; batas akhirnya tetap `expiresAt`.
+`Message` does not keep a list of recipients, so "all already opened" does not
+can be calculated and view-once rows in the group last until `expiresAt` (14 days)
+even though all members have opened it. Additive table
+`MessageViewOnceRecipient` (column `recipientTag` = `conversationScopedTag`, HMAC
+ber-pepper per conversation — not userId) is now populated on send, only from id
+which passes proof of server participants and without a sender. `message:view_once_opened`
+deletes the message line at the **last** preamble, so the ciphertext no longer exists
+idle after consumption; 1:1 unchanged. The list of recipients is not
+new knowledge for the server (he already uses it for relay) and can't
+reversed into an account without pepper, so the dump threat model (`docs/28`) only
+increases retention of metadata, not identity. Receiver that never opens
+does not add a waiting mechanism; the final limit remains `expiresAt`.
 
-## 🔐 Kunci perangkat baru diautentikasi sebelum arsip riwayat diseal (2026-10-30)
+## 🔐 New device key authenticated before history archive is sealed (2026-10-30)
 
-Arsip riwayat diseal ke X-Wing public key perangkat baru yang diterima
-perangkat lama **lewat server** (`auth:linking_request`), sedangkan QR hanya
-membawa token milik perangkat lama. Server yang jahat/terkompromi karena itu
-bisa menukar kunci itu dengan miliknya, menerima kunci arsip `K` yang diseal ke
-kunci palsu, lalu membaca seluruh riwayat — tanpa tanda apa pun di perangkat
-lama (impor di perangkat baru memang akan gagal, tetapi data sudah bocor).
+The history archive is sealed to the X-Wing public key of new devices received
+old devices **via server** (`auth:linking_request`), while QR only
+carries the token belonging to the old device. Malicious/compromised servers because of it
+could exchange that key for his own, receiving the archive key `K` sealed to
+fake key, then read the entire history — without any tags on the device
+old (import on a new device will indeed fail, but the data will already be leaked).
 
-Pasangan perangkat sekarang menampilkan **kode verifikasi 6 digit** yang
-diturunkan dari `pqPublicKey` perangkat baru (`web/src/lib/deviceLinkSas.ts`):
-perangkat baru menghitungnya dari kunci yang baru ia buat, perangkat lama dari
-kunci yang dikirim server. Pengguna wajib mencocokkan keduanya; tombol setuju
-di perangkat lama **terkunci** sampai kode dikonfirmasi, dan
-`sendHistoryArchive` menghitung ulang kode dari kunci yang akan dipakai menyegel
-`K` — beda kode berarti berhenti sebelum `presign`/`ready` (tidak ada unggahan,
-tidak ada `abort` yang perlu dikirim). Server yang menukar kunci menghasilkan
-dua kode berbeda; peluang kode kebetulan cocok 1/10^6 per percobaan.
+Paired devices now display a **6 digit verification code** which
+derived from `pqPublicKey` new device (`web/src/lib/deviceLinkSas.ts`):
+the new device calculates it from the key it just created, the old device from
+server sent key. Users are required to match the two; agree button
+on old devices **locked** until code is confirmed, and
+`sendHistoryArchive` recalculates the code for the key that will be used to seal
+`K` — different code means stop before `presign`/`ready` (no upload,
+no `abort` needs to be sent). The server that exchanged the key generates
+two different codes; the chance of a coincidental code matching is 1/10^6 per try.
 
-QR tidak bisa membawa hash kunci perangkat baru (QR ditampilkan perangkat lama,
-kunci perangkat baru dibuat setelah token dipindai), jadi dipilih perbandingan
-kode — pola SSP/safety number. Residual yang didokumentasikan di `docs/40`
-§40.10.1: SAS mengikat kunci penerima arsip, bukan jalur password `/login`.
+QR cannot carry the new device's key hash (QR displayed on old device,
+a new device key is generated after the token is scanned), so a comparison is selected
+code — SSP pattern/safety number. The residuals are documented in `docs/40`
+§40.10.1: SAS binds the archive recipient key, not the password path `/login`.
 
-## 🩹 Riwayat chat tidak lagi lenyap sehari setelah dibaca (2026-10-30)
+## 🩹 Chat history no longer disappears the day after reading (2026-10-30)
 
-Pada 1:1, `expiresAt` di wire **selalu** terisi: server memakainya untuk retensi
-store-and-forward 14 hari, lalu mempersempitnya ke `now + 24 jam` begitu pesan
-dibaca. Pembaca Shadow Vault memperlakukan deadline itu sebagai expiry UI, jadi
-`getMessagesByConversation` menyaring — dan pembersih latarnya `bulkDelete` —
-setiap pesan biasa lebih dari sehari setelah dibaca: pesan biasa (tanpa
-disappearing message) hilang dari UI **dan** dari IndexedDB, permanen.
+At 1:1, `expiresAt` on the wire is **always** occupied: the server uses it for retention
+store-and-forward 14 days, then narrows it down to `now + 24 jam` once ordered
+read. The Shadow Vault reader treats those deadlines as expiry UI, so
+`getMessagesByConversation` filter — and its background cleaner `bulkDelete` —
+each regular message more than a day after being read: regular messages (without
+disappearing message) disappears from the UI **and** from IndexedDB, permanently.
 
-Jalur kedua yang menghapus bubble: `messageSweeper` menghapus salinan server
-yang kedaluwarsa (termasuk yang deadline-nya baru dipersempit ke +24 jam setelah
-READ) lalu menyiarkan `message:deleted_batch`; handler klien mem-blank baris
-lokal untuk **setiap** id di batch itu, jadi bubble-nya hilang dari UI meski
+The second path that deletes the bubble: `messageSweeper` deletes the server copy
+expired (including those whose deadline was only narrowed to +24 hours after
+READ) then broadcasts `message:deleted_batch`; the client handler blanks the row
+local for **every** id in that batch, so the bubble is gone from the UI though
 salinan lokal utuh.
 
-Sekarang satu-satunya sumber kebenaran "pesan ini menghapus diri" adalah
-penanda `autoDelete` (ikut AEAD, hanya ditulis bila pengirim memilih timer):
-`isExpiredMessageRow` menyaring/menghapus hanya bila `autoDelete` benar dan
-deadline-nya lewat, `upsertMessages` tidak lagi menyimpan deadline wire untuk
-pesan biasa, dan `message:deleted_batch` hanya menandai id yang memang pesan
-timer. Baris lama yang terlanjur menyimpan deadline server
-diabaikan oleh saringan (tidak perlu migrasi). Arsip riwayat perangkat hasil
-link memakai predikat yang sama, jadi pesan biasa yang sudah dibaca >24 jam
-tetap ikut pindah.
+Now the only source of truth of "this message deleted itself" is
+marker `autoDelete` (follows AEAD, only written when sender selects timer):
+`isExpiredMessageRow` filters/removes only when `autoDelete` is true and
+the deadline has passed, `upsertMessages` no longer saves the deadline wire for
+normal messages, and `message:deleted_batch` only marks the IDs that are indeed messages
+timers. The old line that already stores the server deadline
+ignored by the filter (no migration required). Archive of results device history
+the link uses the same predicate, so it's a normal message that has been read >24 hours
+keep moving.
 
-Audit jalur lain (grup, story, lampiran): tidak ada jalur keempat. Galeri media
-dan preview daftar chat membaca lewat pembaca vault yang sama (jadi ikut
-terbaiki); `fileRetention` R2 hanya dikirim untuk pesan timer dan view-once
-(lampiran biasa tidak pernah punya delete-at); story memakai `expiresAt`
-sendiri 24 jam sebagai fiturnya dan tidak pernah menghapus isi lokal. Aturan
-lengkapnya kini tercatat sebagai tabel di `docs/15` §15.5.1, dan dua test baru
-mengunci perilaku grup + lampiran.
+Audit other paths (groups, stories, attachments): no fourth path. Media gallery
+and chat list preview reading via the same vault reader (so join in
+best); `fileRetention` R2 is only sent for timer and view-once messages
+(regular attachments never have delete-at); story uses `expiresAt`
+itself 24 hours as a feature and never deletes local content. Rules
+details are now listed as tables in `docs/15` §15.5.1, and two new tests
+lock group behavior + attachments.
 
-Data yang sudah terhapus build lama tidak bisa dipulihkan di perangkat itu;
-server memang sudah membuang salinannya setelah READ.
+Data that has been deleted in older builds cannot be recovered on that device;
+the server has indeed discarded the copy after READ.
 
-## 📊 Arsip riwayat link: metrik, alarm, cache partisipan grup, dan angka terukur (2026-10-30)
+## 📊 Link history archive: metrics, alarms, group participant cache, and measured numbers (2026-10-30)
 
-Operasi arsip riwayat sekarang terukur: `nyx_link_history_ops_total{op,result}`
-(`presign|ready|abort|download|consume` × `ok|denied|missing|error`, tanpa label
-identitas). `denied` = penolakan kebijakan 4xx, `missing` = TTL habis / sudah
-dikonsumsi, `error` = kegagalan infrastruktur. Alarm
-`NyxLinkHistoryConsumeFailing` menyala bila `consume` gagal (arsip sudah diimpor
-tetapi objeknya tertinggal di R2 — klien hanya mencetak `console.warn`), lengkap
-dengan kasus drill menyala **dan** tidak menyala.
+History archive operations are now scalable: `nyx_link_history_ops_total{op,result}`
+(`presign|ready|abort|download|consume` × `ok|denied|missing|error`, label no
+identity). `denied` = 4xx policy rejection, `missing` = TTL expired / already
+consumed, `error` = infrastructure failure. Alarms `NyxLinkHistoryConsumeFailing`
+lights up if `consume` fails (archive has been imported but the object is left on R2 —
+the client only prints `console.warn`), complete with the case of the drill turning on
+**and** not turning on.
 
-Arsip juga membawa `groupCachedParticipants` (id anggota grup, bukan rahasia):
-tanpa itu grup hasil impor tampil tanpa daftar anggota sampai server mengirim
+The archive also carries `groupCachedParticipants` (group member id, not secret):
+without that the imported group appears without a member list until the server sends
 ulang cache-nya.
 
-Benchmark 10k pesan (fixture identik dengan `backupBench`, harness
+Benchmark 10k messages (fixture identical to `backupBench`, harness
 `linkHistoryBench`): arsip **3,46 MB / 17 frame**, ekspor 932 ms, impor 240 ms,
-puncak heap 106 MB. Penyegelan ulang + tulis IndexedDB tidak termasuk (penulis
-di-inject), jadi angka itu batas bawah.
+peak heap 106 MB. IndexedDB reseal + write not included (author
+injected), so that number is the lower limit.
 
-Paginasi `seq` setelah impor dikunci `olderPageCursor` + test yang memaginasi
-arsip nyata: halaman berikutnya menyambung tanpa duplikat dan tanpa lompatan.
+Pagination `seq` after import is locked `olderPageCursor` + paginate test
+real archive: next page continues without duplicates and without skips.
 
-Suite E2E kini **memaksa** `VITE_API_URL=/api`: bila `web/.env` berisi URL API
-absolut (mis. produksi), seluruh suite sebelumnya menulis ke sana — registrasi
-akun uji dan pesan sungguhan — sementara spec mengira sedang menguji stack lokal.
+E2E Suite now **forces** `VITE_API_URL=/api`: when `web/.env` contains an API URL
+absolute (e.g. production), the entire suite previously wrote to it — registration
+test account and real messages — while spec thinks it's testing the local stack.
 
-## 🔗 Arsip riwayat untuk perangkat hasil link — kontak, percakapan, dan pesan (2026-10-29)
+## 🔗 History archive for linked devices — contacts, conversations, and messages (2026-10-29)
 
-Link perangkat (`/link`) membuat **identitas baru**, jadi menyalin baris Dexie
-apa adanya menghasilkan riwayat kosong: `content`, `senderName`, `fileMeta`
-disegel kunci vault = turunan identity private key yang **lama**. Sekarang
-perangkat lama mengekspor riwayat sebagai **objek domain terdekripsi**, menyegel
-kunci arsip acak 32 byte ke X-Wing public key perangkat baru (`pq_box_seal_v2`,
-envelope `NYS2`), lalu mengunggahnya ke R2; server hanya menyimpan pointer
-(`size`, `digest`, `sealedKey`) dan tidak pernah melihat isi maupun kuncinya.
+The device link (`/link`) creates a **new identity**, so copies the Dexie row
+as is produces empty history: `content`, `senderName`, `fileMeta`
+sealed vault key = derivative of the **old** identity private key. Now
+legacy devices export history as **decrypted domain objects**, sealing
+32 byte random archive key to the new X-Wing device public key (`pq_box_seal_v2`,
+envelope `NYS2`), then upload it to R2; the server only stores pointers
+(`size`, `digest`, `sealedKey`) and never see the content or key.
 
-Kontainer tetap `NYXB` v1 (tanpa perubahan format/versi/AAD), tetapi setiap
-chunk membawa penanda `k:"history"` **di dalam plaintext AEAD** — jadi arsip ini
-ditolak oleh "Restore from .nyxbak" dan sebaliknya. Kunci objek
-`link-history/<HMAC(deviceId)>.nyxhist`; state di Redis (`link_history:<deviceId>`)
-ber-TTL 30 menit dan dihapus setelah impor (`consume`), dengan lifecycle rule
-sebagai jaring.
+Fixed container `NYXB` v1 (no format/version/AAD changes), but every
+chunk carries marker `k:"history"` **inside plaintext AEAD** — so this archive
+rejected by "Restore from .nyxbak" and vice versa. Lock the object
+`link-history/<HMAC(deviceId)>.nyxhist`; state in Redis (`link_history:<deviceId>`)
+has a TTL of 30 minutes and is deleted after import (`consume`), with lifecycle rules
+as a net.
 
-Ekspor memakai pembaca yang sudah ada (`getAllContacts`,
-`shadowVault.getAllConversations`, dan `decodeMessageRecord` yang diekstrak dari
-`parseRecordsToMessages`); impor memakai penulis yang sudah ada
-(`saveContactRecord`, `saveConversation`, `upsertMessages` dalam batch 250)
-sehingga data disegel ulang dengan identitas baru. Yang tidak ikut (sengaja):
-pesan kedaluwarsa, view-once, `waiting_for_key`, centang baca, dan seluruh state
-kripto (ratchet/sender-key/prekey) yang terikat identitas lama. `seq`
-dipertahankan supaya "muat pesan lama" di perangkat baru tetap punya kursor.
+Export using existing reader (`getAllContacts`,
+`shadowVault.getAllConversations`, and `decodeMessageRecord` extracted from
+`parseRecordsToMessages`); import using existing authors
+(`saveContactRecord`, `saveConversation`, `upsertMessages` in batches of 250)
+so that the data is resealed with a new identity. Those who didn't participate (on purpose):
+expired message, view-once, `waiting_for_key`, read tick, and whole state
+crypto (ratchet/sender-key/prekey) tied to an old identity. `seq`
+maintained so that "load old messages" on new devices still has a cursor.
 
-Melengkapi temuan §40.2: setelah impor, `pushContactBundle()` menulis blob kontak
-identitas baru ke server dan `loadConversations()` me-merge percakapan hasil
-impor ke sidebar. `consume` yang gagal (putus jaringan tepat setelah impor)
-tidak menggagalkan impor — objek yatim dihapus TTL/lifecycle.
+Complementing findings of §40.2: after import, `pushContactBundle()` writes a contact blob
+new identity to the server and `loadConversations()` merges the resulting conversation
+import to sidebar. Failed `consume` (network disconnect right after import)
+does not fail import — orphaned objects are removed TTL/lifecycle.
 
-Sebelum mengunggah, perangkat lama membaca kuota efektifnya dari
-`GET /link/history/limits` (angka yang sama dengan penegakan presign; 25 MB
-untuk akun belum terverifikasi) dan membatalkan ekspor bila arsip melebihi
-kuota — dengan kedua angka di pesan, bukan 400 dari presign setelah puluhan MB
-terkirim. `abort` tetap dipanggil supaya perangkat baru tidak menunggu 60 detik.
+Before uploading, the old device reads its effective quota from
+`GET /link/history/limits` (same number as presign enforcement; 25 MB
+for unverified accounts) and cancel the export if the archive exceeds
+quota — with both numbers in the order, not 400 of the presign after tens of MB
+sent. `abort` is still called so the new device doesn't wait 60 seconds.
 
-Impor yang gagal (jaringan, tab ditutup, kuota browser) tidak membuang arsip:
-penanda boolean `nyx_link_history_pending` di `kvStore` (tanpa timestamp: waktu
-presisi per kejadian adalah metadata aktivitas) membuat app start berikutnya
-mencoba **sekali** lagi (`autoRetryLinkedHistory`, hanya setelah vault terbuka dan
-dijaga single-flight agar file 10 MB tidak diunduh dua kali), dan Settings →
-Active Sessions menampilkan tombol "Ambil riwayat dari perangkat sebelumnya"
-selama arsipnya masih ada. Penanda dibersihkan pada sukses maupun saat server
-menjawab `{state:'none'}` (TTL habis) — tidak menggantung selamanya.
+Failed imports (network, tab closed, browser quota) do not dump the archive:
+boolean marker `nyx_link_history_pending` in `kvStore` (no timestamp: time
+precision per event is activity metadata) creates the next app start
+try **once** again (`autoRetryLinkedHistory`, only after the vault is open and
+guarded single-flight so that the 10 MB file is not downloaded twice), and Settings →
+Active Sessions displays a "Retrieve history from previous devices" button
+as long as the archive still exists. Bookmarks are cleared on success as well as on server time
+answered `{state:'none'}` (TTL timed out) — does not hang forever.
 
-Tes: `web/src/lib/__tests__/linkHistoryMessages.test.ts` (proyeksi pesan) +
-kasus batch/progres di `linkHistory.test.ts`, 13 kasus server di
-`server/tests/linkHistory.test.ts`, dan `web/e2e/deviceLinking.spec.ts` yang
-menyemai tiga pesan di perangkat lama lalu membacanya kembali dengan kunci vault
-identitas baru setelah link (dijalankan nyata, lulus). Desain lengkap:
+Test: `web/src/lib/__tests__/linkHistoryMessages.test.ts` (message projection) +
+batch/progress cases on `linkHistory.test.ts`, 13 server cases on
+`server/tests/linkHistory.test.ts`, and `web/e2e/deviceLinking.spec.ts`
+seed three messages on the old device then read them back with the vault key
+new identity after link (real run, pass). Complete design:
 `docs/40`.
 
-## 🔗 Blob kontak server ditulis ulang setelah link — perangkat baru tidak lagi gagal memulihkan kontak (2026-10-29)
+## 🔗 Server contact blob rewritten after link — new devices no longer fail to restore contacts (2026-10-29)
 
-`users.encryptedContactBundle` disegel kunci vault = BLAKE2b-256(identity
-private key) (`shadowVaultDb.getVaultKey`), bukan `masterSeed`. Link perangkat
-membuat **identitas baru**, jadi blob yang diunggah identitas lama tidak bisa
-dibuka lagi oleh perangkat hasil link: setiap `loadConversations` mencetak
-"Bundle korup/tak dikenal", restore kontak berhenti sebagai kegagalan senyap,
-dan ciphertext mati itu tetap tersimpan di server selamanya.
+`users.encryptedContactBundle` sealed vault key = BLAKE2b-256(identity
+private key) (`shadowVaultDb.getVaultKey`), not `masterSeed`. Device link
+creates a **new identity**, so the blob uploaded by the old identity cannot
+opened again by the device results link: every `loadConversations` prints
+"Corrupt/unknown bundle", restore contacts stops as silent failure,
+and the dead ciphertext remains stored on the server forever.
 
-Perbaikan dua bagian. **(1)** `pushContactBundle({ force })` boleh menulis
-daftar kontak **kosong** — perangkat hasil link memang belum punya kontak, dan
-daftar kosong itulah isi yang benar untuk identitas baru; push rutin tetap
-melewati daftar kosong supaya seeding tidak mem-PUT blob kosong berulang.
-`replaceContactBundleWithLocal()` (nama yang menyatakan sebabnya) dipanggil
-`LinkDevicePage.finishLink` setelah `login()` dan **sebelum** navigasi ke
-`/chat`, jadi `loadConversations` di halaman berikutnya sudah membaca blob yang
-bisa dibuka. **(2)** `restoreContactsFromBundle` sengaja **tidak** menimpa blob
-saat dekripsi gagal: `decryptVaultText` mengembalikan `null` baik untuk "kunci
-identitas lain" maupun "vault terkunci / worker gagal", dan menulis daftar
-lokal yang belum terbaca bisa menghapus salinan server yang masih baik. Ia
-hanya memperingatkan dengan sebab yang benar; penggantinya tetap deterministik
-(link atau upsert kontak berikutnya).
+Two part repair. **(1)** `pushContactBundle({ force })` may write
+contact list is **empty** — the link's device doesn't have any contacts yet, and
+the empty list is the correct content for the new identity; regular push remains
+skips an empty list so that seeding doesn't PUT empty blobs over and over again.
+`replaceContactBundleWithLocal()` (name indicating why) is called
+`LinkDevicePage.finishLink` after `login()` and **before** navigation to
+`/chat`, so `loadConversations` on the next page has read that blob
+can be opened. **(2)** `restoreContactsFromBundle` intentionally **did not** overwrite the blob
+when decryption fails: `decryptVaultText` returns `null` good for "key
+other identity" or "vault locked / worker failed", and write a list
+Unread local files can wipe out good server copies. He
+only warn with just cause; the replacement remains deterministic
+(next contact link or upsert).
 
-Yang belum kembali adalah **isi** kontak lama — itu tugas arsip riwayat
-(`docs/40`), yang mendarat di entri di atas.
+What's not back is the **content** of old contacts — that's the history archive's job
+(`docs/40`), which lands in the entry above.
 
-Tes: 4 kasus baru di `web/src/lib/__tests__/contactStore.test.ts` (push kosong
-tanpa `force` tidak mengirim; `replace` menulis bundle kosong yang valid;
-`replace` batal bila vault tidak bisa menyegel; blob identitas lain → restore
-gagal-open tanpa PUT) dan `web/e2e/deviceLinking.spec.ts` menyemai blob
-identitas lama sebelum link lalu memastikan `version` berubah (123 → hash
-klien) dan byte lama hilang — dijalankan nyata, lulus.
+Test: 4 new cases in `web/src/lib/__tests__/contactStore.test.ts` (empty push
+without `force` does not send; `replace` wrote a valid empty bundle;
+`replace` voids if the vault cannot seal; blob other identity → restore
+fail-open without PUT) and `web/e2e/deviceLinking.spec.ts` seeds the blob
+the old identity before the link then ensures `version` changes (123 → hash
+client) and the old bytes are gone — real run, pass.
 
-## 🔗 Transfer vault via QR dihapus — link device jadi satu-satunya jalur perangkat baru (2026-10-29)
+## 🔗 Vault transfer via QR removed — link device becomes only new device path (2026-10-29)
 
-Dua fitur di Settings terlihat setara padahal berbeda: **Transfer to New Device
-(QR)** memindahkan seluruh vault (20 tabel) ke perangkat baru, sedangkan **Link a
-Device** hanya membuat identitas perangkat baru tanpa riwayat. Transfer dihapus
-karena tiga hal yang tidak bisa dibela: (1) `MigrationReceivePage` mewajibkan
-perangkat baru **sudah login** — jadi ia bukan jalur untuk perangkat yang belum
-bisa masuk; (2) nol e2e/unit test untuk alurnya, dan setelah impor halaman itu
-menghapus `deviceId` tanpa pernah membuat ulang Device row, sehingga L1 relay
-menolak perangkat tersebut; (3) `migration:prepare` menyalakan `is_migrating`
-ber-TTL 15 menit yang mematikan cek satu-device untuk seluruh akun — jendela dua
-device yang mahal bila app pengirim crash sebelum `migration:cancel`.
+Two features in Settings look equivalent even though they are different: **Transfer to New Device
+(QR)** moves the entire vault (20 tables) to the new device, while **Link a
+Device** simply creates a new device identity with no history. Transfer deleted
+because three things cannot be defended: (1) `MigrationReceivePage` obliges
+the new device is **already logged in** — so it's not a path for devices that aren't already
+can enter; (2) zero e2e/unit tests for the flow, and after import that page
+deletes `deviceId` without ever recreating the Device row, so L1 relays
+refuse the device; (3) `migration:prepare` turns on `is_migrating`
+has a 15 minute TTL that disables single-device checks for the entire account — window two
+expensive device if the sending app crashes before `migration:cancel`.
 
-Yang dihapus: `MigrationSendPage`/`MigrationReceivePage`, rute
+Deleted: `MigrationSendPage`/`MigrationReceivePage`, route
 `/settings/migrate-send` + `/migrate-receive`, tombol Settings, handler
 `migration:prepare|cancel|join|start|chunk|ack` beserta allowlist gateway WSS,
-kind room `migration`, dan gate `is_migrating` di `issueTokens` +
-`isActiveDeviceAllowed`/L1. Sisa Redis lama (`migration:room:*`,
-`is_migrating:*`, `migration_owner:*`) kedaluwarsa sendiri; tidak ada migrasi
+kind room `migration`, and gate `is_migrating` at `issueTokens` +
+`isActiveDeviceAllowed`/L1. Leftover old Redis (`migration:room:*`,
+`is_migrating:*`, `migration_owner:*`) self-expire; no migration
 data.
 
-Pengganti: **(a)** modal recovery di `/login` kini menawarkan **Link a Device**
-(`/link`), dan halaman itu menerima tempelan URL/token saat tidak dipindai dari
-QR — sebelumnya entri ini hanya bisa dicapai dengan memindai; **(b)** riwayat
-tetap pindah lewat `.nyxbak` (berkas atau salinan R2) dengan recovery phrase,
-yang sudah mencakup 20/20 tabel. Tes server yang mengunci perilaku `migration:*`
-disesuaikan (`redisIdentity`, `roomMembership`, `gatewayParity`); suite web tidak
-pernah punya tes untuk alur ini.
+Replacement: **(a)** modal recovery in `/login` now offers **Link a Device**
+(`/link`), and that page receives a URL/token patch when not scanned from
+QR — previously this entry could only be achieved by scanning; **(b)** history
+keep moving via `.nyxbak` (file or R2 copy) with recovery phrase,
+which already includes 20/20 tables. Test server locking `migration:*` behavior
+customized (`redisIdentity`, `roomMembership`, `gatewayParity`); web suite does not
+never had a test for this flow.
 
-## 📱 `/bench/pq` juga mengukur jalur nyata: pipeline worker + IndexedDB (2026-10-29)
+## 📱 `/bench/pq` also measures real paths: pipeline worker + IndexedDB (2026-10-29)
 
-Harness perangkat hanya mengukur primitif ML-DSA-65/X-Wing di thread utama, jadi
-angka p95-nya tidak menjawab pertanyaan yang sebenarnya saat dipakai di HP:
-berapa biaya satu pesan dan satu tulis IndexedDB. Halaman `/bench/pq` sekarang
-juga menjalankan `web/src/lib/devicePipelineBench.ts`: seal/open
-XChaCha20-Poly1305 lewat crypto worker yang sama dengan aplikasi (4 permintaan
-in-flight; payload 256 B dan 8152 B = plaintext setelah padding traffic-cover
-8 KB), lalu put/get/delete `messageKeys` dan update state ratchet 2 KB di
-database terpisah `nyx-device-bench` yang dihapus setelah pengukuran (`deleted`
-dilaporkan jujur, `null` bila browser tidak punya `indexedDB.databases()`).
-Tidak ada data akun yang dibaca; modul diimpor dinamis supaya build yang
-nonaktif tidak membuat crypto worker. Yang tetap TIDAK diukur ditulis di
-halaman: langkah ratchet/`kdfChain`, serialisasi header, dan RTT jaringan.
+The device harness only measures ML-DSA-65/X-Wing primitives on the main thread, so
+the p95 number doesn't answer the actual question when used on a cellphone:
+how much does one message and one write IndexedDB cost. Page `/bench/pq` now
+also running `web/src/lib/devicePipelineBench.ts`: seal/open
+XChaCha20-Poly1305 via the same crypto worker as the app (4 requests
+in-flight; payload 256 B and 8152 B = plaintext after traffic-cover padding
+8 KB), then put/get/delete `messageKeys` and update the ratchet state 2 KB in
+separate database `nyx-device-bench` which is deleted after measurement (`deleted`
+honestly reported, `null` if the browser does not have `indexedDB.databases()`).
+No account data is read; modules are imported dynamically so that the build
+disabled does not create a crypto worker. What remains NOT measured is written in
+page: ratchet step/`kdfChain`, header serialization, and network RTT.
 
-## 🔐 Export/import brankas JSON (`.nyxvault`) dihapus (2026-10-29)
+## 🔐 Export/import JSON vault (`.nyxvault`) removed (2026-10-29)
 
-Settings punya dua jalur cadangan yang terlihat setara: "Ekspor/Impor Brankas"
-(JSON `.nyxvault`) dan "Backup Terenkripsi (.nyxbak)". Yang pertama ternyata
-berbahaya: `exportDatabaseToJson` menulis **JSON terbaca** berisi seluruh key
-store, termasuk `sessionKeys.key` dan `groupKeys.key` yang disimpan mentah tanpa
-envelope `ENC1:` — mengklik tombol itu sama dengan memindahkan kunci sesi ke
-disk. Envelope `{encrypted, salt, data}` yang dibaca `importDatabaseFromJson`
-tidak pernah dibuat kode mana pun (grep `encrypted: true` = 0 hasil), jadi
-prompt password saat impor hanya berlaku untuk berkas lama. Jalur itu juga lebih
-sempit (16 tabel, tanpa `conversations`/`contacts`/`profileCache`/
-`groupCachedParticipants`), kehilangan `Date` menjadi string, tidak menjalankan
-`normalizeOrderIndex()` (pesan bisa tersimpan tapi tak pernah tampil), dan
-menghapus `identityKeys` — bukan hanya `deviceId`.
+Settings has two backup paths that look equivalent: "Vault Export/Import"
+(JSON `.nyxvault`) and "Encrypted Backup (.nyxbak)". The first one turned out
+dangerous: `exportDatabaseToJson` writes **readable JSON** containing the entire key
+store, including `sessionKeys.key` and `groupKeys.key` which are stored raw without
+envelope `ENC1:` — clicking the button is equivalent to moving the session key to
+disk. Envelope `{encrypted, salt, data}` which is read `importDatabaseFromJson`
+never generated any code (grep `encrypted: true` = 0 results), so
+The password prompt during import only applies to old files. That route is also more
+narrow (16 tables, without `conversations`/`contacts`/`profileCache`/
+`groupCachedParticipants`), lose `Date` to string, does not execute
+`normalizeOrderIndex()` (messages can be saved but never displayed), and
+deletes `identityKeys` — not just `deviceId`.
 
-Karena itu export **dan** import `.nyxvault` dihapus: dua fungsi di
-`web/src/lib/keychainDb.ts`, tombol di Settings, opsi "Import Vault File" di
-modal pemulihan `/login`, teks bantuan `ChatInfoModal`, serta salinan bantuan
-di situs marketing (4 bahasa). Penggantinya sudah ada dan mencakup 20/20 tabel:
-`.nyxbak` (kunci dari recovery phrase) — dan modal pemulihan di `/login` sekarang
-membuka jalur restore `.nyxbak` itu, sehingga perangkat baru tanpa perangkat lama
-tetap punya pintu masuk berkas. Konsekuensi yang diterima: berkas `.nyxvault`
-yang beredar tidak bisa dipulihkan lagi; formatnya tidak pernah menjadi cadangan
-yang aman.
+Therefore export **and** import `.nyxvault` are removed: two functions in
+`web/src/lib/keychainDb.ts`, button in Settings, "Import Vault File" option in
+recovery modal `/login`, help text `ChatInfoModal`, as well as help copy
+on the marketing site (4 languages). A replacement already exists and includes 20/20 tables:
+`.nyxbak` (key of recovery phrase) — and recovery capital in `/login` now
+open the restore path `.nyxbak`, so that the new device without the old device
+still have a file entrance. Received consequence: file `.nyxvault`
+what is in circulation cannot be recovered; the format is never a backup
+which is safe.
 
-## 🧯 Drill pemulihan log KT v2 menggantikan drill v1 (2026-10-29)
+## 🧯 KT log recovery drill v2 replaces drill v1 (2026-10-29)
 
-Sejak drill v1 dihapus (2026-10-28), tidak ada satu pun uji otomatis yang
-membuktikan arsip snapshot KT bisa **dipulihkan** — snapshot yang terverifikasi
-saat dibuat hanya membuktikan masa lalu, bukan pemulihan. Sekarang
-`scripts/kt-v2-restore-drill.sh` menjalankan 11 langkah dengan kode produksi
-sungguhan: menulis lewat `publishKeyTransparencyEntry`, menunggu snapshot
-terverifikasi, menghapus DB, memulihkan **hanya** dari arsip, memverifikasi bukti
-lewat `transparency.VerifySearch` (implementasi Go independen; bukti yang sama —
-format proof v2, AAD, root — yang diperiksa verifier Rust→WASM klien, dengan
-anchor klien yang disimpan di berkas. Cross-check langsung terhadap WASM belum
-dijalankan, jadi kesepakatan byte-per-byte kedua implementasi belum dibuktikan),
-lalu membuktikan log tumbuh tanpa memutus anchor pra-bencana. Empat kontrol negatif (root palsu, nilai
-palsu, kunci log salah, arsip dirusak satu byte) menjaga agar "lulus" berarti
-sesuatu; skrip yang sengaja dirusak terbukti merah. Berjalan di CI (job
-`kt-recovery-v2`) tanpa layanan eksternal, dan mode `--bundle <file.tar.gz.age>`
-disediakan untuk operator (belum pernah dijalankan).
+Since drill v1 was removed (2026-10-28), there is not a single automated test
+proves KT snapshot archive can be **recovered** — verified snapshot
+when created it only proves the past, not restoration. Now
+`scripts/kt-v2-restore-drill.sh` performs 11 steps with production code
+real: writing via `publishKeyTransparencyEntry`, waiting for snapshot
+verified, delete DB, restore **only** from archive, verify proof
+via `transparency.VerifySearch` (independent Go implementation; same proof —
+proof format v2, AAD, root — which the client's Rust→WASM verifier checks, with
+client anchors stored in the file. Direct cross-check against WASM yet
+executed, so byte-per-byte agreement of both implementations has not been proven),
+then prove the log grows without breaking the pre-disaster anchor. Four negative controls (false root, value
+false, wrong log key, archive tampered with by one) keeps "pass" meaningful
+something; deliberately tampered scripts are shown to be red. Running on CI (job
+`kt-recovery-v2`) without external services, and `--bundle <file.tar.gz.age>` mode
+provided to the operator (never executed).
 
-Alat baru: `server/kt-query/cmd/nyx-kt-v2-check` (pengganti `nyx-kt-check` v1:
-`config`/`head`/`verify-search`/`tree-size`/`audit`) dan
-`server/scripts/kt-v2-drill-entries.ts`. Drill menemukan dua hal yang tidak
-terlihat dari kode: arsip yang dibuat sebelum auditor menandatangani head **tidak
-memuat** auditor head (pemulihan wajib menjalankan auditor sebelum bukti bisa
-diverifikasi), dan `-check` exit 0 bukan bukti integritas karena LevelDB bisa
-memulihkan diri dari salinan sebagian. Detail + opsi kebijakan rollback:
+New tool: `server/kt-query/cmd/nyx-kt-v2-check` (replacement for `nyx-kt-check` v1:
+`config`/`head`/`verify-search`/`tree-size`/`audit`) and
+`server/scripts/kt-v2-drill-entries.ts`. Drill found two things that weren't
+visible from the code: records created before the auditor signs head **no
+contains** head auditor (recovery is obliged to run the auditor before evidence can be
+verified), and `-check` exit 0 is not proof of integrity because LevelDB can
+recover from a partial copy. Rollback policy details + options:
 `docs/39` §39.5d.
 
-## 🔔 Tulisan KT yang dilewati akhirnya terlihat (2026-10-29)
+## 🔔 The skipped KT text is finally visible (2026-10-29)
 
-`nyx_kt_writes_total{result="invalid"}` sudah ada sejak pensiunnya log v1, tetapi
-tidak punya alert maupun panel: perangkat tanpa `signingKeyV2` kehilangan entri
-log tanpa satu pun tanda di dashboard. Dua aturan baru memisahkan dua hal yang
-berbeda — aliran persisten (≥3 kejadian/6 jam dan >5% dari seluruh tulisan) =
-utang migrasi, versus burst ≥5 dalam 15 menit = bug klien/input cacat — sehingga
-satu login dari perangkat lama tidak membangunkan siapa pun. Ditambah panel
-pangsa `invalid` di dashboard `nyx-overview`, dan `scripts/kt-invalid-report.sh`
-yang memecah sebabnya hanya dari agregat (Prometheus + hitungan perangkat di
-Postgres `READ ONLY` + `<reason>` dari journal, tanpa identifier). Baseline dan
+`nyx_kt_writes_total{result="invalid"}` has been around since the retirement of log v1, however
+has no alerts or panels: devices without `signingKeyV2` lose entries
+log without a single mark on the dashboard. Two new rules separate the two things
+different — persistent flow (≥3 events/6 hours and >5% of all writing) =
+migration debt, versus burst ≥5 in 15 minutes = client bug/input defect — so
+one login from an old device doesn't wake anyone up. Plus panels
+share `invalid` in the dashboard `nyx-overview`, and `scripts/kt-invalid-report.sh`
+which breaks down why just from the aggregate (Prometheus + device count in
+Postgres `READ ONLY` + `<reason>` from journal, no identifier). Baselines and
 opsi keputusan: `docs/10` §10.23.
 
-## 🗑️ KT v1 dipensiunkan total: penulis, binary, dan drill v1 dihapus (2026-10-28)
+## 🗑️ KT v1 completely retired: writer, binary, and drill v1 removed (2026-10-28)
 
-Klien sudah lama hanya menerima ABI 2, tetapi server **masih punya jalur tulis v1**
-(`KT_SERVER_URL`, pohon classical) dan masih membangun tiga binary Go v1. Efek
-deployment-nya selama transisi hanya dicapai dengan mengosongkan env — jalur yang
-masih ada berarti suatu hari menyala lagi tanpa alarm yang tepat.
+Clients have long accepted only ABI 2, but servers **still have v1 write paths**
+(`KT_SERVER_URL`, classical tree) and still building three Go v1 binaries. Effect
+its deployment during the transition is simply achieved by clearing the env — path
+still there means one day it turns on again without a proper alarm.
 
-Sekarang `server/src/utils/keyTransparency.ts` hanya punya satu penulis: log
-ML-DSA-65 v2 (`KT_V2_SERVER_URL`). `KT_SERVER_URL` yang masih ada di `.env` tidak
-ditafsirkan — ia memicu satu peringatan boot supaya tidak jadi konfigurasi zombie.
-Metrik tidak diberi sufiks baru: `nyx_kt_writes_total` +
-`nyx_kt_last_success_timestamp_seconds` kini milik log v2 dan `nyx_kt_v2_*`
-dihapus, jadi alert, dashboard Grafana, dan kasus `promtool test rules` memakai
-nama lama tanpa jendela buta dan tanpa `sum()` ganda.
+Now `server/src/utils/keyTransparency.ts` has only one writer: log
+ML-DSA-65 v2 (`KT_V2_SERVER_URL`). `KT_SERVER_URL` which is still in `.env` is not
+interpreted — it triggers a boot warning so it doesn't become a zombie configuration.
+The metric is not given a new suffix: `nyx_kt_writes_total`+
+`nyx_kt_last_success_timestamp_seconds` now belongs to log v2 and `nyx_kt_v2_*`
+removed, so alerts, Grafana dashboard, and case `promtool test rules` use
+old name without blind window and without double `sum()`.
 
-Dihapus bersama jalurnya: `server/kt-query/{main,query,write,audit,snapshot,store,
-metrics,config}.go` + tesnya, `cmd/nyx-kt-auditor`, `cmd/nyx-kt-check`,
+Deleted along with the path: `server/kt-query/{main,query,write,audit,snapshot,store, metrics,config}.go` + its tests, `cmd/nyx-kt-auditor`, `cmd/nyx-kt-check`,
 `cmd/nyx-kt-query` (v1), unit `ops/systemd/nyx-kt-query.service` /
-`nyx-kt-auditor.service`, `scripts/kt-restore-drill.sh`, `server/scripts/kt-{drill-
-entries,fixtures,query-fixtures}.ts`, job CI `kt-recovery`, serta verifier klien v1
-(`web/src/lib/keyTransparency.ts` + `packages/keytrans-wasm`, kini hanya
-`keytrans-wasm-v2`) dan fixture protobuf v1 di `web/src/lib/__tests__/fixtures/kt/`.
+`nyx-kt-auditor.service`, `scripts/kt-restore-drill.sh`, `server/scripts/kt-{drill- entries,fixtures,query-fixtures}.ts`, job CI `kt-recovery`, as well as client verifier v1
+(`web/src/lib/keyTransparency.ts` + `packages/keytrans-wasm`, now only
+`keytrans-wasm-v2`) and the protobuf v1 fixture in `web/src/lib/__tests__/fixtures/kt/`.
 
-Yang **hilang dan belum diganti** (dicatat, bukan disembunyikan): drill pemulihan
-otomatis KT. Skrip lamanya bergantung pada penulis v1 dan `nyx-kt-check`; langkah
-pemulihan kini manual dan didokumentasikan di docs/10 §10.13. `deploy.yml`
-mematikan + menghapus unit v1 yang masih `enabled` di VPS, tetapi menghapus
-`/var/lib/nyx/kt` dan kunci v1 adalah tindakan operator (tidak bisa dibatalkan).
+What is **missing and not yet replaced** (noted, not hidden): recovery drill
+automatic KT. The old script depends on the v1 writer and `nyx-kt-check`; step
+recovery is now manual and documented in docs/10 §10.13. `deploy.yml`
+shutdown + delete v1 unit which is still `enabled` on VPS, but delete
+`/var/lib/nyx/kt` and key v1 are operator actions (cannot be cancelled).
 
-## 🧾 Error 4xx tidak lagi tampil sebagai kode mesin (2026-10-28)
+## 🧾 Error 4xx no longer displays as engine code (2026-10-28)
 
-Server menjawab 4xx dengan **kode mesin** (`RATE_LIMITED`, `TOKEN_STALE`,
+The server replies 4xx with **machine code** (`RATE_LIMITED`, `TOKEN_STALE`,
 `ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token`, `SANDBOX_LIMIT_REACHED`,
-`MEMBERS_REMAIN: …`). `handleApiError` mengembalikan `e.message` apa adanya dan
-belasan komponen memakai `error.message` langsung, jadi toast pengguna bisa berisi
-kode itu — atau teks Inggris hardcoded yang tidak bisa diterjemahkan — tanpa
-petunjuk apa yang harus dilakukan.
+`MEMBERS_REMAIN: …`). `handleApiError` returns `e.message` as is and
+dozens of components use `error.message` directly, so user toasts can be content
+that code — or untranslatable hardcoded English text — without
+instructions on what to do.
 
-Sekarang semua jalur lewat `web/src/lib/apiErrorText.ts`: kode dikenal → kalimat
-yang bisa ditindaklanjuti (kunci `api_*` di keempat bahasa), kalimat manusia dari
-server dipakai bila ada, sisanya fallback per status (401/403/404/409/413/429),
-dan kode mentah tidak pernah dirender. Pemanggil yang punya kalimat konteks
-(`formatApiErrorOr`) mempertahankannya saat server tidak memberi detail, sedangkan
-error perangkat (crypto/rotasi/penyimpanan) tetap apa adanya agar bisa didiagnosis.
+Now all paths pass `web/src/lib/apiErrorText.ts`: known code → sentence
+actionable (key `api_*` in all four languages), human sentences from
+server is used if available, the rest is fallback per status (401/403/404/409/413/429),
+and the raw code is never rendered. The caller has a context sentence
+(`formatApiErrorOr`) maintains it when the server does not provide details, whereas
+Device errors (crypto/rotation/storage) remain as they are so they can be diagnosed.
 
-Batas akun belum terverifikasi (`SANDBOX_LIMIT*`) bukan kegagalan sekilas:
-`sandboxLimitNotice.ts` menampilkannya sebagai `SystemBanner` dengan aksi ke
-halaman verifikasi (bertahan melewati poll `systemStore`), dan
-`startConversation` tidak lagi membungkus ulang `ApiError` menjadi `Error` biasa
-sehingga `status`/`details` sampai ke pemanggil.
+Unverified account limit (`SANDBOX_LIMIT*`) is not a failure at a glance:
+`sandboxLimitNotice.ts` displays it as `SystemBanner` with action to
+verification page (persisted past poll `systemStore`), and
+`startConversation` no longer repackages `ApiError` into regular `Error`
+so that `status`/`details` reaches the caller.
 
-## 🚨 Realtime mati setelah login: cookie sesi host-only + `NODE_ENV` VPS (2026-10-25)
+## 🚨 Realtime shutdown after login: host-only session cookies + `NODE_ENV` VPS (2026-10-25)
 
-Setelah registrasi, dasbor `/chat` tertahan di banner `ESTABLISHING_UPLINK`.
-Dari log jaringan pengguna: `WebTransport connection rejected` 2× → fallback
-`wss://api.nyx-app.my.id/socket.io` dijawab **101**, lalu tidak ada apa pun lagi
-(tidak ada `users/me/devices`, tidak ada `conversations`). Terverifikasi dengan
-probe socket.io-client: gateway menolak dengan `connect_error: unauthorized` dan
-**tidak** melakukan `reconnect_attempt` — kegagalan middleware memang tidak
-di-retry, jadi gejalanya menggantung alih-alih gagal-ulang.
+After registration, the `/chat` dashboard is stuck on the `ESTABLISHING_UPLINK` banner.
+From user network log: `WebTransport connection rejected` 2× → fallback
+`wss://api.nyx-app.my.id/socket.io` was answered **101**, then nothing more
+(no `users/me/devices`, no `conversations`). Verified with
+probe socket.io-client: gateway rejected with `connect_error: unauthorized` and
+**doesn't** do `reconnect_attempt` — middleware failures are not
+retried, so the symptom hangs instead of retrying.
 
-Sebabnya dua:
+There are two reasons:
 
-- `at`/`rt` diterbitkan `app.nyx-app.my.id` (REST relatif `/api`) **tanpa**
-  `Domain`, jadi browser tidak mengirimnya ke `api.nyx-app.my.id` — host yang
-  dipakai `resolveApiOrigin()`. Cookie CSRF punya `domain`, cookie sesi tidak.
-- `deploy.yml` menjalankan `pm2 start …` tanpa `NODE_ENV`, sehingga
-  `env.nodeEnv = 'development'` di VPS: cookie kehilangan `Secure`/`SameSite=None`
-  dan cabang `domain: isProd ? …` tidak pernah aktif (terbukti dari `Set-Cookie`
-  CSRF produksi tanpa `Domain`).
+- `at`/`rt` published `app.nyx-app.my.id` (REST relative `/api`) **without**
+  `Domain`, so the browser doesn't send it to `api.nyx-app.my.id` — the host
+  used `resolveApiOrigin()`. The CSRF cookie has `domain`, the session cookie does not.
+- `deploy.yml` runs `pm2 start …` without `NODE_ENV`, so
+  `env.nodeEnv = 'development'` on VPS: cookies lost `Secure`/`SameSite=None`
+  and branch `domain: isProd ? …` is never active (evident from `Set-Cookie`
+  CSRF production without `Domain`).
 
-Perbaikan: env baru **`COOKIE_DOMAIN`** dipakai satu sumber oleh set **dan** clear
-cookie sesi (`authCookieOptions()`), plus cookie CSRF; jalur WSS kini mengirim
-`handshake.auth.token` sehingga tidak lagi bergantung pada cookie lintas-subdomain;
-`connect_error` socket.io dicatat dan status koneksi dibuat jujur; klien melewati
-percobaan WebTransport bila tidak ada URL absolut (fallback hardcoded
-`api…/transport` selalu ditolak). Langkah operator + peringatan `NODE_ENV`:
+Fix: new env **`COOKIE_DOMAIN`** used one source by set **and** clear
+session cookie (`authCookieOptions()`), plus CSRF cookie; WSS line now transmits
+`handshake.auth.token` so it no longer relies on cross-subdomain cookies;
+`connect_error` socket.io is logged and the connection status is made honest; client passes through
+WebTransport attempts when there is no absolute URL (hardcoded fallback
+`api…/transport` is always rejected). Operator steps + warning `NODE_ENV`:
 `docs/10` §10.20.
 
-## 🔎 Pencarian privat dinyalakan: OHTTP + PIR + OPRF (selfhost, 2026-10-25)
+## 🔎 Private search turned on: OHTTP + PIR + OPRF (selfhost, 2026-10-25)
 
-Di selfhost `~/nyx-selfhost` ketiga gerbang sekarang **aktif** (default repo tetap
-mati): gateway OHTTP dengan keypair P-256 baru, relay OHTTP sebagai proses
-terpisah (`:4100`), sidecar ChalametPIR (`:9470`), dan `PIR_OPRF_ENABLED=1`
-sehingga register/login mengisi `User.oprfIndex`. Klien dibangun ulang dengan
-`VITE_OHTTP_ENABLED=1`, `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`.
+On selfhost `~/nyx-selfhost` all three gateways are now **active** (default repo remains
+off): OHTTP gateway with new P-256 keypair, OHTTP relay as process separate (`:4100`),
+ChalametPIR sidecar (`:9470`), and `PIR_OPRF_ENABLED=1` so that register/login fills in
+`User.oprfIndex`. The client was rebuilt with `VITE_OHTTP_ENABLED=1`,
+`VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`.
 
-**Perbaikan wiring yang ditemukan saat menyalakan:** `POST /api/pir/query` lewat
-OHTTP selalu `403 Invalid CSRF token` karena amplop tidak membawa cookie. Lapisan
-CSRF global kini melewati path itu **hanya bila request tidak membawa cookie sesi
-sama sekali** — request berbasis cookie tetap wajib CSRF (token di dalam amplop
-sudah ber-scope dan `requireAuth` menolaknya di luar allowlist OHTTP).
+**Wiring fix found when powering on:** `POST /api/pir/query` passed
+OHTTP is always `403 Invalid CSRF token` because the envelope does not carry cookies. Layers
+Global CSRF now passes that path **only if the request does not carry a session cookie
+at all** — cookie-based requests still require CSRF (token in an envelope
+already scoped and `requireAuth` rejects it outside the OHTTP allowlist).
 
-**Perubahan lain:** `web/.env` memakai `VITE_API_URL=` (relatif) — nilai absolut
-`http://localhost:4000` diblokir CSP `connect-src 'self'` nginx dan memecah cookie
-antara `127.0.0.1` dan `localhost`; `vite.config.ts` mem-proxy
-`/api/ohttp/relay` → `:4100/relay` (dev + preview) di atas `/api`; unit baru
+**Other changes:** `web/.env` uses `VITE_API_URL=` (relative) — absolute value
+`http://localhost:4000` blocked CSP `connect-src 'self'` nginx and broke cookies
+between `127.0.0.1` and `localhost`; `vite.config.ts` proxies
+`/api/ohttp/relay` → `:4100/relay` (dev + preview) above `/api`; new units
 `ops/systemd/user/nyx-pir-sidecar.service`; docs/10 §10.19, docs/12 (endpoint
 `/api/ohttp/*`, `/api/pir/*`, `/api/auth/ohttp-token`, `/api/users/search/oprf`),
 docs/13 (gejala CSRF/404/503/snapshot basi), docs/37 (port PIR 9470). Diverifikasi
-end-to-end: login → OPRF → token OHTTP → amplop → relay → gateway → search, dan
-params → query WASM → OHTTP → record PIR (bukan hanya unit test).
+end-to-end: login → OPRF → OHTTP token → envelope → relay → gateway → search, and
+params → WASM query → OHTTP → PIR record (not just unit tests).
 
-## 🛰️ Relay OHTTP proses terpisah + angka PIR diperbarui (2026-10-25)
+## 🛰️ Split process OHTTP Relay + PIR numbers updated (2026-10-25)
 
-**Relay OHTTP tidak lagi harus satu proses dengan API.** `server/src/ohttp/relay.ts`
-(+ `relayApp.ts`) menjalankan `POST /relay` tanpa DB/Redis/Prisma: ia hanya
-meneruskan byte amplop ke gateway loopback dan **membuang seluruh header klien**
+**OHTTP relays no longer have to be in the same process as the API.** `server/src/ohttp/relay.ts`
+(+`relayApp.ts`) runs `POST /relay` without DB/Redis/Prisma: it just
+forwards the envelope bytes to the loopback gateway and **discards the entire client header**
 (cookie, authorization, x-forwarded-for, user-agent). Boot menolak gateway
-non-loopback (kecuali host disebut eksplisit di `OHTTP_GATEWAY_TRUSTED_HOSTS`,
-untuk Docker), menolak `OHTTP_TOKEN_MODE=off` (relay tanpa sesi), dan menolak
-bind non-loopback tanpa `OHTTP_RELAY_ALLOW_PUBLIC_BIND=1`. `OHTTP_RELAY_EXTERNAL=1`
-membuat API berhenti memasang `/relay`; nginx meneruskan `location =
-/api/ohttp/relay` ke `ohttp-relay:4100`. Unit: `ops/systemd/nyx-ohttp-relay.service`,
-compose service `ohttp-relay`. Tes `tests/ohttpRelay.test.ts` (7) + proses relay
-dijalankan nyata (healthz, 502 upstream mati, 400 body kosong). Batas jujur: masih
-satu host pada default — yang hilang adalah korelasi di log/state aplikasi.
+non-loopback (unless host is called explicitly in `OHTTP_GATEWAY_TRUSTED_HOSTS`,
+for Docker), reject `OHTTP_TOKEN_MODE=off` (sessionless relay), and reject
+bind non-loopback without `OHTTP_RELAY_ALLOW_PUBLIC_BIND=1`. `OHTTP_RELAY_EXTERNAL=1`
+make API stop installing `/relay`; nginx passes `location= /api/ohttp/relay` to `ohttp-relay:4100`. Unit: `ops/systemd/nyx-ohttp-relay.service`,
+compose service `ohttp-relay`. Test `tests/ohttpRelay.test.ts` (7) + relay process
+real run (healthz, 502 upstream dead, 400 body empty). Honest limit: still
+one host on default — what's missing is correlation in application logs/state.
 
-Angka PIR diukur ulang di mesin ini: N=1000 (query 138 ms/5,5 KB, startup 20,6 s)
-dan N=10.000 (startup **886 s**, query 1,92 s/50 KB, RSS 128 MB) — konsisten
-dengan catatan 2026-10-24, dan menegaskan startup superlinear sebagai alasan PIR
-butuh sharding sebelum dipakai luas. Bukan angka produksi, belum diaudit.
+PIR numbers remeasured on this machine: N=1000 (query 138 ms/5.5 KB, startup 20.6 s)
+and N=10,000 (startup **886 s**, query 1.92 s/50 KB, RSS 128 MB) — consistent
+with record 2026-10-24, and confirms superlinear startup as the reason for PIR
+needs sharding before widespread use. Not production figures, not audited.
 
-## ⏱️ Jitter rilis grup + ops nginx/unit masuk repo (2026-10-25)
+## ⏱️ Group release jitter + nginx ops/repo incoming units (2026-10-25)
 
-**Waktu terima pesan grup tidak lagi sama dengan waktu kirim.** Dengan
-`GROUP_RELEASE_JITTER_MS` (default mati, clip 2000 ms), relay pesan grup ditunda
-acak 0..N ms **setelah ACK** — pengirim tidak menunggu, isi/padding 8 KB tidak
-berubah, dan 1:1 tidak tersentuh. Delay yang benar-benar dipakai dicatat di
-histogram `nyx_group_release_delay_ms` (tanpa label), jadi fitur yang hidup
-terlihat di scrape dan fitur mati tidak menghasilkan deret palsu. Berlaku di
-kedua jalur kirim (WT + REST). Ini **bukan batching**: volume tetap terlihat.
+**Group message receive time is no longer the same as send time.** With
+`GROUP_RELEASE_JITTER_MS` (default off, clip 2000 ms), group message relay pending
+random 0..N ms **after ACK** — sender does not wait, 8 KB content/padding does not
+changed, and 1:1 is untouched. The delays actually used are recorded in
+histogram `nyx_group_release_delay_ms` (no labels), so it's a live feature
+seen in scrape and dead features do not produce false series. Valid in
+both send paths (WT + REST). This is **not batching**: the volume remains visible.
 
-Config nginx dan unit systemd sekarang bersumber dari repo: `ops/nginx/nyx.conf`
-(+ `README.md`, termasuk `location = /api/ohttp/relay`; master `nginx.conf` tetap
-lokal), `ops/systemd/*`, `ops/systemd/user/*`, dan `scripts/sync-selfhost.sh`
-(profil `selfhost`/`docker`, dry-run default, `--apply`, `--check` exit 1 saat
-beda). `deploy.yml` memasang unit relay bila sudah `enabled` dan mencatat drift
-selfhost sebagai peringatan tanpa menggagalkan deploy.
+The nginx config and systemd units are now sourced from the repo: `ops/nginx/nyx.conf`
+(+`README.md`, including `location = /api/ohttp/relay`; master `nginx.conf` remains
+local), `ops/systemd/*`, `ops/systemd/user/*`, and `scripts/sync-selfhost.sh`
+(profile `selfhost`/`docker`, default dry-run, `--apply`, `--check` exit 1 second
+different). `deploy.yml` installs the relay unit when it is `enabled` and records the drift
+selfhost as a warning without failing the deploy.
 
 ## 🔑 At-rest `ENC2` + key ring seal + job re-seal (2026-10-25)
 
-**Kunci at-rest sekarang bisa dirotasi tanpa downtime, dan formatnya ber-versi.**
-Nilai ter-seal ditulis sebagai `ENC2:<keyId>:<b64url(nonce||ct)>` dengan kunci
-dari key ring (`NYX_AT_REST_KEYRING` atau file custody `NYX_AT_REST_KEYRING_FILE`);
-format lama (tanpa prefiks) tetap terbaca sebagai kunci id `0` turunan
-`NYX_AT_REST_PEPPER`, jadi deploy build ini sendirian tidak mengubah satu byte
-pun. Tanpa key ring, semua tulisan tetap legacy. Key id yang
-tidak ada di ring menghasilkan `null` (gagal baca terlihat), bukan plaintext;
-key ring yang rusak melempar, tidak diam-diam jatuh ke legacy.
+**At-rest keys can now be rotated without downtime, and the format is versionable.**
+The sealed value is written as `ENC2:<keyId>:<b64url(nonce||ct)>` with a key
+from the key ring (`NYX_AT_REST_KEYRING` or custody file `NYX_AT_REST_KEYRING_FILE`);
+the old format (no prefix) still reads as a child id key `0`
+`NYX_AT_REST_PEPPER`, so deploying this build alone doesn't change a single byte
+too. Without a key ring, all writing remains legacy. Key id
+nothing in the ring produces `null` (visible read failure), not plaintext;
+the broken key ring throws, does not quietly fall into the legacy.
 
-Karena satu plaintext menghasilkan ciphertext berbeda per kunci, semua lookup
-kesetaraan pindah ke `sealedLookupCandidates` (kunci aktif + legacy): routing
-keanggotaan, `Story.authorTag`, pasangan `BlockedUser`, dan
-`PushSubscription.endpointSealed` (subscribe kini cek-lalu-update, bukan upsert
-yang akan menduplikasi baris lama). `scripts/reseal-at-rest.ts` memindahkan
-baris lama ke kunci aktif secara batch dan idempoten (dry-run default, `--apply`,
-exit 2 bila ada nilai tak terbaca); runbook di `docs/10` §10.17. Custody provider
-`env`/`file` + status tanpa rahasia ada di `/api/admin/system-status` (`atRest`).
-Blind index HMAC **tidak** ikut dirotasi — HMAC satu arah, plaintext tidak
-disimpan server (dicatat di `docs/28` §R4). Verifikasi: 21 tes at-rest/custody
-baru, 638 tes server hijau.
+Because one plaintext produces a different ciphertext per key, all lookups
+equality move to `sealedLookupCandidates` (active key + legacy): routing
+membership, `Story.authorTag`, partner `BlockedUser`, and
+`PushSubscription.endpointSealed` (subscribe now check-then-update, not upsert
+which will duplicate the old row). `scripts/reseal-at-rest.ts` move
+old rows to batch and idempotent active keys (default dry-run, `--apply`,
+exit 2 if there are unreadable values); runbook in `docs/10` §10.17. Custody provider
+`env`/`file` + no-secret state is at `/api/admin/system-status` (`atRest`).
+Blind index HMAC **is not** rotated — HMAC is one way, plaintext is not
+server saved (noted in `docs/28` §R4). Verification: 21 at-rest/custody tests
+new, 638 green server tests.
 
-## 🔬 Spike BRaccoon ditutup tanpa implementasi (2026-10-25)
+## 🔬 Spike BRaccoon closed without implementation (2026-10-25)
 
-**Credential PQ tidak dihidupkan, dan alasannya sekarang terukur.** Spike
-BRaccoon (ePrint 2026/1084) selesai dengan satu keputusan: signature Raccoon
-level 1 berukuran 11,5 KB, sementara `CREDENTIAL_MAX_BYTES` 8 KiB — sebelum
-satu byte proof pun masuk. Total komunikasi issuance diestimasi penulis ≈862 KB
-(butuh ≥14 body OHTTP 64 KB), dan belum ada implementasi publik, test vector,
-atau audit. Verifier tetap fail-closed dengan allowlist suite kosong; wire
-format credential tidak berubah, jadi suite PQ kelak bisa masuk tanpa migrasi
-bila signature-nya muat. Gate untuk membuka kembali (implementasi referensi,
-≤8 KiB, ≤64 KB, proving WASM p95 ≤2 s, audit, dual-verify + kill switch) ada di
+**Credential PQ is not turned on, and the reason is now measurable.** Spike
+BRaccoon (ePrint 2026/1084) finished with one decision: signature Raccoon
+level 1 is 11.5 KB, while `CREDENTIAL_MAX_BYTES` is 8 KiB — before
+one byte of proof was entered. Total communication issuance is estimated by the author to be ≈862 KB
+(requires ≥14 bodies OHTTP 64 KB), and there is no public implementation, test vector,
+or audit. Verifier remains fail-closed with empty suite allowlist; wire
+The credential format does not change, so the PQ suite can later be logged in without migration
+if the signature fits. Gate to reopen (reference implementation,
+≤8 KiB, ≤64 KB, proving WASM p95 ≤2 s, audit, dual-verify + kill switch) is in
 `docs/37` §37.9.5.
 
-## 🔄 Rotasi era grup terjadwal (PCS kasar) + rotasi manual yang menaikkan epoch (2026-10-24)
+## 🔄 Scheduled group epoch rotation (rough PCS) + manual rotation that increments the epoch (2026-10-24)
 
-**Rotasi era tidak lagi hanya manual dan tidak lagi hanya mengganti rantai sender
+**Era rotation is no longer just manual and no longer just replacing the sender chain
 key.** `maybeRotateGroupEpoch` (`web/src/lib/groupEpochRotation.ts`, loop 15 menit
-di `App.tsx`) membaca `GET /api/groups/:id/epoch` (admin capability), memutuskan
-lewat kebijakan murni `groupEpochPolicy.ts` — **24 jam** sejak rotasi terakhir
-atau **500 pesan** sejak baseline lokal — lalu `POST /api/groups/:id/epoch`
-(epoch += 1, token grup baru) dan menulis ulang metadata v3 dengan token itu
-(`rotateGroupKey(..., 'periodic_rotation', true, token)`), sehingga era kunci
-baru terdistribusi lewat mailbox. Token baru disimpan sebagai `pendingToken`
-**sebelum** metadata ditulis: kalau PUT metadata gagal, percobaan ulang memakai
-token yang sama alih-alih merotasi dua kali dan meninggalkan anggota dengan
+in `App.tsx`) read `GET /api/groups/:id/epoch` (admin capability), decide
+via pure policy `groupEpochPolicy.ts` — **24 hours** since last rotation
+or **500 messages** since local baseline — then `POST /api/groups/:id/epoch`
+(epoch += 1, new group token) and rewrite v3 metadata with that token
+(`rotateGroupKey(..., 'periodic_rotation', true, token)`), so the key era
+just distributed via mailbox. The new token is saved as `pendingToken`
+**before** metadata is written: if PUT metadata fails, retry use
+the same token instead of rotating twice and leaving members with
 token basi.
 
-Tombol **Rotate keys** di Group Info kini memakai jalur yang sama, jadi rotasi
-manual juga menaikkan epoch dan mematikan token grup lama (sebelumnya hanya
-rantai sender key yang berganti). Header `GET /:id/epoch` mengembalikan
+The **Rotate keys** button in Group Info now uses the same path, so it rotates
+manual also raises the epoch and turns off the old group token (previously only
+changing key sender chain). Header `GET /:id/epoch` returns
 `{epoch, rotatedAt, createdAt, messageSeq}`; `GroupTokenConversationRow`
-diperluas untuk kolom itu. Verifikasi: 15 tes baru (`groupEpochPolicy` 8,
-`groupEpochRotation` 7 — termasuk skenario kegagalan PUT + pemulihan token) dan
-server 628 tes tetap hijau.
+expanded for that column. Verification: 15 new tests (`groupEpochPolicy` 8,
+`groupEpochRotation` 7 — including PUT failure + token recovery scenarios) and
+628 test servers remain green.
 
-## 📬 Mailbox grup + Privacy Pass klien + OHTTP POST untuk sync anonim (2026-10-24)
+## 📬 Group mailbox + Privacy Pass client + OHTTP POST for anonymous sync (2026-10-24)
 
-**Distribusi kunci grup tidak lagi membentuk graf.** Envelope sender-key sekarang
-ditulis ke mailbox percakapan (`web/src/lib/groupMailbox.ts`) dengan tag alamat
-`HMAC(memberTokenPenerima, "nyx-mailbox-v1")` — server hanya melihat "grup G
-menerima item", bukan tepi requester→fulfiller. Envelope diproses lewat jalur
-dekripsi yang sudah ada (`storeReceivedSessionKey`), dengan hint perangkat agar
-satu user ber-multi-device tidak mencoba membuka amplop device lain. Poll loop
-(10 detik, satu tick pada satu waktu) hidup selama sesi di `App.tsx`. Jalur lama
-`group:fulfilled_key` hanya dipakai bila metadata/token grup belum tersedia
-(mis. distribusi pertama saat createGroup) supaya kunci tidak hilang.
+**Group key distribution no longer forms a graph.** Envelope sender-key now
+written to the conversation mailbox (`web/src/lib/groupMailbox.ts`) with the address tag
+`HMAC(memberTokenPenerima, "nyx-mailbox-v1")` — server only sees “group G
+received item”, not the requester→fulfiller edge. Envelopes are processed via line
+Existing decryption (`storeReceivedSessionKey`), with device hint in order
+One multi-device user does not try to open the envelope of another device. Poll loop
+(10 seconds, one tick at a time) is on during the session at `App.tsx`. Old line
+`group:fulfilled_key` is only used if group metadata/token is not yet available
+(e.g. first distribution during createGroup) so that the key is not lost.
 
-**Privacy Pass sisi klien** (`web/src/lib/privacyPass.ts`): issuance Blind RSA
-(RFC 9474) memakai `@cloudflare/blindrsa-ts` yang sama dengan server, token
-diverifikasi ulang secara lokal sebelum disimpan (token tak terverifikasi =
-tidak disimpan), tersimpan ter-seal di `kvStore` dengan TTL 24 jam, dan
-dihabiskan tepat satu per sync. Issuance saat stok kosong berjalan di latar —
-sync tidak menunggu blind RSA.
+**Client-side Privacy Pass** (`web/src/lib/privacyPass.ts`): Blind RSA issuance
+(RFC 9474) uses the same `@cloudflare/blindrsa-ts` as the server, token
+reverified locally before being saved (unverified token =
+not stored), stored sealed in `kvStore` with a TTL of 24 hours, and
+spent exactly one per sync. Issuance when stock is empty running in the background —
+sync does not wait for blind RSA.
 
-**Sync anonim lewat OHTTP POST** (`web/src/lib/groupSync.ts`): allowlist gateway
-bertambah `POST /api/groups/sync` (body ≤ 64 KB ditolak 413 di dalam amplop) dan
-token OHTTP mengikuti pasangan method+path, bukan hanya GET. Klien memakai
-amplop bila `VITE_OHTTP_ENABLED=1`, lalu jatuh ke jalur langsung bila gagal.
+**Anonymous sync via OHTTP POST** (`web/src/lib/groupSync.ts`): allowlist gateway
+incremented `POST /api/groups/sync` (body ≤ 64 KB rejected 413 in envelope) and
+OHTTP tokens follow method+path pairs, not just GET. Client wears
+envelope if `VITE_OHTTP_ENABLED=1`, then falls to the direct path if it fails.
 
-Server: `POST /api/groups/sync` menerima `proofs` (satu token = satu sync,
-terikat `conversationId`); `PP_SYNC_REQUIRED=1` membuat sync tanpa bukti sah
-dijawab `403 PP_PROOF_REQUIRED` (default: bukti dihabiskan bila dikirim, tidak
-wajib). `PP_ISSUER_PRIVATE_JWK` didokumentasikan di `.env.example` bersama flag
-itu. Verifikasi: server **628 tes / 0 fail** (+5 `syncProofs`), web **965 tes /
-0 fail** di `lib`/`store`/`utils` (mailbox 15, Privacy Pass 8 dengan RSA asli,
-group sync 4), plus smoke live `post→pull→403→400` terhadap API selfhost.
+Server: `POST /api/groups/sync` receives `proofs` (one token = one sync,
+bound `conversationId`); `PP_SYNC_REQUIRED=1` created a sync without valid proof
+answered `403 PP_PROOF_REQUIRED` (default: proof spent when sent, no
+mandatory). `PP_ISSUER_PRIVATE_JWK` is documented in `.env.example` along with flags
+that. Verification: server **628 tests / 0 fails** (+5 `syncProofs`), web **965 tests /
+0 files** on `lib`/`store`/`utils` (15 mailboxes, Privacy Pass 8 with native RSA,
+group sync 4), plus smoke live `post→pull→403→400` against the selfhost API.
 
-## 🧪 E2E residual Fase 8: recovery, device-linking, credential grup, OHTTP + fix blind RSA (2026-10-23)
+## 🧪 E2E residual Phase 8: recovery, device-linking, group credentials, OHTTP + RSA blind fix (2026-10-23)
 
-> **Koreksi (2026-10-23):** cutover PQ-only menghapus seluruh fitur credential
+> **Correction (2026-10-23):** PQ-only cutover removes entire credential feature
 > (`groupCredential.spec.ts`, `/api/credentials/*`, suite RSA, client
-> `groupCredentials`). Spec credential dan hasil “3 passed” di bawah adalah
-> historis sebelum penghapusan; E2E yang tersisa: recovery, deviceLinking,
-> OHTTP. Jangan menganggap credential grup tersedia di build ini.
+> `groupCredentials`). Spec credentials and results of "3 passed" below are
+> historical before deletion; Remaining E2E: recovery, deviceLinking,
+> OHTTP. Don't assume group credentials are available in this build.
 
-Empat alur browser yang sebelumnya hanya dijaga unit test kini punya spec
-Playwright: pemulihan akun (`recovery.spec.ts`) mengambil frasa dari vault,
-memulihkan lewat `/restore`, dan mewajibkan request `POST /api/auth/recover`
-membawa `signatureV2`/`signingKeyV2` (ML-DSA-65) yang diterima server 200;
-tautan perangkat (`deviceLinking.spec.ts`) menjalankan QR perangkat lama →
-claim → approve → login perangkat baru di dua konteks; credential grup
-(`groupCredential.spec.ts`) membuktikan issuance nyata, persist `ENC1:` di
-IndexedDB, dan presentasi `X-Group-Credentials` saat sync setelah reload;
-OHTTP (`ohttp.spec.ts`) membuktikan pencarian keluar lewat
-`POST /api/ohttp/relay` berisi amplop `message/ohttp-req`, key gateway dipin,
-dan **tidak ada** `GET /api/users/search` langsung dari halaman.
+Four browser flows that were previously only maintained by unit tests now have specs
+Playwright: account recovery (`recovery.spec.ts`) retrieves phrases from vault,
+restore via `/restore`, and require request `POST /api/auth/recover`
+carries `signatureV2`/`signingKeyV2` (ML-DSA-65) received by server 200;
+device link (`deviceLinking.spec.ts`) runs legacy device QR →
+claim → approve → login new device in two contexts; group credentials
+(`groupCredential.spec.ts`) proves real, persistent issuance of `ENC1:` in
+IndexedDB, and presentation `X-Group-Credentials` when syncing after reload;
+OHTTP (`ohttp.spec.ts`) proves the search exited late
+`POST /api/ohttp/relay` contains envelope `message/ohttp-req`, gateway key is pinned,
+and **nothing** `GET /api/users/search` directly from the page.
 
-OHTTP tidak bisa memakai dev server biasa (gateway hanya dipasang saat
-`OHTTP_ENABLED=1`), jadi `playwright.ohttp.config.ts` menyalakan stack sendiri
-di API 4100 + Vite 5273 dengan kunci P-256 yang dibuat saat config dimuat (tidak
-ada kunci privat yang di-commit) dan `NYX_E2E_API_PROXY_TARGET` untuk proxy.
-Jalankan `pnpm --filter nyx-web run test:e2e:ohttp`; di suite utama spec itu
-skip dengan alasan tertulis karena default produksi memang mematikan OHTTP.
+OHTTP cannot use a regular dev server (the gateway is only installed when
+`OHTTP_ENABLED=1`), so `playwright.ohttp.config.ts` turns on the stack itself
+on API 4100 + Vite 5273 with P-256 key created when config is loaded (not
+there is a committed private key) and `NYX_E2E_API_PROXY_TARGET` for the proxy.
+Run `pnpm --filter nyx-web run test:e2e:ohttp`; in that spec's master suite
+skip with the written reason because the production default turns off OHTTP.
 
-Untuk gerbang denylist legacy, `server/scripts/audit-v1-residuals.ts`
-(`pnpm --filter nyx-server run audit:v1`) menghitung agregat artefak v1 yang
-bisa diamati server — Device tanpa `signingKeyV2`, PreKeyBundle tanpa
-`signatureV2`, OneTimePreKey klasik, GroupCredential bersuite NULL, dan amplop
-pesan X3DH/grup v1 — sehingga "menunggu v1 habis" bisa diukur. Skrip read-only,
-`--json` untuk mesin, `--check` exit 1 selama masih ada sisa.
+For legacy denylist gateway, `server/scripts/audit-v1-residuals.ts`
+(`pnpm --filter nyx-server run audit:v1`) computes the v1 artifact aggregate
+server observable — Device without `signingKeyV2`, PreKeyBundle without
+`signatureV2`, classic OneTimePreKey, NULL-suited GroupCredential, and envelope
+X3DH/group v1 messages — so that “waiting for v1 to time out” can be measured. read-only script,
+`--json` for engine, `--check` exit 1 as long as there is still left.
 
-Untuk pengukuran di HP sungguhan ada harness `/bench/pq`
-(`web/src/pages/PqDeviceBenchPage.tsx`, build `build:pq-bench`): menjalankan
-`runPqBenchmark`, menampilkan p95 vs budget, ukuran output, dan konteks baterai
-(level/charging; proxy kasar, bukan mWh). Halaman nonaktif pada build default.
-Keempat spec E2E di atas dijalankan di selfhost 2026-10-23: recovery +
+For measurements on a real cellphone there is a harness `/bench/pq`
+(`web/src/pages/PqDeviceBenchPage.tsx`, build `build:pq-bench`): running
+`runPqBenchmark`, showing p95 vs budget, output size, and battery context
+(level/charging; rough proxy, not mWh). Disabled page on default build.
+The four E2E specs above were run on selfhost 2026-10-23: recovery +
 deviceLinking + groupCredential **3 passed (6,7 m)**, OHTTP **1 passed (2,7 m)**.
 
-Benchmark perangkat rendah kini punya proxy yang bisa diulang:
-`bench:pq:throttle` menjalankan ML-DSA-65 + X-Wing di Chromium dengan CPU
-throttling CDP 1x/4x/6x. Pada 6x (p95): keygen 79,1 ms, sign 186,5 ms, verify
-71,3 ms; X-Wing keypair/encaps/decaps 10,8/8,1/10,3 ms — budget desktop tetap
-terpenuhi, jadi keputusan tetap di noble (liboqs tidak dipicu). Ini bukan
-pengukuran baterai/perangkat fisik.
+Low device benchmarks now have repeatable proxies:
+`bench:pq:throttle` running ML-DSA-65 + X-Wing on Chromium with CPU
+CDP throttling 1x/4x/6x. At 6x (p95): keygen 79.1 ms, sign 186.5 ms, verify
+71.3ms; X-Wing keypair/encaps/decaps 10.8/8.1/10.3 ms — fixed desktop budget
+is met, so the decision remains in noble (liboqs is not triggered). This isn't it
+physical battery/device measurements.
 
-Jalur v1 yang tidak meninggalkan jejak di DB (recovery Ed25519 saja, pre-key
-bundle v1, tautan perangkat tanpa kunci ML-DSA) sekarang dihitung lewat counter
-event-only `nyx_legacy_v1_usage_total{path=…}`; labelnya enum pendek dan nilai
-berbentuk identitas ditolak seperti metrik lain.
+The v1 path that leaves no trace in the DB (ed25519 recovery only, pre-key
+bundle v1, ML-DSA keyless device link) is now counted via counter
+event-only `nyx_legacy_v1_usage_total{path=…}`; the label is short enum and value
+shaped identity is rejected like other metrics.
 
-Paket review kriptografi eksternal disusun di `docs/36` (ruang lingkup Tier A +
-KT v2, klaim, bukti, residual, pertanyaan reviewer). Status review tetap
-**belum dilakukan**.
+The external cryptography review package is structured at `docs/36` (Tier A+ scope
+KT v2, claims, evidence, residuals, reviewer questions). Review status remains
+**not done yet**.
 
-Spec credential langsung menemukan regresi nyata dari bump dependensi:
-`@cloudflare/blindrsa-ts` 0.4.6 mengekspor kunci ke JWK di dalam
-`blind()`/`blindSign()`, sehingga kunci yang di-import non-extractable membuat
-issuance gagal dengan `key is not extractable`. Klien (`credential_blind`,
-`credential_finalize`) dan server (kunci privat issuer) sekarang meng-import
-dengan `extractable: true`; tanpa fix ini credential grup tidak bisa diterbitkan
-sama sekali.
+The credential spec immediately found a real regression from a dependency bump:
+`@cloudflare/blindrsa-ts` 0.4.6 exports keys to JWK inside
+`blind()`/`blindSign()`, so the imported key is non-extractable making
+issuance failed with `key is not extractable`. Client (`credential_blind`,
+`credential_finalize`) and the server (issuer's private key) now imports
+with `extractable: true`; Without this fix, group credentials cannot be issued
+at all.
 
-## 🔏 Fase 7 landed: log Key Transparency v2 (ML-DSA) + dual-write, cutover baca belum (2026-10-21)
+## 🔏 Phase 7 landed: log Key Transparency v2 (ML-DSA) + dual-write, read cutover not yet (2026-10-21)
 
-Log KT v2 berjalan berdampingan dengan v1: crate fork lokal
-(`packages/keytrans-v2`) memakai ML-DSA-65 dan indeks SHA--256 alih-alih
-Ed25519/EC-VRF, dengan WASM verifier terpisah (`keytrans-v2.wasm`, ABI 2) yang
-diverifikasi lintas bahasa lewat fixture Go → Rust → vitest. Service, auditor,
-LevelDB, port, metrics, dan snapshot v2 terpisah; `deploy.yml` mem-bootstrap
-config + kunci di VPS lewat `nyx-kt-v2-init` lalu meng-enable unit v2.
+KT v2 logs run side by side with v1: local crate fork
+(`packages/keytrans-v2`) uses ML-DSA-65 and index SHA--256 instead of
+Ed25519/EC-VRF, with separate WASM verifier (`keytrans-v2.wasm`, ABI 2) which
+cross-language verified via the Go → Rust → vitest fixture. Services, auditors,
+Separate LevelDB, ports, metrics, and v2 snapshots; `deploy.yml` bootstraps
+config + key on the VPS via `nyx-kt-v2-init` then enable the v2 unit.
 
-Server menulis entri identik ke v1 dan v2 bila `KT_V2_SERVER_URL` diisi
-(`nyx_kt_v2_writes_total`, dedupe per log), dan klien memilih ABI dari
-`/config` lalu mem-pin ABI 2 hanya setelah bukti terverifikasi. **Pembacaan
-tetap v1**: search key KT diturunkan dari Argon2id mentah yang tidak disimpan
-server, jadi akun lama tidak bisa di-backfill ke log v2. Cutover `KT_QUERY_URL`
-dan v1 read-only masih manual setelah populasi cukup.
+The server writes identical entries to v1 and v2 when `KT_V2_SERVER_URL` is populated
+(`nyx_kt_v2_writes_total`, dedupe per log), and the client selects the ABI from
+`/config` then pins ABI 2 only after the proof is verified. **Reading
+fixed v1**: KT search key derived from unsaved raw Argon2id
+server, so old accounts cannot be backfilled to the v2 log. Cutover `KT_QUERY_URL`
+and v1 read-only is still manual after sufficient population.
 
-## 🧭 Sisa Fase 4: limiter pencarian per akun, padded query, OTPK tidak lagi terbakar saat preview (2026-10-21)
+## 🧭 Remaining Phase 4: per-account search limiter, padded queries, OTPK no longer burns in preview (2026-10-21)
 
-Pencarian user kini punya dua limiter berlapis: **30/menit per akun** dan
-**90/menit per IP**. Limiter umum sebelumnya hanya menghitung per IP, sehingga
-satu akun di balik NAT bisa memborong jatah bersama sementara banyak akun dari
-satu kantor/VPN saling memblokir. Kunci limiter memakai `identityTag`/
-`clientIpTag` (HMAC), jadi snapshot Redis tidak memuat userId atau alamat mentah.
+User search now has two layered limiters: **30/minute per account** and
+**90/minute per IP**. Previous common limiters only calculated per IP, so
+one account behind NAT can buy shares together while many accounts from
+one office/VPN blocks each other. The limiter key uses `identityTag`/
+`clientIpTag` (HMAC), so the Redis snapshot does not contain userIds or raw addresses.
 
-Query pencarian diberi padding: `q` bisa 43 karakter (hash klien) atau 64 hex
-(hash-ID lama), dan perbedaan panjang itu sebelumnya terbaca dari URL. Sekarang
-sisa slot diisi `&pad=` acak sampai 64 karakter sehingga panjang path seragam.
-Server hanya membaca `q`.
+Search query is padded: `q` can be 43 characters (client hash) or 64 hex
+(old hash-ID), and that long difference was previously read from the URL. Now
+the remaining slots are filled with random `&pad=` up to 64 characters so that the path length is uniform.
+The server only reads `q`.
 
-Pembacaan bundle pre-key dipisah dari konsumsi OTPK. Sebelumnya **setiap** GET
-`/api/keys/prekey-bundle/:userId` menghapus satu OTPK peer — artinya preview
-profil, percobaan gagal, atau retry jaringan ikut menguras pre-key korban.
-Sekarang `?otpk=read` mengembalikan identitas + signed pre-key tanpa menyentuh
-kolam dan tanpa `oneTimePreKey` (OTPK yang dikirim tanpa dihapus bisa dipakai
-dua inisiator sekaligus). Default tetap `consume` agar klien X3DH yang ada tidak
+Pre-key bundle reading is separated from OTPK consumption. Previously **every** GET
+`/api/keys/prekey-bundle/:userId` deletes one OTPK peer — meaning preview
+profiles, failed attempts, or network retries also drain the victim's pre-keys.
+Now `?otpk=read` returns identity + signed pre-key without touching
+pool and without `oneTimePreKey` (OTPK sent without deletion can be used
+two initiators at once). Default remains `consume` for existing X3DH clients not to
 berubah.
 
-PIR masih riset: butuh keputusan library/service (§35.11 #3), benchmark, dan
-audit sebelum boleh masuk default.
+PIR is still research: requires library/service decisions (§35.11 #3), benchmarks, and
+audit before being allowed to enter default.
 
-## 🔒 R5 ditutup: pencarian user hanya menerima hash, bukan nilai mentah (2026-10-21)
+## 🔒 R5 closed: user search only accepts hashes, not raw values ​​(2026-10-21)
 
-`identifierLookupCandidates()` dulu mengembalikan `[HMAC_pepper(q), q]`. Kandidat
-kedua membuat server mau mencari **nilai kiriman apa adanya** ke kolom
-`usernameHash` — artinya pemegang dump DB bisa mengirim tebakan username/email
-ke API hidup dan server yang menghitungkan hash-nya, menjadikan endpoint
-pencarian sebagai oracle keanggotaan. Sekarang fungsi itu hanya mengembalikan
-bentuk hash: 43-char (Argon2id klien) → satu kandidat ter-pepper; 64-hex (blind
-index yang di-echo server untuk link berbagi) → dipakai apa adanya.
+`identifierLookupCandidates()` used to return `[HMAC_pepper(q), q]`. Candidate
+secondly, it makes the server want to look for the **sent value as is** in the column
+`usernameHash` — means the DB dump holder can send a guessed username/email
+to the live API and the server that computes its hash, making the endpoint
+search as a membership oracle. Now the function just returns
+hash form: 43-char (Argon2id client) → one peppered candidate; 64-hex (blind
+index that is echoed by the server for sharing links) → used as is.
 
-`GET /api/users/search` menolak nilai non-hash dengan 400
-`INVALID_IDENTIFIER_HASH` sebelum menyentuh DB, untuk semua akun. Gerbang
-sandbox lama (`SANDBOX_SEARCH_RESTRICTION`) menjadi tidak relevan dan digantikan
-validasi yang lebih ketat. Tool WebMCP `search_users` kini meng-hash input bebas
-di klien, dan store percakapan meneruskan 64-hex apa adanya sehingga link profil
-lama tetap menemukan user (jalur migrasi, bukan kompatibilitas nilai mentah).
+`GET /api/users/search` rejects non-hash values with 400
+`INVALID_IDENTIFIER_HASH` before hitting the DB, for all accounts. Gate
+The old sandbox (`SANDBOX_SEARCH_RESTRICTION`) became irrelevant and was replaced
+stricter validation. WebMCP tool `search_users` now hashes arbitrary input
+in the client, and the conversation store forwards 64-hex as is so the profile link
+long time to still find the user (migration path, not raw compatibility value).
 
-## 🕶️ Fase 3 selesai di kode: OHTTP dipakai jalur pencarian, cover adaptif, jitter, chaff visibility-aware (2026-10-21)
+## 🕶️ Phase 3 finished coding: OHTTP used search path, adaptive cover, jitter, visibility-aware chaff (2026-10-21)
 
-docs/35 Fase 3 sebelumnya baru "scaffold": relay/gateway ada tetapi tidak
-mungkin dipakai karena cookie sesi `HttpOnly` tidak bisa masuk amplop OHTTP.
-Sekarang ada **carriage token**: `POST /api/auth/ohttp-token` (cookie + CSRF)
-menerbitkan JWT 120 detik ber-scope `ohttp` yang diletakkan di dalam amplop
-sebagai `authorization: Bearer …`. `requireAuth` menolak token itu di luar
-allowlist OHTTP dan hanya untuk GET, jadi token yang bocor tidak sama dengan
-sesi penuh. `GET /api/users/search` sekarang lewat relay → gateway lewat
-`web/src/lib/userSearch.ts` (satu pintu untuk hook pencarian, daftar chat, dan
-store percakapan) tanpa fallback diam-diam ke HTTP biasa.
+docs/35 Phase 3 previously just "scaffold": relay/gateway is there but not
+probably used because the session cookie `HttpOnly` cannot enter the OHTTP envelope.
+Now there is a **carriage token**: `POST /api/auth/ohttp-token` (cookie + CSRF)
+issued a 120 second JWT with scope `ohttp` placed in an envelope
+as `authorization: Bearer …`. `requireAuth` rejects the token outside
+allowlist OHTTP and only for GET, so leaked tokens are not the same as
+full session. `GET /api/users/search` now passes relay → gateway passes
+`web/src/lib/userSearch.ts` (one stop for search hooks, chat lists, and
+conversation store) without a silent fallback to plain HTTP.
 
-Rotasi kunci dua slot: `/api/ohttp/config` mempublikasikan key id 1 dan 2,
-gateway memilih slot dari byte pertama amplop, dan pin klien disimpan **per key
-id** — kunci yang sudah dipin tidak boleh berubah (fail-closed), kunci baru baru
-diadopsi setelah kunci lama pensiun. Metrik `nyx_ohttp_ops_total{route,result}`
-membedakan `unknown_key` dari amplop rusak.
+Two slot key rotation: `/api/ohttp/config` publishes key id 1 and 2,
+the gateway selects a slot from the first byte of the envelope, and the client pin is stored **per key
+id** — keys that have been pinned cannot be changed (fail-closed), new keys are new
+adopted after the old key was retired. Metric `nyx_ohttp_ops_total{route,result}`
+distinguish `unknown_key` from a damaged envelope.
 
-Cover traffic menjadi adaptif: λ mengikuti laju kirim nyata per percakapan
-(0.2–2.0/menit) dengan plafon 25 MB/percakapan/hari yang direset per hari UTC,
-sehingga "Maximum" tidak lagi bisa menjadi penguras kuota tanpa terlihat. Mode
-Maximum menambah jitter/batching 200–800 ms untuk pesan user (urutan tetap,
-silent/receipt dilewati). Chaff transport berhenti saat tab background dan
-profilnya dapat diubah runtime.
+Cover traffic becomes adaptive: λ follows the actual send rate per conversation
+(0.2–2.0/min) with a reset ceiling of 25 MB/conversation/day per UTC day,
+so that "Maximum" can no longer be an invisible quota drain. Fashion
+Maximum adds jitter/batching 200–800 ms for user messages (fixed order,
+silent/receipt skipped). Chaff transport stops when tab background and
+the profile can be changed runtime.
 
-Gerbang: server tetap default mati (`OHTTP_ENABLED` kosong → router 404) dan
-klien `VITE_OHTTP_ENABLED=1`. Jalur relay→gateway→dispatch diuji lewat HTTP
-nyata (14 test), dan uji itu menemukan bug nyata: sanitasi header identitas
-sebelumnya hanya ada di dispatcher default, bukan di gateway — kini gateway yang
-membersihkan, jadi dispatcher apa pun aman.
+Gateway: server remains default off (`OHTTP_ENABLED` blank → router 404) and
+client `VITE_OHTTP_ENABLED=1`. The relay→gateway→dispatch path is tested via HTTP
+real (14 tests), and that test found a real bug: identity header sanitization
+previously it was only in the default dispatcher, not in the gateway — now the gateway is
+cleaning, so any dispatcher is safe.
 
-## 🕶️ OHTTP punya relay, gateway, dan worker klien — default mati, belum dipakai alur aplikasi (2026-10-20)
+## 🕶️ OHTTP has relay, gateway, and client worker — default is off, not yet used by application flow (2026-10-20)
 
-docs/35 Fase 3 meminta "OHTTP client worker + relay/gateway untuk REST".
-Katalog layanan tidak menyediakan OHTTP relay, jadi relay-nya **self-hosted**:
-`POST /api/ohttp/relay` hanya meneruskan byte opaque ke gateway yang URL-nya
-berasal dari env (bukan input klien, sehingga bukan open proxy), dan
-`POST /api/ohttp/gateway` membuka HPKE, menegakkan allowlist, lalu melakukan
-dispatch ke API lewat loopback dengan header jaringan dibuang. Wire mengikuti
+docs/35 Phase 3 requests "OHTTP client worker + relay/gateway for REST".
+The service catalog does not provide OHTTP relay, so the relay is **self-hosted**:
+`POST /api/ohttp/relay` only forwards opaque bytes to the gateway whose URL it is
+comes from the env (not client input, so not an open proxy), and
+`POST /api/ohttp/gateway` opens HPKE, enforces allowlist, then commits
+dispatch to API via loopback with network header removed. Wire follows
 RFC 9458 §4.1–4.4: DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-256-GCM
-(semuanya WebCrypto native), isi Binary HTTP RFC 9292 known-length. Tidak ada
-primitif buatan sendiri; tambahan dependency hanya `@hpke/core` di
+(all WebCrypto native), fill in Binary HTTP RFC 9292 known-length. Nothing
+homemade primitive; additional dependency is only `@hpke/core` in
 `packages/shared`.
 
-Sisi klien: `web/src/workers/ohttp.worker.ts` (HPKE + Binary HTTP di worker,
-bukan main thread) dan `web/src/lib/ohttpClient.ts` yang mengambil
-`application/ohttp-keys`, mem-pin SHA-256-nya secara TOFU, lalu mengirim lewat
-relay. Allowlist dibatasi ke `GET /api/users/search` dan
+Client side: `web/src/workers/ohttp.worker.ts` (HPKE + Binary HTTP in worker,
+not the main thread) and `web/src/lib/ohttpClient.ts` took it
+`application/ohttp-keys`, pins its SHA-256 by TOFU, then sends via
+relays. Allowlist is limited to `GET /api/users/search` and
 `GET /api/keys/prekey-bundle/<id>`; body 128 KiB; relay/gateway 120 req/menit.
 
-Batas yang ditulis jujur: relay dan gateway ada di VPS yang sama, jadi yang
-terlindung adalah path/header/konten dari edge Cloudflare dan access log nginx,
-**bukan** dari operator VPS. Dan OHTTP **belum dipakai alur aplikasi**: cookie
-sesi `HttpOnly` tidak bisa dibaca JS, sehingga belum ada kredensial yang bisa
-dimasukkan ke amplop. Gateway sudah meneruskan `authorization` bila ada, jadi
-langkah berikutnya adalah keputusan carriage token, bukan perubahan transport.
+Honestly written limits: relay and gateway are on the same VPS, so that
+protected is the path/header/content of the Cloudflare edge and nginx access logs,
+**not** from a VPS operator. And OHTTP **not yet used application flow**: cookies
+session `HttpOnly` cannot be read by JS, so there are no credentials that can yet
+put in an envelope. The gateway already forwards `authorization` if it exists, so
+the next step is a carriage token decision, not a transport change.
 
 Dikunci test: `server/tests/ohttp.test.ts` (10 test — round-trip HPKE
 request/response, framing Binary HTTP, key config collection, allowlist
-termasuk query string, sanitasi header, gate config default-mati/gagal-keras,
-403 terenkripsi tanpa dispatch, dan amplop yang diubah ditolak). Verifikasi:
+includes query string, header sanitization, gate config default-off/fail-hard,
+403 encrypted without dispatch, and the modified envelope is rejected). Verification:
 `tsc` web + server bersih, `vite build` web sukses, `oxlint` 0 error.
 
-## 🕵️ Cover traffic akhirnya bisa dipakai di chat 1:1 — tanpa memulai percakapan baru (2026-10-20)
+## 🕵️ Cover traffic can finally be used in 1:1 chats — without starting a new conversation (2026-10-20)
 
-Cover traffic (T4) selama ini hanya hidup di grup Maximum dan burner, dan itu
-bukan karena scheduler-nya menolak: `sendCoverTraffic` sendiri yang kembali lebih
-awal untuk percakapan non-grup (`if (!conv?.isGroup) return`). Akibatnya privacy
-level "Maximum" praktis tidak tersedia untuk chat personal — padahal justru DM
-yang paling sering dipakai.
+Cover traffic (T4) so far only lives in the Maximum and burner groups, and that
+not because the scheduler refused: `sendCoverTraffic` himself returned more
+the start for a non-group conversation (`if (!conv?.isGroup) return`). The result is privacy
+the "Maximum" level is practically not available for personal chats — even though DMs are
+the most frequently used.
 
-Sekarang DM yang sudah punya riwayat bisa di-opt-in dari panel info kontak
-(`DirectCoverTrafficCard`): state tetap client-local (server tidak pernah tahu
-chat mana yang mengirim umpan), estimasi ~MB/hari tetap ditampilkan sebelum
-menyalakan, dan toggle-nya tunduk pada master kill-switch global. Yang sengaja
-**tidak** dilonggarkan: cover tidak boleh menjadi pemicu sesi.
-`coverTargetAllowed()` menolak DM yang `lastMessage`-nya masih kosong, karena
-handshake untuk pesan umpan justru membuat percakapan/handshake baru di server —
-metadata baru, bukan yang ingin disembunyikan. Grup dan burner berperilaku sama
-seperti sebelumnya.
+Now DMs who already have a history can be opted-in from the contact info panel
+(`DirectCoverTrafficCard`): state remains client-local (server never knows
+which chat sent the feed), the estimated ~MB/day remains displayed before
+turns on, and its toggle is subject to the global master kill-switch. Which is on purpose
+**not** relaxed: cover should not be a session trigger.
+`coverTargetAllowed()` rejects DMs whose `lastMessage` is still empty, because
+the handshake for the decoy message actually creates a new conversation/handshake on the server —
+new metadata, not the one you want to hide. Groups and burners behave the same
+as previously.
 
-Dikunci test: `web/src/lib/__tests__/coverTraffic.test.ts` (24 test; dua di
-antaranya baru — scheduler meng-arm DM yang di-opt-in, dan matriks
-`coverTargetAllowed` untuk grup/burner/DM tanpa riwayat). Verifikasi: `tsc -b
---noEmit` web bersih, `oxlint` 0 error, dan key i18n baru tersedia di keempat
+Locked test: `web/src/lib/__tests__/coverTraffic.test.ts` (24 tests; two in
+among them are new — the scheduler arms the DM opt-in, and the matrix
+`coverTargetAllowed` for group/burner/DM without history). Verify: `tsc -b --noEmit` web bersih, `oxlint` 0 error, and new i18n key available on all four
 locale (en/es/id/pt-BR).
 
-## 🛡️ Migrasi post-quantum Fase 1 landed — ML-DSA, X3DH v2, grup v4 — di balik gerbang yang masih mati (2026-10-20)
+## 🛡️ Phase 1 post-quantum migration landed — ML-DSA, X3DH v2, v4 group — behind still-dead gates (2026-10-20)
 
-Seluruh langkah Fase 1 `docs/35` sekarang ada di kode, dan **tidak satu pun
-menyala secara default**. Semua jalur baru berada di balik gerbang
-`VITE_PQ_V2=1` (`resolvePqV2Enabled()`): tanpa gerbang itu klien tetap
-mengirim/mengiklankan v1, tetap **membaca** v2, dan tidak ada format v1 yang
-berubah. Capability dan format baru hanya aktif setelah keputusan deploy, bukan
-karena kebetulan build.
+All of the Phase 1 steps `docs/35` are now in the code, and **not a single one
+on by default**. All new paths are behind gates
+`VITE_PQ_V2=1` (`resolvePqV2Enabled()`): without the gateway the client remains
+send/advertise v1, still **read** v2, and no v1 format
+changed. New capabilities and formats only become active after the deploy decision, right
+because it happened to build.
 
-**Fondasi.** `@noble/post-quantum@0.7.1` dipin exact di web, server, dan shared.
-`packages/shared/src/cryptoSuite.ts` mendefinisikan `PQ_V2_SUITE`, ukuran
-ML-DSA-65/X-Wing, dan `PQ_V2_DOMAINS` (bundle, handshake, seal, group, KT,
-credential, recovery, link). Capability `pq-v2` masuk `SERVER_CAPABILITIES`
-(sidecar Rust) dan `CLIENT_CAPABILITIES.PQ_V2`, dan klien hanya mengiklankannya
-lewat `advertisedPqCapabilities()` saat gerbang hidup. `scripts/check-pq-only.mjs`
-bersama `scripts/pq-only-baseline.json` menjadi ratchet: 12 pola classical-only
-(`crypto_scalarmult`, `crypto_box_seal`, Ed25519 sign/verify, RSABSSA, ECVRF) di
-`web/src`, `server/src`, dan `packages/shared/src` dibandingkan ke baseline, dan
-call baru menggagalkan CI (step `PQ-only guard` di job `lint`).
+**Foundation.** `@noble/post-quantum@0.7.1` is pinned exact on web, server, and shared.
+`packages/shared/src/cryptoSuite.ts` defines `PQ_V2_SUITE`, size
+ML-DSA-65/X-Wing, and `PQ_V2_DOMAINS` (bundle, handshake, seal, group, KT,
+credential, recovery, link). Capability `pq-v2` enters `SERVER_CAPABILITIES`
+(Rust sidecar) and `CLIENT_CAPABILITIES.PQ_V2`, and the client just advertises it
+via `advertisedPqCapabilities()` when the gate is on. `scripts/check-pq-only.mjs`
+along with `scripts/pq-only-baseline.json` becomes ratchet: 12 classical-only patterns
+(`crypto_scalarmult`, `crypto_box_seal`, Ed25519 sign/verify, RSABSSA, ECVRF) in
+`web/src`, `server/src`, and `packages/shared/src` are compared to baseline, and
+new call fails CI (step `PQ-only guard` in job `lint`).
 
-**Tanda tangan ML-DSA-65.** `packages/shared/src/mlDsa.ts` membungkus noble
-dengan `context` = domain, sehingga domain separation tidak bisa lupa dipasang.
-Worker mendapat op `ml_dsa_*`; server mendapat `verifyMlDsaSignature` yang
-fail-closed (panjang salah atau exception → `false`). Device key v2 diturunkan
-deterministik dari `masterSeed` (label `signing-v2`) sehingga user lama dapat
-kunci v2 saat unlock tanpa reset password. Bundle v2 ditandatangani atas pesan
+**Signature ML-DSA-65.** `packages/shared/src/mlDsa.ts` encases noble
+with `context` = domain, so that domain separation cannot be forgotten.
+Worker gets op `ml_dsa_*`; the server gets the `verifyMlDsaSignature`
+fail-closed (wrong length or exception → `false`). Device key v2 is downgraded
+deterministic from `masterSeed` (label `signing-v2`) so that old users can
+v2 key when unlocking without password reset. Bundle v2 is signed over the message
 kanonik ber-prefix panjang `u32` BE (identity X25519, pqIdentity, signedPreKey,
-pqSignedPreKey, signingKeyV2) dengan context `NYX-PQ-BUNDLE-V2`, dan server
-memverifikasinya **sebelum menyentuh DB** di `POST /api/keys/prekey-bundle`:
-bundle yang hanya membawa sebagian field v2 ditolak `400`, bukan disimpan
+pqSignedPreKey, signingKeyV2) with context `NYX-PQ-BUNDLE-V2`, and server
+verify it **before touching the DB** on `POST /api/keys/prekey-bundle`:
+bundles that only carry some v2 fields are rejected `400`, not saved
 tanggung.
 
-**1:1 X3DH v2 tanpa DH klasik.** `packages/shared/src/pqHandshake.ts`
-mendefinisikan wire `[magic 'N'][0x02][flags][pad][ctId][ctSpk][ctOtpk?][signature]`
-(5553 B tanpa OTPK, 6673 B dengan OTPK) dan transkrip ber-prefix panjang yang
-mengikat `signingKeyV2` inisiator + identity X25519 penerima + semua ciphertext.
-Session key = `BLAKE2b-256(ss_id ‖ ss_spk [‖ ss_otpk])` — murni hasil encapsulation
-X-Wing, tanpa `crypto_scalarmult` dan tanpa konversi Ed25519→X25519. Karena KEM
-saja tidak membuktikan siapa pengirim, inisiator menandatangani transkrip dengan
-ML-DSA; kunci verifikasinya **tidak** ada di wire, melainkan di payload ter-seal
-(`handshakeVersion: 2`, `initiatorSigningKeyV2`) dan diwajibkan sama dengan
-`signingKeyV2` bundle peer — dicek di dua jalur: `messagePipeline` untuk pesan
-masuk dan `storeReceivedSessionKey` untuk offline sync `session:new_key`.
+**1:1 X3DH v2 without classic DH.** `packages/shared/src/pqHandshake.ts` define wire `[magic 'N'][0x02][flags][pad][ctId][ctSpk][ctOtpk?][signature]` (5553 B without OTPK, 6673 B with
+OTPK) and long prefixed transcripts binds initiator `signingKeyV2` + identity X25519
+receiver + all ciphertext. Session key = `BLAKE2b-256(ss_id ‖ ss_spk [‖ ss_otpk])` — purely
+the result of encapsulation X-Wing, no `crypto_scalarmult` and no Ed25519→X25519 conversion.
+Because KEM alone does not prove who the sender is, the initiator signs the transcript with
+ML-DSA; The verification key is **not** in the wire, but in the sealed payload
+(`handshakeVersion: 2`, `initiatorSigningKeyV2`) and is required to be equal to
+`signingKeyV2` bundle peer — checked on two paths: `messagePipeline` for messages enter and
+`storeReceivedSessionKey` for offline sync `session:new_key`.
 
-**Grup v4.** Pesan dan metadata grup memakai `sigV: 2` (ML-DSA-65 atas
-`u32(N) BE ‖ nonce(24) ‖ ciphertext`), dengan `senderKeyId` 8 byte =
-`BLAKE2b-256("NYX-PQ-GROUP-V4" ‖ signingKeyV2)[:8]` yang dicocokkan constant-time
-secara fail-closed. Envelope distribusi sender key naik v2 (77 B) → v3 (85 B,
-+senderKeyId) → **v4 (2037 B, +signingKeyV2)**: kunci verifikasi pengirim ikut di
-dalam envelope yang sudah diseal per-device, sehingga penerima tidak perlu lookup
-bundle — bug nyata yang membuat semua metadata/pesan `sigV: 2` gagal saat
-pseudonym pengirim belum bisa di-resolve. `packGroupEnvelope` menolak v4 yang
-`senderKeyId`-nya tidak cocok dengan `signingKeyV2`, dan v2/v3 tetap dibaca.
+**Groups v4.** Group messages and metadata use `sigV: 2` (ML-DSA-65 above
+`u32(N) BE ‖ nonce(24) ‖ ciphertext`), with `senderKeyId` 8 bytes =
+Constant-time matched `BLAKE2b-256("NYX-PQ-GROUP-V4" ‖ signingKeyV2)[:8]`
+fail-closed. Sender key distribution envelope increases v2 (77 B) → v3 (85 B,
++senderKeyId) → **v4 (2037 B, +signingKeyV2)**: sender verification key is included
+in an envelope that has been sealed per device, so the recipient does not need to look up
+bundle — real bug that makes all `sigV: 2` metadata/messages fail when
+The sender's pseudonym cannot yet be resolved. `packGroupEnvelope` rejects the v4
+Its `senderKeyId` does not match `signingKeyV2`, and v2/v3 is still read.
 
 **Burner, recovery, device linking, migration, push.** Burner mendapat init
-PQ-only (`pqOnly`): tanpa keypair X25519, root key dari shared secret X-Wing,
-`guestClassicalPk: ''` dan `KEMr: null`; link memakai bagian ke-6 opsional
-(`…:<HostClassicalPublicKey>:2`) dan link 5-bagian lama tetap valid. Recovery
-mengirim `signatureV2` (ML-DSA atas string yang identik dengan v1) dan server
-memverifikasinya terhadap `Device.signingKeyV2` **atau** jalur Ed25519 lama.
-Device linking memvalidasi panjang `signingKeyV2`, menyimpannya ter-seal di
-pending, menulis `cryptoVersion: 2` saat approve, dan menerbitkan entri KT v2.
-Migrasi vault membawa `pqPubKey` di QR dan memakai `sealForDevice` /
-`openSealedForDevice`; push payload memakai jalur yang sama bila kunci PQ device
-tersedia. Semua ini memakai choke point yang sama, jadi fallback perangkat lama
-tetap `crypto_box_seal` v1.
+PQ-only (`pqOnly`): no X25519 keypair, root key of X-Wing shared secret,
+`guestClassicalPk: ''` and `KEMr: null`; link uses optional 6th section
+(`…:<HostClassicalPublicKey>:2`) and the old 5-part link remain valid. Recovery
+send `signatureV2` (ML-DSA over string identical to v1) and server
+verify it against old `Device.signingKeyV2` **or** Ed25519 lines.
+Device linking validates the length of `signingKeyV2`, keeping it sealed in
+pending, writes `cryptoVersion: 2` on approve, and publishes the KT v2 entry.
+Vault migration brings `pqPubKey` in QR and uses `sealForDevice` /
+`openSealedForDevice`; push payload uses the same path as the PQ device lock
+available. These all use the same choke points, so fallback the old devices
+fixed `crypto_box_seal` v1.
 
 **Sealed box v2.** `packages/shared/src/pqSeal.ts` membungkus
-`[magic "NYS2"][X-Wing ct 1120][nonce 24][ct]` dengan key `BLAKE2b-256(ss)`;
-magic 4 byte dipakai karena v1 dibungkus `[ephemeral X25519 32][ct][nonce][ct]`
-sehingga tidak ada byte versi. Pembaca mendeteksi versi dari magic (peluang
-salah deteksi 2^-32) lalu memverifikasi panjang minimum.
+`[magic "NYS2"][X-Wing ct 1120][nonce 24][ct]` with key `BLAKE2b-256(ss)`;
+magic 4 bytes are used because v1 is wrapped in `[ephemeral X25519 32][ct][nonce][ct]`
+so there are no version bytes. The reader detects a version of magic (chance
+misdetection 2^-32) then verifies minimum length.
 
-**Key Transparency Scope A.** Nilai log v2 = 3238 B (v1 1286 B + `signingKeyV2`
-1952 B), dipilih otomatis saat `signingKeyV2` tersedia; nilai v1 tetap dibaca.
-Verifikasi bundle kini membandingkan **tiga** kunci ke log (X25519 identity,
-X-Wing pqIdentity, ML-DSA signingKeyV2) dan mismatch mana pun menghasilkan
-verdict `mismatch`. Konfigurasi KT dipin TOFU di tabel Dexie `ktConfig` (v14)
-lewat `ktConfigPin.ts`: `signatureKey`/`vrfKey`/`auditorKeys` pertama disimpan
-ter-seal `ENC1:` dan perubahan ditolak sebagai `unverifiable`.
+**Key Transparency Scope A.** Log value v2 = 3238 B (v1 1286 B + `signingKeyV2`
+1952 B), selected automatically when `signingKeyV2` is available; v1 value is still read.
+Bundle verification now compares **three** keys to the log (X25519 identity,
+X-Wing pqIdentity, ML-DSA signingKeyV2) and any mismatch results
+verdict `mismatch`. TOFU pinned KT configuration on Dexie table `ktConfig` (v14)
+via `ktConfigPin.ts`: `signatureKey`/`vrfKey`/`auditorKeys` first saved
+was sealed `ENC1:` and the change was rejected as `unverifiable`.
 
-**Audit yang menemukan akar bug, bukan gejalanya.** Lapisan persistensi Dexie
-(`keychainDb.ts`) menulis state dengan whitelist field eksplisit dan tidak
-memuat `signingKeyV2`/`senderKeyId`, sehingga kunci yang sudah terikat saat
-distribusi hilang setiap kali state dibaca ulang — inilah akar
-"Missing sender signing key v2" (relay dan envelope sudah benar). Field itu
-sekarang ikut di `save/getGroupReceiverState`, `archiveGroupReceiverState`,
-`listGroupReceiverStates`, dan `save/getGroupSenderState`; relay
-`group:fulfilled_key` diuji membawa field v1/v2 di jalur live **dan** content
-SYSTEM. Dua temuan audit yang sama ikut ditutup: metadata grup sekarang
-didekripsi dengan kandidat era (verifikasi signature per kandidat, fail-closed)
-sehingga era lama tetap terbaca setelah state aktif pindah, dan envelope
-distribusi membawa `targetDeviceKey` yang disertakan server ke payload SYSTEM
-sebagai `targetIdentityKey` (`SYSTEM_DEVICE_FIELDS`) sehingga device yang
-di-reset tetap bisa catch-up offline.
+**Audits that find the root of the bug, not the symptoms.** Dexie's persistence layer
+(`keychainDb.ts`) writes states with explicit whitelist fields and those without
+loads `signingKeyV2`/`senderKeyId`, so the keys are already bound when
+the distribution is lost every time the state is reread — this is the root
+"Missing sender signing key v2" (relay and envelope are correct). That field
+now join in `save/getGroupReceiverState`, `archiveGroupReceiverState`,
+`listGroupReceiverStates`, and `save/getGroupSenderState`; relays
+`group:fulfilled_key` tested carrying v1/v2 fields in live **and** content paths
+SYSTEM. The same two audit findings were also covered: current group metadata
+decrypted with candidate era (signature verification per candidate, fail-closed)
+so that the old era remains readable after the active state moves, and the envelope
+The distribution brings the server-included `targetDeviceKey` to the SYSTEM payload
+as `targetIdentityKey` (`SYSTEM_DEVICE_FIELDS`) so that device
+If reset, you can still catch-up offline.
 
-**Yang belum.** Belum di-deploy, belum ada build produksi dengan gerbang hidup,
-KAT resmi FIPS 204/X-Wing belum dijalankan, scoping versi log di
-`ktMonitoring`/`ktGossip` sengaja ditunda sampai Scope B, dan Fase 3–8 (OHTTP,
-discovery, credential PQ, anonymous issuance, KT Scope B) belum disentuh.
-`.env.example` memuat `VITE_PQ_V2=1` dengan sengaja: dengan gerbang menyala,
-alur perpesanan 1:1 dan grup diverifikasi manual berjalan normal. Build dev/E2E
-yang menyalin template karena itu mengiklankan v2; produksi tetap harus memilih
-nilainya eksplisit, dan belum ada build produksi dengan gerbang hidup.
+**Not yet.** Not yet deployed, no production build with live gate yet,
+Official KAT FIPS 204/X-Wing not yet run, scoping version log in
+`ktMonitoring`/`ktGossip` were intentionally delayed until Scope B, and Phases 3–8 (OHTTP,
+discovery, credential PQ, anonymous issuance, KT Scope B) have not been touched.
+`.env.example` loads `VITE_PQ_V2=1` intentionally: with the gate on,
+1:1 messaging flow and manually verified groups are running normally. Dev/E2E builds
+which copies the template because it advertises v2; production still has to choose
+the values are explicit, and there are no production builds with live gates yet.
 
 Dikunci test: `web/src/lib/__tests__/mlDsa.test.ts`,
 `server/tests/mlDsa.test.ts`, `server/tests/pqBundle.test.ts`,
@@ -1290,1628 +1281,1610 @@ Dikunci test: `web/src/lib/__tests__/mlDsa.test.ts`,
 `x3dhOracleVectors.test.ts` (15 vektor vs oracle Go), `x3dhOracleInterop.test.ts`,
 `groupEnvelopeV3.test.ts` (v2/v3/v4), `groupV4Signature.test.ts`,
 `keychainDbPersistence.test.ts`, `ktBundleProof.test.ts`, `ktConfigPin.test.ts`,
-`recoveryV2Signature.test.ts`, `burnerV2RootKey.test.ts`, dan
-`web/e2e/pqV2.spec.ts` (X3DH v2, grup `sigV: 2`, burner PQ-only; skip dengan
-alasan tertulis bila gerbang mati). Verifikasi yang menyertai commit: `tsc` web
-dan server bersih, `oxlint` 0 error, `go run . -check` untuk vektor oracle, dan
-`node scripts/check-pq-only.mjs` lulus tanpa mengubah baseline.
+`recoveryV2Signature.test.ts`, `burnerV2RootKey.test.ts`, and
+`web/e2e/pqV2.spec.ts` (X3DH v2, group `sigV: 2`, burner PQ-only; skip with
+written reason if the gate is down). Verification accompanying commit: `tsc` web
+and clean server, `oxlint` 0 errors, `go run . -check` for oracle vector, and
+`node scripts/check-pq-only.mjs` passed without changing the baseline.
 
-## 🔗 QR device-linking akhirnya bisa dipakai, dan redirect `/login` menjelaskan alasannya (2026-10-18)
+## 🔗 QR device-linking finally works, and redirect `/login` explains why (2026-10-18)
 
-`auth:request_linking_qr` sudah lama membuat token 5 menit di Redis lalu
-meng-emit `auth:linking_qr_ready`, tetapi tidak ada endpoint redeem, tidak ada
-persetujuan perangkat lama, tidak ada listener, dan tidak ada halaman — QR-nya
-hanya dekorasi. Sekarang alurnya utuh: perangkat lama menampilkan QR di
-**Settings → Active Connections → Link a device**, perangkat baru membuka
-`/link?t=<token>`, memasukkan password akun, dan kunci device **baru** dibuat di
-perangkat itu (dienkripsi password, server hanya menyimpan bundel terenkripsi).
-Perangkat lama menerima `auth:linking_request` dan menyetujui lewat REST
-(`/api/auth/link/approve|deny`); setelah disetujui, perangkat baru memanggil
-`/link/complete` → `{deviceId, usernameHash}` lalu menyelesaikan sesi lewat jalur
-`login()` yang sudah ada. State machine-nya (`utils/deviceLinking.ts`) menyimpan
-semua nilai ter-seal di Redis: token sekali pakai, pending 5 menit, dan approve
-kedua tidak bisa membuat device kedua. `complete` sengaja **tidak** menerbitkan
-token supaya tidak ada jalur sesi kedua untuk diaudit.
+`auth:request_linking_qr` created a 5 minute token in Redis a long time ago
+emits `auth:linking_qr_ready`, but no redeem endpoint, nothing
+old device approval, no listener, and no page — the QR
+just decoration. Now the flow is intact: the old device displays QR on
+**Settings → Active Connections → Link a device**, new device opens
+`/link?t=<token>`, enter the account password, and create a **new** device key
+that device (password encrypted, the server only stores the encrypted bundle).
+The legacy device receives `auth:linking_request` and approves via REST
+(`/api/auth/link/approve|deny`); once approved, the new device calls
+`/link/complete` → `{deviceId, usernameHash}` then completes the pass-through session
+Existing `login()`. Its state machine (`utils/deviceLinking.ts`) saves
+all value is sealed in Redis: single use token, 5 minute pending, and approve
+both cannot create a second device. `complete` deliberately **didn't** publish
+token so there is no second session path to audit.
 
-Kebijakan “satu akun satu device aktif” tetap berlaku: begitu perangkat baru
-masuk, sesi perangkat lama dicabut oleh `issueTokens` (sama seperti login biasa)
-— UI menyebutkannya sebelum QR dipindai, bukan setelah pengguna kehilangan sesi.
-Transfer riwayat/kunci massal tetap memakai alur migrasi yang sudah ada.
+The “one account, one active device” policy still applies: even new devices
+login, old device session is revoked by `issueTokens` (same as regular login)
+— The UI mentions it before the QR is scanned, not after the user loses the session.
+Bulk history/key transfers still use the existing migration flow.
 
-Dua sisa audit ikut ditutup: halaman login kini membaca `reason=revoked|kicked|
-banned` (+ `msg`) dan menampilkan alasannya, sehingga perangkat yang dicabut atau
-diblokir tidak lagi mendarat di form kosong; dan `NewMessageToast.tsx` (komponen
-yang tidak diimpor di mana pun, dengan handler klik yang hanya menutup toast)
-dihapus.
+The remaining two audits were also closed: the login page now reads `reason=revoked|kicked| banned` (+ `msg`) and displays the reason, so that the device is revoked or
+blocked no longer lands on an empty form; and `NewMessageToast.tsx` (component
+which isn't imported anywhere, with a click handler that just closes the toast)
+deleted.
 
-Dikunci test: `server/tests/deviceLinking.test.ts` (token sekali pakai, nilai
-ter-seal, approve lintas-user ditolak, complete sebelum approve mustahil),
-`web/src/lib/__tests__/deviceLinking.test.ts` (bentuk URL/`t` hasil scan),
+Locked test: `server/tests/deviceLinking.test.ts` (one-time use token, value
+sealed, cross-user approval rejected, complete before approval impossible),
+`web/src/lib/__tests__/deviceLinking.test.ts` (URL form/`t` scanned results),
 `web/src/lib/__tests__/loginNotice.test.ts` (tiga alasan redirect).
 
-## 🔌 Audit paritas WebTransport ↔ WebSocket: empat lubang ditutup (2026-10-18)
+## 🔌 WebTransport ↔ WebSocket parity audit: four holes closed (2026-10-18)
 
-Fallback WSS ada supaya klien di jaringan yang memblokir QUIC mendapat perilaku
-server yang sama. Audit kedua jalur (peta opcode ↔ event, handler, listener, dan
-test paritas yang ada) menemukan empat celah nyata — semuanya karena satu jalur
-memasang sesuatu yang jalur lain tidak:
+WSS fallback exists so that clients on networks that block QUIC get the behavior
+the same server. Audit both paths (opcode map ↔ event, handler, listener, and
+existing parity test) found four apparent gaps — all due to one path
+installs something that other paths don't:
 
-**1. Rate limit hanya hidup di gateway WSS.** `chat_message` (120/menit),
-`message_ack_delivered` (240/menit), dan `presence_update` (30/menit) dipasang di
-`realtime/gateway.ts` saja, sedangkan jalur WebTransport — transport UTAMA — tidak
-punya limiter apa pun (sidecar Rust tidak punya, dan `handleUpstreamMessage`
-hanya memeriksa active-device). Dampaknya bukan teoretis: satu klien cacat bisa
-membanjiri insert DB + fan-out `sendJsonToUser` lewat jalur cepat. Ketiganya kini
-hidup di handler (`CHAT_RATE_LIMIT`/`ACK_RATE_LIMIT`/`PRESENCE_RATE_LIMIT`) supaya
-KEDUA relay memakai satu penghitung per `(user, bucket)` — dipasang di dua tempat
-justru akan menghitung ganda dan membuat limit efektif separuh. Angka untuk WSS
-tidak berubah, dan subscription presence tetap punya bucket sendiri (60/menit)
-sehingga tidak ikut terkena limit presence umum.
+**1. Rate limit only applies to the WSS gateway.** `chat_message` (120/minute),
+`message_ack_delivered` (240/min), and `presence_update` (30/min) are installed in
+`realtime/gateway.ts` only, while the WebTransport path — MAIN transport — does not
+have any limiters (the Rust sidecar doesn't have any, and `handleUpstreamMessage`
+just check active-device). The impact is not theoretical: one disabled client can
+flooding DB insert + fan-out `sendJsonToUser` via fast track. All three now
+live in the handler (`CHAT_RATE_LIMIT`/`ACK_RATE_LIMIT`/`PRESENCE_RATE_LIMIT`) so that
+BOTH relays use one counter per `(user, bucket)` — installed in two places
+instead it will count double and make the effective limit half. Figures for WSS
+does not change, and subscription presence still has its own bucket (60/minute)
+so that you are not affected by general presence limits.
 
-**2. Sinyal panggilan mati total di mode WebSocket.** `WEBRTC_SIGNAL`/`WEBRTC_ICE`
-ditandai `noop` di `OUTGOING_OPCODE_MAP` (sinyal keluar hilang diam-diam) dan
-gateway tidak mendaftarkan event masuknya — jadi di jaringan yang memblokir QUIC
-panggilan tidak pernah bisa tersambung. Arah sebaliknya lebih buruk lagi: envelope
-relay `{from,type,payload}` tidak punya field `event`, sehingga cabang default
-gateway meng-emit-nya sebagai `message:new` dan klien mencoba mem-parse sinyal
-panggilan sebagai pesan chat. Logika relay kini satu tempat
-(`handleWebRtcRelay` di `realtimeHandlers.ts`, dipakai WT lewat `redisBridge` dan
-WSS lewat gateway), event masuk/keluar memakai nama yang sudah ada di kontrak
-shared (`webrtc:secure_signal`), dan klien memetakannya ke `webrtc:signal` yang
-sama seperti jalur WT.
+**2. The call signal is completely dead in WebSocket mode.** `WEBRTC_SIGNAL`/`WEBRTC_ICE`
+marked `noop` in `OUTGOING_OPCODE_MAP` (outgoing signal silently lost) and
+the gateway does not register ingress events — so on a network that blocks QUIC
+the call can never be connected. The reverse direction is even worse: envelope
+relay `{from,type,payload}` does not have field `event`, so it is the default branch
+the gateway emits it as `message:new` and the client tries to parse the signal
+calls as chat messages. The relay logic is now in one place
+(`handleWebRtcRelay` in `realtimeHandlers.ts`, used WT via `redisBridge` and
+WSS via gateway), incoming/outgoing events use the name already in the contract
+shared (`webrtc:secure_signal`), and the client maps it to the `webrtc:signal`
+the same as the WT line.
 
-**3. `KICK` tidak pernah sampai sebagai event di jalur WebTransport.** Sidecar
-hanya menutup koneksi ("Kicked by server") tanpa meneruskan payload-nya, padahal
-klien bereaksi pada `force_logout` (`deviceId`/`reason`) — sehingga revoke sesi,
-kick device, dan hardware mismatch me-logout instan di WSS tetapi tidak di WT
-(hanya putus–reconnect sampai REST 401 muncul). Sidecar sekarang mengirim frame
-KICK lebih dulu (stream diselesaikan sebelum close) dan klien memetakan payload
-ke alur yang sama dengan gateway: ada `deviceId` → `force_logout` device-scoped;
-hanya ada `reason` (akun dihapus/ban) → `auth:banned` seperti sebelumnya.
+**3. `KICK` never arrived as an event on the WebTransport line.** Sidecar
+only closes the connection ("Kicked by server") without forwarding its payload, even though
+client reacts on `force_logout` (`deviceId`/`reason`) — thus revokes session,
+kick device, and hardware mismatch instant logout on WSS but not on WT
+(just disconnect–reconnect until REST 401 appears). Sidecar now sends frames
+KICK first (stream completes before close) and the client maps the payload
+to the same flow as the gateway: there is `deviceId` → `force_logout` device-scoped;
+there is only `reason` (account deleted/ban) → `auth:banned` as before.
 
-**4. Event yang di-emit server tapi tidak punya listener di klien.**
+**4. Events that are emitted by the server but do not have a listener on the client.**
 `message:deleted_remotely` (unsend peer), `message:deleted_batch` (sweeper
-auto-delete), `message:viewed` (view-once dibuka peer), dan `subscription_updated`
-(webhook pembayaran) kini ditangani — sebelumnya efeknya baru terlihat setelah
-reload/refetch. Alur permintaan kunci sesi 1:1 juga diperbaiki: klien dulu
-mendengarkan `session:fulfill_request`, nama yang TIDAK pernah di-emit siapa pun
-(server memakai `session:request_key`), dan `FileAttachment` mengirim permintaan
-tanpa `targetId` sehingga server selalu menjawab `session:request_key_failed`
-("Opaque Mailbox requires targetId"). Deklarasi mati di `packages/shared/src/socket.ts`
+auto-delete), `message:viewed` (peer opened view-once), and `subscription_updated`
+(payment webhook) is now handled — previously the effect was only visible after
+reload/refetch. The 1:1 session key request flow is also fixed: client first
+listening to `session:fulfill_request`, a name that NO ONE has ever released
+(server uses `session:request_key`), and `FileAttachment` sends the request
+without `targetId` so the server always answers `session:request_key_failed`
+("Opaque Mailbox requires targetId"). Dead declaration at `packages/shared/src/socket.ts`
 (`messages:expired`, `reaction:new/deleted`, `presence:sync`, `typing:update`,
 `user:identity_changed`, `conversation:participants_added`, `session:key_requested`,
-`session:fulfill_request`, `session:request_key_fulfillment`) dan case handler
-`session:request_missing` dihapus supaya tipe tidak menjanjikan yang tidak ada;
-`auth:request_linking_qr` dan `messages:distribute_keys` sengaja DIPERTAHANKAN
-dengan catatan eksplisit (guard migrasi / kontrak tanpa pemanggil klien).
+`session:fulfill_request`, `session:request_key_fulfillment`) and case handler
+`session:request_missing` removed to prevent non-existent promising types;
+`auth:request_linking_qr` and `messages:distribute_keys` are intentionally RETAINED
+with explicit notes (guard migration/contract without client caller).
 
-Sapuan residual berikutnya menemukan sisa kelas yang sama: `message:updated`,
+The next residual sweep finds the same class remainder: `message:updated`,
 `conversation:participant_updated`, `presence:init`, `presence:user_joined`,
-`presence:user_left`, dan `conversation:join` diklaim di kontrak tetapi tidak
-punya emitter di server maupun pemanggil di klien — semuanya dihapus (beserta
-listener `message:updated` / `conversation:participant_updated` di
-`socketListeners.ts`), sehingga `ServerToClientEvents`/`ClientToServerEvents`
-kembali hanya memuat nama yang benar-benar dipakai.
+`presence:user_left`, and `conversation:join` are claimed in the contract but are not
+have both an emitter on the server and a caller on the client — all are removed (along with
+listener `message:updated` / `conversation:participant_updated` in
+`socketListeners.ts`), so `ServerToClientEvents`/`ClientToServerEvents`
+returns only the names that are actually used.
 
-Semua lubang itu kini dikunci test: paritas source di `tests/gatewayParity.test.ts`
-(bucket rate limit tidak boleh kembali ke gateway; kedua opcode sinyal harus punya
-rute keluar; KICK tetap dipetakan ke `force_logout`), perilaku bucket per-jalur di
-`tests/realtimeHandlers.test.ts`, peta opcode di `web/src/lib/__tests__/transportMode.test.ts`,
-dan listener baru di `web/src/lib/__tests__/socketListeners.test.ts`.
+All of those holes are now locked test:source parity at `tests/gatewayParity.test.ts`
+(bucket rate limit must not return to the gateway; both signal opcodes must have
+exit route; KICK remains mapped to `force_logout`), per-lane bucket behavior in
+`tests/realtimeHandlers.test.ts`, opcode map in `web/src/lib/__tests__/transportMode.test.ts`,
+and new listeners on `web/src/lib/__tests__/socketListeners.test.ts`.
 
-## ⏱️ Timer auto-delete muncul di SEMUA pesan dan ikut hilang setelah reload (2026-10-18)
+## ⏱️ Auto-delete timer appears on ALL messages and disappears after reloading (2026-10-18)
 
-Setiap pesan 1:1 menampilkan hitung-mundur merah di bubble-nya walaupun pengirim
-tidak pernah memilih timer, dan pada pesan yang timer-nya benar-benar dipilih
-indikatornya hilang begitu berpindah percakapan. Dua sebab, satu akar:
-`expiresAt` dipakai sebagai penanda auto-delete padahal ia **selalu** terisi di
-jalur 1:1 (TTL store-and-forward server 14 hari, lalu disingkat jadi 24 jam
-begitu pesan di-READ) — dan penanda pilihan pengirim itu sendiri tidak pernah
-ada.
+Every 1:1 message displays a red countdown in its bubble regardless of the sender
+never selects a timer, and on messages where the timer is actually selected
+the indicator disappears as soon as the conversation changes. Two causes, one root:
+`expiresAt` is used as an auto-delete marker even though it is **always** filled in
+1:1 path (TTL store-and-forward server 14 days, then shortened to 24 hours
+once the message is READ) — and the sender's own preferred marker never
+there is.
 
-Sekarang pengirim menandai pilihannya di dalam ciphertext (`autoDelete: true`,
-server tidak melihatnya) pada jalur kirim yang sama dengan `sentAt` presisi,
-termasuk bubble optimistik sehingga timernya langsung benar tanpa menunggu echo
-server. Penerima mengambil penanda itu saat dekripsi (`captureAutoDelete()`,
-sepasang dengan `captureSentAt()` — field asing yang tersisa akan merusak
-collapse payload teks dan menampilkan JSON mentah), lalu mempersist-nya di
-ShadowVault sebagai flag ter-seal. Aturannya sama seperti reaksi: kiriman yang
-tidak membawa penanda (salinan server, tombstone parsial) mempertahankan nilai
-lama, jadi timer tidak bisa muncul/hilang sendiri karena pesan ditulis ulang.
-`MessageBubble` hanya menjalankan hitung-mundur bila `autoDelete` benar-benar ada.
+Now the sender marks his choice in the ciphertext (`autoDelete: true`,
+the server doesn't see it) on the same send path as precision `sentAt`,
+includes an optimistic bubble so the timer is correct immediately without waiting for an echo
+servers. The recipient retrieves that marker upon decryption (`captureAutoDelete()`,
+pair with `captureSentAt()` — remaining foreign fields will be destructive
+collapse text payload and display raw JSON), then persist it in
+ShadowVault as a sealed flag. The rules are the same as reactions: posts that
+not carrying markers (server copy, partial tombstone) retains value
+long, so the timer cannot appear/disappear on its own because the message is rewritten.
+`MessageBubble` only performs the countdown when `autoDelete` actually exists.
 
-## ✅ Centang biru muncul prematur & status baca hilang setelah reload (2026-10-18)
+## ✅ Blue tick appears prematurely & read status disappears after reloading (2026-10-18)
 
-Dua keluhan yang tampak terpisah tetapi punya jalur yang sama. Pertama, bubble
-pengirim berubah jadi “dibaca” padahal penerima belum membuka percakapannya:
-baik `doAddIncomingMessage` (pesan tiba live) maupun
-`loadMessagesForConversation` (sync semua percakapan saat connect)
-me-receipt `READ`. Padahal “baru tiba” bukan “dibaca” — dan pada 1:1 receipt READ
-juga mempersempit TTL ciphertext server jadi 24 jam. Kedua, centang abu/biru di
-bubble pengirim hilang setelah berpindah percakapan dan setelah reload, karena
-`Message.statuses` tidak pernah ikut disimpan (persis bug reaksi: kolom tidak ada
-di daftar tulis `upsertMessages`), jadi peta receipt hanya hidup di memori.
+Two complaints that seem separate but have the same path. First, bubbles
+the sender changes to “read” even though the recipient has not opened the conversation:
+either `doAddIncomingMessage` (message arrived live) or
+`loadMessagesForConversation` (sync all conversations on connect)
+received `READ`. Even though “just arrived” is not “read” — and at 1:1 receipt READ
+also narrows the ciphertext server TTL to 24 hours. Second, check gray/blue on
+the sender's bubble disappears after switching conversations and after reloading, because
+`Message.statuses` was never saved (exactly the react bug: missing column
+in the list write `upsertMessages`), so the receipt map only lives in memory.
 
-Receipt pesan-tiba sekarang dikirim lewat satu helper (`sendDeliveryReceipts`)
-yang mengemas `messages:mark_delivered` dengan `targets` messageId → pengirim
-asli hasil dekripsi (wire 1:1 sealed-sender menyimpan `NULL`, jadi peta itu
-wajib) dan dipotong per `RECEIPT_CHUNK_SIZE` (= batas batch server). READ kini
-hanya datang dari `ChatWindow`/`MessageItem` saat bubble benar-benar terlihat.
-`statuses` dipersist sebagai kolom struktur ter-seal dengan aturan sama seperti
-reaksi: kiriman tanpa field itu mempertahankan nilai lama, `[]` eksplisit berarti
-“tidak ada receipt”, dan entri rusak hanya di-drop tanpa menggagalkan pembacaan
-baris.
+Random message receipts are now sent via one helper (`sendDeliveryReceipts`)
+which packages `messages:mark_delivered` with `targets` messageId → sender
+original decryption result (wire 1:1 sealed-sender stores `NULL`, so that map
+mandatory) and deducted per `RECEIPT_CHUNK_SIZE` (= server batch limit). READ now
+only comes from `ChatWindow`/`MessageItem` when the bubble is actually visible.
+`statuses` is persisted as a sealed structural column with the same rules as
+reaction: posts without that field retain the old value, `[]` explicitly means
+“no receipt”, and damaged entries are simply dropped without failing the reading
+row.
 
-## 🔐 Riwayat grup jadi `waiting_for_key` setelah kick + re-add (2026-10-18)
+## 🔐 Group history became `waiting_for_key` after kick + re-add (2026-10-18)
 
-Gejala: anggota dikeluarkan dari grup (atau keluar) lalu di-add kembali, sebagian
-pesan lama sebelum dia keluar berubah menjadi `waiting_for_key` — padahal pesan
-itu dulu bisa dibaca.
+Symptoms: members are removed from the group (or leave) then re-added, partially
+the old message before he left changed to `waiting_for_key` — even though it was a message
+it used to be readable.
 
-**Penyebab: kick menghapus kunci lokal.** `DELETE /:id/participants/:userId`
-mengirim `conversation:deleted` ke anggota yang dikeluarkan. Klien memperlakukan
-semua event itu sama: `removeConversation` → `shadowVault.deleteConversation()`
-+ `deleteConversationKeychain()`, yang menghapus pesan vault **dan seluruh group
-receiver state beserta arsip era + skipped keys**. Saat anggota di-add kembali,
-riwayat di-fetch ulang dari server tetapi tidak ada kunci era lagi untuk
-didekripsi; hanya pesan yang message-key-nya sudah ter-cache yang tetap terbaca
-(itulah kenapa hanya *sebagian* yang rusak). Server hanya mengirim event ini ke
-socket yang online, jadi gejalanya juga “kadang” muncul.
+**Cause: kick deletes local key.** `DELETE /:id/participants/:userId`
+send `conversation:deleted` to the excluded member. Clients treat
+all events are the same: `removeConversation` → `shadowVault.deleteConversation()`
++ `deleteConversationKeychain()`, which deletes vault messages **and entire groups
+receiver state along with era archive + skipped keys**. When members are added again,
+history is refetched from the server but there is no more era key for
+decrypted; Only messages whose message key has been cached will still be read
+(that's why only *partially* is broken). The server only sends this event to
+socket is online, so the symptoms also "sometimes" appear.
 
-**Perbaikan.** Askah kick kini membawa `reason: 'removed'` (hapus lokal membawa
-`'hidden'`; klien lama mengabaikan field ini). Klien menyembunyikan percakapan
-tetapi mempertahankan pesan ShadowVault dan kunci grup per era, sehingga seluruh
-riwayat sampai pesan terakhir sebelum keluar tetap terbaca setelah anggota
-di-add kembali. Hapus lokal/burner tetap membersihkan riwayat + kunci seperti
-sebelumnya. State yang dipertahankan hanya membuka era saat anggota masih
-menjadi anggota — era pasca-kick tidak pernah didistribusikan kepadanya, jadi
-tidak ada eskalasi akses.
+**Fix.** Askah kick now brings `reason: 'removed'` (remove local brings
+`'hidden'`; legacy clients ignore this field). The client hides the conversation
+but maintains ShadowVault messages and group keys per era, so throughout
+history until the last message before leaving remains unreadable after the member
+added back. Delete local/burner keep clearing history + keys like
+before. The state that is maintained only opens the era when the members are still
+became a member — the post-kick era was never distributed to him, so
+no access escalation.
 
-## 👤 Avatar/nama di daftar chat & story tray tidak ikut berubah (2026-10-18)
+## 👤 Avatar/name in chat list & story tray does not change (2026-10-18)
 
-Satu keluhan dengan dua akar yang saling menutupi: ketika peer mengganti avatar
-atau nama, bubble pesan dan modal info user langsung terlihat baru, tetapi baris
-daftar chat dan story tray tetap memakai profil lama.
+One complaint with two overlapping roots: when peers change avatars
+or the name, message bubble and modal user info immediately look new, but the line
+chat list and story tray still use the old profile.
 
-**Cache profil menyematkan versi lama.** Participant 1:1 hanya hidup di klien
-(Opaque Mailbox: server tidak mengirim roster), jadi ep (`encryptedProfile`) yang
-baru datang lewat event `user:updated` membentuk key komposit baru. Di titik itu
-`getCacheOnly` masih punya fallback ke alias plain-id — alias itu berisi hasil
-dekripsi ep **lama**, dikembalikan sebagai "cache cepat", lalu `useUserProfile`
-berhenti tanpa pernah mendekripsi ep baru. Sekarang alias hanya dipakai pemanggil
-yang memang tidak punya ep (`hydrateProfileForPlainId`, participant tanpa profil);
-ep baru selalu memaksa dekripsi.
+**Profile cache embeds the old version.** Participant 1:1 only lives on the client
+(Opaque Mailbox: server does not send roster), so ep (`encryptedProfile`) is
+just arrived via the `user:updated` event to form a new composite key. At that point
+`getCacheOnly` still has a fallback to the plain-id alias — the alias contains results
+**old** ep decryption, returned as "fast cache", then `useUserProfile`
+stopped without ever decrypting the new ep. Now the alias is only used by the caller
+who really doesn't have an EP (`hydrateProfileForPlainId`, participant without profile);
+new ep always forces decryption.
 
-**Snapshot participant tidak pernah di-refresh/dipersist.** Penulisan
-`user:updated` hanya cocok untuk `p.id === user.id` (participant pseudonym grup v2
-dilewati, padahal deteksinya sudah pseudonym-aware), hasilnya tidak ditulis ke
-ShadowVault sehingga hilang lagi setelah reload, dan contact store tidak ikut
-disegarkan. Sekarang pembaruan memakai pencocokan kanonik (pseudonym dipertahankan,
-bukan ditimpa userId asli), dipersist ke vault, langsung mendekripsi profil, dan
-meng-upsert kontak. Dua jalur tambahan menutup kasus event terlewat: saat
-`loadConversations` profil peer diambil dari pengirim pesan terakhir (pesan server
-membawa ep terbaru — sumber yang sama yang membuat bubble selalu segar), dan tiap
-pesan 1:1 masuk menyegarkan participant pengirimnya.
+**Participant snapshots are never refreshed/persisted.** Writing
+`user:updated` is only suitable for `p.id === user.id` (participant pseudonym group v2
+skipped, even though the detection is pseudonym-aware), the results are not written to
+ShadowVault disappears again after reloading, and the contact store doesn't appear
+refreshed. Now updates use canonical matching (pseudonyms are preserved,
+instead of overwriting the original userId), persisted to the vault, immediately decrypted the profile, and
+upsert contact. Two additional paths cover the case of missed events: when
+`loadConversations` peer profile is taken from the sender of the last message (server message
+brings the latest ep — the same source that keeps bubble always fresh), and every
+incoming 1:1 messages refresh the sending participant.
 
-## 🔥 Burner Chat: guest tidak bisa kirim pesan & destroy host tidak sampai (2026-10-18)
+## 🔥 Burner Chat: guest can't send messages & destroy host doesn't arrive (2026-10-18)
 
-Dua keluhan, satu tema: kegagalan burner berhenti di `console.error` dan tidak
-punya jalur pulih.
+Two complaints, one theme: burner failure stops at `console.error` and no
+have a path to recovery.
 
-**Guest tidak bisa mengirim (Enter/klik kirim = diam).** `sendMessage`
-mengembalikan `void`, jadi semua kegagalan tidak terlihat: transport mati hanya
-menumpuk payload di antrean offline, ack tidak pernah datang, dan setelah timeout
-15 detik pun tidak ada apa pun di UI — sementara teks input sudah dikosongkan.
-Pemicu paling sering: sesi guest **tidak punya refresh token** (server sengaja
-tidak mempersist-nya) sedangkan access token hanya 15 menit, sehingga guest yang
-sesi-nya lebih lama terus menyambung dengan token mati; jalur lama hanya meminta
-token baru ketika `user` kosong. Sekarang `ensureBurnerTransport()` memastikan
-transport hidup (token lama → gagal → terbitkan identitas guest baru), `sendMessage`
-mengembalikan `{ok, error}` dan **tidak** mengenkripsi pesan saat transport tidak
-bisa disambungkan (ratchet tidak terbakar oleh pesan yang tidak pernah keluar),
-serta UI menampilkan toast alasan gagal tanpa menghapus teks yang diketik.
+**Guest cannot send (Enter/click send = silent).** `sendMessage`
+returns `void`, so all failures are invisible: the transport is just dead
+stacking payload in offline queue, ack never comes, and after timeout
+Even 15 seconds there is nothing in the UI — while the input text has been cleared.
+Most frequent trigger: guest session **does not have a refresh token** (server on purpose
+doesn't persist) while the access token only lasts 15 minutes, so the guest
+the session continues to connect longer with dead tokens; the old line just asks
+new token when `user` is empty. Now `ensureBurnerTransport()` confirms
+transport alive (old token → failed → publish new guest identity), `sendMessage`
+returns `{ok, error}` and **does** encrypt the message when transport does
+can be connected (ratchet is not burned by messages that never come out),
+and the UI displays a failure reason toast without deleting the typed text.
 
-**Destroy host tidak sampai ke guest (+ room masih terbuka setelah refresh).**
-Destroy hanya disiarkan sebagai event realtime ke anggota room, dan `destroy`
-sendiri dikirim lalu langsung redirect — navigasi bisa memutus transport sebelum
-payload terkirim. Selain itu membership hilang setiap kali transport putus
-(`handleDisconnect` menyapu semua `burner:room:*`), sehingga destroy berikutnya
-tidak menemukan guest. Perbaikan berlapis: host **menunggu ACK** destroy sebelum
-pindah halaman; server **meng-ACK** `burner:send/reply/destroy` (room terminated
-menjawab `ROOM_TERMINATED`, bukan hening), `burner:join` mengembalikan status room,
-dan pengirim di-`sAdd` ulang ke room (self-heal). Gerbang utamanya tetap: endpoint
-baru `GET /api/burner/:roomId/status` diperiksa saat `/drop` dibuka, ditambah
-penanda lokal `burned_<roomId>` — jadi guest yang me-refresh halaman (atau sedang
-offline saat destroy) tidak lagi masuk ke room yang sudah mati.
+**Destroy host does not reach guest (+ room is still open after refresh).**
+Destroy is only broadcast as a realtime event to room members, and `destroy`
+itself is sent and then immediately redirects — navigation can disconnect transport before
+payload sent. Apart from that, membership is lost every time transportation is broken
+(`handleDisconnect` sweeps all `burner:room:*`), so destroy next
+did not find guest. Layered fix: host **wait for ACK** destroy before
+move page; server **ACK** `burner:send/reply/destroy` (room terminated
+answered `ROOM_TERMINATED`, not silence), `burner:join` returns room status,
+and the sender is `sAdd` returned to room (self-heal). The main gateway remains: the endpoint
+new `GET /api/burner/:roomId/status` checked when `/drop` opened, added
+local marker `burned_<roomId>` — so the guest is refreshing the page (or is
+offline when destroy) no longer enters a dead room.
 
-## 💬 Preview daftar chat salah / berubah jadi "belum ada pesan" (2026-10-18)
+## 💬 Chat list preview wrong / changed to "no messages yet" (2026-10-18)
 
-Dua keluhan yang akarnya sama: preview baris terakhir di daftar percakapan.
+Two complaints that have the same root: the preview of the last line in the conversation list.
 
-**"Belum ada pesan" padahal riwayatnya ada.** Banyak pesan internal memang tidak
-punya representasi visual: `CALL_INIT`, `GHOST_SYNC`, `PROFILE_SYNC`, `COVER`,
+**"No messages yet" even though the history is there.** Many internal messages are not
+have visual representation: `CALL_INIT`, `GHOST_SYNC`, `PROFILE_SYNC`, `COVER`,
 `GROUP_KEY`, `UNSEND`, `reaction_remove`, `SYSTEM_KEY_REQUEST`, `STORY_KEY`.
-`withPreview` hanya mengenali empat tipe; sisanya jatuh ke cabang "teks biasa",
-sehingga payload JSON **mentah** dipakai sebagai preview (termasuk
-`{"type":"PROFILE_SYNC","profileKey":…}`). Tipe yang dikenali pun menghasilkan
-`preview: ''`, dan pesan-pesan itu tetap disimpan serta tetap dipakai sebagai
-`lastMessage` — jadi daftar chat menampilkan "No messages yet" untuk percakapan
-yang jelas berisi. Sekarang ada satu aturan di `utils/messagePreview.ts`: hanya
-pesan yang benar-benar terlihat (teks terbaca, lampiran, atau view-once) yang
-boleh menjadi preview; pesan kontrol tidak pernah menggantikannya dan tidak
-menaikkan unread.
+`withPreview` only recognizes four types; the rest falls into the "plain text" branch,
+so the **raw** JSON payload is used as a preview (incl
+`{"type":"PROFILE_SYNC","profileKey":…}`). Recognized types also produce `preview: ''`, and the messages are still stored and continue to be used as `lastMessage` — so
+the chat list displays "No messages yet" for the conversation which clearly contains.
+Now there is one rule in `utils/messagePreview.ts`: only actually visible messages
+(read text, attachments, or view-once) that may be a preview; control messages never
+replace it and don't raise unread.
 
-**Preview flaky.** Tiga jalur menimpanya secara bergiliran:
-`loadConversations` hanya mengambil **satu** baris terbaru dari vault (kalau baris
-itu kontrol, preview runtuh); hasil sync menimpa seluruh daftar sehingga pesan
-live yang tiba di tengah `await` hilang lagi; dan handle pesan yang tiba
-sebelum `conversation:new` dibuang diam-diam (`if (!conversation) return state`).
-Kini sync memindai jendela baris terbaru lalu memilih yang terlihat
-(`pickPreviewLastMessage`), penggabungan dengan state live menolak menurunkan
-preview yang lebih baru (unread yang bertambah ikut dipertahankan), dan preview
-untuk percakapan yang belum ada disimpan sementara lalu dipasang saat
-percakapannya muncul.
+**Preview flaky.** Three paths override it in turn: `loadConversations` only fetches
+**one** newest row from the vault (if row it control, collapse preview); sync results
+overwrite the entire list resulting in messages the live that arrived in the middle of
+`await` is gone again; and handle arriving messages before `conversation:new` was silently
+discarded (`if (!conversation) return state`). Now sync scans the window for the most
+recent rows and then selects the ones visible (`pickPreviewLastMessage`), merge with live
+state refuses to lower newer previews (increased unreads are also retained), and previews
+for conversations that don't exist yet, save temporarily and then install when the
+conversation comes up.
 
-Ikut diperbaiki karena satu akar: menghapus/unsend atau membuka pesan view-once
-**yang sedang menjadi preview** dulu menuliskan nisan ke `lastMessage` (preview
-jadi kosong) atau meninggalkan teks pesan yang sudah dihapus (preview basi).
-Sekarang preview dihitung ulang ke pesan terlihat berikutnya lewat aksi baru
-`forceConversationLastMessage`, dan `null` hanya dipakai bila riwayatnya memang
+Also fixed due to one root: deleting/unsending or opening view-once messages
+**which is currently in the preview** used to write an epitaph to `lastMessage` (preview
+so it's blank) or leaves message text that has been deleted (stale preview).
+Now the preview is recalculated to the next visible message via a new action
+`forceConversationLastMessage`, and `null` are only used if there is a history
 habis.
 
-## 🧷 "Internal server error" saat verify biometric + backup awan ditolak (2026-10-18)
+## 🧷 "Internal server error" when verify biometric + cloud backup rejected (2026-10-18)
 
-Dua keluhan yang ternyata satu rantai. Menekan verifikasi perangkat berakhir dengan
-toast "internal server error", dan membuat `.nyxbak` dengan centang awan berakhir
-dengan toast gagal unggah walau berkas lokalnya sudah tersimpan.
+Two complaints that turned out to be one chain. Pressing device verification ends with
+toast "internal server error", and create `.nyxbak` with cloud check expired
+with toast failed to upload even though the local file was saved.
 
-**Penyebab pertama** ada di `GET /api/auth/webauthn/register/options`:
-`excludeCredentials[].id` dikirim sebagai `Buffer` (hasil decode base64url).
-`@simplewebauthn/server` v13 memvalidasi setiap id dengan `isBase64URL()` →
-`trimPadding()` → `input.replace(...)`, dan `Buffer` tidak punya `.replace`, jadi
-setiap akun yang **sudah punya authenticator** — yaitu justru akun yang mencoba
-memverifikasi diri — mendapat `TypeError: input.replace is not a function` dan 500.
-Log produksi 2026-10-18 03:42 mencatat persis error itu. Sekarang id dinormalkan ke
-`Base64URLString` (`utils/webauthnCredentials.ts`): base64url dipakai apa adanya,
-base64 standar dikonversi, baris tak terpakai dibuang tanpa menjatuhkan sisa daftar.
+**First cause** is in `GET /api/auth/webauthn/register/options`:
+`excludeCredentials[].id` is sent as `Buffer` (base64url decode result).
+`@simplewebauthn/server` v13 validates each id with `isBase64URL()` →
+`trimPadding()` → `input.replace(...)`, and `Buffer` doesn't have `.replace`, so
+every account that **already has an authenticator** — that is precisely the account that is trying
+self-verify — got `TypeError: input.replace is not a function` and 500.
+Production log 2026-10-18 03:42 records exactly that error. Now id is normalized to
+`Base64URLString` (`utils/webauthnCredentials.ts`): base64url is used as is,
+standard base64 converted, unused lines are discarded without dropping the rest of the list.
 
-**Penyebab kedua** adalah akibat dari yang pertama ditambah dua klaim palsu di UI.
-`isVerified` hanya naik lewat `/webauthn/register/verify` (kredensial baru) atau
-Proof of Trust, tetapi jalur "pakai credential yang sudah ada" di Settings tidak
-menyentuh server sama sekali — sementara toastnya berbunyi "biometrik aktif".
-Pengguna pun melihat biometrik "berhasil" sambil unggahan awan terus ditolak 403
-(`SANDBOX_UPLOAD_RESTRICTION`), dan modal backup menyebutnya "gagal unggah" seolah
-gangguan jaringan. Sekarang: toast mengikuti `user.isVerified` (bukan asumsi), dan
-kegagalan unggah 403 dipetakan ke alasan yang bisa ditindaklanjuti — plus alasannya
-menetap di panel hasil, tidak hanya lewat toast yang hilang. Pesan error verifikasi
-di Settings juga menampilkan penyebab server, bukan lagi "Unknown error".
+**The second cause** is the result of the first plus two false claims in UI.
+`isVerified` only goes up via `/webauthn/register/verify` (new credential) or
+Proof of Trust, but the "use existing credentials" path in Settings is not
+touching the server at all — while the toast reads “biometrics on.”
+Users also see biometrics "successful" while cloud uploads continue to receive 403 rejections
+(`SANDBOX_UPLOAD_RESTRICTION`), and the backup modal calls it "upload failure" as if
+network disruption. Now: toast follows `user.isVerified` (not an assumption), and
+403 upload failures are mapped to actionable reasons — plus why
+staying in the results panel, not just passing missing toasts. Verification error message
+in Settings also displays the cause of the server, no longer "Unknown error".
 
-Verifikasi: `server/tests/webauthnCredentials.test.ts` memanggil
-`generateRegistrationOptions` yang sebenarnya (bentuk Buffer wajib melempar, bentuk
-baru wajib lolos dengan id utuh), `server/scripts/webauthn-exclude-check.ts`
-mengulang hal yang sama pada credential NYATA di DB, dan probe ber-JWT ke instance
-yang berjalan mengembalikan 200 dengan `excludeCredentials` berisi id yang sama
-(sebelumnya 500).
+Verification: `server/tests/webauthnCredentials.test.ts` called Actual
+`generateRegistrationOptions` (Buffer form mandatory throw, form new must pass with intact
+ID), `server/scripts/webauthn-exclude-check.ts` repeats the same thing on the REAL
+credential in the DB, and probes the JWT to the instance which runs returns 200 with
+`excludeCredentials` containing the same id (previously 500).
 
-## 👍 Reaksi di bubble pesan tidak bertahan (2026-10-18)
+## 👍 Reactions in message bubble do not persist (2026-10-18)
 
-Mengirim reaksi tampak berhasil, lalu gelembung kecilnya hilang begitu berpindah
-percakapan — dan tidak pernah kembali setelah reload. Penyebabnya sederhana dan
-menyeluruh: **reaksi tidak pernah ikut disimpan**. `upsertMessages` menulis daftar
-kolom yang eksplisit dan `reactions` tidak ada di daftar itu (juga tidak ada di
-`DecryptedMessageRecord`), jadi reaksi hanya hidup di store:
+Sending a reaction seems to work, then the little bubble disappears as soon as it moves
+conversation — and never returned after reloading. The reason is simple and
+thorough: **reactions are never saved**. `upsertMessages` wrote the list
+explicit column and `reactions` is not in that list (nor is it in
+`DecryptedMessageRecord`), so the reaction only lives in the store:
 
-- `loadMessagesForConversation` langkah 1 (baca vault → replace store) menghapusnya
-  setiap kali percakapan dibuka kembali, begitu juga `loadMessageContext`;
-- reload hanya bisa memulihkannya bila pesan sinyal `{"type":"reaction"}` kebetulan
-  ikut ter-fetch ulang dan masih bisa didekripsi (tidak ada jaminan itu);
+- `loadMessagesForConversation` step 1 (read vault → replace store) deleted it
+  every time the conversation reopens, so does `loadMessageContext`;
+- reloading can only restore it if the signal message `{"type":"reaction"}` happens to be
+  it can also be refetched and can still be decrypted (there is no guarantee);
 - jalur kirim reaksi (`addLocalReaction`, `replaceOptimisticReaction`,
-  `removeLocalReaction`) memang hanya memutasi store, dan sinyal hapus reaksi pun
-  tidak pernah menulis apa pun.
+`removeLocalReaction`) indeed only mutates the store, and the reaction delete signal too
+  never wrote anything.
 
-Sekarang `reactions` ikut dipersist sebagai kolom struktur ter-seal (`ENC1:`) —
-pola yang sama dengan `senderId`/`repliedToId` (emoji + userId = metadata
-perilaku, jadi tidak boleh plaintext). Dua aturan yang penting: kiriman tanpa
-field `reactions` (salinan server, tombstone parsial) **mempertahankan** reaksi
-yang sudah tersimpan, sedangkan `[]` eksplisit berarti “dibersihkan” (unsend).
-Ketiga mutator reaksi lokal kini menulis keadaan terbaru ke vault sendiri,
-sehingga reaksi sendiri tetap bertahan walau echo socket tidak datang atau
-kiriman sedang offline. Merge pesan pada sync juga membawa `reactions` dari
-salinan mana pun yang memilikinya — menangnya salinan server (yang tidak pernah
-memuat reaksi) tidak lagi menghapusnya dari UI.
+Now `reactions` is also persisted as a sealed structure column (`ENC1:`) — same
+pattern as `senderId`/`repliedToId` (emoji + userId = metadata behavior, so it
+cannot be plaintext). Two important rules: submissions without field
+`reactions` (server copy, partial tombstone) **preserve** reaction which has
+been saved, while `[]` explicitly means "cleared" (unsend). All three local
+react mutators now write the latest state to their own vault, so that the
+reaction itself persists even if the echo socket does not come or the post is
+offline. Merge message on sync also brings `reactions` from whichever copy has
+it — the server copy wins (which never loading react) no longer removes them
+from the UI.
 
-## 🔐 Logout sendiri saat idle + `/login?reason=revoked` di perangkat yang sama (2026-10-18)
+## 🔐 Self-logout when idle + `/login?reason=revoked` on the same device (2026-10-18)
 
-Gejalanya flaky: aplikasi dibiarkan idle, tab kehilangan fokus, lalu tiba-tiba
-sesi berakhir dan URL berisi `reason=revoked` — padahal perangkat & browser-nya
-sama. Log produksi menunjukkan penyebabnya: `[Security] Refresh token reuse
-detected!`, satu per insiden, masing-masing dengan `familyId` baru (artinya user
-sudah login ulang). Tiga kejadian klien yang normal ditafsirkan sebagai
+Symptoms are flaky: apps are left idle, tabs lose focus, then suddenly
+the session ends and the URL contains `reason=revoked` — despite the device & browser
+same. The production log shows the cause: `[Security] Refresh token reuse new detected!`, one per incident, each with a `familyId` (meaning user
+I've logged in again). Three normal client events were interpreted as
 pencurian token:
 
-1. **Respons rotasi hilang / lambat.** Klien mem-POST `rt` = R1; server merotasi
-   ke R2 lalu respons hilang (tab di-freeze, jaringan pindah, timeout request
-   30 s). Klien mengulang dengan R1 — tetapi toleransinya hanya
-   `now - R2.createdAt < 5 s`, sementara timeout + retry wajar sudah melewati
-   jendela itu → seluruh family di-revoke.
-2. **Family sudah mati.** Satu tab logout (atau sesinya dicabut) → family
-   di-revoke; tab lain yang tertinggal mem-POST token lama. Dulu ini tetap
-   dianggap serangan dan mem-broadcast `force_logout` — padahal tidak ada sesi
-   hidup yang perlu dilindungi.
-3. **Device lain ikut ter-logout.** Event `force_logout` dikirim tanpa `deviceId`
-   ke **semua** socket milik user, jadi mencabut satu sesi me-logout seluruh
-   perangkat.
+1. **Rotation response missing/slow.** Client POST `rt` = R1; servers rotate
+   to R2 then the response is lost (tab is frozen, network moved, request timeout
+   30 s). The client repeats with R1 — but the tolerance is only
+   `now - R2.createdAt < 5 s`, while the timeout + natural retry has passed
+   that window → the whole family is revived.
+2. **Family is dead.** One tab logged out (or session revoked) → family
+   revoked; another tab left POST the old token. This used to be the case
+   considered an attack and broadcast `force_logout` — even though there was no session
+   life that needs to be protected.
+3. **Other devices are also logged out.** Event `force_logout` is sent without `deviceId`
+   to **all** the user's sockets, so disconnecting one session logs out the entire thing
+   device.
 
-Keputusan replay sekarang lewat helper murni `server/src/utils/refreshReplay.ts`:
-family tanpa token hidup → 401 biasa (tanpa alarm, tanpa broadcast); token yang
-merupakan **pendahulu langsung** dari tip hidup dan berumur ≤
-`REFRESH_REPLAY_GRACE_MS` (default 2 menit, clamp 24 jam) → dianggap retry benign
-dan rantai dilanjutkan; selebihnya baru replay asli → family di-revoke +
-`force_logout` dengan **scope `deviceId`** (payload & target). Cleanup tidak lagi
-menghapus baris revoked setiap hari — retensi 7 hari supaya rantai
-`replacedById` tetap ada untuk klasifikasi ini.
+Replay results now via pure helper `server/src/utils/refreshReplay.ts`: family without
+live token → regular 401 (no alarm, no broadcast); tokens that is the **direct
+predecessor** of life tips and lives ≤ `REFRESH_REPLAY_GRACE_MS` (default 2 minutes,
+clamp 24 hours) → considered retry benign and the chain continues; the rest is just a
+replay of the original → family is revived + `force_logout` with **scope `deviceId`**
+(payload & target). Cleanup no more delete revoked rows every day — 7 day retention for
+chain orders `replacedById` remains for this classification.
 
-Di sisi klien, `authFetch` tidak lagi memanggil handler logout untuk kegagalan
-refresh yang **transien**: `refreshRetry` menandai `auth` (401/403) vs
-`transient` (offline/timeout/5xx), dan hanya yang pertama boleh logout — karena
-logout mem-POST `/api/auth/logout` yang me-revoke seluruh family. Satu gangguan
-jaringan singkat saat tab resume tidak lagi mematikan sesi di semua tab, dan
-`bootstrap()` mempertahankan sesi lokal kalau kegagalannya transien.
+On the client side, `authFetch` no longer calls the logout handler for failures
+**transient** refresh: `refreshRetry` flags `auth` (401/403) vs
+`transient` (offline/timeout/5xx), and only the first one can log out — because
+logout makes POST `/api/auth/logout` which revokes the whole family. One distraction
+short network when the resume tab no longer kills sessions on all tabs, and
+`bootstrap()` maintains the local session if the failure is transient.
 
-## 👤 Anggota baru bisa menerima tapi tidak bisa mengirim pesan grup (2026-10-18)
+## 👤 New members can receive but not send group messages (2026-10-18)
 
-Gejalanya asimetris dan itu yang membuatnya lama dicari: anggota yang baru
-ditambahkan **menerima** semua pesan, tetapi setiap kiriman darinya gagal.
-Penyebabnya satu baris metadata. `rotateGroupKey` menyusun metadata rotasi
-dengan `...existingMeta`, sehingga `pseudonymMap` era lama ikut terkirim;
-`encryptGroupMetadata` hanya meregenerasi peta bila `pseudonymMap` **tidak ada**.
-Peta lama itu tidak memuat anggota baru, jadi `getMyPseudonym()` → `undefined`,
-`ensureMyPseudonym()` juga tidak menemukannya, dan jalur kirim berhenti di
-`requireGroupSenderIdentity()` — sebelum `message:send`. Dekripsi pesan masuk
-tidak butuh pseudonym milik penerima, makanya hanya arah kirim yang rusak.
+The symptoms are asymmetrical and that is what makes him long sought after: new members
+added **received** all messages, but any delivery from them failed.
+The cause is one line of metadata. `rotateGroupKey` constructs rotation metadata
+with `...existingMeta`, so the old era `pseudonymMap` is also sent;
+`encryptGroupMetadata` only regenerates the map if `pseudonymMap` is **not present**.
+That old map doesn't contain any new members, so `getMyPseudonym()` → `undefined`,
+`ensureMyPseudonym()` didn't find it either, and the send line stopped at
+`requireGroupSenderIdentity()` — before `message:send`. Decrypt incoming messages
+It doesn't need the recipient's pseudonym, so only the sending direction is damaged.
 
-Penyusunan metadata rotasi dipindah ke helper murni
-`web/src/lib/groupMetadataRotation.ts`: peta lama dibuang (penulis metadata
-meregenerasi untuk roster saat ini), role anggota lama dipertahankan, anggota
-baru diberi `joinedAtGeneration`, dan `generation` sengaja **belum** dinaikkan
-supaya `encryptGroupMetadata` menaikkannya tepat sekali (bukan +2). Helper yang
-sama menggabungkan `deliveryTokenMap` hasil invite — sebelumnya token itu hanya
-dikirim ke server sementara peta lokal tetap stale.
+Rotation metadata preparation is moved to a pure helper
+`web/src/lib/groupMetadataRotation.ts`: old map discarded (metadata writer
+regenerate for the current roster), old member roles are retained, member
+just given `joinedAtGeneration`, and `generation` deliberately **not** raised
+so that `encryptGroupMetadata` raises it exactly once (not +2). The helper
+the same combines the invite result `deliveryTokenMap` — previously it was just a token
+sent to the server while the local map remains stale.
 
-Dua penyebab pendukung ikut ditutup. `addParticipants` tidak lagi memanggil
-`forceRotateGroupSenderKey` (pemanggil admin sudah memanggil `rotateGroupKey`
-eksplisit; dua jalur bersamaan = dua era dalam hitungan detik), dan setelah
-`storeReceivedSessionKey` sukses, pipeline mencoba ulang dekripsi metadata yang
-tiba sebelum kunci era-nya — dulu grup bisa tertahan “Unknown Group” sampai
-reload. Rotasi periodik PCS kini hanya dijalankan admin (PUT `/:id/details`
-memang admin-only; non-admin dulu tetap meng-update blob lokal setelah 403) dan
-mengemit `metadata:updated` seperti `rotateGroupKey`.
+Two supporting causes were also closed. `addParticipants` no longer calls
+`forceRotateGroupSenderKey` (admin caller has called `rotateGroupKey`
+explicit; two paths simultaneously = two epochs in seconds), and after
+`storeReceivedSessionKey` successful, pipeline retries metadata decryption
+arrived before the key of its era — previously the group could be stuck “Unknown Group” arrived
+reload. PCS periodic rotation is now only carried out by admin (PUT `/:id/details`
+indeed admin-only; non-admins used to keep updating local blobs after 403) and
+pass `metadata:updated` like `rotateGroupKey`.
 
-## 🧾 Attestation pendaftaran akhirnya bisa dipantau & bundle root bisa disegarkan (2026-10-17)
+## 🧾 Registration attestation can finally be monitored & root bundle can be refreshed (2026-10-17)
 
-Tiga hal yang sebelumnya hanya bisa diketahui dengan mengingat atau menebak:
-penolakan attestation, isi bundle root, dan tanggal kedaluwarsa daftar root.
-Semuanya gagal **tanpa error** — `403 ATTESTATION_REJECTED` satu baris per
-percobaan, atau berkas yang diam sampai perangkat baru tidak bisa mendaftar.
+Three things that previously could only be known by remembering or guessing:
+attestation rejection, root bundle contents, and root list expiration date.
+Everything fails **no errors** — `403 ATTESTATION_REJECTED` one line per
+trials, or files that sit idle until new devices can't register.
 
-**Metrik hasil gerbang.** `nyx_attestation_registration_total{result,reason}`
-menghitung setiap keputusan `/register`: `accepted`, `rejected`, `missing`,
-`challenge_invalid`, `malformed`. Label `reason` memakai kode pendek dari
-`attestationReasonCode()` (`root_not_trusted`, `certificate_expired`,
-`synced_authenticator`, …; kode baru yang belum dipetakan masuk `unmapped`,
-bukan hilang). Pemetaan itu perlu karena `metrics.ts` menolak nilai label >24
-karakter atau berbentuk base64url/UUID — kode asli seperti
-`SYNCED_AUTHENTICATOR_NOT_ALLOWED` akan ditolak dan penolakan yang ingin dilihat
-operator justru lenyap.
+**Gate yield metrics.** `nyx_attestation_registration_total{result,reason}` calculate
+each decision `/register`: `accepted`, `rejected`, `missing`, `challenge_invalid`,
+`malformed`. The label `reason` uses the short code from `attestationReasonCode()`
+(`root_not_trusted`, `certificate_expired`, `synced_authenticator`, …; new uncharted
+code entered `unmapped`, not lost). The mapping is necessary because `metrics.ts`
+rejects label values >24 characters or in the form of base64url/UUID — native code
+such as `SYNCED_AUTHENTICATOR_NOT_ALLOWED` will be rejected and the rejection you
+want to see the operator actually disappeared.
 
-**Empat alert baru** (`ops/prometheus/alerts.yml`, grup `nyx-app`):
-`NyxAttestationRootNotTrusted` (`for: 0m` — setiap penolakan jenis ini adalah
-orang nyata yang tidak bisa mendaftar), `NyxAttestationRejectionRateHigh` (rasio
->50% terhadap accepted+rejected dengan minimal 3 penolakan/jam, bukan jumlah
-mentah), `NyxAttestationRootExpired`, dan `NyxAttestationRootBundleStale`
-(`nextUpdate` MDS lewat). Penyebut rasio dijaga `or vector(0)` + `clamp_min`
-supaya jendela tanpa sampel tidak menghasilkan NaN yang membuat aturan diam.
+**Four new alerts** (`ops/prometheus/alerts.yml`, group `nyx-app`):
+`NyxAttestationRootNotTrusted` (`for: 0m` — any rejection of this type is
+real people who can't register), `NyxAttestationRejectionRateHigh` (ratio
+>50% of accepted+rejected with a minimum of 3 rejections/hour, not a number
+raw), `NyxAttestationRootExpired`, and `NyxAttestationRootBundleStale`
+(`nextUpdate` MDS passes). The denominator of the ratio is kept `or vector(0)` + `clamp_min`
+so that unsampled windows don't produce NaNs that make the rule silent.
 
-**Skrip refresh dengan verifikasi, bukan sekadar unduh.**
-`scripts/attestation-roots.mjs refresh` mengambil FIDO MDS (JWS RS256/ES256
-diverifikasi dengan kunci leaf `x5c`, seluruh tautan rantai + masa berlaku +
-identitas `CN=mds.fidoalliance.org`, fingerprint rantai dipin TOFU di metadata,
-`--mds-root` untuk anchor GlobalSign eksplisit), Android, dan Apple; lalu
-membuang non-CA, kedaluwarsa, duplikat, dan seluruh root dari entri MDS berstatus
-kompromi/revoked. `check` memberi peringatan (nextUpdate, root kedaluwarsa, sha256
-metadata) dan `--strict` menjadikannya exit 2 untuk cron; opsi tak dikenal ditolak
-(`check --file` salah ketik = exit 1, bukan diam-diam memeriksa bundle default).
-Unduhan mengulang sendiri untuk 429/5xx (menghormati `Retry-After`, tiga
-percobaan) karena MDS membalas 429 bila dipanggil berdekatan — terbukti saat
-menyegarkan bundle selfhost: percobaan ulang berjalan sesuai jadwal dan
-kegagalan tetap berakhir exit 1 tanpa menulis berkas setengah jadi.
-Uji nyata dengan blob
-MDS seri 291 (520 entri): 1094 kandidat → 208 root, +2 Android +1 Apple = 209
-root; 27 kedaluwarsa, 78 non-CA, 1 entri kompromi dibuang. Bundle yang sama
-menghasilkan sha stabil pada refresh kedua, dan JWT yang diubah satu byte
-ditolak sebelum satu pun root ditulis.
+**Script refresh with verification, not just download.**
+`scripts/attestation-roots.mjs refresh` takes FIDO MDS (JWS RS256/ES256 verified
+with leaf key `x5c`, entire chain link + validity period + identity
+`CN=mds.fidoalliance.org`, TOFU pin chain fingerprint in metadata, `--mds-root`
+for explicit GlobalSign anchors), Android, and Apple; then removes non-CA,
+expired, duplicate, and entire root from stateful MDS entries compromised/revoked.
+`check` gives warning (nextUpdate, root expired, sha256 metadata) and `--strict`
+makes it exit 2 for cron; unknown option is rejected (`check --file` typo = exit
+1, instead of silently checking the default bundle). The download repeats itself
+for 429/5xx (respecting `Retry-After`, three trial) because MDS replies 429 when
+called nearby — proven when refreshing selfhost bundle: retries run as scheduled
+and the failure still ends in exit 1 without writing the half-finished file. Real
+test with blobs MDS series 291 (520 entries): 1094 candidates → 208 root, +2
+Android +1 Apple = 209 root; 27 expired, 78 non-CA, 1 compromise entry discarded.
+Same bundle resulting in stable sha on second refresh, and JWT changed by one byte
+rejected before a single root is written.
 
-**Peringatan boot + gauge.** `utils/attestationRootsHealth.ts` membaca bundle +
-`<bundle>.meta.json` tiap start dan memperingatkan metadata hilang, `nextUpdate`
-lewat/≤30 hari, root kedaluwarsa/≤30 hari, dan sha256 yang tidak cocok (berkas
-diganti manual). Gauge `nyx_attestation_roots_expired_certs` +
-`nyx_attestation_roots_next_update_timestamp_seconds` mengisi dua alert terakhir;
-tanpa `ABUSE_ATTESTATION_ROOTS_FILE` keduanya tidak di-set, jadi aturan diam
-(panel/alert tidak menyala palsu untuk deployment tanpa attestation).
+**Boot + gauge warning.** `utils/attestationRootsHealth.ts` reads bundle +
+`<bundle>.meta.json` every start and warns of missing metadata, `nextUpdate`
+expired/≤30 days, root expired/≤30 days, and unmatched sha256 (file replaced
+manually). Gauge `nyx_attestation_roots_expired_certs` +
+`nyx_attestation_roots_next_update_timestamp_seconds` fills in the last two
+alerts; without `ABUSE_ATTESTATION_ROOTS_FILE` both are not set, so the rule is
+silent (panel/alert does not turn on falsely for deployment without attestation).
 
-**Verifikasi.** 10 kasus `node:test` baru (`server/tests/attestationRootsHealth.test.ts`),
-`scripts/drill-alerts.sh` lulus: 39 aturan kompilasi, semua kasus
-menyala/tidak-menyala, dan 30 metrik yang dirujuk aturan sudah dideklarasikan.
-Bundle produksi saat ini (222 root) **tidak** otomatis diganti: `check`
-melaporkan 13 root kedaluwarsa dan metadata belum ada, jadi boot berikutnya akan
-memperingatkan sampai operator menjalankan `refresh` (langkahnya di
-`ops/attestation/README.md` dan docs/10 §10.16).
+**Verify.** 10 new `node:test` cases (`server/tests/attestationRootsHealth.test.ts`),
+`scripts/drill-alerts.sh` pass: 39 compilation rules, all cases
+on/off, and the 30 metrics referenced by the rule are declared.
+Current production bundle (222 root) **not** automatically replaced: `check`
+reports 13 expired root and metadata not yet present, so next boot will be
+warns until the operator executes `refresh` (step in
+`ops/attestation/README.md` and docs/10 §10.16).
 
-## ⏱️ Latensi jalur WebTransport vs WSS terukur — penurunan jalur cepat terlihat sebelum sidecar mati (2026-10-17)
+## ⏱️ Measured WebTransport vs WSS lane latency — fast lane drop visible before sidecar dies (2026-10-17)
 
-Sisa WS-G yang sebelumnya hanya bisa dijawab dengan "sidecar hidup": jalur cepat
-yang **MELAMBAT** tidak menghasilkan satu pun error. Klien tidak tahu ia sedang
-memakai jalur yang seharusnya lebih cepat, sidecar tetap `up`, dan alert
-`NyxTransportSidecarDown` diam — sampai handshake-nya gagal dan semua klien mundur
-ke WSS. Dua histogram baru menutup jendela itu.
+The rest of the previous WS-G could only be answered with a "live sidecar": the fast track
+the **SLOW** one didn't produce a single error. The client didn't know he was pregnant
+using the lane that should be faster, the sidecar remains `up`, and the alert
+`NyxTransportSidecarDown` is silent — until its handshake fails and all clients back out
+to WSS. Two new histograms close that window.
 
-**Dua titik ukur, dua proses.** `nyx_transport_ingress_seconds` (sidecar Rust,
-`:9465`) mengukur hop yang benar-benar dimiliki sidecar: dari frame klien utuh
-diterima sampai Redis menerimanya di `nyx:upstream:<opcode>` — diukur di ketiga
-jalur masuk (bidi, uni, datagram), hanya saat publish berhasil, dan timer-nya
-dimulai setelah pembacaan selesai (waktu tunggu klien bukan bagian dari latensi
-server). `nyx_wss_ingress_seconds` (nyx-api, `:9464`) mengukur padanannya di jalur
-cadangan: dari event socket.io diterima sampai handler selesai, termasuk validasi,
-rate limit, pemeriksaan perangkat, dan publish ke `nyx:downstream`.
+**Two measuring points, two processes.** `nyx_transport_ingress_seconds` (Rust sidecar,
+`:9465`) measures the hops the sidecar actually has: from intact client frames
+received until Redis accepts it at `nyx:upstream:<opcode>` — measured in third
+incoming path (bidi, uni, datagram), only when the publish is successful, and the timer
+starts after the read is complete (client wait time is not part of latency
+servers). `nyx_wss_ingress_seconds` (nyx-api, `:9464`) measures its equivalent on the path
+backup: from socket.io event received until handler completes, including validation,
+rate limit, device check, and publish to `nyx:downstream`.
 
-Cakupan keduanya **tidak identik dan itu disengaja**: pekerjaan yang di jalur WSS
-masuk span-nya justru terjadi di proses Node SETELAH hop yang diukur sidecar. Jadi
-span WSS memuat lebih banyak pekerjaan, dan aturan pembandingnya hanya menyala
-ketika jalur cepat benar-benar sudah kehilangan keunggulannya.
+The scope of the two is **not identical and that is intentional**: work that is in the WSS line
+The span entry actually occurs in the Node process AFTER the hop measured by the sidecar. So
+The WSS span contains more work, and the comparison rule is only on
+when the fast lane has completely lost its advantage.
 
-**Tanpa dependency baru di kedua sisi.** Sisi Rust mendapat dukungan histogram
-minimal di `metrics.rs` (bucket kumulatif + `_sum`/`_count`, jumlah disimpan
-sebagai mikrodetik `u64` supaya penjumlahannya tanpa kunci dan tanpa galat
-pembulatan; nilai NaN/negatif DIBUANG, bukan dijepit — satu `NaN` yang lolos akan
-meracuni p95 selamanya). Sisi TS memakai `defineHistogram` yang sudah ada, dengan
-pembungkus `server/src/utils/transportLatency.ts` yang dipisah dari `gateway.ts`
-supaya bagian yang bisa salah bisa diuji tanpa soket.
+**No new dependencies on either side.** The Rust side gets histogram support
+minimum at `metrics.rs` (cumulative bucket + `_sum`/`_count`, amount stored
+as microseconds `u64` so that the sum is lockless and error-free
+rounding; NaN/negative values are DISCARDED, not clamped — one escaped `NaN` will
+poison p95 forever). The TS side uses the existing `defineHistogram`, with
+`server/src/utils/transportLatency.ts` wrapper separated from `gateway.ts`
+so parts that could go wrong can be tested without a socket.
 
-**Bucket wajib sama, dan itu diuji.** `INGRESS_BUCKETS` (metrics.rs) ↔
-`WSS_INGRESS_SECONDS` (metrics.ts) memakai batas yang identik: p95 dari dua
-histogram dengan pembagian bucket berbeda tidak sebanding, dan itu tidak
-memunculkan error apa pun — hanya perbandingan yang bohong. Keduanya juga
-dirender bernilai 0 sejak proses hidup (tanpa observasi), jadi panel laju
-menampilkan **0**, bukan "No data", dan penjaga `rate(..._count[15m]) > 0` bekerja
-seperti yang dimaksud.
+**Buckets must be the same, and it is tested.** `INGRESS_BUCKETS` (metrics.rs) ↔
+`WSS_INGRESS_SECONDS` (metrics.ts) uses identical limits: p95 of two
+histograms with different bucket divisions are not comparable, and they are not
+raises any error — just a false comparison. Both too
+rendered as 0 since the process was alive (no observations), so the rate panel
+displays **0** instead of "No data", and guard `rate(..._count[15m]) > 0` works
+as intended.
 
-**Tiga aturan baru (32 → 35), semuanya `warning`:**
+**Three new rules (32 → 35), all `warning`:**
 
-- `NyxTransportIngressSlow` — p95 hop sidecar > 250 ms (normalnya sub-milidetik)
-  selama 15 menit. Jaring terakhir tanpa pembanding: berarti event loop kelaparan,
-  Redis lambat, atau chaff membanjiri jalur baca.
-- `NyxTransportSlowerThanWss` — p95 jalur cepat > p95 jalur cadangan selama 30
-  menit, dengan trafik di KEDUA jalur. Inilah "penurunan jalur cepat" dalam bentuk
-  paling faktual, dan sengaja dipakai alih-alih ambang milidetik karena tidak
-  bergantung pada kecepatan CPU host.
-- `NyxTransportUnused` — sesi WT pernah ada lalu habis sementara WSS terus
-  melayani, dan prosesnya masih `up`: jalur cepatnya **tidak melambat dan tidak
-  mati, hanya berhenti dipakai**. Keempat aturan transport lain diam semua di
-  keadaan ini (handshake bisa saja sukses, frame sah, auth bersih), jadi tanpa
-  aturan ini penurunannya hanya terlihat oleh orang yang kebetulan membuka
+- `NyxTransportIngressSlow` — p95 hop sidecar > 250 ms (normally sub-millisecond)
+for 15 minutes. Final net without comparison: means the event loop is starving,
+  Redis is slow, or chaff is flooding the read path.
+- `NyxTransportSlowerThanWss` — p95 fast path > p95 backup path for 30
+  minutes, with traffic on BOTH lines. This is the "fast track drop" in form
+  most factual, and intentionally used instead of the millisecond threshold because it isn't
+  depending on the host CPU speed.
+- `NyxTransportUnused` — WT session once existed then expired while WSS continues
+  serving, and the process is still `up`: the fast path **does not slow down and does not
+  off, just stop using**. The other four transport rules are all silent
+  this situation (handshake could be successful, frame is valid, auth is clean), so without
+  This rule means the decrease is only visible to people who happen to open it
   dashboard. Penjaga `max_over_time(nyx_transport_active_sessions[1h]) > 0`
-  membuat instalasi yang memang belum pernah memakai jalur cepat — termasuk
-  mesin ini, selama WT belum terjangkau dari publik — tetap diam, karena
-  "selalu nol sejak awal" bukan penurunan.
+creating installations that have never used the fast track — incl
+  this machine, as long as WT is not yet accessible from the public — remains silent, because
+  "always zero from the start" is not a decrement.
 
-**Verifikasi.** `cargo test` 18 lulus (termasuk dua uji histogram: deret nol tanpa
-observasi, dan semantik bucket kumulatif + `_sum` dalam detik), suite server
-**455 test (453 lulus, 2 skip opt-in)**, `tsc --noEmit` bersih, `promtool test
-rules` lulus dengan **10 kasus baru** — termasuk dua yang khusus menjaga alarm
-palsu di keadaan nyata mesin ini: histogram kosong (nol observasi, kuantil = NaN)
-dan tanpa trafik WebTransport sama sekali. Enam kasus baru itu memakai nilai p95
-yang dihitung tangan dari distribusi bucket-nya (mis. semua observasi di `le="1"`
-→ p95 = 0,9625 s), bukan ambang yang digeser agar lulus.
+**Verify.** `cargo test` 18 passes (includes two histogram tests: zero series without
+observations, and cumulative bucket semantics + `_sum` in seconds), server suite
+**455 test (453 lulus, 2 skip opt-in)**, `tsc --noEmit` bersih, `promtool test rules` passed with **10 new cases** — including two specifically guarding the alarm
+false in the real state of this machine: empty histogram (zero observations, quantiles = NaN)
+and no WebTransport traffic at all. The six new cases used a p95 value
+hand-calculated from its bucket distribution (e.g. all observations in `le="1"`
+→ p95 = 0.9625 s), not a shifted threshold to pass.
 
-**Dashboard: satu baris + empat panel baru** — "Latensi jalur: WebTransport vs WSS"
-(p95 per jalur dengan garis ambang 250 ms, laju ingress per jalur untuk melihat
-jalur mana yang benar-benar dipakai klien, rasio WT÷WSS, dan p50/p95/p99 jalur
-cepat). Dokumen: `docs/10` §10.12, `docs/23` §23.2, `docs/25`, `AGENTS.md`.
+**Dashboard: one row + four new panels** — "Path latency: WebTransport vs WSS"
+(p95 per lane with 250 ms threshold line, ingress rate per lane to see
+which lines the client actually uses, the WT÷WSS ratio, and the p50/p95/p99 lines
+fast). Documents: `docs/10` §10.12, `docs/23` §23.2, `docs/25`, `AGENTS.md`.
 
-**Batas yang jujur.** Tanpa telemetry klien, yang bisa diukur adalah **hop sisi
-server**, bukan latensi yang dirasakan klien (RTT jaringan tidak masuk ke angka
-mana pun — itu batas yang sudah berlaku untuk seluruh sistem ini). Dan di mesin
-ini kedua histogram masih tanpa sampel karena belum ada klien yang terhubung: panel
-p95 akan menampilkan "No data" (NaN, bukan 0) sampai ada trafik nyata — itulah
-sebabnya aturan latensi dijaga penjaga laju, dan sebabnya kasus drill "histogram
-kosong" ada.
+**Frank limits.** Without client telemetry, all that can be measured are **side hops
+server**, not client perceived latency (network RTT is not included in the numbers
+anywhere — that's a limit that already applies to this entire system). And on the machine
+these two histograms are still unsampled because there is no client connected yet: panel
+p95 will display “No data” (NaN, not 0) until there is real traffic — that is
+why the latency rule is guarded rate guard, and why the drill case "histogram
+empty" exists.
 
-## 📊 Dua proses senyap akhirnya bisa dilihat: exporter `nyx-sidecar` + `nyx-kt-query`, dan notifikasi Alertmanager → ntfy (2026-10-17)
+## 📊 Two silent processes can finally be seen: exporter `nyx-sidecar` + `nyx-kt-query`, and notification Alertmanager → ntfy (2026-10-17)
 
-Tiga residual WS-G yang selama ini tercatat di `~/nyx-selfhost/README.md` §6c
-ditutup sekaligus. Ketiganya punya akar yang sama: **kegagalan yang tidak
-menghasilkan error di mana pun**.
+The three WS-G residuals that have been recorded in `~/nyx-selfhost/README.md` §6c
+closed at once. All three have the same root: **failure that is not
+produces errors everywhere**.
 
-**1. `nyx-sidecar` (Rust) tidak punya `/metrics`.** Klien yang gagal handshake
-WebTransport tidak error — ia turun ke WSS secara senyap
-(`web/src/lib/transportMode.ts`), jadi sidecar boleh mati berhari-hari dan yang
-hilang hanya latensi. `server/transport-sidecar/src/metrics.rs` (baru) menambah
-10 keluarga `nyx_transport_*` (koneksi/handshake, auth per metode + alasan gagal,
-kick perangkat, frame yang dibuang, relay terkirim per jalur, downstream, byte
-per arah, sesi aktif, umur proses) dan eksposisi teks Prometheus 0.0.4 **tanpa
-dependency baru**. Nilai label semuanya enum bertipe, jadi tidak ada string bebas
-yang bisa menyelundupkan identitas — dan karena renderer menuliskan **seluruh**
-nilai enum (bernilai 0 sejak scrape pertama), `increase()` tetap bermakna lintas
-restart. Listener wajib loopback: alamat non-loopback ditolak saat start.
+**1. `nyx-sidecar` (Rust) does not have `/metrics`.** Client handshake failure
+WebTransport doesn't error — it drops to WSS silently
+(`web/src/lib/transportMode.ts`), so the sidecar may be down for days and that
+missing only latency. `server/transport-sidecar/src/metrics.rs` (new) add
+10 families `nyx_transport_*` (connection/handshake, auth per method + failure reason,
+device kick, discarded frames, relay sent per lane, downstream, bytes
+per direction, active sessions, process lifetime) and text exposition Prometheus 0.0.4 **without
+new dependency**. The label values are all of type enum, so there are no free strings
+that can smuggle identity — and because the renderer writes **entirely**
+enum value (value 0 since first scrape), `increase()` remains cross-meaningful
+restart. Mandatory loopback listener: non-loopback addresses are rejected on start.
 
-**2. `nyx-kt-query` (Go) tidak punya `/metrics`.** Proses ini **fail-open**: kalau
-ia mati, registrasi dan rotasi kunci tetap sukses, hanya tanpa jejak audit —
-tidak ada satu pun error di aplikasi yang menunjuk ke sana.
-`server/kt-query/metrics.go` (baru) menambah 8 keluarga `nyx_kt_query_*` (tulisan
-per hasil, baca per operasi, percobaan snapshot, ukuran pohon, umur proses, dua
-gauge kunci, penjaga privasi) di `NYX_KT_METRICS_ADDR` (default
+**2. `nyx-kt-query` (Go) does not have `/metrics`.** This process **fail-open**: if
+it dies, registration and key rotation are still successful, just without an audit trail —
+there isn't a single error in the app that points to it.
+`server/kt-query/metrics.go` (new) adds 8 to the `nyx_kt_query_*` family (writing
+per result, read per operation, snapshot attempt, tree size, process lifetime, two
+key gauge, privacy guard) in `NYX_KT_METRICS_ADDR` (default
 `127.0.0.1:9467`).
 
-**3. Tidak ada yang memberi tahu operator.** `prometheus.yml` sekarang punya blok
-`alerting:` → Alertmanager `127.0.0.1:9093`; Alertmanager (0.34.1) **tidak punya
-receiver ntfy**, jadi `ops/alertmanager/` berisi config **tanpa rahasia**
-(receiver = relay loopback) + `ntfy-relay.mjs` (payload JSON v4 → pesan ntfy,
-prioritas dari `severity`, `--self-test`). Topik + token hidup di EnvironmentFile
-0600 di VPS, tidak di repo. Port relay 9095 (bukan 9094: itu listener gossip
-Alertmanager sendiri — memakainya membuat proses gagal start).
+**3. Nobody notifies the operator.** `prometheus.yml` now has a block
+`alerting:` → Alertmanager `127.0.0.1:9093`; Alertmanager (0.34.1) **does not have
+receiver ntfy**, so `ops/alertmanager/` contains **no secret** config
+(receiver = relay loopback) + `ntfy-relay.mjs` (JSON v4 payload → ntfy message,
+priority of `severity`, `--self-test`). The topic + token lives in the EnvironmentFile
+0600 on VPS, not on repo. Relay port 9095 (not 9094: it's a gossip listener
+Alertmanager itself — using it makes the process fail to start).
 
-**Aturan alert: 23 → 32** dalam 5 grup (`nyx-app`, `nyx-transport`,
-`nyx-kt-query`, `nyx-kt-auditor`, `nyx-host`). Sembilan aturan baru memisahkan
-kelas kegagalan yang tindakannya berbeda: `…Down` (proses/exporter hilang),
-`…Restarting` untuk kedua proses baru (`changes(up[1h]) > 2` **atau**
-`resets(uptime[1h]) > 1`, karena restart lebih cepat dari satu irama scrape tidak
-pernah terlihat `up == 0`), lonjakan auth/frame di sidecar (dengan
-`reason="chaff"` sengaja **dikecualikan** — itu traffic-cover normal), tulisan log
-KT yang error, snapshot lokal yang berhenti dibuat, dan anchor `distinguished`
-yang berhenti berputar.
+**Alert rule: 23 → 32** in 5 groups (`nyx-app`, `nyx-transport`,
+`nyx-kt-query`, `nyx-kt-auditor`, `nyx-host`). Nine new rules separate
+failure classes whose actions differ: `…Down` (missing process/exporter),
+`…Restarting` for both new processes (`changes(up[1h]) > 2` **or**
+`resets(uptime[1h]) > 1`, because the restart is faster than one scrape rhythm does
+never seen `up == 0`), auth/frame spike in sidecar (with
+`reason="chaff"` intentionally **excluded** — that's normal traffic-cover), log posts
+KT errors, local snapshots stopped creating, and anchor `distinguished`
+which stops spinning.
 
-**Cacat yang ditemukan saat menulis aturan itu.** Gauge
-`nyx_kt_query_distinguished_timestamp_seconds` awalnya hanya di-set **sekali saat
-start**: alert "anchor basi" (ambang 30 menit) karena itu akan menyala **palsu di
-setiap restart** sekaligus tetap buta terhadap loop yang benar-benar berhenti —
-persis kelas kesalahan yang sudah pernah terjadi di sisi TS (alarm palsu snapshot
-2026-10-16). `updateDistinguished` sekarang mempublikasikan nilai yang
-**benar-benar ditulis** pada setiap putaran yang berhasil, dan ada kasus drill
-khusus untuk regresi ini.
+**Flaw discovered while writing the rule.** Gauge
+`nyx_kt_query_distinguished_timestamp_seconds` is initially only set **once in a while
+start**: alert "anchor stale" (threshold 30 minutes) will therefore flash **false on
+each restart** while remaining blind to the loop actually stopping —
+exactly the class of errors that have already occurred on the TS side (snapshot false alarms
+2026-10-16). `updateDistinguished` now publishes that value
+**really written** on every successful spin, and there are drill cases
+specifically for this regression.
 
-**Verifikasi (dijalankan, bukan diasumsikan).** `go vet` + `go test ./...`
-bersih (termasuk `metrics_test.go` baru); `cargo` + unit test exporter sidecar;
-`promtool check config`/`check rules` → 32 aturan; `promtool test rules` → semua
-kasus menyala **dan** tidak-menyala lulus (20 kasus baru, termasuk regresi label
-child pra-0 dan restart cepat); `scripts/drill-alerts.sh` sekarang membaca
-**empat** sumber deklarasi metrik (`metrics.ts`, dua `metrics.go`, `metrics.rs`)
-dan menolak aturan yang merujuk metrik tak terdeklarasi. Di mesin ini: keempat job
-`up` (`9464`/`9465`/`9466`/`9467`), Alertmanager aktif di Prometheus, dan
-notifikasi ujung-ke-ujung terbukti (alert uji masuk, berikut `resolved`-nya).
+**Verification (executed, not assumed).** `go vet` + `go test ./...` clean
+(including new `metrics_test.go`); `cargo` + unit test exporter sidecar; `promtool check config`/`check rules` → 32 rules; `promtool test rules` → all lit cases
+**and** not-lit pass (20 new cases, including label regression child pre-0 and
+fast restart); `scripts/drill-alerts.sh` is now reading **four** metric
+declaration sources (`metrics.ts`, two `metrics.go`, `metrics.rs`) and reject
+rules that reference undeclared metrics. On this machine: all four jobs `up`
+(`9464`/`9465`/`9466`/`9467`), the active Alertmanager in Prometheus, and proven
+end-to-end notification (incoming test alert, here is `resolved`).
 
-**Dokumentasi.** `docs/10` §10.12 (tabel metrik dua exporter baru + seluruh
-sub-bagian notifikasi), `docs/23` §23.2 (metrics sidecar), `server/kt-query/README.md`
-(env + metrik), `ops/systemd/README.md` (verifikasi + gejala), `docs/25`, `AGENTS.md`,
+**Documentation.** `docs/10` §10.12 (metric table two new exporters + entire
+notification subsection), `docs/23` §23.2 (metrics sidecar), `server/kt-query/README.md`
+(env + metrics), `ops/systemd/README.md` (verify + symptoms), `docs/25`, `AGENTS.md`,
 `~/nyx-selfhost/README.md` §6c.
 
-**Sisa yang jujur.** `nyx_kt_snapshot_remote_latest_timestamp_seconds` masih
-kosong di mesin ini (belum ada satu pun arsip di R2 — jalur unggahnya sudah
-dikonfigurasi, cron 03:30 belum berjalan sejak itu), jadi
-`NyxKtSnapshotNotUploaded` menyala dan itu **benar**; ia hilang setelah satu
+**Honest leftovers.** `nyx_kt_snapshot_remote_latest_timestamp_seconds` still
+empty on this machine (not a single archive on R2 yet — the upload path is
+configured, cron 03:30 hasn't run since), so
+`NyxKtSnapshotNotUploaded` is on and that's **correct**; it disappeared after one
 putaran unggah sukses.
 
-## 🔁 Rotasi kunci identitas kini tertulis di log KT — celah "log memuat kunci lama" ditutup (2026-10-17)
+## 🔁 Identity key rotation is now written in KT logs — "log loads old key" loophole closed (2026-10-17)
 
-Sisa WS-A sebelumnya: tiga jalur menimpa `Device.publicKey` **tanpa** entri log
-(`POST /keys/prekey-bundle`, `PUT /users/me/keys`, re-sync kunci
-`POST /auth/login`). Akibatnya, setelah rotasi yang sah, log masih memuat kunci
-LAMA: peer memverifikasi bundle → verdict `mismatch` (kunci tersaji ≠ kunci log)
-→ `peerIdentityTrust` menyimpannya sebagai `ktMismatch` + `pendingKey` → gate
-kirim menutup sampai user menerima "perubahan kunci" yang sebenarnya rotasi biasa.
+Previous WS-A remainder: three paths overwrite `Device.publicKey` **no** log entries
+(`POST /keys/prekey-bundle`, `PUT /users/me/keys`, re-sync key
+`POST /auth/login`). As a result, after a valid rotation, the log still contains the key
+OLD: peer verifies bundle → verdict `mismatch` (present key ≠ log key)
+→ `peerIdentityTrust` saves it as `ktMismatch` + `pendingKey` → gate
+send closes until the user receives a "key change" which is actually a regular rotation.
 
-**Kenapa tidak bisa diperbaiki sepihak di server.** Search key log =
-`0x75 || Argon2id(raw)`, sedangkan yang tersimpan di DB adalah identifier
-ter-pepper (`pepperedIdentifier`) yang tidak bisa dibalik tanpa pepper. Jadi
-server **tidak bisa** menurunkan search key sendiri — nilai mentahnya harus
-datang dari klien, dan justru itu yang membuat verifikasi kepemilikan wajib.
+**Why can't it be fixed unilaterally on the server.** Search key log =
+`0x75 || Argon2id(raw)`, while what is stored in the DB is the identifier
+ter-pepper (`pepperedIdentifier`) which cannot be reversed without pepper. So
+the server **cannot** derive the search key itself — the raw value must
+comes from the client, and that is precisely what makes ownership verification mandatory.
 
-**Server — `server/src/utils/ktIdentityLog.ts` (baru).** `publishIdentityKeyChange`
-menulis entri rotasi dengan aturan yang eksplisit:
+**Server — `server/src/utils/ktIdentityLog.ts` (new).** `publishIdentityKeyChange`
+write rotation entries with explicit rules:
 
-- **Kepemilikan diverifikasi:** `identifierLookupCandidates(kiriman)` harus memuat
-  `User.usernameHash` pemanggil. Tanpa ini, siapa pun yang sudah login bisa
-  menulis entri ke search key **akun lain** (log = ruang publik, vektor
+- **Ownership verified:** `identifierLookupCandidates(kiriman)` should load
+  `User.usernameHash` caller. Without this, anyone who is already logged in can
+  write entry to search key **other account** (log = public space, vector
   poisoning). Ditolak → `nyx_kt_writes_total{result="identifier_mismatch"}`.
-- **Penyaring rotasi:** `identityKeysChanged` membandingkan material sebelum vs
-  sesudah — upload ulang bundle yang sama (auto-heal, login biasa) tidak menulis
-  entri. Dedupe lama saja tidak cukup (umurnya 10 menit).
-- **Fail-visible, tidak pernah menahan respons:** fire-and-forget (`void`) di
-  ketiga jalur, dan alasan kegagalan bisa dibedakan — `no_identifier` (klien lama
-  tidak melampirkan identifier), `invalid` (kunci wajib tidak lengkap),
+- **Rotation filter:** `identityKeysChanged` compares before vs. after material
+  after — re-upload the same bundle (auto-heal, normal login) does not write
+  entry. Old dedupe is not enough (it is 10 minutes old).
+- **Fail-visible, never holds response:** fire-and-forget (`void`) in
+  all three paths, and the reason for the failure can be distinguished — `no_identifier` (old client
+  did not attach identifier), `invalid` (incomplete required key),
   `identifier_mismatch`, `ok`.
-- **Label alur, bukan angka sihir:** `KT_KEY_VERSION_REGISTRATION` /
-  `_RECOVERY` / `_ROTATION` menggantikan literal `keyVersion: 1`/`2` di
-  `routes/auth.ts`. Format nilai log tetap beku (`docs/32`); yang berubah hanya
-  konstanta penamaannya.
-- Jalur yang **sengaja** tidak menulis log: device dummy iframe B2B
-  (`routes/engine.ts`) — akun tenant, kunci dummy, tanpa identifier Argon2id.
+- **Flow labels, not magic numbers:** `KT_KEY_VERSION_REGISTRATION` / `_RECOVERY` /
+  `_ROTATION` replaces the literals `keyVersion: 1`/`2` in `routes/auth.ts`. Frozen fixed
+  log value format (`docs/32`); the only thing that changes naming constant.
+- Path that **deliberately** does not write logs: B2B iframe dummy device
+  (`routes/engine.ts`) — tenant account, dummy key, no Argon2id identifier.
 
-**Klien — identifier ter-seal, scoped per user.** `keyStorage` menyimpan
-identifier mentah sebagai envelope `ENC1:` (masterSeed) dengan slot per user
-(`nyx_kt_identifier:<userId>`), diisi saat login & register, dibuang saat logout,
-**tidak** dibuang saat `lockApp` (vault terkunci hanya membuat pembacaan gagal).
-`setupAndUploadPreKeyBundle` melampirkan `usernameHash` pada body bundle hanya
-bila nilainya ada — klien lama/terkunci tetap jalan, servernya mencatat
+**Client — sealed identifier, scoped per user.** `keyStorage` saves
+raw identifier as envelope `ENC1:` (masterSeed) with slots per user
+(`nyx_kt_identifier:<userId>`), filled in when logging in & registering, discarded when logging out,
+**not** dumped when `lockApp` (locked vault just makes the read fail).
+`setupAndUploadPreKeyBundle` attaches `usernameHash` to the body bundle only
+if the value is present — the old/locked client keeps running, the server records it
 `no_identifier`.
 
-**Verifikasi.** `server/tests/ktIdentityLog.test.ts` (baru, 8 test): kepemilikan
-identifier (tolak + metrik), nilai yang benar-benar ditulis (keyVersion rotasi,
-kunci cocok, hanya material publik), `no_identifier`, kunci tidak lengkap,
-no-op tanpa `KT_SERVER_URL`, penyaring `identityKeysChanged`, dan guard sumber
-ketiga jalur. Guard lama diperbarui ke konstanta label. Web:
+**Verify.** `server/tests/ktIdentityLog.test.ts` (new, 8 tests): ownership
+identifier (deny + metric), value actually written (keyVersion rotation,
+key matched, public material only), `no_identifier`, incomplete key,
+no-op without `KT_SERVER_URL`, filter `identityKeysChanged`, and source guard
+all three paths. Old guard updated to label constants. Web:
 `src/lib/__tests__/ktIdentifierStorage.test.ts` (7 test) — penyimpanan ter-seal
-(bukan plaintext), scoping antar-akun, clear hanya slot sendiri, dan wiring store
-(`login`/`register` menyimpan, `logout` membersihkan, body bundle melampirkan).
+(not plaintext), scoping between accounts, clear only the slot itself, and wiring store
+(`login`/`register` save, `logout` clear, body bundle attach).
 Suite: **server 445 test (444 lulus, 1 live opt-in skip)**, **web 684 test lulus**,
-`tsc --noEmit` bersih di kedua paket.
+`tsc --noEmit` is clean in both packages.
 
-**Insiden kecil yang tercatat jujur — dan penyebab + penutupnya.** Test live
-pertama untuk jalur rotasi memakai gate `skip: !process.env.KT_SERVER_URL`. Gate
-itu tampak benar tapi salah di repo ini: `server/.env` **selalu** mengisi
-`KT_SERVER_URL`, dan `src/config.ts` (`import 'dotenv/config'`) memuatnya begitu
-sebuah modul menarik `atRestSecrets` — sehingga saat suite penuh dijalankan,
-test "live" itu benar-benar jalan dan **menulis dua entri uji ke log self-host**
-(`127.0.0.1:8081`, `nyx-kt-query`). Log KT append-only, jadi entri itu tidak bisa
-dihapus. Dampaknya: dua entri *orphan* di pohon (search key acak 32 byte, kunci
-dummy 0x77/0x22/0x33, `keyVersion` rotasi, bucket hari ini) — tidak menunjuk akun
-mana pun, jadi tidak mengubah verdict verifikasi siapa pun; yang bertambah hanya
-ukuran pohon (+2) dan kehadirannya di snapshot/auditor. Perbaikannya: gate
-menjadi **opt-in eksplisit** (`NYX_KT_LIVE_WRITE=1` + `KT_SERVER_URL`) untuk
-kedua test live, ditambah guard `guard: penulisan live hanya dengan opt-in
-eksplisit` yang menggagalkan suite bila ada yang mengembalikannya ke gate lama.
-Verifikasi ulang: suite penuh men-*skip* keduanya (445 lulus, 2 skip, 0 gagal) dan
-jalur live-nya lulus saat diminta eksplisit ke instance terisolasi
+**Frankly recorded minor incidents — and their causes + endings.** Test live
+First, for the rotation path, use gate `skip: !process.env.KT_SERVER_URL`. Gates
+it looks right but wrong in this repo: `server/.env` **always** populates
+`KT_SERVER_URL`, and `src/config.ts` (`import 'dotenv/config'`) load it so
+a module pulls `atRestSecrets` — so that when the full suite is run,
+The "live" test actually runs and **writes two test entries to the self-host log**
+(`127.0.0.1:8081`, `nyx-kt-query`). KT logs are append-only, so that entry cannot be
+deleted. Impact: two *orphan* entries in the tree (search key random 32 bytes, key
+dummy 0x77/0x22/0x33, `keyVersion` rotation, today's bucket) — does not designate an account
+anywhere, so it doesn't change anyone's verification verdict; which only increases
+tree size (+2) and its presence in the snapshot/auditor. The fix: gate
+be **explicit opt-in** (`NYX_KT_LIVE_WRITE=1` + `KT_SERVER_URL`) for
+both live tests, plus guard `guard: live writing is opt-in only explicit` which fails the suite if anyone returns it to the old gate.
+Re-verify: full suite skips both (445 passes, 2 skips, 0 fails) and
+its live path passes when explicitly requested to the isolated instance
 (`127.0.0.1:18081`).
 
-**Sisa yang tidak ikut ditutup:** pembanding rotasi adalah baris `Device`, bukan
-entri log. Rotasi yang terjadi sebelum perubahan ini (log memuat kunci lama,
-`Device` memuat kunci baru) tidak tersinkron oleh upload berikutnya yang mengirim
-kunci sama; log baru ikut benar saat kunci berubah lagi atau lewat pemulihan.
-Memperbaikinya = membaca entri log di sisi server sebelum menulis (keputusan
-terpisah, dicatat `docs/32` §32.7 poin 2).
+**Remainder not covered:** rotation comparator is row `Device`, no
+log entry. Rotations that occurred before this change (log contains old keys,
+`Device` loading new key) is not synchronized by the next upload that sends
+same key; New logs are correct when the key changes again or through recovery.
+Fixed it = read the log entry on the server side before writing (decision
+separately, note `docs/32` §32.7 point 2).
 
-**Diperbarui:** `docs/30` (§30.5 poin 2 + blok status + baris WS-A), `docs/32`
-(§32.7 poin 2 + tabel metrik), `docs/34` residual poin 3, `docs/11` (§11.1 gate
-live + §11.4), `docs/12` (field `usernameHash?` di dua endpoint).
+**Updated:** `docs/30` (§30.5 point 2 + status block + WS-A line), `docs/32`
+(§32.7 point 2 + metric table), `docs/34` residual point 3, `docs/11` (§11.1 gate
+live + §11.4), `docs/12` (field `usernameHash?` on two endpoints).
 
-## 🔐 Verifikasi WS-A: penulis log KT terbukti menulis — dan sisa "keyVersion konstanta" ternyata dua kali lebih besar (2026-10-17)
+## 🔐 WS-A verification: KT log writer was shown to write — and the remaining "keyVersion constant" was found to be twice as large (2026-10-17)
 
-Baris WS-A `docs/30` mencatat sisa tunggal: *`keyVersion` masih konstanta alur*.
-Dua hal diperiksa: (1) apakah penulis benar-benar terpasang & bekerja, dan
-(2) apa arti sisa itu bagi deteksi. Hasilnya: penulis **terbukti** bekerja, dan
-sisanya **dua sisi** — yang kedua lebih berdampak daripada yang tertulis.
+The WS-A line `docs/30` records a single remainder: *`keyVersion` is still a flow constant*.
+Two things are checked: (1) whether the writer is actually installed & working, and
+(2) what the remainder means for detection. The result: the author is **proven** to work, and
+the rest is **two-sided** — the second is more impactful than what is written.
 
-**Bukti bahwa penulis jalan (bukan klaim dokumen).** `keyTransparency.test.ts`
-11 test lulus (10 jalan + 1 live opt-in), termasuk **satu penulisan nyata** ke
-binary Go `key-transparency-server` yang dijalankan terisolasi
-(`127.0.0.1:18081`, LevelDB sendiri di `/tmp` — log self-host tidak disentuh):
-ukuran pohon bertambah setelah `Update`. Temuan lama yang masih berlaku: server
-menolak `consistency = nil`, jadi field itu selalu dikirim (boleh kosong).
+**Proof that the author is walking (not a document claim).** `keyTransparency.test.ts`
+11 tests passed (10 walks + 1 live opt-in), including **one real write** to
+isolated Go binary `key-transparency-server`
+(`127.0.0.1:18081`, LevelDB itself on `/tmp` — self-hosted logs not touched):
+tree size increases after `Update`. An old find that still applies: servers
+rejects `consistency = nil`, so that field is always sent (can be empty).
 
-**Guard baru 1 — wiring dua situs.** Tidak ada test yang menjaga *bentuk*
-pemanggilan di `routes/auth.ts`. Sekarang dikunci: tepat **dua** situs penulisan
-(registrasi `keyVersion: 1`, pemulihan `keyVersion: 2`), keduanya fire-and-forget
-(`void`, bukan `await`), keduanya berada **setelah** tulisan DB terdekat (nested
-create di registrasi, `prisma.$transaction` di pemulihan) dan **sebelum** respons,
-dan presisi waktunya bucket harian (`Math.floor(dayBucket()/86_400_000)`) — bukan
-detik/milidetik yang akan membocorkan jam pendaftaran ke log publik.
+**New guard 1 — two-site wiring.** No test to maintain *shape* call at
+`routes/auth.ts`. Now locked: exactly **two** writing sites (`keyVersion: 1`
+registration, `keyVersion: 2` recovery), both fire-and-forget (`void`, not
+`await`), both are **after** the nearest DB post (nested create in registration,
+`prisma.$transaction` in recovery) and **before** response, and daily bucket timing
+precision (`Math.floor(dayBucket()/86_400_000)`) — no seconds/milliseconds which
+will leak registration hours to the public log.
 
-**Guard baru 2 — invariant daftar jalur penulis kunci.** Scan seluruh
-`server/src` menemukan **lima** tempat dengan pola tulis `publicKey: Buffer.from(…)`:
-`routes/auth.ts` (2 situs tertulis di atas), **`routes/keys.ts`
-(`POST /keys/prekey-bundle`)**, **`routes/users.ts` (`PUT /users/me/keys`)**, dan
-**`routes/engine.ts`** (device dummy iframe B2B) — ketiganya **tidak menulis log**;
-sisanya `network/realtimeHandlers.ts` (pencarian `where: { publicKey: … }`, bukan
-penulisan). Test mengunci daftar itu, jadi jalur penulis baru atau jalur yang
-mulai menulis log akan menggagalkan test dan memaksa dokumen diperbarui.
+**New Guard 2 — invariant key writer path list.** Scan throughout
+`server/src` finds **five** places with the writing pattern `publicKey: Buffer.from(…)`:
+`routes/auth.ts` (2 sites written above), **`routes/keys.ts`
+(`POST /keys/prekey-bundle`)**, **`routes/users.ts` (`PUT /users/me/keys`)**, and
+**`routes/engine.ts`** (B2B iframe dummy device) — all three **do not write logs**;
+the rest is `network/realtimeHandlers.ts` (search `where: { publicKey: … }`, not
+writing). Test locks that list, so the new author path or the path that
+starting to write a log will fail the test and force the document to be updated.
 
-**Kenapa sisi kedua itu penting.** Setelah rotasi kunci lewat salah satu dari tiga
-jalur tadi, log masih memuat kunci LAMA: peer yang memverifikasi bundle
-mendapat verdict `mismatch` (kunci tersaji ≠ kunci log), `peerIdentityTrust`
-menyimpannya sebagai `ktMismatch` + `pendingKey`, dan gate kirim menutup sampai
-user menerimanya — padahal yang terjadi adalah rotasi yang sah. Server tidak bisa
-memperbaikinya sendiri: yang tersimpan di DB adalah identifier ter-pepper,
-sedangkan search key log butuh Argon2id mentah 32 byte, jadi klien harus
-mengirimkannya bersama upload bundle.
+**Why the second side is important.** After key rotation through one of the three
+previous path, the log still contains the OLD key: the peer that verified the bundle
+got verdict `mismatch` (present key ≠ log key), `peerIdentityTrust`
+save it as `ktMismatch` + `pendingKey`, and the send gate closes until
+the user accepts it — even though what is happening is a legitimate rotation. The server can't
+fixed it myself: stored in the DB is the ter-pepper identifier,
+while the search key log requires 32 bytes of raw Argon2id, so the client must
+send it with the upload bundle.
 
-**Yang justru TIDAK terpengaruh: deteksi perubahan kunci.** `ktMonitoring`
-memakai `MonitoringData.greatest_version()`, yaitu `PrefixProof.counter` pohon
-prefix KT (naik pada **setiap** penulisan, apa pun isi byte `keyVersion` NYX) —
-diverifikasi di kode vendored: `vendor/signal/libsignal-keytrans/src/lib.rs:385`,
-`verify.rs:982`, dan proto `transparency.PrefixProof.counter`. Jadi residual ini
-bukan lubang deteksi, melainkan lubang *kelengkapan penulis*.
+**What is actually NOT affected: key change detection.** `ktMonitoring`
+uses `MonitoringData.greatest_version()`, namely the `PrefixProof.counter` tree
+prefix KT (increases on **every** write, regardless of byte content `keyVersion` NYX) —
+verified in vendored code: `vendor/signal/libsignal-keytrans/src/lib.rs:385`,
+`verify.rs:982`, and proto `transparency.PrefixProof.counter`. So this residual
+not a detection hole, but a *author's completeness* hole.
 
-**Diperbarui:** `docs/30` (§30.5 poin 2 + baris WS-A), `docs/32` §32.7 poin 2,
-`docs/34` residual poin 3, `docs/11` §11.4. **Tidak diubah:** `server/src` —
-verifikasi ini tidak menyentuh jalur kripto/penulisan.
+**Updated:** `docs/30` (§30.5 point 2 + WS-A line), `docs/32` §32.7 point 2,
+`docs/34` residual point 3, `docs/11` §11.4. **Unchanged:** `server/src` —
+This verification does not touch the crypto/write path.
 
-## 🧬 Verifikasi WS-D: tiga "Sisa" prasyarat SPQR sudah tertutup — dan kini ada penjaganya (2026-10-17)
+## 🧬 WS-D Verification: the three “Remaining” SPQR prerequisites are covered — and now there's a keeper (2026-10-17)
 
-Baris M8 `docs/30` masih mencatat empat "Sisa" untuk WS-D (*versi wire baru di
-header DR + ack + pemanggilan modul negosiasi/state dari jalur pesan + verifikasi
-E2E*). `docs/33` §33.7/§33.10 mencatat ketiganya landed 2026-10-14. Yang benar:
-ketiganya **memang sudah dipanggil jalur pesan** — dan satu-satunya bukti yang
-ada selama ini adalah E2E `web/e2e/spqr.spec.ts`, yang **tidak bisa dijalankan**
-di mesin ini.
+M8 line `docs/30` still records four "Remaining" for WS-D (*new wire version in
+DR header + ack + negotiation/state module call from message path + verification
+E2E*). `docs/33` §33.7/§33.10 records all three landed 2026-10-14. The truth:
+all three **have indeed been called message lines** — and the only proof is
+there all along was E2E `web/e2e/spqr.spec.ts`, which **couldn't run**
+on this machine.
 
-**Temuan 1 — E2E tidak bisa dijalankan di mesin ini, dan itu bukan soal
-layanan.** Postgres menerima koneksi dan Redis menjawab `PONG`, tetapi
+**Finding 1 — E2E cannot be run on this machine, and it doesn't matter
+service.** Postgres accepts the connection and Redis answers `PONG`, but
 `web/e2e/global.setup.ts` → `server/scripts/reset-test-env.ts` berhenti sendiri
-dengan `DANGER: Attempted to wipe database in non-local/production environment!`
-(exit 1) karena `server/.env` di mesin ini `NODE_ENV=production`. Guardrail itu
-**benar** (tidak boleh dilewati dengan mengubah `.env`), jadi seluruh suite
-Playwright — termasuk dua spec SPQR — mustahil berjalan di sini. Akibatnya klaim
-"integrasi jalur pesan" hanya bersandar pada hasil E2E 2026-10-14.
+with `DANGER: Attempted to wipe database in non-local/production environment!`
+(exit 1) because `server/.env` on this machine is `NODE_ENV=production`. That guardrail
+**true** (should not be bypassed by changing `.env`), so the entire suite
+Playwrights — including two SPQR specs — are impossible to run here. The result is a claim
+"message path integration" only relies on E2E results 2026-10-14.
 
-**Temuan 2 — tidak ada penjaga yang bisa dijalankan untuk tiga hal itu.** Wire v2,
-`ackV`, dan pemanggilan op worker hanya diuji lewat unit test modul tunggal
-(`spqrWire`/`spqrNegotiation`/`spqrState`/`spqrSession`) — tak satu pun menyentuh
-komposisinya, dan tak ada yang menjaga **urutan** panggilan di `utils/crypto.ts`
-(header v2 harus diparse sebelum state machine v1; tanpa itu sebuah pesan v2 bisa
-dibaca sebagai v1).
+**Finding 2 — no workable guard for those three.** Wire v2,
+`ackV`, and the op worker call is only tested via a single module unit test
+(`spqrWire`/`spqrNegotiation`/`spqrState`/`spqrSession`) — none of them touch
+composition, and there is nothing to maintain the **order** of the calls in `utils/crypto.ts`
+(The v2 header must be parsed before the v1 state machine; without it a v2 message can
+read as v1).
 
-**Perbaikan (tanpa menyentuh jalur kripto beku).** Test baru
+**Fixed (without touching frozen crypto lines).** New test
 `web/src/lib/__tests__/spqrMessagePath.test.ts` — **8 test**, modul nyata + WASM
 nyata + libsodium nyata:
 
-1. **Perilaku:** v1 dulu (peer belum menyatakan; wire benar-benar v1) → peer
-   menulis `ackV: 2` di payload ter-seal → pengiriman berikutnya v2
-   (`{v:2,b:[…]}`, tanpa `kemPk`/`n`/`pn`) → peer **membuka plaintext itu**
-   (braid + XChaCha20 sungguhan) → berlaku dua arah. Rollback: keputusan kembali
-   v1 dengan `preservedVersion: 'v2'`, state braid dipertahankan, dan pesan v2
-   dari peer tetap terbaca. Keputusan v2 tanpa akar braid → wire tetap v1
-   (fallback), percobaan v2 diulang pada pesan berikutnya.
-2. **Guard sumber:** mengunci impor modul negosiasi/wire/state di `utils/crypto.ts`,
-   urutan `parseSpqrHeader` **sebelum** `worker_dr_ratchet_decrypt` dan sebelum
-   pemeriksaan skipped-key, dua tempat `extractVersionDeclaration` →
-   `peerAckRatchetVersion`, `saveSpqrState` di kirim & terima, `deleteSpqrState`
-   pada sesi baru, `flushSpqrState`, guard fail-closed "sesi tanpa state braid",
-   ketiga op worker (`spqr_ratchet_init/encrypt/decrypt`) + proxy-nya, dan paritas
-   padding/AEAD v2 dengan v1 (8 KB + nonce 24 B + XChaCha20-Poly1305).
+1. **Behavior:** v1 first (peer has not declared; wire is really v1) → peer
+   writes `ackV: 2` in sealed payload → next delivery v2
+   (`{v:2,b:[…]}`, without `kemPk`/`n`/`pn`) → peer **opens the plaintext**
+   (braid + real XChaCha20) → goes both ways. Rollback: rollback decision
+   v1 with `preservedVersion: 'v2'`, braid state maintained, and order v2
+   from peers remains readable. Decision v2 no root braid → fixed wire v1
+   (fallback), the v2 experiment is repeated in the next message.
+2. **Source guard:** locks import of negotiation/wire/state module in `utils/crypto.ts`,
+   sequence `parseSpqrHeader` **before** `worker_dr_ratchet_decrypt` and before
+skipped-key check, two places `extractVersionDeclaration` →
+`peerAckRatchetVersion`, `saveSpqrState` sent & received, `deleteSpqrState`
+   on new session, `flushSpqrState`, guard fail-closed "session without state braid",
+   third op worker (`spqr_ratchet_init/encrypt/decrypt`) + its proxy, and parity
+   padding/AEAD v2 with v1 (8 KB + nonce 24 B + XChaCha20-Poly1305).
 
-**Koreksi dokumen (drift yang ditemukan saat membandingkan klaim dengan kode):**
-`spqrNegotiation.test.ts` bukan 9 test (`docs/33` §33.9) atau 18 (§33.10),
-melainkan **21** (4 `advertisedCapabilities`, 5 `resolveRatchetVersion`, 2
-`planRatchetRollback`, 7 `resolveOutboundRatchetVersion`, 3 kill switch runtime);
-§33.9 masih menulis `SPQR_INTEGRATION_ENABLED = false` padahal nilainya `true`;
-dan baris M8 `docs/30` masih mencantumkan "Sisa" yang sudah selesai.
+**Document correction (drift discovered when comparing claim to code):**
+`spqrNegotiation.test.ts` is not 9 tests (`docs/33` §33.9) or 18 (§33.10), but **21**
+(4 `advertisedCapabilities`, 5 `resolveRatchetVersion`, 2 `planRatchetRollback`, 7
+`resolveOutboundRatchetVersion`, 3 kill switch runtime); §33.9 still writes
+`SPQR_INTEGRATION_ENABLED = false` even though the value is `true`; and the M8 line
+`docs/30` still lists "Remaining" as completed.
 
-Verifikasi yang dijalankan: `bash scripts/check-wasm-artifacts.sh` exit 0
+Verification executed: `bash scripts/check-wasm-artifacts.sh` exit 0
 (`spqr.wasm` 518.522 B + `keytrans.wasm` 299.670 B, hash cocok manifest);
-suite SPQR + kapabilitas + `drProtocol` **98/98 lulus di 7 berkas**;
+SPQR suite + capabilities + `drProtocol` **98/98 pass on 7 files**;
 `spqrMessagePath.test.ts` **8/8**; web `npx tsc --noEmit` **0**.
 
-**Batas jujur:** E2E `spqr.spec.ts` (termasuk rollback dua klien nyata) **tidak
-dijalankan** dalam verifikasi ini — blocked oleh guardrail `NODE_ENV` di atas.
-Test baru ini menjaga rantai panggilan yang E2E buktikan, bukan menggantikannya.
+**Honest limits:** E2E `spqr.spec.ts` (including rollback of two real clients) **no
+executed** in this verification — blocked by guardrail `NODE_ENV` above.
+This new test maintains the call chain that E2E proves, not replaces it.
 
-## 🔗 Verifikasi WS-I: tautan `/u/<hashId>` tak punya produsen & tak bisa dipindai (2026-10-16)
+## 🔗 WS-I Verification: link `/u/<hashId>` has no manufacturer & cannot be scanned (2026-10-16)
 
-Gate `docs/30` §30.13 terdengar sudah selesai (route `/u/:hashId` ada, validasi
-bentuk sama dengan server), tetapi diperiksa dari sisi **pengguna** fiturnya tidak
-bisa dipakai sama sekali:
+Gate `docs/30` §30.13 sounds complete (route `/u/:hashId` exists, validate
+the same form as the server), but checked from the **user** side the features are not
+can be used at all:
 
-**Temuan 1 — tidak ada yang menghasilkan tautannya.** `ShareProfileModal` masih
+**Finding 1 — nothing generated the link.** `ShareProfileModal` still
 membangun `/connect?u=<hashId>&i=<userId>&p=<profil terenkripsi>`: userId mentah
-ikut beredar di dalam QR/tautan, dan karena tidak ada kode lain yang menulis
-`/u/`, halaman WS-I hanya bisa dibuka oleh orang yang mengetik hashId-nya sendiri.
+circulates in the QR/link, and because there is no other code to write
+`/u/`, the WS-I page can only be opened by people who type their own hashId.
 
-**Temuan 2 — pemindai QR menolaknya.** `ScanQRModal` hanya menerima tautan
-berbentuk `/connect?u=…`, jadi QR berisi `/u/<hashId>` (bentuk yang justru
-dituju WS-I) diabaikan tanpa pesan.
+**Finding 2 — QR scanner rejects it.** `ScanQRModal` only accepts links
+in the form of `/connect?u=…`, so the QR contains `/u/<hashId>` (the exact form
+to WS-I) is ignored without a message.
 
-**Perbaikan.** `ShareProfileModal` memakai `buildUsernameLink` dari
-`utils/usernameLink.ts`: QR dan tombol salin kini menunjuk URL yang **sama**
-(`/u/<hashId>`), hanya memuat hashId; hashId tak berbentuk sah membuat modal tidak
-render (sebelumnya `buildUsernameLink` bisa melempar saat render). Sisi konsumen:
-`parseProfileShareLink()` baru menjadi **satu** parser untuk dua bentuk —
-`/u/<hashId>` divalidasi dengan aturan yang sama seperti server, dan
-`/connect?u=…&i=…&p=…` diteruskan **apa adanya** supaya QR yang sudah beredar
-tidak mati. `ScanQRModal` memakai parser itu, jadi perilaku pemindaian lama tidak
-berubah (host sengaja tidak dipatok: deployment self-host memakai domain sendiri,
-dan yang diteruskan hanya hashId).
+**Fixed.** `ShareProfileModal` uses `buildUsernameLink` from
+`utils/usernameLink.ts`: QR and copy button now point to the **same** URL
+(`/u/<hashId>`), only contains hashId; hashId has no valid form making no capital
+render (previously `buildUsernameLink` could throw while rendering). Consumer side:
+The new `parseProfileShareLink()` becomes **one** parser for two forms —
+`/u/<hashId>` is validated with the same rules as the server, and
+`/connect?u=…&i=…&p=…` is forwarded **as is** so that the QR is already circulating
+not dead. `ScanQRModal` uses that parser, so the old scanning behavior doesn't
+changed (host intentionally not pegged: self-hosted deployment uses own domain,
+and only hashId is passed).
 
-Tidak ada perubahan pada kontrak server: `/api/users/search` tetap pencocokan
-**persis** (`identifierLookupCandidates`, tanpa prefix), di bawah `generalLimiter`
-dan wajib terautentikasi — jadi klaim "tanpa enumerasi" tetap seperti semula.
+No changes to server contract: `/api/users/search` remains matching
+**exactly** (`identifierLookupCandidates`, no prefix), under `generalLimiter`
+and must be authenticated — so the “no enumeration” claim remains as it was.
 
-Verifikasi: web `npx tsc --noEmit` 0, `pnpm --filter nyx-web run build` exit 0,
-`vitest` **669/669 (78 file)**; test baru: `usernameLink.test.ts` (+8, termasuk
+Verification: web `npx tsc --noEmit` 0, `pnpm --filter nyx-web run build` exit 0,
+`vitest` **669/669 (78 files)**; new test: `usernameLink.test.ts` (+8, incl
 roundtrip `buildUsernameLink` → `parseProfileShareLink`),
-`shareProfileModal.test.tsx` (3: QR hanya hashId, tombol salin = QR, hash tak sah
-= tanpa QR) dan `scanQrModal.test.tsx` (4: link pendek diterima + kamera berhenti,
-64 hex diterima, QR lama utuh, non-NYX/segmen rusak diabaikan). **Sisa jujur:**
-tidak ada E2E kamera/`/connect` nyata — suite Playwright butuh Postgres + Redis
-lokal yang belum tersedia di mesin ini.
+`shareProfileModal.test.tsx` (3: QR only hashId, copy button = QR, invalid hash
+= no QR) and `scanQrModal.test.tsx` (4: short link received + camera stopped,
+64 hex accepted, old QR intact, non-NYX/damaged segments ignored). **Honest remainder:**
+no real E2E camera/`/connect` — Playwright suite needs Postgres + Redis
+locale which is not yet available on this machine.
 
-## 🕵️ Verifikasi WS-H: alamat klien masih tersimpan di key Redis (2026-10-16)
+## 🕵️ WS-H verification: client address still stored in Redis key (2026-10-16)
 
-Gate `docs/30` §30.12 menuntut dua hal yang mudah diklaim tanpa diuji: akun ke-100
-dari satu ASN dalam satu jam ditahan, dan audit "tidak ada IP di DB/Redis".
-Bagian pertama memang sudah benar (guard burst + attestation, diuji sebagai
-perilaku). Bagian kedua **gagal**: dua tempat menyimpan wakil klien di Redis.
+Gate `docs/30` §30.12 demands two things that are easy to claim without being tested: the 100th account
+of one ASN in an hour on hold, and a "no IP in DB/Redis" audit.
+The first part is indeed correct (guard burst + attestation, tested as
+behavior). The second part **failed**: two places stored the client proxy in Redis.
 
-**Temuan 1 — key rate-limit memuat alamat mentah.** Ketiga limiter API memakai
-`ipKeyGenerator(cfAwareClientIp(req))` sebagai key, dan `RedisStore` menulis
-`rl:general:<ip>` / `rl:auth:<ip>` / `rl:upload:<ip>` dengan TTL 15 menit–1 jam.
-Artinya snapshot Redis (atau `MONITOR`/AOF) berisi daftar alamat klien beserta
-riwayatnya — persis yang dilarang kriteria audit dan bertolak belakang dengan
-cara repo ini sudah menangani userId di key (`identityTag`).
+**Finding 1 — key rate-limit contains raw addresses.** All three API limiters use
+`ipKeyGenerator(cfAwareClientIp(req))` as key, and `RedisStore` writes
+`rl:general:<ip>` / `rl:auth:<ip>` / `rl:upload:<ip>` with TTL 15 minutes–1 hour.
+This means that the Redis snapshot (or `MONITOR`/AOF) contains a list of client addresses along with
+history — exactly what audit criteria prohibits and is contrary to
+This repo method already handles the userId in the key (`identityTag`).
 
-**Temuan 2 — counter PoW memakai hash tanpa kunci.** `/pow/challenge` membentuk
-key dari `blake2b(primaryId)` **tanpa kunci**, dipotong 16 hex
-(`pow:user|inst|fp|ip`). Untuk identitas berentropi rendah itu bukan
-perlindungan: ruang IPv4 hanya 2^32, jadi pemegang snapshot bisa mengenumerasi
-seluruh ruang dan mencocokkan hash-nya. Alasan yang sama sudah tertulis di
-`utils/atRestSecrets.ts` ("hash TANPA kunci = bisa dienumerasi") — aturan itu
-kini dipakai konsisten di key Redis.
+**Finding 2 — PoW counter uses a hash without a key.** `/pow/challenge` forms
+key from `blake2b(primaryId)` **without key**, cut into 16 hexes
+(`pow:user|inst|fp|ip`). For low entropy identities it is not
+protection: IPv4 space is only 2^32, so snapshot holders can enumerate
+the entire space and matches its hash. The same reason is already written in
+`utils/atRestSecrets.ts` ("hash WITHOUT key = enumerable") — that rule
+now used consistently in Redis keys.
 
-**Perbaikan.** `clientIpTag()` (`utils/clientIp.ts`) = HMAC pepper atas alamat
-yang **sudah** dinormalkan `ipKeyGenerator` (normalisasi IPv6 bawaan tetap
-terpakai), dipasang di ketiga limiter + limiter non-API; `powRateKey()`
-(`utils/powIdentity.ts`) = HMAC pepper domain-separated, dipakai
-`/pow/challenge`. Semantik pembatasan tidak berubah (klien sama → tag sama →
-counter sama); operator tetap bisa menghitung tag dari pepper kalau perlu
-menelusuri satu alamat. Konsekuensi yang disengaja: bentuk key berubah → counter
-lama berhenti dipakai (TTL-nya pendek, jadi wajar).
+**Fix.** `clientIpTag()` (`utils/clientIp.ts`) = HMAC pepper over address which **is**
+normalized `ipKeyGenerator` (default IPv6 normalization remains used), installed on
+all three limiters + non-API limiter; `powRateKey()` (`utils/powIdentity.ts`) = HMAC
+pepper domain-separated, used `/pow/challenge`. The restriction semantics have not
+changed (same client → same tag → counter equal); operators can still count tags from
+peppers if necessary search for a single address. Intentional consequence: key shape
+changes → counter stopped using it for a long time (TTL is short, so it's normal).
 
-**Koreksi rujukan ops.** Alert `NyxAbuseGuardDisabled` menyuruh operator membaca
-"checklist lengkap di docs/10 §10.13" — §10.13 adalah pembersihan & snapshot KT.
-Checklist WS-H kini ada di **§10.16** (menyalakan bertahap: `shadow` untuk
-mengukur → isi `ASN_DB_FILE` → `on`; rollback; daftar key yang tidak boleh
-kembali ke IP mentah), dan rujukan alert + peringatan boot diarahkan ke sana.
+**Ops reference correction.** Alert `NyxAbuseGuardDisabled` tells operators to read
+"full checklist in docs/10 §10.13" — §10.13 is KT cleanup & snapshot.
+WS-H checklist is now in **§10.16** (stepping on: `shadow` for
+measure → fill `ASN_DB_FILE` → `on`; rollback; list of keys that are not allowed
+back to raw IP), and the alert + boot alert reference is redirected to it.
 
-**Dua kegagalan suite server yang lama juga ditutup — keduanya kelas "test
-bergantung `.env` mesin", bukan perilaku produk:** `atRestSecrets` meng-assert
-cabang dev-fallback padahal `.env` di mesin ini `NODE_ENV=production` (kini
-mode-aware: production wajib fail-closed), dan `ktSnapshot` mengharap
-`KT_SNAPSHOT_DIR` kosong padahal `.env` self-host mengisinya (kini env dibersihkan
-selama test). Mesin dengan `.env` produksi terisi sebelumnya **tidak bisa**
+**Two legacy server suite failures were also closed — both "test
+machine-dependent `.env`", not product behavior:** `atRestSecrets` asserts
+dev-fallback branch even though `.env` on this machine is `NODE_ENV=production` (now
+mode-aware: production must fail-closed), and `ktSnapshot` expects
+`KT_SNAPSHOT_DIR` is empty even though `.env` self-host filled it (now the env is cleaned
+during the test). Machines with pre-filled production `.env` **cannot**
 memperoleh suite server hijau.
 
-Verifikasi: server `tsc --noEmit` 0, `pnpm --filter nyx-server run test`
+Verification: server `tsc --noEmit` 0, `pnpm --filter nyx-server run test`
 **434/435 lulus (1 skip = live KT opt-in), exit 0** (+5 test: `ipKey` 3,
 `powIdentity` 2).
 
-## 🧪 Verifikasi gate WS-F: dua kolom waktu presisi masih bocor di IndexedDB (2026-10-16)
+## 🧪 WS-F gate verification: two precision time columns still leaking in IndexedDB (2026-10-16)
 
-Verifikasi ulang `docs/30` §30.10 menemukan bahwa klaim "sisa plaintext hanya
-primary key dan bucket indeks" belum lengkap — dan gate-nya sendiri
-("inspeksi IndexedDB tidak memperlihatkan pola aktivitas: jumlah pesan per hari,
-**jam**, grup/1:1") belum punya bukti otomatis sama sekali, hanya pemeriksaan
-per-kolom di test.
+Reverification of `docs/30` §30.10 found that the claim “remaining plaintext only
+primary key and index bucket" are incomplete — and the gate itself
+("IndexedDB inspection shows no activity patterns: number of messages per day,
+**hour**, group/1:1") doesn't have any automatic proofs at all, just checks
+per column tested.
 
-**Temuan.** `Message.sentAt` (ms presisi per pesan, ditulis `upsertMessages` dan
-dibaca `parseRecordsToMessages`) dan `pqDrSessionsV2.lastActivity` (ms per sesi
-PQ-DR) masih plaintext. Keduanya terbaca di baris mentah, jadi "jam" per pesan —
-persis yang diminta gate untuk hilang — masih bisa dipulihkan dari profil browser
-yang dicuri, walau `createdAt` sudah dipindah ke lapis ter-seal. Waktu presisi itu
-tidak perlu ada di disk: ia hanya dipakai di memori untuk tampilan dan tie-break
+**Finding.** `Message.sentAt` (ms precision per message, written `upsertMessages` and
+read `parseRecordsToMessages`) and `pqDrSessionsV2.lastActivity` (ms per session
+PQ-DR) is still plaintext. Both are read in raw rows, so "hours" per message —
+exactly what gate requires to be lost — it can still be recovered from the browser profile
+which was stolen, even though `createdAt` has been moved to the sealed layer. That precise timing
+it doesn't need to be on disk: it is only used in memory for display and tie-breaking
 urutan.
 
-**Perbaikan** mengikuti pola `seq`/`expiresAt` yang sudah ada (seal di tempat,
-tanpa mengubah format wire): writer menyegel (`upsertMessages`, `savePqDrSession`),
-migrasi unlock menutup baris lama (`sealLegacyStructFields` + loop baru di
+**Repair** follows existing `seq`/`expiresAt` pattern (seal in place,
+without changing the wire format): writer seals (`upsertMessages`, `savePqDrSession`),
+migration unlock closes the old line (`sealLegacyStructFields` + new loop in
 `migrateAtRestSealing`), pembaca membuka (`openLocalNumber`) — termasuk
-`getPqDrSession`, yang kini memilih sesi terbaru lewat nilai yang **dibuka**,
-bukan pengurangan string. Baris lama berbentuk angka plaintext tetap terbaca, jadi
-perangkat user yang sudah ada tidak perlu di-reset.
+`getPqDrSession`, which now selects the most recent session via the **open** value,
+not string reduction. The old lines in the form of plaintext numbers are still readable, so
+Existing user devices do not need to be reset.
 
-**Bukti (bukan asumsi).** Pemindai baris mentah baru di
+**Proof (not assumption).** New raw row scanner in
 `web/src/lib/__tests__/dexieMigration.test.ts` (`findActivityLeaks`) menyapu
-**semua tabel Dexie** di atas **IndexedDB nyata + Dexie nyata** dan menolak:
+**all Dexie tables** above **realIndexedDB + real Dexie** and reject:
 ISO non-bucket, epoch-ms non-bucket, boolean `isGroup`/`isDeletedLocal`/`isViewOnce`,
-serta kolom yang seharusnya `ENC1:` tapi masih plaintext. Ada **kontrol negatif**
-(baris bocor buatan → ≥5 temuan) supaya "bersih" tidak bisa berarti "pemindai
-buta", dan dump ter-redaksi dicetak sebagai bahan inspeksi manual. Gate lain juga
-diukur: urutan pesan identik setelah **reload** dan setelah **wipe + restore
-arsip mentah** (baris pra-v9, lalu `normalizeOrderIndex`), pencarian **10k pesan = 3,98–4,03 ms/query**
+as well as a column that should be `ENC1:` but is still plaintext. There is a **negative control**
+(artificial leak row → ≥5 findings) so “clean” cannot mean “scanner
+blind", and the redacted dump is printed for manual inspection. Other gates too
+measured: the message sequence is identical after **reload** and after **wipe + restore
+raw archive** (pre-v9 lines, then `normalizeOrderIndex`), search **10k messages = 3.98–4.03 ms/query**
 (hangat), 3,4–4,3 ms (dingin) — gate < 100 ms.
 
-**Batas jujur.** Yang tetap terbaca adalah granularitas **bucket 15 menit** dan
-jumlah baris per bucket/percakapan (inheren pada penyimpanan pesan, dan sudah
-terpublikasi di server `docs/28` B3/B4), plus `offlineQueue.timestamp` yang
-merupakan kolom indeks `orderBy('timestamp')` pada antrean kirim sementara. Gate
-yang benar adalah "tidak ada presisi di bawah bucket", bukan "nol pola aktivitas".
+**Honest limits.** What remains legible is the granularity of **15 minute buckets** and
+number of rows per bucket/conversation (inherent to the message store, and already
+published on server `docs/28` B3/B4), plus `offlineQueue.timestamp` which
+is the index column `orderBy('timestamp')` in the temporary send queue. Gates
+the correct one is "no precision under the bucket", not "zero activity patterns".
 
-Verifikasi: web `tsc` 0, `vitest` **654/654 (76 file)** — 17 di antaranya
-`dexieMigration` (11 lama + 6 baru), build web exit 0.
+Verification: web `tsc` 0, `vitest` **654/654 (76 files)** — 17 of them
+`dexieMigration` (11 old + 6 new), build web exit 0.
 
-## 🔐 Jalur backup `.nyxbak` akhirnya tersambung dari UI (2026-10-16)
+## 🔐 Backup path `.nyxbak` finally connected from UI (2026-10-16)
 
-WS-C sudah ditandai selesai sampai fase 5, tetapi verifikasi end-to-end menemukan
-tiga sambungan yang belum ada pemanggilnya. Ketiganya ditutup di sini.
+WS-C was marked complete until phase 5, but end-to-end verification found
+three connections with no callers yet. All three are closed here.
 
-**1. Tidak ada cara membuat berkas `.nyxbak`.** `startBackupFileDownload` punya
-nol pemanggil: arsip hanya lahir dari alur QR (`MigrationSendPage`, kunci acak
-yang di-seal ke penerima), sehingga `BackupRestoreModal` — yang membuka arsip
-dengan kunci turunan recovery phrase — tidak pernah punya sumber berkas. Modul
-transport fase 3 lengkap tetapi tidak terjangkau. Kini ada
-`BackupExportModal` (tombol “Encrypted Backup (.nyxbak)”) yang mengambil recovery
-phrase (auto-unlock key atau prompt password), membuat salt acak 16 byte,
-menurunkan kunci dengan `deriveBackupKey`, membangun arsip dengan salt yang sama
-(sehingga tersimpan di header), lalu mengunduh byte-nya. Normalisasi phrase
-(`normalizeBackupPhrase`) dipakai jalur export dan restore sekaligus, jadi tidak
-ada dua aturan yang bisa menyimpang.
+**1. There is no way to create file `.nyxbak`.** `startBackupFileDownload` has
+zero caller: archive only born from QR flow (`MigrationSendPage`, random key
+which is sealed to the recipient), so that `BackupRestoreModal` — which opens the archive
+with a recovery phrase derived key — never owns the source file. Module
+Phase 3 transport is complete but not affordable. Now there is
+`BackupExportModal` (“Encrypted Backup (.nyxbak)” button) which retrieves the recovery
+phrase (auto-unlock key or password prompt), create a 16 byte random salt,
+derive key with `deriveBackupKey`, build archive with same salt
+(so it's saved in the header), then downloads the bytes. Phrase normalization
+(`normalizeBackupPhrase`) uses the export and restore paths at the same time, so no
+there are two rules that can be deviated from.
 
-**2. Jalur awan R2 tidak pernah dipanggil.** `uploadBackupToCloud`,
-`downloadCloudBackup`, dan `deleteCloudBackup` semuanya nol pemanggil: tidak ada
-cara mengunggah, tidak ada cara mengambil kembali, dan — yang paling penting —
-`executeLocalWipe` tidak pernah menghapus objek backup, sehingga objek opaque di
-R2 **selamat** dari wipe walau cookie HttpOnly sudah dimatikan. Sekarang unggah
-opt-in dari modal export, tombol “Ambil dari awan” di modal restore
-(`download-url` + 404 sebagai sinyal “tidak ada backup”), dan hapus objek di
-`executeLocalWipe` **sebelum** `/api/auth/logout-all` — endpoint DELETE butuh
-sesi hidup, jadi urutannya diuji sebagai kontrak, bukan diserahkan ke kebetulan.
-Lubang yang sama ditutup di server: `DELETE /api/users/me` sekarang ikut
-menghapus objek backup. Kuncinya sengaja tidak memuat userId, jadi filter
-lampiran berbasis prefix `${userId}-` tidak pernah bisa menyapunya — tanpa
-langkah eksplisit itu, salinan terenkripsi tetap tinggal di R2 setelah akun
-dihapus.
+**2. Cloud path R2 is never called.** `uploadBackupToCloud`,
+`downloadCloudBackup`, and `deleteCloudBackup` are all zero callers: none
+no way to upload, no way to take it back, and — most importantly —
+`executeLocalWipe` never deletes the backup object, so the object is opaque in
+R2 **survives** the wipe even though the HttpOnly cookie has been turned off. Now upload
+opt-in from export modal, “Fetch from cloud” button in restore modal
+(`download-url` + 404 as a “no backup” signal), and delete the object in
+`executeLocalWipe` **before** `/api/auth/logout-all` — DELETE endpoint required
+live sessions, so the order is tested as a contract, not left to chance.
+The same hole is closed in the server: `DELETE /api/users/me` is now in
+delete backup objects. The key intentionally doesn't contain the userId, so it's a filter
+prefix-based attachment `${userId}-` can never sweep it — without
+that explicit step, the encrypted copy remains in R2 after the account
+deleted.
 
-**3. Kontrak tipe bersama menyesatkan.** `packages/shared/src/socket.ts` masih
-mengetikkan `migration:chunk` sebagai `chunk: ArrayBuffer` di kedua arah,
-sementara klien mengirim/membaca base64url (transport men-serialize payload
-dengan JSON, jadi `ArrayBuffer` mentah menjadi `{}`). Klien memakai map event
-sendiri sehingga compiler tidak pernah menangkap perbedaan itu — tipe mati yang
-menyesatkan kini diselaraskan. Entri lama `migration:chunk/start/ack` di
-`KNOWN_WT_ONLY` (`gatewayParity.test.ts`) ikut dihapus karena gateway WSS sudah
-meneruskannya; daftar itu hanya berguna kalau isinya benar-benar belum punya rute.
+**3. Shared type contracts are misleading.** `packages/shared/src/socket.ts` still
+typing `migration:chunk` as `chunk: ArrayBuffer` in both directions,
+while the client sends/reads the base64url (transport serializes the payload
+with JSON, so raw `ArrayBuffer` becomes `{}`). The client uses the event map
+itself so the compiler never catches that difference — dead types are
+misleading is now aligned. Old entry `migration:chunk/start/ack` in
+`KNOWN_WT_ONLY` (`gatewayParity.test.ts`) is also deleted because the WSS gateway is already there
+pass it on; The list is only useful if the contents really don't have a route.
 
-Verifikasi: web `tsc` 0, server `tsc` 0, `vitest` **647/647** (76 file, termasuk
-4 test modal export + 2 test urutan wipe), `gatewayParity` 10/10 dan shared
-rebuild bersih. Dua kegagalan di suite server (`atRestSecrets`, `ktSnapshot`) ada
-sebelum perubahan ini dan hanya butuh env (`NYX_AT_REST_PEPPER` / `KT_SNAPSHOT_DIR`).
+Verification: web `tsc` 0, server `tsc` 0, `vitest` **647/647** (76 files, incl.
+4 modal export tests + 2 wipe sequence tests), `gatewayParity` 10/10 and shared
+clean rebuild. Two failures in the server suite (`atRestSecrets`, `ktSnapshot`) exist
+before this change and only needed env (`NYX_AT_REST_PEPPER` / `KT_SNAPSHOT_DIR`).
 
-## 🔀 Ratchet v2 akhirnya terpakai di jalur WSS juga (2026-10-16)
+## 🔀 Ratchet v2 is finally used on the WSS track too (2026-10-16)
 
-Jalur ratchet v2 (braid SPQR) sudah lama landed, tetapi punya satu syarat yang
-membuatnya praktis tidak pernah menyala: relay harus mengiklankan kapabilitas
-`spqr-ratchet`. Kapabilitas itu **hanya** datang dari sidecar WebTransport (HELLO
-bidi) — sementara klien di jaringan yang memblokir QUIC memakai **WSS**, dan di
-sana negosiasi tidak ada sama sekali. Akibatnya `negotiatedCapabilities` selalu
-kosong di jalur WSS dan `resolveOutboundRatchetVersion` tidak pernah memilih v2,
-walau **kedua peer sudah saling menyatakan mampu in-band** (`ackV` di payload
-ter-seal, otentikasi AEAD). Fitur yang sudah selesai jadi tidak terpakai oleh
-justru mayoritas pengguna.
+Ratchet line v2 (braid SPQR) has been landed for a long time, but it has one condition
+making it practically never turn on: the relay must advertise the capability
+`spqr-ratchet`. That capability **only** comes from the WebTransport sidecar (HELLO
+bidi) — while clients on networks that block QUIC use **WSS**, and on
+There are no negotiations there at all. The result is always `negotiatedCapabilities`
+blank in WSS path and `resolveOutboundRatchetVersion` never selects v2,
+even though **both peers have mutually stated that they are capable of in-band** (`ackV` in the payload
+sealed, AEAD authentication). Features that have been completed are no longer used by
+in fact the majority of users.
 
-**Perbaikannya bukan menambah fitur, melainkan menutup jalur kedua.** Gateway WSS
-kini menegosiasikan kapabilitas dengan aturan yang identik dengan HELLO sidecar:
-klien mengiklankan daftarnya di `handshake.auth.capabilities`, gateway membalas
-event `capabilities` berisi irisan dengan `SERVER_CAPABILITIES`, dan batas
-parse-nya satu implementasi bersama di `packages/shared`
-(`sanitizeCapabilityList`, dipakai **juga** oleh parser HELLO — dua batas yang
-disalin ulang cepat atau lambat menyimpang). Klien menutup kedua jalur lewat satu
-fungsi (`finishCapabilityNegotiation`) supaya tidak ada dua logika "kapan
-negosiasi selesai".
+**The improvement is not adding features, but rather closing the second path.** WSS Gateway
+now negotiates capabilities with rules identical to the HELLO sidecar:
+client advertises its listing at `handshake.auth.capabilities`, gateway replies
+event `capabilities` contains an intersection with `SERVER_CAPABILITIES`, and a boundary
+parse it one shared implementation in `packages/shared`
+(`sanitizeCapabilityList`, used **also** by the HELLO parser — two limits that
+recopied sooner or later diverges). The client closes both paths via one
+function (`finishCapabilityNegotiation`) so that there are no two logical "when
+negotiations are complete."
 
-Yang **tidak** berubah, dan sengaja: klien lama yang tidak mengirim apa pun tetap
-legacy (daftar kosong, koneksi tidak pernah gagal karena field cacat); balasan
-hanya dikirim ke klien yang mengiklankan (klien lama tidak mengenal event baru
-ini); irisan tetap dihitung di kedua sisi; dan bukti kemampuan peer tetap in-band
-— relay tidak pernah diberi wewenang menentukan versi.
+What **hasn't** changed, and on purpose: old clients that don't send anything remain
+legacy (empty list, connection never fails due to malformed fields); reply
+only sent to clients who advertise (old clients don't know about new events
+this); fixed slices count on both sides; and proof of peer capability remains in-band
+— the relay is never authorized to determine the version.
 
-Rollout-nya kini terukur: `nyx_wss_capability_total{capability}` (`none` = klien
-mengiklankan sesuatu yang tak dikenal gateway), sehingga "berapa klien yang bisa
-v2" tidak lagi ditebak dari selera. Verifikasi: 5 test server baru (bentuk input
-jaringan, irisan, jejak metrik), test wiring klien yang dikunci ke jalur baru ini,
-dan spec E2E `web/e2e/spqr.spec.ts` yang sekarang **berjalan tanpa WebTransport**
-(project `chromium` biasa) — amplop v2 di server dibuktikan di jalur WSS, sementara
-project `chrome` tetap membuktikannya di jalur WT.
+The rollout is now measured: `nyx_wss_capability_total{capability}` (`none` = client
+advertise something unknown gateway), so "how many clients can
+v2" is no longer guessed from taste. Verification: 5 new test servers (input form
+network, slice, metric trace), test client wiring locked to this new path,
+and the current E2E spec `web/e2e/spqr.spec.ts` **runs without WebTransport**
+(normal project `chromium`) — v2 envelope on server is proven in WSS path, temporary
+project `chrome` continues to prove it on the WT track.
 
-## 📈 Auditor KT: dari kotak hitam menjadi terukur — exporter, 8 aturan, dashboard (2026-10-16)
+## 📈 KT auditor: from black box to measurable — exporter, 8 rules, dashboard (2026-10-16)
 
-Auditor pihak ketiga (`server/kt-query/cmd/nyx-kt-auditor`, port dari auditor
-referensi Signal) sudah menandatangani tree head — log berjalan **mode 3** —
-tetapi sampai hari ini satu-satunya jejaknya ada di journal. Kegagalannya karena
-itu **tidak terlihat sampai terlambat**: tanpa tanda tangan baru, log tetap
-melayani bukti (aplikasi sehat, tidak ada error di klien), dan yang barulah gagal
-adalah verifikasi klien setelah auditor head melewati batas 7 hari upstream.
+Third party auditor (`server/kt-query/cmd/nyx-kt-auditor`, port of auditor
+Signal reference) already signed tree head — running log **mode 3** —
+but to this day the only trace of it is in the journal. It failed because
+it's **not visible until it's too late**: without a new signature, the log remains
+serve the proof (healthy application, no errors in the client), and then fail
+is client verification after the head auditor has passed the 7 day upstream limit.
 
 **Exporter loopback auditor (`cmd/nyx-kt-auditor/metrics.go`, `127.0.0.1:9466`).**
-Sepuluh metrik tanpa dependency baru, dengan aturan privasi yang sama seperti
-sisi server (`metrics.ts`): deklarasi wajib lebih dulu, label hanya enum, nilai
-label berbentuk UUID/hex-panjang/base64url/IP/email **ditolak** dan hitungannya
-expose di `nyx_kt_auditor_metrics_rejected_total`. Yang membuat pemeriksaan luar
-mungkin: `head_sends_total{result}` (kiriman ditolak vs diterima),
-`rounds_total{result}` (`inconsistent` = peristiwa keamanan),
-`tree_size` vs `head_tree_size` (pekerjaan yang belum ditandatangani), dan
+Ten new dependency-free metrics, with the same privacy rules as
+server side (`metrics.ts`): mandatory declaration first, enum only labels, values
+labels in the form UUID/hex-long/base64url/IP/email **rejected** and the count
+expose at `nyx_kt_auditor_metrics_rejected_total`. Which makes an external inspection
+maybe: `head_sends_total{result}` (submission rejected vs accepted),
+`rounds_total{result}` (`inconsistent` = security event),
+`tree_size` vs `head_tree_size` (unsigned work), and
 `uptime_seconds`.
 
-**8 aturan alert** (`ops/prometheus/alerts.yml`, grup `nyx-kt-auditor`) yang
-memisahkan kelas kegagalan menurut tindakannya. Drill menemukan dua cacat nyata
-yang keduanya membuat aturan mati secara praktis:
+**8 alert rules** (`ops/prometheus/alerts.yml`, group `nyx-kt-auditor`) which
+separate failure classes according to their actions. Drill discovered two obvious defects
+both of which make the rule practically dead:
 
-1. `…HeadStale` memakai `absent(last_head)` tanpa penjaga umur proses — head
-   pertama memang menunggu irama tanda tangan (≤1 jam), jadi aturan itu **menyala
-   30 menit setelah setiap restart**. Ditutup dengan `nyx_kt_auditor_uptime_seconds`
-   (metrik ke-10, yang juga mencegah "proses baru" dianggap "tak pernah
+1. `…HeadStale` uses `absent(last_head)` without process life guard — head
+   first it does wait for the signature beat (≤1 hour), so that rule **fires
+   30 minutes after each restart**. Closes with `nyx_kt_auditor_uptime_seconds`
+   (10th metric, which also prevents “new processes” from being considered “never
    menandatangani").
-2. Celah pasangan kelas-pertama: proses yang start ulang terus selalu berumur
-   muda, jadi penjaga umur di atas justru membutakannya. Aturan `…Restarting`
-   menutupnya dengan dua sinyal — `changes(up[1h]) > 2` (restart yang terlihat
-   mati di scrape) **atau** `resets(nyx_kt_auditor_uptime_seconds[1h]) > 1`
-   (restart lebih cepat dari satu irama scrape) — dan ambangnya sengaja tidak
-   menyala pada satu restart per jam (deploy), supaya alarm tidak diabaikan.
+2. First-class pair gap: processes that restart continuously are always old
+   young, so the above age guard actually blinded him. Rule `…Restarting`
+   closing it with two signals — `changes(up[1h]) > 2` (visible restart
+   die in scrape) **or** `resets(nyx_kt_auditor_uptime_seconds[1h]) > 1`
+   (restarts faster than one scrape beat) — and the threshold is intentionally not
+   turns on at one restart per hour (deploy), so that alarms are not ignored.
 
-**Dashboard.** Baris baru di `ops/grafana/dashboards/nyx-overview.json`: auditor
-hidup, umur tree head **dan** umur proses, penjaga label identitas auditor,
-posisi pohon (diverifikasi vs head diterima), tulis/baca log KT, putaran audit +
-head per hasil, snapshot, dan umur tulis KT sukses terakhir. Ambang di panel
-sengaja identik dengan ambang alert.
+**Dashboard.** New line in `ops/grafana/dashboards/nyx-overview.json`: auditor life,
+tree head life **and** process life, auditor identity label keeper, tree position
+(verified vs accepted heads), write/read KT logs, audit loop + head per result,
+snapshot, and write age of last successful KT. Threshold on the panel deliberately
+identical to the alert threshold.
 
-**Drill.** `promtool test rules` kini punya kasus **tidak-menyala** untuk
-kedua cacat di atas (proses muda tanpa head; satu restart per jam), dan lapis
-kontrak metrik `scripts/drill-alerts.sh` membaca deklarasi dari `metrics.ts`
-**dan** `metrics.go` auditor. Total 23 aturan, semuanya punya kasus drill.
+**Drill.** `promtool test rules` now has a **no-light** case for
+both of the above defects (headless young process; one restart per hour), and ply
+metric contract `scripts/drill-alerts.sh` reads the declaration from `metrics.ts`
+**and** `metrics.go` auditor. Total 23 rules, all have drill cases.
 
-**Harness (self-host tanpa root).** Pemakaian tanpa root diuji penuh: Prometheus
-3.15 di `~/nyx-selfhost/prometheus` (`conf/` = salinan `ops/prometheus`, unit
-`systemd --user`), Grafana 13.2 di `~/nyx-selfhost/grafana` (`conf/custom.ini`
-loopback **:3001** karena :3000 dipakai nginx, datasource uid `prometheus` +
-dashboard NYX **diprovisikan dari berkas**, jadi tidak ada impor manual). Verifikasi
-bukan "proses hidup": scrape `up{job="nyx-kt-auditor"} == 1`, sampel
-`nyx_kt_auditor_*` nyata, 23 aturan termuat tanpa error, dan Grafana menjawab
-`Successfully queried the Prometheus API`. Batasnya dicatat: exporter
-`node`/`postgres`/`redis` belum dipasang di mesin dev (tiga job `up == 0`), dan
-tanpa Alertmanager aturan yang menyala hanya terlihat di UI Prometheus.
+**Harness (self-hosted without root).** Fully tested rootless usage: Prometheus
+3.15 in `~/nyx-selfhost/prometheus` (`conf/` = copy of `ops/prometheus`, units
+`systemd --user`), Grafana 13.2 on `~/nyx-selfhost/grafana` (`conf/custom.ini`
+loopback **:3001** because :3000 is used by nginx, datasource uid `prometheus` +
+NYX dashboard **provisioned from file**, so no manual import). Verify
+not a "live process": scrape `up{job="nyx-kt-auditor"} == 1`, sample
+`nyx_kt_auditor_*` is real, 23 rules load without errors, and Grafana answers
+`Successfully queried the Prometheus API`. The limit is noted: exporter
+`node`/`postgres`/`redis` is not yet installed on the dev machine (three jobs `up == 0`), and
+without Alertmanager the lit rules are only visible in the Prometheus UI.
 
-## 🔒 3.0.0 — Review menyeluruh: provenance artefak, kegagalan yang tadinya senyap, endpoint destruktif (2026-10-15)
+## 🔒 3.0.0 — Comprehensive review: provenance artifacts, previously silent failures, destructive endpoints (2026-10-15)
 
-Rilis ini menutup temuan review eksternal + review internal atas seluruh rentang
-sejak `2.7.0`. Perubahan yang **breaking** (legacy purge, kolom DB baru, artefak
-WASM dibangun ulang) sudah masuk sejak rangkaian sebelumnya; entri ini menutup
-celah yang membuatnya sulit dipercaya dan sulit dioperasikan.
+This release concludes the findings of the external review + internal review of the entire range
+since `2.7.0`. **breaking** changes (legacy purge, new DB columns, artifacts
+WASM rebuilt) has been included since the previous series; This entry closes
+loopholes that make it unbelievable and difficult to operate.
 
-### Artefak WASM: dari "ada dan cukup besar" menjadi terbukti berasal dari sumber (R1)
+### WASM artifacts: from "present and substantial" to proven source (R1)
 
-Sebelumnya guard hanya memeriksa `.wasm` **ada, ≥100 KB, dan ter-track**; tidak
-ada satu pun pemeriksaan yang mengaitkan biner itu dengan `vendor/signal/*`.
-Dua percobaan menentukan perbaikannya, dan keduanya dicatat karena mudah dilupakan:
+Previously guard only checked for `.wasm` **exists, ≥100 KB, and tracked**; no
+there is a single check that links that binary to `vendor/signal/*`.
+Two trials determined the fix, and both are noted because they are easily forgotten:
 
-1. build apa adanya → hash **berbeda antar direktori** (rustc menyematkan path absolut);
-2. setelah semua path di-remap ke prefix tetap → **masih berbeda** (51fa0767… vs
-   c1f2c58f…). Perbandingan per-seksi menunjukkan `type/table/memory/data` identik
-   tetapi `func/code/elem/name` berbeda: cargo menurunkan *unit hash* dari
-   **package id**, dan package id path-dependency memuat path absolutnya →
-   disambiguator simbol Rust berubah → urutan link berubah.
+1. build as is → hash **different between directories** (rustc embeds absolute paths);
+2. after all paths are remapped to fixed prefix → **still different** (51fa0767… vs
+c1f2c58f…). A per-section comparison shows `type/table/memory/data` is identical
+but `func/code/elem/name` is different: cargo derives *hash units* from **package
+id**, and the package id path-dependency contains the absolute path → Rust symbol
+disambiguator changed → link order changed.
 
-Karena itu: `scripts/wasm-repro-build.sh` (build di **root kanonik**, `--update`
-menulis `packages/wasm-artifacts.json`, `--verify` membandingkan hash),
-`rust-toolchain.toml` dipin ke 1.95.0 di kedua paket, remap path di `build.sh`,
-`check-wasm-artifacts.sh` kini memverifikasi **hash** (bukan hanya ukuran), dan
-**job CI `wasm` membangun ulang dari `vendor/` lalu membandingkan hash**.
-Dibuktikan: build dari checkout `/home/ken/nyx-chat` dan dari checkout lain
-(`/tmp/other-checkout`) menghasilkan hash yang sama dengan manifest.
-Alasan lama "CI tak bisa membangun ulang" dicabut dari `NOTICE`, `CONTRIBUTING`,
-dan pesan script.
+Therefore: `scripts/wasm-repro-build.sh` (build in **canonical root**, `--update`
+write `packages/wasm-artifacts.json`, `--verify` compare hashes),
+`rust-toolchain.toml` pinned to 1.95.0 in both packages, remap path in `build.sh`,
+`check-wasm-artifacts.sh` now verifies **hash** (not just size), and
+**CI job `wasm` rebuilds from `vendor/` then compares hashes**.
+Proved: build from checkout `/home/ken/nyx-chat` and from another checkout
+(`/tmp/other-checkout`) produces the same hash as manifest.
+The old excuse "CI could not rebuild" is removed from `NOTICE`, `CONTRIBUTING`,
+and order the script.
 
-### Drop yang tadinya senyap kini terlihat (R2)
+### The previously silent drop is now visible (R2)
 
-Envelope distribusi sender-key v0/v1 diabaikan hanya dengan `console.warn` —
-pengguna kehilangan pesan grup tanpa gejala yang bisa ditindaklanjuti. Sekarang
-kegagalan itu muncul sebagai **pesan sistem di percakapan + toast + dynamic
-island** (sekali per percakapan per sesi, i18n di 4 bahasa).
+Sender-key distribution envelope v0/v1 is ignored with just `console.warn` —
+users lose group messages without any actionable symptoms. Now
+the failure appears as a **system message in conversation + toast + dynamic
+island** (once per conversation per session, i18n in 4 languages).
 
-Dua jalur lain menutup sisanya, karena "terlihat di UI" saja tidak menolong
-klien yang bundelnya sudah usang:
+The other two paths close the rest, because "visible in UI" alone doesn't help
+clients whose bundles are out of date:
 
-1. **Service worker memaksa satu muat ulang per tab per sesi** saat SW baru
-   mengambil alih. `skipWaiting()` + `clientsClaim()` sudah membuat SW baru aktif
-   segera, tetapi halaman tetap menjalankan bundel LAMA sampai dimuat ulang —
-   itulah yang membuat klien pra-3.0.0 bisa bertahan berhari-hari. Penanda
-   `sessionStorage` (bukan variabel modul) mencegah reload berantai.
-2. **Gerbang versi klien di server** (`utils/clientVersion.ts` +
-   `middleware/clientVersion.ts`): klien mengirim `x-nyx-client-version` di
-   setiap request REST (termasuk upload), dan bila `MIN_CLIENT_VERSION` diset,
-   klien yang lebih tua ditolak **`426 CLIENT_TOO_OLD`** dengan pesan yang bisa
-   ditindaklanjuti (toast menetap, i18n 4 bahasa) + metrik
-   `nyx_client_version_rejected_total{result="too-old"}`. Gerbangnya **mati bila
-   env kosong**, dan request **tanpa** header versi selalu lolos — semua klien
-   yang dirilis sebelum 3.0.0 tidak mengirim header itu, jadi menolaknya berarti
-   mematikan basis pengguna yang ada. Urutan menaikkannya ada di `docs/10` §10.14.
+1. **Service worker forces one reload per tab per session** when SW is new
+   take over. `skipWaiting()` + `clientsClaim()` has made the new SW active
+   immediately, but the page keeps running the OLD bundle until reloaded —
+   that's what makes pre-3.0.0 clients survive for days. Marker
+   `sessionStorage` (not a module variable) prevents chain reloading.
+2. **Client version gateway on server** (`utils/clientVersion.ts` +
+`middleware/clientVersion.ts`): client sends `x-nyx-client-version` in every REST
+request (including uploads), and if `MIN_CLIENT_VERSION` is set, older client rejected
+**`426 CLIENT_TOO_OLD`** with can message actionable (sedentary toast, i18n 4 languages)
++ metrics `nyx_client_version_rejected_total{result="too-old"}`. The gate **dead when
+env is empty**, and requests **without** version headers always pass — all clients those
+released before 3.0.0 don't send that header, so rejecting it is meaningless turning off
+the existing user base. The order of raising them is in `docs/10` §10.14.
 
-### Pemulihan akun kini benar-benar menghasilkan entri log KT (temuan internal baru)
+### Account recovery now actually generates KT log entries (new internal finding)
 
-Pemulihan menukar kunci identitas — peristiwa yang justru harus terlihat di log —
-tetapi search key log adalah `0x75 || Argon2id(username)` sementara halaman
-pemulihan mengirim **hash ID ter-pepper (64 hex)**; server tak punya cara
-menurunkannya, jadi entri **dilewati**. Halaman pemulihan sekarang menormalkan
-masukan (`resolveRecoveryIdentifierInput`): hash ID dikirim apa adanya, username
-di-hash Argon2id lebih dulu — sehingga lookup tetap benar **dan** entri KT bisa
-ditulis. Penolakan bentuk ter-pepper kini dihitung terpisah sebagai
-`nyx_kt_writes_total{result="unsupported_identifier"}` supaya kejadiannya
-terlihat di dashboard, dan label/placeholder diperjelas di 4 bahasa.
+Recovery swaps identity keys — an event that should instead be visible in the logs —
+but the search key log is `0x75 || Argon2id(username)` while the page
+recovery sends **peppered ID hash (64 hex)**; the server has no way
+lowers it, so the entry is **skipped**. The recovery page now normalizes
+input (`resolveRecoveryIdentifierInput`): ID hash sent as is, username
+Argon2id hashes first — so the lookup remains correct **and** the KT entry can
+written. Rejection of the ter-pepper form is now counted separately as
+`nyx_kt_writes_total{result="unsupported_identifier"}` so that it happens
+visible on the dashboard, and labels/placeholders are clarified in 4 languages.
 
-### `/api/admin/cleanup` tidak lagi dijaga satu rahasia umum (R6)
+### `/api/admin/cleanup` is no longer kept an open secret (R6)
 
-Sejak endpoint itu benar-benar menghapus baris (termasuk akun dorman),
-kebijakannya dipindah ke fungsi murni ber-test (`utils/adminCleanupAuth.ts`) dan
-dikeraskan: `ADMIN_CLEANUP_SECRET` (fallback `CHAT_SECRET`), allow-list IP
-opsional, rate limit 5/jam per IP, plus metrik `nyx_admin_cleanup_total{result}`
-(`ok`/`partial`/`error`/`forbidden`/`rate_limited`) — pemanggilan yang **ditolak**
-pun terlihat, bukan senyap. Kedua env baru itu didokumentasikan di template
-(`.env.example` + `server/.env.example`, dengan uji yang menahannya) supaya
-operator tidak diam-diam jatuh ke `CHAT_SECRET`.
+Since that endpoint completely deletes rows (including dormant accounts), the
+policy is moved to pure function with test (`utils/adminCleanupAuth.ts`) and
+hardened: `ADMIN_CLEANUP_SECRET` (fallback `CHAT_SECRET`), allow-list IP
+optional, rate limit 5/hour per IP, plus metric `nyx_admin_cleanup_total{result}`
+(`ok`/`partial`/`error`/`forbidden`/`rate_limited`) — **rejected** call visible,
+not silent. Both new envs are documented in the template (`.env.example` +
+`server/.env.example`, with test holding) so that the operator did not quietly
+fall to `CHAT_SECRET`.
 
-### `seq` pesan SYSTEM selalu dalam satu transaksi (R7)
+### `seq` SYSTEM message always in one transaction (R7)
 
-`reserveMessageSeq(...).catch(() => 0)` bisa menulis `seq: 0` (sentinel "baris
-legacy") sehingga pesan SYSTEM melompat ke awal riwayat, dan kegagalan setelah
-reservasi meninggalkan lubang `seq`. GROUP_KEY & METADATA_UPDATED kini
-reserve+create dalam satu transaksi — tidak pernah menulis urutan bohong.
+`reserveMessageSeq(...).catch(() => 0)` can write `seq: 0` (sentinel "line legacy") so that
+the SYSTEM message jumps to the beginning of the history, and failure after reservation
+leaves hole `seq`. GROUP_KEY & METADATA_UPDATED now reserve+create in one transaction —
+never write a lie sequence.
 
-### Guard anti-abuse yang OFF kini berbunyi (R11)
+### The OFF anti-abuse guard now sounds (R11)
 
-Gauge `nyx_abuse_guard_enabled{guard}` diset saat boot, aturan alert
-`NyxAbuseGuardDisabled` ditambahkan **beserta kasus drill-nya**, dan peringatan
-boot menyebut guard/rahasia yang belum diset (`utils/startupSignals.ts`, murni &
-teruji). `docs/10` diperbarui: checklist post-deploy + tabel env + pengamanan
+Gauge `nyx_abuse_guard_enabled{guard}` is set at boot time, alert rule
+`NyxAbuseGuardDisabled` added **along with its drill case**, and warnings
+boot calls unset guard/secret (`utils/startupSignals.ts`, pure &
+tested). `docs/10` updated: post-deploy checklist + env tables + safeguards
 endpoint cleanup.
 
-### ESLint dihapus tuntas — oxlint satu-satunya linter (2026-10-15)
+### ESLint removed completely — oxlint the only linter (2026-10-15)
 
-ESLint tidak pernah bisa dijalankan di repo ini (`typescript-eslint` menolak
-TypeScript 7), jadi selama ini ada **dua sumber kebenaran**: aturan yang ditulis
-di `eslint.config.js` yang tidak pernah dieksekusi, dan `oxlint` yang benar-benar
-menahan regresi. Sekarang yang kedua menjadi satu-satunya:
+ESLint can never be run on this repo (`typescript-eslint` refuses
+TypeScript 7), so there have always been **two sources of truth**: written rules
+in `eslint.config.js` which never executes, and `oxlint` which actually does
+resist regression. Now the second one becomes the only one:
 
-- ketiga `eslint.config.js` (`web`, `server`, `marketing`) dihapus;
+- all three `eslint.config.js` (`web`, `server`, `marketing`) are removed;
 - **20 devDependency** eslint/* dicabut (`eslint`, `@eslint/js`,
   `typescript-eslint`, `@typescript-eslint/*`, plugin react/astro/import/n/promise,
-  `astro-eslint-parser`, `globals`) → `pnpm-lock.yaml` −1365 baris, 124 paket
-  hilang dari `node_modules`, `pnpm install --frozen-lockfile` tetap bersih;
-- direktif `eslint-disable` lama diganti: yang masih menahan sesuatu dipindahkan
-  ke sintaks `// oxlint-disable-next-line <rule>` **tepat di atas baris kodenya**,
-yang mati dihapus dan diganti komentar biasa.
+`astro-eslint-parser`, `globals`) → `pnpm-lock.yaml` −1365 lines, 124 packages
+  missing from `node_modules`, `pnpm install --frozen-lockfile` remains clean;
+- the old `eslint-disable` directive was replaced: the one still holding something was moved
+  to the syntax `// oxlint-disable-next-line <rule>` **right above the line of code**,
+the dead ones are deleted and replaced with regular comments.
 
-Temuan yang membuat pembersihan ini bukan kosmetik: di
-`server/src/utils/logger.ts` ada DUA direktif bertumpuk (`oxlint-` di atas
-komentar, `eslint-` di atas kode). Yang menahan `no-control-regex` sebenarnya
-hanya yang kedua — sementara direktif pertama dicatat oxlint sebagai *unused*,
-sehingga menghapus "yang sudah tidak perlu" tanpa memeriksa justru akan
-menyalakan error. Kini tinggal satu direktif, di posisi yang benar, dengan
-komentar yang menjelaskan jebakan itu. Sisa direktif mati diperiksa dengan
-`npx oxlint src --report-unused-disable-directives` (kini 0 di semua paket).
+Findings that make this cleaning not cosmetic: in
+`server/src/utils/logger.ts` there are TWO nested directives (`oxlint-` above
+comment, `eslint-` above code). Which holds `no-control-regex` actually
+only the second — while the first directive is recorded by oxlint as *unused*,
+so deleting "no longer necessary" without checking precisely will
+turning on error. Now there is only one directive left, in the correct position, with
+comment explaining the trap. The remainder of the dead directive is checked with
+`npx oxlint src --report-unused-disable-directives` (now 0 on all plans).
 
-Hasilnya diverifikasi: `pnpm run lint` tetap **0 error** dengan jumlah temuan
-identik sebelum/sesudah (2/3/49/194 warning per paket) — jadi tidak ada aturan
-yang ikut hilang bersama ESLint.
+The results are verified: `pnpm run lint` remains **0 errors** with the number of findings
+identical before/after (2/3/49/194 warnings per package) — so there are no rules
+which disappeared with ESLint.
 
-### Dokumen yang menyimpang dari kode
+### Documents that deviate from the code
 
-`README` (lint: oxlint **blocking**, bukan ESLint non-blocking), `CONTRIBUTING`
-(ESLint v10 → oxlint; "build-time path dependency"/"CI tidak bisa rebuild" →
-ter-vendor + hash diverifikasi), `docs/02` §2.5 ("lint non-blocking, jangan
-perbaiki error lint" → oxlint blocking), `docs/10` §10.2 (job `lint` di tabel CI),
-`docs/29` §7.4 + roadmap (lint dinyatakan selesai), `docs/README`,
+`README` (lint: oxlint **blocking**, not non-blocking ESLint), `CONTRIBUTING`
+(ESLint v10 → oxlint; "build-time path dependency"/"CI cannot rebuild" →
+vendored + hash verified), `docs/02` §2.5 ("non-blocking lint, do not
+fix lint error" → oxlint blocking), `docs/10` §10.2 (job `lint` in CI table),
+`docs/29` §7.4 + roadmap (lint declared complete), `docs/README`,
 `docs/25`, `GEMINI.md`, `.github/PULL_REQUEST_TEMPLATE.md`,
-`docs/04` §4.6 ("v1/v0 tetap terbaca" → memang ditolak), nuansa "header beku vs
-payload aditif" (`ackV`/`ktG`/`ackKem`), `docs/30` §30.19 (rujukan dokumen yang
-tidak pernah ada), header `spqrNegotiation.ts` (keputusan per pengiriman, bukan
-hanya saat sesi didirikan), dan `/**` ganda. Versi dinaikkan ke **3.0.0**
-(breaking: legacy purge + kolom baru).
+`docs/04` §4.6 ("v1/v0 remains readable" → indeed rejected), nuances of "frozen header vs
+additive payload" (`ackV`/`ktG`/`ackKem`), `docs/30` §30.19 (document reference
+never existed), header `spqrNegotiation.ts` (per-delivery decision, no
+only when the session is established), and double `/**`. Version upgraded to **3.0.0**
+(breaking: legacy purge + new column).
 
-### Yang SENGAJA belum ditutup (dipertahankan apa adanya, dicatat di `docs/28` §28.11)
+### Which is INTENTIONALLY not closed (kept as is, noted in `docs/28` §28.11)
 
-`R4` (envelope seal tanpa byte versi → belum ada jalur rotasi pepper) dan `R5`
-(kandidat lookup "nilai apa adanya" dipakai tautan berbagi/pemulihan). Keduanya
-butuh perubahan skema **dan** klien; mengerjakannya setengah jalan lebih berbahaya
-daripada mencatatnya dengan rencana urutan yang jelas. `R8` (memecah
-`utils/crypto.ts`) juga tidak dikerjakan: aturan maintainer melarang memecah file
-kripto, dan file utilitas ini terikat pada jalur yang sedang diverifikasi.
+`R4` (envelope seal without version bytes → no pepper rotation path yet) and `R5`
+(candidate "value as is" lookup uses share/restore link). Both
+need schema changes **and** clients; doing it halfway is more dangerous
+rather than recording them with a clear sequential plan. `R8` (break
+`utils/crypto.ts`) is also not done: maintainer rules prohibit splitting the file
+crypto, and this utility file is bound to the path being verified.
 
-### Langkah operator (breaking)
+### Operator step (breaking)
 
-1. Ekspor kunci issuer lama **sebelum** `prisma db push` (bila belum).
-2. `prisma db push`; set `NYX_AT_REST_PEPPER` + `GROUP_ISSUER_KEY_PKCS8` di
-   `/root/nyx-app/.env` (fallback dev tidak berlaku di production).
-3. Set `ADMIN_CLEANUP_SECRET` + `ADMIN_CLEANUP_IP_ALLOWLIST` (opsional tapi
-   disarankan); aktifkan `ABUSE_REGISTRATION_GUARD=on` setelah `shadow` bila
-   belum — alert `NyxAbuseGuardDisabled` akan mengingatkan.
-4. Pastikan bundle klien diperbarui (hard reload) — klien pra-v2 tidak bisa lagi
-   mengikuti era kunci grup baru, dan sekarang itu terlihat di UI.
+1. Export the old issuer key **before** `prisma db push` (if not already).
+2. `prisma db push`; set `NYX_AT_REST_PEPPER` + `GROUP_ISSUER_KEY_PKCS8` on
+   `/root/nyx-app/.env` (dev fallback does not apply in production).
+3. Set `ADMIN_CLEANUP_SECRET` + `ADMIN_CLEANUP_IP_ALLOWLIST` (optional but
+   recommended); enable `ABUSE_REGISTRATION_GUARD=on` after `shadow` if
+   not yet — alert `NyxAbuseGuardDisabled` will alert.
+4. Make sure the client bundle is updated (hard reload) — pre-v2 clients no longer work
+   following the new group key era, and now it shows in the UI.
 
-## 📞 WS-E gate (1): panggilan benar-benar merelay lewat coturn — 2026-10-15
+## 📞 WS-E gate (1): calls actually relay via coturn — 2026-10-15
 
-Gate `docs/30` §30.9 menerima “E2E call 1:1 di CI chrome dengan coturn”. Gate itu
-sebelumnya hanya bisa diklaim sebagai rencana: tidak ada spec panggilan, dan
-`transport.spec` (yang jadi satu-satunya spec E2E berjalan di jalur nyata) belum
-pernah dieksekusi karena headless Chromium di mesin dev tidak punya WebTransport.
+Gate `docs/30` §30.9 receives “E2E call 1:1 on CI chrome with coturn”. That gate
+previously could only be claimed as a plan: no call spec, and
+`transport.spec` (which is the only E2E spec running on a real track) yet
+never executed because headless Chromium on the dev machine didn't have WebTransport.
 
-**`web/e2e/call.spec.ts` (baru)** membuktikan tiga hal berurutan lewat jalur
-produksi, bukan lewat mock: (a) `/api/keys/turn` (klien `web/src/lib/api.ts`)
-mengembalikan kredensial **coturn** — username `<unixExpiry>:<identityTag>`, tag
-identitas bukan userId — dan entri Cloudflare **disaring keluar** supaya bukti
-relay tidak bisa lolos lewat pihak ketiga; (b) dua `RTCPeerConnection` di browser
-nyata dengan `iceTransportPolicy: 'relay'` benar-benar terhubung; (c) pasangan
-kandidat terpilih `relay`↔`relay` dari coturn. Run nyata:
+**`web/e2e/call.spec.ts` (new)** proves three things in sequence via the track
+production, not via mock: (a) `/api/keys/turn` (client `web/src/lib/api.ts`)
+returns credentials **coturn** — username `<unixExpiry>:<identityTag>`, tag
+identity not userId — and Cloudflare entries are **filtered out** for proof
+relay cannot pass through a third party; (b) two `RTCPeerConnection` in the browser
+real with `iceTransportPolicy: 'relay'` really connected; (c) partner
+selected candidate `relay`↔`relay` from coturn. Real run:
 `kandidat terpilih: {localType:relay, remoteType:relay, localAddress:127.0.0.1}`.
-Tanpa coturn, spec **skip dengan alasan tertulis** — bukan lulus lewat STUN publik.
+Without coturn, spec **skip with written reasons** — not pass via public STUN.
 
-Dua bug di sisi **uji** ditemukan saat spec itu pertama dijalankan, keduanya kelas
-“alat ukurnya yang salah, bukan produknya”:
+Two bugs on the **test** side were discovered when the spec was first run, both classes
+“the measuring instrument is wrong, not the product”:
 
-1. SDP diserahkan **sebelum** ICE gathering selesai (spec tanpa trickle ICE tidak
-   punya jalur sinyal untuk kandidat susulan). SDP tanpa kandidat membuat ICE
-   mandek di `new` dan `getStats` melaporkan nol pasangan — persis seperti coturn
-   tidak bekerja. Kini `iceGatheringState === 'complete'` ditunggu sebelum
-   `setRemoteDescription`. Diverifikasi terpisah dengan harness Chrome standalone:
-   setelah perbaikan itu, pasangan `relay↔relay` **nominated & succeeded**.
-2. `connectionState` dibaca **setelah** `close()`, jadi setiap kegagalan dilaporkan
-   sebagai `caller=closed callee=closed` tanpa informasi apa pun. Status kini
-   diambil sebelum menutup.
+1. SDP is submitted **before** ICE gathering is complete (spec without trickle ICE is not
+   have a signal path for follow-up candidates). SDP without a candidate creates ICE
+   stuck at `new` and `getStats` reporting zero pairs — just like coturn
+   not working. Now `iceGatheringState === 'complete'` is waiting before
+   `setRemoteDescription`. Verified separately with standalone Chrome harness:
+   after that fix, pair `relay↔relay` **nominated & succeeded**.
+2. `connectionState` is read **after** `close()`, so any failures are reported
+   as `caller=closed callee=closed` without any information. Current status
+   taken before closing.
 
-**CI `e2e-chrome` menjalankan coturn sendiri** (`apt-get install coturn` + conf
-loopback + `ss -lun | grep :3478` sebelum suite, `TURN_URLS` /
-`TURN_STATIC_AUTH_SECRET` di env job). `allow-loopback-peers` dipakai **hanya di
-runner** karena kedua peer ada di loopback yang sama — produksi memakai IP publik
-(catatan itu ada di komentar CI dan di spec, supaya tidak ada yang menyalinnya ke
+**CI `e2e-chrome` runs its own coturn** (`apt-get install coturn` + conf
+loopback + `ss -lun | grep :3478` before suite, `TURN_URLS` /
+`TURN_STATIC_AUTH_SECRET` in job env). `allow-loopback-peers` is used **only in
+runner** because both peers are in the same loopback — production uses the public IP
+(note that in the CI comments and in the spec, so no one copies it to
 VPS).
 
-**`transport.spec` akhirnya benar-benar dijalankan** (`--project=chrome` + sidecar
-nyata) dan membayar utangnya: assertion tombstone-nya mencari “message deleted”
-sedangkan tombstone asli “This message was deleted” (selalu gagal begitu spec
-dijalankan), dan `getByText` juga mencocokkan **preview di sidebar** sehingga aksi
-berikutnya bertemu dua elemen dan menggantung. Locator chat sekarang di-scope ke
-`main` dan tiap aksi punya timeout eksplisit.
+**`transport.spec` finally actually executed** (`--project=chrome` + sidecar
+real) and pays his debt: his assertion tombstone searches for “message deleted”
+while the original tombstone "This message was deleted" (always fails so spec
+executed), and `getByText` also matches the **preview in the sidebar** so that the action
+next meet two elements and hang. Chat locator is now scoped to
+`main` and each action has an explicit timeout.
 
-**Gate latency-nya sendiri salah ukur (temuan).** `expect(endToEndMs).toBeLessThan(8000)`
-membandingkan seluruh jalur dari klik kirim sampai bubble peer terbaca. Di mesin
-ini angka itu didominasi **kripto lokal pengirim** (Argon2 + penyiapan sesi DR di
-worker: terukur 1,8–4,5 detik) dan oleh klik baris sidebar di klien peer — kode
-yang sama dilaporkan 10,5–17,2 detik hanya karena mesin sibuk. Run pertama yang
-benar-benar hijau sekaligus membuktikan pemisahannya: **total 7.406 ms = optimistic
-3.531 ms + relay/dekripsi 3.875 ms**. Karena itu yang diasersikan sekarang adalah
-**kaki relay** (bubble optimistis muncul → bubble peer terbaca) dengan anggaran 8
-detik yang tetap ketat, dan totalnya hanya dicatat di log. Menurunkan anggaran
-(tanpa memisahkan) akan membuat gate itu **flaky dan tetap buta** terhadap regresi
-transport — dua hal yang sama-sama menghilangkan nilainya.
+**Gate latency itself was measured incorrectly (finding).** `expect(endToEndMs).toBeLessThan(8000)`
+compares the entire path from click send until the peer bubble is read. On the machine
+this figure is dominated by **sender's local crypto** (Argon2 + DR session setup on
+worker: measured 1.8–4.5 seconds) and by sidebar row clicks in peer clients — code
+the same reported 10.5–17.2 seconds simply because the machine was busy. The first run
+really green while proving the separation: **total 7,406 ms = optimistic
+3,531 ms + relay/decryption 3,875 ms**. Therefore what is being asserted now is
+**relay leg** (optimistic bubble appears → peer bubble is read) with a budget of 8
+seconds are kept tight, and the total is only recorded in the log. Lower the budget
+(without separating) will make the gate **flaky and remain blind** to regression
+transport — two things that both diminish its value.
 
-**`regression.spec` (burner destroy) flaky karena barrier-nya di lapis yang salah.**
-`deleteConversation` menghapus baris dari state UI **sinkron**, lalu menunggu hapus
-di IndexedDB, dan handler klik `ChatWindow` tidak menunggu rantai itu — jadi
-baris UI yang sudah hilang bukan bukti penghapusan sudah tertulis. Spec menunggu
-di UI, lalu reload membatalkan hapusnya, dan baris burner muncul kembali
-(snapshot kegagalan memperlihatkan baris `Unknown / No messages yet`). Sekarang
-spec menunggu di **lapis persistensi** (baris `conversations` + pesan benar-benar
-hilang dari Dexie) sebelum reload — kalau penghapusan memang tidak pernah tertulis,
-barrier itu sendiri yang gagal. Bukti: lulus 2/2 dijalankan terpisah setelah
-perbaikan (sebelumnya lulus 2 dari 4 run suite penuh).
+**`regression.spec` (burner destroy) is flaky because the barrier is on the wrong layer.**
+`deleteConversation` deletes rows from UI state **sync**, then waits for delete
+in IndexedDB, and the click handler `ChatWindow` doesn't wait for that chain — so
+UI lines that have disappeared are not proof that a deletion has been written. Specs is waiting
+in the UI, then reload undoes the delete, and the burner row reappears
+(failure snapshot shows line `Unknown / No messages yet`). Now
+spec waits in **persistence layer** (line `conversations` + message actually
+disappeared from Dexie) before reloading — if the deletion was never written,
+the barrier itself failed. Proof: pass 2/2 separate run after
+repair (previously passed 2 of 4 full run suites).
 
-**`settings.spec` juga tidak pernah benar-benar menguji apa pun:** anggarannya
-60 detik, sedangkan rantai registrasi saja 40–70 detik → spec selalu mati di tengah
-(`Target page, context or browser has been closed`) dan kegagalannya terbaca seperti
-bug eject. Dengan anggaran yang realistis (180 detik, sama dengan spec lain) plus
-`expect.poll` untuk redirect pasca-reload, eject sekarang **lulus** (1,2 menit).
+**`settings.spec` also never actually tested anything:** the budget
+60 seconds, while the registration chain alone is 40–70 seconds → spec is always dead in the middle
+(`Target page, context or browser has been closed`) and the failure reads like
+bug eject. With a realistic budget (180 seconds, same as other specs) plus
+`expect.poll` for post-reload redirect, eject now **pass** (1.2 minutes).
 
-**`chat.spec` gagal ~1 dari 5 run karena anggaran PoW-nya pas di batas.** Setelah
-empat spec lain hijau, sisa kegagalan tunggalnya adalah loket terakhir di alur
-verifikasi: snapshot kegagalan memperlihatkan modal masih “Mining hash collision…
-CPU at 100%” saat `toBeVisible({ timeout: 60000 })` habis, artinya yang kehabisan
-waktu adalah **kripto, bukan locator atau produk**. Biayanya memang besar:
-`minePoW` adalah **Argon2id 16 MB per percobaan** (`crypto.worker.ts`) mengejar
-prefiks heksa `floor(difficulty/2)` nol, dan alur ini mencapai difficulty 6
-(registrasi sudah memakai satu challenge, upgrade memakai challenge kedua →
-`min(4 + count, 8)`), jadi ~16³ ≈ 4096 evaluasi Argon2id — puluhan detik dengan
-ekor geometris yang gampang melewati 60 detik. Anggarannya sekarang disamakan
-dengan **timeout PoW milik klien sendiri** (300 detik, `crypto-worker-proxy.minePoW`)
-dan timeout global spec dinaikkan **di atas** anggaran itu (480 detik), supaya
-kalau mining memang tidak pernah selesai yang menangkap adalah assertion badge —
-bukan timeout global yang pesan kegagalannya tidak lagi menunjuk penyebab. Test
-tetap gagal bila badge tidak muncul; yang berubah hanya anggarannya.
+**`chat.spec` fails ~1 out of 5 runs because its PoW budget is right at the limit.** After
+four other specs were green, the remaining single flop was the last counter in the groove
+verification: failure snapshot shows modal still “Mining hash collision…
+CPU at 100%” when `toBeVisible({ timeout: 60000 })` runs out, meaning it runs out
+time is a **crypto, not a locator or product**. The costs are huge:
+`minePoW` is **Argon2id 16 MB per try** (`crypto.worker.ts`) chasing
+The hex prefix `floor(difficulty/2)` is zero, and this flow reaches difficulty 6
+(registration already uses one challenge, upgrade uses the second challenge →
+`min(4 + count, 8)`), so ~16³ ≈ 4096 Argon2id evaluations — tens of seconds with
+geometric tail that easily passes 60 seconds. The budgets are now equalized
+with **client's own PoW timeout** (300 seconds, `crypto-worker-proxy.minePoW`)
+and the global timeout spec is raised **above** that budget (480 seconds), just so
+If mining is never finished, the catch is the assertion badge —
+not a global timeout whose failure message no longer points to a cause. Test
+still fails if badge doesn't appear; the only thing that changes is the budget.
 
-Setelah empat perbaikan itu, **seluruh suite Chrome hijau pada run penuh yang
-sama: 12 passed, 2 skipped** (dua skip itu `spqr.spec` yang memang env-gated,
-bukan lulus palsu). Sebelumnya run penuh terakhir berakhir `1 failed, 11 passed`.
+After those four fixes, the entire Chrome suite was green on full run
+same: 12 passed, 2 skipped** (the two skips are `spqr.spec` which is indeed env-gated,
+not a fake pass). Previous last full run ended `1 failed, 11 passed`.
 
-Dokumentasi residual diperbarui agar tidak lagi menyebut “belum dijalankan”:
-`docs/30` §30.9 (status keempat gate WS-E) + §30.20 (bagian M6 baru), `docs/29`,
-`docs/10` §10.2, `docs/11` §11.2–§11.4, `AGENTS.md`. Sisa WS-E tinggal operasi:
-coturn systemd di VPS.
+Residual documentation updated to no longer say “not yet executed”:
+`docs/30` §30.9 (WS-E gate fourth state) + §30.20 (new M6 section), `docs/29`,
+`docs/10` §10.2, `docs/11` §11.2–§11.4, `AGENTS.md`. The rest of WS-E just needs to operate:
+coturn systemd on VPS.
 
-## 🎯 WS-G tuntas: alert di-drill, load test terukur, oracle lintas-implementasi — 2026-10-14
+## 🎯 WS-G complete: drilled alerts, scalable load tests, cross-implementation oracles — 2026-10-14
 
-Tiga item WS-G (`docs/30`) ditutup dengan bukti, bukan dengan catatan status:
+Three WS-G items (`docs/30`) are closed with proofs, not with status notes:
 
-- **WS-G(2) alert di-drill.** `ops/prometheus/tests.yml` + `scripts/drill-alerts.sh`
-  (4 lapis) membuktikan tiap aturan **bisa menyala**, bukan cuma bisa
-  dikompilasi. Lapis ketiga menolak aturan yang merujuk nama metrik yang tidak
-  dideklarasikan (`metrics.ts`) — kesalahan itu sebelumnya menghasilkan aturan
-  yang **diam selamanya tanpa error apa pun**; lapis keempat menolak aturan baru
-  yang belum punya kasus drill. Saat pertama di-drill, tiga aturan mengeluarkan
-  label yang tidak sesuai dugaan (`NyxMetricsExporterDown` menambah `job`,
-  `NyxSweeperStale`/`NyxKtSnapshotNotUploaded` menandai sampel terakhir yang
-  `result="ok"`) — kelas kesalahan yang hanya terlihat dengan menjalankan
-  ekspresi terhadap seri waktu. Jobs CI baru: `alerts` (+ lapis scrape-nyata di
+- **WS-G(2) alert drilled.** `ops/prometheus/tests.yml` + `scripts/drill-alerts.sh`
+  (4 layers) proves every rule **can light**, not just can
+  compiled. The third layer rejects rules that reference metric names that do not
+  declared (`metrics.ts`) — the error previously generated a rule
+  which **is silent forever without any errors**; the fourth tier rejects the new rules
+  who don't have a drill case yet. When first drilled, three rules are released
+  labels that do not match expectations (`NyxMetricsExporterDown` adds `job`,
+  `NyxSweeperStale`/`NyxKtSnapshotNotUploaded` marks the last sample
+  `result="ok"`) — error class visible only by running
+  expression over time series. New CI jobs: `alerts` (+real scrape layer on
   `e2e`).
-- **WS-G(3) load test dijalankan.** `scripts/load/run-relay-load.sh` + `server/scripts/load-test-user.ts`
-  menyiapkan akun/device/percakapan uji secara idempoten, menjalankan **SMOKE 5 VU**
-  lebih dulu, lalu beban penuh. Terukur 500 VU: send p95 **74,4 ms**, fetch p95
+- **WS-G(3) load test executed.** `scripts/load/run-relay-load.sh` + `server/scripts/load-test-user.ts`
+setting up a test account/device/conversation idempotently, running **SMOKE 5 VU**
+  first, then full load. Measured 500 VU: send p95 **74.4 ms**, fetch p95
   **68,8 ms** (gate < 200 ms), `http_req_failed` **0%**, `nyx_relay_errors` **0%**.
-  Tanpa langkah SMOKE, kegagalan autentikasi/CSRF tampak seperti beban ringan
-  (dijawab cepat tanpa menyentuh DB).
-- **WS-G(6) vektor lintas-implementasi.** `tools/dr-oracle/` — oracle Go yang
-  **tidak memakai libsodium sama sekali** (X25519 `x/crypto`, konversi
-  Ed25519→X25519 ditulis sendiri, X-Wing `cloudflare/circl`, BLAKE2b keyed,
-  XChaCha20-Poly1305) menutup lubang "implementasi NYX menyetujui kesalahan
-  implementasi NYX". Dua arah: vektor ter-commit diverifikasi oleh test web
-  lewat **worker asli** (`x3dhOracleVectors.test.ts`), dan hasil NYX diserahkan
-  kembali ke oracle (`x3dhOracleInterop.test.ts`, termasuk kontrol negatif).
-  Gate drift `go run . -check` menjaga vektor tidak menyimpang diam-diam; job CI
-  `dr-oracle`. **Batas jujur:** sender-key chain/skipped key/`SessionRecord`
-  libsignal tidak dibandingkan ke oracle (tetap internal), jadi ini ditulis
-  sebagai parsial di `docs/29`/`docs/30`, bukan "vektor DR penuh".
+Without the SMOKE step, authentication/CSRF failures seem like a small burden
+  (answered quickly without touching DB).
+- **WS-G(6) cross-implementation vector.** `tools/dr-oracle/` — Go oracle that
+**does not use libsodium at all** (X25519 `x/crypto`, conversion Ed25519→X25519
+written by myself, X-Wing `cloudflare/circl`, BLAKE2b keyed, XChaCha20-Poly1305)
+closed the hole "NYX implementation agreed error NYX implementation". Bidirectional:
+committed vectors verified by web test via **original worker**
+(`x3dhOracleVectors.test.ts`), and NYX results submitted return to oracle
+(`x3dhOracleInterop.test.ts`, including negative control). The drift gate `go run . -check` keeps the vector from deviating silently; CI jobs `dr-oracle`. **Honest
+limit:** sender-key chain/skipped key/`SessionRecord` libsignal is not compared to
+oracle (it remains internal), so this is scripted as partial in `docs/29`/`docs/30`,
+not "full DR vector".
 
-Bukti: `scripts/drill-alerts.sh` exit 0 (14 aturan, 14 kasus drill, 7 metrik
-terdeklarasi, exporter hidup 13 keluarga metrik), interop 4/4, `-check` identik.
+Proof: `scripts/drill-alerts.sh` exit 0 (14 rules, 14 drill cases, 7 metrics
+declared, live exporter 13 metric families), interop 4/4, `-check` identical.
 
-## 📦 Sumber Signal masuk repo: `vendor/` penuh — 2026-10-14
+## 📦 Source Signal entered repo: `vendor/` full — 2026-10-14
 
-Sebelumnya kode Signal yang dipakai NYX hanya hidup sebagai **checkout lokal di
+Previously the Signal code used by NYX only lived as **local checkout at
 luar repo**: `packages/*/build.sh` menunjuk `~/signal/...`, `server/kt-query`
-memakai `replace` ke path itu, dan CI bergantung pada artefak WASM yang sudah
-di-commit. Akibatnya clone bersih tidak bisa membangun apa pun yang menyentuh
-Signal, dan tidak ada cara memeriksa "kode apa yang sebenarnya dipakai" dari
-dalam repo. Sekarang sumbernya **di-vendor utuh** (±25 MB) sehingga satu clone
-cukup:
+uses `replace` to that path, and CI relies on the existing WASM artifact
+committed. As a result the clean clone can't build anything it touches
+Signal, and there is no way to check "what code is actually used" from
+in the repo. Now the source is **completely vendored** (±25 MB) so it's one clone
+enough:
 
 - **Rust:** `vendor/signal/spqr` (crate `spqr` v1.6.0, pin `06959b4708f9`,
-disalin apa adanya termasuk `benches`/`proofs`) dan
-`vendor/signal/libsignal-keytrans` (pin `e8cc2dddd578`), dengan manifest
-libsignal **dimaterialisasi** — setiap `workspace = true` ditulis ulang jadi versi
-eksplisit karena crate itu kini berdiri sendiri. Tidak ada patch pada kode
-upstream; perubahan perilaku hanya boleh datang dari naiknya pin.
+copied as is including `benches`/`proofs`) and
+`vendor/signal/libsignal-keytrans` (pin `e8cc2dddd578`), with manifest
+libsignal **materialized** — every `workspace = true` is rewritten into a version
+explicit because the crate now stands alone. There is no patch on the code
+upstream; behavior change should only come from moving up the pin.
 - **Go:** `server/kt-query/vendor/github.com/signalapp/keytransparency` (pin
-`30b7a2a40604`), dihasilkan `go mod vendor`. `go.mod` **tidak lagi memuat
-`replace`** ke checkout lokal, jadi `go build/test` jalan offline dengan
+`30b7a2a40604`), resulting in `go mod vendor`. `go.mod` **no longer loading
+`replace`** to local checkout, so `go build/test` goes offline with
 `-mod=vendor`.
-- **Pembungkus ikut berubah:** `packages/spqr-wasm/build.sh` dan
-`packages/keytrans-wasm/build.sh` sekarang default ke sumber ter-vendor
-(`SPQR_CRATE_PATH` / `KEYTRANS_PATH`, alias lama `LIBSIGNAL_PATH` masih
-didukung) untuk mode "kejar pin"; `server/kt-query/build.sh` menolak build tanpa
-`vendor/` dan hanya memakai `NYX_KT_UPSTREAM` bila diminta eksplisit.
-- **`NOTICE` dan dokumen diperbaiki:** klaim "tidak di-vendor" diganti dengan
-fakta vendoring (sumber upstream kini ikut didistribusikan → wajib berada di
-repo bersama `LICENSE`), termasuk `README.md`, `AGENTS.md`, `docs/11` §11.3,
+- **Wrapping also changed:** `packages/spqr-wasm/build.sh` and
+`packages/keytrans-wasm/build.sh` now defaults to the vendored source
+(`SPQR_CRATE_PATH` / `KEYTRANS_PATH`, aka old `LIBSIGNAL_PATH` still
+supported) for “chase the pin” mode; `server/kt-query/build.sh` rejects build without
+`vendor/` and only uses `NYX_KT_UPSTREAM` if explicitly requested.
+- **`NOTICE` and docs fixed:** "not vendored" claim replaced with
+vendoring facts (upstream sources are now distributed → must be in
+shared repo `LICENSE`), including `README.md`, `AGENTS.md`, `docs/11` §11.3,
 `docs/25` §25.3, `docs/30` §30.1/§30.15/§30.16b/§30.17, `docs/33` §33.2/§33.6,
-dan komentar `.gitignore`.
-- **Guard & CI:** `scripts/vendor-signal.sh` (re-vendor dari checkout pada pin,
-menolak commit yang tidak cocok), `scripts/check-vendor.sh` (manifest ada &
-ter-materialisasi, pin di `vendor/README.md` cocok dengan `NOTICE`, `go.mod`
-tanpa `replace`, tiap paket di `modules.txt` ada di disk, semuanya ter-track),
-dan langkah CI baru yang menjalankan guard itu plus `go build/vet/test`
-`server/kt-query` dari vendor (dengan `setup-go` dari `go-version-file`).
-- **Bukti:** `cargo +nightly test --release --lib` di crate ter-vendor →
-**57 passed, 0 failed** (sama dengan checkout pin); `go vet` + `go test`
-`server/kt-query` → lulus, termasuk build dengan `GOPROXY=off` +
-`GOMODCACHE` kosong (bukti tidak menyentuh jaringan); 28 test web
-(`spqrRatchet` 10 + `keyTransparency` 18) lulus terhadap kedua WASM yang
-**dibangun ulang dari sumber ter-vendor**. sha256 artefak WASM bergeser
-(46168c12…→62a72c14… spqr; 8f29334e…→3c35c0df… keytrans) karena rustc menyematkan
-metadata path sumber — perilakunya diverifikasi lewat test di atas, bukan lewat
+and comment `.gitignore`.
+- **Guard & CI:** `scripts/vendor-signal.sh` (re-vendor from checkout on pin,
+reject unmatched commits), `scripts/check-vendor.sh` (manifest exists &
+materialized, the pins on `vendor/README.md` match `NOTICE`, `go.mod`
+without `replace`, every packet in `modules.txt` is on disk, all tracked),
+and a new CI step running that guard plus `go build/vet/test`
+`server/kt-query` from vendor (with `setup-go` from `go-version-file`).
+- **Proof:** `cargo +nightly test --release --lib` in vendored crate →
+**57 passed, 0 failed** (same as checkout pin); `go vet` + `go test`
+`server/kt-query` → pass, including builds with `GOPROXY=off`+
+`GOMODCACHE` is empty (proof does not touch tissue); 28 web tests
+(`spqrRatchet` 10 + `keyTransparency` 18) pass against both WASM
+**rebuilt from vendored sources**. sha256 WASM artifact shifts
+(46168c12…→62a72c14… spqr; 8f29334e…→3c35c0df… keytrans) because rustc pins
+source path metadata — the behavior is verified via the test above, not via
 hash.
 
-## 🔐 SPQR tuntas: ratchet jalur v2 hidup berdampingan dengan jalur beku — 2026-10-14
+## 🔐 SPQR complete: v2 lane ratchet coexists with frozen lane — 2026-10-14
 
-WS-D berhenti di batas "pembungkus + test" karena mengganti langkah `KEMs/KEMr`
-mengubah **protokol beku** (`docs/04`). Sekarang versi jalur barunya ada,
-dipilih lewat bukti peer, dan dibuktikan E2E di Chrome — bukan tambalan pada
-format lama.
+WS-D stops at the "wrap + test" boundary because it replaces step `KEMs/KEMr`
+change **protocol frozen** (`docs/04`). Now the new line version is there,
+selected via peer proof, and proven E2E in Chrome — not a patch on
+old format.
 
-- **Wire v2 (versi baru):** header `{v: 2, b: [frame…]}` (frame braid ~37 B)
-  menggantikan `kemPk`+`ct` 1120 B di jalur v1; sisa jalur **identik** (pad 8 KB,
-  nonce 24 B, XChaCha20-Poly1305) sehingga ciphertext di wire tetap satu bentuk
-  dan MK cache untuk pesan duplikat tetap berlaku.
-- **Bukti dari peer sebelum kirim:** `ackV: 2` di payload ter-seal = "versi ratchet yang
-  bisa saya buka". Pengirim hanya memakai v2 setelah melihat deklarasi itu dari
-  peer — klien lama **tidak pernah** menerima header yang tak bisa dibacanya.
-  Sesi yang sudah v2 sticky (reconnect/WSS tidak menurunkannya), rollback
-  mengembalikan `preservedVersion: 'v2'` sehingga state braid tidak dihapus.
-- **State berdampingan:** state DR v1 tidak pernah ditimpa; state braid per sesi
-  di baris `nyx_spqr_state_v1:*` (ter-seal `ENC1:`, tulis di-koalesensi 250 ms,
-  dibaca dari antrean pending, di-flush saat tab disembunyikan, dibuang saat
-  wipe). Akar braid (`spqrAuthKey`/`spqrDirection`) menumpang di baris state DR
-  supaya modul WASM 506 KiB tetap dimuat malas.
-- **Gate deployment di relay:** sidecar mengiklankan `spqr-ratchet`
-  (`SERVER_CAPABILITIES`) — saklar tingkat deployment; kill switch klien:
-  `VITE_SPQR_FORCE_V1=1` (build-time) dan kill switch **runtime**
-  `localStorage['nyx_spqr_force_v1']` (hanya build DEV, dibaca per pengiriman).
-  **Saklar hanya menghentikan kirim + iklan, bukan jalur baca:** menolak membaca
-  v2 yang sudah terkirim akan mengubah tindakan operator menjadi kehilangan
-  pesan, padahal state braid justru sengaja dipertahankan.
-- **Bukti:** 13 test `spqrSession` (modul WASM sungguhan + ratchet palsu untuk
-  loop tanpa key), 8 test `spqrWire`, 18 test negosiasi, `cargo test` sidecar,
-  dan E2E Chrome `web/e2e/spqr.spec.ts` yang memeriksa amplop **di server**
-  (`dr.v === 2`, ada `b`, tanpa `kemPk`) sambil memastikan peer membaca plaintext.
-- **Gate §30.8 poin 1 sekarang tertutup:** test internal crate `spqr` pada
-  checkout pin (`06959b4708f9` = v1.6.0) dijalankan — `cargo +nightly test
-  --release --lib` → **57 passed, 0 failed**, exit 0 (stable gagal `E0658`,
-  `std::assert_matches`). Karena satu langkah `send` crate = satu chunk di wire,
-  test chunked itu (`v1::test::chaos` 10.000 tick / `onlineoffline_healing_unidir`
-  100.000 tick) juga memberi bukti **loss per chunk** untuk gate poin 2.
-- **Rollback kini diuji dua klien nyata** (sebelumnya hanya resolver + ratchet
-  palsu): test kedua `web/e2e/spqr.spec.ts` memaksa satu klien kembali ke v1 di
-  tengah sesi v2 lewat kill switch runtime DEV. Dari amplop di server: klien yang
-  di-rollback **mengirim v1 lagi**, peer (sesi v2) tetap membacanya, pesan v2 dari
-  peer **tetap terbaca** di klien yang di-rollback, dan baris state braid-nya
-  masih ada (`loadSpqrState` → `v2`).
-- **Modul WASM masuk precache service worker:** `**/*.wasm` ditambahkan ke
-  `injectManifest.globPatterns` (`web/vite.config.ts`) sehingga `spqr-*.wasm` dan
-  `keytrans-*.wasm` tersedia offline sejak install (terverifikasi di `dist/sw.js`);
-  biaya install PWA bertambah **±0,8 MB** tak terkompresi.
+- **Wire v2 (new version):** header `{v: 2, b: [frame…]}` (frame braid ~37 B)
+  replaces `kemPk`+`ct` 1120 B in line v1; the rest of the path is **identical** (pad 8 KB,
+  nonce 24 B, XChaCha20-Poly1305) so that the ciphertext on the wire remains in one form
+  and the MK cache for duplicate messages remains valid.
+- **Proof from peer before sending:** `ackV: 2` in sealed payload = "ratchet version
+  I can open it." The sender only uses v2 after seeing the declaration from
+  peer — legacy clients **never** receive headers they can't read.
+  Sessions that are already v2 sticky (reconnect/WSS doesn't bring them down), rollback
+  returns `preservedVersion: 'v2'` so that the braid state is not deleted.
+- **Contiguous state:** DR v1 state is never overwritten; state braid per session
+  in line `nyx_spqr_state_v1:*` (sealed `ENC1:`, write in-coalescence 250 ms,
+  read from pending queue, flushed when tab is hidden, discarded when
+  wipe). The braid root (`spqrAuthKey`/`spqrDirection`) rides on the DR state line
+  so that the 506 KiB WASM module remains lazy loaded.
+- **Gate deployment on relay:** sidecar advertises `spqr-ratchet`
+  (`SERVER_CAPABILITIES`) — deployment level switch; kill switch client:
+  `VITE_SPQR_FORCE_V1=1` (build-time) and kill switch **runtime**
+  `localStorage['nyx_spqr_force_v1']` (DEV build only, read per submission).
+**The switch only stops send + ad, not read path:** refuses to read
+  v2 that has been sent will change the operator's action to a loss
+  message, even though the state braid was deliberately maintained.
+- **Proof:** 13 tests `spqrSession` (real WASM module + fake ratchet for
+  keyless loop), 8 tests `spqrWire`, 18 test negotiations, `cargo test` sidecar,
+  and E2E Chrome `web/e2e/spqr.spec.ts` which checks the envelope **on the server**
+  (`dr.v === 2`, no `b`, no `kemPk`) while ensuring the peer reads the plaintext.
+- **Gate §30.8 point 1 is now closed:** internal test crate `spqr` on
+checkout pin (`06959b4708f9` = v1.6.0) executed — `cargo +nightly test --release --lib` → **57 passed, 0 failed**, exit 0 (stable fails `E0658`,
+  `std::assert_matches`). Because one step `send` crate = one chunk on the wire,
+  test chunked it (`v1::test::chaos` 10,000 ticks / `onlineoffline_healing_unidir`
+  100,000 ticks) also provides evidence of **loss per chunk** for gate point 2.
+- **Rollback is now tested on two real clients** (previously only resolver + ratchet
+  false): second test `web/e2e/spqr.spec.ts` forces one client back to v1 in
+  middle of v2 session via DEV runtime kill switch. From the envelope on the server: the client
+  rolled back **sends v1 again**, peer (v2 session) still reads it, v2 messages from
+  peers **remain read** on rolled back clients, and their braid state lines
+  still exists (`loadSpqrState` → `v2`).
+- **WASM module in precache service worker:** `**/*.wasm` added to
+`injectManifest.globPatterns` (`web/vite.config.ts`) so that `spqr-*.wasm` and
+`keytrans-*.wasm` is available offline from install (verified on `dist/sw.js`);
+PWA installation costs increase by **±0.8 MB** uncompressed.
 
-## 🔐 KT masuk jalur bundle + loop monitor berjalan; SPQR siap-sambung — 2026-10-14
+## 🔐 KT enters bundle path + running monitor loop; SPQR ready-to-connect — 2026-10-14
 
-Tiga hal yang selama ini "ada tapi tidak dipanggil" sekarang dipanggil, ditambah
-prasyarat integrasi SPQR. Semua bertambah **tanpa** mengubah format beku.
+Three things that were "there but not called" are now called, added
+SPQR integration prerequisites. It all adds up **without** changing the frozen format.
 
-### Verifikasi log Key Transparency di jalur prekey bundle
+### Verify the Key Transparency log in the prekey bundle path
 
-Sampai hari ini klien hanya **menulis** log KT; bundle kunci palsu dari server
-masih diterima karena pin TOFU percaya apa pun pada kontak pertama.
+As of today the client only **writes** KT logs; fake key bundle from server
+still accepted because the TOFU pin believes anything on first contact.
 
-- `web/src/lib/ktBundleProof.ts` — ambil bukti `/api/keys/kt/*`, verifikasi WASM,
-  bandingkan kunci di log dengan kunci bundle → verdict (tidak melempar):
+- `web/src/lib/ktBundleProof.ts` — retrieve proof `/api/keys/kt/*`, verify WASM,
+compare key in log with bundle key → verdict (does not throw):
   `confirmed` / `mismatch` / `unverifiable` / `unavailable` / `unknown-subject`.
-- `web/src/lib/ktSubject.ts` — **username peer** diturunkan dari profil E2EE
-  (cache RAM → participant → dekripsi `encryptedProfile` percakapan → kontak).
-  Tanpa ini search key `0x75‖Argon2id(username)` tidak bisa dibentuk, jadi dulu
-  verifikasi mustahil dipanggil dari jalur bundle.
-- `web/src/lib/peerIdentityTrust.ts` — verdict masuk **sebelum** kunci dipin:
-  `mismatch` pada kontak **pertama** kini memblokir kirim + memunculkan banner
-  (dulu tidak terdeteksi siapa pun), `confirmed` mencatat `ktVerifiedAt` (TTL 24
-  jam agar tidak memanggil log berulang), verdict lain tetap TOFU tetapi tercatat
-  (`ktLastVerdict`) — KT yang mati tidak boleh membuat NYX tidak bisa dipakai.
-- UI: banner identitas membedakan `source: 'kt'` ("kunci bertentangan dengan log
-  publik") dari rotasi biasa, 2 kunci i18n ×4 bahasa.
+- `web/src/lib/ktSubject.ts` — **peer username** derived from E2EE profile (RAM
+  cache → participant → decrypt `encryptedProfile` conversation → contact).
+  Without this, the search key `0x75‖Argon2id(username)` cannot be formed, so
+  first verification is impossible to call from the bundle path.
+- `web/src/lib/peerIdentityTrust.ts` — verdict entered **before** key is pinned:
+  `mismatch` on **first** contact now blocks send + displays banner
+  (wasn't detected by anyone), `confirmed` records `ktVerifiedAt` (TTL 24
+  clock so as not to call the log repeatedly), other verdicts remain TOFU but are recorded
+  (`ktLastVerdict`) — A dead KT should not make NYX unusable.
+- UI: identity banner differentiate `source: 'kt'` ("key conflicts with log
+  public") from regular rotation, 2 keys i18n ×4 language.
 
-### Loop monitor dijalankan penjadwal
+### The monitor loop is run by the scheduler
 
-`runKtMonitorOnce` sudah ada sejak kemarin tetapi tidak pernah dipanggil — jadi
-klien tidak pernah punya bukti konsistensi (`docs/34` §34.5: tanpa itu perubahan
-kunci tidak terdeteksi).
+`runKtMonitorOnce` has been around since yesterday but was never called — so
+the client never has proof of consistency (`docs/34` §34.5: without it changes
+key not detected).
 
-- `monitorKeyTransparency()` (jembatan verifier + config ke
-  `POST /api/keys/kt/monitor`), `startKtMonitorLoop()` (jeda awal 30 s lalu tiap
-  6 jam, satu langkah pada satu waktu, gagal ≠ berhenti), dan wiring `App.tsx`
-  dengan impor dinamis (WASM 295 KiB tidak masuk bundel awal) + toast saat
-  `keyVersion` di log naik.
+- `monitorKeyTransparency()` (bridge verifier + config to
+  `POST /api/keys/kt/monitor`), `startKtMonitorLoop()` (initial pause 30 s then each
+  6 hours, one step at a time, fail ≠ stop), and wiring `App.tsx`
+  with dynamic import (WASM 295 KiB not in initial bundle) + current toast
+  `keyVersion` in the ascending log.
 
-### Prasyarat integrasi SPQR (jalur pesan v2 belum dinyalakan)
+### SPQR integration prerequisites (message path v2 not yet turned on)
 
-- `web/src/lib/spqrNegotiation.ts` — keputusan versi ratchet: kapabilitas hanya
-  dibaca saat sesi **didirikan** (tidak ada perubahan versi di tengah sesi),
-  anti-downgrade (v2 hanya bila kedua sisi mampu), saklar tunggal
-  `SPQR_INTEGRATION_ENABLED=false`, dan rollback eksplisit yang **mempertahankan**
-  state v2 agar pesan lama tetap terbaca.
-- `web/src/lib/spqrState.ts` — state braid per sesi: ter-seal `ENC1:`, tulis
-  di-koalesensi 250 ms (benchmark: state 3,8 KiB/langkah), batas 64 KiB
-  diperiksa sebelum masuk antre, dan fail-closed saat dibaca. Sisa langkah =
-  versi wire baru di header DR + ack + memanggil modul ini (`docs/33` §33.7).
+- `web/src/lib/spqrNegotiation.ts` — ratchet version decision: capabilities only
+  read when the session is **established** (no version changes in the middle of the session),
+  anti-downgrade (v2 only when both sides are capable), single switch
+  `SPQR_INTEGRATION_ENABLED=false`, and an explicit rollback that **preserves**
+  state v2 so that old messages can still be read.
+- `web/src/lib/spqrState.ts` — braid state per session: sealed `ENC1:`, write
+in-coalescence 250 ms (benchmark: state 3.8 KiB/step), limit 64 KiB
+  checked before entering the queue, and fail-closed when read. Remaining steps =
+  the new wire version in the header DR + ack + calls this module (`docs/33` §33.7).
 
-Verifikasi: web `tsc` 0, `vitest` **551/551** (67 file), server `tsc` 0, server
-`node:test` 351 pass/1 skip, dan E2E chromium di lingkungan lokal (Postgres +
-Redis lokal siap; catatan lama "E2E tidak bisa dijalankan" sudah tidak berlaku —
-`docs/30` M4): `auth.spec` **3/3**, `chat.spec` (kirim pesan antar dua klien) +
+Verification: web `tsc` 0, `vitest` **551/551** (67 files), server `tsc` 0, server
+`node:test` 351 pass/1 skip, and E2E chromium in local environment (Postgres +
+Local Redis ready; the old note "E2E cannot be run" is no longer valid —
+`docs/30` M4): `auth.spec` **3/3**, `chat.spec` (send message between two clients) +
 `profile.spec` **2/2**.
 
-## 🐛 Burner guest: sesi ephemeral tidak lagi dibunuh bootstrap `/drop` — 2026-10-14
+## 🐛 Burner guest: ephemeral sessions are no longer killed bootstrap `/drop` — 2026-10-14
 
-Regresi E2E burner (host kirim lampiran → guest tak pernah menerima) berakar pada
-**dua hal**, keduanya di jalur guest:
+E2E burner regression (host sends attachment → guest never receives) has its roots in
+**two things**, both on the guest path:
 
-- **Bootstrap aplikasi balapan dengan `POST /api/auth/burner`.** Halaman `/drop`
-  menjalankan `bootstrap()` seperti halaman lain. Guest bukan akun server, jadi
-  refresh-nya gagal dan fallback `GET /api/users/me` menjawab 401 — lalu jalur
-  `catch` bootstrap **menghapus cookie `at` + `user`** yang baru diterbitkan untuk
-  guest. Uplink burner turun, BurnerChat menerbitkan **identitas guest baru**,
-  dan balasan host hilang (relay `burner:reply` ditujukan ke id lama).
-  `App.tsx` sekarang melewati bootstrap store di route `/drop`.
-- **`burner:join` tidak pernah diulang setelah reconnect.** Keanggotaan
-  `burner:room:<roomId>` mengikat identitas socket saat join, sedangkan guest
-  ephemeral bisa berganti identitas dan WebTransport bisa reconnect. `BurnerChat`
-  kini join ulang setiap event `connect` transport.
-- Verifikasi: `pnpm exec playwright test --project=chrome --grep burner` →
-  **2 passed** (host→guest lampiran tampil sebagai preview; room yang di-destroy
-  tidak kembali setelah reload). Spec ikut diperbaiki: pembukaan burner host
-  dilakukan in-app (reload menghapus DR host yang RAM-only), Quick Tour ditutup
-  setelah tiap navigasi penuh, dan Destroy ditunggu selesai sebelum reload —
-  rinciannya di `docs/11-testing.md`.
+- **Bootstrap the racing app with `POST /api/auth/burner`.** `/drop` page
+  runs `bootstrap()` like any other page. Guest is not a server account, so
+  the refresh fails and the fallback `GET /api/users/me` answers 401 — then the path
+  `catch` bootstrap **delete cookies `at` + `user`** newly published for
+  guest. Burner uplink goes down, BurnerChat publishes **new guest identity**,
+  and the host reply is lost (relay `burner:reply` is addressed to the old id).
+  `App.tsx` now passes through the bootstrap store in route `/drop`.
+- **`burner:join` is never repeated after reconnect.** Membership
+  `burner:room:<roomId>` binds the socket identity when joining, while the guest
+  ephemeral can change identity and WebTransport can reconnect. `BurnerChat`
+  now rejoin every `connect` transport event.
+- Verification: `pnpm exec playwright test --project=chrome --grep burner` →
+**2 passed** (host→guest attachment appears as preview; room is destroyed
+  does not return after reloading). Specs also improved: host burner opening
+  done in-app (reload removes RAM-only DR host), Quick Tour closes
+  after each full navigation, and wait for Destroy to complete before reloading —
+  details at `docs/11-testing.md`.
 
-## 🔁 KT: penyimpanan state monitoring + satu langkah loop — 2026-10-13
+## 🔁 KT: storage state monitoring + one step loop — 2026-10-13
 
-`docs/34` §34.5 menyimpulkan bahwa **loop monitor bukan opsional**: tanpa anchor
-tree head yang tersimpan, perubahan `search`/tree head tidak terdeteksi. Sampai
-sekarang tak ada tempat menyimpannya. Sekarang ada:
+`docs/34` §34.5 concludes that **monitor loop is not optional**: no anchor
+saved tree head, change `search`/tree head not detected. Until
+now there is no place to store it. Now there are:
 
-- Tabel Dexie **`ktMonitoring`** (`web/src/lib/db.ts` versi 11, murni aditif) —
-  satu baris per `0x75||usernameHash(32)`, dengan `treeHead`,
-  `monitoringData`, `distinguishedTreeHead`, dan `keyVersion` **ter-seal
-  `ENC1:`** (masterSeed). Search key sendiri sudah hash 32 byte → boleh jadi PK
-  plaintext; nilai bukti tidak.
+- Dexie table **`ktMonitoring`** (`web/src/lib/db.ts` version 11, purely additive) —
+  one row per `0x75||usernameHash(32)`, with `treeHead`,
+  `monitoringData`, `distinguishedTreeHead`, and `keyVersion` **sealed
+  `ENC1:`** (masterSeed). The search key itself has a 32 byte hash → it could be a PK
+  plaintext; evidentiary value is not.
 - `web/src/lib/ktMonitoring.ts`: `saveKtState`/`loadKtStates` (update parsial
-  mempertahankan nilai lama), `planKtMonitor` (pilih baris siap + anchor),
+retain old value), `planKtMonitor` (select ready row + anchor),
   `runKtMonitorOnce` (rakit permintaan via op 6 → `POST /monitor` →
   `verifyMonitor` → simpan), `clearKtStates`.
-- **Fail-closed**: state hanya ditulis setelah verifikasi berhasil — bukti palsu
-  atau jaringan gagal tidak mengubah apa pun. Diuji eksplisit.
-- `KtMonitorOutcome.changed` melaporkan `keyVersion` yang naik (kandidat
-  notifikasi ke user); modul tetap bebas UI/toast.
-- Verifikasi: `web/src/lib/__tests__/ktMonitoring.test.ts` — **7 test** (round-trip
-  ter-seal, update parsial, `planKtMonitor`, fail-closed dengan bukti tidak sah
-  dari fixture jalur produksi). Suite web: 507 → **514**.
+- **Fail-closed**: state is only written after successful verification — false proof
+  or network failure doesn't change anything. Explicitly tested.
+- `KtMonitorOutcome.changed` reports rising `keyVersion` (candidate
+  notification to user); module remains UI/toast free.
+- Verification: `web/src/lib/__tests__/ktMonitoring.test.ts` — **7 tests** (round-trip
+sealed, partial update, `planKtMonitor`, fail-closed with invalid proof
+  from a production line fixture). Web suite: 507 → **514**.
 
-Sisa: penjadwalan timer + notifikasi UI, dan loop ini baru punya data setelah
-verifier dipanggil di jalur bundle (§34.6 poin 1).
+The rest: timer scheduling + UI notifications, and this loop only has data after
+the verifier is called on the bundle path (§34.6 point 1).
 
-## 🐛 Registrasi tidak lagi terblokir prompt kunci saat onboarding — 2026-10-13
+## 🐛 Registration no longer blocked by key prompt during onboarding — 2026-10-13
 
-Suite E2E tidak pernah bisa hijau: setelah `POST /api/auth/register` berhasil
-(201), muncul overlay **"ACCESS CONTROL PAD"** (`PasswordPromptModal`) dan alur
+The E2E suite can never be green: once `POST /api/auth/register` succeeds
+(201), the **"ACCESS CONTROL PAD"** (`PasswordPromptModal`) overlay and flow
 onboarding berhenti — modal `TRUST LEVEL VERIFICATION` (tombol *Skip for now*)
-tak pernah tampil. Akar masalahnya bukan di jalur registrasi, melainkan di helper
+never appeared. The root of the problem is not in the registration line, but in the helper
 at-rest: `keychainDb.getMasterSeedOrUndefined()` memanggil
-`useAuthStore.getState().getMasterSeed()`, yang **memunculkan prompt**. Helper itu
-dipanggil fire-and-forget oleh `migrateKeychainAtRestEncryption()` dari
-`saveDeviceAutoUnlockKey()`, yaitu saat vault belum ter-unlock dan identitas user
-belum ter-scope — jadi prompt itu tak pernah bisa dijawab.
+`useAuthStore.getState().getMasterSeed()`, which **pops up a prompt**. That helper
+called fire-and-forget by `migrateKeychainAtRestEncryption()` from
+`saveDeviceAutoUnlockKey()`, namely when the vault has not been unlocked and the user identity
+not yet scoped — so that prompt can never be answered.
 
-- `useAuthStore.getMasterSeedIfUnlocked()` baru: cache → auto-unlock senyap →
-  `undefined` bila terkunci; **tidak** menyentuh `keysRetrievalPromise` bersama
-  (agar tidak mencuri hasil pemanggil yang memang boleh memunculkan prompt).
-- `keychainDb.getMasterSeedOrUndefined()` memakainya — sesuai namanya, tidak
+- new `useAuthStore.getMasterSeedIfUnlocked()`: cache → silent auto-unlock →
+  `undefined` if locked; **don't** touch `keysRetrievalPromise` together
+  (so as not to steal the results of the caller who is allowed to display the prompt).
+- `keychainDb.getMasterSeedOrUndefined()` wears it — as the name suggests, no
   pernah memblokir.
-- Helper E2E `dismissModalCloseButton` (di `web/e2e/helpers/registration.ts`)
-  menggantikan `locator(...).first().click()` yang rapuh pada tombol `×`: elemen
-  sering "not stable"/detached saat modal lama masih ber-animasi keluar; kini
-  lokator di-resolve ulang tiap percobaan + `force`. `auth.spec.ts` dimigrasikan
-  ke helper bersama itu (sebelumnya menyalin rantai onboarding).
-- `settings.spec.ts`: klik konfirmasi scoped ke dialog + `force`.
+- E2E Helper `dismissModalCloseButton` (on `web/e2e/helpers/registration.ts`)
+  replaces the fragile `locator(...).first().click()` on the `×`: element key
+  often "not stable"/detached when the old capital is still animating out; now
+  the locator is re-resolved each trial + `force`. `auth.spec.ts` migrated
+  to that shared helper (previously copying the onboarding chain).
+- `settings.spec.ts`: click confirmation scoped to dialog + `force`.
 
-Hasil E2E chromium (mesin ini, sidecar berjalan): `auth.spec` 3/3, `profile`,
-`security`, `settings` lulus; 2 test burner (`regression.spec`) masih gagal di
+E2E chromium results (this machine, sidecar running): `auth.spec` 3/3, `profile`,
+`security`, `settings` pass; 2 test burners (`regression.spec`) still failed on
 `ESTABLISHING_UPLINK` (perlu ditelusuri terpisah).
 
-## 🔧 KT: op `monitor_build` — permintaan monitor dirakit di WASM — 2026-10-13
+## 🔧 KT: op `monitor_build` — monitor request assembled in WASM — 2026-10-13
 
-Langkah berikutnya yang `docs/34` §34.6 poin 2 catat ("ABI WASM belum punya op
-untuk membangun permintaan monitor") sudah ditutup. `packages/keytrans-wasm`
-sekarang mengekspor op **6 `monitor_build`**: dari `StoredMonitoringData` dan
-tree head (`StoredTreeHead`) yang sudah dimiliki klien, ia merakit
-`transparency.MonitorRequest` (protobuf) siap dikirim ke `/api/keys/kt/monitor`.
+The next step that `docs/34` §34.6 point 2 notes ("ABI WASM has no op
+to build monitor request") is closed. `packages/keytrans-wasm`
+now export op **6 `monitor_build`**: from `StoredMonitoringData` and
+tree head (`StoredTreeHead`) that the client already has, he assembles
+`transparency.MonitorRequest` (protobuf) is ready to send to `/api/keys/kt/monitor`.
 
-- Encoding protobuf dilakukan **di Rust** (bukan JS) — konsisten dengan aturan
-  "tidak ada parser protobuf di klien"; `commitment_index` diambil dari keluaran
-  VRF bukti search terakhir, `entry_position` dari posisi log terakhir.
+- Protobuf encoding is done **in Rust** (not JS) — consistent with the rules
+  "no protobuf parser in client"; `commitment_index` is taken from the output
+  VRF proof of last search, `entry_position` from last log position.
 - Pembungkus TS: `verifier.buildMonitorRequest({ monitoringData, distinguishedTreeHead, lastTreeHead })`.
-- `lastTreeHead` opsional: bila dikirim, `consistency.last` ikut terisi (bukti
-  konsistensi menyala); bila tidak, hanya `consistency.distinguished` (anchor).
-- Bukti: `web/src/lib/__tests__/keyTransparency.test.ts` naik dari 16 → **18 test**
-  (`buildMonitorRequest` dari monitoring data nyata + penolakan daftar kosong);
-  artefak WASM dibangun ulang (`dist/keytrans.wasm`, 299.846 B).
+- `lastTreeHead` optional: when sent, `consistency.last` is also filled in (proof
+  lit consistency); otherwise, just `consistency.distinguished` (anchor).
+- Proof: `web/src/lib/__tests__/keyTransparency.test.ts` up from 16 → **18 test**
+  (`buildMonitorRequest` of real data monitoring + empty list rejection); WASM
+  artifact rebuilt (`dist/keytrans.wasm`, 299846 B).
 
-Sisa yang jujur (tetap seperti `docs/34` §34.6): penyimpanan monitoring data/tree
-head per kontak di keychain (`ENC1:`) dan penjadwalan loop belum ada; loop itu
-juga baru punya data setelah verifier dipanggil di jalur bundle (poin 1).
+Honest remainder (still as `docs/34` §34.6): data/tree monitoring storage
+heads per contact on the keychain (`ENC1:`) and loop scheduling is missing; that loop
+also only have data after the verifier is called on the bundle path (point 1).
 
-## 🔍 Sisi baca Key Transparency milik NYX sendiri (`nyx-kt-query`) — 2026-10-13
+## 🔍 NYX's own Key Transparency reading side (`nyx-kt-query`) — 2026-10-13
 
-Sampai sekarang NYX hanya **menulis** log KT: tidak ada cara meminta bukti, jadi
-verifier klien (`docs/34`) tak punya sumber. Menyediakan sisi baca ternyata tidak
-bisa memakai query service upstream, dan tidak bisa dijalankan sebagai proses
-kedua. Keduanya dibuktikan dengan menjalankan binary Go yang sesungguhnya, bukan
-dengan membaca dokumen (`docs/32` §32.8):
+As of now NYX just **writes** KT logs: no way to ask for proof, so
+Client verifier (`docs/34`) has no source. Providing a reading side apparently doesn't
+can use upstream query services, and cannot be run as a process
+second. Both are proven by running actual Go binaries, right
+by reading the document (`docs/32` §32.8):
 
 ```
 == A) SEARCH tanpa entri ACI di log (kondisi log NYX) ==   search permission denied
@@ -2920,1015 +2893,1009 @@ dengan membaca dokumen (`docs/32` §32.8):
 == D) SEARCH setelah nilai format NYX ==                    rpc error: Unavailable: unexpected error
 ```
 
-`aciSearch()` wajib, dan `usernameHashSearch()` bukan hanya menolak nilai yang
-bukan `0x00||aci16` — ia menggagalkan seluruh `SearchV2`. Temuan kedua:
-`storage.newFileLock(readOnly=true)` mengambil `LOCK_SH` di level OS sedangkan
-penulis memegang `LOCK_EX`, sehingga membuka LevelDB yang sama secara read-only
-pun gagal (`resource temporarily unavailable`); goleveldb hanya melepas kunci
-*in-process*-nya, bukan flock-nya.
+`aciSearch()` is mandatory, and `usernameHashSearch()` instead simply rejects that value
+not `0x00||aci16` — it thwarts the entire `SearchV2`. Second finding:
+`storage.newFileLock(readOnly=true)` takes `LOCK_SH` at the OS level whereas
+the writer holds `LOCK_EX`, thus opening the same LevelDB read-only
+also failed (`resource temporarily unavailable`); goleveldb just releases the lock
+The *in-process*, not the flock.
 
-Karena itu satu proses memiliki basis data — dan proses itu milik NYX:
-**`server/kt-query`** (Go, paket `tree/transparency` + `db` upstream yang di-pin,
-tanpa fork) menyajikan tiga peran: baca bukti NYX (`GET /search`,
-`/distinguished`, `POST /monitor`, `/config`), tulis lewat gRPC
-`KeyTransparencyTestService.Update` (**protokol penulis lama tidak berubah** —
-`KT_SERVER_URL` tetap), dan kunci `distinguished`. Server NYX meneruskannya lewat
-`/api/keys/kt/*` (byte protobuf base64url apa adanya; parser dan verifikasi tetap
-di WASM) dengan metrik `nyx_kt_queries_total{result}` dan degradasi terlihat:
-tanpa `KT_QUERY_URL`, endpoint menjawab 503 `KT_QUERY_DISABLED` dan bukan TOFU
+Therefore one process owns the database — and that process belongs to NYX:
+**`server/kt-query`** (Go, pinned upstream `tree/transparency` + `db` package,
+without fork) serves three roles: read NYX proof (`GET /search`,
+`/distinguished`, `POST /monitor`, `/config`), write via gRPC
+`KeyTransparencyTestService.Update` (**old writer protocol unchanged** —
+`KT_SERVER_URL` remains), and key `distinguished`. The NYX server passes it through
+`/api/keys/kt/*` (byte protobuf base64url as is; parser and verification fixed
+in WASM) with metric `nyx_kt_queries_total{result}` and visible degradation:
+without `KT_QUERY_URL`, the endpoint answers 503 `KT_QUERY_DISABLED` and not TOFU
 senyap.
 
-Verifikasi: 18 test Go (termasuk `VerifySearch` **dan** `VerifyMonitor` upstream
-menelan bukti untuk nilai NYX 1286 byte), 13 test proxy server (`ktQuery.test.ts`),
-dan jalur hidup penuh — penulis TS → adapter → HTTP → fixture → **verifier
-libsignal di WASM** (16 test, termasuk rotasi kunci terhadap anchor bukti
-sebelumnya). Temuan saat menjalankan jalur itu: tanpa klien mengirim `last`, server
-tidak menyalakan bukti konsistensi dan verifikasi dengan anchor gagal sebagai
-`Malformed proof` — perilaku yang sekarang dikunci test.
+Verification: 18 Go tests (including upstream `VerifySearch` **and** `VerifyMonitor`
+swallow proof for NYX value 1286 bytes), 13 test proxy servers (`ktQuery.test.ts`),
+and full lifepath — TS writer → adapter → HTTP → fixture → **verifier
+libsignal in WASM** (16 tests, including key rotation against proof anchors
+previously). Findings when running that path: without the client sending `last`, the server
+does not turn on proof of consistency and verification with anchor fails as
+`Malformed proof` — current behavior locked test.
 
-Sisa yang jujur: loop monitor klien butuh op WASM baru (`monitor_build`),
-pemanggilan verifier di jalur bundle (`processPreKeyBundle`), dan
-auditor/`SetAuditorHead` belum dikerjakan — `docs/34` §34.6.
+Honest remainder: client monitor loop needs new WASM op (`monitor_build`),
+verifier call on the bundle path (`processPreKeyBundle`), and
+auditor/`SetAuditorHead` not yet done — `docs/34` §34.6.
 
-## 🔐 Verifier Key Transparency (nyata, bukan mock) + ratchet SPQR PQ (2026-10-13)
+## 🔐 Verifier Key Transparency (real, not mock) + ratchet SPQR PQ (2026-10-13)
 
-Dua workstream `docs/30` yang selama ini hanya punya "toolchain terbukti":
-**WS-A** (verifier KT di klien) dan **WS-D** (SPQR), plus penutupan gate
-observability/anti-abuse dari milestone sebelumnya.
+Two `docs/30` workstreams that currently only have "proven toolchains":
+**WS-A** (KT verifier on client) and **WS-D** (SPQR), plus gate closure
+observability/anti-abuse from previous milestones.
 
-**WS-A — verifier KT di klien (`docs/34`).** Crate `libsignal-keytrans`
-berhasil dikompilasi ke `wasm32-unknown-unknown` (`packages/keytrans-wasm/`,
-295 KB, **nol import**, tanpa `wasm-bindgen`) dengan ABI scratch-buffer:
-`verify_search`, `verify_monitor`, `verify_distinguished`, `monitor_next`, dan
-`condense_update`. Klien `web/src/lib/keyTransparency.ts` + **12 test**
-(`web/src/lib/__tests__/keyTransparency.test.ts`) yang memverifikasi **bukti
-nyata dari binary Go `key-transparency-server`** — fixture dibuat oleh
+**WS-A — KT verifier on client (`docs/34`).** Crate `libsignal-keytrans`
+successfully compiled to `wasm32-unknown-unknown` (`packages/keytrans-wasm/`,
+295 KB, **zero import**, no `wasm-bindgen`) with ABI scratch-buffer:
+`verify_search`, `verify_monitor`, `verify_distinguished`, `monitor_next`, and
+`condense_update`. Client `web/src/lib/keyTransparency.ts` + **12 tests**
+(`web/src/lib/__tests__/keyTransparency.test.ts`) which verifies **proof
+real from binary Go `key-transparency-server`** — fixture created by
 `server/scripts/kt-fixtures.ts` (`pnpm --filter nyx-server run kt:fixtures`),
-menulis dua entri NYX lewat penulis log dengan `return_update_response=true`
-(tree 63→64, `vrf_proof` 80 B). Test mengunci: nilai terverifikasi,
-rotasi kunci, **MITM (nilai palsu) ditolak**, `vrf_proof`/`opening` diubah
-ditolak, dengan anchor `search`/`tree head` palsu ditolak, kunci VRF/search key
-salah ditolak, dan fuzz 200 input tanpa trap.
+wrote two NYX entries via log writer with `return_update_response=true`
+(tree 63→64, `vrf_proof` 80 B). Test lock: verified value,
+key rotation, **MITM (false value) rejected**, `vrf_proof`/`opening` changed
+rejected, with fake anchor `search`/`tree head` rejected, VRF key/search key
+falsely rejected, and fuzz 200 input without trap.
 
-Temuan yang dicatat jujur (`docs/34` §34.5): pada pencarian **pertama** (belum
-ada anchor) perubahan di `search`/`tree head` belum terdeteksi — keamanan KT
-bergantung pada loop monitor yang menyimpan tree head. Karena itu integrasi ke
-jalur bundle produksi dan loop monitor otomatis **belum** dikerjakan (§34.6),
-bersama auditor/`SetAuditorHead`.
+Honest recorded findings (`docs/34` §34.5): on **first** search (yet
+no anchor) changes in `search`/`tree head` have not been detected — KT security
+relies on a monitor loop that stores the tree head. Therefore integration into
+production bundle line and automatic monitor loop **not yet** worked on (§34.6),
+with auditor/`SetAuditorHead`.
 
-**WS-D — pembungkus + test + benchmark SPQR (`docs/33`).** Crate `spqr`
-v1.6.0 dikompilasi ke WASM sebagai raw module tanpa import, dengan entropi
-disuntik host (`getrandom_backend="custom"`) sehingga RNG-nya bisa diaudit dari
-klien. `web/src/lib/spqrRatchet.ts` + **10 test** memakai modul hasil build
-sungguhan: kesepakatan message key, entropi host deterministik, entropi kurang →
-`SpqrError(4)`, fuzz, **kehilangan 1..N−1 pesan**, **pengiriman keluar urutan**,
-dan kehilangan dua arah — semuanya sembuh. Benchmark terukur
-(`pnpm --filter nyx-web run bench:spqr`): pesan mapan 37 B, **state 3,8 KiB per
-langkah**, `send` p50 0,26 ms / `recv` p50 0,12 ms (mesin dev). Bug nyata yang
-ditemukan & diperbaiki di jalan: `memory.buffer` dibaca sebelum getter pointer
-Rust → alokasi malas + `memory.grow` melepas ArrayBuffer ("detached") pada
-instance kedua dan seterusnya.
+**WS-D — wrapper + test + benchmark SPQR (`docs/33`).** Crate `spqr` v1.6.0 is
+compiled to WASM as a raw module without imports, with entropy injected host
+(`getrandom_backend="custom"`) so that its RNG can be audited from clients.
+`web/src/lib/spqrRatchet.ts` + **10 tests** using the build module real: message
+key agreement, deterministic host entropy, less entropy → `SpqrError(4)`, fuzz,
+**lost 1..N−1 messages**, **out of sequence sending**, and lost both ways — all
+healed. Measurable benchmarks (`pnpm --filter nyx-web run bench:spqr`): 37 B steady
+messages, **state 3.8 KiB per step**, `send` p50 0.26 ms / `recv` p50 0.12 ms (dev
+machine). A real bug that found & fixed on the way: `memory.buffer` read before
+getter pointer Rust → lazy allocation + `memory.grow` releases
+ArrayBuffer("detached") on second instance and so on.
 
-Gate yang **belum** tertutup dan dicatat sebagai residual: test internal crate
-`spqr` (butuh nightly, kompilasi >10 menit) belum dijalankan; erasure coding
-**per chunk** ada di modul `pub(crate)` crate sehingga hanya bisa diuji di
-bentuk yang teramati dari ABI publik (pesan hilang/keluar urutan).
+Gates that are **not** closed and recorded as residual: test internal crate
+`spqr` (needs nightly, compile >10 minutes) not yet run; erasure coding
+**per chunk** is in the `pub(crate)` crate module so it can only be tested on
+observed form of the public ABI (missing/out-of-sequence messages).
 
-**Verifikasi:** web `tsc` 0, server `tsc` 0, `pnpm --filter nyx-web run build`
+**Verification:** web `tsc` 0, server `tsc` 0, `pnpm --filter nyx-web run build`
 exit 0, vitest **501/501** (62 file), server `node:test` **336/336** (1 skip:
-test live KT yang butuh binary).
+test live KT which requires binary).
 
-## 🛡️ WS-G(4)/(5) + penutup WS-F: otorisasi grup teruji, fuzz parser, kolom waktu kontak (2026-10-12)
+## 🛡️ WS-G(4)/(5) + WS-F cover: tested group authorization, fuzz parser, contact time field (2026-10-12)
 
-Audit residual `docs/30` (non-E2E). Tiga hal yang ditutup:
+Residual audit `docs/30` (non-E2E). Three things to close:
 
-**WS-G(4) — jalur grup kini punya test perilaku.** Keputusan otorisasi yang
-dulu tersebar inline di `routes/conversations.ts` dipindah ke
-`server/src/utils/groupAccess.ts` (add/kick anggota, leave, details, rotasi
-kunci, purge) dan diuji sebagai **perilaku** dengan klien Prisma palsu
-(`tests/groupAccess.test.ts`, 17 test) — bukan regex atas source. Yang dikunci:
-kode status + pesan kontrak, **urutan** gate (token → capability admin →
-hitungan anggota), 409 `MEMBERS_REMAIN` sebelum apa pun dihapus, fail-closed
-saat `adminSecretHash` NULL, dan bahwa pencarian baris keanggotaan memakai nilai
-routing ter-seal (userId mentah tidak pernah jadi nilai query). Catatan kontrak
-lama yang sengaja dipertahankan: `PUT /:id/details` menjawab 403 (bukan 404)
-untuk conversation yang tidak ada.
+**WS-G(4) — group paths now have test behavior.** Authorization decisions
+Previously spread inline at `routes/conversations.ts` moved to
+`server/src/utils/groupAccess.ts` (add/kick member, leave, details, rotation
+lock, purge) and tested as **behavior** with a fake Prisma client
+(`tests/groupAccess.test.ts`, 17 tests) — not a regex over source. What's locked:
+status code + contract message, **order** gate (token → capability admin →
+member count), 409 `MEMBERS_REMAIN` before anything is deleted, fail-closed
+when `adminSecretHash` is NULL, and that the membership row search uses the value
+sealed routing (raw userId is never a query value). Contract notes
+intentionally maintained old: `PUT /:id/details` answers 403 (not 404)
+for conversations that don't exist.
 
-**WS-G(5) — fuzz parser input tak terpercaya (deterministik).** Web:
-`web/src/lib/fuzzParsers.ts` + runner vitest untuk `parseTransportHello`,
-`readBackupHeader`, `unpadBackupPayload`, `parseBackupArchive`,
-`readBackupChunk` (5 × 100k input ≈ 50 s, 0 temuan) dengan invariant bentuk
-hasil, bukan sekadar "tidak crash", plus **self-test** yang membuktikan harness
-benar-benar melaporkan temuan. Sidecar: keputusan framing `[opcode][len][payload]`
-yang dulu ditulis empat kali inline dipindah ke crate lib (`src/protocol.rs`,
-`src/fuzz.rs`, runner `src/bin/fuzz-framing.rs`) dan di-fuzz 160,9 juta iterasi
-per 300 s (536k/detik → gate 1 jam ≈ 1,9 miliar input, 0 temuan), termasuk
-differential test melawan implementasi referensi kedua. `cargo test` masuk CI
-(job `e2e-chrome`).
+**WS-G(5) — fuzz untrusted input parser (deterministic).** Web:
+`web/src/lib/fuzzParsers.ts` + vitest runner for `parseTransportHello`,
+`readBackupHeader`, `unpadBackupPayload`, `parseBackupArchive`, `readBackupChunk` (5
+× 100k input ≈ 50 s, 0 findings) with form invariants results, not just "it doesn't
+crash", plus a **self-test** that proves the harness actually report the findings.
+Sidecar: framing decision `[opcode][len][payload]` which used to be written four
+times inline was moved to crate lib (`src/protocol.rs`, `src/fuzz.rs`, runner
+`src/bin/fuzz-framing.rs`) and fuzzed 160.9 million iterations per 300 s (536k/sec →
+1 hour gate ≈ 1.9 billion inputs, 0 finds), including differential test against the
+second reference implementation. `cargo test` enters CI (job `e2e-chrome`).
 
-**WS-F — kolom waktu terakhir yang masih plaintext.** `ContactRow.updatedAt`
-dan `ProfileCacheRecord.updatedAt` (pola aktivitas di IndexedDB) kini di-seal
-(`ENC1:`) di titik tulis dan di rel migrasi unlock yang sudah ada
-(`migrateAtRestSealing`, idempoten; vault terkunci tidak pernah menghapus
-plaintext). Pembaca kontak memakai `openLocalNumber`, jadi baris lama tetap
+**WS-F — last plaintext time column.** `ContactRow.updatedAt`
+and `ProfileCacheRecord.updatedAt` (activity pattern in IndexedDB) are now sealed
+(`ENC1:`) at the write point and in the existing unlock migration rail
+(`migrateAtRestSealing`, idempotent; locked vault never delete
+plaintext). The contact reader uses `openLocalNumber`, so the old line remains
 terbaca.
 
-Plus artefak observability yang dijanjikan `docs/30` §30.11(1) tetapi belum ada:
-`ops/grafana/dashboards/nyx-overview.json` (18 panel; query = metrik yang sudah
-dideklarasikan `metrics.ts`, ambang disamakan dengan `ops/prometheus/alerts.yml`).
+Plus the observability artifact that `docs/30` §30.11(1) promises but doesn't yet exist:
+`ops/grafana/dashboards/nyx-overview.json` (18 panels; query = existing metrics
+declared `metrics.ts`, the threshold is equal to `ops/prometheus/alerts.yml`).
 
-Sisa yang **tidak** dikerjakan di audit ini (dicatat eksplisit di `docs/30`
-§30.20): WS-E(2) signaling call berbasis token (hanya bisa diverifikasi lewat
-E2E call chrome), WS-G(6) vektor DR/sender-key vs oracle libsignal (butuh build
-libsignal + menyentuh jalur kripto beku), WS-H per-hash-ASN (butuh data ASN),
-WS-A/WS-D (proyek tersendiri).
+The remainder **wasn't** done in this audit (noted explicitly in `docs/30`
+§30.20): WS-E(2) token-based signaling call (can only be verified via E2E call
+chrome), WS-G(6) vector DR/sender-key vs oracle libsignal (needs build
+libsignal+touch frozen crypto path), WS-H per-hash-ASN (need ASN data),
+WS-A/WS-D (separate project).
 
-## 🔐 WS-F langkah 1–3: skema + wiring urutan terenkripsi & seal kolom struktur (2026-10-12)
+## 🔐 WS-F steps 1–3: schematic + encrypted sequence wiring & structure column seal (2026-10-12)
 
-`web/src/lib/localOrderKey.ts` (+ modul daun `localOrderBucket.ts`; 19 test) — kolom pengurutan vault lokal
-(`createdAt`) tidak bisa langsung di-seal: ciphertext tidak punya urutan
-leksikal, jadi range-scan indeks + `.limit()` sebelum dekripsi hilang dan
+`web/src/lib/localOrderKey.ts` (+ leaf module `localOrderBucket.ts`; 19 tests) — local vault sort column
+(`createdAt`) cannot be directly sealed: the ciphertext has no sequence
+lexical, so range-scan index + `.limit()` before decryption is lost and
 paginasi `fetch-older` rusak. Skema dua lapis:
 
-- `orderBucketMs` — waktu di-floor ke bucket 15 menit (`LOCAL_TIME_BUCKET_MS`,
-  konstanta yang sama dengan bucket `createdAt`/`lastMessageAt` server) → tetap
-  bisa diindeks, dan granularitasnya **sudah** dipublikasikan server, jadi tidak
-  menambah kebocoran.
-- `createdAtSealed` — presisi sebagai envelope `ENC1:` (helper sama dengan
-  `seq`); urutan presisi dipulihkan setelah kandidat diambil, bukan sebelum.
+- `orderBucketMs` — floor time to bucket 15 minutes (`LOCAL_TIME_BUCKET_MS`,
+  same constant as server `createdAt`/`lastMessageAt` bucket) → fixed
+  can be indexed, and the granularity is **already** published by the server, so no
+  increasing leaks.
+- `createdAtSealed` — precision as envelope `ENC1:` (helper equals
+  `seq`); order precision is restored after candidates are retrieved, not before.
 
-Opsi "nilai urut ter-HMAC" di `docs/30` §30.20 ditolak saat implementasi (HMAC
-adalah fungsi acak → indeks tidak bisa di-range-scan). Aturan yang diuji:
-kursor `beforeDate` tetap **inklusif** dan keluaran tetap lama→baru seperti
-`.reverse().limit().reverse()` lama, baris tanpa waktu dibuang, dan pembaca
-harus mengambil bucket batas **utuh** (`equals([conv, bucket])`) — kalau
-berhenti di `limit` baris pertama, baris lebih tua di bucket batas terlewat
-permanen (indeks mengurutkan kunci yang sama berdasarkan primary key).
+The "HMACized sequence values" option in `docs/30` §30.20 was rejected upon implementation (HMAC
+is a random function → index cannot be range-scanned). Tested rules:
+cursor `beforeDate` remains **inclusive** and output remains old→new like
+`.reverse().limit().reverse()` long, no time line discarded, and reader
+must retrieve the **intact** boundary bucket (`equals([conv, bucket])`) — if
+stops at `limit` first row, older row in missed limit bucket
+permanent (index sorts the same keys based on the primary key).
 
-**Wiring (langkah 2).** `db.ts`: Dexie **v9** mengganti indeks pesan ke
-`[conversationId+orderBucketMs]` dan mengisi bucket baris lama saat upgrade
-(murni aritmetika waktu — `masterSeed` belum tentu tersedia saat DB dibuka).
-`shadowVaultDb.ts`: writer menyegel `createdAt` lewat `ensureOrderFields`
-(plaintext baru dilepas **setelah** envelope berhasil dibuat), pembaca
-berpaginasi per bucket utuh dengan jendela maksimum 32 bucket (~8 jam) dan
-**memulai halaman pertama dari bucket terbaru yang ada** — bukan dari `now`,
-karena percakapan yang sepi berhari-hari akan tampak kosong kalau begitu.
-`messageSearch` mengurut lewat lapis presisi (bukan `sortBy('createdAt')` yang
-kini berisi ciphertext). Baris yang masuk melewati writer — restore `.nyxbak`
-(`liveBackupStore`) dan impor JSON — dinormalkan lewat
-`shadowVault.normalizeOrderIndex()` (idempoten), karena tanpa kolom bucket
-pesannya tersimpan tapi tidak pernah muncul di query.
+**Wiring (step 2).** `db.ts`: Dexie **v9** switches message index to
+`[conversationId+orderBucketMs]` and fills the old row bucket when upgrading
+(purely time arithmetic — `masterSeed` is not necessarily available when the DB is opened).
+`shadowVaultDb.ts`: writer seals `createdAt` via `ensureOrderFields`
+(plaintext is only released **after** the envelope is successfully created), reader
+paginated per whole bucket with a maximum window of 32 buckets (~8 hours) and
+**starts the first page from the newest bucket available** — not from `now`,
+because a quiet conversation for days would seem empty then.
+`messageSearch` sorts via precision layers (not `sortBy('createdAt')` which
+now contains ciphertext). The incoming line goes through the writer — restore `.nyxbak`
+(`liveBackupStore`) and JSON import — normalized via
+`shadowVault.normalizeOrderIndex()` (idempotent), because without a bucket column
+the message is saved but never appears in the query.
 
-Test baru: `localOrderKey.test.ts` (19) dan `shadowVaultOrderIndex.test.ts`
-(10, tabel palsu yang meniru indeks bucket), plus `vaultSeqPersistence.test.ts`
-yang fake-nya diperbaiki agar benar-benar menyaring per kunci (sebelumnya
-mengembalikan seluruh tabel) dan menguji jalur perbaikan baris lama.
-Verifikasi: `tsc` 0, `vitest` **414/414** (52 file), build web exit 0.
+New tests: `localOrderKey.test.ts` (19) and `shadowVaultOrderIndex.test.ts`
+(10, fake table imitating bucket index), plus `vaultSeqPersistence.test.ts`
+the fake one was fixed to actually filter per key (previously
+restore the entire table) and test the old row repair path.
+Verification: `tsc` 0, `vitest` **414/414** (52 files), build web exit 0.
 
-**Langkah 3 — kolom struktur di-seal di tempat.** `senderId`, `repliedToId`,
-`isViewOnce`, `isDeletedLocal`, `expiresAt` (ms) dan `Conversation.isGroup` kini
-disimpan sebagai envelope `ENC1:` **di kolom yang sama** (pola `seq`), lewat
-`sealLocalText`/`sealLocalFlag` + pembacanya (`openLocalText`/`openLocalFlag`,
-toleran baris plaintext lama). Dexie **v10** melepas indeks yang jadi tak
-berguna: `messages.senderId`, `messages.isDeletedLocal`, `conversations.isGroup`
-(tidak ada satu pun klausa query yang memakainya).
+**Step 3 — structural columns are sealed in place.** `senderId`, `repliedToId`,
+`isViewOnce`, `isDeletedLocal`, `expiresAt` (ms) and `Conversation.isGroup` now
+saved as envelope `ENC1:` **in the same column** (pattern `seq`), via
+`sealLocalText`/`sealLocalFlag` + reader (`openLocalText`/`openLocalFlag`,
+tolerant of long plaintext lines). Dexie **v10** removes the index so it doesn't
+useful: `messages.senderId`, `messages.isDeletedLocal`, `conversations.isGroup`
+(none of the query clauses use it).
 
-Dua jebakan yang ikut ditutup dan dikunci test:
-- Nilai ter-seal **selalu truthy**, jadi pembaca yang dulu menulis
-  `if (row.isViewOnce || row.isDeletedLocal)` (mis. `messageSearch`) harus
-  membukanya dulu — kalau tidak, seluruh hasil pencarian akan ter-skip.
-- `expiresAt` yang sudah berupa envelope **tidak boleh** diurai `Date.parse`:
-  jalur tulis ulang sekarang mempertahankan baris lama apa adanya
-  (`readExpiresAt` untuk membaca; tanpa itu expiry pesan hilang saat tombol
-  status/unsend menyentuh baris itu).
+Two traps that are included in the test are closed and locked:
+- Sealed value **always truthy**, so readers write first
+  `if (row.isViewOnce || row.isDeletedLocal)` (e.g. `messageSearch`) must be
+  open it first — otherwise, all search results will be skipped.
+- `expiresAt` which is already an envelope **cannot** be parsed `Date.parse`:
+  the rewrite path now keeps the old rows as they are
+  (`readExpiresAt` to read; without it the expiry message is lost when the button
+  status/unsend hits that line).
 
-`status` sengaja tidak ikut: tidak ada jalur tulis yang menyimpannya, jadi
-menyegelnya tidak menambah privasi apa pun.
+`status` is intentionally left out: there's no write path to save it, so
+sealing it doesn't add any privacy.
 
-Verifikasi: `tsc` 0, `vitest` **427/427** (53 file), build web exit 0;
-`shadowVaultOrderIndex.test.ts` bertambah jadi 14 test (round-trip kolom
-ter-seal, kompatibilitas baris lama, expiry, `isGroup`).
+Verification: `tsc` 0, `vitest` **427/427** (53 files), build web exit 0;
+`shadowVaultOrderIndex.test.ts` increases to 14 tests (round-trip column
+sealed, old line compatibility, expiry, `isGroup`).
 
-**Semantik Dexie kini benar-benar diuji, bukan diasumsikan.**
-`dexieMigration.test.ts` (9 test, devDependency baru `fake-indexeddb`) membangun
-dulu DB versi-1 berisi baris lama (indeks `[conversationId+createdAt]`, kolom
-plaintext), lalu membukanya dengan skema aplikasi: upgrade v1→v9 mengisi
-`orderBucketMs` untuk semua baris, indeks `[conversationId+orderBucketMs]`
-terisi dan bisa di-range-scan (`.equals([conv, bucket])` dan
-`.between(min,max).reverse().limit(1)`), v10 benar-benar menghapus indeks
-`senderId`/`isDeletedLocal`/`conversations.isGroup`, dan pembaca/writer vault
-berjalan di atas IndexedDB nyata (termasuk round-trip konten + kolom ter-seal
-serta `normalizeOrderIndex` untuk baris hasil restore).
+**Dexie semantics are now actually tested, not assumed.**
+`dexieMigration.test.ts` (9 tests, new devDependency `fake-indexeddb`) build
+Previously DB version-1 contained old rows (index `[conversationId+createdAt]`, columns
+plaintext), then open it with the application scheme: upgrade v1→v9 fill
+`orderBucketMs` for all rows, index `[conversationId+orderBucketMs]`
+filled and can be range-scanned (`.equals([conv, bucket])` and
+`.between(min,max).reverse().limit(1)`), v10 completely removes the index
+`senderId`/`isDeletedLocal`/`conversations.isGroup`, and vault reader/writer
+running on top of real IndexedDB (including content round-trip + sealed columns
+and `normalizeOrderIndex` for the restore result line).
 
-**Belum diverifikasi:** E2E browser (UI chat scroll-back, upgrade pada profil
-pengguna nyata). Catatan test: stub `crypto-worker-proxy` tidak aman untuk
-dekripsi **konkuren** di lingkungan test, jadi asersi yang butuh dekripsi
-dijalankan berurutan (kode produksi tetap `Promise.all`).
+**Unverified:** E2E browser (UI chat scroll-back, upgrade on profile
+real users). Test note: stub `crypto-worker-proxy` is not safe for
+decryption is **concurrent** in the test environment, so assertions require decryption
+executed sequentially (fixed production code `Promise.all`).
 
 ## 🧹 WS-G(7) dedup helper E2E (2026-10-12)
 
-`web/e2e/helpers/registration.ts` jadi satu-satunya sumber helper onboarding.
-Sebelumnya `registerUser` disalin di **6 spec** dan salinannya sudah menyimpang:
-`settings.spec` butuh langkah skip biometric lebih dulu, varian itu kini
-eksplisit sebagai `registerUserViaBiometric`. Ikut dipindah: probe WebTransport
-(dulu `supportsWebTransport` di `regression.spec` **dan** `webTransportSupported`
-di `transport.spec`, plus satu evaluasi inline di `chat.spec`), lalu blok
-"cari peer → buka chat → kirim → peer menerima" yang disalin di `chat.spec` dan
-`transport.spec` (×2) menjadi `openDirectChatWith` / `sendChatMessage` /
+`web/e2e/helpers/registration.ts` is the only source of onboarding helper.
+Previously `registerUser` was copied in **6 spec** and the copy has deviated:
+`settings.spec` requires the skip biometric step first, that variant now
+explicit as `registerUserViaBiometric`. Also moved: WebTransport probe
+(was `supportsWebTransport` in `regression.spec` **and** `webTransportSupported`
+at `transport.spec`, plus one inline evaluation at `chat.spec`), then block
+"search peer → open chat → send → peer receive" copied in `chat.spec` and
+`transport.spec` (×2) becomes `openDirectChatWith` / `sendChatMessage` /
 `expectPeerReceivesMessage`.
 
-Semantik tiap spec dipertahankan secara sengaja: `supportsWebTransport` default
-mengevaluasi tanpa navigasi (perilaku lama `chat`/`transport`), `regression.spec`
-memakai `{ navigateToAppOrigin: true }` (cek harus setelah mendarat di origin app
-karena di about:blank `isSecureContext` bisa `false`); asersi kemunculan bubble
-dan pengukuran latency tetap di spec agar toleransi timeout tidak bergeser.
+The semantics of each spec are intentionally preserved: default `supportsWebTransport`
+evaluating without navigation (old behavior `chat`/`transport`), `regression.spec`
+using `{ navigateToAppOrigin: true }` (check must be after landing on the origin app
+because in about:blank `isSecureContext` can be `false`); bubble emergence assertion
+and latency measurements remain on spec so that timeout tolerance does not shift.
 
-Verifikasi: web `tsc` 0, `vitest` **385/385** (50 file), `playwright test --list`
-22 test / 7 file. **Tidak dijalankan:** suite E2E-nya sendiri — Postgres lokal di
-mesin ini tidak punya role `nyx_user`/db `nyx_app` sehingga `e2e/global.setup.ts`
-gagal di langkah reset sebelum spec berjalan (kondisi lingkungan, bukan
-perubahan ini); Redis dev sudah dihidupkan untuk percobaan tersebut.
+Verification: web `tsc` 0, `vitest` **385/385** (50 files), `playwright test --list`
+22 tests / 7 files. **Not running:** its own E2E suite — local Postgres on
+This machine does not have the role `nyx_user`/db `nyx_app` so `e2e/global.setup.ts`
+failed at the reset step before the spec ran (environmental conditions, not
+this change); Redis dev was turned on for the experiment.
 
 ## 🛡️ WS-E(1) coturn + WS-I username links + WS-H guard registrasi (2026-10-12)
 
-Tindak lanjut audit kode terhadap `docs/30` (item yang belum).
+Follow up code audit against `docs/30` (items that have not yet been completed).
 
-**WS-E(1) — coturn self-host jadi primer.** `GET /api/keys/turn` sekarang
-menerbitkan kredensial TURN **time-limited** (HMAC-SHA1, konvensi coturn
-`use-auth-secret`) dari `TURN_URLS` + `TURN_STATIC_AUTH_SECRET` (TTL default
-600 s). Username memakai `identityTag(userId)` — **bukan** userId — sehingga log
-coturn tidak memetakan sesi call ke akun (`docs/28`). Cloudflare TURN turun jadi
-cadangan; STUN pihak ketiga tetap tidak dipakai. Logika murni di
-`server/src/utils/turnCredentials.ts` + `tests/turnCredentials.test.ts` (7 test,
-klok disuntik).
+**WS-E(1) — coturn self-host becomes primary.** `GET /api/keys/turn` now issues
+**time-limited** TURN credentials (HMAC-SHA1, coturn convention `use-auth-secret`)
+from `TURN_URLS` + `TURN_STATIC_AUTH_SECRET` (default TTL 600 s). Username uses
+`identityTag(userId)` — **not** userId — so it logs coturn does not map call
+sessions to accounts (`docs/28`). Cloudflare TURN down so backups; Third party
+STUN remains unused. Pure logic in `server/src/utils/turnCredentials.ts` +
+`tests/turnCredentials.test.ts` (7 tests, when injected).
 
-**WS-I — link pendek `/u/<hashId>`.** Route baru (di dalam `ProtectedRoute`)
-`/u/:hashId` meneruskan hashId ke alur `/connect` yang sudah ada (pencocokan
-persis via `/api/users/search`, tanpa enumerasi). Validasi bentuk sama dengan
-server (`43` base64url | `64` hex) di `web/src/utils/usernameLink.ts` +
+**WS-I — short link `/u/<hashId>`.** New route (inside `ProtectedRoute`)
+`/u/:hashId` passes hashId to existing flow `/connect` (matching
+exactly via `/api/users/search`, without enumeration). Form validation equals
+server (`43` base64url | `64` hex) in `web/src/utils/usernameLink.ts` +
 `usernameLink.test.ts` (5 test).
 
-**WS-H — guard burst registrasi tanpa PII (sebagian).**
-`server/src/utils/registrationGuard.ts`: kuota per **sumber** (IP di-HMAC dengan
-pepper — IP mentah tidak pernah disimpan) dan per **instalasi**
-(`deviceInstallationTag`), counter Redis `INCR`+`EXPIRE` atomik, fail-open saat
-Redis error. Wiring di `auth.ts` register lewat env
-`ABUSE_REGISTRATION_GUARD=on` (default off = no-op, rollback tanpa deploy
-logika). 5 test (`registrationGuard.test.ts`). **Belum:** kuota per-hash-ASN
-(repo tidak punya sumber data ASN), WebAuthn attestation akun baru, drill
+**WS-H — guard burst registration without PII (partial).**
+`server/src/utils/registrationGuard.ts`: quota per **source** (IP HMACized with
+pepper — raw IP is never saved) and per **installation**
+(`deviceInstallationTag`), Redis counter `INCR`+`EXPIRE` atomic, fail-open when
+Redis error. Wiring in `auth.ts` register via env
+`ABUSE_REGISTRATION_GUARD=on` (default off = no-op, rollback without deploy
+logic). 5 tests (`registrationGuard.test.ts`). **Not yet:** per-hash-ASN quota
+(repo has no ASN data source), WebAuthn new account attestation, drill
 false-positive NAT.
 
-**WS-G(4) sebagian — test perilaku endpoint.** Dua jalur dipindah ke util yang
-diuji dengan klien Prisma palsu:
+**WS-G(4) partial — test endpoint behavior.** Two paths are moved to the util
+tested with fake Prisma client:
 - `server/src/utils/sessionRevocation.ts` (+ `sessionRevocation.test.ts`, 3 test):
-  `DELETE /api/sessions/:jti` — jti milik user lain → 404 tanpa mutasi, revokasi
-  seluruh family, blacklist hanya JTI belum kedaluwarsa.
+`DELETE /api/sessions/:jti` — jti belonging to another user → 404 no mutation, revocation
+  whole family, blacklist only JTI has not expired.
 - `server/src/utils/keyBundle.ts` (+ `keyBundle.test.ts`, 5 test): pemetaan
-  perangkat → bundle yang dulu **disalin 3×** di `keys.ts` (Buffer/Uint8Array/
-  string → base64url, `null` tetap `null`, bundle publik tanpa signed pre-key).
+device → bundle that was **copied 3×** in `keys.ts` (Buffer/Uint8Array/
+  string → base64url, `null` remains `null`, public bundle without signed pre-key).
 
-Verifikasi: server `tsc` 0 & `npm test` **283/283** (+20); web `tsc` 0 &
-`vitest` **385/385** (50 file); `pnpm -r run build` selesai. **Belum dijalankan:**
-E2E call chrome dengan coturn, dan drill produksi.
+Verification: server `tsc` 0 & `npm test` **283/283** (+20); web `tsc` 0 &
+`vitest` **385/385** (50 files); `pnpm -r run build` is complete. **Not yet executed:**
+E2E call chrome with coturn, and drill production.
 
-**Ditahan (butuh keputusan):** WS-F (seal kolom sorting lokal — `docs/30` §30.20
-menyatakan ini bukan tambalan; menyegel kolom jalur-panas tanpa mengubah semua
-pembaca akan merusak sorting/paginasi). WS-G(7) (dedup helper E2E) yang tadinya
-ikut ditahan sudah dikerjakan di entri di atas.
+**Hold (requires decision):** WS-F (local sort column seal — `docs/30` §30.20
+states this is not a patch; sealing the hot-path column without changing everything
+readers will damage sorting/pagination). WS-G(7) (dedup helper E2E) which was
+also being detained has been done in the entry above.
 
-## 📥 UI restore berkas `.nyxbak` manual (2026-10-12)
+## 📥 UI restore file `.nyxbak` manually (2026-10-12)
 
-Menutup batasan fase 4: jalur berkas manual kini punya UI, tidak hanya
+Closing phase 4 limitations: manual file path now has a UI, not only
 `migration:*` (`docs/31` §31.6c).
 
-- `web/src/components/BackupRestoreModal.tsx` — pemilih berkas `.nyxbak` +
-  prompt recovery phrase, dibuka dari tombol "Restore from .nyxbak File" di
-  modul Data pada `SettingsPage`.
-- Urutan defensif: `readBackupFile` memvalidasi header **sebelum** phrase
-  disentuh (berkas asing/terpotong tidak memicu KDF 128 MB) →
-  `openFramedBackupWithPhrase` (progres per frame) → hapus `deviceId` + bersihkan
-  `identityKeys` (bootstrap identitas baru, konsisten dengan "Import Vault") →
-  reload. Tombol non-aktif sampai berkas **dan** phrase terisi; phrase dinormalkan
+- `web/src/components/BackupRestoreModal.tsx` — file selector `.nyxbak` +
+  prompt recovery phrase, opened from the "Restore from .nyxbak File" button in
+  Data module on `SettingsPage`.
+- Defensive sequence: `readBackupFile` validates header **before** phrase
+  touched (foreign/truncated files do not trigger KDF 128 MB) →
+`openFramedBackupWithPhrase` (progress per frame) → clear `deviceId` + clear
+`identityKeys` (bootstrap new identity, consistent with “Import Vault”) →
+  reload. The button is inactive until the **and** phrase file is filled in; phrases are normalized
   (`trim` + `lowercase`).
-- i18n: `modals:backup_restore.*` (14 key) + `settings:data.restore_backup` di
-  keempat bahasa (en/id/es/pt-BR).
-- Test baru `src/components/__tests__/backupRestoreModal.test.tsx` (4 test):
-  berkas asing ditolak tanpa memanggil restore, tombol non-aktif sampai lengkap,
-  byte arsip & phrase dinormalkan diteruskan, phrase salah → error tanpa klaim
+- i18n: `modals:backup_restore.*` (14 key) + `settings:data.restore_backup` in
+four languages ​​(en/id/es/pt-BR).
+- New test `src/components/__tests__/backupRestoreModal.test.tsx` (4 tests):
+  foreign files are rejected without calling restore, the button is inactive until complete,
+  archive bytes & normalized phrase forwarded, wrong phrase → error without claim
   sukses.
 
-Verifikasi: web `tsc --noEmit` 0 & `vitest` **380 test** (49 file);
-`pnpm --filter nyx-web run build` exit 0; `oxlint` file baru 0 error/0 warning.
+Verification: web `tsc --noEmit` 0 & `vitest` **380 tests** (49 files);
+`pnpm --filter nyx-web run build` exit 0; `oxlint` new files 0 errors/0 warnings.
 
-## 📊 WS-C fase 5 — Benchmark backup 10k pesan (2026-10-12)
+## 📊 WS-C phase 5 — 10k message backup benchmark (2026-10-12)
 
-Klaim "format ber-frame muat untuk 10k pesan" sekarang menjadi **angka terukur**,
-bukan asumsi (`docs/31` §31.6d, gate `docs/30` §30.7):
+The claim "framed format fits 10k messages" is now a **measurable number**,
+not an assumption (`docs/31` §31.6d, gate `docs/30` §30.7):
 
-- `web/src/lib/backupBench.ts` — harness: fixture deterministik (LCG, tanpa
-  `Math.random`) berisi 10 000 pesan + kunci pesan, `runBackupBenchmark` mengukur
-  waktu + puncak heap/RSS export/import (sampling `process.memoryUsage()` tiap
-  10 ms), verifikasi integritas per tabel (`countsEqual`, tidak peduli urutan
-  frame karena `scramble` default), dan `formatBackupBenchmark` untuk laporan.
-- Script `pnpm --filter nyx-web run bench:backup` menjalankan benchmark penuh;
-  suite normal hanya menjalankan bench 200 pesan (cepat, tetap menguji
-  integritas). Ambang gate longgar ada di `BACKUP_BENCH_BUDGET`.
-- **Hasil (dev, Linux, Node 26, satu proses, `chunkBytes` 64 KB; rentang dua
-  eksekusi, variasi ≈ ±10 %):** 10 000 pesan → **20 272 catatan**, arsip
+- `web/src/lib/backupBench.ts` — harness: deterministic fixture (LCG, no
+  `Math.random`) contains 10 000 messages + message key, `runBackupBenchmark` measures
+  time + peak heap/RSS export/import (sampling `process.memoryUsage()` each
+  10 ms), verify integrity per table (`countsEqual`, no matter order
+  frame due to default `scramble`), and `formatBackupBenchmark` for reports.
+- Script `pnpm --filter nyx-web run bench:backup` runs full benchmark;
+  normal suite just runs a bench of 200 messages (fast, keep testing
+  integrity). The loose gate threshold is at `BACKUP_BENCH_BUDGET`.
+- **Result (dev, Linux, Node 26, one process, `chunkBytes` 64 KB; range two
+  execution, variation ≈ ±10 %):** 10 000 messages → **20 272 records**, archive
   **4.62 MB / 79 frame**; **export 1.34–1.51 s** (puncak heap ~147 MB, RSS
   ~296 MB), **restore 0.62–0.77 s** (puncak heap ~147 MB, RSS ~312 MB);
   integritas `OK`.
-- Batasan yang dicatat eksplisit: **I/O IndexedDB tidak diukur** (store in-memory
-  → angka adalah batas bawah kripto + serialisasi); puncak memori hanya sampel
-  10 ms; `restoreFramedBackup` masih menahan seluruh catatan di memori sebelum
-  satu transaksi tulis.
+- Explicit noted limitations: **IndexedDB I/O is not metered** (in-memory store
+  → number is the lower bound of crypto + serialization); memory peaks are only samples
+  10ms; `restoreFramedBackup` still holds all previous records in memory
+one write transaction.
 
-Verifikasi: web `tsc --noEmit` 0 & `vitest` **376 test** (3 baru di
-`backupBench.test.ts`); benchmark 10k lulus gate di mesin ini.
+Verification: web `tsc --noEmit` 0 & `vitest` **376 tests** (3 new in
+`backupBench.test.ts`); 10k benchmark passed the gate on this machine.
 
-## 🔐 WS-C fase 4 — Restore `.nyxbak` di perangkat pengganti (2026-10-12)
+## 🔐 WS-C phase 4 — Restore `.nyxbak` on replacement device (2026-10-12)
 
-Migrasi perangkat (`migration:*`) sekarang memindahkan **arsip backup ber-frame**
-(`docs/31` §31.6c), bukan lagi JSON vault tunggal + AES-GCM:
+Device migration (`migration:*`) now moves **framed backup archives**
+(`docs/31` §31.6c), no longer single vault JSON + AES-GCM:
 
-- `web/src/lib/backupRestore.ts` — lem antara `backupFormat`/`backupPayload` dan
+- `web/src/lib/backupRestore.ts` — glue between `backupFormat`/`backupPayload` and
   Dexie: `createFramedBackup`, `restoreFramedBackup` (progres **per frame**),
-  `openFramedBackupWithPhrase` (jalur berkas manual lewat recovery phrase),
-  adapter `readTablesFromDexie`/`writeTablesToDexie` (satu transaksi `rw`,
-  `clear()` → `bulkPut()`), `liveBackupStore()` (impor `./db` dinamis sehingga
-  modul aman diuji tanpa IndexedDB), dan `formatBackupSize`.
-- `backupPayload.ts`: `readBackupChunk(frame, codec)` diekstrak dari
-  `readBackupChunks` (satu implementasi validasi) agar restore bisa melaporkan
-  progres per frame tanpa menduplikasi parser.
-- `MigrationSendPage` membangun arsip pada tahap prefetch (kunci acak 32 byte
-  diseal ke kunci publik penerima via QR); `MigrationReceivePage` merakit ulang
-  chunk, membuka seal, dan memulihkan per frame dengan progres 0–100 %.
-- **Perbaikan nyata:** chunk migrasi kini dikirim sebagai **base64**, bukan
-  `ArrayBuffer`. Transport men-serialize payload dengan `JSON.stringify`, jadi
-  `ArrayBuffer` yang dikirim apa adanya menjadi `{}` dan chunk penerima (yang
-  mengharapkan base64) tidak akan pernah cocok.
+`openFramedBackupWithPhrase` (manual file path via recovery phrase),
+adapter `readTablesFromDexie`/`writeTablesToDexie` (one transaction `rw`,
+`clear()` → `bulkPut()`), `liveBackupStore()` (import dynamic `./db` so
+  safe module tested without IndexedDB), and `formatBackupSize`.
+- `backupPayload.ts`: `readBackupChunk(frame, codec)` extracted from
+  `readBackupChunks` (one validation implementation) so that restore can report
+  progress per frame without duplicating the parser.
+- `MigrationSendPage` builds archive at prefetch stage (random key 32 bytes
+  sealed to the recipient's public key via QR); `MigrationReceivePage` reassemble
+  chunk, unseal, and recover per frame with 0–100 % progress.
+- **Noticeable fix:** migration chunks are now sent as **base64** instead
+  `ArrayBuffer`. Transport serializes the payload with `JSON.stringify`, so
+  `ArrayBuffer` sent as is becomes `{}` and the receiving chunk (which
+  expect base64) will never match.
 
-Verifikasi: web `tsc --noEmit` 0 & `vitest` **373/373** (10 test baru
+Verification: web `tsc --noEmit` 0 & `vitest` **373/373** (10 new tests
 `backupRestore.test.ts`, kripto sungguhan + Dexie palsu); `pnpm -r run build`
-selesai (shared/server/web/marketing + postbuild). **Belum dijalankan di sini:**
+done (shared/server/web/marketing + postbuild). **Not yet run here:**
 E2E WebTransport (butuh Postgres + Redis + sidecar + Chrome full build).
 
-## 🧹 Purge Legacy (data lama v1 + toleransi at-rest) (2026-10-10)
+## 🧹 Purge Legacy (old data v1 + at-rest tolerance) (2026-10-10)
 
-DB sudah direset (2026-09) dan tidak ada klien/data v1 tersisa, jadi seluruh
-jalur kompatibilitas-pra-perubahan dihapus — bukan sekadar dibiarkan.
+The DB has been reset (2026-09) and there are no v1 clients/data left, so that's all
+the pre-change-compatibility path is removed — not simply left.
 
-**Server — toleransi at-rest dihapus.** `credentialTokenMatches` hanya menerima
-nilai tersimpan ber-hash (cabang plaintext dibuang); `sealedLookupCandidates`
+**Server — at-rest tolerance removed.** `credentialTokenMatches` receive only
+stored values are hashed (plaintext branches are discarded); `sealedLookupCandidates`
 (tenant API key) & `routingCandidates`/`resolveRoutingUser` (routing identity,
-Story/Block tag) mengembalikan/menerima bentuk ter-seal saja; `resolveRepliedToId`
-tidak lagi meloloskan plaintext; admin capability `adminSecretHash` NULL = **fail
-closed** (bukan bypass grup pra-26.9); kursor pesan `parseMessageCursor` menolak
-ISO date (hanya `seq`); mapper tak lagi memetakan `seq 0` sebagai legacy. Schema
-`Story.authorTag` + `BlockedUser.blockerTag/blockedTag` jadi **NOT NULL**.
+Story/Block tag) returns/accepts sealed form only; `resolveRepliedToId`
+no longer passes plaintext; admin capability `adminSecretHash` NULL = **fail
+closed** (not pre-26.9 group bypass); message cursor `parseMessageCursor` refused
+ISO date (only `seq`); mapper no longer maps `seq 0` as legacy. Schema
+`Story.authorTag` + `BlockedUser.blockerTag/blockedTag` becomes **NOT NULL**.
 
-**Satu pembalikan yang disengaja:** `identifierLookupCandidates` tetap
-`[ter-pepper, nilai kiriman]` karena kandidat kedua bukan toleransi baris lama —
-ia melayani **echo klien** (server mengembalikan `usernameHash` ter-pepper, link
-berbagi profil `connect?u=` mengirimnya balik ke pencarian). Meniadakannya
-mematikan pencarian hash-ID → dikembalikan + diuji.
+**One intentional reversal:** `identifierLookupCandidates` remains `[peppered, submitted value]` because the second candidate is not the old row tolerance — it serves **client
+echo** (server returns peppered `usernameHash`, link sharing profile `connect?u=` sends
+it back to search). Removing it would turn off hash-ID lookup → restored + tested.
 
-**Web — grup v1 (protokol) dihapus.** `encryptGroupMetadata` tidak lagi menulis
-metadata v1 (rantai) dan `decryptGroupMetadata` tidak lagi membacanya; envelope
-distribusi sender key hanya v2 (pack v1 36-byte & v0 32-byte ditolak); wrapper
-pesan memakai `chainId` eksplisit (fallback prefix CK dihapus) dan SELALU
-pseudonym (fallback `?? userId` dihapus); `groupEra`/`keychainDb` hanya merutekan
-via `chainId` (alias keyId dihapus); `amIGroupAdmin` fail-closed tanpa roster v3;
-auto-heal grup tidak lagi jatuh ke userId pengirim.
+**Web — group v1 (protocol) removed.** `encryptGroupMetadata` no longer writes
+metadata v1 (chain) and `decryptGroupMetadata` no longer read it; envelope
+sender key distribution is v2 only (pack v1 36-byte & v0 32-byte rejected); wrapper
+messages use explicit `chainId` (CK prefix fallback removed) and ALWAYS
+pseudonym (fallback `?? userId` removed); `groupEra`/`keychainDb` routing only
+via `chainId` (aka keyId removed); `amIGroupAdmin` fail-closed without roster v3;
+group auto-heal no longer falls to the sender's userId.
 
-Verifikasi: server `tsc --noEmit` 0 & `npm test` **215/215**; web `tsc -b` 0 &
-`vitest` **289/289**. **Belum dijalankan di sini:** E2E WebTransport/kripto
+Verification: server `tsc --noEmit` 0 & `npm test` **215/215**; web `tsc -b` 0 &
+`vitest` **289/289**. **Not yet run here:** E2E WebTransport/crypto
 (butuh Postgres + Redis + sidecar).
 
 ## 🔒 Tier 4 — Identitas Pengirim & Field At-Rest (2026-10-09)
 
-Tindak lanjut audit dump: **semua kebocoran identitas yang tersisa ditutup**,
-termasuk fallback pseudonym dan field yang tersimpan di dalam blob metadata.
+Dump audit follow-up: **all remaining identity leaks closed**,
+including pseudonym fallbacks and fields stored in metadata blobs.
 
-**1. `Message.senderId` tidak lagi bisa memuat userId asli.** Fallback
-`senderPseudonym ?? userId` dihapus; kini pseudonym klien dipakai apa adanya dan
-selain itu userId disimpan **TER-SEAL** (AEAD deterministik, `utils/senderIdentity.ts`).
+**1. `Message.senderId` can no longer load the original userId.** Fallback
+`senderPseudonym ?? userId` deleted; now the client's pseudonym is used as is and
+additionally the userId is stored **TER-SEAL** (deterministic AEAD, `utils/senderIdentity.ts`).
 Enam jalur baca (otorisasi unsend, view-once, receipt tunggal & batch,
-`message:deleted`, mapper) membuka nilai itu sebelum membandingkan/mengirim — jadi
-perilaku klien tidak berubah, tetapi dump tidak lagi menampilkan pengirim.
-Nilai kiriman klien berbentuk UUID (klien lama) ditolak dan diganti identitas
-pengirim yang terautentikasi.
+`message:deleted`, mapper) unwraps that value before comparing/sending — so
+the client behavior does not change, but the dump no longer displays the sender.
+The value sent by the client in the form of UUID (old client) is rejected and the identity is changed
+authenticated sender.
 
-**2. Wrapper metadata v2 tidak lagi membawa `senderId`.** Reader v2 merutekan
-lewat `chainId` + `senderDeviceKey` dan memverifikasi tanda tangan hanya atas
-byte `ct`, jadi field itu murni kebocoran. Klien berhenti menulisnya dan server
-menyaringnya (`utils/groupMetadataBlob.ts`) di `POST /api/conversations`,
-`PUT /:id/details`, dan `metadata:updated` — blob v1 legacy dibiarkan utuh.
+**2. Metadata wrapper v2 no longer carries `senderId`.** Reader v2 routes
+pass `chainId` + `senderDeviceKey` and verify the signature only above
+byte `ct`, so the field is a pure leak. The client stops writing to it and the server
+filter it (`utils/groupMetadataBlob.ts`) in `POST /api/conversations`,
+`PUT /:id/details`, and `metadata:updated` — legacy v1 blobs are left intact.
 
-**3. Device id di pesan SYSTEM disegel.** 19 baris `GROUP_KEY` menyimpan
-`targetDeviceKey` = `Device.id` apa adanya (temuan analis eksternal); kini
-disegel at-rest dan dibuka saat relay/catch-up. `senderDeviceKey`/`senderSigningKey`
-tetap plaintext karena keduanya kunci publik yang memang dibagikan ke anggota grup.
+**3. Device id in SYSTEM message is sealed.** 19 lines `GROUP_KEY` save
+`targetDeviceKey` = `Device.id` as is (external analyst findings); now
+sealed at-rest and opened during relay/catch-up. `senderDeviceKey`/`senderSigningKey`
+remain plaintext because they are both public keys that are shared with group members.
 
-**4. `Message.sessionId` disegel**, dan **`Conversation.createdAt` dipotong 15 menit**
-(paritas B3) di kedua jalur pembuatan (REST + engine).
+**4. `Message.sessionId` is sealed**, and **`Conversation.createdAt` is cut 15 minutes**
+(B3 parity) on both build paths (REST + engine).
 
-**5. Redis bersih dari userId.** Lima keluarga key yang masih menyematkan
+**5. Redis clean of userId.** Five key families still embedded
 identitas asli (`rl:story-view`, `rl:contact-bundle`, `rl:powverify`, `otpkq`,
-`sandbox:newchat`) kini memakai `identityTag()` (HMAC pepper, deterministik →
-counter tetap idempoten).
+`sandbox:newchat`) now uses `identityTag()` (HMAC pepper, deterministic →
+counter remains idempotent).
 
-**6. Klien selalu mengirim pseudonym.** `ensureMyPseudonym()` menghidrasi peta
-pseudonym dari metadata v2/v3 saat store belum memilikinya (penyebab utama
-fallback userId sebelumnya) dan `resolveSenderIdentityForGroup()` memastikan grup
-v2/v3 tidak pernah jatuh ke userId.
+**6. The client always sends a pseudonym.** `ensureMyPseudonym()` hydrates the map
+pseudonym of v2/v3 metadata when the store doesn't have it yet (root cause
+previous fallback userId) and `resolveSenderIdentityForGroup()` ensure the group
+v2/v3 never falls to userId.
 
-Verifikasi: server `tsc` 0 & `npm test` **215/215** (+20 `senderIdentity`), web
-`tsc -b` 0, `vitest` **291/291** (+5), `vite build` 0, dan **live check di DB
-nyata**: baris ditulis lewat helper produksi → `pg_dump --data-only` → 7/7
-pemeriksaan pada byte tersimpan LULUS (termasuk positif-kontrol) → baris temp
-dihapus (DB kembali 39 pesan/3 percakapan/3 device).
+Verification: server `tsc` 0 & `npm test` **215/215** (+20 `senderIdentity`), web
+`tsc -b` 0, `vitest` **291/291** (+5), `vite build` 0, and **live check in DB
+real**: row written via production helper → `pg_dump --data-only` → 7/7
+check on stored bytes PASS (including positive-control) → temp line
+deleted (DB returned 39 messages/3 conversations/3 devices).
 
-## 🔍 Audit DB & Dump Nyata (2026-10-09)
+## 🔍 DB Audit & Real Dump (2026-10-09)
 
-Audit relasi/graph + kondisi zero-knowledge pada DB pengembangan nyata (`psql`)
-dan pada `pg_dump` yang di-restore ke schema scratch.
+Relationship/graph audit + zero-knowledge condition on real development DB (`psql`)
+and on `pg_dump` which was restored to schema scratch.
 
-**Bug guardrail dump simulator (diperbaiki).** `parseCopySections` memakai pola
-terminator `\n\.`, sehingga untuk tabel KOSONG (dump `FROM stdin;` langsung diikuti
-`\.`) body-nya menelan blok tabel berikutnya: di dump nyata **seluruh tabel
-`Message` (39 baris) tidak pernah diaudit** dan laporan tetap hijau. Selain itu
-target reply-edge memakai nama field Prisma (`repliedToId`) alih-alih nama kolom DB
-(`replied_to_id`), jadi pemeriksaannya vakum. Ketiga hal diperbaiki: terminator
-di-anchor ke awal baris, target memakai nama kolom DB, dan ditambah guard
-anti-vakum (`hasColumn` → kolom tidak ada = GAGAL, bukan lulus). Dengan rahasia
-nyata, audit dump kini GAGAL (exit 1) dan menunjuk tepat `Message.senderId`
-(6 identitas bocor); `Message.deleteSecret` ikut teraudit (0 → 18 nilai).
-Test `dumpAudit` 9 → 12 (3 regresi baru: tabel kosong, kebocoran setelah tabel
-kosong, dan kolom hilang).
+**Guardrail dump simulator bug (fixed).** `parseCopySections` uses pattern
+terminator `\n\.`, so for EMPTY tables (dump `FROM stdin;` is immediately followed
+`\.`) its body swallows the next table block: in a real dump **the entire table
+`Message` (39 rows) was never audited** and the report remains green. Apart from that
+the reply-edge target uses the Prisma field name (`repliedToId`) instead of the DB column name
+(`replied_to_id`), so the check is vacuum. Third thing fixed: terminator
+anchored to the beginning of the row, the target uses the DB column name, and a guard is added
+anti-vacuum (`hasColumn` → column missing = FAIL, not pass). With secrets
+real, the audit dump now FAILS (exit 1) and points exactly to `Message.senderId`
+(6 identities leaked); `Message.deleteSecret` is also audited (0 → 18 values).
+Test `dumpAudit` 9 → 12 (3 new regressions: empty table, leak after table
+empty, and columns are missing).
 
-**Temuan yang belum diperbaiki (dicatat di docs/28):** `Message.senderId` memuat
-userId asli pada 6/30 pesan grup (jalur fallback `senderPseudonym ?? userId`),
-dan `Conversation.encryptedMetadata` memuat `senderId` = userId asli pembuat grup.
-Empat keluarga key Redis juga masih menyematkan userId asli (rate-limit story view,
+**Unfixed findings (noted in docs/28):** `Message.senderId` loads
+original userId on 6/30 group messages (fallback path `senderPseudonym ?? userId`),
+and `Conversation.encryptedMetadata` contains `senderId` = the original userId of the group creator.
+The four Redis key families also still embed the original userId (rate-limit story view,
 contact bundle, powverify, kuota OTPK, sandbox newchat).
 
-Verifikasi: server `tsc --noEmit` 0, server `npm test` **195/195**.
+Verification: server `tsc --noEmit` 0, server `npm test` **195/195**.
 
-## 🐞 Perbaikan Bug Runtime dari E2E Manual (2026-10-09)
+## 🐞 Runtime Bug Fix from E2E Manual (2026-10-09)
 
-Audit log E2E manual (perpesanan 1:1 & grup berhasil didekripsi di kedua sisi)
-menemukan empat bug nyata; semuanya diperbaiki di akar masalahnya, bukan
-gejalanya.
+Manual E2E log audit (1:1 & group messaging successfully decrypted on both sides)
+discovered four apparent bugs; everything is fixed at the root of the problem, right
+the symptoms.
 
-**1. Sertifikat sidecar lokal tidak pernah dirotasi → WebTransport selalu gagal.**
-Sidecar memakai ulang `transport_cert.der` yang tersimpan tanpa memeriksa masa
-berlaku, padahal WebTransport mensyaratkan sertifikat masih valid (dan rentangnya
-≤ 14 hari). Setelah 10 hari, SETIAP koneksi ditolak Chrome
-(`QUIC_TLS_CERTIFICATE_UNKNOWN` / `Code::crypto`) dan klien diam-diam jatuh ke
-fallback WebSocket. Kini `main.rs` mem-parse DER (`x509-parser`) dan merotasi bila
-sudah kedaluwarsa, belum berlaku, rentangnya > 14 hari, atau sisa masa berlaku
-< 1 hari — lalu mencetak hash baru beserta reminder `web/.env`. Ditambah 6 unit
-test (`cargo test`) untuk tiap cabang rotasi. `web/.env`
-(`VITE_TRANSPORT_CERT_HASH`) diperbarui ke hash sertifikat baru, dan fallback WT→WSS
-di DEV kini memberi petunjuk penyebabnya.
+**1. Local sidecar certificates are never rotated → WebTransport always fails.**
+Sidecar reuses saved `transport_cert.der` without checking the time
+valid, even though WebTransport requires the certificate to still be valid (and its range
+≤ 14 days). After 10 days, EVERY connection was rejected by Chrome
+(`QUIC_TLS_CERTIFICATE_UNKNOWN` / `Code::crypto`) and the client silently falls into
+WebSocket fallback. Now `main.rs` parses DER (`x509-parser`) and rotates if
+has expired, not yet valid, the range is > 14 days, or the remaining validity period
+< 1 day — then prints a new hash along with reminder `web/.env`. Plus 6 units
+test (`cargo test`) for each rotation branch. `web/.env`
+(`VITE_TRANSPORT_CERT_HASH`) updated to the new certificate hash, and WT→WSS fallback
+DEV now provides a clue as to the cause.
 
-**2. `UserHiddenConversation` kehilangan baris keanggotaan (P2003).** Relasi FK
-`UserHiddenConversation.user` tertinggal padahal kolomnya sudah menyimpan nilai
-**ter-seal** (docs/28 D2) → setiap `create` keanggotaan gagal
-`ForeignKeyConstraintViolation` dan hanya muncul sebagai `console.warn`. Relasi FK
-dihapus dari `schema.prisma`; pembersihan saat akun dihapus / dead man's switch
-pindah ke `purgeSealedUserRows` (kini juga menghapus baris keanggotaan). Guard baru:
-`schemaPrivacy` (D2) melarang FK pada kolom ter-seal, `routingIdentity` menguji
-purge. **Perlu `prisma db push` sekali** di DB yang masih memakai schema lama.
+**2. `UserHiddenConversation` missing membership row (P2003).** FK relation
+`UserHiddenConversation.user` is lagging even though the column already has a value stored
+**sealed** (docs/28 D2) → every `create` membership fails
+`ForeignKeyConstraintViolation` and only appears as `console.warn`. FK Relations
+removed from `schema.prisma`; cleanup when account is deleted / dead man's switch
+moved to `purgeSealedUserRows` (now also removes membership row). New guard:
+`schemaPrivacy` (D2) prohibits FK on sealed columns, `routingIdentity` tests
+purge. **Need `prisma db push` once** in DBs that still use the old schema.
 
-**3. Cache pre-key tidak pernah di-invalidate.** Di `routes/keys.ts` variabel
-`identityKey` hasil destructuring `req.body` **menutupi** helper `identityKey()`
-dari `utils/redisIdentity` → `identityKey('cache:keys:…', userId)` melempar
-`TypeError` yang tertangkap `try/catch`, sehingga peer bisa menerima bundle
-pre-key basi sampai TTL 1 jam (risiko handshake E2EE gagal). Variabel di-alias
-`identityKeyB64`; guard di `redisIdentity.test.ts` mencegah terulang.
+**3. The pre-key cache is never invalidated.** In the variable `routes/keys.ts`
+`identityKey` destructuring result `req.body` **covers** helper `identityKey()`
+from `utils/redisIdentity` → `identityKey('cache:keys:…', userId)` throws
+`TypeError` is caught by `try/catch`, so the peer can receive the bundle
+stale pre-key until TTL 1 hour (risk of failed E2EE handshake). Variables are aliased
+`identityKeyB64`; guard in `redisIdentity.test.ts` prevents repetition.
 
-**4. Kontak baru tidak muncul sampai reload.** Contact store hanya di-seed di
-`loadConversations`, jadi peer yang mengirim pesan pertama (percakapan baru ala
-Opaque Mailbox, `participants` kosong) tidak masuk store — picker create grup /
-story tampak kosong sampai aplikasi di-reload. Kini pipeline pesan memanggil
-`noteDirectMessageContact` untuk setiap pesan 1:1 yang berhasil didekripsi, dan
-`conversation:new` juga men-seed kontak dari roster bila ada.
+**4. New contacts do not appear until reload.** Contact store is only seeded in
+`loadConversations`, so the peer sent the first message (new conversation ala
+Opaque Mailbox, `participants` is empty) not entered store — picker create group /
+story appears blank until the app is reloaded. Now the message pipeline calls
+`noteDirectMessageContact` for each successfully decrypted 1:1 message, and
+`conversation:new` also seeds contacts from the roster if any.
 
-Verifikasi: server `tsc` 0, `npm test` **192/192**; web `tsc -b` 0, `vitest`
-**286/286**; `cargo test` sidecar **6/6**; probe Chrome ke sidecar membuktikan
-handshake gagal saat pin basi/kedaluwarsa dan berhasil setelah rotasi. **Belum
-dijalankan:** E2E Playwright otomatis (`transport.spec.ts`/`chat.spec.ts`) dan
-`prisma db push` pada DB pengembang.
+Verification: server `tsc` 0, `npm test` **192/192**; web `tsc -b` 0, `vitest`
+**286/286**; `cargo test` sidecar **6/6**; Chrome probe into the sidecar proves
+handshake fails when pin is stale/expired and succeeds after rotation. **Not yet
+executed:** E2E Playwright auto (`transport.spec.ts`/`chat.spec.ts`) and
+`prisma db push` on the developer DB.
 
-## 🔒 Penutupan Residual DB-Dump (Tier 1.5 + D14 + 3.2) (2026-10-08)
+## 🔒 DB-Dump Residual Closure (Tier 1.5 + D14 + 3.2) (2026-10-08)
 
 Menutup sisa item traceability audit `docs/28-db-dump-threat-model.md`: residual
-Tier 1.5 (identitas yang masih plaintext), temuan **D14** (Redis + presence), dan
-**Tier 3.2** (dump simulator sebagai pembuktian).
+Tier 1.5 (identity that is still plaintext), finding **D14** (Redis + presence), and
+**Tier 3.2** (dump simulator as proof).
 
-**Presence lazy/opt-in + Redis tanpa userId asli (D14, Tier 0.7/1.5).** Redis
-persisten kini tidak lagi memuat userId asli: `utils/redisIdentity.ts` menyediakan
-`identityTag` (HMAC → keanggotaan SET `online_users` & sufiks key `active_device:*`,
-`is_migrating:*`, `cache:keys:*`, `rate_limit:*`) dan `sealIdentity` (seal
-deterministik → member SET routing `burner:room:*`, `migration:room:*`,
-`migration_owner:*`, nilai `linking_token:*`), dengan toleransi baris legacy
-`[ter-seal, apa adanya]`. Di sisi produk, presence berhenti membroadcast roster
-global: klien meminta `presence:subscribe` hanya untuk kontak yang sedang
-ditampilkan, server memvalidasi lewat daftar peer yang **diturunkan sendiri** dari
-`UserHiddenConversation` (`collectPresencePeers`), dan join/leave hanya dikirim ke
-klien yang berlangganan (`utils/presenceSubscriptions.ts`, registry in-memory).
-Event klien baru: `presence:subscribe` / `presence:sync`.
+**Presence lazy/opt-in + Redis without real userId (D14, Tier 0.7/1.5).** Redis
+persistent now no longer contains the original userId: `utils/redisIdentity.ts` provides
+`identityTag` (HMAC → SET membership `online_users` & key suffix `active_device:*`,
+`is_migrating:*`, `cache:keys:*`, `rate_limit:*`) and `sealIdentity` (seal deterministic
+→ member SET routing `burner:room:*`, `migration:room:*`, `migration_owner:*`,
+`linking_token:*` values), with legacy row tolerance `[ter-seal, apa adanya]`. On the
+product side, presence stopped broadcasting the roster global: the client requests
+`presence:subscribe` only for the current contact is displayed, the server validates via
+a **self-derived** list of peers from `UserHiddenConversation` (`collectPresencePeers`),
+and join/leave are only sent to subscribed clients (`utils/presenceSubscriptions.ts`,
+in-memory registry). New client event: `presence:subscribe` / `presence:sync`.
 
 **Residual Tier 1.5 ter-seal.** `User.externalId` → `externalIdSealed`
-(uniqueness tetap `[tenantId, externalIdSealed]`), `Device.name` → `nameSealed`,
+(fixed uniqueness `[tenantId, externalIdSealed]`), `Device.name` → `nameSealed`,
 `Device.installationId` → `installationTag` (HMAC), `PushSubscription.endpoint` →
-`endpointSealed` (dibuka hanya saat mengirim push), dan `Conversation.metadata`
-**dihapus** (write-only; dump tak bisa lagi memuat plaintext titipan tenant).
-Semua baca/tulis lewat helper `atRestSecrets`/`sealAtRest`/`openAtRest`.
+`endpointSealed` (opened only when sending a push), and `Conversation.metadata`
+**deleted** (write-only; dump can no longer contain tenant-entrusted plaintext).
+All read/write via helper `atRestSecrets`/`sealAtRest`/`openAtRest`.
 
-**Tier 3.2 — dump simulator.** `utils/dumpAudit.ts` (logika murni, tanpa DB)
-mem-parsing section `COPY` dari `pg_dump` plain dan memeriksa 11 kolom identitas +
-2 rahasia otoritas + artefak Redis. Pembungkus: `scripts/privacy-dump-audit.ts`
-(mode live seed→`pg_dump`→audit→cleanup, dan mode offline `--dump <file>`).
-`npm run privacy:dump-audit` menjalankan jalur live.
+**Tier 3.2 — dump simulator.** `utils/dumpAudit.ts` (pure logic, no DB)
+parses section `COPY` from plain `pg_dump` and checks 11 identity columns +
+2 authority secrets + Redis artifacts. Wrapping: `scripts/privacy-dump-audit.ts`
+(live seed mode→`pg_dump`→audit→cleanup, and offline mode `--dump <file>`).
+`npm run privacy:dump-audit` runs the live path.
 
-**`seq` dipersist ke ShadowVault.** `DecryptedMessageRecord.seq` ditulis & dibaca
-kembali, sehingga kursor paginasi server (`oldestMessage.seq`) tetap presisi
-setelah reload — tidak lagi jatuh ke jalur ISO-date legacy yang bisa mengulang
-sebagian halaman.
+**`seq` persisted to ShadowVault.** `DecryptedMessageRecord.seq` written & read
+back, so that the server pagination cursor (`oldestMessage.seq`) remains precise
+after reload — no longer falls into legacy ISO-date paths that can repeat
+part of the page.
 
-**Guard test baru/diperbarui:** `schemaPrivacy.test.ts` (7 — termasuk D4/D9/D10 &
+**New/updated guard test:** `schemaPrivacy.test.ts` (7 — includes D4/D9/D10 &
 D11 residual), `redisIdentity.test.ts` (7), `presencePeers.test.ts` (6, wiring
-presence lazy), `dumpAudit.test.ts` (9 — kontrol negatif: dump bocor GAGAL),
-`vaultSeqPersistence.test.ts` (4). Referensi desain (Signal) didokumentasikan di
+presence lazy), `dumpAudit.test.ts` (9 — negative control: dump leak FAILED),
+`vaultSeqPersistence.test.ts` (4). The reference design (Signal) is documented in
 docs/28 §28.10.
 
-Verifikasi: server `tsc` 0, `npm test` **191/191**; web `tsc -b` 0, `vitest`
-**282/282**, `pnpm build` 0. **Belum dijalankan:** E2E Playwright & jalur live
-dump simulator (butuh Postgres ter-seed + `prisma db push`, yang tidak dijalankan
+Verification: server `tsc` 0, `npm test` **191/191**; web `tsc -b` 0, `vitest`
+**282/282**, `pnpm build` 0. **Not yet run:** E2E Playwright & live path
+simulator dump (needs seeded Postgres + `prisma db push`, which doesn't run
 atas permintaan maintainer).
 
-## ⏱️ Urutan & Metadata Temporal — Tier 2 B1–B5 (2026-10-08)
+## ⏱️ Sequence & Temporal Metadata — Tier 2 B1–B5 (2026-10-08)
 
-**B1 — urutan pesan berbasis sequence.** Urutan pesan (dan kursor keyset
-pagination) tidak lagi bergantung pada jam dinding `Message.createdAt`.
-`Conversation.messageSeq` di-increment atomik (Prisma `increment` dalam satu
-transaksi; util `utils/messageSequence.ts`) dan `Message.seq` menyimpan hasilnya.
-Dipakai di 4 titik create (REST, WT `chat_message`, SYSTEM fulfilled_key &
-metadata_updated). Paginasi menerima kursor `seq` **atau** ISO date legacy
-(`parseMessageCursor`), urutan utama `seq` dengan `createdAt` sebagai tie-break
-baris lama, dan mapper mengirim `seq` hanya bila >0. Klien ikut mengurutkan via
-`seq` (fallback `createdAt`). Efeknya: `Message.createdAt` boleh dikasar (B3)
-tanpa merusak urutan. Test `tests/messageSequence.test.ts`.
+**B1 — sequence-based message sequence.** Message sequence (and keyset cursor
+pagination) no longer rely on wall clock `Message.createdAt`.
+`Conversation.messageSeq` is atomically incremented (`increment` prism in one
+transactions; util `utils/messageSequence.ts`) and `Message.seq` save the results.
+Used in 4 create points (REST, WT `chat_message`, SYSTEM fulfilled_key &
+metadata_updated). Pagination accepts cursor `seq` **or** ISO date legacy
+(`parseMessageCursor`), main sequence `seq` with `createdAt` as tie-breaker old row,
+and the mapper sends `seq` only when >0. Clients participate in sorting via `seq`
+(fallback `createdAt`). Effect: `Message.createdAt` can be roughened (B3) without
+breaking the sequence. Test `tests/messageSequence.test.ts`.
 
-**B4 — bucket metadata aktivitas.** `User.lastActiveAt` → `lastActiveDay`
-(bucket **hari**, UTC); ditulis saat user dibuat dan di `issueTokens` (updateMany
-no-op bila hari sama) — sekaligus memperbaiki bug dead man's switch yang dulu
-memakai nilai basi sejak registrasi. `Device.lastActiveAt` di-bucket **15 menit**
-(`deviceActivityBucket`) di semua jalur write, dengan tie-break deterministik
-`[{lastActiveAt desc},{createdAt desc}]` di semua pembaca. Util baru:
-`utils/temporalBucket.ts`. Test `tests/temporalBucket.test.ts`.
+**B4 — activity metadata bucket.** `User.lastActiveAt` → `lastActiveDay` (bucket
+**day**, UTC); written when the user was created and in `issueTokens` (updateMany no-op
+if same day) — as well as fixing the old dead man's switch bug using stale values since
+registration. `Device.lastActiveAt` bucketed **15 minutes** (`deviceActivityBucket`) on
+all write paths, with deterministic tie-break `[{lastActiveAt desc},{createdAt desc}]`
+in all readers. New utilities: `utils/temporalBucket.ts`. Test
+`tests/temporalBucket.test.ts`.
 
-**B2 — waktu presisi pindah ke ciphertext.** Klien menyuntik `sentAt`
-(`Date.now()`) ke objek JSON yang dienkripsi; saat dekripsi `captureSentAt()`
-menyalin ke `Message.sentAt` lalu **menghapus field** (wajib, karena logika
-"collapse" memakai `Object.keys(parsed).length === 1`). Tampilan (bubble,
-jendela edit 5 menit, daftar chat, pencarian) memakai `sentAt` dengan fallback
-`createdAt`; `sentAt` dipersist lokal (shadowVault). Server tak pernah melihat
-waktu presisi.
+**B2 — precision time move to ciphertext.** Client injects `sentAt`
+(`Date.now()`) to an encrypted JSON object; during decryption `captureSentAt()`
+copy to `Message.sentAt` then **delete field** (required, due to logic
+"collapse" uses `Object.keys(parsed).length === 1`). Display (bubble,
+5 minute edit window, chat list, search) using `sentAt` with fallback
+`createdAt`; `sentAt` persisted locally (shadowVault). The server never saw it
+precision timing.
 
-**B3 — createdAt & metadata receipt kasar.** `Message.createdAt` dipotong ke 15
-menit di semua jalur create, `expiresAt` diturunkan dari waktu kasar yang sama
-(kalau tidak, `expiresAt − TTL` membocorkan createdAt), dan
-`Conversation.lastMessageAt` ikut waktu kasar yang sama. `MessageStatus.updatedAt`
-juga dikasar: `@updatedAt` dihapus (Prisma akan menimpanya) dan nilainya ditulis
-eksplisit di kedua jalur receipt. Vault lokal memakai `sentAt` presisi sebagai
+**B3 — createdAt & rough receipt metadata.** `Message.createdAt` truncated to 15
+minutes on all create lines, `expiresAt` is derived from the same rough time
+(otherwise `expiresAt − TTL` leaks createdAt), and
+`Conversation.lastMessageAt` follows the same rough time. `MessageStatus.updatedAt`
+also roughed in: `@updatedAt` is removed (Prisma will overwrite it) and its value is written
+explicit on both receipt lines. The local vault uses precision `sentAt` as
 indeks.
 
-**B5 — id non-time-ordered (tuntas).** Semua model ber-default PK kini
+**B5 — non-time-ordered id (complete).** All models default to PK now
 `@default(uuid())` (User, Conversation, Device, Tenant, MessageStatus, SessionKey,
 RefreshToken, PushSubscription, OneTimePreKey, UserHiddenConversation,
-BlockedUser) — tak ada `cuid()` time-ordered tersisa; id lama tetap valid (opaque
-bagi klien). Id SYSTEM metadata tak lagi memakai `Date.now()`; validator
-`keys.ts` (dulu `.cuid()`) menerima id lama maupun baru.
+BlockedUser) — no time-ordered `cuid()` remaining; old ID remains valid (opaque
+for clients). Metadata SYSTEM ID no longer uses `Date.now()`; validator
+`keys.ts` (formerly `.cuid()`) accepts both old and new ids.
 
-**Tier 2 residual (2.2/2.3/2.4).** `Message.repliedToId` kini **ter-seal**
-(`sealAtRest`) — dump DB tak memuat edge balasan; server membukanya saat read
-(`resolveRepliedToId`) dan mapper sengaja mengosongkan kolomnya agar nilai
-ter-seal tak bocor ke klien. `OneTimePreKey.createdAt` **dihapus** (baris OTPK
-sudah dihapus atomik saat dipakai; urutan pakai `keyId`). `Authenticator.counter`
-**sengaja dipertahankan** — dibutuhkan deteksi kloning WebAuthn (keputusan sadar).
+**Tier 2 residual (2.2/2.3/2.4).** `Message.repliedToId` is now **sealed** (`sealAtRest`) — DB
+dump does not contain reply edges; the server opens it on read (`resolveRepliedToId`) and the
+mapper intentionally leaves the column blank to allow the value The seal does not leak to the
+client. `OneTimePreKey.createdAt` **deleted** (OTPK line has been deleted atomic when used;
+sequence use `keyId`). `Authenticator.counter` **intentionally preserved** — WebAuthn clone
+detection required (conscious decision).
 
-Verifikasi: server `tsc` 0, `npm test` **173/173**; web `tsc -b` 0, `vitest`
-**278/278**, `pnpm build` 0. **Backfill `seq`** untuk baris lama (SQL di docs/28
-§28.9) dan `prisma db push` belum dijalankan — B2/B3 **butuh verifikasi E2E** di
-lingkungan nyata (jalur dekripsi & tampilan).
+Verification: server `tsc` 0, `npm test` **173/173**; web `tsc -b` 0, `vitest`
+**278/278**, `pnpm build` 0. **Backfill `seq`** for old rows (SQL in docs/28
+§28.9) and `prisma db push` has not been executed — B2/B3 **requires E2E verification** in
+real environment (decryption path & display).
 
-**Tinjauan efek domino (lanjutan).** Menutup tiga regresi yang muncul dari
-B1–B3 di klien:
-- **Pesan pending (optimistik/antrean offline) tanpa `seq`** dulu ikut `seq = 0`
-  sehingga setiap sort ulang (pesan masuk/sync) melempar bubble "SENDING" ke
-  ATAS riwayat — kini pending selalu dianggap **paling baru**
-  (`utils/messageOrder.ts`, dipakai 3 jalur sort; test `messageOrder.test.ts`).
-- **Waktu kirim pesan sendiri** jatuh ke `createdAt` server yang kasar (tampil
-  membulat 15 menit) karena balikan server tak memuat `sentAt` — bubble
-  optimistik kini menyimpan `sentAt`, nilai itu dipakai untuk plaintext
-  ciphertext, dan dipertahankan saat ACK (2 jalur) mengganti bubble.
-- **Urutan daftar chat** berpotensi flip saat `lastMessageAt` seri dalam satu
-  bucket — server kini `orderBy [{lastMessageAt desc},{id desc}]`, klien
-  mengurutkan dengan `sentAt` presisi + tie-break id.
+**Domino effect review (continued).** Closes three regressions that arise from
+B1–B3 on the client:
+- **Pending messages (optimistic/offline queue) without `seq`** first join `seq = 0`
+  so that every re-sort (incoming/sync message) throws a "SENDING" bubble to
+  TOP history — now pending is always considered **most recent**
+  (`utils/messageOrder.ts`, 3 sort lines used; test `messageOrder.test.ts`).
+- **Self message sending time** falls to rough server `createdAt` (shown
+  rounded 15 minutes) because the server return did not load `sentAt` — bubble
+  optimist now stores `sentAt`, that value is used for plaintext
+  ciphertext, and is maintained when the ACK (2 lines) replaces the bubble.
+- **Chat list order** potentially flips when `lastMessageAt` draws in one
+  bucket — current server `orderBy [{lastMessageAt desc},{id desc}]`, client
+  sorting with precision `sentAt` + tie-break id.
 
-Sisa yang **belum** ditutup (dicatat, bukan bug baru): `seq` tidak ikut
-dipersist ke ShadowVault lokal, jadi setelah reload kursor paginasi jatuh ke
-jalur ISO-date legacy (bisa memberi duplikat yang di-dedupe klien) — **ditutup
-menyusul** di entri *Penutupan Residual DB-Dump (Tier 1.5 + D14 + 3.2)* di atas;
+The rest that **haven't** been closed (noted, not a new bug): `seq` is not included
+persisted to local ShadowVault, so after reloading the pagination cursor fell to
+legacy ISO-date path (can provide client deduped duplicates) — **closed
+following** in the *DB-Dump Residual Closure (Tier 1.5 + D14 + 3.2)* entry above;
 `expiresAt`/sweeper toleran ≤1 bucket (15 menit).
 
 ## 🖼️ Story & Block Ter-seal — Tier 1.3/1.4 / D8+D9 (2026-10-08)
 
-**D8:** `Story.senderId` dulu FK asli → dump DB memberi "siapa membuat story
-kapan" tanpa perlu membukanya. Kini penulis disimpan sebagai `authorTag`
-(seal deterministik, kunci dari `NYX_AT_REST_PEPPER`); kolom & relasi `sender`
-dihapus. Create/list lookup by tag, `GET /:id` membuka tag untuk cek blocklist,
-delete memverifikasi kepemilikan lewat tag (baris legacy tetap bisa dihapus).
+**D8:** `Story.senderId` was the original FK → DB dump gives "who made the story
+when" without needing to open it. Now the author is saved as `authorTag`
+(deterministic seal, key from `NYX_AT_REST_PEPPER`); columns & relations `sender`
+deleted. Create/list lookup by tag, `GET /:id` opens tag to check blocklist,
+delete verifies ownership via tag (legacy rows can still be deleted).
 
-**D9:** `BlockedUser(blockerId, blockedId)` dulu graph permusuhan eksplisit →
-kini `blockerTag`/`blockedTag` ter-seal dengan unique pair (idempoten) + index
-per sisi; block/unblock, gating story, dan `GET /me/blocked` memakai pasangan
+**D9:** `BlockedUser(blockerId, blockedId)` was explicit adversarial graph →
+now `blockerTag`/`blockedTag` is sealed with unique pair (idempotent) + index
+per side; block/unblock, gating story, and `GET /me/blocked` using pairs
 tag.
 
-Kontrak klien **tidak berubah** (nol perubahan web): respons story dikirim lewat
-mapper whitelist `toClientStory` yang menyertakan `senderId` asli hasil resolve
-server, dan `/me/blocked` tetap mengembalikan `{id, ...}[]`. Penting: `authorTag`
-**tidak pernah** dikirim ke klien — nilai ter-seal yang sama dipakai kolom lain
-(UHC routing, block), jadi bocornya ke klien akan memungkinkan penyerang
-dengan dump memetakan tag → user.
+Client contract **unchanged** (zero web changes): story response sent via
+mapper whitelist `toClientStory` which includes the original `senderId` resolve results
+server, and `/me/blocked` still returns `{id, ...}[]`. Important: `authorTag`
+**never** sent to the client — the same sealed value is used in another column
+(UHC routing, block), so leaking it to the client would allow attackers
+with dump mapping tag → user.
 
-Karena FK cascade hilang, penghapusan akun (`users.ts`) dan dead man's switch
-(`systemSweeper`) membersihkan Story & BlockedUser eksplisit lewat
-`purgeSealedUserRows`. Kolom tag sengaja nullable supaya `prisma db push` tetap
-jalan di tabel berisi (catatan + SQL pembersihan baris legacy ada di docs/28
-§28.8). Test baru `tests/storyBlockPrivacy.test.ts` (9 test). Server 152/152.
+Due to FK cascade missing, account deletion (`users.ts`) and dead man's switch
+(`systemSweeper`) clears explicit Story & BlockedUser passes
+`purgeSealedUserRows`. The tag column is intentionally nullable so that `prisma db push` remains
+path in table contains (note + legacy row cleanup SQL is in docs/28
+§28.8). New test `tests/storyBlockPrivacy.test.ts` (9 tests). Servers 152/152.
 
-## 🧪 Guardrail Privasi At-Rest — Tier 3.1 (2026-10-08)
+## 🧪 At-Rest Privacy Guardrail — Tier 3.1 (2026-10-08)
 
-`server/tests/schemaPrivacy.test.ts`: satu suite yang mengunci janji privasi
-docs/28 di level schema + format penyimpanan + dokumentasi env, supaya
-perbaikan Tier 0/1.x tidak bisa regresi diam-diam. Yang dijaga: kunci privat
-issuer tidak kembali ke DB (D1), identitas asli tidak dipersist di
-MessageStatus/UserHiddenConversation (D2), secret otoritas jadi hash/sealed
-(D3/D4), tidak ada ipAddress/userAgent per sesi (D5), identifier ber-entropi
+`server/tests/schemaPrivacy.test.ts`: a suite that locks in the promise of privacy
+docs/28 at schema level + storage format + env documentation, so
+Tier 0/1.x fixes cannot regress silently. What is guarded: private key
+issuer does not return to DB (D1), original identity is not persisted in
+MessageStatus/UserHiddenConversation (D2), secret authority is hashed/sealed
+(D3/D4), no ipAddress/userAgent per session (D5), entropy identifier
 rendah ter-pepper (D6/D7), presence peer-scoped (D14).
 
-Diverifikasi dengan **negative control**: menambahkan kolom `ipAddress` kembali
-ke `RefreshToken` membuat suite ini GAGAL (exit 1); setelah dikembalikan, LULUS
+Verified with **negative control**: added column `ipAddress` back
+to `RefreshToken` makes this suite FAIL (exit 1); once returned, PASS
 (exit 0). Server 144/144.
 
 ## 🗂️ Routing Identity Ter-seal — Tier 1.2 / D2 (2026-10-08)
 
-`UserHiddenConversation.userId` dulu menyimpan **userId asli** tiap anggota
-(routing-only, tapi di dalam dump ia = daftar keanggotaan: siapa di grup mana).
-Sekarang nilainya di-**seal** (AEAD deterministik, kunci dari
-`NYX_AT_REST_PEPPER`): server tetap bisa membukanya untuk push/sweeper/broadcast
-profil/presence, tapi dump DB saja tidak lagi membaca keanggotaan.
+`UserHiddenConversation.userId` used to store the **original userId** of each member
+(routing-only, but in the dump ia = membership list: who's in which group).
+Now the value is **sealed** (deterministic AEAD, lock from
+`NYX_AT_REST_PEPPER`): the server can still open it for push/sweeper/broadcast
+profile/presence, but the DB dump alone no longer reads membership.
 
-- util baru `utils/routingIdentity.ts`: `routingIdentity`, `routingCandidates`
-  `[sealed, apa adanya]`, `resolveRoutingUser` (sealed & legacy), dan helper
+- new utils `utils/routingIdentity.ts`: `routingIdentity`, `routingCandidates`
+  `[sealed, apa adanya]`, `resolveRoutingUser` (sealed & legacy), and helper
   `upsertMembership` / `findMembership` / `deleteMembership`.
-- keempat jalur penulisan keanggotaan kini lewat `upsertMembership` (sealing +
-  single source of truth); revocation memakai `deleteMany` + kandidat supaya
-  baris legacy ikut terhapus tanpa duplikat (`deliveryToken` unik).
-- pembaca disesuaikan: `messageSweeper` (buka routing identity sebelum notifikasi),
+- all four membership writing paths are now via `upsertMembership` (sealing +
+  single source of truth); revocation uses `deleteMany` + candidate order
+  legacy rows are also deleted without duplicates (`deliveryToken` is unique).
+- customized reader: `messageSweeper` (open routing identity before notification),
   broadcast profil `users.ts`, `presencePeers`, kick/leave `conversations.ts`.
-- baris lama (plaintext) tetap berfungsi lewat kandidat lookup dan ter-upgrade
-  saat ditulis ulang. Test baru `tests/routingIdentity.test.ts` (7 test, termasuk
-  fake in-memory untuk alur upsert/delete) + 2 kontrak lama diperbarui.
+- old lines (plaintext) still function via lookup and upgrade candidates
+  when rewritten. New test `tests/routingIdentity.test.ts` (7 tests, incl
+  fake in-memory for upsert/delete flow) + 2 old contracts updated.
 
 Server 139/139, tsc 0.
 
 ## 🎭 Blind Receipt 1:1 — Tier 1.1 / D2 (2026-10-08)
 
-**Edge 1:1 di dump DB ditutup.** Sebelumnya, meski `Message.senderId` sudah
-NULL (sealed sender), `MessageStatus.userId` tetap menyimpan **userId asli**
-di jalur 1:1 & grup v1 — jadi dump DB masih merekonstruksi pasangan "A↔B"
-plus siapa membaca apa, kapan. Sekarang kolom itu diisi **tag opaque turunan
+**Edge 1:1 in DB dump is closed.** Previously, although `Message.senderId` was
+NULL (sealed sender), `MessageStatus.userId` still keeps **original userId**
+on path 1:1 & group v1 — so the DB dump still reconstructs the pair "A↔B"
+plus who read what, when. Now the column is filled with **derivative opaque tags
 server**: `HMAC(NYX_AT_REST_PEPPER, "receipt:<conversationId>:<userId>")`.
 
-- deterministik per (percakapan, user) → `upsert` + guard "sudah pernah READ"
-  tetap idempoten; berbeda antar percakapan → pembaca tidak bisa dikorelasikan
-  lintas chat; tak bisa dibalik tanpa pepper (dump saja tidak bisa menyebut siapa).
-- jalur grup v2 tidak berubah (tetap pseudonym klien — sudah bagian protokol),
-  dan nilai pseudonym dari klien **tidak dipakai** di jalur 1:1 supaya klien
-  tidak bisa memalsukan receipt atas nama user lain.
-- "skip pesan sendiri" kini membandingkan identitas PENGIRIM (userId/pseudonym),
-  bukan tag pembaca.
-- klien: di 1:1 status tidak lagi bisa dicocokkan ke identitas (server tidak
-  menyimpannya) → tick `MessageItem`, guard receipt, dan `unreadVisible`
-  `ChatWindow` memperlakukan status di 1:1 sebagai milik satu-satunya peer;
-  logika pseudonym grup tidak berubah.
+- deterministic per (conversation, user) → `upsert` + guard "already READ"
+  remain idempotent; different between conversations → readers cannot be correlated
+  cross chat; can't be reversed without pepper (dump can't say who).
+- v2 group path unchanged (remains client pseudonym — already part of the protocol),
+  and the pseudonym value of the client is **not used** in the 1:1 path so that the client
+  Cannot fake receipts in the name of another user.
+- "skip own message" now compares the SENDER's identity (userId/pseudonym),
+  not a reader tag.
+- client: in 1:1 state can no longer be matched to identity (server cannot
+  save it) → tick `MessageItem`, guard receipt, and `unreadVisible`
+  `ChatWindow` treats the state in 1:1 as belonging to its sole peer;
+  group pseudonym logic is unchanged.
 
-Dua kontrak test lama yang mengunci perilaku "1:1 menyimpan userId" diperbarui
-(perilaku memang berubah sesuai docs/28 D2) + guard regresi baru. Server
-131/131, web 267/267, tsc keduanya 0.
+Two legacy test contracts that locked the "1:1 store userId" behavior were updated
+(behavior did change as per docs/28 D2) + new regression guard. Servers 131/131,
+web 267/267, tsc both 0.
 
-## 👥 Presence Per-Kontak — Tier 0.7 (2026-10-08)
+## 👥 Per-Contact Presence — Tier 0.7 (2026-10-08)
 
-**D14: roster online global dihapus.** Dulu setiap klien yang connect menerima
-`{ type: 'bulk', userIds }` berisi SELURUH `online_users`, dan join/leave
-di-broadcast ke seluruh roster — artinya setiap pengguna NYX bisa memanen graph
-presensi platform tanpa perlu dump. Sekarang:
+**D14: global online roster removed.** Previously every connected client received
+`{ type: 'bulk', userIds }` contains the ENTIRE `online_users`, and join/leave
+broadcast to the entire roster — meaning every NYX user can harvest graph
+platform presence without the need for a dump. Now:
 
-- snapshot & broadcast hanya memuat **peer** (user yang berbagi conversation),
-  diturunkan server dari `UserHiddenConversation` — TIDAK dari deklarasi klien,
-  supaya tidak menukar satu kebocoran dengan kebocoran lain (daftar kontak).
-- helper baru `utils/presencePeers.ts` (murni, teruji) + dipakai di
-  `handlePresence` (active/away) dan `handleDisconnect`; disconnect dibungkus
-  `try/catch` agar kegagalan DB tidak menggagalkan pembersihan koneksi.
-- klien: setelah membuat grup, store conversation meminta refresh presence
-  (`user:active`) supaya badge anggota baru langsung terisi. Batasan yang
-  disadari: perubahan keanggotaan dari jalur lain baru terlihat pada refresh
-  presence/connect berikutnya (bukan push real-time per anggota).
+- snapshot & broadcast only contains **peers** (users who share the conversation),
+  server derived from `UserHiddenConversation` — NOT from client declaration,
+  so as not to exchange one leak for another leak (contact list).
+- new helper `utils/presencePeers.ts` (pure, tested) + used in
+  `handlePresence` (active/away) and `handleDisconnect`; disconnect wrapped
+  `try/catch` so that DB failure does not thwart connection cleanup.
+- client: after creating a group, store conversation requests refresh presence
+  (`user:active`) so that the new member badge will be filled immediately. The limitations
+  noticed: membership changes from other paths are only visible on refresh
+  next presence/connect (not real-time push per member).
 
-## 🧩 Privasi At-Rest — Tier 0.2 Blind Index Username (2026-10-08)
+## 🧩 At-Rest Privacy — Tier 0.2 Blind Index Username (2026-10-08)
 
-**D6: `User.usernameHash` kini ter-pepper.** Sebelumnya nilai Argon2id klien
-disimpan apa adanya; salt-nya statis (`NYX_BLIND_IDX_V1`) dan parameternya ada
-di bundel klien (publik) → dump DB + kamus username = deanonymisasi, dan satu
-rainbow table berlaku global. Sekarang yang disimpan adalah
-`HMAC(NYX_AT_REST_PEPPER, argonKlien)`: deterministik untuk lookup, tapi tidak
-bisa dibalik dari dump tanpa pepper.
+**D6: `User.usernameHash` is now peppered.** Previously the client's Argon2id value
+stored as is; The salt is static (`NYX_BLIND_IDX_V1`) and the parameters are there
+in client bundle (public) → DB dump + username dictionary = deanonymization, and one
+rainbow table applies globally. Now what is saved is
+`HMAC(NYX_AT_REST_PEPPER, argonKlien)`: deterministic for lookup, but not
+can be turned over from the dump without pepper.
 
-Tanpa perubahan protokol klien: register menyimpan nilai ter-index;
-login / recovery-verify / cek-duplikat register / pencarian user memakai
-kandidat `[ter-pepper, apa adanya]` sehingga baris legacy dan nilai yang
-di-echo klien tetap bekerja. Nonce recovery di-key oleh index ter-pepper
-(Redis ikut bersih) dengan fallback kandidat. `isExactHash` di pencarian user
-kini menerima 43-char base64url maupun 64-hex, jadi link undangan yang memuat
-nilai ter-index tetap bisa menemukan kontak. User B2B (`engine.ts`) ikut
-ter-pepper. Test baru: `tests/usernameBlindIndex.test.ts` (properti privasi +
+No client protocol changes: register stores indexed value;
+login / recovery-verify / check-duplicate register / user search using
+candidate `[ter-pepper, apa adanya]` so the legacy row and value are
+in-echo client still works. Nonce recovery is keyed by the ter-pepper index
+(Redis comes clean) with candidate fallback. `isExactHash` in user search
+now accepts both 43-char base64urls and 64-hex, so invitation links load
+Indexed values can still find contacts. B2B user (`engine.ts`) joins
+peppered. New test: `tests/usernameBlindIndex.test.ts` (privacy property +
 lokasi wiring).
 
-## 🔐 Privasi At-Rest — Tier 0 "Rahasia & Identifier" (2026-10-08)
+## 🔐 At-Rest Privacy — Tier 0 "Secret & Identifier" (2026-10-08)
 
-Lanjutan audit docs/28 (dump DB). Keputusan maintainer: Tier 0 penuh +
-Tier 1.1/1.2, presence jadi per-kontak. Batch ini menutup temuan KRITIS D1 dan
-semua TINGGI yang bisa dikerjakan **tanpa perubahan protokol klien**:
+Continuation of audit docs/28 (dump DB). Maintainer's verdict: Tier 0 full +
+Tier 1.1/1.2, presence is per-contact. This batch closes the CRITICAL findings of D1 and
+all HIGH that can be done **without client protocol changes**:
 
-- **D1 KRITIS — private key issuer grup keluar dari DB.** Kolom
-  `CredentialIssuerKey.privateKeyPkcs8` dihapus dari schema; key dibaca dari env
-  `GROUP_ISSUER_KEY_PKCS8` (dev: file `server/.nyx-issuer-key` 0600, dibuat
-otomatis & gitignored). DB hanya menyimpan `publicKeyJwk` + `keyVersion`;
-mismatch env↔DB = fail fast, production tanpa env = fail-closed. Script baru
-`issuer-key:generate` (buat key) & `issuer-key:export` (ekspor kolom legacy
-SEBELUM db push — raw SQL). Sebelumnya: dump DB = bisa menandatangani credential
-untuk grup mana pun.
-- **D5 — IP & userAgent dihapus** dari `RefreshToken` (hash tanpa kunci atas
-  IPv4 = enumerable dalam 2^32; UA = sidik jari perangkat). `GET /api/sessions`
-  memakai `Device.name` + flag `isCurrent`; UI manajer sesi ikut disesuaikan
-  (dedupe per `deviceId`, label dari nama perangkat, bukan parse UA).
-- **D7 — `Device.fingerprint` ter-index** (`HMAC(pepper, fingerprint)`) di
-  register/login/recovery, `PUT /api/users/keys`, dan hardware-binding
-  `redisBridge` (nilai tetap deterministik untuk membandingkan, tapi dump DB
-  tidak memuat sidik jari mentah).
-- **D4 — `Tenant.apiKey` disimpan sealed** (AEAD deterministik, nonce turunan
-  plaintext) → lookup tetap; admin tetap bisa menampilkan/menyalin key (key asli
-dikembalikan sekali saat create). Dump DB tidak lagi memberi akses API B2B.
-- **D3 — `authSecret` grup & `deleteSecret` pesan di-hash** (SHA-256 hex, pola
-  `adminSecretHash`) dengan perbandingan dual-mode, jadi dump DB tidak bisa
-  dipakai untuk ikut bicara di grup atau unsend pesan orang lain; baris legacy
-  plaintext tetap berfungsi.
-- **Baru:** `server/src/utils/atRestSecrets.ts` (pepper env `NYX_AT_REST_PEPPER`,
+- **D1 CRITICAL — private key issuer group out of DB.** Column
+  `CredentialIssuerKey.privateKeyPkcs8` removed from schema; key is read from env
+  `GROUP_ISSUER_KEY_PKCS8` (dev: file `server/.nyx-issuer-key` 0600, created
+auto & gitignored). DB only stores `publicKeyJwk` + `keyVersion`;
+mismatch env↔DB = fail fast, production without env = fail-closed. New script
+`issuer-key:generate` (create key) & `issuer-key:export` (export legacy column
+BEFORE db push — raw SQL). Previous: dump DB = can sign credentials
+for any group.
+- **D5 — IP & userAgent removed** from `RefreshToken` (hash without top key
+  IPv4 = enumerable in 2^32; UA = device fingerprint). `GET /api/sessions`
+  uses `Device.name` + flag `isCurrent`; The session manager UI has also been adjusted
+  (dedupe per `deviceId`, label from device name, not UA parse).
+- **D7 — `Device.fingerprint` indexed** (`HMAC(pepper, fingerprint)`) in
+  register/login/recovery, `PUT /api/users/keys`, and hardware-binding
+  `redisBridge` (fixed deterministic value for comparing, but DB dump
+  does not contain raw fingerprints).
+- **D4 — `Tenant.apiKey` kept sealed** (deterministic AEAD, derived nonce
+plaintext) → fixed lookup; admin can still display/copy the key (original key
+returned once on create). Dump DB no longer provides B2B API access.
+- **D3 — `authSecret` group & `deleteSecret` message hashed** (SHA-256 hex, pattern
+  `adminSecretHash`) with dual-mode comparison, so DB dump is not possible
+  used to join in talking in groups or unsend other people's messages; legacy line
+  plaintext still works.
+- **New:** `server/src/utils/atRestSecrets.ts` (pepper env `NYX_AT_REST_PEPPER`,
   `pepperedIdentifier`, `hashCredentialToken`, `credentialTokenMatches`,
   `sealAtRest`/`openAtRest`) + `tests/atRestSecrets.test.ts` (9 test).
-  `.env.example` root & server diperbarui.
-- Sisa rencana ada di docs/28 §28.8: 0.2 (pepper blind index username — menyentuh
+`.env.example` root & server updated.
+- The rest of the plan is in docs/28 §28.8: 0.2 (pepper blind index username — touching
   kontrak identitas), 0.7 (presence per-kontak), 1.1 (blind receipt 1:1),
   1.2 (`UserHiddenConversation.userId` → routing ter-seal).
 
 ## 🔍 Audit: DB-Dump Threat Model (2026-10-08)
 
-Dokumen baru `docs/28-db-dump-threat-model.md`: pemetaan 17 tabel + graph
-relasi, lalu analisis "apa bahaya terburuk bila DB di-dump" per tabel
-(temuan D1–D14 ber-severity, dengan bukti file:line). Temuan utama:
-(1) **D1 KRITIS** — kunci privat `CredentialIssuerKey.privateKeyPkcs8`
-disimpan plaintext di DB = akar kepercayaan keanggotaan grup ikut ter-dump;
-(2) **D2 KRITIS** — penonimaan `Message.senderId` belum menghapus edge 1:1,
-karena `MessageStatus.userId` dan `UserHiddenConversation.userId` masih diisi
+New document `docs/28-db-dump-threat-model.md`: mapping 17 tables + graph
+relations, then analyze "what is the worst danger if the DB is dumped" per table
+(findings D1–D14 are severe, with file:line evidence). Key findings:
+(1) **D1 CRITICAL** — private key `CredentialIssuerKey.privateKeyPkcs8`
+stored plaintext in DB = group membership root of trust is also dumped;
+(2) **D2 CRITICAL** — anonymization `Message.senderId` has not removed the 1:1 edge,
+because `MessageStatus.userId` and `UserHiddenConversation.userId` are still filled
 userId asli; (3) **D3/D4** — `Conversation.authSecret`, `Message.deleteSecret`,
-dan `Tenant.apiKey` plaintext (padahal `adminSecretHash` sudah pola benar);
-(4) **D5/D6/D7 TINGGI** — hash **tanpa kunci** atas input rendah-entropi (IP
-8-byte, `Device.fingerprint`), dan `usernameHash` Argon2id dengan salt statis
-+ parameter publik (Signal menyimpan 32-byte hash + ZK proof, dicek di
-`~/signal`); (5) **D14** — Redis `online_users` di-broadcast utuh ke setiap
-klien (roster presensi global). Rencana bertingkat: Tier 0 (rahasia & operasi,
-tanpa perubahan protokol klien), Tier 1 (linkability struktural), Tier 2
-(metadata temporal), Tier 3 (guardrail test + dump simulator).
-**Belum ada kode yang diubah** — menunggu keputusan maintainer di §28.6.
+and `Tenant.apiKey` plaintext (even though `adminSecretHash` has the correct pattern);
+(4) **D5/D6/D7 HIGH** — **keyless** hash of low-entropy input (IP
+8-byte, `Device.fingerprint`), and `usernameHash` Argon2id with static salt
++ public parameters (Signal stores 32-byte hash + ZK proof, checked in
+`~/signal`); (5) **D14** — Redis `online_users` is broadcast intact to each
+clients (global presence roster). Tiered plans: Tier 0 (confidential & operations,
+without client protocol changes), Tier 1 (structural linkability), Tier 2
+(temporal metadata), Tier 3 (guardrail test + dump simulator).
+**No code changes yet** — pending maintainer decision in §28.6.
 
 ## 🛡️ Robustness Hardening — Server Realtime (2026-10-06)
 
-**Guard handler socket WSS (anti crash proses):** semua handler async
+**Guard WSS socket handler (anti process crash):** all async handlers
 gateway socket.io (`message:send`, ACK, presence, 27 event KEY_SYNC) kini
-di-bungkus `guardedOn` — rejection yang lepas dari handler (error Redis/DB
-di checkRateLimit / isActiveDeviceAllowed / handle*) dulu menjadi
-unhandledRejection → node ≥15 membunuh PROSES untuk satu klien yang
-mem-trigger error infra. Kini: error di-log, callback (bila ada) menerima
-INTERNAL_ERROR, koneksi bermasalah diputus — proses & user lain tetap hidup.
-Jalur WT sudah ter-cover try/catch pSubscribe sejak awal; test parity
-kini juga mem-assert guard (regresi guard = crash proses).
+wrapped `guardedOn` — rejection that escaped the handler (Redis/DB error
+in checkRateLimit / isActiveDeviceAllowed / handle*) used to be
+unhandledRejection → node ≥15 kill PROCESSES for one client
+trigger infra error. Now: error is logged, callback (if any) accepted
+INTERNAL_ERROR, problematic connection terminated — other processes & users remain alive.
+The WT path has been covered by try/catch pSubscribe from the start; test parity
+now also asserts guard (guard regression = process crash).
 
 **checkRateLimit fail-open + Lua terpusat:** pola Lua atomic INCR+EXPIRE
-pindah ke `utils/redisResilience.ts` (satu sumber kebenaran); saat Redis
-down, rate limit socket kini FAIL-OPEN (trafik realtime jalan tanpa limit
-socket; limit HTTP di app.ts berdiri sendiri) — dulu eval melempar →
-rejection lepas → skenario crash di atas, plus seluruh realtime mati.
-Balasan NaN/negatif dianggap tak terukur (fail-open juga).
+move to `utils/redisResilience.ts` (single source of truth); when Redis
+down, rate limit socket is now FAIL-OPEN (realtime traffic runs without limit
+sockets; HTTP limit in stand-alone app.ts) — used to throw eval →
+loose rejection → crash scenario above, plus all realtime dies.
+NaN/negative replies are considered unmeasurable (fail-open too).
 
-**Invalidasi cache active-device lintas-proses:** cache lokal 60s di
-`isActiveDeviceAllowed` tidak tahu kalau `active_device:<userId>` baru saja
-di-overwrite login di perangkat lain → device BARU yang sah diblokir ≤60s.
-Login (issueTokens + refresh) kini mengirim sinyal invalidasi via channel
-pub/sub khusus `nyx:device-cache-invalidate` (publish best-effort dari
-`redisResilience.ts`) saat deviceId BERUBAH; logout/logout-all juga.
-Subscriber di `initializeRedisBridge` menghapus cache lokal di SEMUA
-instance — tanpa efek samping presence (sengaja bukan opcode 99, yang akan
-memicu broadcast `leave` palsu ke kontak).
+**Cross-process active-device cache invalidation:** local cache 60s in
+`isActiveDeviceAllowed` didn't know that `active_device:<userId>` had just
+overwritten login on another device → valid NEW device blocked ≤60s.
+Login (issueTokens + refresh) now sends an invalidation signal via channel
+special pub/sub `nyx:device-cache-invalidate` (publish best-effort from
+`redisResilience.ts`) when deviceId CHANGED; logout/logout-all too.
+Subscriber in `initializeRedisBridge` cleared local cache on ALL
+instance — without the presence side effect (intentionally not opcode 99, which would
+triggers a fake `leave` broadcast to contacts).
 
 ## 🛡️ Robustness Hardening — Web Layer (2026-10-06)
 
-**API timeout:** semua request REST via `api()` kini punya timeout default
-30s (AbortController manual — kompatibel semua browser; `timeoutMs` bisa
-di-override per-call, `0` menonaktifkan) dan mencakup fetch + pembacaan body.
-Timeout melempar `ApiError(0, "Request timeout…")` agar konsisten dengan jalur
-error jaringan; abort dari pemanggil diteruskan apa adanya. Upload
-(`apiUpload`) dapat `xhr.timeout` 120s, fetch CSRF 10s. Sebelumnya request
-yang menggantung (server tak merespons / jaringan setengah mati) menunggu
-selamanya — UI nyangkut tanpa pesan error.
+**API timeout:** all REST requests via `api()` now have a default timeout
+30s (manual AbortController — all browsers compatible; `timeoutMs` can
+overridden per-call, `0` disables) and includes fetch + body reading.
+Timeout throws `ApiError(0, "Request timeout…")` to be consistent with the path
+network error; caller's abort is continued as is. Upload
+(`apiUpload`) get `xhr.timeout` 120s, fetch CSRF 10s. Previously requested
+which is hanging (server not responding / network half dead) waiting
+forever — UI hangs without error message.
 
-**Guard re-entrancy `processOfflineQueue`:** dua pemanggil yang overlap
-(reconnect cepat, caller baru) sebelumnya bisa memproses item queue yang SAMA
-→ pesan terkirim dobel. Kini hanya satu loop drain pada satu waktu; pemanggil
-kedua menandai rerun, dan item yang masuk selama drain diproses segera
-setelah loop selesai.
+**Guard re-entrancy `processOfflineQueue`:** two overlapping callers
+(fast reconnect, new caller) could previously process the SAME queue item
+→ message sent twice. Now only one loop drains at a time; caller
+both mark the rerun, and items that come in during the drain are processed immediately
+after the loop is complete.
 
-**silentRefresh probe-first + mutex lintas-tab 3 tier:** `silentRefresh()`
-kini SELALU probe `GET /api/users/me` dulu (dulu hanya di cabang Web Locks),
-dan doRefresh RE-PROBE sekali lagi DI DALAM lock tepat sebelum POST —
-menunggu mutex bisa makan waktu; tab lain mungkin sudah menyelesaikan refresh
-selama kita antre. `runExclusive` kini punya tiga tier: **(1) Web Locks API**
+**silentRefresh probe-first + 3 tier cross-tab mutex:** `silentRefresh()`
+now ALWAYS probe `GET /api/users/me` first (used to be only in the Web Locks branch),
+and doRefresh RE-PROBE once again INSIDE lock right before POST —
+waiting for the mutex can take time; the other tabs may have already finished refreshing
+as long as we queue. `runExclusive` now has three tiers: **(1) Web Locks API**
 (exclusion sejati), **(2) mutex via Service Worker** — registry tunggal
-per-origin di `sw.ts` (`swMutexCore.ts` logika murni sync + heartbeat 1s +
-sweep stale 4s → tab crash otomatis kehilangan lock; klien
-`swMutexClient.ts` pakai MessageChannel dengan request-id anti-clobber),
-dipakai bila SW mengendalikan halaman tapi `navigator.locks` tidak ada
-(browser lawas 2021–2022); **(3) localStorage mutex** — best-effort (tanpa
-test-and-set atomik), hanya dijalankan bila dua tier di atas tak tersedia.
-Grace 5s server (`FRESH_ROTATION_GRACE_MS`) tetap menutup kasus
-near-simultaneous yang tersisa.
+per-origin in `sw.ts` (`swMutexCore.ts` pure logic sync + heartbeat 1s +
+sweep stale 4s → tab crash automatically loses lock; client
+`swMutexClient.ts` uses MessageChannel with anti-clobber request-id),
+used if SW controls the page but `navigator.locks` does not exist
+(legacy browsers 2021–2022); **(3) localStorage mutex** — best-effort (no
+atomic test-and-set), only executed if the two tiers above are not available.
+Grace 5s server (`FRESH_ROTATION_GRACE_MS`) keeps the case closed
+remaining near-simultaneous.
 
-**Socket cleanup:** poll chain offline sync dari koneksi lama dimatikan saat
-disconnect (generation guard `syncPollGeneration` — dulu bisa bertabrakan
-dengan chain koneksi baru); loop failure-retry 5s kini berbatas 3× per siklus
-koneksi (`MAX_SYNC_FAILURE_RETRIES`, dulu TANPA batas saat server unreachable
-dengan conversations termuat — spam request + console selamanya, berlawanan
-dengan komentarnya sendiri). `burner:receive` tanpa roomId hanya fallback ke
-sesi pertama bila tepat satu sesi aktif — bila 0 atau >1, routing ambigu
-(pesan bisa masuk ke room yang salah) → di-drop dengan warning.
-`setCookie` non-secure dihapus dari `tokenStorage` (dead code; kontrak
-HttpOnly yang dihapus server-side didokumentasikan).
+**Socket cleanup:** poll chain offline sync of old connections is turned off when
+disconnect (generation guard `syncPollGeneration` — used to be able to collide
+with new connection chain); 5s failure-retry loop is now limited to 3× per cycle
+connection (`MAX_SYNC_FAILURE_RETRIES`, used to be UNLIMITED when server unreachable
+with conversations loaded — spam requests + console forever, opposite
+with his own comments). `burner:receive` without roomId just fallsback to
+first session if exactly one session is active — if 0 or >1, routing is ambiguous
+(messages can go to the wrong room) → dropped with a warning.
+`setCookie` non-secure removed from `tokenStorage` (dead code; contract
+HttpOnly which was removed server-side is documented).
 
 ## 👥 Contact Store + Story Hardening (2026-10-05)
 
-**Fix — daftar kontak modal create grup basi sampai reload:** daftar hanya
-di-load sekali saat mount komponen (modal lazy render-on-demand → mount =
-open pertama), sementara seeding/restore contact store jalan fire-and-forget
-di `loadConversations` — burst yang selesai SETELAH mount tak pernah masuk
-daftar. Sekarang contact store punya `subscribeToContacts()` (notifikasi
-debounced per-burst 50ms dari upsert/delete/wipe/restore) dan modal create
-grup berlangganan + reload — daftar terisi live tanpa reload aplikasi.
+**Fix — stale group create modal contact list until reload:** list only is loaded
+once when mounting the component (modal lazy render-on-demand → mount = open
+first), while seeding/restore contact store is fire-and-forget in
+`loadConversations` — the burst that finished AFTER the mount never came in
+register. Now the contact store has `subscribeToContacts()` (notification
+debounced per-burst 50ms from upsert/delete/wipe/restore) and modal create group
+subscription + reload — the list fills live without reloading the app.
 
-**Fitur — distributed profile key di roster metadata v3 (anggota pasif
-terlihat):** kunci profil anggota sebelumnya hanya terdistribusi lewat payload
-PESAN dari anggota itu sendiri → anggota pasif (belum pernah kirim pesan) tak
-pernah menyebarkan kuncinya dan tetap "Anonymous" bagi anggota lain. Dua kanal
-baru (server tetap opaque — metadata terenkripsi+ditandatangani, silent message
-biasa; tidak ada perubahan server):
-1. **Kanal utama (roster):** `GroupMemberEntry.profileKey?` — penulis metadata
-   (creator/admin, pola Signal sender-keys) menyuntikkan kunci MILIKNYA ke
-   entri roster-nya di `encryptGroupMetadata`; pembaca menyimpan kunci peer
-   (first-wins, kunci yang sudah dikenal tidak ditimpa) via
-   `applyGroupProfileKeys` di semua jalur masuk metadata. `parseGroupMembers`
-   mem-whitelist field baru (field asing tetap dibuang).
-2. **Fallback (silent PROFILE_SYNC):** anggota yang entri roster-nya belum
-   membawa kunci (kunci lahir setelah metadata, atau client lawas) mengirim
-   SATU silent `PROFILE_SYNC` (tanpa bubble/push, pola GHOST_SYNC) sekali per
-   (device, conversation) — dipicu saat metadata terdekripsi tanpa kunci
-   sendiri, dan saat GroupInfoPanel dibuka. Penerima menyimpan kunci keyed
-   userId kanonik (bukan pseudonym wire).
+**Feature — distributed profile key in roster metadata v3 (passive members
+visible):** member profile keys were previously only distributed via payload
+MESSAGES from the members themselves → passive members (never sent messages) no
+never share the key and remain "Anonymous" to other members. Two channels
+new (server remains opaque — encrypted+signed metadata, silent messages
+ordinary; no server change):
+1. **Main channel (roster):** `GroupMemberEntry.profileKey?` — the metadata writer
+(creator/admin, Signal sender-keys pattern) injects HIS key into
+   his roster entry is at `encryptGroupMetadata`; the reader stores the peer's key
+   (first-wins, known keys are not overwritten) via
+   `applyGroupProfileKeys` on all metadata ingress. `parseGroupMembers`
+   whitelist new fields (foreign fields are still discarded).
+2. **Fallback (silent PROFILE_SYNC):** members whose roster entries have not yet been entered
+   carries the key (the key is born after the metadata, or legacy client) sends
+   ONE silent `PROFILE_SYNC` (no bubble/push, GHOST_SYNC pattern) once per
+   (device, conversation) — triggered when metadata is decrypted without a key
+   itself, and when the GroupInfoPanel is opened. The recipient stores the keyed key
+   canonical userId (not pseudonym wire).
 
-**Fix — UI grup semua "Anonymous" (senyap, tanpa error console):** dua
-patahan sekaligus di rantai profil.
-1. **Mismatch cache key:** `decryptAndCache`/`getCacheOnly` menulis/membaca
-   key komposit `${id}_${ep.slice(0,32)}` saja, sedangkan `useUserProfile`
-   (participant panel grup tanpa `encryptedProfile`) dan `ContactRow`
-   (kontak tanpa ep) membaca key polos `${id}` → profil yang sukses
-   didekripsi TETAP tak terlihat oleh UI. Sekarang store **dual-write**
-   komposit + alias plain-id (dan fallback baca alias), plus
-   `hydrateProfileForPlainId()` (RAM → profileCache IDB → dekripsi) untuk
-   UI tanpa ep. Fallback nama palsu tidak pernah masuk alias.
-2. **Prefetch panel grup buntu:** efek prefetch `ParticipantList` hanya
-   menjalankan `getCacheOnly` (tanpa ep → selalu null) lalu fetch remote dan
-   mendekripsi — hasilnya tidak pernah sampai ke UI keyed polos, dan fetch
-   diulang tiap mount. Rantai baru: RAM/IDB polos → dekripsi ep lokal →
-   remote → dekripsi ep remote → tandai gagal sekali per sesi (tidak boros
+**Fix — UI groups all "Anonymous" (silent, no console errors):** two
+fracture at once in the profile chain.
+1. **Mismatch cache key:** `decryptAndCache`/`getCacheOnly` write/read
+   composite key `${id}_${ep.slice(0,32)}` only, while `useUserProfile`
+   (group panel participant without `encryptedProfile`) and `ContactRow`
+   (contact without ep) read plain key `${id}` → successful profile
+   decrypted REMAINS invisible to the UI. Now store **dual-write**
+   composite + plain-id alias (and read alias fallback), plus
+   `hydrateProfileForPlainId()` (RAM → profileCache IDB → decrypt) for
+   UI without ep. Fake name fallback never enters the alias.
+2. **Dead end group panel prefetch:** `ParticipantList` prefetch effect only
+   run `getCacheOnly` (no ep → always null) then fetch remote and
+   decrypt — the result never reaches the plain keyed UI, and fetch
+   repeated for each mount. New chain: plain RAM/IDB → local ep decryption →
+   remote → decrypt ep remote → mark failed once per session (not wasteful
    GET /api/users/:id).
 
 **Fix — version bundle 31-bit (PUT /contact-bundle 400):** `computeBundleVersion`
-sebelumnya memakai mask 63-bit (`0x7fffffffffffffff`) sehingga `version` bisa
-melewati `Number.MAX_SAFE_INTEGER` — Zod 4 di server menolak PUT dengan
-`"Too big: expected int to be <=9007199254740991"`. Sekarang version = hash
-**31-bit** (jalur sodium maupun fallback FNV-1a dipotong identik) yang aman
-untuk Zod safe-int DAN kolom Postgres `Int` (2^31-1); guard belt-&-suspenders
-menormalkan nilai liar via hashFallback sebelum kirim, dan schema Zod server
-cap eksplisit `max(0x7fffffff)` agar klien lama ditolak bersih (400), bukan
-meledak sebagai error Prisma (500).
+previously used a 63-bit mask (`0x7fffffffffffffff`) so that `version` could pass
+`Number.MAX_SAFE_INTEGER` — Zod 4 on the server rejects the PUT with
+`"Too big: expected int to be <=9007199254740991"`. Now version = hash **31-bit** (both
+sodium and fallback FNV-1a paths are truncated identically), which is safe for Zod
+safe-int AND the Postgres `Int` column (2^31-1); a belt-and-suspenders guard normalizes
+wild values via hashFallback before send, and the server Zod schema explicitly stamps
+`max(0x7fffffff)` so old clients are rejected cleanly
+(400), no explodes as a Prisma error (500).
 
-Sebelumnya "user yang pernah bertukar pesan" adalah derivasi runtime dari
-`conversations.participants` (Opaque Mailbox) — hilang saat reinstall/device
-baru/pesan TTL habis, dengan tiga rumusan derive Participant berbeda di UI.
+Previously "users who have exchanged messages" was a runtime derivation of
+`conversations.participants` (Opaque Mailbox) — lost on reinstall/device
+new/order TTL expired, with three different Participant derive formulations in the UI.
 
 **P1 — Contact store persisten + backup opaque:**
-- `ContactRecord` + `getParticipantUserId` + `ContactBundle` v1 di `@nyx/shared`
+- `ContactRecord` + `getParticipantUserId` + `ContactBundle` v1 in `@nyx/shared`
   (serializer deterministik, parser fail-open).
-- Tabel Dexie `contacts` (NyxUnifiedDB v8) — per-peer terenkripsi at-rest via
-  `encryptVaultText` (kunci deterministik dari identity key → restoreable).
-- `web/src/lib/contactStore.ts`: CRUD merge non-destruktif, seed dari
-  conversations, heal participants kosong (device baru tidak menunggu pesan
-  pertama lagi), push debounced 10s + version-hash guard, pull kondisional.
-- Server: `User.encryptedContactBundle` (+version) — SATU blob opaque per
+- Dexie Table `contacts` (NyxUnifiedDB v8) — per-peer encrypted at-rest via
+  `encryptVaultText` (deterministic key of identity key → restoreable).
+- `web/src/lib/contactStore.ts`: CRUD non-destructive merge, seed from
+  conversations, heal participants empty (new device not waiting for messages
+  first again), push debounced 10s + version-hash guard, pull conditional.
+- Server: `User.encryptedContactBundle` (+version) — ONE opaque blob per
   user; `GET/PUT/DELETE /api/users/me/contact-bundle` (rate limit Lua 30/jam,
-  cap 512KB). Server TIDAK bisa membaca isi. Schema push di-deploy otomatis
+stamp 512KB). The server can NOT read the content. The push schema is deployed automatically
   (deploy.yml db push).
 
-**P2 — Normalisasi identitas:** semua derive participant (story store,
+**P2 — Normalization of identity:** all derive participants (story store,
 CreateStoryModal, StoryTray) kini via `getParticipantUserId` (semantik `||`
-legacy: userId kosong-string jatuh ke kandidat berikutnya).
+legacy: empty-string userId drops to next candidate).
 
 **P3 — Story reliability & privacy:**
-- Fan-out story MENGHORMATI BLOCKLIST (dulu user diblokir masih menerima
-  STORY_KEY di mode ALL) + retry 1x per-target + toast jumlah kegagalan.
-- Picker story membaca contact store + filter blocklist; StoryTray tidak lagi
-  fetch story peer yang diblokir.
+- Fan-out story RESPECT BLOCKLIST (previously blocked users still accept
+  STORY_KEY in ALL mode) + retry 1x per-target + toast number of failures.
+- Story picker reads contact store + blocklist filter; StoryTray no longer
+  fetch blocked peer's story.
 - Server `GET /stories/user/:userId` & `GET /stories/:id`: cek blocklist
   pengirim (403 STORY_BLOCKED) + rate limit per (requester,target) 120/jam
   (Lua atomik; redis down = fail-open).
-- Sweeper harian menghapus story expired dari DB (dulu menumpuk selamanya).
-- i18n key baru `story_keys_partial_fail` (en/id/es/pt-BR).
+- Daily sweeper removes expired stories from DB (used to pile up forever).
+- new i18n key `story_keys_partial_fail` (en/id/es/pt-BR).
 
-Verifikasi: tsc web+server exit 0; vitest web **215/215** (30 file, +20 test
-contact store); node:test server 102/102. Primitives/protokol kripto tidak
+Verification: tsc web+server exit 0; vitest web **215/215** (30 files, +20 tests
+contact store); node:test server 102/102. Primitives/crypto protocols do not
 berubah.
 
-**P4 — Picker grup dari contact store + trust level (2026-10-05):**
+**P4 — Picker group from contact store + trust level (2026-10-05):**
 - `web/src/lib/contactTrust.ts` (pure): `ContactTrustLevel` = verified
-  (safety-number 1:1 cocok via verification store) > known (tercatat di
+(safety-number 1:1 matches via verification store) > known (recorded in
   contact store) > stranger; `computeContactTrust` (blocked selalu stranger,
   defensif) + `compareByTrustDescThenRecency` (trust desc → rekansi → id).
-- `CreateGroupChat`: bagian "Kontak" dari contact store di atas search —
-  sorted verified dulu, profil didekripsi via profileStore per baris (pola
-  ContactItem), badge trust, collapsible, blocked disembunyikan. Search
-  blind-index tetap untuk menemukan stranger.
+- `CreateGroupChat`: "Contacts" section of the contact store above search —
+  sorted verified first, profile decrypted via profileStore per line (pattern
+  ContactItem), badge trust, collapsible, blocked are hidden. Search Fixed
+  blind-index for finding strangers.
 - i18n: `contact_picker_title` / `contact_picker_all_selected` /
   `contact_trust_*` (en/id/es/pt-BR).
 - +7 unit test pure (hierarki, blocked-defensif, determinisme komparator).
-  Verifikasi: vitest web **222/222** (31 file); tsc web exit 0.
+Verification: vitest web **222/222** (31 files); tsc web exit 0.
 
-**P2 lanjutan — pembersihan total poke identitas lama (2026-10-05):** semua
-pemakaian menyimpang `p.userId||p.id` / lookup `p.id` buta dinormalisasi via
-`getParticipantUserId` di jalur KRITIKAL: relay targetRecipients & receipt
+**P2 continued — total purge of old identity poke (2026-10-05):** all
+stray uses of `p.userId||p.id` / blind `p.id` lookups are normalized via
+`getParticipantUserId` on CRITICAL path: relay targetRecipients & receipt
 (message.ts), roster/pseudonym-map & fulfillKeyRequest & inisiasi DR 1:1
 (crypto.ts), mesh call (webrtc.ts), user:updated propagation (kini resolve
-pseudonym map — update profil kembali sampai di grup v2), typing indicator,
+pseudonym map — profile updates back to group v2), typing indicator,
 chat list header, peer page, verification set, StoryTray/StoryViewer (plus
-fallback profile dari contact store), story fan-out. Yang sengaja dipertahankan:
-jalur 1:1 (bentuk selalu id), groupPseudonyms legacy, fallback UI. Verifikasi:
+fallback profile from contact store), story fan-out. What is intentionally maintained:
+path 1:1 (form always id), groupPseudonyms legacy, fallback UI. Verification:
 vitest web 222/222; tsc web exit 0.
 
-**Audit UI nama/avatar utk bentuk pseudonym (2026-10-05):** AKAR — di grup v2
-`senderId` payload terenkripsi = pseudonym, dulu dipakai langsung untuk
+**Name/avatar UI audit for pseudonym form (2026-10-05):** ROOT — in group v2
+`senderId` encrypted payload = pseudonym, previously used directly for
 `saveProfileKey(pseudonym)` + `decryptAndCache(pseudonym)` padahal profileKey
-& profileCache keyed by REAL userId → nama/avatar pengirim grup v2 selalu
-"Encrypted User"/Anonymous. Fix di `messagePipeline.ts`: helper
+& profileCache keyed by REAL userId → v2 group sender name/avatar always
+"Encrypted User"/Anonymous. Fix in `messagePipeline.ts`: helper
 `resolveCanonicalProfileIdentity` (resolvePseudonymToUserId) — `sender.id` +
-penyimpanan kunci profil + dekripsi profil kini pakai userId kanonik;
-`senderId` WIRE tetap pseudonym (receipt server keyed pseudonym). Enrich
+profile key storage + profile decryption now uses canonical userId;
+`senderId` WIRE remains pseudonym (receipt server keyed pseudonym). Enrich
 `enrichMessagesWithSenderProfile` kini set `sender.id = resolvedUserId`
 (kanonik). Konsumen downstream (MessageItem/MessageBubble/DynamicIsland via
-`useUserProfile(message.sender)`) otomatis membaik tanpa perubahan.
-ChatWindow/ChatList peer lookup dinormalisasi (1:1). ParticipantList aman
-(participants metadata = real userId). Verifikasi: vitest web 222/222; tsc
+`useUserProfile(message.sender)`) automatically improves without change.
+ChatWindow/ChatList peer lookup is normalized (1:1). ParticipantList is safe
+(participants metadata = real userId). Verification: vitest web 222/222; tsc
 web exit 0.
 
 ## 🕵️ 2.7.0 - Group Privacy Blueprint (docs 26, tiers T1–T4)
@@ -4081,11 +4048,9 @@ manual test (web vitest 176 / server node:test 102 green throughout).
 
 * **Era identity & header v2:** every era mints a RANDOM 64-bit `chainId` (not
   derived from the chain key) plus a dedicated 256-bit `metadataKey`. Message
-  wrappers are versioned `{v:2, chainId, header.n}` — the legacy `keyId =
-  CK[0:8]` is gone from v2 wrappers; v1/v0 readers kept for prod data.
+  wrappers are versioned `{v:2, chainId, header.n}` — the legacy `keyId = CK[0:8]` is gone from v2 wrappers; v1/v0 readers kept for prod data.
 * **Metadata out of the chain:** metadata v2 =
-  `{v:2, kind:'group_metadata', chainId, ct (XChaCha), signature, senderId,
-  senderDeviceKey}` — encrypted with the era `metadataKey` carried inside the
+  `{v:2, kind:'group_metadata', chainId, ct (XChaCha), signature, senderId, senderDeviceKey}` — encrypted with the era `metadataKey` carried inside the
   distribution envelope `[0x02][chainId(8)][u32 iter][CK(32)][metadataKey(32)]`
   (77 bytes, `pq_box_seal` per device). The position-twinning / sender-state
   restore hacks are impossible by construction.
@@ -4138,8 +4103,8 @@ must be ≥ 2.7.0).
   A lost/expired first message — the only carrier of the handshake — no longer
   wedges the conversation in permanent `waiting_for_ratchet_state`: the peer
   derives from any later message. Re-derivation is deterministic, so it
-  re-syncs to the same chain safely. Salinan handshake disimpan di state
-  (`pendingHandshake`) dan ditempel ulang tiap persist
+re-syncs to the same chain safely. A copy of the handshake is stored in state
+  (`pendingHandshake`) and re-pasted each persist
   (`attachClientProtocolFields` — serializeState worker me-strip field luar).
 * **Ratchet ack + omit-ct:** the sealed payload now carries `ackKem` (the
   sender's current `KEMr`), authenticated by the AEAD. Once the peer's ack
@@ -4273,8 +4238,7 @@ tests. No schema migration and no new required environment variables.
   forces future divergences to be reviewed or explicitly documented.
 * **Collision-Resistant tempId:** Multi-tab message composition could mint
   identical tempIds; with server dedupe that silently swallowed one message.
-  New scheme packs 53 JS-safe bits (`epoch-seconds | per-tab counter |
-  boot-random`) — duplicate-free up to 4096 msg/s/tab, valid until ~2106.
+  New scheme packs 53 JS-safe bits (`epoch-seconds | per-tab counter | boot-random`) — duplicate-free up to 4096 msg/s/tab, valid until ~2106.
   Retry-with-same-tempId contract unchanged.
 
 ### 🔒 Privacy & Security
@@ -4299,8 +4263,7 @@ tests. No schema migration and no new required environment variables.
   legacy-value heuristic.
 * **Server-Side Encrypted-Keys Sync:** The device's `encryptedPrivateKey` copy
   was only written on register/login/recover — key rotation left a stale
-  identity bundle that broke blind logins on new devices. `POST
-  /api/keys/prekey-bundle` now accepts `encryptedPrivateKeys` (optional,
+  identity bundle that broke blind logins on new devices. `POST /api/keys/prekey-bundle` now accepts `encryptedPrivateKeys` (optional,
   backward compatible) and updates the device row in the same transaction;
   the client sends the latest copy on every bundle upload.
 * **Crypto-Only Payments:** Removed the fiat rail entirely (Tripay checkout

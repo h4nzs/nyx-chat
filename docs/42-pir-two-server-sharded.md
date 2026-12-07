@@ -1,136 +1,135 @@
-# 42 — PIR dua server + sharding (pengganti ChalametPIR)
+#42 — PIR two servers + sharding (replacement for ChalametPIR)
 
-**Status:** WP1–WP9 selesai di kode (`chalametpir-v1` dihapus; `STATUS.md`
-mencatat suite `xor-pir-v1` + rute `/api/pir/:server/{manifest,query}`).
-WP8 membuktikan E2E dua server nyata (hit, miss, tanpa fallback) dan vektor
-lintas-implementasi; injeksi tamper/desync tetap di level unit karena sidecar
-memverifikasi `dbRoot` saat rebuild. Ditulis 9 November 2026.
-**Menggantikan:** jalur PIR `chalametpir-v1` (`server/pir-sidecar`, `packages/pir-wasm`).
-**Rujukan silang:** `docs/37` §P7, `docs/41` §6.7, `docs/10` §10.19, `docs/03` (model ancaman).
+**Status:** WP1–WP9 complete in code (`chalametpir-v1` removed; `STATUS.md` notes suite
+`xor-pir-v1` + route `/api/pir/:server/{manifest,query}`). WP8 proves E2E two real servers
+(hit, miss, no fallback) and vector cross-implementation; tamper/desync injection remains at
+unit level due to sidecar verify `dbRoot` during rebuild. Written November 9, 2026.
+**Replaces:** PIR line `chalametpir-v1` (`server/pir-sidecar`, `packages/pir-wasm`). **Cross
+reference:** `docs/37` §P7, `docs/41` §6.7, `docs/10` §10.19, `docs/03` (threat model).
 
-Dokumen ini menjawab satu pertanyaan: bagaimana pencarian PIR bisa **dibuktikan
-tidak berbohong** tanpa menunggu riset vPIR, dan tanpa mempertahankan satu host
-tunggal. Jawabannya: ganti PIR satu server dengan **PIR dua server berbasis XOR**
-(information-theoretic, tanpa proof) dan **sharding** sejak awal.
+This document answers one question: how can a PIR search be **proved
+not lying** without waiting for vPIR research, and without maintaining a single host
+single. The answer: replace single-server PIR with **XOR-based two-server PIR**
+(information-theoretic, without proof) and **sharding** from the start.
 
-Keputusan yang mendasarinya (9 Nov 2026):
+Underlying decision (9 Nov 2026):
 
-1. Semua server PIR dioperasikan NYX pada fase awal — tetapi kontrak kode tidak
-   boleh mengasumsikan satu operator (kunci manifest dan URL per operator).
-2. **Tidak ada pengguna, tidak ada migrasi.** Format wire dan record boleh
-   berubah total; jalur lama dihapus, bukan dipelihara berdampingan.
-3. **Sharding dari hari pertama**, bukan retrofit.
+1. All PIR servers are operated by NYX in the initial phase — but the code contracts are not
+   may assume one operator (manifest key and URL per operator).
+2. **No users, no migration.** Wire and record formats are allowed
+   changed completely; old paths are deleted, not maintained side by side.
+3. **Sharding from day one**, not retrofit.
 
-## 42.1 Masalah yang diselesaikan
+## 42.1 Resolved issues
 
-Keadaan sebelum penggantian (`chalametpir-v1`):
+State before replacement (`chalametpir-v1`):
 
-| Masalah | Sebab | Akibat |
+| Problem | Cause | Consequences |
 |---|---|---|
-| P1 — jawaban tidak bisa diverifikasi | ChalametPIR tidak punya proof; `process_response` hanya dekripsi | "user tidak ada" dan "server berbohong" tidak terbedakan (`PIR_RECORD_MISS` untuk keduanya) |
-| P2 — epoch churn | rebuild penuh tiap ≤3 menit menaikkan epoch | klien mengunduh ulang params (komentar kode: ±11 MB) tiap epoch |
-| P3 — params bocor | `pirParams.ts` memakai `fetch` cookie langsung, bukan OHTTP | epoch + `entryCount` tercatat dengan IP/cookie klien |
-| P4 — gejala disamarkan | record rusak/terpangkas = `PIR_RECORD_MISS` | kegagalan tampak seperti hasil pencarian sah |
+| P1 — answer cannot be verified | ChalametPIR has no proof; `process_response` decryption only | "user doesn't exist" and "server lies" are indistinguishable (`PIR_RECORD_MISS` for both) |
+| P2 — epoch churn | full rebuild every ≤3 minutes increases epoch | client redownloads params (code comments: ±11 MB) every epoch |
+| P3 — params leak | `pirParams.ts` uses the `fetch` direct cookie, not OHTTP | epoch + `entryCount` is recorded with the client IP/cookie |
+| P4 — symptoms are masked | corrupted/trimmed record = `PIR_RECORD_MISS` | failure looks like a legitimate search result |
 
-Rancangan di bawah menutup keempatnya dengan **lebih sedikit kriptografi**, bukan
-lebih banyak: tidak ada hint, tidak ada skema LWE baru, tidak ada proof.
+The design below covers all four with **less cryptography**, right
+more: no hint, no new LWE scheme, no proof.
 
-## 42.2 Model ancaman dan klaim yang boleh dibuat
+## 42.2 Threat models and claims that may be made
 
-**Asumsi.** Dua server (`A`, `B`) menyimpan snapshot identik dan **tidak
-berkolusi**. Satu di antaranya jujur.
+**Assumption.** Two servers (`A`, `B`) store identical snapshots and **do not
+colluding**. One of them is honest.
 
 **Dijamin:**
 
-- **Privasi indeks** terhadap satu server (information-theoretic, bukan asumsi
-  komputasi): server melihat vektor bit acak; secara informasi tidak memuat
-  indeks yang dicari.
-- **Deteksi jawaban palsu** dengan satu server jujur: record yang gagal
-  checksum/versi ditolak sebagai `PIR_TAMPERED`, tidak pernah ditampilkan
-  sebagai "tidak ditemukan". `ix` yang tidak cocok bukan tamper — itu slot milik
-  kunci lain, dan klien lanjut ke kandidat berikutnya.
-- **Deteksi epoch desync / split-view** antar-server: manifest kedua server harus
-  identik pada field data dan bertanda tangan (`operator`/`keyId` per server).
+- **Index privacy** on one server (information-theoretic, not an assumption
+  computing): the server sees a random bit vector; information does not contain
+  searched index.
+- **Fake answer detection** with one honest server: failed records
+  checksum/version rejected as `PIR_TAMPERED`, never displayed
+  as "not found". A mismatched `ix` isn't a tamper — it's a proprietary slot
+  another key, and the client moves on to the next candidate.
+- **Inter-server desync / split-view** epoch detection: both servers' manifests must be
+  identical in data fields and signed (`operator`/`keyId` per server).
 
-**Tidak dijamin (tulis apa adanya):**
+**Not guaranteed (write as is):**
 
-- Jika **kedua** server berkolusi (atau keduanya milik NYX dan NYX berbohong),
-  jawaban palsu tidak terdeteksi. Fase awal semua server milik NYX, jadi klaim
-  ini baru menjadi jaminan nyata ketika satu server dijalankan pihak lain.
-- Shard yang dipilih membocorkan `log2(shardCount)` bit tentang indeks
-  (anonymity set = ukuran shard, §42.3). Ini knob, bukan kebocoran tersembunyi.
-- Kebenaran "tidak ditemukan" bergantung pada kedua server mengembalikan share
-  nol; satu server yang berbohong selalu terdeteksi, dua yang berkolusi tidak.
+- If **both** servers collude (or both belong to NYX and NYX is lying),
+  false answers are not detected. Initial phase all servers belong to NYX, so claim it
+  This only becomes a real guarantee when one server is run by another party.
+- The selected shard leaks `log2(shardCount)` bits about the index
+  (anonymity set = shard size, §42.3). This is a knob, not a hidden leak.
+- The correctness of "not found" depends on both servers returning the share
+  zero; one lying server is always detected, two colluding ones are not.
 
 ## 42.3 Skema: XOR-PIR dua server
 
-Database shard = `S` slot, tiap slot record berukuran tetap `R` byte. Slot kosong
+Database shard = `S` slot, each record slot has a fixed size of `R` bytes. Empty slots
 = `R` byte nol.
 
-**Query.** Klien ingin slot `i`:
+**Query.** Client wants slot `i`:
 
 ```
 q1 ← {0,1}^S   (acak seragam)
 q2  = q1 ⊕ e_i        (e_i = vektor basis)
 ```
 
-**Answer.** Server `l` mengembalikan `a_l = ⊕ { record[j] : q_l[j] = 1 }`.
+**Answer.** Server `l` returned `a_l = ⊕ { record[j] : q_l[j] = 1 }`.
 
-Wire share: `ceil(S/8)` byte, **bit `j` = LSB ke-`j`** di dalam byte
-(`share[j/8] >> (j%8) & 1`). Bit di luar `S` diabaikan, jadi klien boleh
-mengisi byte terakhir dengan acak.
+Wire share: `ceil(S/8)` byte, **bit `j` = `j`**th LSB in byte
+(`share[j/8] >> (j%8) & 1`). Bits beyond `S` are ignored, so clients may
+fill the last byte with random.
 
 **Recover.** `a_1 ⊕ a_2 = record[i]`.
 
 Biaya per query (per shard, per server): query `S/8` byte, response `R` byte,
-komputasi ≈ `S/2 · R` byte XOR (memory-bound). Untuk `S = 4096`, `R = 2048`:
-query 512 B, response 2 KB, ±4 MB XOR — di bawah 1 ms dengan SIMD.
+compute ≈ `S/2 · R` byte XOR (memory-bound). For `S = 4096`, `R = 2048`:
+512 B queries, 2 KB response, ±4 MB XOR — under 1 ms with SIMD.
 
-**Sharding.** `shard = H(oprfIndex) mod shardCount`. Klien hanya menanyakan
-shard-nya sendiri; server belajar shard, tidak belajar slot. Dengan `S = 4096`,
-anonymity set = 4096 pengguna. `shardCount = ceil(N / S)`, minimum 1, dan
-`shardCount` dipublikasikan di manifest.
+**Sharding.** `shard = H(oprfIndex) mod shardCount`. Clients just ask
+the shard itself; the server learns shards, it doesn't learn slots. With `S = 4096`,
+anonymity set = 4096 users. `shardCount = ceil(N / S)`, minimum 1, and
+`shardCount` is published in the manifest.
 
-Sharding dipilih sejak awal karena murah sekarang dan mahal di-retrofit:
-rebuild per shard (bukan seluruh DB), memori per host terbatas, dan penambahan
-kapasitas tidak mengubah protokol klien.
+Sharding was chosen early on because it is cheap now and expensive to retrofit:
+rebuild per shard (not the entire DB), limited memory per host, and increments
+capacity does not change the client protocol.
 
-**Lapisan kata kunci.** XOR-PIR bekerja pada slot, sedangkan klien memegang
-`oprfIndex` 32 byte. Pemetaan indeks → slot memakai **cuckoo 3-pilihan**:
-`pirRecordCandidates()` menurunkan tiga slot dari `H(oprfIndex)`; builder
-menempatkan record di salah satunya (gagal menempatkan = tambah `slotCount` lalu
-build ulang, bukan stash tersembunyi). Klien menanyakan **ketiga slot** dan
-memilih record yang `ix`-nya cocok — jadi tidak ada filter yang perlu diunduh,
-dan tidak ada tabel penempatan yang bisa bocor atau salah. Biaya: 3 query per
-server, masing-masing 512 B.
+**Keyword layer.** XOR-PIR works on the slot, while the client holds
+`oprfIndex` 32 bytes. Index mapping → slots using **3-choice cuckoo**:
+`pirRecordCandidates()` drops three slots from `H(oprfIndex)`; builder
+placing record in one of them (failed to place = add `slotCount` then
+rebuild, not hidden stash). The client asks for **all three slots** and
+selects records whose `ix` matches — so no filters need to be downloaded,
+and there are no placement tables that could leak or go wrong. Cost: 3 queries per
+servers, 512 B each.
 
 ## 42.4 Record v2
 
-Padding tetap `R` byte (default 2048, sama seperti sekarang). Tata letak:
+Fixed padding `R` bytes (default 2048, same as now). Layout:
 
-| Offset | Isi |
+| Offset | Contents |
 |---|---|
 | 0 | versi (1 B) = `2` |
-| 1..33 | `ix` = 32 byte pertama `SHA-256(oprfIndex)` |
+| 1..33 | `ix` = first 32 bytes of `SHA-256(oprfIndex)` |
 | 33..35 | panjang body (u16 BE) |
 | 35.. | body JSON (profil) |
 | sisa | padding nol |
-| `R-16..R` | `ck` = 16 byte pertama `SHA-256(record[0..R-16])` |
+| `R-16..R` | `ck` = first 16 bytes of `SHA-256(record[0..R-16])` |
 
-Klien menolak record bila `ix` ≠ indeks yang ia hitung, `ck` salah, versi tak
-dikenal, atau panjang body di luar batas. Empat kegagalan itu adalah
-`PIR_RECORD_INVALID` — **bukan** `PIR_RECORD_MISS`.
+The client rejects the record if `ix` ≠ the index it calculated, `ck` is wrong, version is not
+known, or the body length is outside the limit. The four failures are
+`PIR_RECORD_INVALID` — **not** `PIR_RECORD_MISS`.
 
-`ix` inilah yang membuat pemalsuan tidak mungkin bagi satu server: server tidak
-tahu indeks mana yang ditanyakan, jadi ia tidak bisa memilih record yang `ix`-nya
-cocok. Record pengguna lain yang dikembalikan akan langsung gagal. Saat klien
-menanyakan tiga slot kandidat, `ix` sekaligus menjadi **pemilih**: slot milik
-kunci lain menghasilkan record yang `ix`-nya tidak cocok dan diabaikan.
+`ix` is what makes forgery impossible for a single server: the server does not
+knows which index is being queried, so it cannot select the record whose `ix` is
+suitable. Any other user records returned will fail immediately. When clients
+asks for three candidate slots, `ix` also becomes **voter**: slot belongs
+other keys produce records whose `ix` do not match and are ignored.
 
-## 42.5 Manifest dan kesegaran
+## 42.5 Manifest and freshness
 
-Per shard, ditandatangani **ML-DSA-65** (`@noble/post-quantum` 0.7.1, sudah jadi
-dependensi `server` dan `web`; tidak ada algoritma klasik baru):
+Per shard, signed **ML-DSA-65** (`@noble/post-quantum` 0.7.1, ready made
+dependencies `server` and `web`; no new classical algorithm):
 
 ```json
 {
@@ -147,20 +146,20 @@ dependensi `server` dan `web`; tidak ada algoritma klasik baru):
 }
 ```
 
-Aturan klien:
+Client rules:
 
-1. Verifikasi tanda tangan A dan B dengan kunci yang di-pin saat build/konfigurasi.
-2. `A.manifest == B.manifest` untuk semua field data (`suite`, `shard`,
+1. Verify A and B signatures with pinned keys during build/configuration.
+2. `A.manifest == B.manifest` for all data fields (`suite`, `shard`,
    `shardCount`, `slotCount`, `recordBytes`, `epoch`, `entryCount`, `dbRoot`).
-   `operator` dan `keyId` boleh berbeda karena tiap server memakai kunci
-   sendiri; keduanya tetap ditandatangani. Beda field data = `PIR_DESYNC`.
-3. `epoch` tidak boleh turun dari yang terakhir dilihat klien (disimpan di
+`operator` and `keyId` may be different because each server uses a key
+   alone; both remain signed. Different data fields = `PIR_DESYNC`.
+3. `epoch` should not be down from the client's last seen (stored in
    `localStorage`, ringan) — mencegah rollback snapshot.
 
-`dbRoot` mengikat manifest ke isi shard, jadi server tidak bisa menyajikan shard
-lama dengan epoch baru (atau sebaliknya) tanpa ketahuan.
+`dbRoot` binds the manifest to the contents of the shard, so the server cannot serve the shard
+old with new epoch (or vice versa) without being discovered.
 
-## 42.6 Alur klien
+## 42.6 Client flow
 
 ```
 identifier → OPRF (tidak berubah, /api/users/search/oprf) → oprfIndex
@@ -172,171 +171,170 @@ identifier → OPRF (tidak berubah, /api/users/search/oprf) → oprfIndex
   → r = a1 ⊕ a2 → record dengan ix yang cocok menang
 ```
 
-Verbatim verdict (semua fail-closed, **tidak pernah** fallback ke
+Verbatim verdict (all fail-closed, **never** fallback to
 `/api/users/search`):
 
-| Kondisi | Verdict |
+| Condition | Verdict |
 |---|---|
-| Ketiga kandidat nol | `PIR_RECORD_MISS` (user memang tidak ada) |
-| Checksum/versi gagal di kandidat mana pun | `PIR_TAMPERED` (metrik + alert) |
-| Kandidat valid tapi `ix` milik kunci lain | bukan verdict — lanjut kandidat berikutnya |
+| All three candidates are zero | `PIR_RECORD_MISS` (user does not exist) |
+| Checksum/version fails on any candidate | `PIR_TAMPERED` (metrics + alerts) |
+| Valid candidate but `ix` belongs to another key | not verdict — continue next candidate |
 | Manifest beda | `PIR_DESYNC` |
-| Satu server gagal/timeout | `PIR_UNAVAILABLE` (tidak turun ke satu server) |
+| One server failure/timeout | `PIR_UNAVAILABLE` (not down to one server) |
 | Epoch turun | `PIR_ROLLBACK` |
 
-Tidak ada worker WASM: klien hanya butuh `crypto.getRandomValues` dan XOR dua
-buffer 2 KB. `packages/pir-wasm` dan `web/src/workers/pir.worker.ts` dihapus.
+There is no WASM worker: the client only needs `crypto.getRandomValues` and XOR two
+2 KB buffer. `packages/pir-wasm` and `web/src/workers/pir.worker.ts` are removed.
 
-## 42.7 Konfigurasi
+## 42.7 Configuration
 
 Server (API):
 
-- `PIR_ENABLED=1` — seperti sekarang, tanpa ini `/api/pir/*` = 404.
+- `PIR_ENABLED=1` — as now, without this `/api/pir/*` = 404.
 - `PIR_SERVERS` — JSON array `[{ "id":"a", "url":"http://127.0.0.1:9470", "relay":"/api/ohttp/relay-a" }, ...]`.
-  Panjang harus ≥ 2 saat aktif; kurang dari 2 = gagal boot (bukan mode degraded).
-- `PIR_MANIFEST_KEYS` — `{ "a": "<base64url ml-dsa-65 pubkey>", ... }`, dipakai
-  proxy untuk memverifikasi manifest sebelum diteruskan (pertahanan berlapis;
-  klien tetap memverifikasi sendiri).
-- `PIR_SIGNING_KEYS` — `{ "a": "<path>", "b": "<path>" }` berkas kunci privat
-  ML-DSA-65 (0600), dipakai builder.
+Length must be ≥ 2 when active; less than 2 = boot failure (not degraded mode).
+- `PIR_MANIFEST_KEYS` — `{ "a": "<base64url ml-dsa-65 pubkey>", ... }`, used
+  proxy to verify manifest before forwarding (layered defense;
+  the client still verifies it himself).
+- `PIR_SIGNING_KEYS` — `{ "a": "<path>", "b": "<path>" }` private key file
+  ML-DSA-65 (0600), used by builder.
 - `PIR_SHARD_DIR` — direktori artefak lokal (`<dir>/<id>/shard-<n>.{bin,json}`).
-- `PIR_ADMIN_TOKEN` — header `x-nyx-pir-internal` untuk `/admin/rebuild`.
-- `PIR_RECORD_BYTES` — ukuran record (default **2048**); klien menolak jawaban
-  dengan panjang berbeda.
-- `PIR_DIRTY_REFRESH_CRON` — jadwal rebuild saat ada penulisan baru; default
-  `*/3 * * * *`. Stack E2E memakai `*/5 * * * * *` supaya user baru langsung
-  masuk snapshot; 04:15 tetap rebuild penuh harian.
+- `PIR_ADMIN_TOKEN` — `x-nyx-pir-internal` header for `/admin/rebuild`.
+- `PIR_RECORD_BYTES` — record size (default **2048**); The client refuses the answer
+  with different lengths.
+- `PIR_DIRTY_REFRESH_CRON` — rebuild schedule when new writes are made; default
+  `*/3 * * * *`. The E2E stack uses `*/5 * * * * *` to get new users straight away
+  enter snapshot; 04:15 remains daily full rebuild.
 
-Sidecar (satu proses per role, env `pir-a.env` / `pir-b.env`):
+Sidecar (one process per role, env `pir-a.env` / `pir-b.env`):
 
 - `PIR_BIND=127.0.0.1:9470` (role a) / `:9471` (role b), `PIR_SHARD_DIR`
-  (direktori shard server itu), `PIR_ADMIN_TOKEN` (**sama** dengan server).
-- `PIR_ROLE` diisi unit dari nama instance (`Environment=PIR_ROLE=%i`), bukan
-  dari env — instance `@a` tidak bisa menjawab sebagai `b`.
-- Tidak ada exporter metrik di sidecar: proxy + job rebuild ada di `nyx-api`
+(that server's shard directory), `PIR_ADMIN_TOKEN` (**same** as server).
+- `PIR_ROLE` is filled with units from the instance name (`Environment=PIR_ROLE=%i`), no
+  from env — instance `@a` cannot answer as `b`.
+- No metric exporter in sidecar: proxy + job rebuild is in `nyx-api`
   (docs/10 §10.19).
 
-Klien: `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`, `VITE_OHTTP_ENABLED=1`,
-`VITE_PIR_MANIFEST_KEYS`, `VITE_PIR_RELAYS` (dua relay; satu relay = gagal saat
-build-mode ketat). `VITE_PIR_ENABLED=0` tetap jalur lama: pencarian kembali ke
-blind-index dan **bukan** ke PIR satu server.
+Client: `VITE_PIR_ENABLED=1`, `VITE_PIR_OPRF_ENABLED=1`, `VITE_OHTTP_ENABLED=1`,
+`VITE_PIR_MANIFEST_KEYS`, `VITE_PIR_RELAYS` (two relays; one relay = failure moment
+strict build-mode). `VITE_PIR_ENABLED=0` remains old path: search returns to
+blind-index and **not** to PIR one server.
 
 ## 42.8 Operasi
 
-- Unit: `nyx-pir@a.service` + `nyx-pir@b.service` dari template
-  `ops/systemd/user/nyx-pir@.service` (selfhost, `systemctl --user`), port
-  loopback 9470/9471. `install-user.sh` memasang keduanya; `verify-boot.sh`
-  memeriksa unit, port, dan `/health` masing-masing.
-- Snapshot: satu artefak bertanda tangan per shard (`shard-<n>.bin` +
-  `shard-<n>.json`) dibangun `pir:snapshot`, disalin ke kedua host dengan
-  `rsync`/objek storage, lalu `/admin/rebuild` per shard. Tidak ada jalur di mana
-  A dan B membangun snapshot sendiri-sendiri — itu sumber desync. `dbRoot` A dan
-  B dibandingkan sebelum satu byte pun dikirim; berbeda = build dibatalkan.
+- Units: `nyx-pir@a.service` + `nyx-pir@b.service` from template
+`ops/systemd/user/nyx-pir@.service` (selfhost, `systemctl --user`), port
+loopback 9470/9471. `install-user.sh` installed both; `verify-boot.sh`
+check the unit, port, and `/health` respectively.
+- Snapshot: one signed artifact per shard (`shard-<n>.bin`+
+`shard-<n>.json`) built `pir:snapshot`, copied to both hosts with
+  `rsync`/storage object, then `/admin/rebuild` per shard. There's no where to go
+  A and B build their own snapshots — that's source desync. `dbRoot` A and
+  B is compared before a single byte is sent; different = build aborted.
 - Rebuild: penanda dirty (Redis), `PIR_DIRTY_REFRESH_CRON` (default `*/3 * * * *`)
-  hanya membangun shard yang kotor; cron `04:15` jaring pengaman penuh. Hot-swap
-  tidak butuh restart.
+just building dirty shards; cron `04:15` full safety net. Hot-swap
+  no need to restart.
 - Metrik (exporter `nyx-api`, `server/src/utils/metrics.ts`, docs/10 §10.19):
   `nyx_pir_query_total{result}`, `nyx_pir_query_seconds`,
   `nyx_pir_rebuild_total{result}`, `nyx_pir_rebuild_seconds`,
   `nyx_pir_last_rebuild_timestamp_seconds`, `nyx_pir_entries`,
   `nyx_pir_shards`, `nyx_pir_manifest_mismatch_total`.
-- Alert (grup `nyx-pir`, sudah ada kasus drill di `ops/prometheus/tests.yml`):
+- Alert (group `nyx-pir`, there is already a drill case in `ops/prometheus/tests.yml`):
   `NyxPirTampered`, `NyxPirDesync`, `NyxPirSidecarDown`, `NyxPirRebuildStale`.
-- Drill klien tamper/desync: `web/e2e/pir.spec.ts` (WP8) menjalankan dua
-  sidecar nyata dan membuktikan query hit lewat XOR + OHTTP, miss untuk indeks
-  tak dikenal, dan **tidak ada** fallback ke `/api/users/search`.
-- Injeksi record rusak **tidak** lewat rebuild: sidecar menolak shard yang
-  `dbRoot`-nya tidak cocok. Jadi `PIR_TAMPERED` dan `PIR_DESYNC` dibuktikan di
-  level klien (`web/src/lib/__tests__/pirClient.test.ts`) dan vektor
-  lintas-implementasi (`server/tests/pirVectors.test.ts` + tes Rust
-  `cross_impl_vectors_match_fixture`), bukan oleh sidecar yang sengaja dirusak.
-  Ini batas yang ditulis apa adanya, bukan drill live.
+- Tamper/desync client drill: `web/e2e/pir.spec.ts` (WP8) runs two
+  real sidecar and prove query hit via XOR + OHTTP, miss for index
+  unknown, and **no** fallback to `/api/users/search`.
+- Injection of broken records **not** via rebuild: sidecar rejects the shard
+  The `dbRoot` doesn't match. So `PIR_TAMPERED` and `PIR_DESYNC` are proven in
+  client level (`web/src/lib/__tests__/pirClient.test.ts`) and vector
+  cross-implementation (`server/tests/pirVectors.test.ts` + Rust tests
+  `cross_impl_vectors_match_fixture`), not by the sidecar being intentionally damaged.
+  This is a written limit as it is, not a live drill.
 
-## 42.9 Yang dihapus
+## 42.9 Deleted
 
-Dihapus pada WP6–WP9 (tidak ada masa transisi, tidak ada pengguna):
+Removed in WP6–WP9 (no transition period, no users):
 
 - `packages/pir-wasm/` beserta entri `packages/wasm-artifacts.json`.
-- `web/src/workers/pir.worker.ts` dan jalur `setup/query/process` di `pirClient.ts`.
-- `chalametpir-*` dari `server/pir-sidecar/Cargo.toml`.
-- Konsep `seed`, `hint`, `arity`, `record_bytes` dari `/params`; endpoint
+- `web/src/workers/pir.worker.ts` and line `setup/query/process` in `pirClient.ts`.
+- `chalametpir-*` from `server/pir-sidecar/Cargo.toml`.
+- Concept `seed`, `hint`, `arity`, `record_bytes` from `/params`; endpoints
   `/api/pir/params` diganti `/api/pir/manifest`.
-- `PIR_ARITY`, `PIR_MASTER_SECRET` (tidak ada lagi rahasia server di jalur PIR).
+- `PIR_ARITY`, `PIR_MASTER_SECRET` (no more server secrets in PIR path).
 
 ## 42.10 Paket kerja
 
-| WP | Isi | Berkas | Ukuran |
+| WP | Contents | File | Size |
 |---|---|---|---|
-| WP1 ✅ | Kontrak wire v2, manifest, record v2, verdict | `packages/shared/src/pir.ts` (baru) | S |
-| WP2 ✅ | Snapshot per shard: penempatan cuckoo 3-kandidat, `dbRoot`, manifest bertanda tangan | `server/src/pir/{snapshot,manifest,shards}.ts` | M |
-| WP3 ✅ | Core XOR-PIR: build slot array, `answer(share)`, hot-swap per shard | `server/pir-sidecar/src/{pir,shard}.rs` (baru) | M |
+| WP1 ✅ | Contract wire v2, manifest, record v2, verdict | `packages/shared/src/pir.ts` (new) | S |
+| WP2 ✅ | Snapshot per shard: 3-candidate cuckoo placement, `dbRoot`, signed manifest | `server/src/pir/{snapshot,manifest,shards}.ts` | m |
+| WP3 ✅ | Core XOR-PIR: build slot array, `answer(share)`, hot-swap per shard | `server/pir-sidecar/src/{pir,shard}.rs` (new) | M |
 | WP4 ✅ | Mode ganda sidecar: role A/B, `/manifest`, `/query` | `server/pir-sidecar/src/{main,http}.rs` | M |
-| WP5 ✅ | Proxy API: `PIR_SERVERS`, verifikasi manifest, dua relay | `server/src/routes/pir.ts`, `server/src/pir/{config,rebuild}.ts` | M |
-| WP6 ✅ | Klien: shard + 3 kandidat, dua query OHTTP, verifikasi record, verdict | `web/src/lib/{pirClient,pirManifest}.ts` | L |
-| WP7 ✅ | Ops: unit template `nyx-pir@`, metrik + 4 alert di `nyx-api`, docs/10 §10.19 ditulis ulang | `ops/`, `deploy/selfhost/scripts`, `server/src/{utils/metrics,pir/rebuild,routes/pir}.ts`, `docs/10` | M |
-| WP8 ✅ | Uji: vektor lintas-impl, injeksi tamper (level unit), E2E dua server | `server/tests/fixtures/pirVectors.json`, `server/tests/pirVectors.test.ts`, `server/pir-sidecar/src/pir.rs`, `web/playwright.pir.config.ts`, `web/e2e/pir.spec.ts`, `server/scripts/pir-e2e-keys.ts` | M |
-| WP9 ✅ | Hapus jalur lama (§42.9) + `STATUS.md` | `STATUS.md`, `scripts/check-status.mjs`, docs | S |
+| WP5 ✅ | Proxy API: `PIR_SERVERS`, manifest verification, two relays | `server/src/routes/pir.ts`, `server/src/pir/{config,rebuild}.ts` | M |
+| WP6 ✅ | Client: shard + 3 candidates, two OHTTP queries, record verification, verdict | `web/src/lib/{pirClient,pirManifest}.ts` | L |
+| WP7 ✅ | Ops: template unit `nyx-pir@`, metrics + 4 alerts in `nyx-api`, docs/10 §10.19 rewritten | `ops/`, `deploy/selfhost/scripts`, `server/src/{utils/metrics,pir/rebuild,routes/pir}.ts`, `docs/10` | M |
+| WP8 ✅ | Test: cross-impl vector, tamper injection (unit level), two-server E2E | `server/tests/fixtures/pirVectors.json`, `server/tests/pirVectors.test.ts`, `server/pir-sidecar/src/pir.rs`, `web/playwright.pir.config.ts`, `web/e2e/pir.spec.ts`, `server/scripts/pir-e2e-keys.ts` | M |
+| WP9 ✅ | Delete old path (§42.9) + `STATUS.md` | `STATUS.md`, `scripts/check-status.mjs`, docs | S |
 
-Urutan yang menjaga `main` tetap hijau: WP1 → WP2 → WP3 → WP4 → WP5 → WP6 → WP7
-→ WP8 → WP9. Selesai WP9 pun fitur tetap **default mati** (`PIR_ENABLED=1` dan
-`PIR_OPRF_ENABLED=1` wajib), jadi seluruh rangkaian mendarat tanpa mengubah
-pencarian pengguna.
+The order that keeps `main` green: WP1 → WP2 → WP3 → WP4 → WP5 → WP6 → WP7
+→ WP8 → WP9. After WP9, the feature remains **default off** (`PIR_ENABLED=1` and
+`PIR_OPRF_ENABLED=1` is mandatory), so the entire sequence lands without changing
+user search.
 
-### Gate (target vs hasil terukur)
+### Gate (target vs measurable results)
 
-Angka "terukur" di bawah berasal dari `scripts/bench/pir-query.mjs` (loopback,
-sidecar rilis, 1.000 query + 50 pemanasan, 11 November 2026). Jalankan ulang
-dengan `node scripts/bench/pir-query.mjs`; knob: `NYX_PIR_BENCH_SLOTS`,
-`NYX_PIR_BENCH_RECORD_BYTES`, `NYX_PIR_BENCH_QUERIES`, `NYX_PIR_BENCH_WARMUP`.
-Skrip gagal hanya pada batas regresi lebar (p95 < 50 ms, ≤ 16 KB/query,
-RSS ≤ 2×), bukan pada target riset — supaya angka target tidak berubah menjadi
-tes flaky di mesin bersama.
+The "measured" numbers below are from `scripts/bench/pir-query.mjs` (loopback,
+sidecar release, 1,000 queries + 50 warm-ups, November 11, 2026). Rerun with `node scripts/bench/pir-query.mjs`; knob: `NYX_PIR_BENCH_SLOTS`,
+`NYX_PIR_BENCH_RECORD_BYTES`, `NYX_PIR_BENCH_QUERIES`, `NYX_PIR_BENCH_WARMUP`. The
+script fails only at wide regression limits (p95 < 50 ms, ≤ 16 KB/query, RSS ≤ 2×),
+not on the research target — so that the target number does not change to flaky test
+on shared machine.
 
-- Query p95 (localhost) ≤ 10 ms untuk `S = 4096`, `R = 2048` — **terukur
+- Query p95 (localhost) ≤ 10 ms for `S = 4096`, `R = 2048` — **measurable
   p50 2,5 ms / p95 3,8 ms / p99 5,1 ms**.
-- Trafik per pencarian ≤ 16 KB (di luar OHTTP framing): 3 slot × 2 server ×
-  (512 B query + 2 KB response) — **terukur 2.560 B per query sidecar; satu
-  pencarian penuh = 6 × 2.560 B = 15.360 B (15 KB)**.
-- Injeksi tamper 100% terdeteksi — dibuktikan tes unit klien + vektor
-  lintas-impl (bukan hitungan 200/200 di sidecar live; lihat §42.8).
-- Desync manifest terdeteksi sebelum query dikirim — tes unit klien.
-- Satu server dimatikan → `PIR_UNAVAILABLE`, 0 fallback — E2E dua server.
-- Memori sidecar ≤ 1,5× ukuran snapshot shard — **terukur 1,61× pada shard
-  8 MiB** (baseline proses ~5 MiB mendominasi) dan **1,16× pada shard 32 MiB**;
-  target 1,5× baru bermakna ketika baseline teramortisasi (shard produksi
-  lebih besar dari bench default).
+- Traffic per search ≤ 16 KB (excluding OHTTP framing): 3 slots × 2 servers ×
+(512 B queries + 2 KB response) — **2,560 B measured per sidecar query; One
+full lookup = 6 × 2,560 B = 15,360 B (15 KB)**.
+- Tamper injection 100% detected — proven client + vector unit tests
+  cross-impl (not 200/200 count in sidecar live; see §42.8).
+- Desync manifest detected before query is sent — client unit test.
+- One server shut down → `PIR_UNAVAILABLE`, 0 fallback — E2E two servers.
+- Sidecar memory ≤ 1.5× shard snapshot size — **measured 1.61× on shard
+  8 MiB** (~5 MiB process baseline dominates) and **1.16× on a 32 MiB** shard;
+  the 1.5× target only becomes meaningful when the baseline is amortized (production shard
+  greater than the default bench).
 
-**Bukti yang ada di CI:** tamper/desync (tes unit klien + vektor lintas-impl),
-`PIR_UNAVAILABLE` tanpa fallback (E2E dua server), dan drill `pir-e2e`.
-Performa diukur manual lewat skrip di atas — belum dijalankan otomatis di CI.
+**Existing proof in CI:** tamper/desync (client unit tests + cross-impl vectors),
+`PIR_UNAVAILABLE` without fallback (E2E two servers), and drill `pir-e2e`.
+Performance is measured manually via the script above — not yet run automatically in CI.
 
 ### Definition of done
 
-1. `docs/10` §10.19 menjelaskan arsitektur baru, bukan yang lama.
-2. `STATUS.md` menyebut suite `xor-pir-v1` dan rute `/api/pir/{manifest,query}`.
-3. Drill live dua server berjalan di CI (job `drills` → `pir-e2e`); `PIR_TAMPERED`
-   dan `PIR_DESYNC` dibuktikan tes unit klien + vektor, karena sidecar menolak
-   shard yang `dbRoot`-nya tidak cocok (§42.8).
-4. `PIR_SERVERS` berisi <2 entri = boot gagal, ada tesnya.
-5. Tidak ada lagi referensi `chalametpir` sebagai **jalur aktif** di `Cargo.toml`
-   atau `package.json`. Docs hanya menyebutnya sebagai riwayat penggantian
-   (docs/29, docs/36, dokumen ini) — bukan dokumentasi fitur yang berjalan.
+1. `docs/10` §10.19 describes the new architecture, not the old one.
+2. `STATUS.md` calls suite `xor-pir-v1` and route `/api/pir/{manifest,query}`.
+3. Drill live two servers running on CI (job `drills` → `pir-e2e`); `PIR_TAMPERED`
+   and `PIR_DESYNC` proved the client + vector unit test, because the sidecar refused
+   shard whose `dbRoot` does not match (§42.8).
+4. `PIR_SERVERS` contains <2 entries = boot failed, there is a test.
+5. No more references to `chalametpir` as **active path** in `Cargo.toml`
+   or `package.json`. The docs just call it replacement history
+   (docs/29, docs/36, this doc) — not working feature documentation.
 
 ## 42.11 Risiko
 
 | Risiko | Mitigasi |
 |---|---|
-| Penempatan cuckoo gagal atau salah (slot salah → user "hilang") | Builder menolak build bila ada kunci tanpa slot; audit tuai 100%: untuk setiap kunci di snapshot, klien harus menemukan record yang `ix`-nya cocok |
-| Kedua server di satu host/provider saat deploy pertama | Kontrak kode sudah per-operator; klaim privasi di dokumen ini tetap menyebut kolusi sebagai batas |
-| Server CPU naik dengan N (XOR O(N) per query) | Sharding membatasi N per instance; metrik `nyx_pir_query_seconds` + alert |
-| Okupansi slot bocor lewat `entryCount`/`dbRoot` | Keduanya memang publik sejak awal (manifest); tidak menambah informasi per-query |
-| Record 2 KB × N per shard di RAM | `PIR_MAX_SLOTS` + gate memori di atas |
+| Cuckoo placement failed or is incorrect (wrong slot → user "lost") | Builder rejects build if there is a key without a slot; 100% harvest audit: for each key in the snapshot, the client must find a record whose `ix` matches |
+| Both servers on one host/provider during first deploy | Code contracts are per-operator; privacy claims in this document continue to call collusion a boundary |
+| Server CPU goes up by N (XOR O(N) per query) | Sharding limits N per instance; metrics `nyx_pir_query_seconds` + alerts |
+| Slot occupancy leak via `entryCount`/`dbRoot` | Both were public from the start (manifest); does not add information per-query |
+| Records 2 KB × N per shard in RAM | `PIR_MAX_SLOTS` + memory gate above |
 
-## 42.12 Hubungan dengan vPIR
+## 42.12 Relationship with vPIR
 
-vPIR (VeriSimplePIR, `eprint 2024/341`; vPIR state kecil, `eprint 2025/1714`)
-tidak diadopsi. Alasannya bukan hanya biaya port ke WASM 32-bit: keduanya
-membutuhkan proof preprocessing yang harus diulang setiap epoch berubah, yang
-bertabrakan langsung dengan rebuild 3 menit. Jika suatu hari NYX butuh jaminan
-terhadap **operator tunggal** yang berbohong, jalur itu dibuka lewat suite baru
-(`vpir-*`) di kontrak WP1, bukan dengan mengubah XOR-PIR.
+vPIR (VeriSimplePIR, `eprint 2024/341`; small state vPIR, `eprint 2025/1714`)
+not adopted. The reason isn't just the cost of porting to 32-bit WASM: it's both
+requires proof preprocessing that must be repeated every time the epoch changes, that is
+collided head-on with a 3 minute rebuild. If one day NYX needs a guarantee
+against the lying **lone operator**, the path was opened through a new suite
+(`vpir-*`) in contract WP1, not by changing XOR-PIR.

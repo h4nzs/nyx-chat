@@ -28,30 +28,30 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 |---|---|---|---|
 | POST | `/register` | public (authLimiter + Turnstile) | `{usernameHash, password, encryptedProfile?, pqPublicKey, signingKeyV2, encryptedPrivateKeys?, deviceName?, turnstileToken?}` + headers `X-Nyx-Fingerprint`, `X-Nyx-Installation-Id` → `{user, accessToken, deviceId}`. `pqPublicKey` = X-Wing 1.216 B, `signingKeyV2` = ML-DSA-65 1.952 B |
 | POST | `/login` | public (authLimiter) | `{usernameHash, password, pqPublicKey?, signingKeyV2?, encryptedPrivateKey?, deviceName?, deviceId?}` + fingerprint/installation headers → `{user, accessToken, deviceId, encryptedPrivateKey?}` |
-| POST | `/refresh` | cookie `rt` | Rotates tokens → `{accessToken}`. Replay is classified (dead family → 401 tanpa alarm; retry penerus langsung dalam `REFRESH_REPLAY_GRACE_MS` → dilanjutkan; replay asli → family di-revoke + `force_logout` ber-scope `deviceId`) |
+| POST | `/refresh` | cookies `rt` | Rotates tokens → `{accessToken}`. Replay is classified (dead family → 401 without alarm; direct successor retry in `REFRESH_REPLAY_GRACE_MS` → resume; original replay → family revived + `force_logout` scoped `deviceId`) |
 | POST | `/logout` | cookie | Revokes the refresh family, clears cookies |
 | POST | `/logout-all` | requireAuth | Revokes all sessions of the user + Redis `active_device` |
 | GET | `/recover/challenge` | public | Recovery challenge for an identifier |
 | POST | `/recover` | public | Recovery with signature + new password |
 | GET | `/webauthn/register/options` / POST `/webauthn/register/verify` | requireAuth | Passkey registration |
 | GET | `/webauthn/login/options` / POST `/webauthn/login/verify` | public | Passkey login (returns `encryptedPrivateKey` when the device is recognized) |
-| POST | `/link/claim` | public (authLimiter) | Perangkat baru memindai QR: `{token, pqPublicKey, signingKeyV2, encryptedPrivateKey, deviceName?, linkTag}` + header fingerprint/installation **perangkat baru** → `{pendingId}`. Token sekali pakai; `linkTag` = MAC rahasia fragmen QR atas kunci publik (perangkat lama memverifikasinya sebelum approve). Perangkat lama menerima `auth:linking_request` |
-| GET | `/link/status/:pendingId` | public (authLimiter) | `{state: 'pending'\|'approved'\|'expired', history: 'none'\|'preparing'\|'ready'}` — perangkat baru melakukan polling; `history` hanya berarti saat `approved` |
-| POST | `/link/approve` | requireAuth | `{pendingId, expectHistory?}` → `{ok, deviceId}`. Membuat Device row untuk kunci yang didaftarkan saat claim + entri log KT. Hanya akun pemilik pending. `expectHistory: true` menandai perangkat baru untuk **menunggu** arsip riwayat sebelum `complete` (`docs/40`) |
-| POST | `/link/deny` | requireAuth | `{pendingId}` → `{ok}`; state dihapus |
-| GET | `/link/history/limits` | requireAuth (perangkat lama) | `{maxBytes, verified}` — kuota efektif yang sama dengan penegakan presign; klien memeriksa ukuran arsip sebelum mengunggah |
-| POST | `/link/history/presign` | requireAuth (perangkat lama, ≤30 mnt) | `{deviceId, size}` → `{uploadUrl, size, urlTtl}`. Kuota tier; akun belum terverifikasi dibatasi 25 MB. `404` bila `LINK_HISTORY_ENABLED=off` |
-| POST | `/link/history/ready` | requireAuth (perangkat lama) | `{deviceId, size, digest, records, sealedKey, signature, signingKeyV2}` → `{ok}`. `size` wajib sama dengan presign; `sealedKey` = kunci arsip yang diseal ke X-Wing perangkat baru; `signature` = ML-DSA-65 atas manifest, `signingKeyV2` wajib sama dengan kunci device pengunggah |
-| POST | `/link/history/abort` | requireAuth (perangkat lama) | `{deviceId}` → `{ok}`; bersihkan intent/presign/state + objek R2 |
-| GET | `/link/history` | requireAuth | Perangkat baru: `{state:'none'}` atau `{state:'ready', size, digest}` |
-| POST | `/link/history/download` | requireAuth | Perangkat baru: `{downloadUrl, sealedKey, size, digest, urlTtl}`; tidak membakar state (impor bisa dicoba ulang) |
-| POST | `/link/history/consume` | requireAuth | `{digest}` → `{deleted, existed}`; menghapus objek R2 + state (sekali pakai). Idempoten |
-| POST | `/link/complete` | public (authLimiter) | `{pendingId, password}` → `{deviceId, usernameHash}`. Password diverifikasi **sebelum** state dibakar (salah ketik tidak menghabiskan QR). **Tidak** menerbitkan token: klien melanjutkan `POST /login` (password + kunci lokal) supaya hanya ada satu jalur sesi |
+| POST | `/link/claim` | public (authLimiter) | New device scans QR: `{token, pqPublicKey, signingKeyV2, encryptedPrivateKey, deviceName?, linkTag}` + fingerprint/installation header **new device** → `{pendingId}`. One-time use token; `linkTag` = secret MAC of QR fragment over public key (old device verifies it before approve). Older devices accept `auth:linking_request` |
+| GET | `/link/status/:pendingId` | public (authLimiter) | `{state: 'pending'\|'approved'\|'expired', history: 'none'\|'preparing'\|'ready'}` — new device polls; `history` only means when `approved` |
+| POST | `/link/approve` | requireAuth | `{pendingId, expectHistory?}` → `{ok, deviceId}`. Create Device row for keys registered during claim + KT log entry. Only the owner's account is pending. `expectHistory: true` marks new device for **waiting** history archive before `complete` (`docs/40`) |
+| POST | `/link/deny` | requireAuth | `{pendingId}` → `{ok}`; state deleted |
+| GET | `/link/history/limits` | requireAuth (legacy devices) | `{maxBytes, verified}` — same effective quota as presign enforcement; client checks archive size before uploading |
+| POST | `/link/history/presign` | requireAuth (legacy devices, ≤30 min) | `{deviceId, size}` → `{uploadUrl, size, urlTtl}`. Tier quota; Unverified accounts are limited to 25 MB. `404` if `LINK_HISTORY_ENABLED=off` |
+| POST | `/link/history/ready` | requireAuth (legacy devices) | `{deviceId, size, digest, records, sealedKey, signature, signingKeyV2}` → `{ok}`. `size` must be the same as presign; `sealedKey` = archive key sealed to the new X-Wing device; `signature` = ML-DSA-65 on the manifest, `signingKeyV2` must be the same as the uploading device key |
+| POST | `/link/history/abort` | requireAuth (legacy devices) | `{deviceId}` → `{ok}`; clear intent/presign/state + R2 objects |
+| GET | `/link/history` | requireAuth | New device: `{state:'none'}` or `{state:'ready', size, digest}` |
+| POST | `/link/history/download` | requireAuth | New device: `{downloadUrl, sealedKey, size, digest, urlTtl}`; does not burn state (import can be retried) |
+| POST | `/link/history/consume` | requireAuth | `{digest}` → `{deleted, existed}`; deletes R2 + state object (one time use). Idempotent |
+| POST | `/link/complete` | public (authLimiter) | `{pendingId, password}` → `{deviceId, usernameHash}`. Passwords are verified **before** the state is burned (typos do not consume QR). **No** issue token: client continues `POST /login` (password + local key) so there is only one session path |
 | GET | `/pow/challenge` | requireAuth | PoW challenge for trust verification |
 | POST | `/pow/verify` | requireAuth | Submit PoW solution → verified tier |
 | GET | `/transport-ticket` | requireAuth | Short-lived ticket for WebTransport connect |
 | POST | `/burner` | public | Create a burner guest session (`burnerLimiter`: 30/jam per IP) |
-| POST | `/ohttp-token` | requireAuth + CSRF | Token bearer 120 dtk, `scope=ohttp`, hanya sah untuk target allowlist OHTTP; diletakkan **di dalam amplop** (cookie `HttpOnly` tidak bisa dibaca JS). `404` bila `OHTTP_ENABLED` kosong |
+| POST | `/ohttp-token` | requireAuth + CSRF | The 120 sec bearer token, `scope=ohttp`, is only valid for OHTTP allowlist targets; placed **in an envelope** (cookie `HttpOnly` cannot be read by JS). `404` if `OHTTP_ENABLED` is empty |
 
 ## users — `/api/users`
 
@@ -61,12 +61,12 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | PUT | `/me` | Update `{encryptedProfile?, autoDestructDays?}` → returns updated user + emits `user:updated` |
 | POST | `/me/complete-onboarding` | Set `hasCompletedOnboarding` |
 | POST | `/me/logout` | Revoke own refresh token, clear cookies |
-| DELETE | `/me` | Delete account (`{password}`) → hapus semua objek R2 lewat ledger `UploadedObject` + backup awan, lalu KICK. Daftar key tidak lagi diterima dari klien |
+| DELETE | `/me` | Delete account (`{password}`) → delete all R2 objects via ledger `UploadedObject` + cloud backup, then KICK. The key list is no longer accepted from the client |
 | GET | `/me/devices` | List own devices |
 | DELETE | `/me/devices/:deviceId` | Remove a device |
 | GET | `/me/blocked` | List blocked users |
-| GET | `/search?q=<hash>` | Search by usernameHash (blind index). Hanya hash yang diterima: 43-char base64url (Argon2id) atau 64-hex (index OPRF/legacy) — nilai mentah ditolak `400 INVALID_IDENTIFIER_HASH` |
-| POST | `/search/oprf` | Evaluasi OPRF: `{blinded}` (32 byte base64url) → `{suite, evaluated}`. Publik + CSRF; `503 PIR_OPRF_DISABLED` bila `PIR_OPRF_ENABLED` kosong. Index akhir dihitung klien (`docs/35` Fase 4a) |
+| GET | `/search?q=<hash>` | Search by usernameHash (blind index). Only hashes accepted: 43-char base64url (Argon2id) or 64-hex (index OPRF/legacy) — raw value rejected `400 INVALID_IDENTIFIER_HASH` |
+| POST | `/search/oprf` | OPRF evaluation: `{blinded}` (32 bytes base64url) → `{suite, evaluated}`. Public + CSRF; `503 PIR_OPRF_DISABLED` if `PIR_OPRF_ENABLED` is empty. Client calculated final index (`docs/35` Phase 4a) |
 | GET | `/:id` | Public profile + latest device public keys (for safety numbers) |
 | POST | `/:id/block` / DELETE `/:id/block` | Block / unblock |
 
@@ -75,8 +75,8 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/` | Create (1:1 or group). Group create **must** carry `adminSecretHash` (SHA-256 hex of the admin capability token) — missing → 400. Sandbox: 3/day for unverified → `SANDBOX_LIMIT` |
-| GET | `/sync?ids=…` | Fetch conversations **by id** (Opaque Mailbox), disaring ke percakapan yang user punya bukti peserta — grup hanya lewat baris keanggotaan, 1:1 lewat baris keanggotaan/SessionKey/receipt. Id tanpa bukti tidak dikembalikan. Discovery token-first pindah ke `POST /api/groups/sync` (tanpa cookie/JWT, lihat bagian `groups`) |
-| GET | `/:id` | Single conversation — wajib bukti peserta server; non-peserta (atau id tak dikenal) → **404** |
+| GET | `/sync?ids=…` | Fetch conversations **by id** (Opaque Mailbox), filtered to conversations for which the user has proof of being a participant — groups only via membership row, 1:1 via membership/SessionKey/receipt row. ID without proof will not be returned. Token-first discovery moves to `POST /api/groups/sync` (no cookies/JWT, see section `groups`) |
+| GET | `/:id` | Single conversation — mandatory proof of server participation; non-participant (or unknown id) → **404** |
 | PUT | `/:id/details` | Update `{encryptedMetadata}` — requires `X-Group-Token` (member blind auth) **and** `X-Admin-Token` (checked against `adminSecretHash` via `requireAdminCapability`; NULL hash = fail-closed) |
 | POST | `/:id/participants` | Broadcast participant add intent (blind) |
 | DELETE | `/:id/participants/:userId` | **Admin-only** (`X-Admin-Token`): removes member and atomically rotates group auth secret; returns `{ authSecret }` for encrypted metadata redistribution |
@@ -86,30 +86,30 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | DELETE | `/:id/group` | **Admin-only purge** (`X-Admin-Token`): deletes the conversation + messages + delivery tokens, emits `conversation:deleted`; 409 `MEMBERS_REMAIN` while non-owner delivery tokens still exist |
 | DELETE | `/:id` | Delete/hide conversation |
 
-## groups — `/api/groups` (token-first, tanpa cookie/JWT)
+## groups — `/api/groups` (token-first, no cookies/JWT)
 
-Router dipasang **sebelum** lapisan CSRF (`app.ts`): semua endpoint diautentikasi
-possession token di body, atau capability admin (`X-Admin-Token`) di header. Tidak
-ada handler yang menulis/membaca `userId` (`docs/37` §37.3).
+The router is installed **before** the CSRF layer (`app.ts`): all endpoints are authenticated
+possession token in the body, or capability admin (`X-Admin-Token`) in the header. No
+there is a handler that writes/reads `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/sync` | Discovery anonim: `{tokens[], ids?, proofs?}` → `{conversations, memberships, unknown}`. `proofs` = token Privacy Pass (satu token = satu sync, terikat `conversationId`). `PP_SYNC_REQUIRED=1` → 403 `PP_PROOF_REQUIRED` tanpa bukti sah. Allowlist OHTTP: `POST` (body ≤ 64 KB) |
-| POST | `/token/refresh` | `{token}` (member token) → `{expiresAt, epoch}`; 410 `TOKEN_STALE` bila era sudah lewat |
+| POST | `/sync` | Anonymous discovery: `{tokens[], ids?, proofs?}` → `{conversations, memberships, unknown}`. `proofs` = Privacy Pass token (one token = one sync, bound to `conversationId`). `PP_SYNC_REQUIRED=1` → 403 `PP_PROOF_REQUIRED` without valid proof. Allowlist OHTTP: `POST` (body ≤ 64 KB) |
+| POST | `/token/refresh` | `{token}` (member token) → `{expiresAt, epoch}`; 410 `TOKEN_STALE` when the era is over |
 | POST | `/:id/mailbox` | `{token, items[{kind,tag?,payload}]}` — ≤32 item, payload base64url ≤8 KB, kind ∈ `KEY_REQUEST\|KEY_ENVELOPE\|META\|COVER` → 201 `{written, epoch}` |
 | POST | `/:id/mailbox/pull` | `{token, cursor?, limit?}` → `{epoch, items, nextCursor, truncated}` (filter era + TTL 7 hari, ≤200 item) |
-| GET | `/:id/epoch` | Admin capability → `{epoch, rotatedAt, createdAt, messageSeq}` — dasar keputusan rotasi PCS di klien (`docs/37` §37.3.6) |
-| POST | `/:id/epoch` | Admin capability → rotasi group token `{token, epoch, expiresAt}`; token mentah hanya dikembalikan ke pemegang capability |
-| DELETE | `/:id/membership` | Revoke oleh pemegang token: hapus barisnya sendiri (epoch **tidak** naik) |
-| POST | `/pp/issue` | `{groupToken, memberToken, commitments[]}` → `{accepted, suite}`; klien mengirim `SHA-256(token)`, server menyimpan HMAC komitmen (tanpa token mentah) |
-| POST | `/pp/redeem` | `{conversationId, tokens[]}` → `{accepted, spent, invalid}`; 403 bila tidak ada yang diterima |
+| GET | `/:id/epoch` | Admin capability → `{epoch, rotatedAt, createdAt, messageSeq}` — basis for PCS rotation decisions at clients (`docs/37` §37.3.6) |
+| POST | `/:id/epoch` | Admin capability → token group rotation `{token, epoch, expiresAt}`; Raw tokens are only returned to capability holders |
+| DELETE | `/:id/membership` | Revoke by token holder: delete own row (epoch **not** up) |
+| POST | `/pp/issue` | `{groupToken, memberToken, commitments[]}` → `{accepted, suite}`; client sends `SHA-256(token)`, server stores commit HMAC (no raw token) |
+| POST | `/pp/redeem` | `{conversationId, tokens[]}` → `{accepted, spent, invalid}`; 403 if nothing received |
 
 ## messages — `/api/messages`
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/:conversationId?limit=250` | Pending store-and-forward messages (last 14 days). Auth (`requireAuth`) **plus server participant proof** (UHC row / SessionKey / receipt); non-peserta → **404**, bukan 403, agar tidak menjadi oracle keberadaan. Lihat `docs/03` §3.7.1 (D2) |
-| POST | `/` | Send (blind relay): `{conversationId, content, sessionId?, tempId?, expiresIn?, isViewOnce?, targetRecipients? (≤500; ≤2 untuk GUEST)}`. Conversation tak dikenal → **404** (dulu 500) |
+| GET | `/:conversationId?limit=250` | Pending store-and-forward messages (last 14 days). Auth (`requireAuth`) **plus server participant proof** (UHC row / SessionKey / receipt); non-participants → **404**, not 403, so as not to become an oracle of existence. See `docs/03` §3.7.1 (D2) |
+| POST | `/` | Send (blind relay): `{conversationId, content, sessionId?, tempId?, expiresIn?, isViewOnce?, targetRecipients? (≤500; ≤2 untuk GUEST)}`. Unknown conversation → **404** (was 500) |
 | DELETE | `/:id` | Blind delete — header `X-Delete-Token` must match `deleteSecret` (constant-time); `?r2Key=` cleans the R2 blob |
 
 ## keys — `/api/keys`
@@ -144,64 +144,64 @@ ada handler yang menulis/membaca `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/` | Create story. Body `{encryptedPayload (≤256 KB), mediaObjectKey?}`; `mediaObjectKey` harus dimiliki user (ledger R2). Kuota 20 story/24 jam per akun |
+| POST | `/` | Create story. Body `{encryptedPayload (≤256 KB), mediaObjectKey?}`; `mediaObjectKey` must be owned by the user (ledger R2). Quota 20 stories/24 hours per account |
 | GET | `/:id` | Fetch story |
 | GET | `/user/:userId` | List a user's active stories |
-| DELETE | `/:id` | Delete story + objek R2 medianya |
+| DELETE | `/:id` | Delete story + R2 media object |
 
 ## uploads — `/api/uploads`
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/presigned` | R2 presigned upload URL (`uploadLimiter`). Body: `fileType: application/octet-stream`, `folder`, `fileSize` (byte) — **`fileName` tidak dipakai/diminta**. `fileSize` **wajib**: angka itu dipakai sebagai `ContentLength` yang ikut ditandatangani (`X-Amz-SignedHeaders`), jadi R2 menolak body yang lebih besar/kecil — batas 5 MB avatar/grup, 100/500 MB lampiran (FREE/SUBSCRIBER) |
-| POST | `/burner-presigned` | Presigned upload untuk guest burner (tanpa akun); batas 50 MB, `fileSize` juga dikunci di tanda tangan |
+| POST | `/presigned` | R2 presigned upload URL (`uploadLimiter`). Body: `fileType: application/octet-stream`, `folder`, `fileSize` (bytes) — **`fileName` is not used/requested**. `fileSize` **required**: the number is used as co-signed `ContentLength` (`X-Amz-SignedHeaders`), so R2 rejects larger/smaller bodies — 5 MB avatar/group limit, 100/500 MB attachments (FREE/SUBSCRIBER) |
+| POST | `/burner-presigned` | Presigned upload for guest burner (no account); 50 MB limit, `fileSize` is also locked in signature |
 
 ## backup — `/api/backup`
 
-Backup ber-frame terenkripsi (`.nyxbak`) — lihat `docs/31`. Server hanya melihat blob opaque; kunci objek diturunkan HMAC dari `(BACKUP_KEY_SECRET, userId)` tanpa userId di kunci, dan tidak ada tabel DB baru (satu objek per akun, unggah menimpa).
+Encrypted framed backup (`.nyxbak`) — see `docs/31`. The server only sees opaque blobs; HMAC derived object key from `(BACKUP_KEY_SECRET, userId)` with no userId in the key, and no new DB table (one object per account, upload override).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/presign` | Presigned PUT URL (`uploadLimiter`); body `{ size, urlTtl? }`; kuota FREE 100 MB / SUBSCRIBER 500 MB; butuh akun terverifikasi |
-| POST | `/download-url` | Presigned GET URL (`generalLimiter`); body `{ urlTtl? }` — dipakai tombol "Ambil dari awan" di modal restore (404 = belum ada backup) |
-| DELETE | `/` | Hapus objek backup akun (`generalLimiter`) — dipanggil `executeLocalWipe` SEBELUM `/api/auth/logout-all`, karena endpoint ini butuh sesi hidup |
+| POST | `/presign` | Presigned PUT URL (`uploadLimiter`); body `{ size, urlTtl? }`; FREE quota 100 MB / SUBSCRIBER 500 MB; need a verified account |
+| POST | `/download-url` | Presigned GET URL (`generalLimiter`); body `{ urlTtl? }` — used "Retrieve from cloud" button in modal restore (404 = no backup yet) |
+| DELETE | `/` | Delete account backup object (`generalLimiter`) — called `executeLocalWipe` BEFORE `/api/auth/logout-all`, because this endpoint needs a live session |
 
-Objek backup juga dihapus saat akun dihapus (`DELETE /api/users/me`, langkah 1b): kuncinya tidak memuat userId, sehingga filter lampiran berbasis prefix `${userId}-` tidak pernah mencakupnya.
+The backup object is also deleted when the account is deleted (`DELETE /api/users/me`, step 1b): the key does not contain the userId, so the prefix-based attachment filter `${userId}-` never includes it.
 
-Batasan yang jujur: `size` yang dikirim klien dipakai sebagai `ContentLength` yang **ikut ditandatangani**, sehingga satu PUT tidak bisa melebihi ukuran yang disetujui (R2 menolak body dengan panjang berbeda) — sama seperti `/api/uploads/presigned`. Pemakaian kumulatif per akun tetap tidak dihitung server (unggahan berikutnya menimpa objek yang sama); kuota total tetap urusan kebijakan bucket/lifecycle R2. Rotasi `BACKUP_KEY_SECRET`/`JWT_SECRET` membuat backup awan lama tidak bisa ditemukan lagi.
+An honest limitation: the client-sent `size` is used as a **co-signed** `ContentLength`, so a single PUT cannot exceed the agreed size (R2 rejects bodies of different lengths) — the same as `/api/uploads/presigned`. Cumulative usage per account remains unaccounted for by the server (subsequent uploads overwrite the same object); The total quota remains a matter of R2 bucket/lifecycle policy. The `BACKUP_KEY_SECRET`/`JWT_SECRET` rotation means that the old cloud backup can no longer be found.
 
 ## burner — `/api/burner`
 
-Status room Burner Chat (`/drop`). Hanya berisi satu bit informasi per room — tidak ada isi pesan, kunci, atau daftar anggota.
+Burner Chat room status (`/drop`). Contains only one bit of information per room — no message content, keys, or member lists.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/rooms` | requireAuth (`generalLimiter`), body `{ deviceId, pqPk }` → `201 { roomId }`. Room id dibuat **server** (128-bit); perangkat harus milik akun pemanggil (403 bila bukan). Server menyimpan bundle host `{ userId, deviceId, pqPk }` **ter-seal** di `burner:host:<roomId>` (TTL 7 hari) — `userId` dari sesi, tidak pernah dari body. Satu-satunya cara sah membuat room |
-| GET | `/:roomId/status` | requireAuth (`generalLimiter`) → `{ roomId, terminated, host }`. `host` = `{ userId, deviceId, pqPk }` (nilai yang sama dengan yang sudah ada di link, jadi tidak ada data baru terbuka) atau `null` bila baris host hilang/kedaluwarsa. `:roomId` wajib berbentuk `burner_[A-Za-z0-9]{1,64}` (400 bila tidak) supaya endpoint ini tidak bisa dipakai membaca key Redis lain |
+| POST | `/rooms` | requireAuth(`generalLimiter`), body `{ deviceId, pqPk }` → `201 { roomId }`. Room id created **server** (128-bit); the device must belong to the caller's account (403 if not). The server stores the host bundle `{ userId, deviceId, pqPk }` **sealed** at `burner:host:<roomId>` (TTL 7 days) — `userId` from the session, never from the body. The only legal way to create a room |
+| GET | `/:roomId/status` | requireAuth(`generalLimiter`) → `{ roomId, terminated, host }`. `host` = `{ userId, deviceId, pqPk }` (same value as already in the link, so no new data is open) or `null` if the host row is missing/expired. `:roomId` must be in the form `burner_[A-Za-z0-9]{1,64}` (400 if not) so that this endpoint cannot be used to read other Redis keys |
 
-Kenapa ada: destroy hanya disiarkan sebagai event realtime `burner:terminated` ke anggota room yang sedang terhubung. Guest yang offline, belum sempat `burner:join`, atau sudah berganti identitas setelah reload tidak akan pernah menerimanya — dulu halaman `/drop` bahkan tidak punya cara bertanya, sehingga room yang sudah mati tetap bisa dibuka (bahkan setelah refresh). Klien memanggil endpoint ini di `initializeFromHash` dan menolak render bila `terminated: true` (plus menulis penanda lokal `burned_<roomId>`), atau bila `host.userId`/`deviceId`/`pqPk` tidak cocok dengan link (gerbang ikatan host, `AUDIT PASS 16`; link wajib tepat 4 bagian).
+Why it exists: destroy is only broadcast as a realtime event `burner:terminated` to currently connected room members. Guests who are offline, haven't had time to `burner:join`, or have changed their identity after reloading will never receive it — previously the `/drop` page didn't even have a way to ask, so dead rooms could still be opened (even after refreshing). The client calls this endpoint at `initializeFromHash` and refuses to render if `terminated: true` (plus writes local marker `burned_<roomId>`), or if `host.userId`/`deviceId`/`pqPk` does not match the link (host binding gateway, `AUDIT PASS 16`; link must be exactly 4 parts).
 
-Event realtime terkait (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `burner:send` (ACK `{ok}` / `{ok:false, error:'ROOM_TERMINATED'|'ROOM_UNKNOWN'}`), `burner:reply` (ACK `{ok, notified}`), `burner:destroy` (ACK `{ok, notified}` / `{ok:false, error:'NOT_HOST'}`). Tujuan `burner:send` (userId + deviceId host) dibaca dari bundle host di server; `hostUserId`/`targetDeviceId` yang dikirim guest **diabaikan**, dan room tanpa bundle dijawab `ROOM_UNKNOWN` alih-alih diteruskan ke sembarang akun. `burner:destroy` hanya menerima pemanggil yang `userId`-nya sama dengan bundle — semua guest memegang roomId dari link, jadi roomId saja bukan bukti host. Destroy menyimpan `burner:terminated:<roomId>` TTL 24 jam sebelum menyiarkan `burner:terminated` ke anggota, menghapus set room, lalu menghapus baris host. Ketiga event kirim dibatasi 30/menit per pengirim, dan guest hanya boleh menyebut ≤2 `targetRecipients` (identitas guest bisa dibuat berulang — lihat `utils/guestPolicy.ts`).
+Related realtime events (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `burner:send` (ACK `{ok}` / `{ok:false, error:'ROOM_TERMINATED'|'ROOM_UNKNOWN'}`), `burner:reply` (ACK `{ok, notified}`), `burner:destroy` (ACK `{ok, notified}` / `{ok:false, error:'NOT_HOST'}`). Destination `burner:send` (userId + deviceId host) is read from the host bundle on the server; `hostUserId`/`targetDeviceId` sent by guests were **ignored**, and rooms without bundles were answered `ROOM_UNKNOWN` instead of being forwarded to any account. `burner:destroy` only accepts callers whose `userId` is the same as the bundle — all guests hold the roomId of the link, so roomId alone is not proof of host. Destroy stores the `burner:terminated:<roomId>` TTL 24 hours before broadcasting `burner:terminated` to members, deletes the room set, then deletes the host row. All three send events are limited to 30/minute per sender, and guests may only mention ≤2 `targetRecipients` (guest identities can be repeated — see `utils/guestPolicy.ts`).
 
 ## previews — `/api/previews`
 
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/` | Link preview metadata |
-| POST | `/image` | Proxied image preview (URL di body; respons `private, no-store`) |
+| POST | `/image` | Proxied image preview (URL in body; response `private, no-store`) |
 
 ## push — `/api/push`
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/link` | Tukar token opaque dari notifikasi (`pushToken`) menjadi `{ conversationId }` milik user yang sama. Token acak per pengiriman per subscription, TTL 24 jam di Redis; 404 `PUSH_LINK_INVALID` bila kedaluwarsa/asing. |
+| POST | `/link` | Swap the opaque token from the notification (`pushToken`) to `{ conversationId }` belonging to the same user. Random token per delivery per subscription, 24 hour TTL on Redis; 404 `PUSH_LINK_INVALID` if expired/foreign. |
 
 ## subscriptions — `/api/subscriptions`
 
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/create-crypto-transaction` | NOWPayments transaction (requireAuth) |
-| POST | `/nowpayments-webhook` | NOWPayments IPN (HMAC, constant-time). Idempoten per `payment_id`; 503 `WEBHOOK_NOT_CONFIGURED` bila `NOWPAYMENTS_IPN_SECRET` kosong |
+| POST | `/nowpayments-webhook` | NOWPayments IPN (HMAC, constant-time). Idempotent per `payment_id`; 503 `WEBHOOK_NOT_CONFIGURED` if `NOWPAYMENTS_IPN_SECRET` is empty |
 
 ## admin — `/api/admin`
 
@@ -209,7 +209,7 @@ Event realtime terkait (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `burn
 |---|---|---|
 | GET | `/system-status` | VPS metrics (RAM/CPU/uptime) — `requireAuth` + `requireAdmin` |
 | GET | `/banned-users` | List banned users |
-| GET | `/reports?limit=` | Operator report console: membuka detail laporan ter-seal (pelapor/terlapor/judul/isi), max 100 |
+| GET | `/reports?limit=` | Report console operator: opens sealed report details (reporter/respondent/title/content), max 100 |
 | POST | `/ban` | Ban user (invalidates ban cache, KICKs) |
 | POST | `/unban` | Unban (invalidates ban cache) |
 
@@ -217,8 +217,8 @@ Event realtime terkait (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `burn
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/` | Report a bug `{title, description}`. Detail disimpan ter-seal; Discord menerima reportId opaque saja |
-| POST | `/user` | Report a user `{reportedUserId, reason?}`. Detail disimpan ter-seal; Discord menerima reportId opaque saja |
+| POST | `/` | Report a bug `{title, description}`. Details are kept sealed; Discord accepts opaque reportIds only |
+| POST | `/user` | Report a user `{reportedUserId, reason?}`. Details are kept sealed; Discord accepts opaque reportIds only |
 
 ## system — `/api/system`
 
@@ -237,28 +237,28 @@ Event realtime terkait (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `burn
 | GET | `/mcp/server-card.json` | MCP server card |
 | GET | `/agent-skills/index.json` | AI-agent skill index |
 
-## ohttp — `/api/ohttp` (docs/35 Fase 3, docs/10 §10.18)
+## ohttp — `/api/ohttp` (docs/35 Phase 3, docs/10 §10.18)
 
-Router hanya dipasang bila `OHTTP_ENABLED=1` (tanpa itu semuanya 404). Body adalah biner opaque (`message/ohttp-req`), maksimal 8 MB; tidak pernah di-parse JSON.
+The router is only installed when `OHTTP_ENABLED=1` (without it everything is 404). Body is an opaque binary (`message/ohttp-req`), maximum 8 MB; never parses JSON.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/config` | `application/ohttp-keys`: seluruh slot rotasi (key id 1 aktif, id 2 bila `OHTTP_NEXT_*` diisi). Publik |
-| POST | `/relay` | Amplop → gateway. **404 `OHTTP_RELAY_EXTERNAL`** bila relay dijalankan proses terpisah (`OHTTP_RELAY_EXTERNAL=1`, nginx → `:4100/relay`) |
-| POST | `/gateway` | Buka amplop, tolak target di luar allowlist (`403 OHTTP_TARGET_NOT_ALLOWED` di dalam amplop), sanitasi header jaringan, teruskan ke loopback. Key id tak dikenal / amplop rusak → `400 OHTTP_INVALID_REQUEST` |
+| GET | `/config` | `application/ohttp-keys`: all rotation slots (key ID 1 is active, ID 2 if `OHTTP_NEXT_*` is filled). Public |
+| POST | `/relay` | Envelope → gateway. **404 `OHTTP_RELAY_EXTERNAL`** if relay is executed by separate process (`OHTTP_RELAY_EXTERNAL=1`, nginx → `:4100/relay`) |
+| POST | `/gateway` | Open envelope, deny targets outside allowlist (`403 OHTTP_TARGET_NOT_ALLOWED` inside envelope), sanitize network headers, pass to loopback. Unknown key id / damaged envelope → `400 OHTTP_INVALID_REQUEST` |
 
 Rate limit 120/menit per IP. Allowlist default: `GET /api/users/search`, `GET /api/keys/prekey-bundle/:id`, `GET /api/pir/:server/manifest`, `POST /api/pir/:server/query`, `POST /api/groups/sync`, `POST /api/keys/kt/search` (batas body 64 KB).
 
 ## pir — `/api/pir` (docs/42, docs/10 §10.19)
 
-Router hanya dipasang bila `PIR_ENABLED=1`. Server hanya mem-proxy byte ke dua sidecar XOR-PIR loopback (`PIR_SERVERS`, minimal 2 — kurang dari itu boot gagal) dan memverifikasi tanda tangan ML-DSA-65 manifest; tidak ada kripto PIR di Node.
+The router is only installed if `PIR_ENABLED=1`. The server simply proxies the bytes to two XOR-PIR loopback sidecars (`PIR_SERVERS`, minimum 2 — less than that boot fails) and verifies the manifest's ML-DSA-65 signature; there is no PIR crypto on the Node.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/:server/manifest` | requireAuth. Tanpa `?shard=` → ringkasan (`shardCount`, `epoch`); dengan `?shard=` → manifest shard + tanda tangan. `404 PIR_SERVER_UNKNOWN`/`PIR_SHARD_UNKNOWN`, `502 PIR_MANIFEST_INVALID`, `503 PIR_UNAVAILABLE` |
-| POST | `/:server/query?shard=` | requireAuth + biner opaque (`application/octet-stream`, sepanjang `pirShareLen`). Dikirim **lewat OHTTP** dengan token ber-scope; CSRF dilewati hanya bila request tidak membawa cookie sesi |
+| GET | `/:server/manifest` | requireAuth. Without `?shard=` → summary (`shardCount`, `epoch`); with `?shard=` → manifest shard + signature. `404 PIR_SERVER_UNKNOWN`/`PIR_SHARD_UNKNOWN`, `502 PIR_MANIFEST_INVALID`, `503 PIR_UNAVAILABLE` |
+| POST | `/:server/query?shard=` | requireAuth + opaque binary (`application/octet-stream`, as long as `pirShareLen`). Sent **via OHTTP** with a scoped token; CSRF is skipped only if the request does not carry a session cookie |
 
-Suite `xor-pir-v1` (record v2 ber-`ix`, 3 kandidat slot per indeks). Shard dibangun `pir:snapshot` dan di-hot-swap lewat `/admin/rebuild` tanpa restart.
+Suite `xor-pir-v1` (v2 records are `ix`, 3 candidate slots per index). The shard was built `pir:snapshot` and hot-swapped via `/admin/rebuild` without restarting.
 
 ## Misc
 

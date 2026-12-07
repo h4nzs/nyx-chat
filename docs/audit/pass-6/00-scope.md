@@ -1,48 +1,47 @@
 # Pass 6 — Cakupan, metode, batasan
 
-Tanggal: 2026-11-01. Basis: `537c432b` + perubahan **working tree** yang belum
-di-commit (fix pass 5 untuk N5-02/N5-03/N5-04).
+Date: 2026-11-01. Base: `537c432b` + unfinished **working tree** changes
+committed (fix pass 5 for N5-02/N5-03/N5-04).
 
-Laporan sebelumnya dibaca lebih dulu (`AUDIT_REPORT.md`, `pass-2`…`pass-5`).
-Pass 6 tidak mengulang temuan yang sudah tertutup, dan memprioritaskan:
+The previous report is read first (`AUDIT_REPORT.md`, `pass-2`…`pass-5`).
+Pass 6 does not repeat findings already covered, and prioritizes:
 
-1. verifikasi fix pass 5 yang ada di working tree (bukan hanya yang di commit);
-2. area yang lima pass sebelumnya nyatakan **belum dibaca**: `routes/auth.ts`
-   (1875 baris) — register, login, refresh, recovery, device linking, logout,
+1. verify fix pass 5 is in the working tree (not just the one that was committed);
+2. the area that the previous five passes stated **unread**: `routes/auth.ts`
+   (1875 lines) — register, login, refresh, recovery, device linking, logout,
    PoW, WebAuthn;
-3. fokus khusus pass ini: **siklus sesi & pemulihan akun** (pembuatan sesi,
-   rotasi refresh, revokasi, recovery, linking perangkat) — bagian dengan
-   konsekuensi terbesar bila salah dan satu-satunya berkas auth yang belum
-   pernah dibaca penuh.
+3. special focus of this pass: **session cycle & account recovery** (session creation,
+   rotation refresh, revocation, recovery, device linking) — part with
+   the biggest consequence if it's wrong and the only auth file that hasn't been
+never read it in full.
 
 ## Metode
 
-- `auth.ts` dibaca **penuh** (1875 baris, bukan grep), lalu setiap gate
-  dicocokkan dengan helper yang dipanggilnya (`sessionUtils`, `refreshReplay`,
+- `auth.ts` reads **full** (1875 lines, not grep), then every gate
+  matched with the helper it calls (`sessionUtils`, `refreshReplay`,
   `deviceLinking`, `powIdentity`, `sessionKeys`, `atRestSecrets`).
-- Setiap jalur "revokasi" dibandingkan satu sama lain (`/logout`,
-  `/logout-all`, `DELETE /api/sessions/:jti`) karena pola bug di repo ini
-  berulang: token dicabut tetapi socket tetap hidup.
-- Lima klaim "Verified-OK" paling berisiko diperiksa ulang: rotasi refresh +
-  klasifikasi replay, tanda tangan recovery, alur linking, WebAuthn UV,
+- Each "revocation" path is compared with each other (`/logout`,
+  `/logout-all`, `DELETE /api/sessions/:jti`) due to a bug pattern in this repo
+  repeats: token is revoked but socket remains alive.
+- The five most risky "Verified-OK" claims are re-examined: refresh + rotation
+  replay classification, recovery signature, linking flow, WebAuthn UV,
   identitas PoW.
 
-## Yang dijalankan pada pass ini
+## Which is executed on this pass
 
-| Cek | Hasil |
+| Check | Results |
 |---|---|
 | `npx tsc --noEmit` (server) | lihat `10-delta.md` §E |
 | `npx tsc --noEmit` (web, termasuk working-tree fix SPQR) | lihat `10-delta.md` §E |
 | `npx oxlint server/src web/src` | lihat `10-delta.md` §E |
 | `pnpm --filter nyx-server run test` | lihat `10-delta.md` §E |
-| `vitest run` 6 berkas SPQR (setelah tes working-tree diubah) | lihat `10-delta.md` §E |
+| `vitest run` 6 SPQR file (after modified working-tree test) | see `10-delta.md` §E |
 
-## Yang TIDAK dijalankan (batasan)
+## What is NOT executed (limitations)
 
-- E2E Playwright/WebTransport, `cargo test` (spqr-wasm & sidecar), `pnpm audit
-  --prod` (F-13), tes Go KT, drill, fuzz, DR oracle.
-- `routes/auth.ts` **sudah** dibaca penuh, tetapi perilaku nyata WebAuthn
-  (authenticator hardware), Turnstile, dan attestation hanya diverifikasi dari
-  kode — tidak ada upacara nyata yang dijalankan.
-- `packages/keytrans-wasm-v2`, `metrics.rs` terperinci, dan `web/src/components/*`
-  (sink XSS sudah disapu pass 1) tidak diulang.
+- E2E Playwright/WebTransport, `cargo test` (spqr-wasm & sidecar), `pnpm audit --prod` (F-13), Go KT test, drill, fuzz, DR oracle.
+- `routes/auth.ts` **already** full read, but WebAuthn real behavior
+  (hardware authenticator), Turnstile, and attestation are only verified from
+  code — no real ceremony is performed.
+- `packages/keytrans-wasm-v2`, detailed `metrics.rs`, and `web/src/components/*`
+  (XSS sink already swept pass 1) not repeated.

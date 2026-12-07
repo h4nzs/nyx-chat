@@ -1,99 +1,99 @@
-# Pass 12 — Laporan delta
+# Pass 12 — Delta report
 
-Basis: `666f37c5` + dua berkas working tree yang belum di-commit
+Base: `666f37c5` + two uncommitted working tree files
 (`web/src/lib/api.ts`, `web/src/lib/__tests__/clientVersion.test.ts`).
 Pass 1: `AUDIT_REPORT.md`. Pass 2–11: `pass-2/`…`pass-11/`.
-Temuan baru: `20-findings.md`. Verifikasi fix: `30-verify-fixes.md`.
+New find: `20-findings.md`. Verification fix: `30-verify-fixes.md`.
 
-## Ringkasan satu paragraf
+## One paragraph summary
 
-Lima temuan pass 11 yang diperbaiki di commit ini **benar-benar tertutup**, dan
-untuk pertama kali seluruh gerbang yang selalu dicatat "tidak dijalankan" pada
-pass 1–11 dijalankan pada satu pass: suite web penuh (137 berkas, **1136/1136
-lulus** dengan perubahan working tree), `cargo test` sidecar, suite Go KT, DR
-oracle `-check`, dan fuzz parser 50 000 iterasi — semuanya hijau. Fix N11-02
-(default `advanced` konservatif) dan N11-01 (dua tes arsip era) saling menutup
-tanpa melonggarkan asersi; N11-04 (pesan relay) kini membedakan selfhost dari
-Docker; N11-06 (timeout 180 dtk) terbukti cukup karena tes interop lulus di
-dalam suite penuh. Satu fix **tertutup sebagian**: validator `OHTTP_TRUSTED_PROXIES`
-yang baru (N11-05) meloloskan entri berakhiran garis miring tanpa angka
-(`10.0.0.0/`, `fd00::/`) sebagai prefix `/0`, dan `/0` berarti "percaya semua
-hop" — jadi salah-setel yang seharusnya ditangkap justru memperluas permukaan
-`CF-Connecting-IP`. Terakhir, perbaikan `clientVersion` yang membuat suite hijau
-masih **uncommitted**; pada HEAD `666f37c5` satu tes itu tetap merah dan
-pengguna klien-terlalu-tua tetap tidak melihat layar pembaruan.
+The five pass 11 findings fixed in this commit are **completely closed**, and
+for the first time all gates are always recorded as "not executed" on
+passes 1–11 run on one pass: full web suite (137 files, **1136/1136
+pass** with working tree changes), `cargo test` sidecar, Go suite KT, DR
+oracle `-check`, and fuzz parser 50 000 iterations — all green. Fix N11-02
+(default conservative `advanced`) and N11-01 (two era archive tests) close each other
+without relaxing the assertion; N11-04 (message relay) now differentiates selfhost from
+Docker; N11-06 (timeout 180 sec) proved sufficient as the interop test passed in
+in full suite. One fix **partially closed**: validator `OHTTP_TRUSTED_PROXIES`
+the new one (N11-05) allows entries ending in slashes without numbers
+(`10.0.0.0/`, `fd00::/`) as prefix `/0`, and `/0` means "believe all
+hop” — so mis-settings that should be captured actually expand the surface
+`CF-Connecting-IP`. Lastly, fixes `clientVersion` which makes the suite green
+still **uncommitted**; on HEAD `666f37c5` one test it stays red and
+client-too-old users still don't see the update screen.
 
 ## A. Diperbaiki / diverifikasi
 
 | ID | Bukti | Verdict |
 |---|---|---|
-| N11-01 (2 tes arsip era merah) | `spqrEraArchive.test.ts` **3/3 lulus**; fixture era ber-lalu-lintas memakai default konservatif, dan kasus baru `advanced: false` mengunci perilaku "tidak menggeser arsip" tanpa melonggarkan asersi | **Tertutup** |
-| N11-02 (default `advanced`) | `spqrState.ts:202` → `advanced: input.advanced !== false \|\| existing?.advanced === true`; dua tes baru ("simpan tanpa penanda dianggap maju", "penanda false eksplisit") lulus di `spqrState.test.ts` 19/19 | **Tertutup** |
-| N11-03 (docs/33 salah angka) | `docs/33-spqr-wasm.md:449-467` kini menyebut **nol** slot untuk era `advanced: false`, satu slot hanya bila era lama maju, dan menamai berkas + kasus tes | **Tertutup** |
-| N11-04 (pesan relay menyesatkan) | `server/src/ohttp/relay.ts:44-52,120-129` menghitung `gatewayOnLoopback`: selfhost mendapat baris "kosong = benar", hanya gateway non-loopback yang disarankan mengisi CIDR | **Tertutup** |
-| N11-05 (CIDR IPv6 diabaikan) | `clientTag.ts:160-175` membandingkan `BigInt` 128-bit; probe: `fd00::/8` mencocokkan `fd00::5`, `fd00::/129` dilaporkan; 24/24 tes OHTTP lulus | **Tertutup sebagian** → **N12-01** |
-| N11-06 (timeout oracle) | `x3dhOracleInterop.test.ts:56` → `INTEROP_TIMEOUT_MS = 180_000` (dua tes); lulus di suite penuh | **Tertutup** |
-| N9-01…N10-05 | Tidak berubah selain di atas; seluruh tes terkait lulus | Tetap tertutup |
+| N11-01 (2 red era archive tests) | `spqrEraArchive.test.ts` **3/3 pass**; traffic-era fixtures use conservative defaults, and the new case `advanced: false` locks the "don't shift files" behavior without relaxing the assertion | **Closed** |
+| N11-02 (default `advanced`) | `spqrState.ts:202` → `advanced: input.advanced !== false \|\| existing?.advanced === true`; two new tests ("save without marker is considered forward", "explicit false marker") passed in `spqrState.test.ts` 19/19 | **Closed** |
+| N11-03 (docs/33 wrong number) | `docs/33-spqr-wasm.md:449-467` now calls **zero** slots for the `advanced: false` era, one slot only if the old era is advanced, and names file + test case | **Closed** |
+| N11-04 (misleading relay message) | `server/src/ohttp/relay.ts:44-52,120-129` compute `gatewayOnLoopback`: selfhost got "blank = true" line, only non-loopback gateways are recommended to fill CIDR | **Closed** |
+| N11-05 (IPv6 CIDR ignored) | `clientTag.ts:160-175` compares 128-bit `BigInt`; probe: `fd00::/8` matches `fd00::5`, `fd00::/129` reported; 24/24 OHTTP tests passed | **Partially closed** → **N12-01** |
+| N11-06 (oracle timeout) | `x3dhOracleInterop.test.ts:56` → `INTEROP_TIMEOUT_MS = 180_000` (two tests); pass in full suite | **Closed** |
+| N9-01…N10-05 | No changes other than above; all related tests passed | Remain closed |
 
-## B. Masih terbuka
+## B. Still open
 
-> Diperbarui 2026-11-05: kedua temuan "baru" pass ini sudah ditutup di commit
-> `a274175e` (`40-fixes.md`), dan F-13 kini benar-benar dijalankan. Bukti ulang
-> N12-01 pada HEAD: `npx tsx --test tests/ohttp.test.ts tests/ohttpRelay.test.ts`
-> → **31/31 lulus**; entri cacat `10.0.0.0/`, `fd00::/`, dan `10.0.0.0/8/8`
-> tidak lagi mencocokkan hop mana pun.
+> Updated 11-05-2026: both of these "new" pass findings have been closed in commit
+> `a274175e` (`40-fixes.md`), and the F-13 is now actually running. Repeat proof
+> N12-01 on HEAD: `npx tsx --test tests/ohttp.test.ts tests/ohttpRelay.test.ts`
+> → **31/31 pass**; defect entries `10.0.0.0/`, `fd00::/`, and `10.0.0.0/8/8`
+> no longer matches any hops.
 
-| ID | Status | Catatan |
+| ID | Status | Notes |
 |---|---|---|
-| N12-01 | **Tertutup** (`40-fixes.md`) | Dulu: `OHTTP_TRUSTED_PROXIES=10.0.0.0/` atau `fd00::/` diterima dan berlaku sebagai `/0` → semua hop tepercaya, `CF-Connecting-IP` bisa dikarang (probe fungsi asli). Kini `parseProxyEntry` menolak prefix kosong/ganda dan `proxyMatches` fail-closed; `/0` hanya berlaku bila operator menulisnya eksplisit |
-| N12-02 | **Tertutup** (`40-fixes.md`) | Dulu: fix `clientVersion` hanya di working tree; HEAD merah pada satu tes. Kini kedua berkas masuk commit `a274175e` |
-| F-13 | **Terverifikasi 2026-11-05** | `pnpm audit --prod` → `No known vulnerabilities found`, exit 0. GitHub tetap melaporkan 11 advisory di default branch karena menghitung **devDependency** juga (2 high, 5 moderate, 4 low) — itu wilayah PR Dependabot (`docs/25` §25.5b) |
-| CSP `style-src 'unsafe-inline'` | Terbuka, disengaja | Bukan vektor eksekusi skrip |
-| E2E / drill / beban | Terbuka | E2E, drill DR & KT, drill alert, uji beban relay tidak dijalankan pass ini |
+| N12-01 | **Closed** (`40-fixes.md`) | Previously: `OHTTP_TRUSTED_PROXIES=10.0.0.0/` or `fd00::/` was accepted and acted as `/0` → all trusted hops, `CF-Connecting-IP` could be fabricated (native function probe). Now `parseProxyEntry` rejects empty/double prefixes and `proxyMatches` fail-closed; `/0` only applies when the write operator is explicit |
+| N12-02 | **Closed** (`40-fixes.md`) | Previously: fix `clientVersion` only in working tree; HEAD is red on one test. Now both files enter commit `a274175e` |
+| F-13 | **Verified 11-05-2026** | `pnpm audit --prod` → `No known vulnerabilities found`, exit 0. GitHub keeps reporting 11 advisories on the default branch because it counts **devDependency** too (2 high, 5 moderate, 4 low) — that's Dependabot PR territory (`docs/25` §25.5b) |
+| CSP `style-src 'unsafe-inline'` | Open, deliberate | Not a script execution vector |
+| E2E / drill / load | Open | E2E, drill DR & KT, drill alert, relay load test not executed this pass |
 
-## C. Regresi baru
+## C. New regression
 
-Tidak ada. Seluruh berkas yang diubah commit `666f37c5` diperiksa untuk efek
+There isn't any. All files modified by commit `666f37c5` are checked for effects
 samping:
 
-1. **Arsip braid** — default konservatif tidak mengubah perilaku produksi (dua
-   penulis `utils/crypto.ts` tetap `advanced: true`), dan merge tulis tertunda
-   tidak bisa menurunkan penanda yang sudah maju.
-2. **Relay** — percabangan pesan hanya mengubah teks log; `trustedProxies`
-   tetap diteruskan ke app dengan bentuk yang sama.
-3. **Validator** — entri tak sah tetap tidak dipercaya; yang berubah hanya
-   pelaporan. Satu bentuk cacat lolos (N12-01), bukan regresi.
+1. **Archive braid** — conservative default does not change production behavior (two
+   writer `utils/crypto.ts` remains `advanced: true`), and merge write is pending
+   cannot lower advanced markers.
+2. **Relay** — message branching only changes the log text; `trustedProxies`
+   still forwarded to the app in the same form.
+3. **Validator** — invalid entries remain untrusted; the only thing that changes
+   reporting. One form of escape defect (N12-01), not regression.
 
-## D. Temuan baru
+## D. New findings
 
-| ID | Tingkat | Ringkas |
+| ID | Level | Concise |
 |---|---|---|
-| N12-01 | Low (High) | CIDR tanpa prefix (`10.0.0.0/`) dianggap `/0` → trust semua hop, tanpa peringatan |
-| N12-02 | Info (High) | Perbaikan `clientVersion` uncommitted; HEAD masih gagal satu tes |
+| N12-01 | Low (High) | CIDR without prefix (`10.0.0.0/`) is considered `/0` → trust all hops, no warning |
+| N12-02 | Info (High) | Repair `clientVersion` uncommitted; HEAD still fails one test |
 
-## E. Tes & checks pass ini
+## E. Test & checks this pass
 
-- `npx tsc --noEmit` server **0**, web **0**; `oxlint` 4 berkas **0 error**.
+- `npx tsc --noEmit` server **0**, web **0**; `oxlint` 4 files **0 errors**.
 - `npx tsx --test tests/ohttp.test.ts` **24/24**.
-- `vitest run` 4 berkas fokus **49/49**.
-- `vitest run` **penuh**: 137 berkas, **1136/1136 lulus**, exit 0.
+- `vitest run` 4 beam focus **49/49**.
+- `vitest run` **full**: 137 files, **1136/1136 passes**, exit 0.
 - `cargo test` sidecar lulus; `server/kt-query/build.sh test` exit 0
   (`go vet` + `go test ./...`, 4 paket `ok`, 0 `FAIL`).
-- `tools/dr-oracle -check` → "vektor oracle identik dengan hasil regenerasi".
-- `fuzz:parsers` 50 000 iterasi → 0 temuan, deterministik.
+- `tools/dr-oracle -check` → "oracle vector identical to regeneration result".
+- `fuzz:parsers` 50 000 iterations → 0 findings, deterministic.
 - Probe `ohttpClientAddress`/`invalidTrustedProxyReason` → N12-01.
 
-## F. Rekomendasi urutan tindak lanjut
+## F. Recommended follow-up sequence
 
-> Item 1–2 sudah dikerjakan (commit `a274175e`); item 3–4 tetap terbuka.
+> Items 1–2 have been worked on (commit `a274175e`); items 3–4 remain open.
 
-1. **N12-01** — tolak prefix kosong dan garis miring ganda di validator; buat
-   `proxyMatches` fail-closed untuk prefix yang tidak bisa diparse; tambah dua
+1. **N12-01** — reject empty prefixes and double slashes in validators; make
+   `proxyMatches` fail-closed for unparsable prefix; plus two
    asersi (alasan + alamat soket).
-2. **N12-02** — commit `web/src/lib/api.ts` + tesnya; tidak ada perubahan kode
-   tambahan yang diperlukan.
-3. Jalankan E2E `--project=chrome` (butuh sidecar + coturn) minimal sekali
-   sebelum rilis, karena itu satu-satunya area besar yang belum pernah
-   dieksekusi pada rangkaian audit ini.
-4. Pertimbangkan menjalankan tiga drill (`client-restore`, `kt-v2-restore`,
-   `drill-alerts`) di CI terjadwal, bukan hanya manual.
+2. **N12-02** — commit `web/src/lib/api.ts` + the tests; no code changes
+   necessary additions.
+3. Run E2E `--project=chrome` (requires sidecar + coturn) at least once
+before release, because that's the only big area that hasn't been
+   executed in this audit series.
+4. Consider running three drills (`client-restore`, `kt-v2-restore`,
+   `drill-alerts`) in scheduled CI, not just manual.

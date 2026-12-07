@@ -1,19 +1,19 @@
-# Pass 6 — Temuan baru
+# Pass 6 — New discoveries
 
-Temuan pass 1–5 tidak diulang; lihat `10-delta.md` §A–B. Semua temuan di bawah
-berasal dari `server/src/routes/auth.ts` yang dibaca **penuh** pada pass ini.
+Pass findings 1–5 were not repeated; see `10-delta.md` §A–B. All findings below
+comes from `server/src/routes/auth.ts` which is read **full** in this pass.
 
 ---
 
-## N6-01 (Low, keyakinan tinggi) — `/logout` tidak memutus socket; hanya `/logout-all` dan `DELETE /sessions/:jti` yang melakukannya
+## N6-01 (Low, high confidence) — `/logout` does not disconnect socket; only `/logout-all` and `DELETE /sessions/:jti` do
 
-**Ringkas.** Tiga jalur revokasi diperlakukan berbeda:
+**Concise.** Three revocation pathways are treated differently:
 
 | Jalur | Revoke token | `force_logout` | `KICK` |
 |---|---|---|---|
 | `POST /api/auth/logout-all` (`auth.ts:1406-1408`) | ya | ya | ya |
 | `DELETE /api/sessions/:jti` (`sessions.ts:104-108`) | ya | ya, **device-scoped** | ya, device-scoped |
-| `POST /api/auth/logout` (`auth.ts:1445-1477`) | ya (`revokeFamily`) | **tidak** | **tidak** |
+| `POST /api/auth/logout` (`auth.ts:1445-1477`) | yes (`revokeFamily`) | **no** | **no** |
 
 **Bukti.**
 
@@ -27,47 +27,47 @@ if (payload.sub) {
   await redisClient.del(identityKey('active_device', payload.sub));
   await invalidateActiveDeviceCache(payload.sub, redisClient);
 }
-// …lalu clearAuthCookies + res.json({ ok: true })
+// …then clearAuthCookies + res.json({ ok: true })
 ```
 
-Tidak ada `emitEventToUser(..., 'force_logout', ...)` maupun
+There is neither `emitEventToUser(..., 'force_logout', ...)` nor
 `sendJsonToUser(..., TransportOpCode.KICK, ...)`, padahal
-`/logout-all` tepat di atasnya menjelaskan mengapa itu wajib:
+`/logout-all` right above it explains why it's mandatory:
 
 ```ts
 // server/src/routes/auth.ts:1400-1408
-// [AUDIT 2026-10-24] Revokasi token saja TIDAK memutus sesi yang sedang
-// hidup: relay realtime tidak membaca daftar blacklist per frame, jadi
-// socket yang sudah terbuka terus mengirim & menerima pesan setelah
+// [AUDIT 2026-10-24] Token revocation alone does NOT break the current session
+// on: realtime relay does not read the blacklist per frame, so
+// sockets that are already open continue to send & receive messages after
 // "All N sessions terminated".
 ```
 
-**Skenario.** Perangkat yang disusupi tetap memegang socket relay. Pengguna
-menekan "log out" di perangkat itu (atau klien memanggil `/logout` saat
-mengakhiri sesi): refresh token dicabut, tetapi socket tidak ditutup dan relay
-tidak memeriksa blacklist per frame — perangkat itu tetap menerima pesan masuk
-sampai socket-nya sendiri putus. `force_logout` yang seharusnya memerintahkan
-klien keluar/menutup kanal tidak pernah dikirim.
+**Scenario.** The compromised device still holds the relay socket. User
+pressing "log out" on that device (or the client calling `/logout` when
+end session): refresh token is revoked, but socket is not closed and relayed
+does not check the blacklist per frame — the device still accepts incoming messages
+until the socket itself breaks. `force_logout` should be ordered
+client exit/closing channel is never sent.
 
-**Kenapa bukan Medium.** Klien yang jujur menutup socket-nya sendiri setelah
-`/logout`, dan jalur containment yang disarankan (`logout-all` saat nuke,
-`DELETE /api/sessions/:jti` untuk mencabut perangkat lain) sudah mengirim
-`KICK`. Yang tersisa adalah jalur "logout perangkat ini" yang tidak lengkap —
-tetap cacat, tetapi bukan jalur utama untuk mencabut perangkat yang disusupi.
+**Why not Medium.** Honest clients close their own sockets after
+`/logout`, and the recommended containment path (`logout-all` on nuke,
+`DELETE /api/sessions/:jti` to unplug the other device) has sent
+`KICK`. What's left is an incomplete "log out this device" path —
+remains flawed, but is not the primary path to unplugging a compromised device.
 
-**Perbaikan minimum.** Samakan dengan `sessions.ts`: kirim
+**Minimum fix.** Match `sessions.ts`: send
 `emitEventToUser(payload.sub, 'force_logout', { reason: 'logout', deviceId }, deviceId)`
-dan `sendJsonToUser(payload.sub, TransportOpCode.KICK, { reason: 'LOGOUT' }, false, deviceId)`
-sebelum `clearAuthCookies`. `deviceId` diambil dari token refresh yang
+and `sendJsonToUser(payload.sub, TransportOpCode.KICK, { reason: 'LOGOUT' }, false, deviceId)`
+before `clearAuthCookies`. `deviceId` is taken from the refresh token
 diverifikasi.
 
-**Test yang menangkapnya.** Fake `emitEventToUser`/`sendJsonToUser`, panggil
-handler `/logout` dengan cookie `rt` sah → keduanya menerima `deviceId` dari
-token (bukan `undefined`, yang akan me-logout semua perangkat).
+**Test caught it.** Fake `emitEventToUser`/`sendJsonToUser`, call
+handler `/logout` with cookie `rt` is valid → both receive `deviceId` from
+token (not `undefined`, which will log out all devices).
 
 ---
 
-## N6-02 (Low, keyakinan tinggi pada mekanismenya) — id guest Burner hanya 32 bit
+## N6-02 (Low, high confidence in the mechanism) — Burner guest id only 32 bits
 
 ```ts
 // server/src/routes/auth.ts:789-790
@@ -75,37 +75,37 @@ const guestId = `guest_${crypto.randomUUID().substring(0, 8)}`;
 const guestDeviceId = `burner_${crypto.randomUUID().substring(0, 8)}`;
 ```
 
-`randomUUID().substring(0, 8)` = **8 karakter hex = 32 bit**. Id ini bukan
-sekadar label: ia menjadi `sub` JWT dan `user_id` pada relay
-(`emitEventToUsers`/`sendJsonToUser`), dan guest sengaja tidak punya baris
-User/Device sehingga tidak ada uniqueness check di DB (`issueTokens` melewati
-persist untuk `role === 'GUEST'`).
+`randomUUID().substring(0, 8)` = **8 hex characters = 32 bits**. This ID is not
+just a label: it becomes `sub` JWT and `user_id` on the relay
+(`emitEventToUsers`/`sendJsonToUser`), and guest intentionally has no lines
+User/Device so there is no uniqueness check in the DB (`issueTokens` passes
+persist for `role === 'GUEST'`).
 
-**Dampak.** Pada ~77.000 guest aktif (`√(2·2^32·ln2)`), peluang tabrakan 50%;
-pada 10.000 guest sudah ~1,2%. Dua guest dengan id sama berbagi kanal relay:
-event yang di-targetkan ke `guest_x` (pesan burner, `KEY_SYNC`, presence)
-dikirim ke **kedua** koneksi. Isi pesan tetap E2EE, jadi yang bocor adalah
-metadata/alamat, bukan plaintext — tetapi burner dipakai justru ketika
-keterkaitan identitas paling tidak diinginkan.
+**Impact.** At ~77,000 active guests (`√(2·2^32·ln2)`), 50% chance of collision;
+on 10,000 guests it's ~1.2%. Two guests with the same ID share a relay channel:
+event targeted to `guest_x` (burner message, `KEY_SYNC`, presence)
+sent to **both** connections. The contents of the message remain E2EE, so what is leaked is
+metadata/addresses, not plaintext — but the burner is used precisely when
+identity linkage is least desirable.
 
-**Perbaikan minimum.** Pakai id penuh (`crypto.randomUUID()` atau 16 byte acak
-base64url) untuk `guestId`; `burnerLimiter` sudah membatasi pembuatan per IP,
-jadi panjang id bukan masalah biaya.
+**Minimum fix.** Use full id (`crypto.randomUUID()` or 16 random bytes
+base64url) for `guestId`; `burnerLimiter` already limits creation per IP,
+so ID length is not a cost issue.
 
-**Catatan.** Saya tidak membuktikan routing relay memakai `sub` guest secara
-end-to-end (butuh E2E); yang terbukti adalah id 32-bit + tidak ada pemeriksaan
-uniqueness. Bila routing ternyata memakai conversation id, dampaknya turun jadi
+**Note.** I did not prove that relay routing uses guest `sub`
+end-to-end (requires E2E); what is proven is 32-bit id + no check
+uniqueness. If routing turns out to use conversation ID, the impact will decrease
 kosmetik.
 
 ---
 
-## N6-03 (Info) — PoW menaikkan `isVerified` tanpa memandang tier attestation
+## N6-03 (Info) — PoW raises `isVerified` regardless of tier attestation
 
-`POST /api/pow/verify` menulis `isVerified: true` untuk akun mana pun yang
-menyelesaikan tantangan (`auth.ts:1592-1596`), termasuk akun yang lahir lewat
-`ABUSE_ATTESTATION_ALLOW_UNATTESTED` (tanpa bukti perangkat). Ini konsisten
-dengan "PoW = tier kepercayaan" di docs, bukan bug — tetapi artinya kata
-`isVerified` **tidak** berarti "perangkat terverifikasi" setelah PoW, padahal
-jalur register/WebAuthn memakai arti itu (`attestedCredential?.tier === 'hardware'`).
-Jangan memakai `isVerified` sebagai bukti perangkat di masa depan; kalau perlu
-dibedakan, tambah kolom terpisah alih-alih menumpuk makna.
+`POST /api/pow/verify` writes `isVerified: true` for any account that
+completed the challenge (`auth.ts:1592-1596`), including accounts born late
+`ABUSE_ATTESTATION_ALLOW_UNATTESTED` (no device proof). This is consistent
+with “PoW = tier of trust” in the docs, not a bug — but the meaning of the word
+`isVerified` **doesn't** mean "verified device" after PoW, though
+the register/WebAuthn path takes that meaning (`attestedCredential?.tier === 'hardware'`).
+Do not use `isVerified` as a future proof device; if necessary
+differentiated, add a separate column instead of piling meaning.
