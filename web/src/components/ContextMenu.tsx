@@ -93,9 +93,21 @@ export default function ContextMenu() {
               closeMenu();
               return;
             }
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-            const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+            // Tab moves focus out of the menu, which closes it (ARIA menu
+            // pattern). Do not preventDefault: the focus must actually move.
+            if (event.key === 'Tab') {
+              closeMenu();
+              return;
+            }
+            const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+              .filter((item) => item.getAttribute('aria-disabled') !== 'true');
             if (items.length === 0) return;
+            if (event.key === 'Home' || event.key === 'End') {
+              event.preventDefault();
+              items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+              return;
+            }
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
             event.preventDefault();
             const current = items.indexOf(document.activeElement as HTMLElement);
             const next = event.key === 'ArrowDown'

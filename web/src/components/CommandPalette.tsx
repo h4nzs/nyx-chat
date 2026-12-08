@@ -50,6 +50,10 @@ export default function CommandPalette() {
         e.preventDefault();
         setSelectedIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length);
       } else if (e.key === 'Enter') {
+        // Enter that confirms an IME candidate must not run a command. Safari
+        // delivers it after compositionend with isComposing already false, so
+        // keyCode 229 closes that gap (same guard as MessageInput).
+        if (e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         const command = filteredCommands[selectedIndex];
         if (command) executeCommand(command);

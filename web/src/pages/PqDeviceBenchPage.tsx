@@ -255,11 +255,11 @@ export default function PqDeviceBenchPage() {
               <table className="w-full text-sm font-mono">
                 <thead>
                   <tr className="text-left text-text-secondary">
-                    <th className="py-1">{t('pq_bench.operation')}</th>
-                    <th className="py-1 text-right">{t('pq_bench.mean')}</th>
-                    <th className="py-1 text-right">{t('pq_bench.p50')}</th>
-                    <th className="py-1 text-right">{t('pq_bench.p95')}</th>
-                    <th className="py-1 text-right">{t('pq_bench.budget')}</th>
+                    <th scope="col" className="py-1">{t('pq_bench.operation')}</th>
+                    <th scope="col" className="py-1 text-right">{t('pq_bench.mean')}</th>
+                    <th scope="col" className="py-1 text-right">{t('pq_bench.p50')}</th>
+                    <th scope="col" className="py-1 text-right">{t('pq_bench.p95')}</th>
+                    <th scope="col" className="py-1 text-right">{t('pq_bench.budget')}</th>
                   </tr>
                 </thead>
                 <tbody>
