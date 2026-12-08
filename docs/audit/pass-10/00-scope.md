@@ -1,8 +1,8 @@
-# Pass 10 — Cakupan, metode, batasan
+# Pass 10 — Scope, method, constraints
 
 Date: 2026-11-02. Base: `bfca57c7` ("fix(audit): close finding pass 9 — tag
-OHTTP relay client, KT pin fail-closed, archive braid") + working tree that doesn't
-terkait (`docs/10-deployment-ops.md`, `ops/grafana/.../nyx-overview.json`).
+OHTTP relay client, KT pin fail-closed, archive braid") + working tree that is not
+related (`docs/10-deployment-ops.md`, `ops/grafana/.../nyx-overview.json`).
 Pass reports 1–9 are read first.
 
 Pass 10 prioritizes:
@@ -19,7 +19,7 @@ Pass 10 prioritizes:
    read full, and two 120/min buckets on the OHTTP line were measured with
    `express-rate-limit` sungguhan.
 
-## Metode
+## Method
 
 - `git show bfca57c7` read per file; each repair is matched with
   **the caller** and with **deploy configuration** (`ops/nginx`, `relay.ts`,

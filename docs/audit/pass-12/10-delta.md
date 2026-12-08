@@ -23,7 +23,7 @@ hop” — so mis-settings that should be captured actually expand the surface
 still **uncommitted**; on HEAD `666f37c5` one test it stays red and
 client-too-old users still don't see the update screen.
 
-## A. Diperbaiki / diverifikasi
+## A. Fixed / verified
 
 | ID | Bukti | Verdict |
 |---|---|---|
@@ -78,7 +78,7 @@ samping:
 - `vitest run` 4 beam focus **49/49**.
 - `vitest run` **full**: 137 files, **1136/1136 passes**, exit 0.
 - `cargo test` sidecar lulus; `server/kt-query/build.sh test` exit 0
-  (`go vet` + `go test ./...`, 4 paket `ok`, 0 `FAIL`).
+  (`go vet` + `go test ./...`, 4 packages `ok`, 0 `FAIL`).
 - `tools/dr-oracle -check` → "oracle vector identical to regeneration result".
 - `fuzz:parsers` 50 000 iterations → 0 findings, deterministic.
 - Probe `ohttpClientAddress`/`invalidTrustedProxyReason` → N12-01.
@@ -89,7 +89,7 @@ samping:
 
 1. **N12-01** — reject empty prefixes and double slashes in validators; make
    `proxyMatches` fail-closed for unparsable prefix; plus two
-   asersi (alasan + alamat soket).
+   assertions (reason + socket address).
 2. **N12-02** — commit `web/src/lib/api.ts` + the tests; no code changes
    necessary additions.
 3. Run E2E `--project=chrome` (requires sidecar + coturn) at least once

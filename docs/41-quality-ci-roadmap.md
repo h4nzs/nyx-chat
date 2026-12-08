@@ -1,4 +1,4 @@
-#41 — Development health, audit, test, E2E, coverage, and CI roadmap
+# 41 — Development health, audit, test, E2E, coverage, and CI roadmap
 
 **Status:** live — updated November 12, 2026. **Replaces:**
 `~/.opencode/plan/nyx-quality-ci-roadmap.md` (external plan, revision 2). This document is
@@ -17,7 +17,7 @@ Unchanging principles:
 
 ## 41.1 Short status
 
-| Area | Status | Artefak |
+| Area | Status | Artifact |
 |---|---|---|
 | Phase 0 — green E2E | ✅ completed **and proven in CI** — run [42351711379](https://github.com/h4nzs/nyx-chat/actions/runs/42351711379), 12/12 green jobs including both E2E jobs | `web/e2e/settings.spec.ts` (new post-eject page), `web/e2e/auth.spec.ts` (logout proof + state cleanup), `1fb27815` (prefix `/api/ohttp` in test stack) |
 | §6.1 web coverage | ✅ finished | `web/vite.config.ts` (`test.coverage`), `pnpm --filter nyx-web run test:coverage` |
@@ -39,7 +39,7 @@ Unchanging principles:
 | §9.4 CI hygiene | ✅ finished | `concurrency` + `timeout-minutes` 13 jobs + artifact on failure |
 | §10.1 / Phase F — multi-host topology | ✅ documents + unit + sim (no second host yet) | `docs/43` §43.6: data class, 10 co-location rules, tier 4/5/8–9-host; `docs/10` §10.1 tier 5-host + §10.1.1 WireGuard/firewall/Redis auth interconnect + §10.1.2 agent remote-write. New units: `ops/systemd/nyx-prometheus-agent.service` + `ops/prometheus/agent.yml`/`central.yml`, plus host side ops `nyx-prometheus-central`/`nyx-alertmanager`/`nyx-ntfy-relay`/`nyx-grafana` (+`ops/grafana/ops-host/`; step mount on `ops/systemd/README.md`); alert `NyxMetricsSourceSilent` closes mute host case (dead agent does not generate `up == 0`). `deploy/sim`: label `nyx.host`, auditor without `ktdata`, separate PIR A/B volume, profile `SIM_SPLIT_ORIGIN=1`, assertion `smoke.sh`. Config WG + nftables per host raised `scripts/mesh/gen.sh` from `scripts/mesh/{hosts,links}.tsv` (tested: 5 hosts, `nft -c` in network namespace, NAT mode warns incoming links). Drill 50 pass rules (including `NyxRelayDown`). Separate WSS relay processes (`server/src/realtime/relay.ts`, `WSS_GATEWAY=relay`, pm2 `nyx-relay`, exporter `:9466`) exist 11-2026-29 and use the same gateway (parity locked `relayGateway.test.ts`); cutover/rollback in `docs/10` §10.10.0. `deploy/sim` is now running `relay` as service `core` with nginx `/socket.io` → `relay:4001`, so the E2E stack is actually testing this cutover (not the gateway still attached to the API). **Unverified**: real two-host stack, WireGuard mesh running, cross-machine remote-write, `--keys` lane (dev machine without `wg`) |
 
-## 41.2 Baseline terukur (5 November 2026)
+## 41.2 Measured baseline (5 November 2026)
 
 The numbers below are taken from the repo, not from memory. The last column is the method
 measure it again.
@@ -82,7 +82,7 @@ measure it again.
   missing in test stack** (`1fb27815`); spec now reads relay status instead
   just wait for the result text.
 
-## 41.4 P0 — fondasi sinyal
+## 41.4 P0 — signal foundation
 
 ### 6.1 Web coverage — complete
 
@@ -183,8 +183,8 @@ removed.
   docs/37 §37.3.6; (b) `resumePendingGroupRotations()` is called once
   shell app is ready (before `startGroupEpochLoop`) to complete rotation
   pending belonging to any group. Locked 9 tests in
-  `web/src/lib/__tests__/groupEpochRotation.test.ts` (termasuk “rotasi tertunda
-resolved even though the policy says skipped” and “only touches groups that
+  `web/src/lib/__tests__/groupEpochRotation.test.ts` (including “pending rotation
+  resolved even though the policy says skipped” and “only touches groups that
   have `pendingToken`”).
 
 **Third scenario — mailbox is on hold.** `POST /api/groups/*/mailbox/pull` hung on the
@@ -312,9 +312,9 @@ manifest ML-DSA-65), `pirClient.ts` (XOR two answers per shard), `ohttpClient.ts
 (relayUrl per request). Old path removed — `packages/pir-wasm`, entries
 `wasm-artifacts.json`, `pir.worker.ts`, `pirParams.ts`, and error codes
 `PIR_PARAMS_INVALID` no longer exists.
-- WP7 ✅ operasional: 8 metrik PIR (`server/src/utils/metrics.ts`), 4 alert +
+- WP7 ✅ operational: 8 PIR metrics (`server/src/utils/metrics.ts`), 4 alert +
 firing/non-firing cases in drill (`NyxPirTampered`, `NyxPirDesync`,
-  `NyxPirSidecarDown`, `NyxPirRebuildStale`), templat systemd
+  `NyxPirSidecarDown`, `NyxPirRebuildStale`), systemd template
 `nyx-pir@.service` (`%i` = a/b → :9470/:9471), and docs/10 §10.19 is written
   reset for two servers.
 - WP8 ✅ testing: cross-implementation vectors in
@@ -325,7 +325,7 @@ firing/non-firing cases in drill (`NyxPirTampered`, `NyxPirDesync`,
 (`pnpm --filter nyx-web run test:e2e:pir`, job `pir-e2e` at `drills.yml`)
   proving hits via XOR of two servers + OHTTP, misses, and zero requests to
   `/api/users/search`.
-- Performa (2026-11-11, `node scripts/bench/pir-query.mjs`): `S=4096/R=2048`
+- Performance (2026-11-11, `node scripts/bench/pir-query.mjs`): `S=4096/R=2048`
     p50 2.5 ms / p95 3.8 ms / p99 5.1 ms, 2,560 B per sidecar query (15,360 B per
 full search), RSS 1.61× on 8 MiB shard and 1.16× on 32 MiB. Target-versus-measurable numbers are split in `docs/42`.
 - WP9 ✅ cleanup: `STATUS.md` logs suite `xor-pir-v1` and route
@@ -340,7 +340,7 @@ and documents that still describe single-server PIR are flagged
   rejected" — `xor-pir-v1` does not use proof; the guarantee is two servers with
   an honest one.
 
-### 6.8 KT live E2E — ABI 2 terbukti; interop `cmd/kt-client` menyusul
+### 6.8 KT live E2E — ABI 2 proven; `cmd/kt-client` interop to follow
 
 Read KT on client now **ABI 2** (config without `abiVersion: 2` → `unavailable`,
 no silent fallback to verifier v1); write via `KT_V2_SERVER_URL`, read
@@ -456,7 +456,7 @@ on member actions. The info panel is scanned via `AxeBuilder.include()` so that
 
 ### 9.1 Branch protection — active
 
-15 required contexts = 13 job `ci.yml` (termasuk `E2E stack`) +
+15 required contexts = 13 `ci.yml` jobs (including `E2E stack`) +
 `Analyze (actions)` + `Analyze (javascript-typescript)`. `strict: false`,
 `enforce_admins: false`
 (admin bypass for emergency, reason noted), without mandatory PR/review,
@@ -479,8 +479,8 @@ stay red with an honest message. Details: `docs/25` §25.5.
   never cancelled.
 - `timeout-minutes`: build 15, wasm 20, unit 20, pir-sidecar 20, sidecar 20,
   lint 5, alerts 5, dr-oracle 15, kt-recovery-v2 20, audit 5, e2e 40,
-  e2e-extras 45, e2e-chrome 35, e2e-stack 120 (suite stack ~72 menit lokal +
-  build image; 90 terlalu tipis).
+  e2e-extras 45, e2e-chrome 35, e2e-stack 120 (suite stack ~72 minutes locally +
+  build image; 90 is too tight).
 - **`e2e`'s 40 minute budget almost broke (November 15, 2026)** due to
   `dismissOnboardingTour` waits for Quick Tour 45 seconds at each registration,
   even though the tour is **never** rendered right after registration:
@@ -562,7 +562,7 @@ Audit pass 12 closes N12-01/N12-02 and verifies F-13
 `main` green 10 consecutive runs, flake < 2%, critical module coverage ≥ 80/70,
 nightly green 7 days, no open high > 7 days.
 
-## 41.7 Keputusan
+## 41.7 Decisions
 
 **Already answered by practice:** target coverage (measured floor, not 80%
 global — §6.1/§6.2); who can bypass branch protection (admin, with

@@ -1,4 +1,4 @@
-#06 — Test & Documentation Gap Analysis
+# 06 — Test & Documentation Gap Analysis
 
 ## 6.1 Baseline test (executed)
 

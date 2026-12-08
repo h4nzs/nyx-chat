@@ -1,7 +1,7 @@
 # Pass 5 — New discoveries
 
-Pass 1–4 findings were not repeated; see `10-delta.md` §A–B. All findings below
-comes from the code read on this pass and is assigned `berkas:baris`.
+Pass 1–4 findings were not repeated; see `10-delta.md` §A–B. Every finding below
+comes from the code read during this pass and carries a `file:line` reference.
 
 ---
 
@@ -61,8 +61,8 @@ must be explicit — current behavior is (b) without documentation.
 
 **Test that caught it.** Simulation of two eras: send v2, session rotation
 (`deleteSpqrState` + new handshake), then apply the first era v2 message →
-should read (or fail for documented reasons), not `error`
-generik.
+should read (or fail for documented reasons), not a generic
+`error`.
 
 ---
 
@@ -75,7 +75,7 @@ generik.
  * bergerbang kapabilitas + diuji end-to-end dulu.
 ```
 
-In fact this module is imported worker (`crypto.worker.ts:38` `import { initSpqrSession, spqrRecvStep, spqrSendStep }`) and used every send/receive v2
+In fact this module is imported by the worker (`crypto.worker.ts:38` `import { initSpqrSession, spqrRecvStep, spqrSendStep }`) and used on every v2 send/receive
 (`crypto.worker.ts:1935,1979`), with version decision in `crypto.ts:2226-2231`.
 `spqrNegotiation.ts` states integration is **on**. This document drift is dangerous
 precisely because it is in the crypto file: reviewer the next could conclude the v2

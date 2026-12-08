@@ -1,4 +1,4 @@
-# Pass 2 — Cakupan, metode, batasan
+# Pass 2 — Scope, method, constraints
 
 Date: 2026-10-31. Base: `73a5d656` ("fix(audit): close realtime authorization findings,
 fail-closed device, and input limit") above `main`.
@@ -13,7 +13,7 @@ repeat existing findings unless they are still open, and prioritize:
 4. specific focus of this pass: **authorization at each endpoint** (chosen because of slot
    focus at the re-run prompt is empty).
 
-## Metode
+## Method
 
 - Diff commit fixes are read per file, then **each gate** is matched against
   **payload that the client actually sent** (not with comments/tests).
@@ -36,7 +36,7 @@ repeat existing findings unless they are still open, and prioritize:
 - Web vitest (no `web/src` files changed since pass 1 passed
   134/134 files), E2E Playwright, WebTransport E2E.
 - `cargo test/clippy/audit`, 58 Go KT tests, drill backup/alert/load, fuzz parser,
-  DR oracle — butuh Postgres/Redis/sidecar/coturn/toolchain.
+  DR oracle — needs Postgres/Redis/sidecar/coturn/toolchain.
 - `pnpm audit --prod`: need network. `pnpm-lock.yaml` changed in commit
   repair, so status 3 advisory pass 1 **not yet re-verified**.
 - `routes/auth.ts` (1875 lines) fixed grep only for token patterns; flow

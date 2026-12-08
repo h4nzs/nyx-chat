@@ -1,4 +1,4 @@
-# 05 — UI/UX, i18n, Aksesibilitas
+# 05 — UI/UX, i18n, Accessibility
 
 **Limited coverage.** I don't run the app in the browser (need Postgres + Redis + two dev servers; E2E is not running). The findings here come from reading the code and from the automated checks that can be run.
 

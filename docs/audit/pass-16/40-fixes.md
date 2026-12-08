@@ -1,4 +1,4 @@
-# Pass 16 — Perbaikan
+# Pass 16 — Fixes
 
 | ID | Issue (file:line) | Failure scenarios | Improvement (commit) | Evidence |
 |----|----------------------|--------------------|--------------------|-------|

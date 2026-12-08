@@ -67,7 +67,7 @@ POST /api/conversations
   written, because FK only requires that `Device.id` exists — and `deviceId` is the victim
   publicly available via prekey bundle.
 - Chain effect, all using the same evidence:
-  | Jalur | Akibat |
+  | Path | Effect |
   |---|---|
 | `presencePeers.ts:88-140` | `mySessions` (the device's sessionKey) and `sessionPeers` (the conversation's sessionKey) make **the attacker and victim appear to each other as peer presence** — without ever sharing a conversation that the victim consented to. |
   | `conversationParticipants.ts:93-100` | The victim is considered a participant in that conversation → `typing` from the attacker passes the filter and is sent to the victim. |

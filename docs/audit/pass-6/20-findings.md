@@ -31,7 +31,7 @@ if (payload.sub) {
 ```
 
 There is neither `emitEventToUser(..., 'force_logout', ...)` nor
-`sendJsonToUser(..., TransportOpCode.KICK, ...)`, padahal
+`sendJsonToUser(..., TransportOpCode.KICK, ...)`, even though
 `/logout-all` right above it explains why it's mandatory:
 
 ```ts
@@ -58,8 +58,8 @@ remains flawed, but is not the primary path to unplugging a compromised device.
 **Minimum fix.** Match `sessions.ts`: send
 `emitEventToUser(payload.sub, 'force_logout', { reason: 'logout', deviceId }, deviceId)`
 and `sendJsonToUser(payload.sub, TransportOpCode.KICK, { reason: 'LOGOUT' }, false, deviceId)`
-before `clearAuthCookies`. `deviceId` is taken from the refresh token
-diverifikasi.
+before `clearAuthCookies`. `deviceId` is taken from the refresh token and
+verified.
 
 **Test caught it.** Fake `emitEventToUser`/`sendJsonToUser`, call
 handler `/logout` with cookie `rt` is valid → both receive `deviceId` from
@@ -94,8 +94,8 @@ so ID length is not a cost issue.
 
 **Note.** I did not prove that relay routing uses guest `sub`
 end-to-end (requires E2E); what is proven is 32-bit id + no check
-uniqueness. If routing turns out to use conversation ID, the impact will decrease
-kosmetik.
+uniqueness. If routing turns out to use conversation ID, the impact will be
+cosmetic.
 
 ---
 

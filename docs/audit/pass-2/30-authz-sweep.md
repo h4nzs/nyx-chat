@@ -1,4 +1,4 @@
-# Pass 2 — Sapuan otorisasi endpoint (fokus khusus)
+# Pass 2 — Endpoint authorization sweep (special focus)
 
 Files in pass 1 have not been fully read: `sessions.ts`, `backup.ts`,
 `previews.ts`, `callTokens.ts`, `stories.ts`, and the remainder `users.ts`.
@@ -22,7 +22,7 @@ Files in pass 1 have not been fully read: `sessions.ts`, `backup.ts`,
 Complimented details (not findings): `UserHiddenConversation` without FK and without
 `userId` plaintext, sealed tag based `blockedUser` with `tagCandidates()`
 (old+new key candidate), and `verifyObjectKeyToken` (random key + HMAC, docs/43 T2) to delete object R2
-(`server/src/routes/messages.ts:369`) menutup F-08.
+(`server/src/routes/messages.ts:369`) closes F-08.
 
 ## New findings (low)
 
@@ -32,7 +32,7 @@ Complimented details (not findings): `UserHiddenConversation` without FK and wit
 > installed `router.use(requireAuth)` for **entire** router (way up the route
 > `/:id`), so the anonymous caller already gets a 401 before the handler runs.
 > Explicit guard `if (!req.user)` is still added as a net when routing
-> dipindah. Lihat `40-fixes.md`.
+> moved. See `40-fixes.md`.
 
 
 `server/src/routes/users.ts:685` does not use `requireAuth` and does not check

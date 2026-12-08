@@ -1,4 +1,4 @@
-# Pass 11 — Perbaikan
+# Pass 11 — Fixes
 
 Six findings `20-findings.md`. No pass 1–10 re-opened findings,
 except for regression N11-01 which was introduced by commit `0c337be9`.
@@ -40,7 +40,7 @@ No production writer sets `false`; two lanes in
 Figures corrected: two eras without traffic **marked** yield **zero**
 slot, not one; the advanced era shifts to `[baru, lama]`. New paragraph too
 mention file names and test cases, not free summaries, and explain
-default konservatif N11-02.
+conservative default N11-02.
 
 ## N11-04 — start relay warning conflicting with selfhost: **CLOSED**
 

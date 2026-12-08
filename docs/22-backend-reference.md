@@ -63,9 +63,9 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `errors.ts` | `ApiError` |
 | `atRestSecrets.ts` | `sealAtRest`/`openAtRest`/`credentialTokenMatches`/`hashCredentialToken` — deterministic sealing of `NYX_AT_REST_PEPPER` (docs/28 Tier 0) |
 | `routingIdentity.ts` | `routingIdentity`/`routingCandidates`/`upsertMembership`/`findMembership`/`deleteMembership`/`purgeSealedUserRows` — sealed routing & membership columns |
-| `senderIdentity.ts` | identitas pengirim at-rest (docs/28 Tier 4) |
+| `senderIdentity.ts` | sender identity at rest (docs/28 Tier 4) |
 | `temporalBucket.ts` | `messageTimeBucket` (15 minutes) for `createdAt`/`expiresAt`/`lastMessageAt`/`MessageStatus.updatedAt` |
-| `messageSequence.ts` | `seq` per-conversation (urutan & kursor paginasi) |
+| `messageSequence.ts` | `seq` per-conversation (ordering & pagination cursor) |
 | `authGate.ts` | One JTI blacklist rule + ban (used REST `requireAuth` **and** realtime gateway) |
 | `ohttpToken.ts` | OHTTP carriage token (scope/aud `ohttp`, 120 sec) + `isOhttpScopeRequestAllowed` (same allowlist as gateway) |
 | `searchOprf.ts` | OPRF server key from at-rest pepper + `searchOprfIndexForIdentifier` (fill in `User.oprfIndex` when registering/logging in) |
@@ -81,11 +81,11 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `redisIdentity.ts` | `identityKey`/`identityTag` — tagged Redis key, no raw userId |
 | `redisResilience.ts` | `checkRateLimit` on top of the given Redis client |
 | `presencePeers.ts` / `presenceSubscriptions.ts` | Presence per-kontak (peer-scoped, lazy/opt-in) |
-| `metrics.ts` / `metricsEndpoint.ts` | Deklarasi metrik event-only + exporter `/metrics` loopback |
+| `metrics.ts` / `metricsEndpoint.ts` | Event-only metric declarations + exporter `/metrics` loopback |
 | `dumpAudit.ts` | DB dump analysis (pure, without DB) is used `scripts/privacy-dump-audit.ts` |
 | `groupMetadataBlob.ts` | Sanitize group metadata blobs without author identity |
 | `backupObject.ts` | Account backup R2 object key (HMAC, no userId) |
-| `turnCredentials.ts` | Kredensial TURN time-limited (coturn `static-auth-secret`) |
+| `turnCredentials.ts` | Time-limited TURN credentials (coturn `static-auth-secret`) |
 | `jwt.ts` | `signAccessToken` (15m), `signTransportTicket` (15s), `verifyJwt`, `newJti`, `refreshExpiryDate` (30d) |
 | `logger.ts` | `sanitizeForLog` (log-injection scrub) |
 | `password.ts` | argon2id `hashPassword`/`verifyPassword` (32 MB / 3 iter) |

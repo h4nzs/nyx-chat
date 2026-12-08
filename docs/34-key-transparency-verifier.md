@@ -1,4 +1,4 @@
-#34 — Verifier Key Transparency in the client
+# 34 — Verifier Key Transparency in the client
 
 > **Status: client only recognizes v2 logs (2026-10-28).** Verified-search against
 > bukti nyata (2026-10-13), bundle + loop monitor + auditor + gossip (2026-10-14),
@@ -48,7 +48,7 @@ Now clients can:
 
 Everything runs **on the client**: the server just relays the bytes.
 
-## 34.2 Artefak
+## 34.2 Artifacts
 
 | File | Contents |
 |---|---|
@@ -87,15 +87,15 @@ lokal):
    as error proof, not a “time” message. Fixture regeneration **mandatory**
    updating that constant.
 2. `kt-fixtures.ts` writes `mode: 1` (ContactMonitoring) as is. Run
-   `kt-server` **no** block `api.auditors` — empty map (`auditors: {}`) pun
-   make `TreeConfig()` select ThirdPartyAuditing (`auditorConfigs != nil`),
+   `kt-server` **no** block `api.auditors` — empty map (`auditors: {}`) still makes
+   `TreeConfig()` select ThirdPartyAuditing (`auditorConfigs != nil`),
    so the fixture does not match the `mode` written.
 
 ## 34.4 Tested (12 basic tests + 6 from NYX read path)
 
 | Property | Results |
 |---|---|
-| Modul nol import + ABI diekspor | ✅ |
+| Zero-import module + exported ABI | ✅ |
 | KeyVersion 1 proof accepted; value = `version|keyVersion|pqIdentityKey|signingKeyV2|day` | ✅ |
 | Proof of key rotation (keyVersion 2) received with new identity key | ✅ |
 | State updates can be reused (monitoring data → `monitorStep`) | ✅ |
@@ -132,7 +132,7 @@ Other residuals recorded honestly:
 1. **Mode `ContactMonitoring` (mode 1) does not verify the auditor's signature.**
    Bytes in the auditor's signature slot that are not used this mode are not
    checked; To make it meaningful, the deployment must use mode 3
-   (third-party auditing) + `SetAuditorHead`. **Ditutup 2026-10-16:** log NYX (self-host)
+   (third-party auditing) + `SetAuditorHead`. **Closed 2026-10-16:** log NYX (self-host)
 runs mode 3 with a real auditor (`cmd/nyx-kt-auditor`, §34.6c), so the auditor
    head really exists and is checked by the verifier.
 2. **`condense_update` relies on wire compatibility** between servers
@@ -282,7 +282,7 @@ config KT (N7-04).
 2. ~~Loop monitor + scheduling + notification~~ — **landed**, see §34.6b.
 Note: the new loop has data after the first search verification is successful, and
    verification requires the peer's username (§34.6a point 3), so the peer's profile must be
-   pernah terdekripsi.
+   have been decrypted before.
 3. ~~**Auditor + gossip**~~ — **landed 2026-10-14**, and auditor **operated
    2026-10-16**: third party auditor served `server/kt-query/audit.go` (mode 3,
    `TreeSize`/`Audit`/`SetAuditorHead` via upstream verification), the auditor process
@@ -349,7 +349,7 @@ before first head auditor, accepted thereafter). Details:
 
 **Gossip tree head.** Split-view (log serves different trees to different clients)
 cannot be detected one client alone — each is consistent with
-himself. `ktGossip.ts` closes it without a new data path: anchor `(treeSize, root)` ikut di **payload ter-seal** (field `ktG`, sebagaimana `ackV`), read from
+himself. `ktGossip.ts` closes it without a new data path: anchor `(treeSize, root)` travels in the **sealed payload** (field `ktG`, as with `ackV`), read from
 payload that has passed AEAD, then compared with the local anchor. The rules
 one fact that does not need additional proof: for one `treeSize`, trees only
 has one root → same size + different root = **split-view** (toast
@@ -429,18 +429,19 @@ diam-diam.
 for everyone) and limiter relay (called nginx without XFF → nginx address
 for everyone). Probe pass 10 with real router: 140 requests from two tags
 Legitimately still hit 429 at #121. Both now assume the client identity — the gateway
-`clientRateLimitTag(req)` (tag relay → subjek token → IP), relay
+`clientRateLimitTag(req)` (tag relay → token subject → IP), relay
 `HMAC(OHTTP_INTERNAL_TOKEN, alamat klien)` so that the key is in the relay memory too
 not a raw address. The controls remain: the same tag/client is still restricted
-120/menit.
+120/min.
 
-**Relay identity header (N10-03, closed).** `CF-Connecting-IP` was previously trusted
-without conditions, even though nginx only sets `Host` for the relay — header block
-Other clients are forwarded as is, so that clients reach the origin directly You can
-choose your own tag. Now the header is only used if the hop is **direct** is on
-`OHTTP_TRUSTED_PROXIES` (default loopback; IPv4/IPv6 CIDR supported, fail-closed
-disabled entries), aside that's the socket address. nginx also overwrites the header
-with `$remote_addr` (result restoration of `real_ip`) in the relay block and `/api`.
+**Relay identity header (N10-03, closed).** `CF-Connecting-IP` used to be trusted
+unconditionally, even though nginx only sets `Host` for the relay block — headers
+from other clients are forwarded as-is, so a client reaching the origin directly
+could pick its own tag. The header is now used only when the hop is **direct** and
+present in `OHTTP_TRUSTED_PROXIES` (default loopback; IPv4/IPv6 CIDR supported,
+malformed entries fail closed); otherwise the socket address is used. nginx also
+overwrites the header with `$remote_addr` (the result of restoring `real_ip`) in
+both the relay block and `/api`.
 
 **Monitor sequence (N10-01, N9-02 regression).** Due to pin fail-closed, tick monitor
 throws when the account isn't yet hydrated — before fast track `{checked:0}` has a chance

@@ -59,8 +59,8 @@ this form (only `/129`, `/33`, and hostname).
 `invalidTrustedProxyReason`, and treat empty prefixes as no entries
 valid in `proxyMatches` — never return `true` for that prefix
 cannot be parsed. Safer alternative: `proxyMatches` returns
-`false` if `bitsRaw` is empty/not a number, so mis-setting is never
-memperluas kepercayaan.
+`false` if `bitsRaw` is empty/not a number, so a mis-setting never
+widens trust.
 
 **Test caught it.**
 `invalidTrustedProxyReason('10.0.0.0/')` should return reason;

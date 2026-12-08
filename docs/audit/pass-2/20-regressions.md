@@ -118,4 +118,4 @@ i) and the 1:1 data form was never tested.
 
 `session:fulfill_response` can no longer spray any ID.
 The problem is just that the "peer" source of evidence is too narrow (REG-2), isn't it
-logika gate-nya.
+the gate logic.

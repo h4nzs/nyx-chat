@@ -7,7 +7,7 @@ has ML-DSA-65 and index `SHA-256("nyx-kt-v2-index" || searchKey)`, without ECVRF
 Use `web/src/lib/keyTransparencyV2.ts` / `ktBundleProof.ts` to verify
 **search proof**, **monitor proof**, and **distinguished tree head** consistency
 from KT logs — without trusting the server. Verifier v1 (ABI 1) has been removed
-(`docs/38`); frame ABI 1 ditolak.
+(`docs/38`); ABI 1 frames are rejected.
 
 ## Why raw WASM (without `wasm-bindgen`/`wasm-pack`)
 
@@ -17,7 +17,7 @@ from KT logs — without trusting the server. Verifier v1 (ABI 1) has been remov
 - Protobuf is encoded/decoded **inside Rust** (prost), so the client doesn't need to
   protobuf parser and no intermediate formats to trust.
 
-## Membangun
+## Building
 
 ```bash
 cd packages/keytrans-wasm-v2
@@ -38,7 +38,7 @@ Source of truth: documentation in `src/lib.rs` (section "Framing v2"). Summary:
 
 | Export | Arti |
 |---|---|
-| `kt_in_ptr()` / `kt_out_ptr()` | alamat scratch input/output |
+| `kt_in_ptr()` / `kt_out_ptr()` | address of the input/output scratch buffer |
 | `kt_run(input_len)` | execute one operation; results are written to scratch output |
 
 Input frame (big-endian): `u8 op | u8 abi_version (REQUIRED 2) | u8 mode | u32 n_auditor_keys (n × (u32 len + ML-DSA-65 public key)) | u32 len + signature_key | u64 now_ms | u8 force_monitor | payload_a..d (u32 len + contents)`. **There is no VRF key field.**

@@ -1,4 +1,4 @@
-# Pass 11 — Cakupan, metode, batasan
+# Pass 11 — Scope, method, constraints
 
 Date: 2026-11-02. Base: `0c337be9` ("fix(audit): close finding pass 10 —
 OHTTP limiter per client, trust header relay, braid era marker"). Working tree
@@ -17,9 +17,9 @@ Pass 11 prioritizes:
    `web/src/lib/__tests__` (109 files, 947 tests) and `deploy/selfhost`
    (README, `verify-boot.sh`, `install-user.sh`) which this commit also changed;
 4. special focus: **crypto & client state** (`spqrState` / ratchet path v2) and
-   **topologi edge OHTTP** (nginx `real_ip` → relay → gateway → API).
+   **OHTTP edge topology** (nginx `real_ip` → relay → gateway → API).
 
-## Metode
+## Method
 
 - `git show 0c337be9` read per file; each claim is matched against
   **its production call**, not just with the added tests. For N10-04

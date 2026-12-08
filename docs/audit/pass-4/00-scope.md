@@ -1,4 +1,4 @@
-# Pass 4 — Cakupan, metode, batasan
+# Pass 4 — Scope, method, constraints
 
 Date: 2026-11-01. Base: `7395c91e` ("fix(audit): close pass-3 findings and
 turn on ratchet with participant proof") in `main`.
@@ -16,7 +16,7 @@ Pass 4 **doesn't** repeat findings already covered, and prioritizes:
    the previous three passes were never read, and the only NYX process
    which accepts direct connections from the internet without Express in front of it).
 
-## Metode
+## Method
 
 - Diff `7395c91e` read per file. Each fix is matched against **data
   that the client actually writes** and with **another path that writes the table
@@ -55,4 +55,4 @@ since pass 1.
 - `packages/spqr-wasm` (Rust), `spqrRatchet.ts`, and WASM KT
   (`packages/keytrans-wasm-v2`) not read — remains coverage debt.
 - ML-DSA / X-Wing primitives in `packages/shared` are used as primitives, no
-  diaudit ulang.
+  re-audited.

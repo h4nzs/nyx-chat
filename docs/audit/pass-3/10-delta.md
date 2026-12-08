@@ -81,7 +81,7 @@ membership, tagged receipt, device session key). What emerged was
    caller (gate membership, and reject `deviceId` which is not a device
    caller/participant). This restores the credibility of the REG-1/REG-2 gate.
 2. **N3-04** — ensure `fetchPreKeyBundle` enforces KT; if not, make it
-   rejection (not warning) for handshake with `signingKeyV2` no
-   terverifikasi.
+   rejection (not warning) for a handshake with an unverified
+   `signingKeyV2`.
 3. **N3-02** — call `deleteOneTimePreKey` also on the regenerate line.
 4. F-13: run `pnpm audit --prod` before release.

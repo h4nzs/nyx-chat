@@ -1,4 +1,4 @@
-# Pass 3 — Cakupan, metode, batasan
+# Pass 3 — Scope, method, constraints
 
 Date: 2026-11-01. Base: `3a658719` ("fix(audit): close residual pass 2 — proof
 participants per conversation, view-once recipient list, CSRF fail-closed") in `main`.
@@ -15,7 +15,7 @@ Previous reports are read first (`AUDIT_REPORT.md`, `pass-2/*`). Pass 3
    empty re-run; chosen because the previous two passes only touched the surface
    crypto via server route).
 
-## Metode
+## Method
 
 - Diff `3a658719` is read per file, then each **new trust anchor** is traced
   down to the path that wrote it. This is what found N3-01: gate pass 2 using

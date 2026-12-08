@@ -1,4 +1,4 @@
-# Pass 6 — Perbaikan
+# Pass 6 — Fixes
 
 Base: `537c432b` + working tree. Finding: `20-findings.md`. Delta: `10-delta.md`.
 
@@ -24,8 +24,8 @@ like `DELETE /api/sessions/:jti`, but **device-scoped**:
 - `server/tests/logoutKick.test.ts` (new, 4 tests) — planner behavior
   (`deviceId` blank/`null`/space → `null`) **and** installation in handler
 (regex over block `POST /logout`: both emitters receive `kick.deviceId`).
-The second layer is important because a true planner that is not used does not close
-  apa pun.
+The second layer is important because a true planner that is not used closes
+  nothing.
 
 Remaining acceptable differences: `/logout` does not blacklist the entire JTI family
 in Redis (only `revokeFamily` marks DB), different from `logout-all`.

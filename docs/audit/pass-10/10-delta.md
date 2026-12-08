@@ -23,7 +23,7 @@ first — existing test `ktMonitoring` turns red. Plus one test
 server that still asserts the old function name (`ipKey.test.ts`), the current HEAD
 **not green**: 1 server test + 1 web test failed.
 
-## A. Diperbaiki / diverifikasi
+## A. Fixed / verified
 
 | ID | Bukti | Verdict |
 |---|---|---|
@@ -56,7 +56,7 @@ server that still asserts the old function name (`ipKey.test.ts`), the current H
    always errors (caught the loop, but never reaches the fast path).
    Proof: `ktMonitoring.test.ts:408` failed.
 2. **Red server suite**: `server/tests/ipKey.test.ts:77-79` still searching
-   `secureKeyGenerator = (req) => clientIpTag(req)`; `rateLimiter.ts:24` kini
+   `secureKeyGenerator = (req) => clientIpTag(req)`; `rateLimiter.ts:24` now
 using `clientRateLimitTag(req)`. This test is a guard "no IP
    raw on the key limiter”, so the failure wasn't just cosmetic — it had to be
    updated, not deleted.

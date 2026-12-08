@@ -5,10 +5,10 @@ the reasons are noted here.
 
 ## What's changed
 
-- **Transkrip X3DH v2.** Byte `responderIdentityKey` (32 B, X25519) diganti
+- **X3DH v2 transcript.** Byte `responderIdentityKey` (32 B, X25519) is replaced by
 `responderPqIdentityKey` (1,216 B, X-Wing). The recipient signs the transcript with the
 ML-DSA-65 device; sender verifies against `signingKeyV2` bundle. `HANDSHAKE_V2_VERSION` is
-still `0x02` because it doesn't exist yet release (pre-launch greenfield, no
+still `0x02` because there has not been a release yet (pre-launch greenfield, no
 version/migration markers).
 - **KT log value.** `version(1)|keyVersion(1)|pqIdentityKey(1216)|signingKeyV2(1952)|day(4)`
   = 3.174 B, parser demands **exact** length; field `identityKey` (32 B) and
@@ -45,7 +45,7 @@ version/migration markers).
 - `web/src/store/auth.ts` still signs classic `PreKeyBundle.signature`;
   the server ignores it. Deletions along with the fields are in Part C.
 
-## Bukti
+## Evidence
 
 - `tools/dr-oracle`: `go vet ./...`, `go run . -write`, `go run . -check` hijau;
 vector v1 is frozen unchanged.

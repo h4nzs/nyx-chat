@@ -1,4 +1,4 @@
-# Pass 12 — Cakupan, metode, batasan
+# Pass 12 — Scope, method, constraints
 
 Date: 2026-11-03. Base: `666f37c5` ("fix(audit): close finding pass 11 —
 secure-default braid archive, IPv6 CIDR, message relay") **plus two working files
@@ -21,7 +21,7 @@ Pass 12 prioritizes:
    cookie, urutan monitor KT, allowlist OHTTP, guard capability admin,
 single source session cookie).
 
-## Metode
+## Method
 
 - `git show 666f37c5` read per file, then final code; every claim is fixed
   matched against **production callers**, not just added tests
@@ -32,8 +32,8 @@ single source session cookie).
   includes: CIDR without prefix (`10.0.0.0/`, `fd00::/`), double prefix, and CIDR
   IPv4-mapped.
 - Fixed `clientVersion` tested with the full suite (not a single file), because
-  The CSRF token cache lives in the module scope and the test sequence determines that path
-  dilewati.
+  The CSRF token cache lives in the module scope and the test sequence determines whether that path
+  is skipped.
 - "Verified-OK" claims are checked in the final code, not in commit comments.
 
 ## Which is executed on this pass
@@ -47,15 +47,15 @@ single source session cookie).
 | `vitest run` 4 files (spqrEraArchive, spqrState, clientVersion, ktMonitoring) | **49/49 pass** |
 | `vitest run` **entire web suite** (137 files) | **1136/1136 pass**, exit 0 |
 | `cargo test` (`server/transport-sidecar`) | **pass**, 0 fails |
-| `server/kt-query/build.sh test` (`go vet` + `go test ./...`) | **exit 0**, 4 paket `ok`, 0 `FAIL` |
+| `server/kt-query/build.sh test` (`go vet` + `go test ./...`) | **exit 0**, 4 packages `ok`, 0 `FAIL` |
 | `go run . -check` (`tools/dr-oracle`) | **synonymous with regeneration**, exit 0 |
 | `fuzz:parsers` (50 000 iterations) | **0 findings**, deterministic |
 | Probes `invalidTrustedProxyReason` / `ohttpClientAddress` | `10.0.0.0/` and `fd00::/` **received as /0** → N12-01 |
 
 ## What is NOT executed (limitations)
 
-- E2E Playwright/WebTransport (`web/e2e`) — butuh Postgres, Redis, server dev,
-Vite dev, and sidecars; is not executed on this pass.
+- E2E Playwright/WebTransport (`web/e2e`) — needs Postgres, Redis, the dev server,
+  Vite dev, and the sidecars; not executed on this pass.
 - Drill DR Client (`scripts/client-restore-drill.sh`), drill KT v2
   (`scripts/kt-v2-restore-drill.sh`), drill alert (`scripts/drill-alerts.sh`),
 and relay load test — not performed.

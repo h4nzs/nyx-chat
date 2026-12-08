@@ -1,4 +1,4 @@
-#28 — Threat Model: DB Dump (to true ZK)
+# 28 — Threat Model: DB Dump (to true ZK)
 
 > **Feature status (2026-11-17):** tenant/B2B/embed has been removed — model `Tenant`,
 > `User.tenantId`/`externalIdSealed`, `Conversation.tenantId`, `/api/engine`, and
@@ -88,8 +88,8 @@ Note: `Message.senderId` is **not** FK (pseudonym for group v2, `NULL` for
 | `GroupCredential` (historical; model removed 2026-10-23) | `serial` (64-hex), `conversationId`, `keyVersion` | Yes — anonymous |
 | `CredentialIssuerKey` (historical; model removed 2026-10-23) | `publicKeyJwk`, **`privateKeyPkcs8` (PLAINTEXT)** | Yes — **root of trust** |
 | `Authenticator` | `credentialID`, `credentialPublicKey`, `counter`, `transports`, `credentialDeviceType` | Yes — devices/biometrics |
-| `BlockedUser` | `blockerId`, `blockedId` | Ya — edge sosial eksplisit |
-| `Story` | `senderId` (FK!), `encryptedPayload`, `expiresAt` | Author↔story terlihat |
+| `BlockedUser` | `blockerId`, `blockedId` | Yes — explicit social edge |
+| `Story` | `senderId` (FK!), `encryptedPayload`, `expiresAt` | Author↔story visible |
 
 ## 28.2 What can be reconstructed from a dump (A1)
 
@@ -145,7 +145,7 @@ Guard: `tests/schemaPrivacy.test.ts` (D1).
 
 ### D2 — CRITICAL: deletion of `senderId` has not removed the 1:1 edge
 `Message.senderId` is `NULL` for 1:1 and pseudonym for group v2 — correct.
-Tapi:
+But:
 - `MessageStatus.userId` keeps **original userId** for 1:1: `persistedReaderId = msg.conversation.isGroup && readerPseudonym ? readerPseudonym : userId`
 (`server/src/network/realtimeHandlers.ts:816`, upsert at `:824`).
 - `UserHiddenConversation.userId` stores the **original userId** of each member
@@ -162,10 +162,10 @@ value from clients); `UserHiddenConversation.userId` is now routing identity
 **sealed** which is only opened by the server for internal routing. Guards:
 `tests/schemaPrivacy.test.ts` (D2), `tests/routingIdentity.test.ts` (9).
 The remaining residuals are: graph `Conversation` + `Message.conversationId`
-sendiri (§28.6).
+alone (§28.6).
 
 **RUNTIME BUG DISCOVERED WHILE E2E MANUAL (2026-10-09) — closed.**
-Relasi Prisma `UserHiddenConversation.user` (FK `UserHiddenConversation_userId_fkey`
+Prisma relation `UserHiddenConversation.user` (FK `UserHiddenConversation_userId_fkey`
 → `User.id`) **lags** when the column is changed to a sealed value. As a result
 any membership `create` failed `P2003 ForeignKeyConstraintViolation` — closed
 by `try/catch` + `console.warn` so group membership is never recorded
@@ -195,7 +195,7 @@ the same should be used for `authSecret`/`deleteSecret`
 and compared dual-mode (`credentialTokenMatches`) so the legacy line
 plaintext still works. Guard: `tests/schemaPrivacy.test.ts` (D3/D4).
 
-### D4 — TINGGI (SUPERSEDED 2026-11-17): `Tenant.apiKey` plaintext + identitas B2B
+### D4 — HIGH (SUPERSEDED 2026-11-17): `Tenant.apiKey` plaintext + B2B identity
 `apiKey` plaintext + `Tenant.allowedDomains` + `User.externalId` +
 `Conversation.metadata` (tenant-free JSON, `server/src/routes/engine.ts:99`).
 **Worst danger:** dump = full B2B API access (mint user, create room, eject
@@ -208,7 +208,7 @@ their true identity. `metadata` can contain any plaintext written by the tenant.
 seal is not necessary — the dump can no longer contain the plaintext entrusted by the tenant).
 Guard: `schemaPrivacy.test.ts` (D4/D9/D10 residual + D11 residual).
 
-### D5 — TINGGI: "hash IP" reversibel + `userAgent` plaintext
+### D5 — HIGH: reversible "IP hash" + `userAgent` plaintext
 ```ts
 // server/src/routes/auth.ts:82 (also :510, engine.ts:44; compare sessions.ts:61)
 sodium.to_hex(sodium.crypto_generichash(32, Buffer.from(rawIp), null)).substring(0, 16)
@@ -332,7 +332,7 @@ just graph "device X has a session in conversation C" — worth noting, not a pr
 **STATUS: COMPLETE (Tier 0.7 + 1.5).** Two separate changes:
 1. **Redis no longer loads original userId** (`server/src/utils/redisIdentity.ts`):
    `identityTag(userId) = HMAC(pepper, "redis:v1:"+userId)` for SET membership
-   (`online_users`) & sufiks key (`active_device:*`, `cache:keys:*`,
+   (`online_users`) & key suffix (`active_device:*`, `cache:keys:*`,
    `rate_limit:*`); `sealIdentity(userId)` = `sealAtRest`
 (deterministic, recoverable) for the SET member used as the target
    send (`burner:room:*`) and value `linking_token:*`. Readers use form
@@ -354,7 +354,7 @@ key limiter `express-rate-limit` (`rl:general:<ip>`, `rl:auth:<ip>`,
 `rl:upload:<ip>`, TTL 15 min–1 hour) stores the raw address, and counter
 `/pow/challenge` stores `blake2b` **no key** from truncated identity 16
 hex (`pow:ip` — IPv4 space is only 2^32, so can be enumerated from snapshot).
-Keduanya kini tag HMAC pepper (`utils/clientIp.ts` `clientIpTag`,
+Both are now pepper-HMAC tags (`utils/clientIp.ts` `clientIpTag`,
 `utils/powIdentity.ts` `powRateKey`); IPv6 normalization remains from
 `ipKeyGenerator`, so the restriction semantics have not changed. Guards:
 `tests/ipKey.test.ts` + `tests/powIdentity.test.ts`. Checklist ops: `docs/10`
@@ -372,11 +372,11 @@ does not expose 'online/last seen' presence at all).
   client-issued, epoch + TTL) — discovery = token ownership.
 - `Conversation.adminSecretHash` = hash of the 256-bit token (correct pattern).
 - Message/story/profile/contact content = opaque (E2EE); `passwordHash` Argon2id
-  per-user salt; `SessionKey` terenkripsi masterSeed.
+  per-user salt; `SessionKey` encrypted with masterSeed.
 - TTL: default messages 14 days, stories 24 hours, sweepers running.
 - `GroupCredential` does not store identity.
 
-## 28.5 Rencana bertingkat
+## 28.5 Tiered plan
 
 Each tier stands alone and can be committed separately.
 
@@ -504,7 +504,7 @@ rough, including `Conversation.isGroup` as group classification and
 `Message.sessionId` (device↔conversation relationship), and `GroupCredential.serial`
 (proof of membership, no ID).
 
-## 28.7 Status artefak
+## 28.7 Artifact status
 
 **Update 2026-10-09 (manual E2E bug session):** after manual E2E log audit
 (decrypted 1:1 messaging & groups on both sides — see session history), 4 bugs
@@ -581,7 +581,7 @@ audit dump offline exit 1 (according to findings), schema scratch cleaned.
   `messageOrder` (6), `sentAtCapture` (5), `temporalBucket` (10),
   `messageSequence` (6), `tier2Residual` (5).
 - **Verification that CANNOT be carried out in this session:** E2E Playwright (required
-  Postgres+Redis ter-seed & `prisma db push`; atas permintaan maintainer DB lokal
+  Postgres+Redis ter-seed & `prisma db push`; at the maintainer's request the local DB was
 not touched) and the live dump simulator path. E2E privacy claims are still necessary
   run in a real environment.
 
@@ -635,9 +635,10 @@ compared to before: Argon2id static salt = rainbow table global).
 Remaining effect: the value remains a **stable identifier** between link recipients
 (public pseudonym), the same as before — not a new decrease in privacy.
 
-> **Historical:** operating procedure 0.1 above does not apply. credentials feature,
-model `GroupCredential`/`CredentialIssuerKey`, and env `GROUP_ISSUER_KEY_*`
-deleted 10-23-2026; group auth is now token-first.
+> **Historical:** operating procedure 0.1 above no longer applies. The credential
+feature, the `GroupCredential`/`CredentialIssuerKey` models, and the
+`GROUP_ISSUER_KEY_*` env vars were deleted on 2026-10-23; group auth is now
+token-first.
 
 ## 28.9 Tier 2 decisions — temporal metadata (2026-10-08)
 
@@ -652,7 +653,7 @@ clock in bubble (`MessageBubble.tsx:239`), edit window 5 minutes
 (`MessageItem.tsx:320`), and `docs/05`/`docs/08` ("ordering relies on createdAt").
 Bucketing this column immediately breaks the order/scroll-history/clock.
 
-**Rencana bertahap (B1–B5 mendarat):**
+**Phased plan (B1–B5 landed):**
 
 | Phase | Coverage | Risk note |
 |---|---|---|
@@ -747,7 +748,7 @@ use *private set intersection* so that the server does NOT learn the address boo
 - **At-rest secrets (Tier 0).** Signal Pattern stores secrets *on the client* and
   letting the server only see the hash/commitment: `registration-service`
   (registration without exposing identity), `node-sqlcipher` +
-  `Signal-Sqlcipher-Extension` (DB lokal terenkripsi), `Signal-FTS5-Extension`
+  `Signal-Sqlcipher-Extension` (encrypted local DB), `Signal-FTS5-Extension`
 (local search without plaintext to the server). This is the reason
   `hashCredentialToken` / `sealAtRest` / ShadowVault are treated as formats
   beku.
@@ -779,7 +780,7 @@ tampered): each destination has been separated via an HMAC label —
 |---|---|---|
 | Blind index | `HMAC(pepper, nilai)` | low-entropy input → required keyed |
 | Seal lock | `HMAC(materi, "NYX_AT_REST_SEAL_V2")` | domain-separated; `p1` uses pepper as the material |
-| Nonce deterministik | `HMAC(materi, "NYX_AT_REST_SEAL_V2:nonce:<keyId>:" ‖ plaintext)` | terikat key id |
+| Nonce deterministik | `HMAC(materi, "NYX_AT_REST_SEAL_V2:nonce:<keyId>:" ‖ plaintext)` | bound to the key id |
 | AAD envelope | `NYX_AT_REST_ENV_V2:<keyId>` | Ciphertext cannot be transferred between key ID |
 | Receipt/installation tag | `HMAC(pepper, "receipt:…" / "install:…")` | domain-separated, cannot be correlated across conversations |
 
@@ -811,7 +812,7 @@ without DB backup + old key ring.
 `identifierLookupCandidates(v)` = `[HMAC(pepper, v), v]`. Second candidate **not**
 legacy row tolerance; it is used for the ter-pepper value that the client echoes:
 
-- tautan berbagi profil (`/u/<hashId>`, `/connect?u=…`) → `/api/users/search`;
+- profile-sharing link (`/u/<hashId>`, `/connect?u=…`) → `/api/users/search`;
 - account recovery & identity verification (`/restore` sends ID hash as is);
 - login sent from stored value (`restoreNotSynced`).
 

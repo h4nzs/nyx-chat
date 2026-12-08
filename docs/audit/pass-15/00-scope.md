@@ -1,4 +1,4 @@
-# Pass 15 — cakupan, metode, batasan
+# Pass 15 — Scope, method, constraints
 
 Date: 2026-12-03. Base: `f0818e71` (pass 14, archive ML-DSA signature).
 This pass closes residual pass 14: the signer verification key is sent
@@ -21,8 +21,8 @@ long.
 
 Used: pin on **QR fragment** (`#k=`), off-line channel that has been
 carries secret `s` on pass 13. The fragment is never sent to the server.
-`k = BLAKE2b-256(signingKeyV2)` (43 char) is small enough for QR and can't
-dibalik.
+`k = BLAKE2b-256(signingKeyV2)` (43 char) is small enough for a QR code and cannot
+be reversed.
 
 ## Area and files read
 

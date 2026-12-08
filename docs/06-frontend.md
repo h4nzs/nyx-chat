@@ -62,7 +62,7 @@ Keychain writes go through a global write queue (`enqueueWrite` in `keychainDb.t
 
 **Why:** with a single shared boundary, opening any modal whose chunk wasn't loaded yet replaced the ENTIRE app (routes included) with the full-screen LoadingScreen — the user saw a blink "like a DOM refresh" (first right-click → ContextMenu was the visible case). With per-modal boundaries, a suspending modal never disturbs the surrounding app; only that modal is briefly absent.
 
-**Preload (dua lapis):**
+**Preload (two layers):**
 - `utils/modalPreload.ts` (`preloadOnIdle`) — warms all 9 modal chunks on idle (`requestIdleCallback`, 3s timeout, sequential queue) so in the normal path Suspense never suspends at all.
 - `lib/prefetch.ts` (`prefetchAppChunks`) — warms pages + modal + utility chunks (fileUtils, webrtc, opfsStorage, biometricUnlock, html5-qrcode, dompurify) in staggered batches after login/registration/bootstrap.
 

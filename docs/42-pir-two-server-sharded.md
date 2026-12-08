@@ -1,4 +1,4 @@
-#42 — PIR two servers + sharding (replacement for ChalametPIR)
+# 42 — PIR two servers + sharding (replacement for ChalametPIR)
 
 **Status:** WP1–WP9 complete in code (`chalametpir-v1` removed; `STATUS.md` notes suite
 `xor-pir-v1` + route `/api/pir/:server/{manifest,query}`). WP8 proves E2E two real servers
@@ -39,7 +39,7 @@ more: no hint, no new LWE scheme, no proof.
 **Assumption.** Two servers (`A`, `B`) store identical snapshots and **do not
 colluding**. One of them is honest.
 
-**Dijamin:**
+**Guaranteed:**
 
 - **Index privacy** on one server (information-theoretic, not an assumption
   computing): the server sees a random bit vector; information does not contain
@@ -61,7 +61,7 @@ colluding**. One of them is honest.
 - The correctness of "not found" depends on both servers returning the share
   zero; one lying server is always detected, two colluding ones are not.
 
-## 42.3 Skema: XOR-PIR dua server
+## 42.3 Scheme: XOR-PIR with two servers
 
 Database shard = `S` slot, each record slot has a fixed size of `R` bytes. Empty slots
 = `R` byte nol.
@@ -109,10 +109,10 @@ Fixed padding `R` bytes (default 2048, same as now). Layout:
 
 | Offset | Contents |
 |---|---|
-| 0 | versi (1 B) = `2` |
+| 0 | version (1 B) = `2` |
 | 1..33 | `ix` = first 32 bytes of `SHA-256(oprfIndex)` |
 | 33..35 | panjang body (u16 BE) |
-| 35.. | body JSON (profil) |
+| 35.. | JSON body (profile) |
 | sisa | padding nol |
 | `R-16..R` | `ck` = first 16 bytes of `SHA-256(record[0..R-16])` |
 
@@ -142,7 +142,7 @@ dependencies `server` and `web`; no new classical algorithm):
   "entryCount": 3187,
   "dbRoot": "<sha256 atas slot terurut>",
   "operator": "nyx-a",
-  "keyId": "<sha256 kunci publik ML-DSA>"
+  "keyId": "<sha256 of the ML-DSA public key>"
 }
 ```
 
@@ -154,7 +154,7 @@ Client rules:
 `operator` and `keyId` may be different because each server uses a key
    alone; both remain signed. Different data fields = `PIR_DESYNC`.
 3. `epoch` should not be down from the client's last seen (stored in
-   `localStorage`, ringan) — mencegah rollback snapshot.
+   `localStorage`, cheap) — this prevents a snapshot rollback.
 
 `dbRoot` binds the manifest to the contents of the shard, so the server cannot serve the shard
 old with new epoch (or vice versa) without being discovered.
@@ -162,13 +162,13 @@ old with new epoch (or vice versa) without being discovered.
 ## 42.6 Client flow
 
 ```
-identifier → OPRF (tidak berubah, /api/users/search/oprf) → oprfIndex
+identifier → OPRF (unchanged, /api/users/search/oprf) → oprfIndex
   → shard = H(oprfIndex) mod shardCount
-  → GET manifest A, B (OHTTP, terpisah) → verifikasi + bandingkan
-  → slots = pirRecordCandidates(oprfIndex, slotCount)   (3 slot)
-  → untuk tiap slot: q1 acak, q2 = q1 ⊕ e_slot
-  → POST /query ke A dan B (dua relay OHTTP berbeda)
-  → r = a1 ⊕ a2 → record dengan ix yang cocok menang
+  → GET manifest A, B (OHTTP, separate) → verify + compare
+  → slots = pirRecordCandidates(oprfIndex, slotCount)   (3 slots)
+  → for each slot: random q1, q2 = q1 ⊕ e_slot
+  → POST /query to A and B (two different OHTTP relays)
+  → r = a1 ⊕ a2 → the record with the matching ix wins
 ```
 
 Verbatim verdict (all fail-closed, **never** fallback to
@@ -181,7 +181,7 @@ Verbatim verdict (all fail-closed, **never** fallback to
 | Valid candidate but `ix` belongs to another key | not verdict — continue next candidate |
 | Manifest beda | `PIR_DESYNC` |
 | One server failure/timeout | `PIR_UNAVAILABLE` (not down to one server) |
-| Epoch turun | `PIR_ROLLBACK` |
+| Epoch moves backwards | `PIR_ROLLBACK` |
 
 There is no WASM worker: the client only needs `crypto.getRandomValues` and XOR two
 2 KB buffer. `packages/pir-wasm` and `web/src/workers/pir.worker.ts` are removed.
@@ -198,7 +198,7 @@ Length must be ≥ 2 when active; less than 2 = boot failure (not degraded mode)
   the client still verifies it himself).
 - `PIR_SIGNING_KEYS` — `{ "a": "<path>", "b": "<path>" }` private key file
   ML-DSA-65 (0600), used by builder.
-- `PIR_SHARD_DIR` — direktori artefak lokal (`<dir>/<id>/shard-<n>.{bin,json}`).
+- `PIR_SHARD_DIR` — local artifact directory (`<dir>/<id>/shard-<n>.{bin,json}`).
 - `PIR_ADMIN_TOKEN` — `x-nyx-pir-internal` header for `/admin/rebuild`.
 - `PIR_RECORD_BYTES` — record size (default **2048**); The client refuses the answer
   with different lengths.
@@ -234,7 +234,7 @@ check the unit, port, and `/health` respectively.
 - Rebuild: penanda dirty (Redis), `PIR_DIRTY_REFRESH_CRON` (default `*/3 * * * *`)
 just building dirty shards; cron `04:15` full safety net. Hot-swap
   no need to restart.
-- Metrik (exporter `nyx-api`, `server/src/utils/metrics.ts`, docs/10 §10.19):
+- Metrics (exporter `nyx-api`, `server/src/utils/metrics.ts`, docs/10 §10.19):
   `nyx_pir_query_total{result}`, `nyx_pir_query_seconds`,
   `nyx_pir_rebuild_total{result}`, `nyx_pir_rebuild_seconds`,
   `nyx_pir_last_rebuild_timestamp_seconds`, `nyx_pir_entries`,
@@ -255,14 +255,14 @@ just building dirty shards; cron `04:15` full safety net. Hot-swap
 
 Removed in WP6–WP9 (no transition period, no users):
 
-- `packages/pir-wasm/` beserta entri `packages/wasm-artifacts.json`.
+- `packages/pir-wasm/` along with the `packages/wasm-artifacts.json` entry.
 - `web/src/workers/pir.worker.ts` and line `setup/query/process` in `pirClient.ts`.
 - `chalametpir-*` from `server/pir-sidecar/Cargo.toml`.
 - Concept `seed`, `hint`, `arity`, `record_bytes` from `/params`; endpoints
-  `/api/pir/params` diganti `/api/pir/manifest`.
+  `/api/pir/params` replaced by `/api/pir/manifest`.
 - `PIR_ARITY`, `PIR_MASTER_SECRET` (no more server secrets in PIR path).
 
-## 42.10 Paket kerja
+## 42.10 Work packages
 
 | WP | Contents | File | Size |
 |---|---|---|---|
@@ -320,9 +320,9 @@ Performance is measured manually via the script above — not yet run automatica
    or `package.json`. The docs just call it replacement history
    (docs/29, docs/36, this doc) — not working feature documentation.
 
-## 42.11 Risiko
+## 42.11 Risks
 
-| Risiko | Mitigasi |
+| Risk | Mitigation |
 |---|---|
 | Cuckoo placement failed or is incorrect (wrong slot → user "lost") | Builder rejects build if there is a key without a slot; 100% harvest audit: for each key in the snapshot, the client must find a record whose `ix` matches |
 | Both servers on one host/provider during first deploy | Code contracts are per-operator; privacy claims in this document continue to call collusion a boundary |

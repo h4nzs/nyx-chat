@@ -35,7 +35,7 @@ skip own device distribution) uses the same value, so
    both parties, exact length. No more 32/64 B or field normalization
    empty: Missing/wrong length `signingKeyV2` rejected verification
    (fail-closed) instead of producing comparable numbers.
-7. **Device linking.** `linkTag` menandatangani
+7. **Device linking.** `linkTag` signs
 `{token, pqPublicKey, signingKeyV2}`; Old devices reject that claim
    The `pqPublicKey`/`signingKeyV2` don't match, and the server still won't work
    create tags (does not hold QR secrets).
@@ -89,7 +89,7 @@ All deleted:
   computes `effectiveSigningKey`, and does not write it to state (incl
   same era replay track). `resolveDeviceSigningKeys` now only returns
   `signingKeyV2`.
-- **Envelope distribusi:** `groupMailbox` (`ss`), `transportClient`
+- **Distribution envelope:** `groupMailbox` (`ss`), `transportClient`
   (`session:new_key`, `emitGroupKeyDistribution`, `emitGroupKeyFulfillment`),
 `socketListeners`, `messagePipeline`, `store/message`, and
   `ReceiveKeyPayload` no longer carries/forwards that field.
@@ -131,6 +131,6 @@ Real Postgres (unit tests only check the source).
 
 API contract documents that still mention classic fields are also aligned:
 `docs/12` (register/login/link-claim, bundle/OTPK/public-keys/initial-session),
-`docs/14` (keygen + model identitas), `docs/16` (routing `targetDeviceKey`),
+`docs/14` (keygen + identity model), `docs/16` (routing `targetDeviceKey`),
 `docs/34` (KT v2 value), `docs/40` (payload linking + transcript tag), and
 `docs/04` (vault + penyimpanan OTPK).

@@ -35,7 +35,7 @@ await db.sessionKey.createMany({ data: keyRecords })
 `router.use(requireAuth)` just ensures **session exists**; no inspection
 that the caller is a member of the conversation, its creator, or the owner of `k.deviceId`.
 Compare that to `GET /:conversationId/devices/:deviceId` right above it
-memang memverifikasi `device.userId === req.user.id` (`sessionKeys.ts:13-20`).
+does verify `device.userId === req.user.id` (`sessionKeys.ts:13-20`).
 
 **Therefore** `isConversationParticipant()` (`conversationParticipants.ts:78-104`)
 gives `true` to anyone who already wrote one line `SessionKey` on

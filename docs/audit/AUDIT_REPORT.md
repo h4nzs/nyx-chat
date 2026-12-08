@@ -5,13 +5,13 @@
 
 ---
 
-## 1. Ringkasan Eksekutif
+## 1. Executive Summary
 
 Overall **NYX's security foundation is better than it claims in the toughest places** — at-rest privacy (sealed sender, per-conversation tag, token hash), per-client CSRF, atomic rate limit, and crypto format discipline (8 KB padding, envelope `ENC1:`/`ENC2:`, `deleteSecret` as hash + `timingSafeEqual`) all of which I verified in the code, not just in document. There is no **Critical** and no **High** that I can prove.
 
 What's left is a **hole in the realtime path**: the socket/WebTransport layer has some operations that modify or delete data with `conversationId`/`messageId` from clients without proof of membership. The reasons are uniform — the REST path already has a gate (group token, admin capability, `deleteSecret`), the realtime path does not use the same gate.
 
-### Lima risiko teratas
+### Top five risks
 
 1. **`message:view_once_opened` deletes any message without owner check** (`realtimeHandlers.ts:815-828`). Any recipient (or anyone who knows the message id) can remove the message from the queue and fake a "viewed" receipt. **F-01**
 2. **Write the SYSTEM line to any `conversationId` without authorization** (`group:fulfilled_key` / `metadata:updated`, `realtimeHandlers.ts:651-760`). Pollution of other people's history and forced crypto work on clients. **F-02**
@@ -45,10 +45,10 @@ One thing a human **must** decide before release: **F-11** — whether the clien
 | At-rest secrets | `server/src/utils/atRestSecrets.ts` |
 | Skema DB | `server/prisma/schema.prisma` |
 | REST Client + CSRF | `web/src/lib/api.ts` |
-| Pipeline dekripsi | `web/src/lib/messagePipeline.ts` (window X3DH) |
+| Decryption pipeline | `web/src/lib/messagePipeline.ts` (window X3DH) |
 | Crypto worker | `crypto.worker.ts` (op inventory + all nonce points/AEAD) |
 | Client delivery/unsend | `web/src/store/message.ts`, `components/MessageItem.tsx` |
-| Service worker → navigasi | `web/src/App.tsx` |
+| Service worker → navigation | `web/src/App.tsx` |
 | CSP nginx | `ops/nginx/nyx.conf` (grep) |
 
 ### What **wasn't** reviewed
@@ -314,7 +314,7 @@ Order priority; ❑ = not yet executed.
 10. ❑ SPQR: two clients upgrade to v2, then turn on one client's kill switch → old v2 messages still read (`web/e2e/spqr.spec.ts`).
 11. ❑ WebTransport on real network (not localhost) + cert pinning; WSS fallback when sidecar dies.
 
-**Fungsional**
+**Functional**
 12. ❑ Group: add members when 3 other members send simultaneously; epoch rotation; delete member → old key cannot be read.
 13. ❑ Attachment 50 MB, then delete message → object R2 is completely lost.
 14. ❑ Expiry messages (short TTL) are missing on both client **and** server.
@@ -335,9 +335,9 @@ Order priority; ❑ = not yet executed.
 
 | # | Repair | Depends on |
 |---|---|---|
-| 1 | **F-01** otorisasi `message:view_once_opened` (pakai pola `message:unsend`) | — |
+| 1 | **F-01** authorization `message:view_once_opened` (pakai pola `message:unsend`) | — |
 | 2 | **F-04** fail-closed (or explicit opt-in) for `isActiveDeviceAllowed` + do not cache errors | — |
-| 3 | **F-02** otorisasi `group:fulfilled_key` & `metadata:updated` (token/epoch) | — |
+| 3 | **F-02** authorization `group:fulfilled_key` & `metadata:updated` (token/epoch) | — |
 | 4 | **F-03** save `deleteSecret` in `POST /api/messages` (or delete the route + fix docs/05) | product decisions |
 | 5 | **F-11** client verification `storeReceivedSessionKey`; if received blind → raise to High and fix | 1 hour investigation |
 
@@ -347,7 +347,7 @@ Everything is local; nothing touches frozen formats, padding, primitives, or DB 
 
 6. **F-07** `typeof seq === 'number'` (one line, fix history backfill).
 7. **F-06** clamp `urlTtl`/`fileRetention`.
-8. **F-09** cap `ids` + validasi.
+8. **F-09** cap `ids` + validation.
 9. **F-05** stamp + peer check for `typing`.
 10. **F-08** full R2 regex key.
 11. **F-13** bump `qs`/`i18next-http-backend` (or allowlist CI with written reasons).

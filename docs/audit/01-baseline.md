@@ -37,7 +37,7 @@ I did not identify the 2 test servers that were skipped one by one.
 | Suite | Alasan |
 |---|---|
 | Playwright E2E (`--project=chromium`) | Need Postgres + Redis + `nyx-server dev` + `nyx-web dev`; not available in this session. `call.spec` also needs coturn. |
-| `--project=chrome` (WebTransport) | Butuh sidecar Rust + Chrome full build + pinning cert hash. |
+| `--project=chrome` (WebTransport) | Needs a Rust sidecar + Chrome full build + pinned cert hash. |
 | `cargo test` / `cargo clippy` / `cargo audit` | The toolchain exists (`cargo 1.95.0`) but the suite was not executed in this audit. |
 | `server/kt-query/build.sh test` (58 Go tests) | `go1.27.1` exists; not executed. |
 | `scripts/drill-alerts.sh`, `scripts/load/run-relay-load.sh`, `scripts/client-restore-drill.sh`, `scripts/kt-v2-restore-drill.sh` | Need Prometheus/pg/k6/time; not executed. |
@@ -48,7 +48,7 @@ I did not identify the 2 test servers that were skipped one by one.
 
 `pnpm audit --prod` → **exit 1**, 3 advisory:
 
-| Paket | Severity | Rentan | Patched | Jalur |
+| Package | Severity | Vulnerable | Patched | Path |
 |---|---|---|---|---|
 | `qs` | **moderate** | ≥6.7.0 ≤6.16.0 | ≥6.16.1 | `server>express`, `server>express-rate-limit>express`, `server>rate-limit-redis>…>express` |
 | `i18next-http-backend` | low | <4.0.4 | ≥4.0.4 | `web`, `marketing` |

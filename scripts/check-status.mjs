@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// Gate anti-drift untuk STATUS.md.
+// Anti-drift gate for STATUS.md.
 //
-// STATUS.md hanya boleh berisi fakta yang bisa dibuktikan dari kode. Skrip ini
-// memeriksa empat hal dan gagal (exit 1) bila salah satunya tidak cocok:
+// STATUS.md may only contain facts that can be proven from the code. This script
+// checks five things and fails (exit 1) when any of them does not match:
 //
-//   1. versi app = `package.json`;
-//   2. daftar kapabilitas relay = `SERVER_CAPABILITIES` di `packages/shared`;
-//   3. setiap rute privasi benar-benar dipasang di `server/src/app.ts`;
-//   4. setiap saklar privasi benar-benar ada di kode (dan sebaliknya untuk
-//      daftar saklar yang dikenal, supaya saklar baru tidak lolos tanpa dicatat).
+//   1. app version = `package.json`;
+//   2. relay capability list = `SERVER_CAPABILITIES` in `packages/shared`;
+//   3. every privacy route is really mounted in `server/src/app.ts`;
+//   4. every privacy switch really exists in the code (and, the other way
+//      around, every known switch is documented, so a new one cannot slip by);
+//   5. the PIR suite and routes match `@nyx/shared` and the PIR router.
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -22,11 +23,11 @@ const read = (relative) => readFileSync(path.join(root, relative), 'utf8');
 const status = read('STATUS.md');
 const lines = status.split('\n');
 
-/** Baris di bawah `## <title>` sampai heading berikutnya. */
+/** Lines under `## <title>` until the next heading. */
 function section(title) {
   const start = lines.findIndex((line) => line.trim() === `## ${title}`);
   if (start < 0) {
-    problems.push(`STATUS.md: bagian "## ${title}" tidak ada`);
+    problems.push(`STATUS.md: section "## ${title}" is missing`);
     return [];
   }
   const out = [];
@@ -42,18 +43,18 @@ const bullets = (title) =>
     .map((line) => line.match(/^\s*-\s+(.+?)\s*$/)?.[1])
     .filter(Boolean);
 
-// 1. Versi -------------------------------------------------------------------
-const versionLine = section('Versi')
+// 1. Version -----------------------------------------------------------------
+const versionLine = section('Version')
   .map((line) => line.match(/^-\s+app:\s*(\S+)/))
   .find(Boolean);
 const packageVersion = JSON.parse(read('package.json')).version;
 if (!versionLine) {
-  problems.push('STATUS.md: baris "- app: <versi>" tidak ditemukan');
+  problems.push('STATUS.md: line "- app: <version>" not found');
 } else if (versionLine[1] !== packageVersion) {
-  problems.push(`STATUS.md: versi app ${versionLine[1]} ≠ package.json ${packageVersion}`);
+  problems.push(`STATUS.md: app version ${versionLine[1]} ≠ package.json ${packageVersion}`);
 }
 
-// 2. Kapabilitas relay -------------------------------------------------------
+// 2. Relay capabilities ------------------------------------------------------
 const transport = read('packages/shared/src/transport.ts');
 const clientCapabilities = new Map();
 for (const match of transport.matchAll(/^\s{2}([A-Z0-9_]+):\s*'([a-z0-9-]+)',/gm)) {
@@ -63,35 +64,35 @@ const serverBlock = transport.match(/SERVER_CAPABILITIES: readonly string\[\]\s*
 const serverCapabilities = serverBlock
   ? [...serverBlock[1].matchAll(/CLIENT_CAPABILITIES\.([A-Z0-9_]+)/g)].map((match) => {
       const resolved = clientCapabilities.get(match[1]);
-      if (!resolved) problems.push(`transport.ts: ${match[1]} tidak ada di CLIENT_CAPABILITIES`);
+      if (!resolved) problems.push(`transport.ts: ${match[1]} is not in CLIENT_CAPABILITIES`);
       return resolved;
     })
   : [];
 
 if (serverCapabilities.length === 0) {
-  problems.push('packages/shared/src/transport.ts: SERVER_CAPABILITIES tidak terbaca');
+  problems.push('packages/shared/src/transport.ts: SERVER_CAPABILITIES could not be read');
 }
-const documentedCapabilities = bullets('Kapabilitas relay (SERVER_CAPABILITIES)');
+const documentedCapabilities = bullets('Relay capabilities (SERVER_CAPABILITIES)');
 for (const capability of serverCapabilities) {
   if (capability && !documentedCapabilities.includes(capability)) {
-    problems.push(`STATUS.md: kapabilitas "${capability}" ada di kode tetapi tidak dicatat`);
+    problems.push(`STATUS.md: capability "${capability}" exists in the code but is not documented`);
   }
 }
 for (const documented of documentedCapabilities) {
   if (!serverCapabilities.includes(documented)) {
-    problems.push(`STATUS.md: kapabilitas "${documented}" tidak ada di SERVER_CAPABILITIES`);
+    problems.push(`STATUS.md: capability "${documented}" is not in SERVER_CAPABILITIES`);
   }
 }
 
-// 3. Rute privasi ------------------------------------------------------------
+// 3. Privacy routes ----------------------------------------------------------
 const appSource = read('server/src/app.ts');
-for (const route of bullets('Rute privasi (dipasang di server/src/app.ts)')) {
+for (const route of bullets('Privacy routes (installed in server/src/app.ts)')) {
   if (!appSource.includes(`"${route}"`) && !appSource.includes(`'${route}'`)) {
-    problems.push(`STATUS.md: rute "${route}" tidak dipasang di server/src/app.ts`);
+    problems.push(`STATUS.md: route "${route}" is not mounted in server/src/app.ts`);
   }
 }
 
-// 4. Saklar privasi ----------------------------------------------------------
+// 4. Privacy switches --------------------------------------------------------
 const documentedFlags = [...status.matchAll(/^\|\s*`([A-Z0-9_]+)`\s*\|/gm)].map((match) => match[1]);
 const PRIVACY_SWITCHES = [
   'PIR_ENABLED',
@@ -103,7 +104,7 @@ const PRIVACY_SWITCHES = [
   'VITE_PIR_OPRF_ENABLED',
 ];
 
-/** Isi semua berkas sumber (tanpa test/dist) sebagai satu string. */
+/** Every source file (minus tests/dist) as one string. */
 function sourceBlob(directories) {
   const chunks = [];
   const walk = (directory) => {
@@ -122,48 +123,48 @@ function sourceBlob(directories) {
 }
 
 const sources = sourceBlob(['server/src', 'web/src']);
-// Aksesnya bisa `process.env.X`, `import.meta.env.X`, atau lewat parameter
-// `env` yang diinjeksi untuk test (`env.X`) — yang penting properti itu dibaca.
+// The read may be `process.env.X`, `import.meta.env.X`, or an injected `env`
+// parameter used by tests (`env.X`) — what matters is that the property is read.
 const present = (flag) => new RegExp(`\\.${flag}\\b`).test(sources);
 
 for (const flag of documentedFlags) {
   if (!present(flag)) {
-    problems.push(`STATUS.md: saklar "${flag}" tidak dipakai di kode (salah nama atau sudah dihapus)`);
+    problems.push(`STATUS.md: switch "${flag}" is not used in the code (wrong name or removed)`);
   }
 }
 for (const flag of PRIVACY_SWITCHES) {
   if (present(flag) && !documentedFlags.includes(flag)) {
-    problems.push(`STATUS.md: saklar privasi "${flag}" ada di kode tetapi tidak dicatat`);
+    problems.push(`STATUS.md: privacy switch "${flag}" exists in the code but is not documented`);
   }
 }
 
-// 5. Suite + rute PIR ----------------------------------------------------------
-// STATUS.md bagian "## PIR" hanya boleh menyebut suite dan rute yang benar-benar
-// ada: suite dibaca dari kontrak `@nyx/shared`, rute dari router PIR.
+// 5. PIR suite + routes ------------------------------------------------------
+// The "## PIR" section may only name the suite and routes that really exist:
+// the suite comes from the `@nyx/shared` contract, the routes from the PIR router.
 const pirBullets = bullets('PIR');
 const pirSuite = read('packages/shared/src/pir.ts').match(/PIR_SUITE\s*=\s*'([^']+)'/)?.[1];
 const documentedSuite = pirBullets
   .map((line) => line.match(/^suite:\s*`([^`]+)`$/)?.[1])
   .find(Boolean);
 if (!pirSuite || documentedSuite !== pirSuite) {
-  problems.push(`STATUS.md: suite PIR ${documentedSuite ?? '(tidak dicatat)'} ≠ kode ${pirSuite ?? '(PIR_SUITE tidak terbaca)'}`);
+  problems.push(`STATUS.md: PIR suite ${documentedSuite ?? '(not documented)'} ≠ code ${pirSuite ?? '(PIR_SUITE unreadable)'}`);
 }
 const pirRouter = read('server/src/routes/pir.ts');
-for (const route of pirBullets.filter((line) => line.startsWith('rute:')).join(' ').matchAll(/`((?:GET|POST) [^`]+)`/g)) {
+for (const route of pirBullets.filter((line) => line.startsWith('route:')).join(' ').matchAll(/`((?:GET|POST) [^`]+)`/g)) {
   const smell = route[1].split(' ')[1];
   if (!pirRouter.includes(`'${smell}'`)) {
-    problems.push(`STATUS.md: rute PIR "${route[1]}" tidak ada di server/src/routes/pir.ts`);
+    problems.push(`STATUS.md: PIR route "${route[1]}" is not in server/src/routes/pir.ts`);
   }
 }
 
-// Hasil ----------------------------------------------------------------------
+// Result ---------------------------------------------------------------------
 if (problems.length > 0) {
-  console.error('❌ STATUS.md tidak cocok dengan kode:');
+  console.error('❌ STATUS.md does not match the code:');
   for (const problem of problems) console.error(`   - ${problem}`);
-  console.error('\nPerbaiki STATUS.md (atau kode) dalam commit yang sama.');
+  console.error('\nFix STATUS.md (or the code) in the same commit.');
   process.exit(1);
 }
 console.log(
-  `✅ STATUS.md cocok: versi ${packageVersion}, ${serverCapabilities.length} kapabilitas, ` +
-    `${bullets('Rute privasi (dipasang di server/src/app.ts)').length} rute, ${documentedFlags.length} saklar privasi.`
+  `✅ STATUS.md matches: version ${packageVersion}, ${serverCapabilities.length} capabilities, ` +
+    `${bullets('Privacy routes (installed in server/src/app.ts)').length} routes, ${documentedFlags.length} privacy switches.`
 );

@@ -48,7 +48,7 @@ OHTTP); or route contract tests that hash queries are only accepted in the body.
 
 ---
 
-##N7-02 (Medium, high confidence) — index lock `ktMonitoring` cancels sealing reason
+## N7-02 (Medium, high confidence) — index lock `ktMonitoring` cancels sealing reason
 
 **Concise.** Proof value in `ktMonitoring` is sealed `ENC1:`, for explicit reasons
 "IndexedDB may not store tree head/monitoring data in readable form,
@@ -77,10 +77,10 @@ with existing lines.
 **Impact.** Dump IndexedDB **without masterSeed** (e.g. browser profile that
 copied, disk backups, malicious extensions) still reveal the set of contacts
 user verified — exactly the leaks that are prevented by sealing the tree head.
-It costs one Argon2id per candidate, not per row, so the check is targeted
-murah.
+It costs one Argon2id per candidate, not per row, so the check is cheap to
+target.
 
-**Fix.** Make PK = `HMAC(kunci turunan masterSeed, searchKey)` (hex),
+**Fix.** Make PK = `HMAC(masterSeed-derived key, searchKey)` (hex),
 store `searchKey` only in sealed values. Deterministic → fixed lookup
 O(1), but a seedless dump can't compare anything. Alternative: PK
 random + search index inside sealed value (need to read all rows, no
@@ -105,7 +105,7 @@ Same drift pattern as N5-02 (crypto file says feature is off): reviewer
 the next time you can skip this entire path.
 
 **Fixed.** Replace paragraph with actual status + reference `App.tsx` and
-`docs/34` §34.6 poin 2.
+`docs/34` §34.6 point 2.
 
 ---
 

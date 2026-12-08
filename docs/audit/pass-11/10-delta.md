@@ -25,7 +25,7 @@ returned without a sound. `docs/33` documentation on the same commit as well
 claiming test results that are actually red. Current HEAD: green server, web
 red 4 tests (2 of them from this commit, 2 environmental/pre-existing).
 
-## A. Diperbaiki / diverifikasi
+## A. Fixed / verified
 
 | ID | Bukti | Verdict |
 |---|---|---|
@@ -82,7 +82,7 @@ red 4 tests (2 of them from this commit, 2 environmental/pre-existing).
 - `npx tsc --noEmit` server **0**, web **0**.
 - `pnpm --filter nyx-server run test`: **exit 0**.
 - `vitest run` 109 file `src/lib/__tests__`: **943/947**; failed: 2 era archives,
-  1 `clientVersion` (pre-existing, terbisect), 1 interop oracle (timeout, lulus
+  1 `clientVersion` (pre-existing, bisected), 1 interop oracle (timeout, lulus
 when run alone 11 sec).
 - Probe `ohttpClientAddress`: IPv4 CIDR matched, IPv6 CIDR not, peer not
   trusted to use a socket.

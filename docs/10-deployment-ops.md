@@ -27,7 +27,7 @@ remains legal, but it's the equivalent of a tier 4-host with all the compromises
 
 Current dev/staging host: Debian 13, 4 cores / 8GB RAM / 4GB swap. **Host specifications are not design limitations**: the numbers in §10.11 are the default of one combined host (tier 4), not the ceiling. The principle of `docs/26` §26.9 remains: capacity is used for privacy features, not bloat.
 
-### 10.1.1 Interkoneksi privat (WireGuard + firewall per host)
+### 10.1.1 Private interconnect (WireGuard + per-host firewall)
 
 No internal services should listen on the internet. The only link
 inter-host is **WireGuard** `wg0` (mesh `10.44.0.0/24`, one `/32` per host,
@@ -130,7 +130,7 @@ scrape the loopback host and remote-write to the central Prometheus in
   rather than scrape directly.
 - Do not open `9464`–`9469`, `9090`, `9093`, or `3001` to a public WG; UI
   Grafana/Prometheus is accessed via tunnel/SSH, and remote-write only accepts
-  alamat WG agent.
+  addresses of the WG agents.
 
 > ℹ️ The pre-upgrade sizing notes ("low-memory Postgres", replica caps, `password.ts` Argon2 "sweet spot") were written for the 1 GB box — treat them as historical context, not current constraints.
 
@@ -237,7 +237,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10
 | `ADMIN_CLEANUP_SECRET` | [R6] SPECIAL Secret `/api/admin/cleanup` (destructive endpoint). Highly recommended separately from `CHAT_SECRET`; blank → `CHAT_SECRET` + boot warning |
 | `ADMIN_CLEANUP_IP_ALLOWLIST` | [R6] CSV of IPs that can trigger `/api/admin/cleanup`. Blank = no IP restrictions. Checked **before** key |
 | `BACKUP_KEY_SECRET` | HMAC lock backup object R2 (fallback `JWT_SECRET` + warning; must be **STABLE** — JWT_SECRET rotation will leave old cloud backups undiscovered, `docs/31` §31.6b) |
-| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_DOMAIN` | Cloudflare R2: blob terenkripsi + arsip snapshot KT |
+| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_DOMAIN` | Cloudflare R2: encrypted blobs + KT snapshot archive |
 | `UPLOAD_DIR` | Local upload fallback directory if not using R2 bucket (default `uploads`) |
 | `GROUP_RELEASE_JITTER_MS` | [docs/37 P8] Group message release jitter (ms, default empty = off, clip 2000). Increase ACK latency? No — ACK is sent first; only the relay is delayed. Metric `nyx_group_release_delay_ms` |
 | `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/35 Phase 3] P-256 gateway key pair (key id 1); `OHTTP_NEXT_*` for rotation (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key only at `/root/nyx-app/.env` (0600) |
@@ -431,7 +431,7 @@ Tunnel (`cloudflared` makes outbound-only connections; nothing listens on :80/:4
 ```
 CF edge ──tunnel──► nginx :3000      (app.nyx-app.my.id static, nyx-app.my.id marketing)
 CF edge ──tunnel──► Express :4000    (api.nyx-app.my.id REST — DIRECT, bypasses nginx)
-CF edge ──tunnel──► nyx-relay :4001  (api.nyx-app.my.id/socket.io — setelah cutover WSS_GATEWAY=relay)
+CF edge ──tunnel──► nyx-relay :4001  (api.nyx-app.my.id/socket.io — after the WSS_GATEWAY=relay cutover)
 P2P QUIC ─────────► sidecar :33333   (rt.nyx-app.my.id WebTransport)
 ```
 
@@ -615,28 +615,28 @@ ever identity.** What enforces it is not the code writer's discipline, but rathe
    no time series is born from runtime values (cardinality is not
    limited is the easiest exfil path).
 2. The label must be on the declaration; label value must be short (≤24 char) and not
-   bentuk UUID / heksadesimal ≥32 / base64url ≥22 / IPv4 / IPv6 / email.
+   shape UUID / hex ≥32 / base64url ≥22 / IPv4 / IPv6 / email.
 3. Violation **rejected then counted** at `nyx_metrics_rejected_total` →
    Attempts to assign identities to metrics actually trigger alerts
    (`NyxMetricsIdentityLeakAttempt`), not quietly disappeared.
 
-**Endpoint.** `GET /metrics` is served by a separate HTTP listener only
-bind loopback (`METRICS_HOST=127.0.0.1`, `METRICS_PORT=9464`; `0` = off) —
-**not** Express route: public path to Express (`/api`, `/uploads`,
-`/.well-known` via nginx, and `api.*` which even bypasses nginx) intentionally not
+**Endpoint.** `GET /metrics` is served by a separate HTTP listener that binds
+loopback only (`METRICS_HOST=127.0.0.1`, `METRICS_PORT=9464`; `0` = off) —
+**not** an Express route: the public paths into Express (`/api`, `/uploads`,
+`/.well-known` through nginx, and `api.*` which even bypasses nginx) deliberately
 never carry metrics endpoints. pm2 cluster opens one port per worker
-(`METRICS_PORT + NODE_APP_INSTANCE * 10`, so 9464, 9474, 9484, … — stride
-10 avoid sidecar :9465 and KT :9466–:9469); job `nyx-api` in
-`ops/prometheus/` uses `file_sd` `/etc/prometheus/file_sd/nyx-api.json` which
-made deploy with `scripts/metrics-targets.mjs` after pm2 start. Don't
-open this port to the internet, and do not add to the Prometheus relabel
-inject header/query into label.
+(`METRICS_PORT + NODE_APP_INSTANCE * 10`, so 9464, 9474, 9484, … — a stride of
+10 avoids sidecar :9465 and KT :9466–:9469); the `nyx-api` job in
+`ops/prometheus/` uses `file_sd` `/etc/prometheus/file_sd/nyx-api.json`, which
+the deploy writes with `scripts/metrics-targets.mjs` after pm2 start. Do not
+open this port to the internet, and do not add Prometheus relabels that
+inject headers or queries into labels.
 
 **Metrics available today** (this list should be the same as
 `server/src/utils/metrics.ts` — alert rule that references undeclared metrics
 will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 
-| Metrik | Arti |
+| Metric | Meaning |
 |---|---|
 | `nyx_relay_ops_total{op,result}` | Operasi relay upstream (`accepted`/`blocked`/`unhandled`/`error`) per opcode |
 | `nyx_security_blocks_total{op,reason}` | Block session/device security (`device_inactive`, `session_revoked`, `identity_missing`, `hardware_mismatch`) |
@@ -664,7 +664,7 @@ will be rejected metric contract layer in `scripts/drill-alerts.sh`):
 `NYX_KT_V2_AUDITOR_METRICS_ADDR`, default `127.0.0.1:9469`) — scrape config job `nyx-kt-auditor-v2`. The
 privacy rules are the same (declaration first, enum label, rejection counted):
 
-| Metrik | Arti |
+| Metric | Meaning |
 |---|---|
 | `nyx_kt_auditor_rounds_total{result}` | Audit loop completed: `ok` / `error` (log service not responding) / `inconsistent` (**security event**) |
 | `nyx_kt_auditor_updates_verified_total` | Verified successful log update (log beat) |
@@ -684,7 +684,7 @@ the process that **writes** history, not the one that audits it: the failure is 
 (registration was still successful without an audit trail), so there wasn't a single error in
 app pointing here:
 
-| Metrik | Arti |
+| Metric | Meaning |
 |---|---|
 | `nyx_kt_query_writes_total{result}` | Writing of entries by the log process itself; `ok`, `duplicate` (idempotent, **not** failure), `invalid` (incorrect client request), `error` (tree/database failure) |
 | `nyx_kt_query_reads_total{op,result}` | Read operations (`search`, `distinguished`, `monitor`, `config`, `head`, `health`); `not_found` is split from `invalid`/`error` because "it's not in the logs yet" is a valid answer |
@@ -699,13 +699,13 @@ The metric name `nyx_kt_query_*`/`nyx_kt_auditor_*` is intentionally not given t
 since the v1 log was retired there is only one log, and the old name keeps the dashboard/alerts
 and series history remains valid.
 
-**Metrik sidecar WebTransport** (`server/transport-sidecar/src/metrics.rs`,
+**WebTransport sidecar metrics** (`server/transport-sidecar/src/metrics.rs`,
 `TRANSPORT_METRICS_ADDR`, default `127.0.0.1:9465`) — job `nyx-sidecar`. "Application
 alive" does not mean this path is alive: clients who failed the handshake **drop to WSS
 silently** (`web/src/lib/transportMode.ts`), so without metrics this is a sidecar
 can be dead for days without a single error anywhere:
 
-| Metrik | Arti |
+| Metric | Meaning |
 |---|---|
 | `nyx_transport_connections_total{result}` | Incoming handshake: `accepted` / `rejected` / `failed` |
 | `nyx_transport_auth_total{method}` | Authenticated session (`ticket` / `bwh`) |
@@ -749,7 +749,7 @@ unit host ops `nyx-prometheus-central` / `nyx-alertmanager` / `nyx-ntfy-relay` /
 Alertmanager is also committed, but **without
 secret**: `ops/alertmanager/alertmanager.yml` only designates the loopback relay,
 and the ntfy topic lives in EnvironmentFile 0600 on the VPS (§10.12 subsection
-notifikasi).
+notification).
 All listeners **loopback**: nginx does not proxy `/metrics`, `:9090`, or
 `:3001` — don't add a route to it.
 
@@ -881,7 +881,7 @@ Both share the same two form rules: `…Down` (missing process/exporter) and
 a faster restart of a scrape rhythm has never been seen as
 `up == 0`).
 
-**Latensi jalur: WebTransport vs WSS (`…IngressSlow` + `…SlowerThanWss` + `…Unused`).**
+**Path latency: WebTransport vs WSS (`…IngressSlow` + `…SlowerThanWss` + `…Unused`).**
 The **slow** fast path doesn't produce a single error: the client doesn't know
 he was using the supposedly faster lane, the sidecar remained `up`, and
 `…Down` is silent — until its handshake fails and all clients fall back to WSS. Two
@@ -964,7 +964,7 @@ amtool check-config <conf-dir>/alertmanager.yml          # MANDATORY before star
 install -m 600 ops/alertmanager/ntfy-relay.env.example \
                 ~/nyx-selfhost/alertmanager/ntfy-relay.env   # then fill in NTFY_TOPIC
 
-# 3. Dua unit systemd: nyx-alertmanager (:9093) + nyx-ntfy-relay (:9095).
+# 3. Two systemd units: nyx-alertmanager (:9093) + nyx-ntfy-relay (:9095).
 #    The relay port is intentionally 9095, NOT 9094: 9094/tcp is used by Alertmanager as
 #    gossip listener HA — using 9094 makes the process fail to start
 #    (`listen tcp 0.0.0.0:9094: bind: address already in use`, terlihat 2026-10-17).
@@ -1030,7 +1030,7 @@ burst expiration > 10k/min — increase the limit, don't rely on the next run.
 
 - Endpoint response contains count per type + `errors`. **HTTP 500 if available
   failed step** — don't read 200 as "all clear".
-- Metrik: `nyx_sweeper_last_run_timestamp_seconds{result}` (alert
+- Metric: `nyx_sweeper_last_run_timestamp_seconds{result}` (alert
   `NyxSweeperStale`), `nyx_sweeper_deleted_rows_total{kind}`,
   `nyx_sweeper_duration_seconds`.
 - **This endpoint is destructive** — as of 2026-10-15 it completely deletes rows
@@ -1226,20 +1226,20 @@ Rules that must not be broken:
    via loopback that can write/read (§10.9 step 2).
 3. Config YAML + live log key on `/etc/nyx/kt-v2/` (mode `0600`, §10.7) —
    **not** in repo and **not** in DB. Do not regenerate after production:
-   The key is the identity log, and replacing it renders all old evidence ineffective
-   verified client (`nyx-kt-v2-init -force` deletes it — don't).
-4. `-check` opens database ⇒ stop service first (§10.5 point 8).
-5. If `db.file`/`-snapshot-dir` is not in the `ReadWritePaths` unit
-   (`/var/lib/nyx/kt-v2`, `/var/lib/nyx/kt-v2-snapshots`), service shuts down with
-   "read-only file system" — add the path to the unit, don't remove it
-   hardening-nya.
-6. This service exposes `/metrics` in loopback (`NYX_KT_V2_METRICS_ADDR`,
-   default `127.0.0.1:9468`, job scrape `nyx-kt-query-v2`). Alamat non-loopback
-rejected at start. Add the job scrape **simultaneously** with the exporter
-   live, not before (fake `up == 0`).
-7. Pin upstream naik = `scripts/vendor-signal.sh` + `go mod vendor`
-(`server/kt-query/README.md`); the vendors also committed and proved they could do it
-   built by job CI `build`.
+   The key is the log's identity, and replacing it renders all old
+   client-verified evidence invalid (`nyx-kt-v2-init -force` deletes it — don't).
+4. `-check` opens the database ⇒ stop the service first (§10.5 point 8).
+5. If `db.file`/`-snapshot-dir` is not in the unit's `ReadWritePaths`
+   (`/var/lib/nyx/kt-v2`, `/var/lib/nyx/kt-v2-snapshots`), the service shuts down with
+   "read-only file system" — add the path to the unit, don't remove the
+   hardening.
+6. This service exposes `/metrics` on loopback (`NYX_KT_V2_METRICS_ADDR`,
+   default `127.0.0.1:9468`, scrape job `nyx-kt-query-v2`). Non-loopback
+   addresses are rejected at start. Add the scrape job **simultaneously** with the
+   exporter going live, never before (a fake `up == 0`).
+7. Upstream pin bump = `scripts/vendor-signal.sh` + `go mod vendor`
+   (`server/kt-query/README.md`); the vendored code is committed too and proven to
+   build by CI job `build`.
 8. Rollback to log v1 **not** env flip: client rejects ABI 1 and writer v1
    has been removed — it requires a previous redeploy commit (`docs/38` §38.3).
 
@@ -1271,7 +1271,7 @@ looks healthy — that's why this §10.16 exists, and why the boot is noisy.
    format/root/AAGUID via `ABUSE_ATTESTATION_*` (§10.6).
 
 Please note before turning it on: the default passkey on Android/iOS is
-   **kredensial tersinkron** (`fmt: none`, `multiDevice`) — Chrome/Safari sengaja
+   **synchronized credentials** (`fmt: none`, `multiDevice`) — Chrome/Safari sengaja
 doesn't attach a device attestation, and the Linux desktop doesn't have one
    authenticator platform at all. A strict policy can therefore only be
    filled with FIDO2 security keys or biometric devices that create it
@@ -1393,7 +1393,7 @@ ring, key `p1` is derived from `NYX_AT_REST_PEPPER`.
 
 ```bash
 # /root/nyx-app/.env (do not commit; DO NOT save in DB)
-NYX_AT_REST_KEYRING='{"active":"k2026-11","keys":{"k2026-11":"<32+ char>","k2026-10":"<lama>"}}'
+NYX_AT_REST_KEYRING='{"active":"k2026-11","keys":{"k2026-11":"<32+ char>","k2026-10":"<old>"}}'
 # or custody file (systemd-creds, permissions 0400/0600):
 # NYX_AT_REST_KEYRING_FILE=/run/credentials/nyx-api.service/at-rest-keyring.json
 ```
@@ -1430,7 +1430,7 @@ the same. It makes the claim "relay sees IP, gateway sees content" only
 architecture on paper: one process (and one log) can correlate
 both. Now the relay can be run as its own process.
 
-**Komponen.**
+**Components.**
 
 | Section | File | Notes |
 |---|---|---|
@@ -1440,7 +1440,7 @@ both. Now the relay can be run as its own process.
 | Script | `pnpm --filter nyx-server run relay` | dev lokal |
 | Unit | `ops/systemd/nyx-ohttp-relay.service` + `.env.example` | VPS/pm2 (`/etc/systemd/system`) |
 
-**Menyalakan.**
+**Turning it on.**
 
 ```bash
 # 1. relay (loopback). Only loopback hosts are accepted for the target gateway.
@@ -1451,7 +1451,7 @@ install -m 0644 ops/systemd/nyx-ohttp-relay.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now nyx-ohttp-relay
 curl -fsS http://127.0.0.1:4100/healthz
 
-# 2. API berhenti memasang /relay sendiri
+# 2. The API stops mounting /relay itself
 #    /root/nyx-app/.env: OHTTP_RELAY_EXTERNAL=1  → restart nyx-api
 
 # 3. nginx forwards the public path to the relay (not to the API)
@@ -1479,17 +1479,17 @@ rollback requires resetting client pins, so rotation is safer than revocation.
 
 **Restrictions enforced at boot.** Non-loopback gateway targets are rejected
 (the relay will be an open proxy) unless the host is called explicitly in
-`OHTTP_GATEWAY_TRUSTED_HOSTS` (Docker: `server`); `OHTTP_TOKEN_MODE=off` ditolak
-(the relay has no session/DB to print the token); non-loopback bind rejected
-except `OHTTP_RELAY_ALLOW_PUBLIC_BIND=1` (used compose — bind width in
-container network, exposing nginx). Empty body = 400; upstream
+`OHTTP_GATEWAY_TRUSTED_HOSTS` (Docker: `server`); `OHTTP_TOKEN_MODE=off` is rejected
+(the relay has no session/DB to mint the token); a non-loopback bind is rejected
+except with `OHTTP_RELAY_ALLOW_PUBLIC_BIND=1` (the compose profile uses it — the
+bind widens to the container network, exposing nginx). An empty body = 400; upstream
 dead/timeout = 502 without internal details.
 
 **Internal relay token → gateway (`OHTTP_INTERNAL_TOKEN`, audit F-06).** When
 `OHTTP_TOKEN_MODE=off`, the relay marks its call with a header
-`x-nyx-ohttp-internal` and the gateway compare it to timing-safe. The value first
-`randomBytes(32)` **per process**, while `nyx-api` runs `-i max` — relay
-on worker A the gateway on worker B is rejected (403 random). Now: (1)
+`x-nyx-ohttp-internal` and the gateway compares it timing-safe. The value used to be
+`randomBytes(32)` **per process**, while `nyx-api` runs `-i max` — a relay
+on worker A and the gateway on worker B were rejected (random 403). Now: (1)
 `OHTTP_INTERNAL_TOKEN` if set (required ≥32 characters; use this if relay
 is its own process/systemd with a different `JWT_SECRET`), or (2) HMAC-SHA256
 from `JWT_SECRET` with a fixed label — deterministic and the same across all workers.
@@ -1554,17 +1554,17 @@ half of the gateway requests have status `no-token|untagged|untrusted` for 10
 minutes — ratio, not one request, so that probes/calls go directly to the gateway
 does not sound the alarm. The rules have one **firing** case and two cases
 **not lit** (tag worn; only small portion untagged) on
-`ops/prometheus/tests.yml`, dijaga `scripts/drill-alerts.sh`. Dashboard
+`ops/prometheus/tests.yml`, guarded by `scripts/drill-alerts.sh`. Dashboard
 `nyx-overview` contains line **OHTTP (relay & gateway)**: tagless ratio panel
 (same threshold as alert: yellow 10%, red 50%) and rate per status, so
 the cause (`no-token` vs `untagged` vs `untrusted`) is visible before the alarm
-10 menit berbunyi.
+fires after 10 minutes.
 
 **Selfhost (`~/nyx-selfhost`, systemd user).** `scripts/sync-selfhost.sh`
 installed `ops/nginx/nyx.conf` (after path transformation) and
 `ops/systemd/user/nyx-ohttp-relay.service`; symlink unit to
 `~/.config/systemd/user/`, `systemctl --user daemon-reload`, then
-`systemctl --user enable --now nyx-ohttp-relay`. Env terpisah:
+`systemctl --user enable --now nyx-ohttp-relay`. Separate env file:
 `~/nyx-selfhost/ohttp/relay.env` (do not inherit `server/.env`). Reload nginx:
 `systemctl --user reload nyx-nginx`. Don't enable it until `OHTTP_ENABLED`
 diset.
@@ -1597,8 +1597,8 @@ need real relay/gateway key and `OHTTP_RELAY_EXTERNAL=1`.
 
 ## 10.19 PIR two servers (`nyx-pir@a`/`nyx-pir@b`) — rewritten 2026-11-09
 
-> **Kontrak: `xor-pir-v1`, dua server + sharding (docs/42).** Endpoint `/params`
-> and single-server PIR snapshot payload **no longer exists**. Just one instance doesn't
+> **Contract: `xor-pir-v1`, two servers + sharding (docs/42).** The `/params` endpoint
+> and the single-server PIR snapshot payload **no longer exist**. One instance is not
 > enough: the client refuses to run without two servers, and XORs over two shares only
 > hides the index if the share is sent via two different relays.
 
@@ -1607,7 +1607,7 @@ Search uses **PIR XOR two servers**: client constructs random `q1` and
 different, then XOR both answers. None of the servers are looking
 searched index. Shard limits cost per query: `shard = sha256(index) mod shardCount`.
 
-**Komponen.**
+**Components.**
 
 | Section | File | Notes |
 |---|---|---|
@@ -1664,11 +1664,11 @@ only if `pir:snapshot:built` is still behind — one rebuild per window 3
 minutes. The marker **never** fails requests if Redis is down; cron 04:15
 keep closing the gap.
 
-**Menyalakan (selfhost).**
+**Turning it on (selfhost).**
 
 ```bash
 cd server/pir-sidecar && cargo build --release --locked
-pnpm --filter nyx-server run pir:snapshot          # butuh >=1 user ber-oprfIndex
+pnpm --filter nyx-server run pir:snapshot          # needs >=1 user with an oprfIndex
 install -d -m 0750 ~/nyx-selfhost/pir
 install -m 0600 <env-a> ~/nyx-selfhost/pir/pir-a.env
 install -m 0600 <env-b> ~/nyx-selfhost/pir/pir-b.env
@@ -1687,7 +1687,7 @@ new no need to restart sidecar: cron `*/3` sends changed shard.
 that process, so there are no new exporters and the server id (`a`/`b`) is never
 so labels.
 
-| Metrik | Arti |
+| Metric | Meaning |
 |---|---|
 | `nyx_pir_query_total{result}` | `ok|invalid|shard_unknown|unavailable` |
 | `nyx_pir_query_seconds` | proxy latency histogram one query share |
@@ -1700,7 +1700,7 @@ so labels.
 Alert (`ops/prometheus/alerts.yml`, group `nyx-pir`, each has a case
 on/off on `tests.yml`): `NyxPirTampered` (every increment),
 `NyxPirDesync` (`result="mismatch"`), `NyxPirSidecarDown` (query unavailable
-10 menit), `NyxPirRebuildStale` (umur > 30 menit, guard `> 0`).
+10 minutes), `NyxPirRebuildStale` (age > 30 minutes, guard `> 0`).
 
 **CSRF on PIR query.** `POST /api/pir/:server/query` via OHTTP does not carry
 cookies (relay dumps client headers); The identity of the OHTTP token is scoped at
@@ -1749,7 +1749,7 @@ left to die.
 Protocols** without a single follow-up error. There is no `GET /api/users/me/devices`
 nor `GET /api/conversations` after that — realtime never went up.
 
-**Sebab (dua lapis).**
+**Cause (two layers).**
 
 1. **Host-only session cookie.** `web/src/lib/api.ts` uses relative base (`/api`),
    so `at`/`rt` is published by `app.nyx-app.my.id`. `setAuthCookies` no
@@ -1882,7 +1882,7 @@ Redis is down — only `/health/ready` detects it. WebTransport sidecar
 this is **fail-closed**: if the client cannot publish evidence, discovery group
 is off while the API appears healthy. Therefore the order in which they are turned on is important.
 
-**Prasyarat**
+**Prerequisites**
 
 1. `NYX_AT_REST_PEPPER` is stable at `/root/nyx-app/.env`. The value is used by HMAC
    token commitment; replacing pepper makes all old issued tokens invalid
@@ -1895,7 +1895,7 @@ is off while the API appears healthy. Therefore the order in which they are turn
 3. All workers use the same env (pm2 cluster reads `server/.env` which
    the same; no per-process locks).
 
-**Menyalakan**
+**Turning it on**
 
 ```bash
 # di VPS
@@ -1947,7 +1947,7 @@ length) — client or test bug inject disabled entries.
 What **isn't** mixed up here: the ter-pepper identifier (64 hex) counts
 `unsupported_identifier`, not `invalid` (`server/src/utils/keyTransparency.ts`).
 
-### 10.23.1 Baseline (diukur 2026-10-29, self-host)
+### 10.23.1 Baseline (measured 2026-10-29, self-host)
 
 | Size | Value | Source |
 |---|---|---|
@@ -2014,4 +2014,4 @@ turns on repeatedly (client bug), or `invalid` appears with `<reason>` besides
 
 Either way, don't raise `invalid` to `error`: they both have it
 different causes and actions, and `NyxKeyTransparencyWriteFailing` already
-menjaga jalur `error`.
+guards the `error` path.

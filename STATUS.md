@@ -1,17 +1,18 @@
 # STATUS — machine-checked facts
 
-> This file is **not** a narrative document. It contains only facts that can be proven
-> from the code, and `node scripts/check-status.mjs` (CI job `lint`) fails if any
-> which doesn't match. Other documents refer here instead of copying the status.
+> This file is **not** a narrative document. It holds only facts that can be
+> proven from the code, and `node scripts/check-status.mjs` (CI job `lint`) fails
+> if any fact does not match. Other documents refer here instead of copying the
+> status.
 >
-> If you add relay capabilities, install new privacy routes, or
-> add privacy switch, change this file **and** the code in the same commit.
+> If you add relay capabilities, install a new privacy route, or add a privacy
+> switch, change this file **and** the code in the same commit.
 
-## Versi
+## Version
 
 - app: 3.0.0
 
-## Kapabilitas relay (SERVER_CAPABILITIES)
+## Relay capabilities (SERVER_CAPABILITIES)
 
 - hello-v1
 - spqr-ratchet
@@ -28,23 +29,23 @@
 ## PIR
 
 - suite: `xor-pir-v1`
-- rute: `GET /:server/manifest`, `POST /:server/query`
+- route: `GET /:server/manifest`, `POST /:server/query`
 
-##Privacy switch
+## Privacy switches
 
-| Flags | Default | Effects when dead |
+| Flag | Default | Effect when off |
 |---|---|---|
-| `PIR_ENABLED` | dead | `/api/pir` not installed (404); PIR client failed visible |
-| `OHTTP_ENABLED` | dead | OHTTP relay/gateway not installed; OHTTP client fails, without the usual HTTP fallback |
-| `KT_QUERY_URL` | empty | `/api/keys/kt/*` 503; all verdicts KT `unavailable` (TOFU), banner appears |
-| `KT_V2_SERVER_URL` | empty | no KT v2 log writing; unaudited key rotation |
-| `VITE_OHTTP_ENABLED` | dead | User searches are sent directly to the API (IP visible API/edge) |
-| `VITE_PIR_ENABLED` | dead | search uses direct OPRF+database lines, not PIR |
-| `VITE_PIR_OPRF_ENABLED` | dead | raw identifier used as query (not OPRF index) |
+| `PIR_ENABLED` | off | `/api/pir` is not installed (404); the PIR client fails visibly |
+| `OHTTP_ENABLED` | off | The OHTTP relay/gateway is not installed; the OHTTP client fails without its usual HTTP fallback |
+| `KT_QUERY_URL` | empty | `/api/keys/kt/*` answers 503; every KT verdict is `unavailable` (TOFU) and the banner appears |
+| `KT_V2_SERVER_URL` | empty | No KT v2 log writes; key rotation stays unaudited |
+| `VITE_OHTTP_ENABLED` | off | User searches go straight to the API (the API/edge sees the IP) |
+| `VITE_PIR_ENABLED` | off | Search uses the direct OPRF + database path, not PIR |
+| `VITE_PIR_OPRF_ENABLED` | off | The raw identifier is used as the query instead of the OPRF index |
 
-## Which is intentionally NOT here
+## What is intentionally NOT here
 
-The number of tests, artifact size, and "landed/not yet" status per feature do not
-hardcoded here — that number changes with each commit and becomes the source instead
-drift. For test numbers, run the suite; for feature status, see the docs
-respectively and `docs/38` for the old version path.
+The number of tests, artifact sizes, and per-feature "landed / not yet" status are
+not hardcoded here — those numbers change with every commit and would drift from
+the source. For test counts, run the suite; for feature status, read the matching
+document and `docs/38` for the old version path.

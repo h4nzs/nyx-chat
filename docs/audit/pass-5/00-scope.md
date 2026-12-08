@@ -1,4 +1,4 @@
-# Pass 5 — Cakupan, metode, batasan
+# Pass 5 — Scope, method, constraints
 
 Date: 2026-11-01. Base: `537c432b` ("fix(audit): validate participant evidence anchor
 and limit read sidecar streams") in `main`.
@@ -17,7 +17,7 @@ and `routes/auth.ts`;
    unread production, and the only place where the wire format
    new coexist with v1 frozen format.
 
-## Metode
+## Method
 
 - Diff `537c432b` read per file; each fix is matched against **data
   client sent** (standard base64 encoding vs base64url, `includeSelf`) and

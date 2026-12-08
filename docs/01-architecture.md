@@ -78,7 +78,7 @@ flowchart TB
         API2 <-->|pub/sub + cache| RD
         WSS <-->|pub/sub + cache| RD
         SC <-->|nyx:upstream / nyx:downstream| RD
-        API2 <-->|KT tulis :8088 · baca :8089| KT
+        API2 <-->|KT write :8088 · read :8089| KT
     end
 
     CF[Cloudflare<br/>CDN / Turnstile / R2] --- NG

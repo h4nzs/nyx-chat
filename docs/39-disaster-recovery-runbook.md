@@ -132,8 +132,8 @@ What is executed (all steps ❌ fail script):
 **Revised 2026-11-23 — drill moved to SQLite.** Since B3 storage units
 The client is SQLite, not Dexie, so drill no longer fakes Dexie tables:
 `web/scripts/client-restore-drill.ts` unlocks the device with
-`initializeStorageSchema` + `createSqliteKvStore`/`createSqliteMessageStore` in
-atas driver `node:sqlite` (`web/scripts/lib/nodeSqliteDriver.ts`, database
+`initializeStorageSchema` + `createSqliteKvStore`/`createSqliteMessageStore` on top of
+the `node:sqlite` driver (`web/scripts/lib/nodeSqliteDriver.ts`, database
 `:memory:`), then use `createFramedBackup`/`openFramedBackupWithPhrase` +
 `assertRestorableBackupTables` which is the same as production. Adapter
 `readTablesFromDexie`/`writeTablesToDexie` removed from `backupRestore.ts`.
@@ -229,7 +229,7 @@ be false evidence.
 To actually test the pipeline, the source DB is filled temporarily (1 user, 1
 device `cryptoVersion 2`, 2 conversations, 60 messages `ENC1:`), then the drill is repeated:
 
-- `pg_dump` 172 KB → klaster `initdb` (Postgres 18.6, :15433) → `pg_restore`
+- `pg_dump` 172 KB → `initdb` cluster (Postgres 18.6, :15433) → `pg_restore`
 410 ms, **17/17 tables**, number of rows identical to source;
 - fixture from restore results = 2 conversations + 60 messages + 1 device →
   **20/20 table** identical byte-for-byte, **387 intact `ENC1:` values**, public key
@@ -252,7 +252,7 @@ timeout 600 bash scripts/kt-v2-restore-drill.sh      # CI is used (job kt-recove
 gh workflow run drills.yml                           # terjadwal mingguan (Senin 04:00 UTC)
 ```
 
-Workspace sendiri (`NYX_KT_DRILL_DIR`, default `/tmp/nyx-kt-v2-restore-drill`),
+Its own workspace (`NYX_KT_DRILL_DIR`, default `/tmp/nyx-kt-v2-restore-drill`),
 own port (18087 gRPC auditor, 18088 write, 18089 read, 19468 metric), lock
 random per run of the drill, and the binary is built to `$WORK/bin` via
 `NYX_KT_V2_{,AUDITOR_,INIT_,CHECK_}BINARY` — service binary lives **never
@@ -393,7 +393,7 @@ Options for maintainers (this is the owner's decision, not the drill):
 Previously `backup.sh` only logged host metadata, and `restore.sh` stated
 success after `verify-boot.sh` — even though a partially corrupted LevelDB did
 recover with a **smaller** tree and still exit 0 (§39.5d finding 2).
-Bundle kini membawa anchor log KT v2:
+The bundle now carries the KT v2 log anchor:
 
 - **`backup.sh`** read `GET /head` KT v2 read service (`NYX_KT_V2_READ_URL`,
 default `http://127.0.0.1:8089`) **before** service is stopped, then write

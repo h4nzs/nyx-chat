@@ -21,20 +21,20 @@ What **shouldn't** be added to this config: route metrics. Six exporters
 (`9464`–`9469`) is loopback only and has no auth; expose it via nginx=
 leaks topology and traffic rate (docs/10 §10.12).
 
-## Sinkronisasi
+## Synchronization
 
 ```bash
 # dry-run (doesn't write anything)
 SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh
 
-# tulis salinan + petunjuk reload
+# write the copy + reload hint
 SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --apply
 
 # verification (exit 1 if drift)
 SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --check
 ```
 
-Dua profil:
+Two profiles:
 
 - `selfhost` (default): change `/var/www/nyx-*` → `@NYX_REPO@/*/dist`,
   `server:4000`/`ohttp-relay:4100` → `127.0.0.1`, merender placeholder path,

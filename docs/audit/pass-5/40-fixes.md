@@ -1,4 +1,4 @@
-# Pass 5 — Perbaikan
+# Pass 5 — Fixes
 
 Date: 2026-11-01. Finding base: `10-delta.md`, `20-findings.md`, `30-spqr.md`.
 There are no changes to wire formats, primitives, padding, or version gates.
@@ -42,7 +42,7 @@ must be accompanied by two-era test and E2E `spqr.spec.ts`.
 | Item | Status |
 |---|---|
 | **F-13** `pnpm audit --prod` | Not yet running (needs network); 0/5 passes run it. |
-| **`style-src 'unsafe-inline'`** | Disengaja (blok `<style>` loader). |
+| **`style-src 'unsafe-inline'`** | Deliberate (`<style>` loader block). |
 | **Race single-active-device sidecar** | Not explored/changed — needs a design decision. |
 | **`30-spqr.md` §7 (UNVERIFIED)** | \"Send failed after braid forward\" has not been tested both sides. It is not yet a finding because it has not been proven; the test requires a double-sided harness + WASM artifact. |
 | **Coverage** | Full `routes/auth.ts`, WASM KT, detailed `metrics.rs`, Rust execution/fuzz transport. |

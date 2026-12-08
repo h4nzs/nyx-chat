@@ -1,4 +1,4 @@
-# Pass 8 — Perbaikan
+# Pass 8 — Fixes
 
 Date: 2026-11-02. Base: `dd1426be` + fix pass 7 in working tree (yet
 committed during audit). Findings: `20-findings.md`; verification fix pass 7:
@@ -35,7 +35,7 @@ green because it mocks this function — which is why this regression passes.
 
 ## N8-02 (Medium) — all OHTTP traffic shares one rate-limit bucket
 
-**Perbaikan.** `server/src/utils/clientIp.ts` menambah `ohttpTokenSubjectTag` +
+**Fix.** `server/src/utils/clientIp.ts` adds `ohttpTokenSubjectTag` +
 `clientRateLimitTag`; `server/src/middleware/rateLimiter.ts` wears
 `clientRateLimitTag` as `keyGenerator` general limiter.
 
@@ -50,7 +50,7 @@ one bucket account**, even though they all arrived from `127.0.0.1`.
 Defensible limits: an attacker cannot select another account's bucket without
 the signature is valid, and the invalid token remains rejected `requireAuth` after
 limiter. Separate relays still have their own per-client IP limiters
-(`relayApp.ts`, default 120/menit).
+(`relayApp.ts`, default 120/min).
 
 **Guard.** `server/tests/rateLimitIdentity.test.ts` (4 tests): two tokens →
 different buckets; same token from different IP → same bucket; session token/corrupted →
@@ -78,7 +78,7 @@ return to IP tag; non-OHTTP traffic remains per IP. Registered in
 persists after logging out, other accounts don't read it, without an account id it doesn't exist
 read/write, and `clearKtConfigPin` deletes all rows.
 
-##N8-04 (Low) — OHTTP fallback swallows valid 4xx and leaks hashes
+## N8-04 (Low) — OHTTP fallback swallows valid 4xx and leaks hashes
 
 **Fix.** `web/src/lib/ktBundleProof.ts` — `defaultFetchProof` differentiate
 three classes of envelopes results:
@@ -122,7 +122,7 @@ limit to 120/minute per client and that bucket is no longer used group sync/PIR.
 
 **Guard.** `server/tests/ktQuery.test.ts` locks that POST `/search`
 using `ktProofLimiter` without `requireAuth`, while other KT routes remain
-terautentikasi.
+authenticated.
 
 ## N5-01 — SPQR braid era archive (from pass 5)
 

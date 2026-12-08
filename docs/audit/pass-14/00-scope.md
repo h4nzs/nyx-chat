@@ -1,4 +1,4 @@
-# Pass 14 — cakupan, metode, batasan
+# Pass 14 — Scope, method, constraints
 
 Date: 2026-12-03. Base: `b8c3c541` (pass 13, QR secret tag). This pass
 closing open items pass 13: **history archiver cryptographic proof**
@@ -19,11 +19,11 @@ the archive is actually created by the old device.
   `web/src/store/auth.ts` (`getSigningV2KeyPair`), `web/src/lib/mlDsa`-related
   test (`web/src/lib/__tests__/mlDsa.test.ts`).
 - `server/src/routes/linkHistory.ts` (presign/ready/download/consume),
-  `server/src/utils/linkHistory.ts` (state + validasi), `server/tests/linkHistory.test.ts`.
+  `server/src/utils/linkHistory.ts` (state + validation), `server/tests/linkHistory.test.ts`.
 - `packages/shared/src/cryptoSuite.ts` (domain ML-DSA).
 - `docs/40-link-history-archive.md` §40.6–§40.10, `docs/12-api-reference.md`.
 
-## Metode
+## Method
 
 Small manifest (`domain‖versi‖deviceId penerima‖size‖records‖digest`)
 signed legacy device's ML-DSA-65 identity key and shipped with it
@@ -31,7 +31,7 @@ signed legacy device's ML-DSA-65 identity key and shipped with it
 `sealedKey` and before writing the line. The server does not verify the signature
 (don't have ML-DSA on Node) but binds `signingKeyV2` to
 `Device.signingKeyV2` belongs to the uploader session, so attribution is on the server
-konsisten.
+consistent.
 
 ## Executed
 

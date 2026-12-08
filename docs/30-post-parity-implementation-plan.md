@@ -1,4 +1,4 @@
-#30 — Post-Parity Implementation Plan — **REDACTED 11-16-2026**
+# 30 — Post-Parity Implementation Plan — **REDACTED 11-16-2026**
 
 This plan is complete and its contents no longer apply as a plan, so
 all contents are deleted. This file is maintained **only as an address** so that

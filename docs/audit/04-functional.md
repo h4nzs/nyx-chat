@@ -1,4 +1,4 @@
-#04 — Functional Correctness & Robustness
+# 04 — Functional Correctness & Robustness
 
 Focus: the path I traced myself from the code. The ones I don't run are marked.
 
@@ -54,7 +54,7 @@ The actual flow reads: `store/message.ts` → `transportClient.sendEvent('messag
 
 ## 4.9 The path to failure that I consider to be sound
 
-| Skenario | Perilaku terbaca |
+| Scenario | Observable behavior |
 |---|---|
 | Worker crash/timeout | `crypto-worker-proxy` has a timeout of 120s/600s/300s; refuse, not hang. |
 | Vault locked while writing | `encryptValueAtRest` **throw** and caller must skip write (fail-closed, docs/04 §4.8) — column becomes absent, not plaintext. |

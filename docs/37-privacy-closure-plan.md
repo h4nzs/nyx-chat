@@ -6,17 +6,17 @@ Status: **execution plan**, written 2026-10-24 after code audit + inspection
 
 ## 37.1 Ruang lingkup
 
-Termasuk:
+Included:
 
 1. Epoch group token + TTL + hash-at-rest (replaces 128-bit tokens without
-   epoch/kedaluwarsa).
+   epoch/expiry).
 2. Anonymous sync `POST /api/groups/sync` (token in body, no JWT, no
-   penulisan `userId`), dibungkus OHTTP.
+   `userId` written), wrapped in OHTTP.
 3. Revocation: epoch bump by admin capability, holder-initiated revoke, without
    serial in log.
 4. Graph-hiding key distribution transport (`group:request_key` /
    `group:fulfilled_key` now leaks requester→fulfiller and
-   mempersist `targetDeviceKey`).
+   persists `targetDeviceKey`).
 5. Coarse PCS for groups without MLS (scheduled epoch rotation + redistribution).
 6. Verify credential presentation (binary body, binding to
    `groupId+epoch+keyVersion+suite+expiry`, allowlist, fail-closed) — **without
@@ -34,7 +34,7 @@ Termasuk:
 Explicit exceptions (not worked out here):
 
 - **PQ-MLS / full MLS** and MLS equivalent per-message PCS.
-- **Auditor eksternal / dua auditor berdampingan / review kripto eksternal**
+- **External auditor / two auditors side by side / external crypto review**
 (`docs/36` remains a request, not a result).
 - PIR production figures + external audit; physical device battery benchmark.
 - Real KMS/HSM (no `/dev/tpm*`, no Vault on this machine).
@@ -57,7 +57,7 @@ Explicit exceptions (not worked out here):
 | OHTTP | ✅ allowlist POST `sync` (+ 64 KB body limit on gateway) and token scope following method+path pairs; ❌ relay is still one process with API |
 | nginx | ❌ only in `~/nyx-selfhost/nginx/`, not in the repo (CF `set_real_ip_from` is correct there) |
 
-## 37.3 Arsitektur target
+## 37.3 Target architecture
 
 ### 37.3.1 Two token types, one epoch axis
 
@@ -138,7 +138,7 @@ here is the protocol decision (`docs/03` §3.7.1).
 → { conversations: [...], memberships: [...], unknown: number }
 ```
 
-- Resolusi `sha256(token)` → row token (unique) → conversation + epoch.
+- Resolution of `sha256(token)` → row token (unique) → conversation + epoch.
 `memberships[].index` points to array index `tokens` **original** (duplicate
 token still generate entries per index) so that the client refreshes the correct
 token; Duplicate tokens were searched once and counted once in `unknown`.
@@ -182,7 +182,7 @@ delete the caller's member token line; epoch **does** rise.
 
 ### 37.3.5 Credential presentation — **REMOVED 11-23-2026**
 
-Rute `POST /api/groups/:id/credential/present`, parser/verifier biner, metrik
+Route `POST /api/groups/:id/credential/present`, binary parser/verifier, metrics
 `nyx_credential_present_total`, and `CREDENTIAL_SUITE_ALLOWLIST` are removed. Build
 it never had an issuer/verifier, so the route just failed-closed without
 owner (`docs/16` §16.5.1 D4, `docs/43` §43.15.2 #4). The old wire format remains
@@ -225,7 +225,7 @@ which passed the review **and** real verifier.
   `POST /:id/epoch`, `DELETE /:id/membership`.
 - `utils/groupTokens.ts`: issue/rotate/verify (timing-safe compare hash),
   rate limit per token hash, Redis bucket.
-- `utils/groupAccess.ts`: kick/leave memanggil rotate/delete token.
+- `utils/groupAccess.ts`: kick/leave call rotate/delete token.
 - Web: `lib/groupTokens.ts` (save tokens per group, rotation, refresh), replace
 header `X-Delivery-Tokens` → body `POST /api/groups/sync` (dual to P2).
 - Tests: gate order (token → expiry → epoch → rate limit), revocation behavior,
@@ -254,7 +254,7 @@ header `X-Delivery-Tokens` → body `POST /api/groups/sync` (dual to P2).
 - Scheduled rotation according to 37.3.6, wiring admin capability, mailbox distribution.
 - Timing test (`GROUP_EPOCH_MAX_AGE` injected), idempotent test.
 
-### P5 — Credential verifier skeleton — **DIBATALKAN 2026-11-23**
+### P5 — Credential verifier skeleton — **CANCELLED 2026-11-23**
 
 Removed parser/verifier, routes, metrics, and allowlist flags; see §37.3.5 and
 `docs/43` §43.15.2 #4.
@@ -333,7 +333,7 @@ schema `tempId`.
 - Removed header `X-Delivery-Tokens`; anonymous sync using body
   `POST /api/groups/sync`.
 
-## 37.6 Wiring selfhost (target akhir)
+## 37.6 Self-host wiring (final target)
 
 | Process | Ports | Change |
 |---|---|---|
@@ -348,7 +348,7 @@ Verification per phase: `systemctl --user status`, `curl` loopback for sync
 (no cookies), `psql` to ensure there are no new `userId` in the sync path,
 `/metrics` for the new metric, then E2E group (chrome + sidecar) for P2.
 
-## 37.7 Risiko & rollback
+## 37.7 Risks & rollback
 
 - **Hard cut token**: no dual-accept; rollback means deploy build
   old **and** restore the schema/DB (column `deliveryToken` was deleted).
@@ -456,4 +456,4 @@ the author's estimates, not our measurements.
 
 Until all six gates are met, line `docs/35` Phase 5 "BRaccoon/blind UOV +
 dual verify/kill switch" remains in **research** status, and there is no code
-mengklaim credential PQ.
+claims PQ credentials.

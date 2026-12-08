@@ -1,4 +1,4 @@
-# 38 — Kebijakan Versi Tunggal
+# 38 — Single-Version Policy
 
 Status: **active** (2026-11-16). Replaces the old conservation policy (“what
 may be deleted") with the opposite policy: **one version, none
@@ -21,7 +21,7 @@ Background: the service is temporarily disabled and there is no user data. The c
 5. Tests that lock the old behavior are **rewritten** to the new invariant. No
    there were deleted tests without replacement, and there were no attenuated tests.
 6. Completed plan documents have their contents **deleted**, not saved as
-   "referensi" (lihat `docs/27`, `docs/30`, `docs/35`).
+   "reference" (lihat `docs/27`, `docs/30`, `docs/35`).
 
 ## 38.2 Deleted inventory (per phase)
 

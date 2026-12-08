@@ -114,16 +114,15 @@ honest lockfile message.
 
 - **15 required status checks** = 13 job `ci.yml` (`build`, `wasm`, `unit`,
   `pir-sidecar`, `sidecar`, `lint`, `alerts`, `dr-oracle`, `kt-recovery-v2`,
-  `audit`, `e2e`, `e2e-chrome`, `e2e-stack`) + dua job CodeQL (`Analyze (actions)`,
-`Analyze (javascript-typescript)`). Updated 2026-11-26; `E2E stack` already
-  required since `fd35a0a1`. The context name is taken from `check-runs`
-  HEAD, not from the job name in YAML — replacing `name:` with a job means
-  this list must be updated, or merge will hang waiting for context
-  who never showed up.
-- `strict: false` — branches do not have to be up-to-date before merge (E2E suite
-  ~20 minutes makes this expensive); CI still runs on merge commit.
-- **No** there is an obligation to pull request or review approval: maintainer flow
-  straight to `main` is maintained.
+  `audit`, `e2e`, `e2e-chrome`, `e2e-stack`) + two CodeQL jobs (`Analyze (actions)`,
+  `Analyze (javascript-typescript)`). Updated 2026-11-26; `E2E stack` has been
+  required since `fd35a0a1`. The context name comes from `check-runs` HEAD, not
+  from the job name in YAML — replacing a job's `name:` means this list must be
+  updated, or the merge hangs waiting for a context that never appears.
+- `strict: false` — branches do not have to be up-to-date before merge (the E2E
+  suite's ~20 minutes makes that expensive); CI still runs on the merge commit.
+- **No** pull request or review approval is required: the maintainer flow
+  straight to `main` is kept.
 - `enforce_admins: false` — admin can bypass for emergencies; the reason
   must be recorded in commit/PR. Force-push and branch deletion **blocked**.
 

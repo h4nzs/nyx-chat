@@ -41,8 +41,8 @@ what's wrong is the order.
 
 ## N9-03 — rotation without traffic v2 does not shift archives: **PARTIAL**
 
-`sameState` + guard `unchanged` (`web/src/lib/spqrState.ts:322-348`) mencegah
-rewrite if active state is **byte-identical** to slot 0. Two new tests
+`sameState` + the `unchanged` guard (`web/src/lib/spqrState.ts:322-348`) prevent a
+rewrite when the active state is **byte-identical** to slot 0. Two new tests
 pass for that case.
 
 However the initial state of a new X3DH session depends on `authKey`, so it is always different.
@@ -63,14 +63,14 @@ so it tests for states that no real flow produces. Noted as
    it's the wrapper that throws before it gets there (N10-01), not the sequence
    penulisan state.
 3. **Pins don't leak between accounts** — persist. `ktConfigPinScope.test.ts` passed
-   5/5 on this pass (A's pin can't be read, B's account, no account ID
-   baca/tulis).
+   5/5 on this pass (A's pin cannot be read, B's account, no account ID to
+   read/write).
 4. **Read-only era archives are sufficient for many messages** — survive. Test
    `spqrState` pass; probe pass 9 (40 messages + reverse order) is not repeated
    because there is no change in the read path, and this pass adds to the evidence
    that the problem is just churn (N10-04).
 5. **CSRF exception only without session cookies** — persisted.
-   `hasSessionCookie` mencakup `at`/`rt`/`embed_at` (`server/src/app.ts:430-434`)
+   `hasSessionCookie` covers `at`/`rt`/`embed_at` (`server/src/app.ts:430-434`)
 and the only exception is `/api/pir/query` + `/api/keys/kt/search`
    (`app.ts:445-452`); the cookied path still goes through `doubleCsrfProtection`.
 

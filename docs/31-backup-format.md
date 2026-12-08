@@ -30,9 +30,9 @@ vaults. Three issues the new format covers:
 | Without form validation | Different versions/layouts are not detected before the data is used | Magic + `formatVersion` verified before decryption (§31.2) |
 | Peak memory | `JSON.parse` entire vault | Parser runs per frame (§31.5) |
 
-Referensi desain: `libsignal/rust/message-backup` (frame, padding, key.rs,
+Design reference: `libsignal/rust/message-backup` (frame, padding, key.rs,
 scramble) — it is the **properties** that are adopted, not the byte layout:
-Signal memvalidasi `serialize(backup) == serialize(export(restoreFrom(backup)))`;
+Signal validates `serialize(backup) == serialize(export(restoreFrom(backup)))`;
 on NYX the property was tested as *byte-identical roundtrip for payload*, with
 nonce that can be injected into the test.
 
@@ -67,8 +67,8 @@ A valid archive ends **exactly** at the end of the last frame; Excess bytes are 
 
 ## 31.3 Keys & padding
 
-**KDF.** `deriveBackupKey(recoveryPhrase, salt)` = Argon2id atas
-`recoveryPhrase.normalize('NFKD')`, output 32 byte, parameter identik
+**KDF.** `deriveBackupKey(recoveryPhrase, salt)` = Argon2id over
+`recoveryPhrase.normalize('NFKD')`, 32-byte output, parameters identical to
 `ARGON_VAULT_CONFIG` (`workers/crypto.worker.ts`):
 
 ```
@@ -83,7 +83,7 @@ can be opened with the old assumptions (salt is still stored in the header, so c
 **Padding.** Before encrypting, the payload becomes:
 
 ```
-[panjang asli u32 BE][payload][nol sampai kelipatan 1024 byte]
+[original length u32 BE][payload][zero padding to a multiple of 1024 bytes]
 ```
 
 The original length is stored **inside** the plaintext, so without a key there is nothing
@@ -169,7 +169,7 @@ Backup contains the ciphertext as is; `masterSeed` comes from the recovery phras
 the same, so the value remains readable on the replacement device without creating
 backups depend on the live state.
 
-**Determinisme & chunking.**
+**Determinism & chunking.**
 
 - Tables are processed in a fixed `BACKUP_TABLE_ORDER`; notes are sorted
   based on the primary key (`BACKUP_TABLE_KEY_PATH`). The input sequence does not
@@ -214,7 +214,7 @@ caller** for file path: archive at that time was only born from the QR path
 so the phrase-keyed file path has no file source at all.
 Now two buttons in the Data → Settings module close it:
 
-| Komponen | Peran |
+| Component | Role |
 |---|---|
 | `web/src/components/BackupExportModal.tsx` (“Encrypted Backup (.nyxbak)” button”) | Take the recovery phrase (auto-unlock key, or password prompt) → random salt 16 bytes → `deriveBackupKey(normalizeBackupPhrase(phrase), salt)` → `createFramedBackup({ …, salt })` (the same salt is written in the header) → `startBackupFileDownload`. Optional: upload **same** bytes via `uploadBackupToCloud` |
 | `BackupRestoreModal` (“Restore from .nyxbak File” button) | Two sources: user-selected file **or** `downloadCloudBackup()` (404 distinguished as “no cloud backup”). Both enter the same line `openFramedBackupWithPhrase` |
@@ -238,7 +238,7 @@ local. Locked by `web/src/lib/__tests__/nukeCloudBackup.test.ts` (sequence +
 
 **R2 path (optional).** Endpoint at `server/src/routes/backup.ts`:
 
-| Metode | Path | Peran |
+| Method | Path | Role |
 |---|---|---|
 | `POST` | `/api/backup/presign` | URL PUT presigned; body `{ size, urlTtl? }`; `uploadLimiter` (20/jam) |
 | `POST` | `/api/backup/download-url` | Presigned GET URL to restore; `generalLimiter` |
@@ -276,7 +276,7 @@ PUT identical bytes, presign failed → PUT does not work, 404 → `ApiError(404
   upload attachments; hard enforcement must be via the R2 bucket/lifecycle policy.
 - Bucket R2 is shared. For a backup object to be truly private, the operator must
   ensure the prefix `backups/` is not presented in the public domain R2 (or use
-  bucket terpisah) — lihat `docs/10`.
+  a separate bucket) — see `docs/10`.
 - No truth-check endpoint yet (`HEAD`); UI restore using `download-url`
   + 404 as a "no backup" signal (already used, see the "Retrieve
   from the clouds").
@@ -289,13 +289,13 @@ PUT identical bytes, presign failed → PUT does not work, 404 → `ApiError(404
 ## 31.6c Phase 4 — restore replacement device (completed)
 
 `web/src/lib/backupRestore.ts` connects three layers without duplicating them
-logika mana pun:
+any logic:
 
 | Fungsi | Peran |
 |---|---|
 | `liveBackupStore()` | Production store on top of SQLite (`storage/schema.ts` + OPFS store); opened **dynamically** so that this module is safe in a test environment without Workers |
 | `createFramedBackup` | Read table → `buildBackupFrames` → `buildBackupArchive`; report `{ size, frameCount, records, tables }` |
-| `restoreFramedBackup` | `readBackupHeader` → `parseBackupArchive` → dekode **per frame** (`readBackupChunk`, progres `done/total`) → tulis |
+| `restoreFramedBackup` | `readBackupHeader` → `parseBackupArchive` → decode **per frame** (`readBackupChunk`, `done/total` progress) → write |
 | `openFramedBackupWithPhrase` | Manual file path: salt from header → `deriveBackupKey(phrase)` → restore |
 | `formatBackupSize` / `averageFrameBytes` | Size report for UI |
 
@@ -375,7 +375,7 @@ Since **2026-10-29** `.nyxbak` is the **only** backup path: QR flow
 (`exportDatabaseToJson`/`importDatabaseFromJson`, file `.nyxvault`) discarded
 from `keychainDb.ts`, from Settings (`Ekspor/Impor Brankas`), from capital
 recovery in `/login`, and from `ChatInfoModal` (help text). The reason is not
-sekadar duplikasi:
+merely duplication:
 
 - **Exports plaintext.** There is no code that creates an envelope
   `{encrypted, salt, data}` which reads `importDatabaseFromJson` (grep
@@ -405,7 +405,7 @@ the file `.nyxvault` is old, and that's on purpose: it contains open JSON (key
 raw sessions/groups), so those files should be **deleted**, not imported.
 There's no UI to import or detect it; user trying to open
 the file in modal restore will be rejected as an unknown archive (not
-setengah-tertulis).
+half-written).
 
 ---
 
@@ -433,7 +433,7 @@ libsodium real crypto; this path does not use Argon2 because the key is random).
 The ranges below are from **two consecutive executions** — inter-run variation
 ≈ ±10 %:**
 
-| Metrik | Export | Restore |
+| Metric | Export | Restore |
 |---|---|---|
 | Time | **1.34 – 1.51 s** | **0.62 – 0.77 s** |
 | Puncak heap | **~146–147 MB** | **~146–147 MB** |

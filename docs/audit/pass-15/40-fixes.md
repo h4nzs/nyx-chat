@@ -16,7 +16,7 @@ this attack completely. No product decisions are left behind.
 
 ## Final verdict (2026-12-03): keep QR pins, no KT history API
 
-Referensi Signal (`~/signal/key-transparency-server`,
+Signal reference (`~/signal/key-transparency-server`,
 `tree/transparency/transparency.go`) check: `Tree.Search` always wears
 `t.prefixTree.Search(t.latest.TreeSize, …)` and `latestUpdatePosition`;
 `Consistency.last` only affects proof consistency towards the latest head,

@@ -116,7 +116,7 @@ there is a handler that writes/reads `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/prekey-bundle` | Upload own v2 bundle: `{pqIdentityKey, signedPreKey:{pqKey}, signingKeyV2, signatureV2, encryptedPrivateKeys?, usernameHash?}` — `pqIdentityKey`/`pqKey` = X-Wing 1.216 B, `signatureV2` = ML-DSA-65 atas transkrip bundle; also keeps the server's device copy in sync and, with `usernameHash?` (identifier mentah), writes a key rotation to the KT log (`docs/30` §30.5 WS-A) |
+| POST | `/prekey-bundle` | Upload own v2 bundle: `{pqIdentityKey, signedPreKey:{pqKey}, signingKeyV2, signatureV2, encryptedPrivateKeys?, usernameHash?}` — `pqIdentityKey`/`pqKey` = X-Wing 1.216 B, `signatureV2` = ML-DSA-65 over the bundle transcript; also keeps the server's device copy in sync and, with `usernameHash?` (raw identifier), writes a key rotation to the KT log (`docs/30` §30.5 WS-A) |
 | GET | `/prekey-bundle/:userId` | Fetch a user's bundle (Redis-cached 1h). Default consumes one OTPK atomik; `?otpk=read` returns identity + signed pre-key only (PIR/preview) |
 | POST | `/prekey-bundles` | Batch fetch (≤50 users); consumes one OTPK per device |
 | POST | `/public-keys` | Batch public keys (≤50 users) → `{pqPublicKey, signingKeyV2}` per device |
@@ -247,7 +247,7 @@ The router is only installed when `OHTTP_ENABLED=1` (without it everything is 40
 | POST | `/relay` | Envelope → gateway. **404 `OHTTP_RELAY_EXTERNAL`** if relay is executed by separate process (`OHTTP_RELAY_EXTERNAL=1`, nginx → `:4100/relay`) |
 | POST | `/gateway` | Open envelope, deny targets outside allowlist (`403 OHTTP_TARGET_NOT_ALLOWED` inside envelope), sanitize network headers, pass to loopback. Unknown key id / damaged envelope → `400 OHTTP_INVALID_REQUEST` |
 
-Rate limit 120/menit per IP. Allowlist default: `GET /api/users/search`, `GET /api/keys/prekey-bundle/:id`, `GET /api/pir/:server/manifest`, `POST /api/pir/:server/query`, `POST /api/groups/sync`, `POST /api/keys/kt/search` (batas body 64 KB).
+Rate limit 120/min per IP. Allowlist default: `GET /api/users/search`, `GET /api/keys/prekey-bundle/:id`, `GET /api/pir/:server/manifest`, `POST /api/pir/:server/query`, `POST /api/groups/sync`, `POST /api/keys/kt/search` (body limit 64 KB).
 
 ## pir — `/api/pir` (docs/42, docs/10 §10.19)
 

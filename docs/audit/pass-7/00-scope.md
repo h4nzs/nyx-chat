@@ -1,4 +1,4 @@
-# Pass 7 — Cakupan, metode, batasan
+# Pass 7 — Scope, method, constraints
 
 Date: 2026-11-01. Base: `dd1426be` ("fix(audit): disconnected socket on logout
 device and expand guest id Burner") in `main`, working tree clean.
@@ -16,7 +16,7 @@ Pass 7 prioritizes:
    clients, what is sent to the KT service, and whether verification failure is possible
    write state).
 
-## Metode
+## Method
 
 - KT files are read from outside to inside: storage (`db.ts` → `ktMonitoring`,
 `ktGossip`, `ktConfigPin`) → verification path (`checkBundleAgainstKeyTransparency`)

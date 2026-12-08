@@ -1,4 +1,4 @@
-# Pass 6 — Cakupan, metode, batasan
+# Pass 6 — Scope, method, constraints
 
 Date: 2026-11-01. Base: `537c432b` + unfinished **working tree** changes
 committed (fix pass 5 for N5-02/N5-03/N5-04).
@@ -15,7 +15,7 @@ Pass 6 does not repeat findings already covered, and prioritizes:
    the biggest consequence if it's wrong and the only auth file that hasn't been
 never read it in full.
 
-## Metode
+## Method
 
 - `auth.ts` reads **full** (1875 lines, not grep), then every gate
   matched with the helper it calls (`sessionUtils`, `refreshReplay`,
@@ -25,15 +25,15 @@ never read it in full.
   repeats: token is revoked but socket remains alive.
 - The five most risky "Verified-OK" claims are re-examined: refresh + rotation
   replay classification, recovery signature, linking flow, WebAuthn UV,
-  identitas PoW.
+  PoW identity.
 
 ## Which is executed on this pass
 
 | Check | Results |
 |---|---|
-| `npx tsc --noEmit` (server) | lihat `10-delta.md` §E |
-| `npx tsc --noEmit` (web, termasuk working-tree fix SPQR) | lihat `10-delta.md` §E |
-| `npx oxlint server/src web/src` | lihat `10-delta.md` §E |
+| `npx tsc --noEmit` (server) | see `10-delta.md` §E |
+| `npx tsc --noEmit` (web, including the SPQR working-tree fix) | see `10-delta.md` §E |
+| `npx oxlint server/src web/src` | see `10-delta.md` §E |
 | `pnpm --filter nyx-server run test` | lihat `10-delta.md` §E |
 | `vitest run` 6 SPQR file (after modified working-tree test) | see `10-delta.md` §E |
 

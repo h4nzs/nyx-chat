@@ -46,7 +46,7 @@ which can be reused (and I have challenged it myself), then the remaining risks.
   (`auth.ts:1338-1360`) — typos don't waste links. `complete`
   intentionally not publishing sessions; client via `/login` (one session line).
 - The private key remains client generated & encrypted; the server only stores the bundle
-  terenkripsi.
+  encrypted.
 
 ## 4. WebAuthn — OK
 

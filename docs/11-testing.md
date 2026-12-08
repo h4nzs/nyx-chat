@@ -77,7 +77,7 @@ closing gate `docs/30` §30.11 item (4) "fuzz road ≥1 hour without crash":
 pnpm --filter nyx-web run fuzz:parsers             # 50k iterasi/target
 NYX_FUZZ_SECONDS=3600 pnpm --filter nyx-web run fuzz:parsers:hour
 
-# Sidecar (Rust): bingkai `[opcode][len:u32 BE][payload]` + HELLO, termasuk
+# Sidecar (Rust): frames `[opcode][len:u32 BE][payload]` + HELLO, including
 # differential test against the second reference implementation.
 cd server/transport-sidecar && cargo test        # 20k iterations (CI entry)
 NYX_FUZZ_SECONDS=3600 cargo run --release --bin fuzz-framing
@@ -276,7 +276,7 @@ pnpm run test:e2e:core
 node e2e/verify-required-tests.mjs --project chromium --core
 ```
 
-Tiga pemeriksaan per project:
+Three checks per project:
 
 - `minTotal` — number of collected tests does not shrink (missing spec, `testIgnore`
   new, or config that narrows the suite).
@@ -326,7 +326,7 @@ skip the project.
 | `alerts` | — | `promtool check config`/`check rules`/`test rules` over 49 rules (`SKIP_LIVE=1`) |
 | `drills` (**scheduled**, `.github/workflows/drills.yml`) | — | Monday 04:00 UTC + `workflow_dispatch`: all three drills in one place — promtool (`SKIP_LIVE=1`), KT v2 11-step restore, and **client restore** (`.nyxbak` on top of a real Postgres dump: seed → `pg_dump` → temporary `initdb` cluster → `pg_restore` → production SQLite store via driver `node:sqlite`). Reason scheduled: recoverability depends on scripts/keys/configuration changing without the PR calling it, and `client-restore` never runs per-PR |
 | `nightly` (**scheduled**, `.github/workflows/nightly.yml`) | Firefox + WebKit (smoke production build), Chromium (a11y) | 02:00 UTC daily: 1 hour web fuzz (`fuzz:parsers:hour`), 1 hour sidecar framing fuzz (`NYX_FUZZ_SECONDS=3600`), k6 100 VU in ephemeral stack (Postgres+Redis service; **composing message**), smoke `auth`+`settings` in Firefox/WebKit via `playwright.browsers.config.ts` (`vite build` + `vite preview`; avoid bugs COEP Worker ESM dev WebKit), `a11y.spec.ts`, and contract test HTTP (`httpContract.test.ts`) |
-| `dr-oracle` | — | oracle Go: `build`/`vet`/`test` + gate drift vektor (`go run . -check`) + `x3dhOracleVectors.test.ts` + `x3dhOracleInterop.test.ts` |
+| `dr-oracle` | — | oracle Go: `build`/`vet`/`test` + vector drift gate (`go run . -check`) + `x3dhOracleVectors.test.ts` + `x3dhOracleInterop.test.ts` |
 
 Long fuzz (≥1 hour) and k6 **no** per-PR runs; both are executed
 **nightly** (`.github/workflows/nightly.yml`, 02:00 UTC) and can still be done manually
@@ -399,7 +399,7 @@ This section answers *why* a path has not been tested; `docs/41` answered
 1. Import the shared helpers from `./helpers/registration` instead of copying the
    onboarding chain (`registerUser`, `registerUserViaBiometric`).
 2. Add the `WebTransport` guard at test start if the flow needs realtime — and
-   SELALU pakai `navigateToAppOrigin: true`:
+   ALWAYS use `navigateToAppOrigin: true`:
 
 ```ts
 import { supportsWebTransport } from './helpers/registration';

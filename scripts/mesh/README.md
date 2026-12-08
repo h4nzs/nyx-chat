@@ -43,7 +43,7 @@ Existing keys are not overwritten: `--keys` reuses them
 Deleting that file = creating a new WG identity for that host (all peers
 must be resurrected).
 
-## Pasang (manual, per host)
+## Install (manual, per host)
 
 ```bash
 install -m 600 wg0.conf /etc/wireguard/wg0.conf
@@ -81,7 +81,7 @@ timer with rollback.
 ```bash
 shellcheck scripts/mesh/gen.sh
 bash scripts/mesh/gen.sh --out /tmp/mesh
-unshare -rn sh -c 'nft -c -f /tmp/mesh/core/nyx.nft'   # butuh CAP_NET_ADMIN
+unshare -rn sh -c 'nft -c -f /tmp/mesh/core/nyx.nft'   # needs CAP_NET_ADMIN
 ```
 
 `nft -c` requires root/CAP_NET_ADMIN privileges; `unshare -rn` gives the network namespace

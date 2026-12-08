@@ -1,4 +1,4 @@
-# Pass 8 — Cakupan, metode, batasan
+# Pass 8 — Scope, method, constraints
 
 Date: 2026-11-02. Base: `dd1426be` **plus pending working tree changes
 committed** (fix for N7-01…N7-04 from pass 7). Pass reports 1–7 read more
@@ -13,10 +13,10 @@ Pass 8 prioritizes:
 3. **special focus: client state** — what is actually stored, what is
    is actually called, and does fix pass 7 work at runtime.
 
-## Metode
+## Method
 
 - `git diff` is read first; each fix is ​​mapped to its path
-  (`defaultFetchProof` → rute → gateway → limiter; `saveKtState` →
+  (`defaultFetchProof` → route → gateway → limiter; `saveKtState` →
   `ktSearchKeyRowId` → libsodium; logout → `clearKtStates`/`clearKtConfigPin`).
 - For library calls, **not type read**: `crypto_kdf_derive_from_key`
   executed with the same package and version (`libsodium-wrappers@^0.8.4`,

@@ -67,7 +67,7 @@ locked test because using 0x06 will break the client ACK path.
 `packages/shared` (not read from there). Comments mention synchronization
 manual; there is no cross-language test comparing the two. Not a finding
 (AGENTS.md documents it as a contract), but this is the drift point
-tak terdeteksi otomatis.
+not detected automatically.
 
 ## 5. Local certificate — OK, and silent fallback reason closed
 

@@ -56,7 +56,7 @@ Stored encrypted private-key bundle (IndexedDB `kvStore.nyx_encrypted_keys`):
 - **Own-message decryption:** self messages first try the stored `mk` with `crypto_secretbox_xchacha20poly1305_open_easy`; failure falls back to the DR path (multi-device). If an own message ultimately fails, it is marked `waiting_for_key` (retryable) — never an error bubble.
 - **x3dh-until-confirmed (2026-10-05):** the initiator attaches the `x3dh` handshake to **every** message until the first incoming reply decrypts under the current session (`peerSessionConfirmed` in the DR state, maintained client-side — see `web/src/lib/drProtocol.ts`). A lost/expired first message no longer wedges the conversation: the peer can derive from any later message (derivation is deterministic, so re-derive re-syncs to the same chain). The sealed payload also carries `ackKem` (the sender's current `KEMr`), authenticated by the AEAD; the peer records it as `peerAckedKem` and **omits the 1120-byte KEM `ct`** from subsequent headers once the ack matches its current chain. A new chain whose header lacks `ct` is rejected **before any state mutation** (`Missing ratchet key material`) and falls into the archived-session fallback. Recovery for a receiver that lost its state mid-conversation remains `PROTOCOL_RESET` (the confirmed sender no longer re-sends the handshake).
 
-### 4.5.1 Ratchet v2 (braid SPQR) — jalur versi paralel (2026-10-14)
+### 4.5.1 Ratchet v2 (braid SPQR) — parallel-version path (2026-10-14)
 
 The **v1 path above remains frozen and remains the only default**. v2 is on
 side by side (`docs/33` §33.10) and only used if **peer proves** can read

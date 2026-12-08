@@ -194,8 +194,8 @@ so that this situation is unforgettable.
 
 Linux desktop without Touch ID/Windows Hello **and** without security key is not possible
 runs the WebAuthn ceremony — not because the policy says no, but because it doesn't
-there is an authenticator that can be called. For devices like this there is a path
-tersendiri:
+there is an authenticator that can be called. For devices like this there is a separate
+path:
 
 ```bash
 ABUSE_ATTESTATION_ALLOW_UNATTESTED=on

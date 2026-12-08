@@ -28,7 +28,7 @@ may appear at intersection point X — if used elsewhere, the idea is lost.
 
 ## Konstruksi
 
-- Font: **Fraunces** (SIL OFL 1.1), instans variabel `wght 800`, `opsz 40`,
+- Font: **Fraunces** (SIL OFL 1.1), variable instance `wght 800`, `opsz 40`,
 `letter-spacing -0.02em`. All glyphs are **outlined** — nothing
   `<text>` as well as font dependencies in the final file.
 - Wordmark scale: `upem 2000`, `cap-height 1400`, drawn on `font-size 200`
@@ -88,10 +88,10 @@ the main form, not the exception.
   contrast this serif against the sans-serif icons in the same category.
 - Place wordmarks on top of photos or gradients without support.
 
-## Regenerasi
+## Regeneration
 
 ```bash
-# SVG (butuh fontTools + woff2_decompress)
+# SVG (needs fontTools + woff2_decompress)
 python3 design/logo/build_kit.py
 
 # rasters from SVG

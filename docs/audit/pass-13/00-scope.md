@@ -1,4 +1,4 @@
-# Pass 13 — cakupan, metode, batasan
+# Pass 13 — Scope, method, constraints
 
 Date: 2026-12-03. Base: `ed5bba8a` (brand wordmark) — last 12 pass
 2026-11-03 (`docs/audit/pass-12`), so there is ~1 month of unaudited commits.
@@ -25,7 +25,7 @@ another directory.
 `docs/12-api-reference.md`, `docs/14-auth-identity.md` (device linking section).
 - i18n: `web/public/locales/{en,es,id,pt-BR}/{auth,settings}.json`.
 
-## Metode / sudut pandang
+## Method / viewpoint
 
 **honest-but-curious server attacker / malicious server** angle: what could be
 spoofed on the old client → relay → server → device path. Focus on

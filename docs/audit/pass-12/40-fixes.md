@@ -1,4 +1,4 @@
-# Pass 12 — Perbaikan
+# Pass 12 — Fixes
 
 Two pass 12 finds (`20-findings.md`), both closed here. No findings
 reopened passes 1–11.
@@ -27,17 +27,17 @@ written operators, not asymptomatic mis-sets. What was deleted was
 
 **Test** (`server/tests/ohttp.test.ts`):
 
-- `addressOf('203.0.113.9', { trustedProxies: ['10.0.0.0/'] })` → alamat soket
-(not header); same for `fd00::/` with peer `fd00::5`.
-- `addressOf('172.18.0.5', { trustedProxies: ['172.16.0.0/8/8'] })` → alamat soket.
-- `addressOf('172.18.0.5', { trustedProxies: ['0.0.0.0/0'] })` → header (kontrol:
+- `addressOf('203.0.113.9', { trustedProxies: ['10.0.0.0/'] })` → socket address
+  (not the header); same for `fd00::/` with peer `fd00::5`.
+- `addressOf('172.18.0.5', { trustedProxies: ['172.16.0.0/8/8'] })` → socket address.
+- `addressOf('172.18.0.5', { trustedProxies: ['0.0.0.0/0'] })` → header (control:
 explicit `/0` is still respected).
 - `invalidTrustedProxyReason` gives reasons for `10.0.0.0/`, `fd00::/`,
   `10.0.0.0/8/8`, `10.0.0.0/eight`; `0.0.0.0/0` remains `null`.
 
 **Documentation.** `docs/10` §10.18 mentions the forms now rejected and the reasons
 `/0`; `docs/34` corrected the "IPv4 CIDR supported" claim to IPv4/IPv6+
-fail-closed; `CHANGELOG.md` menambah entri pass 12.
+fail-closed; `CHANGELOG.md` adds a pass 12 entry.
 
 **Impact.** Docker profiles that forgot to write prefix numbers now get
 start warning and that entry doesn't match anything (untrusted hop →

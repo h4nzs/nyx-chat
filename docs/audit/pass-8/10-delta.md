@@ -18,7 +18,7 @@ untouched: all OHTTP traffic shares one rate-limit loopback bucket
 one session (N8-03). N7-01 is only **partial**: the server still knows the account → hash.
 The F-13 is finally covered (`pnpm audit --prod` clear).
 
-## A. Diperbaiki / diverifikasi
+## A. Fixed / verified
 
 | ID | Klaim | Bukti | Verdict |
 |---|---|---|---|

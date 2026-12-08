@@ -1,4 +1,4 @@
-#40 — One-Time History Archive for Link Yield Devices
+# 40 — One-Time History Archive for Link Yield Devices
 
 > **Archive (2026-11-16).** Phases 0–2 have landed and this document **is not a plan
 > active**; a follow-up phase was not scheduled. The single version policy is in place
@@ -35,7 +35,7 @@
 ## 40.1 Problems
 
 Device link (`/link`, 2026-10-18) creates **new identity**: new device
-memanggil `registerAndGenerateKeys(password)` sendiri (`web/src/pages/LinkDevicePage.tsx`),
+calls `registerAndGenerateKeys(password)` itself (`web/src/pages/LinkDevicePage.tsx`),
 then `POST /api/auth/link/claim` sends the device's **public key** to
 old device. The server creates a new row `Device` and publishes a KT entry.
 
@@ -187,7 +187,7 @@ directly `none` and no delay.
 | Frame length | Existing 1024 B padding (total size hides length per message) |
 | Salt headers | 16 random bytes (not used by `K` line; written anyway so header is valid) |
 | `scramble` | `true` — frames of the same type are not arranged according to social structure |
-| `digest` | BLAKE2b-256 atas byte arsip final, hex 64 |
+| `digest` | BLAKE2b-256 over the final archive bytes, hex 64 |
 | Key wrapper | `pq_box_seal_v2(JSON{v:1, k:b64, n:<jumlah pesan>, d:<ISO>}, pqPublicKey_new)` → envelope `NYS2` |
 | Sign "this is not .nyxbak" | Each chunk carries `k: "history"` **inside plaintext AEAD** (see below) |
 
@@ -200,7 +200,7 @@ Add field `k` in chunk object:
 - does not change layout, version, or AAD,
 - gives two explicit objections that are easy to test:
   - `BackupRestoreModal` rejects history archive: *"this archive is a device history archive, not a backup — open from link flow"*,
-  - impor riwayat menolak `.nyxbak` biasa.
+  - history import rejects a regular `.nyxbak`.
 
 Rejected alternative: new magic (`NYXH`) — forces a second parse path to
 the same benefits, and `docs/31` intentionally keeps one implementation.
@@ -230,7 +230,7 @@ enter `writeTables` restore — marker `k` is the runtime fence for it.
 enumerable ids and no "is this id mine" check can
 typo.
 
-### Otorisasi unggah
+### Upload authorization
 
 `presign`/`ready`/`abort` (old device) checks:
 
@@ -254,8 +254,8 @@ when changing HP. Cut size limit: **25 MB** until account is verified
 
 | Key | Contents | TTL |
 |---|---|---|
-| `link_history_presign:<deviceId>` | `{size, at}` | 10 menit |
-| `link_history:<deviceId>` | `{size, digest, sealedKey, records, signature, signingKeyV2, at}` | 30 menit |
+| `link_history_presign:<deviceId>` | `{size, at}` | 10 minutes |
+| `link_history:<deviceId>` | `{size, digest, sealedKey, records, signature, signingKeyV2, at}` | 30 minutes |
 
 `ready` is only valid if there is a presign with `size` that is **the same** (catches bug
 client: presign 4 MB then PUT 40 MB), `digest` matches `^[0-9a-f]{64}$`, and
@@ -283,7 +283,7 @@ try restoring it as a backup.
 Same pattern as `backupObject.ts`: deterministic, no `userId`/
 `deviceId` is in the object name, and without it the server secret cannot be derived.
 
-### Kuota & rate limit
+### Quota & rate limit
 
 - Size limit = existing tier quota (`backupSizeLimit`: 100 MB FREE /
   500 MB SUBSCRIBER), cut to **25 MB** for unverified accounts
@@ -307,7 +307,7 @@ berpengaruh.
 `BACKUP_KEY_SECRET` is reused as an HMAC secret (already a pattern; rotation
 makes old archives undiscoverable — just like backups).
 
-### Metrik — LANDED 2026-10-30
+### Metrics — LANDED 2026-10-30
 
 `nyx_link_history_ops_total{op,result}` (`server/src/utils/metrics.ts` →
 `LINK_HISTORY_OPS`), without identity label (WS-G rule; `deviceId` UUID form
@@ -394,7 +394,7 @@ delete some media then link the device again" and exporter calls
    used to prevent clients from saving copies of quota constants; if that endpoint
    unreachable, the presign server remains the last enforcer.
 
-### Biaya on-device (diukur 2026-10-30)
+### On-device cost (measured 2026-10-30)
 
 `web/src/lib/linkHistoryBench.ts` (`pnpm --filter nyx-web run bench:linkhistory`,
 same pattern as `backupBench`) on a 10,000 message fixture (160 B contents,
@@ -430,7 +430,7 @@ New module `web/src/lib/linkHistoryImport.ts`:
    password again because the vault was just opened by `login()`).
 5. `parseBackupArchive(bytes, K)` → per chunk `readBackupChunk` → **required**
    `k === 'history'`; then write **per batch 250** via existing writer:
-   - `messages` → `shadowVault.upsertMessages(batch)` (menyegel ulang `content`
+   - `messages` → `shadowVault.upsertMessages(batch)` (re-sealing `content`
 with **new** vault key, filling `orderBucketMs`, and filter "Shield"
      create idempotent repetition),
    - `conversations` → `shadowVault.saveConversation(conv)`,
@@ -461,7 +461,7 @@ enter the vault; failure → `markHistoryImportPending()` (boolean plaintext in
 
 ---
 
-## 40.9 Matriks kegagalan
+## 40.9 Failure matrix
 
 | Kejadian | Perilaku |
 |---|---|
@@ -512,11 +512,11 @@ displayed.
 **Current model — secret in URL fragment + MAC:**
 
 - Legacy devices create a 256-bit secret `s` per QR and put it in
-  **fragmen** tautan (`/link?t=… #s=…`, `web/src/lib/deviceLinkTag.ts`).
+  **fragment** of the link (`/link?t=… #s=…`, `web/src/lib/deviceLinkTag.ts`).
 The fragment never joins the HTTP request, so the server never sees `s`.
 - The new device reads `s` from the fragment (scan result or link
-  pasted), then send `tag = keyed-BLAKE2b(s, transkrip)` to `claim`.
-  Transkrip = domain + versi + token QR + `pqPublicKey` + `signingKeyV2`;
+  pasted), then send `tag = keyed-BLAKE2b(s, transcript)` to `claim`.
+  Transcript = domain + version + QR token + `pqPublicKey` + `signingKeyV2`;
 all bytes are counted canonical.
 - Legacy devices verify tags with that token's `s` **before**
   approve; approve button is locked and `sendHistoryArchive` recalculates tags
@@ -538,7 +538,7 @@ all bytes are counted canonical.
   that password. This mechanism covers archive theft, not replaces it
   server-honest-but-curious assumption on password path.
 - [SEC 2026-12-03] Proof of filing now EXISTS: legacy device
-  menandatangani manifest `domain‖versi‖deviceId penerima‖size‖records‖digest`
+  signs the manifest `domain‖version‖recipient deviceId‖size‖records‖digest`
 with the ML-DSA-65 identity key (`PQ_V2_DOMAINS.HISTORY`), and a new device
   verify it BEFORE opening `sealedKey` or writing a single line
   (`web/src/lib/historyArchiveSignature.ts`). The server must match
@@ -642,7 +642,7 @@ The state is bound to a private key that does not move.
   clamp TTL).
 - `server/src/routes/linkHistory.ts` (7 endpoints, including `abort` and `limits`) installed in
   `app.ts` behind `LINK_HISTORY_ENABLED`.
-- `web/src/lib/linkHistoryClient.ts` (REST + seal/open + unggah/unduh),
+- `web/src/lib/linkHistoryClient.ts` (REST + seal/open + upload/download),
 `linkHistoryExport.ts`/`linkHistoryImport.ts` with stage 1 table.
 - `LinkDeviceModal` (tick + upload progress) and `importing` phase in
   `LinkDevicePage`; i18n key in **4 languages** (`en/es/id/pt-BR`).
@@ -691,7 +691,7 @@ uploaded → new device reads it with new identity vault key →
 (`bench:linkhistory`), figure noted in §40.7.
 - Pagination `seq` after import — **LANDED**: `olderPageCursor`
   (`web/src/utils/messageOrder.ts`) is used `loadPreviousMessages`,
-  dikunci `web/src/lib/__tests__/linkHistoryPagination.test.ts`.
+  locked by `web/src/lib/__tests__/linkHistoryPagination.test.ts`.
 - **NOT:** e2e group message after link (§40.13 point 1). Not because of the code
   declared correct, but because there has been no valid run: E2E on this machine
   must be run against a local API (`docs/11` §11.2 — `VITE_API_URL` absolute
@@ -724,7 +724,7 @@ uploaded → new device reads it with new identity vault key →
    same. `olderPageCursor` (`web/src/utils/messageOrder.ts`) selects `seq` message
    **oldest** owned (fallback `createdAt` only for legacy lines) and
    `loadPreviousMessages` sends it as `?before=<seq>`; test
-   `web/src/lib/__tests__/linkHistoryPagination.test.ts` mengimpor arsip nyata
+   `web/src/lib/__tests__/linkHistoryPagination.test.ts` imports a real archive
 then paginates 60 more messages: no duplicates, no skips,
    stops when `nextCursor` is null.
 3. **Contact.** Is `pushContactBundle()` after import enough, or bundle in

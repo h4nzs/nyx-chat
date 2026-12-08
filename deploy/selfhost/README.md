@@ -6,7 +6,7 @@ This deployment uses **systemd user units**. PM2 is not used.
 - State runtime: `~/nyx-selfhost` (KT v2, Grafana, Prometheus, env, sertifikat).
 - Secrets and data **don't** enter git.
 
-## Prasyarat
+## Prerequisites
 
 - Arch Linux, users with active linger.
 - System packages: `postgresql`, `valkey`, `cloudflared`, `nginx`, `nodejs`, `pnpm`, `rust`, `go`, `age`, `rclone`.
@@ -43,7 +43,7 @@ direct relay **always loopback**, and correct value for
 `OHTTP_TRUSTED_PROXIES` in `~/nyx-selfhost/ohttp/relay.env` (and `server/.env`)
 is **blank** — the default is to trust only `127.0.0.1`/`::1`.
 
-| Profil | `OHTTP_TRUSTED_PROXIES` | Alasan |
+| Profile | `OHTTP_TRUSTED_PROXIES` | Reason |
 |---|---|---|
 | `selfhost` (this machine) | *(blank)* | nginx → relay via loopback |
 | `docker` (`SELFHOST_PROFILE=docker`) | `172.16.0.0/12` (or nginx IP) | nginx container → relay via container network |
@@ -55,7 +55,7 @@ than empty — per-client tag missing without error.
 Which must be on the nginx side (already brought `ops/nginx/nyx.conf`, don't edit it in
 `~/nyx-selfhost`):
 
-- `set_real_ip_from 127.0.0.1; set_real_ip_from ::1;` — cloudflared menyambung
+- `set_real_ip_from 127.0.0.1; set_real_ip_from ::1;` — cloudflared connects
 from loopback (nginx listen `127.0.0.1:3000`), so without this `$remote_addr`
 fixed `127.0.0.1` for all visitors;
 - `proxy_set_header CF-Connecting-IP $remote_addr;` in the relay block and `/api`
@@ -93,7 +93,7 @@ age-keygen -y ~/.config/nyx-backup/age-identity > ~/.config/nyx-backup/age.pub
 Save `age-identity` **outside this machine** (password manager + offline media). Without it
 the bundle cannot be opened. The public key may be on the machine.
 
-Jalankan:
+Run:
 
 ```bash
 bash deploy/selfhost/scripts/backup.sh
@@ -101,15 +101,16 @@ systemctl --user enable --now nyx-backup.timer   # harian 03:30
 ```
 
 Bundle contents: `pg_dump -Fc`, KT v2 (`db`, `snapshots`, `auditor-state.json`, config,
-`auditor.key`), env server/web/OHTTP/PIR/Grafana/ntfy/exporter, sertifikat sidecar,
-roots attestation, unit terpasang, meta commit/versi, manifes R2.
+`auditor.key`), the server/web/OHTTP/PIR/Grafana/ntfy/exporter env files, the
+sidecar certificate, attestation roots, installed units, commit/version metadata,
+the R2 manifest.
 
 Upload using credentials `R2_*` from `server/.env` to bucket `R2_BUCKET_NAME`
 prefix `nyx-backups/`. Override bucket with `NYX_BACKUP_R2_BUCKET`.
 
 Optional configuration:
 
-| Variabel | Default |
+| Variable | Default |
 |---|---|
 | `NYX_BACKUP_DIR` | `~/nyx-backups` |
 | `NYX_BACKUP_RECIPIENT_FILE` | `~/.config/nyx-backup/age.pub` |

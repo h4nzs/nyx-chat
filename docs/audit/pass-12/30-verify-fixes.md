@@ -62,19 +62,19 @@ not tested: gateway URL of the form `http://[::1]:4000/...` — `hostname` in
 The 128-bit comparison is correct and the probe confirms:
 
 ```
-v6 cidr fd00::/8            -> fd00::5      (header dipakai)
-v6 cidr fe80::/10           -> fe80::1      (header dipakai)
-fd00::/129                  -> dilaporkan "prefix /129 tidak sah untuk IPv6"
-172.16.0.0/33               -> dilaporkan "… IPv4 (0–32)"
+v6 cidr fd00::/8            -> fd00::5      (header used)
+v6 cidr fe80::/10           -> fe80::1      (header used)
+fd00::/129                  -> reported as "prefix /129 tidak sah untuk IPv6"
+172.16.0.0/33               -> reported as "… IPv4 (0–32)"
 ```
 
 But the new validator has a hole that makes the claim “entry cannot be parsed
 reported" is not entirely true:
 
 ```
-invalidTrustedProxyReason('10.0.0.0/')  -> null   (dianggap sah)
-invalidTrustedProxyReason('fd00::/')    -> null   (dianggap sah)
-ohttpClientAddress(..., ['10.0.0.0/'])  -> memakai CF-Connecting-IP
+invalidTrustedProxyReason('10.0.0.0/')  -> null   (treated as valid)
+invalidTrustedProxyReason('fd00::/')    -> null   (treated as valid)
+ohttpClientAddress(..., ['10.0.0.0/'])  -> uses CF-Connecting-IP
 ```
 
 `Number('') === 0`, and `proxyMatches` return `true` for prefix `0`.
@@ -100,8 +100,8 @@ results").
    `verifyMonitor` success (`ktBundleProof.ts:720,863-882`). Nothing
    writing state in the early return path.
 3. **OHTTP allowlist remains narrow** — persist. `routes/ohttp.ts` wears
-   `config.allowlist` for dispatch, and 24/24 test (including "target outside
-   allowlist dijawab 403 terenkripsi") lulus.
+   `config.allowlist` for dispatch, and 24/24 test (including "a target outside the
+   allowlist is answered with an encrypted 403") pass.
 4. **Guard capability admin fail-closed** — bertahan.
 `server/src/utils/adminCapability.ts:38-46` returns `false` for the hash
    NULL/empty, and `requireAdminCapability` use timing-safe comparisons

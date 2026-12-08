@@ -1,4 +1,4 @@
-#03 — Security Review by Layer
+# 03 — Security Review by Layer
 
 Rules: each finding calls `file:line` and the code path. The ones I can't confirm are labeled **UNVERIFIED**.
 
@@ -83,7 +83,7 @@ ZXQ PH0Q `:818` (`catch (e)` without body). There are no errors, but the variabl
 
 ### F-13 — Advisories dependensi — **Low / High**
 
-`pnpm audit --prod`: **3** (1 moderate, 2 low). `qs` moderate (`server>express`, patched ≥6.16.1 — perlu bump Express/lockfile), `i18next-http-backend` 2× low (`web`, `marketing`, patched ≥4.0.4).
+`pnpm audit --prod`: **3** (1 moderate, 2 low). `qs` moderate (`server>express`, patched ≥6.16.1 — needs an Express/lockfile bump), `i18next-http-backend` 2× low (`web`, `marketing`, patched ≥4.0.4).
 
 ## 3.3 What I checked and **didn't** find any problems
 

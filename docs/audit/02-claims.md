@@ -1,4 +1,4 @@
-#02 — Claims Audit (README/docs vs code)
+# 02 — Claims Audit (README/docs vs code)
 
 Each row = claim the repo created, then verification status. `VERIFIED` only when I read the code path itself.
 

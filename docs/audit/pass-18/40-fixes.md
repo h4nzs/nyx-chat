@@ -1,4 +1,4 @@
-# Pass 18 — Perbaikan
+# Pass 18 — Fixes
 
 Follow-up three open items pass 17. No compatibility changes
 legacy: client & server changed together (greenfield).
@@ -70,7 +70,7 @@ existence of conversation. The "UUID as capability" option is rejected.
   new recipients/members **before** the event is sent, closing the 404 race on
   first fetch after `conversation:new`/`chat:message`.
 
-**Bukti:** `tests/conversationParticipants.test.ts` 14/14 (tiga bukti, gate
+**Proof:** `tests/conversationParticipants.test.ts` 14/14 (three proofs, gate
 group vs kicked, gate 1:1, batch filter, anti N+1); `tests/deliveryTokens.test.ts`
 updated to new guard shape; server suite 891 tests (887 passes, 4 skips,
 0 failed); tsc server & web 0 errors; oxlint 0 errors (4 warnings long

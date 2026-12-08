@@ -1,4 +1,4 @@
-#29 — Comparative Analysis of NYX vs Signal (and what we can adopt)
+# 29 — Comparative Analysis of NYX vs Signal (and what we can adopt)
 
 > **Archive (2026-11-16).** This document is **not an active plan**. Almost all
 > the content has been implemented, canceled as non-goal, or absorbed into the document
@@ -17,14 +17,14 @@
 >
 > Status claims in this document are verified from code/files, not from memory:
 > reference list is at the end of each changing section. Which can't
-> diverifikasi ditandai eksplisit.
+> verified is marked explicitly.
 >
 > **Many items that used to be "gaps" have been completed** (full KT, SPQR, backup
 > frames, capability negotiations, calls). A summary of the changes is in §1.1.
 
 ---
 
-## 1. Ringkasan eksekutif
+## 1. Executive summary
 
 1. **NYX core crypto is on par or above Signal on several axes.** PQX3DH
    (X25519 + ML-KEM-768/X-Wing) mandatory, DR hybrid, **braid SPQR PQ (FS+PCS)
@@ -85,7 +85,7 @@ with hax/F* and ProVerif), thousands of tests, external audits, native clients i
 | Local storage | SQLite on OPFS — **sealed structure & sensitive content `ENC1:`**, two-layer order | SQLCipher (entire DB) + encrypted FTS5 |
 | Key verification | **KT** (Merkle log, monitor, auditor, gossip) + pin + safety number manual + gate send when `mismatch` | Key transparency (Merkle log + monitor/auditor), no mandatory safety number |
 | User search | hash identifier (Argon2id) → OPRF → PIR two servers (XOR) via OHTTP; without social graph | SGX/Icelake PSI over telephone number; username links |
-| Lisensi | AGPL-3.0 | AGPL-3.0(-only) — termasuk SPQR & key-transparency-server |
+| License | AGPL-3.0 | AGPL-3.0(-only) — including SPQR & key-transparency-server |
 
 NYX scale (measured 2026-10-28): **1,664 commits**, 2 human contributors (+1
 bot), v3.0.0, 2,722 indexed files, 128 web test files, 86 files / 693 server
@@ -118,7 +118,7 @@ Verdict: **NYX+** = NYX is clearly better · **≈** = parity · **SIG+** = Sign
 | 14 | Media/attachments | R2 presigned + secretstream, deleteAt, size limit per tier | CDN + `media` crate (controlled thumbnail/transcode) | **≈** |
 | 15 | Calls | WebRTC P2P; signaling via **relay token** (not userId); primary coturn → Cloudflare → STUN operator → 503 | RingRTC, call links, blinded signaling, SFU-less multi-party | **SIG+** (feature); NYX privacy mechanism is now equal direction |
 | 16 | Push | VAPID, generic body, sealed per-device payload ≤3 KB | push without content + native NSE/notification extension | ≈ for web, **SIG+** for mobile |
-| 17 | Anti-spam | PoW (client-mined, server-verified), Turnstile, attestation WebAuthn, heuristik per-ASN, tier sandbox/VIP, rate limit Lua atomik | spam-filter ML, rate-limit challenge, registration fraud analytics | **≈** (filosofi beda) |
+| 17 | Anti-spam | PoW (client-mined, server-verified), Turnstile, attestation WebAuthn, per-ASN heuristics, sandbox/VIP tiers, atomic Lua rate limit | spam-filter ML, rate-limit challenge, registration fraud analytics | **≈** (different philosophy) |
 | 18 | Panic/deniability | panic password + nuke wipe | none | **NYX+** |
 | 19 | Burner/ephemeral | burner room (guest, PQ-DR, RAM-only) | none | **NYX+** |
 | 20 | Cover traffic | chaff 1000 B/3 s (visibility-aware) + 8 KB padding + jittered dummy message, opt-in | none (Signal rejects this trade-off) | **NYX+** |
@@ -135,8 +135,8 @@ Verdict: **NYX+** = NYX is clearly better · **≈** = parity · **SIG+** = Sign
 **4.1 Identity without PII and blind index memory-hard.**
 `usernameHash` calculated client-side with Argon2id 64 MB/3 iterations
 (`docs/14` §14.1, `web/src/workers/crypto.worker.ts` op `hashUsername`).
-The consequence: the server can't reverse, and **dump DB can't either
-di-dictionary-attack cheap** — different from Signal which puts a hash of the number
+The consequence: the server can't reverse, and **a DB dump can't either,
+a dictionary attack is cheap** — different from Signal which puts a hash of the number
 phone as search key (Signal closes this with enclave + key
 transparency, not at the cost of memory). Since 2026-10-23 search identity
 using **hybrid OPRF index** (`User.oprfIndex`) without breaking the legacy line,
@@ -172,7 +172,7 @@ the “hiding when” dimension, NYX is further along.
 **4.5 Simple and self-hosted.** 1 VPS + pm2 (+ systemd for KT/PIR/OHTTP)
 vs FDB/Dynamo/Scylla fleets. This isn't just cost-effective: it reduces the surface area
 operations reduce the surface of leaks (and create audits by third parties
-realistis).
+realistic).
 
 ---
 
@@ -196,7 +196,7 @@ servers; no one can prove that the fake bundle is directed.
 | Verifier | `packages/keytrans-wasm-v2` (ABI 2) called from `web/src/lib/keyTransparencyV2.ts`; anchor `distinguished` pinned (`ktConfigPin.ts`); ABI verifier 1 removed (`docs/38`) |
 | Pin integration | `ktBundleProof.ts` → `peerIdentityTrust.ts`: verdict `confirmed`/`mismatch`/`unverifiable`/`unavailable`/`unknown-subject`; only `mismatch` (which requires verified proof) blocks send |
 | Monitors | `runKtMonitorOnce` **fail-closed** (state only written after `verifyMonitor` succeeds) + loop in `App.tsx` |
-| Auditor | `server/kt-query/cmd/nyx-kt-auditor` (mode 3, `TreeSize`/`Audit`/`SetAuditorHead`) + varian v2 |
+| Auditor | `server/kt-query/cmd/nyx-kt-auditor` (mode 3, `TreeSize`/`Audit`/`SetAuditorHead`) + the v2 variant |
 | Gossip | `ktGossip.ts`: anchor `(treeSize, root)` in sealed payload (field `ktG`) → `split-view` when two clients see different roots for the same size |
 | Client state | row `KvStore` SQLite `ktMonitoring:`/`ktGossip:`, sealed `ENC1:`, cleared on wipe |
 
@@ -270,7 +270,7 @@ header `{v:2,b:[frames]}` (`web/src/lib/spqrWire.ts`), orkestrasi
 reading). Details: `docs/33` §33.10.
 
 **Signal.** `SparsePostQuantumRatchet` — ratchet ML-KEM **Braid**
-(`src/v1/{chunked,unchunked}`) + erasure coding Reed–Solomon, chain simetris
+(`src/v1/{chunked,unchunked}`) + erasure coding Reed–Solomon, symmetric chain
 for FS, **and formal verification** (hax/F* panic-free, ProVerif FS/PCS).
 
 **What's still different:** NYX uses the same SPQR code (vendored, without patch)
@@ -294,11 +294,11 @@ parallel version path as above.
 > sealed; That invariant is now locked `storage/__tests__/schema.test.ts` (plus
 > negative control). Intentional remainder plaintext: `id` (primary key), index bucket column
 > (`orderBucketMs`, `Conversation.lastMessageAt`), and `offlineQueue.timestamp`
-> (antrean kirim sementara).
+> (temporary send queue).
 
 This means that an attacker holding a browser profile only sees **activity patterns
-to bucket precision of 15 minutes** — not hours per message. The message content still doesn't work
-terbaca.
+to bucket precision of 15 minutes** — not hours per message. The message content still cannot be
+read.
 
 **Signal:** SQLCipher encrypts the entire DB + FTS5 for searching.
 
@@ -315,7 +315,7 @@ simply: clients on networks that block QUIC use WSS):
 | Transport | Client → relay | Relay → client | Code |
 |---|---|---|---|
 | WebTransport (sidecar) | frame `HELLO` (opcode `0x0B`) in stream **bidi** | frame `HELLO` reply, capability slice | `server/transport-sidecar/src/protocol.rs` |
-| WSS (socket.io) | `handshake.auth.capabilities` | event `capabilities`, irisan kapabilitas | `server/src/realtime/gateway.ts` + `utils/transportCapability.ts` |
+| WSS (socket.io) | `handshake.auth.capabilities` | event `capabilities`, capability intersection | `server/src/realtime/gateway.ts` + `utils/transportCapability.ts` |
 
 Rule: client **old** no list = legacy(empty list); deformed form is not
 disconnect; slice calculated client **and** server; name capability lives in
@@ -354,7 +354,7 @@ Rest of the differences: RingRTC, call links, blinded signaling, multi-party wit
 ### 5.8 Anti-abuse & rekayasa
 
 - **Abuse.** Model NYX: PoW client-mined + Turnstile + attestation WebAuthn
-  (tier `hardware` → `isVerified`) + tier sandbox/VIP + heuristik **per-ASN**
+  (tier `hardware` → `isVerified`) + tier sandbox/VIP + **per-ASN** heuristics
 (`server/src/utils/asnLookup.ts`, local prefix table, threshold 100/hour/ASN and
   25/10 minute sybil burst that demands attestation instead of blocking) +
   rate limit Lua atomik. Signal: spam-filter ML + fraud analytics
@@ -393,14 +393,14 @@ vs SGX hash + enclave (adds trust to CPU vendors & supply chain).
    NYX uses the same SPQR crate but does not bring formal proof of it to CI,
    and `docs/36` (external crypto review) have not been executed.
 2. **Multi-device** complete — selected **not** covered by NYX.
-3. **Native ecosystem/client** (iOS/Android push reliability on the web is not possible
-   dijamin).
-4. **Skala & format ter-skema** (protobuf/gRPC) vs opcode biner + TS monolitik.
+3. **Native ecosystem/client** (iOS/Android push reliability on the web cannot be
+   guaranteed).
+4. **Skala & format ter-skema** (protobuf/gRPC) vs binary opcode + monolithic TS.
 5. **Contact discovery SGX** with proven latency & scale (PIR NYX
    default is off, superlinear setup).
 6. **Full-DB encryption lokal** (SQLCipher) + FTS5.
 7. **Calls**: RingRTC, call links, multi-party without SFU.
-8. **Operasi fleet**: KT multi-auditor independen, storage service, dsb.
+8. **Operasi fleet**: independent multi-auditor KT, storage service, dsb.
 
 ---
 
@@ -491,7 +491,7 @@ rebuild not missing" and "Redis dead = skip, not blind rebuild").
 
 ### 8.2 Still open (2026-10-28)
 
-| # | Item | Kenapa / target |
+| # | Item | Why / target |
 |---|---|---|
 | 1 | **External crypto review** (`docs/36`) | The only way to close is "no third party audit"; the package has been prepared |
 | 2 | **KT: interop `cmd/kt-client`** | v2 read cutover completed in code (`KT_QUERY_URL` → v2, `docs/38`); all that remains is the upstream interop |
@@ -538,7 +538,7 @@ anonymous credentials in the repo; bringing it to life means a new design + secu
   ulang.
 - **No formal license review.** AGPL-3.0(-only) vendored Signal repo;
   code adoption *may* be legal but still requires maintainer decisions (attribution,
-  NOTICE, kompatibilitas "or-later" vs "only"). `scripts/check-vendor.sh`
+  NOTICE, "or-later" vs "only" compatibility). `scripts/check-vendor.sh`
 keep pin + NOTICE, not license.
 - **No new performance benchmarks.** CPU/RAM based recommendations (KT, SPQR,
   PIR) has not been remeasured against a 4c/8GB VPS; existing PIR numbers come from

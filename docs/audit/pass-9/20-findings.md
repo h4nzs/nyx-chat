@@ -15,7 +15,7 @@ router.post('/search', ktProofLimiter, async (req, res) => {
 ```
 
 `ktProofLimiter` uses the same tag generator as the other limiters
-(`server/src/middleware/rateLimiter.ts:24`, `:173-175`, `max: 240` per menit),
+(`server/src/middleware/rateLimiter.ts:24`, `:173-175`, `max: 240` per minute),
 that is:
 
 ```ts
@@ -73,7 +73,7 @@ when the client tag is signed relay; now both share one counter.
 
 ---
 
-##N9-02 (Low, medium confidence) — KT pins "none" and "unknown account" are not differentiated
+## N9-02 (Low, medium confidence) — KT pins "none" and "unknown account" are not differentiated
 
 **Concise.** Pins are read and written only when `useAuthStore.getState().user?.id`
 there are:

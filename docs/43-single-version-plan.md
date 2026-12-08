@@ -1,4 +1,4 @@
-#43 — Single Version Plan (greenfield, no user data)
+# 43 — Single Version Plan (greenfield, no user data)
 
 Status: **active** (2026-11-16). Replaces `docs/27`, `docs/30`, `docs/35`
 as the plan source, and replaces `docs/38` as the policy
@@ -11,7 +11,7 @@ needed; The default is **delete**.
 
 ---
 
-## 43.1 Postulat
+## 43.1 Postulates
 
 1. **One version.** One local data version, one protocol format version, one
 at-rest format. No legacy format readers, no dual writers,
@@ -52,14 +52,14 @@ Deletion of files therefore requires rewriting references, not just
 
 ### 43.2.2 Documents moved to archive
 
-| Dok | Tujuan | Alasan |
+| Doc | Purpose | Reason |
 |---|---|---|
 | `29-signal-parity-analysis.md` | `docs/history/` | comparative study; useful as a trail, not as a plan |
 | `40-link-history-archive.md` | `docs/history/` | history notes |
 
 ### 43.2.3 Maintained and organized documents
 
-| Dok | Tindakan |
+| Doc | Action |
 |---|---|
 | `26-group-privacy-blueprint.md` | still; group privacy argument still valid, "do not change" sentence dropped |
 | `28-db-dump-threat-model.md` | still; DB dump threat model still applies |
@@ -113,7 +113,7 @@ and mandatory `chainId` (no non-PQ writers), ratchet only braid v2
 message; old header answered error), and the server no longer reads `KT_SERVER_URL`.
 Green gates: `pnpm --filter @nyx/shared run build`, `tsc --noEmit`
 (web+server), server units 856 pass/0 fail, web unit 1122 pass/0 fail,
-oxlint 0 error per paket, `pnpm run check:status` (8 saklar).
+oxlint 0 errors per package, `pnpm run check:status` (8 switches).
 
 E2E two full turns as §43.8 calls for, both green:
 `PIR_ENABLED=0 ABUSE_REGISTRATION_GUARD=off KT_QUERY_URL= VITE_FORCE_WSS=1 pnpm exec playwright test --project=chromium --grep-invert "WebTransport"` →
@@ -226,7 +226,7 @@ conservation. In an era without user data, the order is reversed:
 2. Any duplicate author paths **removed**; only one format is written.
 3. Each label `format beku` is removed and replaced with a property statement.
 4. Every completed plan document is **deleted**, not saved as
-   "referensi".
+   "reference".
 5. Tests that lock out old behavior are rewritten, not weakened.
 
 ---
@@ -272,7 +272,7 @@ the consequences.
 6. **KT auditor is not on the KT log host.** Auditor on the same host proves
    historical consistency, not independence (`docs/34` §34.6).
 7. **Single process KT log** (LevelDB flock) — systemd, not pm2, and never has been
-   dua instance.
+   two instances.
 8. **Metrics not in `core`.** Exporter keeps loopback; Prometheus center + Grafana
    in host ops, and each host runs an **agent** that remote-writes to it
    (§10.1.2).
@@ -282,7 +282,7 @@ the consequences.
 10. **Public UDP parser not hosted DB/API.** QUIC/TURN internet facing;
     don't put it on a host that holds Postgres or log keys.
 
-### 43.6.3 Tiga tier
+### 43.6.3 Three tiers
 
 | Tiers | Host | Contents | Compromises that must be accepted | Estimated cost |
 |---|---|---|---|---|
@@ -314,8 +314,8 @@ serves the client after `WSS_GATEWAY=relay` + ingress `/socket.io` is redirected
 `:4001`; The default `api` keeps single-process deployments alive. KT units, relays
 OHTTP, and agent **and host ops observability**
 (`nyx-prometheus-central`, `nyx-alertmanager`, `nyx-ntfy-relay`, `nyx-grafana`)
-prepared operator from `ops/systemd/` (`README.md` there load sequence
-pasang).
+prepared operator from `ops/systemd/` (the `README.md` there covers the install
+sequence).
 `docs/10` §10.1.1 contains the link table and its firewall. WireGuard + Config
 nftables per host is generated `scripts/mesh/gen.sh` from `scripts/mesh/hosts.tsv`
 (address/public IP/public port) and `scripts/mesh/links.tsv` (link table) —
@@ -348,9 +348,9 @@ lit tonight:
   who can connect? The Node client also uses the usual `redis://`.
 - **KT HTTP/gRPC plaintext** (`:8089` read, `:8088` write, `:8087` auditor). Safe
   only in loopback or above WG.
-- **PIR plaintext** and flag `PIR_ALLOW_INSECURE_HTTP=1`. Flag is rude (allowing
-  any host); in production it should only light up if all `PIR_SERVERS`
-  menunjuk alamat WG.
+- **PIR plaintext** and flag `PIR_ALLOW_INSECURE_HTTP=1`. The flag is permissive
+  (it allows any host); in production it should only light up if all `PIR_SERVERS`
+  point at a WG address.
 - **Loopback-only metrics exporter.** Multi-host therefore requires Prometheus agent
   per host + remote-write to host ops (§10.1.2), not direct scrape.
 - **Relay OHTTP → gateway API** melewati WG; `OHTTP_GATEWAY_TARGET` non-loopback
@@ -423,8 +423,8 @@ Measured November 16, 2026 from repo (not from memory): **21 spec files, 30 `tes
 and gate `required-tests.json` with `minTotal: 26`.
 
 > **As of 2026-11-30:** 32 spec files (PWA/a11y/PIR/storage has its own config),
-> `minTotal` **33** because `pwa.spec.ts` and separate config suite are ignored
-> utama; `mustPass` 18 (chromium) / 30 (chrome), termasuk panic wipe, burner
+> `minTotal` **33** because `pwa.spec.ts` and the separate config suite are ignored
+> in the main run; `mustPass` 18 (chromium) / 30 (chrome), including panic wipe, burner
 > destroyed-after-reload, client version gate, and chunk boundary errors failed.
 > PR running **core suite** (`web/e2e/core-specs.json`, 18 tests in 15 files)
 > as two parallel shards, not the entire suite. As of 2026-11-27: 28 files
@@ -442,7 +442,7 @@ and gate `required-tests.json` with `minTotal: 26`.
 | `ohttp` | 2 | 2 | `playwright.ohttp.config.ts` (OHTTP hybrid + gate sync Privacy Pass) |
 | `pir` | 1 | 1 | `playwright.pir.config.ts`, job `pir-e2e` in `drills.yml` |
 
-Durasi terukur (run `43692225973`): chromium **19,5 mnt**, chrome **17,2 mnt**;
+Measured duration (run `43692225973`): chromium **19.5 min**, chrome **17.2 min**;
 job budget 40/45 min. This means the suite is already taking up ~50% of the budget without one
 even a new test.
 
@@ -456,8 +456,8 @@ measured; as of 2026-11-24 to 14/17 from 27, as of 2026-11-27 to 15/19 from
 listed tests. Consequences to be aware of: tests outside of `mustPass` are allowed
 changed to skip for an permitted reason — or replaced by another test
 whose title is not checked — without gate failure. In chromium it covers
-`chat`/`transport`/`regression` (memang butuh WebTransport; chromium headless
-don't have), `spqr`/`pqV2`/`ohttp`/`call`/`ktLive` (optional infra), and
+`chat`/`transport`/`regression` (they genuinely need WebTransport; headless chromium
+does not have it), `spqr`/`pqV2`/`ohttp`/`call`/`ktLive` (optional infra), and
 `pqBenchThrottle` (opt-in `NYX_PQ_THROTTLE=1`). Everyone has a valid reason to skip,
 so it's not a violation — but it does mean **guaranteed layer gate 18 of 33
 test** in chromium (chrome: 30 out of 33).
@@ -601,13 +601,13 @@ IndexedDB is not a query engine.
 
 Sumber: [dokumentasi persistensi SQLite-WASM](https://sqlite.org/wasm/doc/trunk/persistence.md)
 (OPFS worker-only, Safari 16.4+, perbedaan `opfs` vs `opfs-sahpool`),
-[PowerSync, Mei 2026](https://powersync.com/blog/sqlite-persistence-on-the-web)
+[PowerSync, May 2026](https://powersync.com/blog/sqlite-persistence-on-the-web)
 (wa-sqlite/SQLocal, SQLCipher doesn't have an official WASM build),
 [Notion](https://www.notion.com/blog/how-we-sped-up-notion-in-the-browser-with-wasm-sqlite)
 (one writer pattern), and [benchmark OPFS](https://opfs.dev/benchmarks)
 (Safari has file-handle problems on some wrappers, not on sqlite-wasm).
 
-### 43.11.3 Keputusan
+### 43.11.3 Decisions
 
 **Use `@sqlite.org/sqlite-wasm` on dedicated worker, VFS `opfs`, encryption
 SQLite3 Multiple Ciphers (sqleet: ChaCha20-Poly1305 + HMAC), random 32 byte key
@@ -638,8 +638,8 @@ Fixed key one: `PRAGMA key = "x'…'"` before the first query.
 > `Setting key failed. Encryption is not supported by the VFS.` Database
 > Encryption must be opened via the registered wrapper
 > `sqlite3mc_vfs_create('opfs', 0)`, namely VFS `multipleciphers-opfs`.
-> The wrapper is what makes the file truly encrypted and the key is wrong
-> ditolak `SQLITE_NOTADB`.
+> The wrapper is what makes the file truly encrypted and a wrong key
+> is rejected with `SQLITE_NOTADB`.
 
 **Never silently fallback to `:memory:`** when OPFS is not available
 (Safari < 16.4, private mode, storage blocked). In-memory DB that appears to work
@@ -676,7 +676,7 @@ which has existed; fixed sealed column `ENC1:` (property, not format — §43.9)
 - `sqlite3.wasm` ±1.3 MB (≈400 KB gzip). Workers load lazy on unlock; PWA
   precache is **required** to load it (`**/*.wasm`) so offline still works — costs
   This is paid once, not per message. Dexie + `dexie-react-hooks` (±50 KB)
-  hilang.
+  are gone.
 - **Safari ITP**: all script-writable storage is deleted after 7 days without
   interaction, and browser quota ±60–80% disk (WebKit
   [kebijakan storage](https://webkit.org/blog/14403/updates-to-storage-policy)).
@@ -754,8 +754,8 @@ not nginx. Manually sync nginx to VPS (docs/10 §10.9).
 write (`mirrorMessageRows`/`mirrorDeleteMessage`/`mirrorDeleteMessages`/
 `mirrorDeleteConversation`/`mirrorClearMessages`; `withStore` returns
 write status). Payload only local id:
-`{type:'messages-changed', conversationId: string|null}`, `null` = cakupan tak
-unknown (delete per ID / clear). The subscribers at `App.tsx` are refreshing
+`{type:'messages-changed', conversationId: string|null}`, `null` = unknown
+scope (delete per ID / clear). The subscribers at `App.tsx` are refreshing
 `loadConversations()` and reloads the currently open conversation message
 (`/chat/<id>` of `window.location`, not Router hook) only when id matches or
 `null`. Proof: `web/src/lib/__tests__/dbBroadcast.test.ts` (3 tests), web suite
@@ -855,7 +855,7 @@ new with the wrong device key. Wipe/panic deletes the vault through
 `clearSqliteMessagesKey`. Proof: `idbKv.test.ts` (3 tests, `fake-indexeddb`) +
 suite storage/backup hijau.
 
-**Bootstrap vault bebas SQLite (2026-11-21).** Menaruh encrypted private keys
+**SQLite-free vault bootstrap (2026-11-21).** Putting encrypted private keys
 and the installation ID in SQLite makes the boot hang: the SQLite key is sealed
 masterSeed, masterSeed comes from encrypted keys, and encrypted keys are in
 in SQLite. Both (and installation ID, a public identifier) move to
@@ -958,9 +958,9 @@ there are no users.
 domain (`DecryptedMessageRecord`, `PqDrSessionRecord`, `ConversationRecord`,
 `ProfileCacheRecord`, `ContactRow`, `KtMonitoringRecord`, `KtConfigRow`, row
 keychain) move from `lib/db.ts` to `lib/storage/types.ts`; `keychainDb` no
-again importing `db` altogether — `clearAllKeys` just cleans up SQLite and
-appStorage table, `closeDatabaseConnection` just closes the worker. remaining users
-`db.ts` live message lines: `shadowVaultDb` (runtime), `backupRestore`, and
+longer imports `db` at all — `clearAllKeys` only cleans up SQLite and the
+appStorage table, `closeDatabaseConnection` only closes the worker. The remaining
+`db.ts` users are the message paths: `shadowVaultDb` (runtime), `backupRestore`, and
 `dexieMigration.test.ts`.
 
 **P6 — `db.ts` removed, SQLite-only message path (2026-11-22).** `shadowVaultDb`
@@ -969,11 +969,11 @@ no longer read/write Dexie: read/write/delete messages directly to
 `backupRestore.liveBackupStore` only reads SQLite dumps (`sqliteMeta`,
 `sqliteKv`, `sqliteMessages`) — non-SQLite tables already live in `sqliteKv`.
 Test message path using `__tests__/helpers/memoryMessageModule.ts` as
-pengganti seam, `dexieMigration.test.ts` diganti
+replacement seam, `dexieMigration.test.ts` replaced by
 `storage/__tests__/schema.test.ts` (SQLite schema invariant), and `db.ts`+
 `testFallback.ts` deleted. Dexie was left only in the benchmark
-`devicePipelineBench`; that section was also repealed 11-2026-29 (see note B3 in
-atas).
+`devicePipelineBench`; that section was also repealed 11-2026-29 (see note B3
+above).
 
 **P7 — Dexie remnants and old archives (2026-11-22).** Oracle contracts
 `storage/dexieStores.ts` deleted; `storesContract.test.ts` is now running
@@ -1004,7 +1004,7 @@ negative control (incorrect phrase, 1 byte corrupted) is rejected without writin
 
 ## 43.12 Other technology recommendations (by decision)
 
-### 43.12.1 Ringkasan keputusan
+### 43.12.1 Decision summary
 
 | Areas | Now | Recommendation | Reason |
 |---|---|---|---|
@@ -1071,8 +1071,8 @@ cannot be parsed;
 - new clients request hybrid first and fall to P-256 only when gateway
   doesn't have an X-Wing slot yet;
 - hybrid pins are kept separate (`nyx_ohttp_hybrid_pin_v1`); if it's a hybrid key
-  once pinned then disappeared from config, client **rejected** (`OHTTP_HYBRID_REMOVED`)
-  alih-alih turun diam-diam;
+  once pinned then disappeared from config, the client **rejects** it (`OHTTP_HYBRID_REMOVED`)
+  instead of silently downgrading;
 - operator fills `OHTTP_XWING_PRIVATE_KEY`/`OHTTP_XWING_PUBLIC_KEY` together;
   `OHTTP_XWING_NEXT_*` for rotation. Deleting a hybrid slot is a rollback
   requires client pin reset — don't do it without a plan.
@@ -1086,7 +1086,7 @@ Binary HTTP plaintext byte-by-byte. The reverse direction was also tested: TS cl
 encapsulates with `ekm` 64 bytes fixed and the body must be identical
 byte-by-byte with Rust fixture; Rust test opens the fixture through
 `setup_receiver` (`cargo test --locked --manifest-path tools/hpke-xwing-vector/Cargo.toml`).
-Regenerasi deterministik:
+Deterministic regeneration:
 `cargo run --quiet --manifest-path tools/hpke-xwing-vector/Cargo.toml > server/tests/fixtures/hpke-xwing-ohttp.json`.
 
 E2E `web/e2e/ohttp.spec.ts` (stack `pnpm --filter nyx-web run test:e2e:ohttp`)
@@ -1255,11 +1255,11 @@ orphaned routers in addition to finding #5.
 2. **OPRF without server-side backfill** (#43.15.1): `User.usernameHash` already
    peppered, so `oprfIndex` can only be calculated when logging in (the existing path
    exists). Before the PIR is turned on, measure the aggregate readiness with
-   `pnpm --filter nyx-server run oprf:readiness -- --require-ready`; skrip
+   `pnpm --filter nyx-server run oprf:readiness -- --require-ready`; the script
 read-only, does not print identity, and fails if there are still accounts without
-   OPRF index or gate is off.
-3. **PIR**: sidecar a/b → rebuild manual → `/admin/rebuild` → query E2E dua
-relay → new `PIR_ENABLED=1`.
+   an OPRF index or the gate is off.
+3. **PIR**: sidecar a/b → manual rebuild → `/admin/rebuild` → E2E query across two
+   relays → then `PIR_ENABLED=1`.
 4. **OHTTP**: lock → separate process relay → `OHTTP_INTERNAL_TOKEN` same →
    client `VITE_OHTTP_ENABLED=1` → prove no fallback.
 5. **KT**: read → write → backfill → monitor `active` in Privacy Self-Check.
@@ -1292,16 +1292,16 @@ mandatory, not optional.
 - **IP/UA not persisted.** `RefreshToken` does not have `ipAddress`/`userAgent`;
   register session using `Device.nameSealed` + `jti` + `isCurrent`
   (`routes/sessions.ts:54`). Rate limit uses the HMAC tag `clientIpTag`, not IP.
-- **Identitas ter-seal/tag:** `UserHiddenConversation.userId`, `MessageStatus.userId`
+- **Sealed/tagged identity:** `UserHiddenConversation.userId`, `MessageStatus.userId`
 (per-conversation tag), `Message.senderId` (NULL in 1:1 / group pseudonym),
   `Story.authorTag`, `BlockedUser.blockerTag/blockedTag`, `Device.nameSealed`,
   `Device.installationTag`, `PushSubscription.endpointSealed`.
 - **Blind index ber-pepper:** `usernameHash`, `oprfIndex`, `shareId` acak; PK
 `uuid()` (not time-ordered `cuid()`).
 - **Times already roughed in hot lane:** `Message.createdAt` + `expiresAt`
-  (15 menit, `routes/messages.ts:235-240`), `MessageStatus.updatedAt`,
+  (15 minutes, `routes/messages.ts:235-240`), `MessageStatus.updatedAt`,
   `MessageViewOnceOpen.openedAt`, `Conversation.lastMessageAt`,
-  `Device.lastActiveAt` (15 menit), `User.lastActiveDay` (harian).
+  `Device.lastActiveAt` (15 minutes), `User.lastActiveDay` (daily).
 - **Group without graph:** membership only `tokenHash`, mailbox without column
   original sender/recipient, `kind` + `tag` HMAC, `COVER` available.
 - **Upload only `application/octet-stream`** (encrypted blob), size locked
@@ -1357,7 +1357,7 @@ DoD: one round of changes roughing all of the above columns (15 minutes for
 activity, daily for subscriptions), `expiresAt` is derived from the same time,
 and test a schema that **enumerates fields** (not just `MessageStatus`) so that
 the new model didn't make the cut. `lastUsedAt` can still be sorted; the resolution is sufficient
-15 menit.
+15 minutes.
 
 ### 43.16.4 Residual linkability and tables
 
@@ -1454,14 +1454,14 @@ cross-account linkability, and `/api/engine` is the only prefix that
 excluded from CSRF. This is noted **before** the code is touched; the execution is complete 2026-11-17
 (status above), so the plan sentence below is historical.
 
-### 43.17.1 Prasyarat
+### 43.17.1 Prerequisites
 
 - Greenfield confirmation: `SELECT count(*) FROM "Tenant";` = 0 and does not exist
   `User.tenantId`/`Conversation.tenantId` is filled. If there is a line,
   **stop and investigate** — pre-launch mode does not provide an export path,
   compatibility adapters, or legacy handlers.
 - Full backup + `pg_dump` before `prisma db push` (for audit; not a reason
-  menahan drop).
+  to block the drop).
 - There are no external consumers `/api/engine/rooms` (marketing still
   advertise it — must be updated in the same PR).
 - Deployment order: no active users, so short downtime is acceptable,
@@ -1514,7 +1514,7 @@ excluded from CSRF. This is noted **before** the code is touched; the execution 
   `Tenant`; `dumpAudit`/privacy-dump script no longer expects that column.
 - One regression test: route engine 404 and embed pages no longer render chat.
 
-### 43.17.5 Risiko
+### 43.17.5 Risks
 
 - Drop column/table **irreversible**; even if there is no user data, the backup remains
   created for audit and drop is not executed before `Tenant` is confirmed to be empty.

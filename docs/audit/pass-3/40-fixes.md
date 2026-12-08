@@ -1,4 +1,4 @@
-# Pass 3 — Perbaikan
+# Pass 3 — Fixes
 
 Date: 2026-11-01. Finding base: `10-delta.md`, `20-findings.md`,
 `30-crypto-handshake.md`. No protocol/crypto wire changes: fix

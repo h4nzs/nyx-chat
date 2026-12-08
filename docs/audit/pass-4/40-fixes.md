@@ -1,4 +1,4 @@
-# Pass 4 — Perbaikan
+# Pass 4 — Fixes
 
 Date: 2026-11-01. Finding base: `10-delta.md`, `20-findings.md`,
 `30-sidecar.md`. There are no changes to the wire protocol (transport frame, payload

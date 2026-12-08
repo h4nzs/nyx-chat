@@ -73,7 +73,7 @@ non-blank, `[A-Za-z0-9_-]+`; `buildSpqrHeader` throws when fouled
 (`spqrWire.ts:43-52,91-105`). `spqrRecvStep` also rejected >16 frames
 (`spqrSession.ts:118-120`) — multi-layered defense against network headers.
 
-## 6. ABI WASM & entropi — OK
+## 6. WASM ABI & entropy — OK
 
 - Module without import (`WebAssembly.Module.imports` checked and rejected if
   exists), memory is taken before `memory.buffer` (grow releases ArrayBuffer) —

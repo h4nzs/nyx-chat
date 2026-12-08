@@ -33,7 +33,7 @@ decapsulation, or transcript without recipient key.
 
 | Jalur | Perilaku | Bukti |
 |---|---|---|
-| Derivasi penerima | `if (handshakeVersion !== 2) throw` | `crypto.ts:3225-3228` |
+| Recipient derivation | `if (handshakeVersion !== 2) throw` | `crypto.ts:3225-3228` |
 | Session key storage | non-JSON-X3DH payload rejected with `return` | `crypto.ts:3560-3563` |
 | Initiation | throw without `pqIdentityKey`/`pqSignature`/`signingKeyV2` | `crypto.ts:3136-3138, 3180-3186` |
 | OTPKed blob without local key | throw, not the "other key" derivation | `crypto.worker.ts:966-970` — locked test (`x3dhOracleVectors.test.ts`) |
@@ -75,7 +75,7 @@ payload) is closed in two paths, both reading the peer bundle and then comparing
 
 - message path: `messagePipeline.ts:361-367` → `initiatorV2KeyMismatch` → `throw`
   (`:395-397`);
-- jalur sinkronisasi offline `session:new_key`: `crypto.ts:3515-3532` → `throw`.
+- offline sync path `session:new_key`: `crypto.ts:3515-3532` → `throw`.
 
 After that the key is only installed if the X3DH v2 derivation is successful
 (`crypto.ts:3419-3421` → `storeSessionKeySecurely`). So

@@ -140,7 +140,7 @@ process. Two processes at once (e.g. one in pm2 + one in systemd) die with
 
 ## Bootstrap v2 (made by `nyx-kt-v2-init`)
 
-- `config.yaml` (seed signing ML-DSA 32 byte, prefix/opening 32 byte, entri
+- `config.yaml` (seed signing ML-DSA 32 byte, prefix/opening 32 bytes, the entry
 `api.auditors` contains the auditor's ML-DSA-65 public key, `distinguished: 1m`,
   `db.file=/var/lib/nyx/kt-v2/tree.db`);
 - auditor seed file at path `NYX_KT_V2_AUDITOR_KEY_FILE`;
@@ -159,11 +159,11 @@ curl -s 127.0.0.1:9469/metrics | grep -E '^nyx_kt_auditor_'
 it replaces the log identity and all old evidence becomes unverified.
 Subsequent deployments never overwrite existing config/keys.
 
-## Sisi server NYX (`/root/nyx-app/.env`, docs/10 §10.6)
+## NYX server side (`/root/nyx-app/.env`, docs/10 §10.6)
 
 ```bash
-KT_V2_SERVER_URL=http://127.0.0.1:8088   # = NYX_KT_V2_WRITE_ADDR (tulis)
-KT_QUERY_URL=http://127.0.0.1:8089       # = NYX_KT_V2_QUERY_ADDR (baca)
+KT_V2_SERVER_URL=http://127.0.0.1:8088   # = NYX_KT_V2_WRITE_ADDR (write)
+KT_QUERY_URL=http://127.0.0.1:8089       # = NYX_KT_V2_QUERY_ADDR (read)
 KT_SNAPSHOT_DIR=/var/lib/nyx/kt-v2-snapshots  # = NYX_KT_V2_SNAPSHOT_DIR
 pm2 restart nyx-api
 ```
@@ -234,7 +234,7 @@ signed.
 
 ## If you have problems
 
-| Gejala | Penyebab tersering |
+| Symptom | Most common cause |
 |---|---|
 | `resource temporarily unavailable` in journal | There is another process holding LevelDB — checks `pgrep -af nyx-kt-query` and `ss -tlnp \| grep 8089`; v1 units that are still on must be turned off |
 | Service failed with `baca config /etc/nyx/kt-v2/config.yaml` | Bootstrap is not working, or permissions/files are incorrect (`ls -l /etc/nyx/kt-v2`) |

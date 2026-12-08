@@ -1,4 +1,4 @@
-# Pass 10 — Perbaikan
+# Pass 10 — Fixes
 
 Five findings `20-findings.md`. No findings of passes 1–9 being reopened, except
 regression which was introduced in pass 9 (N10-01, N10-04).

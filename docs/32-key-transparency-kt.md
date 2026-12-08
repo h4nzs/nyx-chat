@@ -17,11 +17,11 @@
 > Calling of verifiers on bundle paths, automatic monitor loops, auditors, and
 > gossip **all landed** — see `docs/34` §34.6a–§34.6c. Auditor/
 > `SetAuditorHead` operated since 2026-10-16
-> (`server/kt-query/cmd/nyx-kt-auditor`, mode 3) — lihat §32.4 poin 4. Log v1
+> (`server/kt-query/cmd/nyx-kt-auditor`, mode 3) — see §32.4 point 4. Log v1
 > has been **retired** (`docs/38`); ML-DSA-65 (Scope B) v2 log is
 > the only logs and readings have been cutover to v2.
 
-Pin referensi (§30.2): `key-transparency-server` commit `30b7a2a40604`,
+Reference pin (§30.2): `key-transparency-server` commit `30b7a2a40604`,
 `libsignal/rust/keytrans` `e8cc2dddd578`.
 
 ## 32.1 What is NOT changed
@@ -61,11 +61,11 @@ becomes a new dictionary**.
 ```
 offset  size   field
 0       1      version            = 0x01
-1       1      keyVersion         1 = pendaftaran, 2 = pemulihan akun
+1       1      keyVersion         1 = registration, 2 = account recovery
 2       32     identityKey        X25519 (base64url 32 byte)
 34      1216   pqIdentityKey      ML-KEM-768
 1250    32     signingKey         Ed25519
-1282    4      updatedAtDay       uint32 big-endian, hari sejak epoch
+1282    4      updatedAtDay       uint32 big-endian, days since epoch
 ------------------------------------------------------------
 total   1286 byte
 ```
@@ -95,7 +95,7 @@ small (custom from the 1 core/1 GB VPS era — specs now at `docs/10`
 `consistency` **always sent** (can be empty) because server rejected `nil` —
 These findings come from live tests, not from documents.
 
-## 32.4 Titik tulis
+## 32.4 Write points
 
 | Flow | When | keyVersion | Location |
 |---|---|---|---|
@@ -150,7 +150,7 @@ The snapshot key is in the box, as in note `docs/30` §30.5.
 
 ## 32.6 Observability
 
-| Metrik | Arti |
+| Metric | Meaning |
 |---|---|
 | `nyx_kt_writes_total{result="ok"\|"error"\|"invalid"\|"unsupported_identifier"\|"no_identifier"\|"identifier_mismatch"}` | log writing per result (`unsupported_identifier` = identifier not of the 32 byte Argon2id form, i.e. peppered ID hash — §32.4b; `no_identifier` = legacy client does not attach identifier in rotation path; `identifier_mismatch` = identifier does not belong to caller account — §32.7 point 2) |
 | `nyx_kt_last_success_timestamp_seconds` | Unix timestamp last successful write (lag) |
@@ -194,15 +194,15 @@ in 1 hour). Both do not fire on quiet instances.
 - **Filter:** Entries are only written if the identity material is correct
      changed (`identityKeysChanged`). Re-upload the same bundle (auto-heal,
      regular login) does not produce entries — dedupe alone is not enough, because
-     dedupe-nya berumur 10 menit.
+     its dedupe lives 10 minutes.
 - **Identifier from client:** server cannot derive search key from
      stored ter-pepper identifier (§32.4b), so the client attaches
      identifier **raw** (Argon2id 32 bytes, base64url) in upload bundle;
 stored sealed `ENC1:` scoped per user (`web/src/lib/keyStorage.ts`).
 - **Ownership verified:** `identifierLookupCandidates(kiriman)` must be
      contains the caller's `User.usernameHash`. Without this, anyone who logs in
-     can write entries to other accounts' search keys (log = public space). He refused
-     terlihat: `nyx_kt_writes_total{result="identifier_mismatch"}`.
+     can write entries to other accounts' search keys (log = public space). It instead shows up
+     as: `nyx_kt_writes_total{result="identifier_mismatch"}`.
 - **Old clients** that do not send identifier: skipped with reason
      `no_identifier` (not writing wrong entry) — so this gap stays in
      a device that hasn't been updated, and its operations see it in the metrics.
@@ -211,8 +211,8 @@ stored sealed `ENC1:` scoped per user (`web/src/lib/keyStorage.ts`).
      old, `Device` already loaded the new key) is not "recovered" by subsequent uploads
      that sends the same key — new logs are synced when the key changes
      again or through recovery. Fixing it requires reading the log entries on the side
-     server before writing (compare log lock vs bundle lock), and that
-     keputusan terpisah.
+     server before writing (compare log lock vs bundle lock), and that is a
+     separate decision.
 
 Which **never** relies on byte `keyVersion`: change detection
    key. `ktMonitoring` uses `MonitoringData.greatest_version()` =
@@ -249,7 +249,7 @@ three rotation lanes, and guard gate opt-in test live).
 (server can't reverse pepper) → entry skipped with warning. Client
    which sends a secure 32 byte raw Argon2id.
 
-## 32.8 Sisi baca: `nyx-kt-query` (2026-10-13)
+## 32.8 Read side: `nyx-kt-query` (2026-10-13)
 
 Before this NYX **only wrote** logs. Providing a reading side is apparently not possible
 uses an upstream query service, and cannot be run as a second process.
@@ -262,14 +262,14 @@ Run against a real Go binary (`kt-server`, config test),
 with controlled UUID/ACI and usernameHash:
 
 ```
-== A) SEARCH tanpa entri ACI di log (kondisi log NYX hari ini) ==
+== A) SEARCH without an ACI entry in the log (today’s NYX log condition) ==
 search permission denied
-== B) SEARCH dengan nilai format Signal 0x00||aci16 ==
+== B) SEARCH with a Signal-format value 0x00||aci16 ==
 ACI search response:            Value: 1111…(identity key)
 Username hash search response:  Value: 1111…(aci16)
-== C) tulis nilai format NYX (1286 B) ke search key yang sama ==
+== C) write an NYX-format value (1286 B) to the same search key ==
 NYX entry written: {"treeSize":"4","vrfProofLength":80,"hasUpdateProof":true}
-== D) SEARCH setelah nilai format NYX ==
+== D) SEARCH after the NYX-format value ==
 search request: rpc error: code = Unavailable desc = unexpected error
 ```
 
@@ -286,7 +286,7 @@ Initial plan: open the same database **read-only** on the side
 `kt-server`. Fail:
 
 ```
-buka read-only di samping penulis: resource temporarily unavailable
+open read-only alongside the writer: resource temporarily unavailable
 ```
 
 `leveldb/storage.newFileLock(path, readOnly=true)` takes **`LOCK_SH`** in OS
@@ -301,7 +301,7 @@ guarded by the `TestLevelDBTidakBisaDibagiDuaProses` test.
 `server/kt-query` — **one process that has a database** and serves three
 lump sum role (operational details: `server/kt-query/README.md`):
 
-| Peran | Endpoint / protokol |
+| Role | Endpoint / protocol |
 |---|---|
 | Read proof (NYX) | `GET /search`, `GET /distinguished`, `POST /monitor`, `GET /config` — framing `u32 len ‖ FullTreeHead ‖ u32 len ‖ CondensedTreeSearchResponse` |
 | Write (old writer compatible) | gRPC `KeyTransparencyTestService.Update` — `KT_SERVER_URL` author **unchanged** |
@@ -329,7 +329,7 @@ upstream so that writers who repeat entries (after restart) remain idempotent.
 |---|---|
 | 58 green Go tests (including upstream `VerifySearch`/`VerifyMonitor` over NYX value of 1286 bytes) | `server/kt-query/build.sh test` |
 | v2 lifepath: TS writer → adapter → HTTP → WASM v2 verifier | `web/src/lib/__tests__/keyTransparencyV2.test.ts` + `ktBundleProofV2.test.ts` (part of **86 test** KT) |
-| Proxy server NYX + metrik + degradasi terlihat | `server/tests/ktQuery.test.ts` (13 test) |
+| Proxy server NYX + metrics + visible degradation | `server/tests/ktQuery.test.ts` (13 test) |
 
 ### Honest leftovers
 

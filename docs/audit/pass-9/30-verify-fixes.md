@@ -45,7 +45,7 @@ log out, account B does not read pin A, without account ID there is no read/writ
 Remaining new side effects: N9-02 (unknown account treated
 as “not pinned yet”).
 
-##N8-04 — OHTTP fallback swallows 4xx: **CLOSED**
+## N8-04 — OHTTP fallback swallows 4xx: **CLOSED**
 
 4xx now fail-closed + structured logs; fallback only for transport/5xx
 (`web/src/lib/ktBundleProof.ts:400-427`). Consequence checked: `404 KT_NOT_FOUND` no longer resends the hash to the server, and the verdict remains
@@ -55,8 +55,8 @@ findings.
 
 ## N5-01 — cross-era v2 message: **CLOSED (proven by real WASM)**
 
-`rotateSpqrStateForNewSession` mem-flush debounce, menggeser FIFO tiga slot,
-then delete the active line (`web/src/lib/spqrState.ts:304-330`);
+`rotateSpqrStateForNewSession` flushes the debounce, shifts the FIFO three slots,
+then deletes the active row (`web/src/lib/spqrState.ts:304-330`);
 `decryptSpqrMessage` tried active era then every archive and **didn't** save
 archive era state to the active line (`web/src/utils/crypto.ts:527-575`).
 

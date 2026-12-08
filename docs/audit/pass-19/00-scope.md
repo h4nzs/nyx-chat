@@ -21,7 +21,7 @@ schema/version markers for old data (no `scheme` pin, fingerprint prefix,
 vault tag, or burner link marker). See the "Principles" section in
 `01-execution-plan.md`.
 
-## Keputusan
+## Decisions
 
 One device = **one identity**: X-Wing (X25519 + ML-KEM-768) for KEM and
 ML-DSA-65 for signature.
@@ -62,7 +62,7 @@ no message bandwidth savings, and padding is not permitted reduced.
 
 ## File map (all touch points)
 
-### Kontrak & skema
+### Contract & schema
 - `server/prisma/schema.prisma` — `Device` (discard `publicKey`,
   `signingKey`, `cryptoVersion`; `pqPublicKey`/`signingKeyV2` is mandatory),
   `PreKeyBundle` (remain `pqIdentityKey`, `pqKey`, `signatureV2`),
@@ -118,8 +118,8 @@ construction of test values/bundles takes a new form. `audit-v1-residuals.ts`
   `masterSeed`; `generate_otpk_batch` is X-Wing only; `x3dh_v2_*` wears
   `responderPqIdentityKey`; `burner_dr_init_*` without `hostClassicalPk`.
 - `web/src/store/auth.ts` — upload PQ-only bundle; accessories **deleted**
-  (`getEncryptionKeyPair`/`getSigningPrivateKey`/`getSignedPreKeyPair`, termasuk
-wrapper `getMyEncryptionKeyPair` in `utils/crypto.ts:916`) and all callers
+  (`getEncryptionKeyPair`/`getSigningPrivateKey`/`getSignedPreKeyPair`, including the
+  wrapper `getMyEncryptionKeyPair` in `utils/crypto.ts:916`) and all callers
   converted (C8). `shadowVaultDb.getVaultKey` (vault key from private key
   classic) and `groupMailbox` (device identity) are required to select the PQ root automatically
   aware — not a name change.
@@ -130,7 +130,7 @@ wrapper `getMyEncryptionKeyPair` in `utils/crypto.ts:916`) and all callers
   using `pqIdentityKey`.
 
 ### Client — identity surface
-- `web/src/utils/safetyNumber.ts` — fingerprint = urutan kanonik
+- `web/src/utils/safetyNumber.ts` — fingerprint = canonical order
 `pqIdentityKey` + `signingKeyV2` (without X25519/Ed25519).
 - `web/src/lib/deviceLinkTag.ts` + `deviceLinking.ts` — transcript tags only
   `{token, pqPublicKey, signingKeyV2}`; `LINK_TAG_TRANSCRIPT_VERSION` fixed
@@ -146,20 +146,20 @@ wrapper `getMyEncryptionKeyPair` in `utils/crypto.ts:916`) and all callers
   "fingerprint" displays the X-Wing key.
 
 ### Vectors, tests, tools
-- `tools/dr-oracle/main.go` — `handshakeV2Transcript` (identitas 1.216 B),
+- `tools/dr-oracle/main.go` — `handshakeV2Transcript` (the 1,216-byte identity),
 `x3dhV2Recipient`/`interopRecipientRequest` without `identityKey`/`signedPreKey`
   classic; then `go run . -write` **and** `-check`.
-- `web/src/lib/__tests__/fixtures/x3dhOracleVectors.json` — regenerasi.
+- `web/src/lib/__tests__/fixtures/x3dhOracleVectors.json` — regeneration.
 - `web/src/lib/__tests__/{pqHandshake,x3dhOracleVectors,x3dhOracleInterop,deviceLinkTag,linkHistory,burnerV2RootKey}.test.ts`,
   `server/tests/{pqBundle,keyBundle,ktIdentityLog,keyTransparency}.test.ts` — adjust shape.
-- `scripts/pq-only-baseline.json` + `pq-only-exceptions.json` — target akhir
+- `scripts/pq-only-baseline.json` + `pq-only-exceptions.json` — final target
 `{}` and tier `hybrid-v2-identity` removed from `scripts/check-pq-only.mjs`.
 - `docs/{03,04,14,17,36,43}`, `STATUS.md` (if capability changes),
   `CHANGELOG.md`.
 
 ## Work order (one pass, sequentially)
 
-1. `schema.prisma` + `packages/shared` (bundle, transkrip, tipe, ktValue) →
+1. `schema.prisma` + `packages/shared` (bundle, transcript, types, ktValue) →
    `pnpm --filter @nyx/shared run build` + `npx prisma generate`.
 2. `tools/dr-oracle` also changes **before** the client, then `-write` → `-check`.
 3. Worker + proxy + `store/auth.ts` (keygen/recovery/OTPK).
@@ -167,7 +167,7 @@ wrapper `getMyEncryptionKeyPair` in `utils/crypto.ts:916`) and all callers
 5. Kontrak API server (`keys`, `users`, `auth`, `ktIdentityLog`,
    `keyTransparency`, `mappers`, `keyBundle`).
 6. Client identity surface (safety number, device link, link history, burner,
-   UI profil).
+   profile UI).
 7. Gate: `node scripts/check-pq-only.mjs` (target 0 files), delete tier
    `hybrid-v2-identity`, `pq-only-baseline.json` → `{}`.
 8. Document + CHANGELOG + this ledger.
@@ -193,7 +193,7 @@ pnpm run lint
   just because of pre-launch without data; do not run if there are live clients.
 - KT log value changed shape. There are no old logs in greenfield; when it's in
   dev environment, discard — do not translate (no second reader allowed).
-- Data lokal browser dev (pin identitas, fingerprint terverifikasi, vault,
+- Local browser dev data (identity pins, verified fingerprints, the vault,
 burner link) is in the old format and will be rejected in the new form. Clean once;
   no need for compatibility code because there are no users yet.
 - `AGENTS.md` requires a written security review for property changes
@@ -220,5 +220,5 @@ server (`keyBundle.ts`), validate/upsert `routes/keys.ts`, client API type, and
 bundle delivery (`store/auth.ts`). That field is never read by the v2 path
 (bundle authentication is in `signatureV2`), so there is no loss of security.
 Measurable effect: one bundle down ±4.4 KB base64url (±30%), and one call
-`crypto_sign_detached` is missing from `web/src/store/auth.ts` (baseline gate
-PQ-only ikut turun 2 → 1).
+`crypto_sign_detached` is missing from `web/src/store/auth.ts` (the baseline gate
+lets the PQ-only count drop 2 → 1).

@@ -1,4 +1,4 @@
-# Pass 9 — Perbaikan
+# Pass 9 — Fixes
 
 Three findings from `20-findings.md`. There were no findings of passes 1–8 being reopened.
 
@@ -46,12 +46,12 @@ doesn't trust any tags. `ohttp.test.ts` (+2): tag relay forwarded once
 and the claim from the envelope is discarded; without `clientTag` both headers do not appear.
 `clientIp.ts` no longer changes the behavior of non-OHTTP traffic (old tests still pass).
 
-**Observabilitas.** `nyx_ohttp_client_tag_total{status}` (`utils/metrics.ts`)
-dihitung per request gateway: `tagged`, `untagged`, `untrusted`, `no-token`.
+**Observability.** `nyx_ohttp_client_tag_total{status}` (`utils/metrics.ts`)
+counted per gateway request: `tagged`, `untagged`, `untrusted`, `no-token`.
 `no-token` is an empty `OHTTP_INTERNAL_TOKEN` flag in the API process (or relay);
 previously that state was only visible as `unavailable` + backoff on the client.
 Labels are just enums, without addresses/tag values/account ids. Locked test in
-`rateLimitIdentity.test.ts` (klasifikasi + eksposisi Prometheus). Alert
+`rateLimitIdentity.test.ts` (classification + Prometheus exposure). Alert
 `NyxOhttpClientTagMissing` (warning, `for: 10m`) lights up when >50% requests
 gateway status `no-token|untagged|untrusted` — ratio, so that one probe or
 a direct call to the gateway does not raise an alarm. Drill: one case firing

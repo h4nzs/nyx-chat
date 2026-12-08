@@ -1,4 +1,4 @@
-#`server/kt-query` — NYX Key Transparency log service (v2/ML-DSA-65)
+# `server/kt-query` — NYX Key Transparency log service (v2/ML-DSA-65)
 
 > Status (2026-10-28): **v2 only**. Service v1 (`nyx-kt-query`), auditor v1
 > (`nyx-kt-auditor`), and checker `nyx-kt-check` is removed with its retirement
@@ -32,7 +32,7 @@ Vendored module: `github.com/signalapp/keytransparency` on pin
 pin (`NYX_KT_UPSTREAM=<checkout>`) just to try the new pin **before**
 `go mod vendor` + commit.
 
-## Jalankan (`nyx-kt-query-v2`)
+## Running (`nyx-kt-query-v2`)
 
 ```bash
 nyx-kt-query-v2 -config /etc/nyx/kt-v2/config.yaml
@@ -56,7 +56,7 @@ The NYX server side reads via `KT_QUERY_URL` (e.g. `http://127.0.0.1:8089`);
 without it `/api/keys/kt/*` answers 503 `KT_QUERY_DISABLED` — degradation which
 visible, not silent TOFU.
 
-## API baca
+## Read API
 
 The successful answer contains the raw protobuf (its parser in the WASM client):
 
@@ -100,7 +100,7 @@ Flag/env: `-name` (`NYX_KT_V2_AUDITOR_NAME`), `-key-file`
 
 The verification logic is a line-by-line port of the Signal reference auditor
 (Java, AGPL-3.0): `CondensedPrefixTree` and `CondensedLogTree`, tested against
-vektor resmi `testdata/katie_test_vectors.pb` (10 `should_succeed`, 5
+official vectors `testdata/katie_test_vectors.pb` (10 `should_succeed`, 5
 `should_fail`, tree head byte-by-byte signature).
 
 **Honest rest:** the auditor runs on the same host as the logs, so he
@@ -118,10 +118,10 @@ latest `-snapshot-keep`.
 
 The upload to R2 is done by another process, `server/src/jobs/ktSnapshot.ts`
 (`KT_SNAPSHOT_DIR` on NYX server, cron 03:30, retention 30 days, metrics
-`nyx_kt_snapshot_upload_total`/`nyx_kt_snapshot_deleted_total`): kredensial
+`nyx_kt_snapshot_upload_total`/`nyx_kt_snapshot_deleted_total`): the credentials of
 the object is not mounted in the process log.
 
-## Metrik (`metrics.go`, job scrape `nyx-kt-query-v2`)
+## Metrics (`metrics.go`, job scrape `nyx-kt-query-v2`)
 
 This process is **fail-open**: if it dies, registration and key rotation are still successful
 — just without an audit trail. That's why `metrics.go` exists: posts per result

@@ -17,7 +17,7 @@ v2 (PQ forward security **and** post-compromise security).
   (`spqr_seed_entropy`). In production the random bytes come from
   `crypto.getRandomValues`; WASM module does not contact anything.
 
-## Membangun
+## Building
 
 ```bash
 cd packages/spqr-wasm
@@ -45,8 +45,8 @@ capability `spqr-ratchet` lost its implementation.
 | `spqr_seed_entropy(len)` | fill the host entropy buffer from `len` first byte of scratch input |
 | `spqr_empty_state()` | empty state (reference) |
 | `spqr_current_version(len)` | `0` = V0, `1` = V1, `100` = still negotiating |
-| `spqr_initial_state(auth_key_len, direction, version, min_version)` | state awal |
-| `spqr_send(state_len, entropy_len)` | `{state, msg, key}` ber-frame |
+| `spqr_initial_state(auth_key_len, direction, version, min_version)` | initial state |
+| `spqr_send(state_len, entropy_len)` | framed `{state, msg, key}` |
 | `spqr_recv(state_len, msg_len)` | `{state, key}` ber-frame |
 
 Framing output — `send`: `u32 state_len | state | u32 msg_len | msg | u8 key_present | u32 key_len | key`;
@@ -68,7 +68,7 @@ NYX_BENCH=1 pnpm --filter nyx-web run bench:spqr
 ```
 
 Test uses real build modules and locks 10 properties (ABI without
-import, negosiasi versi, kesepakatan message key, entropi host deterministik,
+import, version negotiation, message-key agreement, deterministic host entropy,
 less entropy → `SpqrError(4)`, fuzz, lost 1..N−1 messages, outgoing delivery
 sequence, two-way loss). If `dist/spqr.wasm` is not present, the suite is skipped
 (not failure).

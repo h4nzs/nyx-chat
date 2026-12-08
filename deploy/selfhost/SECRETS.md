@@ -18,11 +18,11 @@ Never put values in these files or in git. Value source: `server/.env`,
 | `JWT_SECRET`, `CHAT_SECRET`, `CSRF_SECRET` | `server/.env` | All sessions/tokens logout |
 | `VAPID_PRIVATE_KEY` | `server/.env` | Push dead old subscriptions |
 | `R2_*` | `server/.env` | Cannot access old object |
-| `CF_TURN_*`, `TURNSTILE_SECRET_KEY` | `server/.env` | TURN/Turnstile berhenti |
-| `NOWPAYMENTS_*` | `server/.env` | IPN/pembayaran berhenti |
+| `CF_TURN_*`, `TURNSTILE_SECRET_KEY` | `server/.env` | TURN/Turnstile stops |
+| `NOWPAYMENTS_*` | `server/.env` | IPN/payments stop |
 | `DATABASE_URL`, `DIRECT_URL` | `server/.env` | Can't restore DB |
 
-## Boleh diregenerasi
+## Safe to regenerate
 
 - Grafana admin password and `secret_key`.
 - Token/topic ntfy.

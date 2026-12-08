@@ -3,7 +3,7 @@
 Date: 2026-11-01. Base: `73a5d656` + report `20-regressions.md` /
 `30-authz-sweep.md`. There are no commits here; all changes are in worktree.
 
-## Ringkasan
+## Summary
 
 Two High regressions (REG-1, REG-2) closed **without client contract changes** —
 the source of the evidence is moved to the data the server actually holds per conversation —
@@ -50,7 +50,7 @@ presence (REG-1) → message deleted + `message:viewed` sent; session proof
 `tokenEpoch`/`expiresAt`/`groupEpoch` like real lines; two N-03 cases
   (expiry past grace, epoch mismatch) rejected.
 
-## Residual — ditutup 2026-11-01
+## Residual — closed 2026-11-01
 
 | Residuals | Action | File |
 |---|---|---|

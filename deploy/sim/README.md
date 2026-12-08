@@ -4,7 +4,7 @@ This stack powers **all** NYX services with the same topology as
 deployment: web (Vite dev or production bundle, see *Web mode* below) on
 belakang nginx, API, **relay WSS (`nyx-relay`)
 separate process and three OHTTP relays (one common path + one per share PIR)**,
-sidecar WebTransport (QUIC/UDP), dua sidecar XOR-PIR, log KT v2 + auditor,
+sidecar WebTransport (QUIC/UDP), two XOR-PIR sidecars, the KT v2 log + auditor,
 Postgres, Redis, and coturn. API
 run with `WSS_GATEWAY=relay`, so `/socket.io` actually goes through
 container `relay` — not coincidentally still API served. This is intentionally more advanced
@@ -33,7 +33,7 @@ Without it `${SIM_*}` falls to compose's default `not-for-prod`: JWT sidecar
 ≠ JWT API, WebTransport cert hash is empty, missing PIR manifest key, and token
 PIR admin is different. The stack remains "alive", but WebTransport/PIR silently turns off.
 
-Profil split-origin (meniru `app.*` / `api.*` produksi, docs/10 §10.20):
+Split-origin profile (meniru `app.*` / `api.*` produksi, docs/10 §10.20):
 
 ```bash
 SIM_SPLIT_ORIGIN=1 bash scripts/sim/up.sh   # app.localhost:8080, api.localhost:8081
@@ -73,7 +73,7 @@ In `prod` mode all `VITE_*` **burned during build** (build arg from
 calculate the certificate pin before `build web`. Consequences to keep in mind:
 
 - E2E suite **cannot** use prod mode — spec imports `/src/...`;
-  `scripts/sim/e2e.sh` selalu memaksa `SIM_WEB_MODE=dev`;
+  `scripts/sim/e2e.sh` always forces `SIM_WEB_MODE=dev`;
 - service workers from build prod can serve assets long after you
   change mode/code. Perform a hard reload or *Clear site data* on
   DevTools when moving from prod to dev (and vice versa);
@@ -83,7 +83,7 @@ calculate the certificate pin before `build web`. Consequences to keep in mind:
 decrypted (`Kunci database SQLite tidak dapat dibuka`, `ciphertext cannot be decrypted using that key`) and the pre-key bundle failed to upload. Before
   register a new account, delete site data `localhost:8080` (IndexedDB, OPFS,
   localStorage, sessionStorage, service worker, cookie) or use
-  profil/incognito bersih.
+  clean profile/incognito.
 
 ## Host-group (mirip tier 5-host)
 
@@ -151,7 +151,7 @@ published to the host on a regular `up.sh`. The client reaches the WSS relay via
 - `edge` — web, API, relay WSS, relay OHTTP umum/A/B, sidecar, coturn (ingress nginx).
 - `appnet` (internal) — API ↔ relay OHTTP ↔ PIR ↔ KT.
 - `data` (internal) — Postgres/Redis; only API, WSS relay, and sidecar.
-- `split` (profil `SIM_SPLIT_ORIGIN=1`) — nginx mengekspos dua server blok:
+- `split` (profile `SIM_SPLIT_ORIGIN=1`) — nginx exposes two server blocks:
 `app.localhost:8080` (web only, `/api` 404) and `api.localhost:8081`
   (`/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}`).
 - `e2e-publish` (bridge, non-internal) — **only** when overriding E2E; used
@@ -213,7 +213,7 @@ published to the host on a regular `up.sh`. The client reaches the WSS relay via
   is a real service on the Compose network;
 - global setup fixed `web/e2e/global.setup.ts`; Postgres/Redis published
   loopback via `deploy/sim/docker-compose.e2e.yml` because
-  `reset-test-env.ts` sengaja menolak host non-loopback;
+  `reset-test-env.ts` deliberately rejects non-loopback hosts;
 - the spec set is the same as snapshot gate `chrome` (a11y/PIR/storage/opfsApp
   has its own stack), then `verify-required-tests.mjs --project chrome`
 executed.

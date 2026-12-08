@@ -1,4 +1,4 @@
-# 36 — Paket Review Kriptografi Eksternal (Tier A PQ + KT v2)
+# 36 — External Cryptography Review Packet (Tier A PQ + KT v2)
 
 > **Status (2026-10-23): package ready to send; review has not yet been conducted.** Documents
 > this is material for an independent reviewer — not a claim that the system has
@@ -6,7 +6,7 @@
 > claimed** "post-quantum" for production and there has never been a production build
 > with the PQ gate on.
 
-## 36.1 Tujuan review
+## 36.1 Review goals
 
 Request an independent assessment of NYX's new cryptographic implementation and
 untested of time**, with a focus on changing pathways in migration
@@ -19,7 +19,7 @@ the claims in §36.3 cannot be verified from this material.
 
 ## 36.2 Ruang lingkup
 
-**Termasuk (in scope, Tier A):**
+**Included (in scope, Tier A):**
 
 | Areas | Construction | Main file |
 |---|---|---|
@@ -39,7 +39,7 @@ the claims in §36.3 cannot be verified from this material.
 - **Tier B** which is still classical/hybrid: TLS/QUIC, WebRTC DTLS-SRTP,
   WebAuthn, Web Push VAPID, WebTransport certificate. This is the exception
   documented, not a bug that needs to be "post-quantumed" in this review.
-- **PIR audit eksternal (4d)** — jalur `chalametpir-v1` diganti `xor-pir-v1`
+- **External PIR audit (4d)** — the `chalametpir-v1` path was replaced by `xor-pir-v1`
 two servers (`docs/42`); service, proxy, and client already exist but are default
   dead;
   host production and audit figures yet.
@@ -66,7 +66,7 @@ two servers (`docs/42`); service, proxy, and client already exist but are defaul
 5. **Group v4**: signature includes header + ciphertext + `senderKeyId`;
    sender key distribution does not reveal identity; member rotation/removal
    completely cut off access.
-6. **KT v2**: tree head ditandatangani ML-DSA, verifier fail-closed, monitor
+6. **KT v2**: tree head signed with ML-DSA, verifier fail-closed, monitor
 does not write state before verification, gossip detects split-view; no
    there was a silent downgrade to v1.
 7. **SPQR**: session root is from X3DH v2; v2 is only sent after peer
@@ -120,8 +120,8 @@ These are not "footnotes" — they all limit security claims:
   pre-v2 account (path `backfillKtV2IdentityOnLogin` removed in pass-19).
 - **Tier B** remains hybrid/classical (see §36.2).
 - **Blind RSA and anonymous issuance have been removed 2026-10-23**; group auth
-  now token-first. PQ (BRaccoon/blind UOV) credentials don't exist yet
-  diaudit.
+  now token-first. PQ (BRaccoon/blind UOV) credentials don't exist yet and have
+  not been audited.
 - **X-Wing is not pure ML-KEM**; he hedges with X25519.
 - **PIR two servers are in the code but default is off.** `/api/pir/*`
   only proxy to sidecar shard loopback (one process per role/per shard);
@@ -163,7 +163,7 @@ undetected downgrade? `nyx_legacy_v1_usage_total` metrics and auditing
 11. Is 8 KB padding and 1:1 traffic cover sufficient for the claims written in
     `docs/26`, or does that claim need to be weakened?
 12. Are there any cryptographic issues with reusing `masterSeed` for
-    beberapa seed turunan (encryption, PQ, signing, prekey, signing-v2)?
+    several derived seeds (encryption, PQ, signing, prekey, signing-v2)?
 
 ## 36.7 Format of requested findings
 
@@ -171,11 +171,11 @@ For each finding:
 
 ```
 Severity: Critical | High | Medium | Low
-Lokasi: path/file.ts:line (dan spec/vektor terkait)
-Konstruksi: apa yang seharusnya terjadi
-Skenario: langkah penyerang + asumsi (network, server, dump DB, perangkat)
-Dampak: kerahasiaan/integritas/otentikasi/metadata
-Perbaikan yang disarankan: perubahan minimal, bukan redesign
+Location: path/file.ts:line (and related spec/vector)
+Construction: what should happen
+Scenario: attacker steps + assumptions (network, server, DB dump, device)
+Impact: confidentiality/integrity/authentication/metadata
+Suggested fix: minimal change, not a redesign
 ```
 
 Findings that require a saved format change (`docs/04`) should be flagged

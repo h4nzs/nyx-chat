@@ -42,9 +42,9 @@ or `addr:<alamat>` without token (`server/src/ohttp/relayApp.ts:113-130`);
   `JWT_SECRET`, so in production the tag is completely trusted (`on` mode).
 - Proof of execution (new test, real router + real `express-rate-limit`, passed
   on this pass server suite):
-  - gateway, 140 request bergantian dua tag sah → **0** respons 429;
-- gateway, one tag 121 requests → exactly **1** 429, at index 120;
-  - relay, 140 different client addresses of loopback → **0** 429;
+  - gateway, 140 requests alternating two valid tags → **0** 429 responses;
+  - gateway, one tag 121 requests → exactly **1** 429, at index 120;
+  - relay, 140 different client addresses from loopback → **0** 429;
   - relay, one address 121 requests → **1** 429 at index 120.
 
 Consequences that still apply (not a new finding): if
@@ -74,8 +74,8 @@ this; his behavior is documented, not secretive.
 
 Mechanism installed correctly:
 
-- sealed line holds `a` (`spqrState.ts:104-125`), old reader without
-  penanda dianggap `advanced: true` (`:137-152`);
+- sealed line holds `a` (`spqrState.ts:104-125`), an old reader without the
+  marker treats it as `advanced: true` (`:137-152`);
 - `saveSpqrState` saves bookmarks and cannot be "undone" written
   next in the same era (`:167-200`);
 - `rotateSpqrStateForNewSession` only shifts FIFO if `current.advanced`

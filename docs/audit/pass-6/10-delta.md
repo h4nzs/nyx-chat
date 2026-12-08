@@ -54,7 +54,7 @@ touching on runtime logic. `tsc` server/web, oxlint, and both suites pass.
 ## E. Test & checks this pass
 
 - `npx tsc --noEmit` server: **exit 0**.
-- `npx tsc --noEmit` web (termasuk working-tree SPQR): **exit 0**.
+- `npx tsc --noEmit` web (including the SPQR working tree): **exit 0**.
 - `npx oxlint server/src web/src`: **0 error**, 230 warning (`no-unused-vars`).
 - `pnpm --filter nyx-server run test`: **779 tests, 777 passes, 0 fails, 2 skips**.
 - `vitest run` 6 SPQR files: **69 tests, 69 passes** (6/6 files).

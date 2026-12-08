@@ -18,7 +18,7 @@ frequently used — anonymous KT proof via OHTTP without a token sharing **one**
 "unknown account" is the same as "not yet pinned" (N9-02, Low). Rotational churn
 archive (N9-03, Low) is a narrow remnant of N5-01.
 
-## A. Diperbaiki / diverifikasi
+## A. Fixed / verified
 
 | ID | Bukti | Verdict |
 |---|---|---|

@@ -1,4 +1,4 @@
-#33 — SPQR WASM: ratchet PQ with forward secrecy **and** post-compromise security
+# 33 — SPQR WASM: ratchet PQ with forward secrecy **and** post-compromise security
 
 > **Status: COMPLETE (2026-10-14).** WASM wrapper + test + benchmark
 > (2026-10-13), negotiation prerequisites/state (2026-10-14), and **path integration
@@ -9,22 +9,22 @@
 Rencana & acceptance gate: `docs/30` §30.8. Pin: crate `spqr` v1.6.0
 (SparsePostQuantumRatchet, commit `06959b4708f9`, AGPL-3.0).
 
-## 33.1 Kenapa SPQR
+## 33.1 Why SPQR
 
-NYX hybrid DR now has **PQ forward secrecy** from KEM step
-(`KEMs`/`KEMr`/`savedCt`, header `ct` 1120 bytes to `ackKem`) — compromise state
-today did not open past messages. Those who haven't: **post-compromise security PQ**
-— once the state leaks, the ratchet never recovers completely due to parts
-The public ratchet is still based on the classic DH + disposable KEM.
+NYX's hybrid DR now has **PQ forward secrecy** from the KEM step
+(`KEMs`/`KEMr`/`savedCt`, header `ct` 1120 bytes through `ackKem`) — compromising
+the state today does not open past messages. What is missing: **post-compromise
+security PQ** — once the state leaks, the ratchet never fully recovers because its
+public ratchet part is still based on classic DH + a one-shot KEM.
 
-SPQR replaces that part with **ML-KEM Braid**: a set of resistant chunks
-losses (Reed–Solomon erasure coding) are exchanged both ways, so that
-(a) old state cannot read past messages (FS), and (b) after exchange
-next braid, the attacker who once stole the state **loses** access
-(PCS). Crate `spqr` intentionally only outputs **message key**, not format
-message — so the NYX symmetric chain (XChaCha20-Poly1305) does not need to change.
+SPQR replaces that part with **ML-KEM Braid**: a set of loss-tolerant chunks
+(Reed–Solomon erasure coding) exchanged in both directions, so that
+(a) an old state cannot read past messages (FS), and (b) after the next braid
+exchange, an attacker who once stole the state **loses** access
+(PCS). The `spqr` crate deliberately exposes only **message keys**, not the message
+format — so the NYX symmetric chain (XChaCha20-Poly1305) does not need to change.
 
-## 33.2 Artefak
+## 33.2 Artifacts
 
 | File | Contents |
 |---|---|
@@ -33,7 +33,7 @@ message — so the NYX symmetric chain (XChaCha20-Poly1305) does not need to cha
 | `vendor/signal/spqr/` | crate `spqr` **ter-vendor** (pin §30.2), sumber default `build.sh` |
 | `packages/spqr-wasm/dist/spqr.wasm` | **committed artifact** (±507 KiB) from that vendored source — hash pinned in `packages/wasm-artifacts.json`, rebuilt every push by CI (job `wasm`) |
 | `web/src/lib/spqrRatchet.ts` | TS wrapper: framing, result code, `SpqrError`, entropy injection |
-| `web/src/lib/spqrBench.ts` | harness benchmark (gate §30.8 poin 5) |
+| `web/src/lib/spqrBench.ts` | harness benchmark (gate §30.8 point 5) |
 | `web/src/lib/__tests__/spqrRatchet.test.ts` | 10 property tests with real build modules |
 | `web/src/lib/__tests__/spqrBench.test.ts` | runner benchmark (`NYX_BENCH=1`) |
 
@@ -89,7 +89,7 @@ coding now comes from the internal test crate on the pin the same thing, and the
 **actually executed** (§33.6): the crate model is one step `send` = one chunk on the wire,
 so dropping the message in the orchestrator the test = drops the chunk.
 
-## 33.5 Benchmark (gate §30.8 poin 5)
+## 33.5 Benchmark (gate §30.8 point 5)
 
 `NYX_BENCH=1 pnpm --filter nyx-web run bench:spqr` — 500 steps/direction, dev engine
 (2026-10-13):
@@ -142,7 +142,7 @@ wording gate: what is executed is **target native**, because of the Rust test ha
 (`#[test]`) cannot be executed on `wasm32-unknown-unknown` without a party harness
 third; the behavior of the **WASM build** module itself is locked separately by 13
 test `spqrRatchet.test.ts` + 13 running tests `spqrSession.test.ts` (§33.10)
-atas `packages/spqr-wasm/dist/spqr.wasm`.
+against `packages/spqr-wasm/dist/spqr.wasm`.
 
 ### Loss per chunk (gate point 2) — evidence from inside the crate
 
@@ -230,7 +230,7 @@ and should not be given that authority.
 The two things that §33.7 calls integration barriers are already done **outside**
 crypto path is frozen, so can be tested without E2E:
 
-### `web/src/lib/spqrNegotiation.ts` — keputusan versi (murni, 21 test)
+### `web/src/lib/spqrNegotiation.ts` — version decision (pure, 21 tests)
 
 Coded rules, all consequences of costly transition errors:
 
@@ -246,7 +246,7 @@ advertises capabilities (`advertisedCapabilities()`). The value is **current `tr
 (v2 path can already process messages, §33.10); the reason this switch exists remains
 in effect as the only place where “can advertise” is decided — capabilities
 implementation without lead peers to choose versions that cannot we read.
-4. **Rollback eksplisit:** `planRatchetRollback('v2')` → `{ version: 'v1', preservedVersion: 'v2' }`. The caller MUST maintain state v2 (window
+4. **Explicit rollback:** `planRatchetRollback('v2')` → `{ version: 'v1', preservedVersion: 'v2' }`. The caller MUST maintain state v2 (window
    read old messages); this module does not delete anything.
 
 The capability name is taken from `CLIENT_CAPABILITIES.SPQR_RATCHET` (`@nyx/shared`),
@@ -294,7 +294,7 @@ load WASM **lazy** (asset URL fetched when v2 is first deployed) and use
 
 ### Who decides v2 (layered anti-downgrade)
 
-1. **Saklar integrasi** (`SPQR_INTEGRATION_ENABLED`, kill switch
+1. **Integration switch** (`SPQR_INTEGRATION_ENABLED`, kill switch
    `VITE_SPQR_FORCE_V1=1`, plus kill switch **runtime** `localStorage['nyx_spqr_force_v1']`
 which is only active in DEV builds) — the operator forces all submissions & ads to
    v1; state braid is not removed and **v2 read path remains alive**, so the message
@@ -302,7 +302,7 @@ which is only active in DEV builds) — the operator forces all submissions & ad
    delivery** (`spqrSendingEnabled()`), so rollback takes effect without reloading;
    the old decision of reading build-time constants (e.g. read gates) was intentional
    does not also turn off decryption.
-2. **Kapabilitas transport** `spqr-ratchet` (client ∩ sidecar). Sidecar kini
+2. **Transport capability** `spqr-ratchet` (client ∩ sidecar). The sidecar now
 advertises it (`SERVER_CAPABILITIES`) as a **deployment** switch; without
    the client remains on v1 even though it is both new.
 3. **Peer declaration** `ackV: 2` in the sealed payload — the only evidence
@@ -331,7 +331,7 @@ remove state braid.
 
 ### Executed evidence (not claims)
 
-- `web/src/lib/__tests__/spqrSession.test.ts` (13 test, modul WASM sungguhan +
+- `web/src/lib/__tests__/spqrSession.test.ts` (13 test, real WASM module +
 scripted fake ratchet): key agreement via step API, real sequence
   "B2A sent v2 first", message lost/out of sequence, host entropy, duplicates
   rejected crate (→ MK cache must be checked first), loop without key →
@@ -424,7 +424,7 @@ promised. Now `rotateSpqrStateForNewSession` compares state
 active with slot 0 first: if the version and bytes are the same (era never
 forward), the archive **is not** shifted and the active row remains deleted as usual.
 Locked two tests in `spqrState.test.ts` — non-forward rotation does not add
-slot, and rotation after the forward state still shifts to `[baru, lama]`.
+slot, and rotation after the forward state still shifts to `[new, old]`.
 
 **[AUDIT PASS 10 — N10-04] Progress marker, not byte comparison.** Guard
 above only recognizes states that are **byte-identical** to slot 0. Initial state
@@ -447,7 +447,7 @@ carries a message that may use that value, and there is currently no author
 such production (both lines in `utils/crypto.ts` mark `true`). Numbers
 correct: two eras without traffic are **marked** `advanced: false` →
 archive **zero** slots (old era discarded, new era removed on rotation); that era
-move forward to `[baru, lama]` and the marker is carried over. Locked
+move forward to `[new, old]` and the marker is carried over. Locked
 `spqrState.test.ts` (“rotate new era without traffic does not shift archives”,
 “save without bookmarks is considered advanced: old eras remain archived”) and
 `spqrEraArchive.test.ts` (old era frame remains open from archive after

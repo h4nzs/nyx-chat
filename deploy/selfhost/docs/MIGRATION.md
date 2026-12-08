@@ -16,7 +16,7 @@ Copy `*.age` + private key age to the new host via a secure channel. Don't go th
 
 ## 2. New host
 
-Pasang Arch, `postgresql`, `valkey`, `cloudflared`, `nginx`, `nodejs`, `pnpm`, `rust`,
+Install Arch, `postgresql`, `valkey`, `cloudflared`, `nginx`, `nodejs`, `pnpm`, `rust`,
 `go`, `age`, `rclone`; create user, enable linger; prepare `/etc/cloudflared`
 (tunnel token from Cloudflare dashboard — not in the bundle).
 

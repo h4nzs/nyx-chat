@@ -1,4 +1,4 @@
-# Pass 9 — Cakupan, metode, batasan
+# Pass 9 — Scope, method, constraints
 
 Date: 2026-11-02. Base: `09bc7d04` **plus** one working tree change
 not yet committed (`web/src/lib/__tests__/ktMonitoring.test.ts`: test timeout
@@ -14,7 +14,7 @@ Pass 9 prioritizes:
 3. **special focus: crypto workers & handshake** — SPQR and KDF era archives
    KT state is used.
 
-## Metode
+## Method
 
 - Fix reads as **diff**, then as final code; each claim is mapped to
 the caller (`fetchKtProofAnonymously` → route → limiter → tag; rotate →

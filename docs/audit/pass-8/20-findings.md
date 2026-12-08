@@ -30,8 +30,8 @@ CORRECT CALL -> len: 32 bytes: [ 92, 148, 214, 134 ]
 
 **Jalur kegagalan.**
 
-1. `deriveKtSearchIndexKey()` selalu reject → `ktSearchKeyRowId()`
-   (`ktMonitoring.ts:116-119`) selalu reject.
+1. `deriveKtSearchIndexKey()` always rejects → `ktSearchKeyRowId()`
+   (`ktMonitoring.ts:116-119`) always rejects.
 2. `saveKtState()` (`ktMonitoring.ts:148`) rejects **before** `put`, so no
    there are KT lines that can be written.
 3. `checkBundleAgainstKeyTransparency` waits for `saveState(...)` inside `try`

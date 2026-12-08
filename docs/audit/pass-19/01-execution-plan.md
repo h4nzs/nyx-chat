@@ -29,7 +29,7 @@ Operational consequences (not code): dev devices that have already been unlocked
 the app needs to clear site data **once** (old pins/fingerprints/links
 will be rejected new form). That's not a reason to add compatibility code.
 
-## Ringkasan keputusan
+## Decision summary
 
 1. **Handshake transcript binds X-Wing identity**, not X25519:
    `responderIdentityKey` (32 B) → `responderPqIdentityKey` (1.216 B).
@@ -63,7 +63,7 @@ The 8 KB padding is not touched.
 
 - `buildHandshakeV2Transcript` input: `responderIdentityKey` →
   `responderPqIdentityKey`, `assertLength(..., XWING_PUBLIC_KEY_BYTES)`.
-- Ganti import `X25519_PUBLIC_KEY_BYTES` → `XWING_PUBLIC_KEY_BYTES`.
+- Replace the import `X25519_PUBLIC_KEY_BYTES` → `XWING_PUBLIC_KEY_BYTES`.
 - Function comment: the binding recipient's identity is the key that **becomes
   target `ctId`** (not other keys that don't play a role), so transcript now
   bind the key that is actually used.
@@ -153,7 +153,7 @@ with `KT_V2_PQ_IDENTITY_INVALID` (separate reason from
   `identityKey`/`signingKey` are missing in B2, so leaving it stands for tree
   did not pass `tsc`. It also only exists for accounts that registered before logging in v2
   life — such an account never existed in greenfield. One package, without
-  sisa referensi:
+  remaining references:
   - `ktIdentityLog.ts`: fungsi + `KtV2BackfillInput` + `KtV2BackfillDeps` +
 his block comment (lines ±186–232); `publishKeyTransparencyEntry` is imported
     still used `publishIdentityKeyChange`.
@@ -162,7 +162,7 @@ his block comment (lines ±186–232); `publishKeyTransparencyEntry` is imported
   - `server/tests/ktIdentityLog.test.ts`: two backfill tests (±377–415) and test
     wiring that locks the call (±418–424). The replacement is one assertion
     negatif: `assert.doesNotMatch(auth, /backfillKtV2IdentityOnLogin| KT_V2_BACKFILL_ON_LOGIN/)`, so that the path does not silently return.
-  - Flag: `docker-compose.yml:184`; `scripts/check-status.mjs` entri
+  - Flag: `docker-compose.yml:184`; `scripts/check-status.mjs` entry
 `PRIVACY_SWITCHES` (±101) **coincides** with row `STATUS.md:41` —
     `check:status` fails if only one edge is missing.
   - Documentation: docs/10 §10.15 (line ±1225), docs/34 item 7 (±318),
@@ -173,7 +173,7 @@ his block comment (lines ±186–232); `publishKeyTransparencyEntry` is imported
 - `KtBundleCheckInput.identityKey` → `pqIdentityKey` (required). `parsed.pqIdentityKey`
   being the **only** identity comparison; `signingKeyV2` fixed
   compared to when sent.
-- `KtVerdict.logIdentityKey` → `logPqIdentityKey`. Konsumen: `peerIdentityTrust.ts`,
+- `KtVerdict.logIdentityKey` → `logPqIdentityKey`. Consumers: `peerIdentityTrust.ts`,
   `components/UserInfoPanel.tsx`, `ktBundleProofV2.test.ts`.
 - `observePeerIdentityKey(peerId, pqIdentityKey, ...)`: pin argument becomes
   `pqIdentityKey` bundle. **No field `scheme`** in `PeerIdentityTrust`:
@@ -207,11 +207,11 @@ code.
 1. **Scheme** `server/prisma/schema.prisma`: `Device` discard
    `publicKey`, `signingKey`, `cryptoVersion`;
    `pqPublicKey`/`signingKeyV2` is mandatory. `PreKeyBundle` leaves
-   `pqIdentityKey`, `pqKey`, `signatureV2`. `OneTimePreKey` leave
+   `pqIdentityKey`, `pqKey`, `signatureV2`. `OneTimePreKey` keeps
    `pqPublicKey`. Then `npx prisma generate`.
-2. **Kontrak** `packages/shared/src/types.ts` (`ISignedPreKey`,
+2. **Contract** `packages/shared/src/types.ts` (`ISignedPreKey`,
    `IOneTimePreKey`, `IDeviceTemplate`, `IPreKeyBundle`, `Participant`,
-   `ProfileUser`, `ContactRecord`) + `pqBundle.ts` (tiga field).
+   `ProfileUser`, `ContactRecord`) + `pqBundle.ts` (three fields).
 3. **Vault & keygen** `crypto.worker.ts`: four blocks `registerAndGenerateKeys`,
    `recoverAccount*`, `reEncryptBundleFromMasterKey` stop lowering
    `encryption`/`signing`/`signedPreKey` classic. `storePrivateKeys` /
@@ -226,15 +226,15 @@ code.
    phrase". It checks the completeness of the data this code writes itself,
    instead of reading the second format.
 4. **Seal admin token** `sealAdminTokenEnvelope`/`openSealedForDevice`:
-   `crypto_box_seal` → `pq_box_seal_v2` (X-Wing); param `peerClassicalPk`
-   hilang.
+   `crypto_box_seal` → `pq_box_seal_v2` (X-Wing); the `peerClassicalPk`
+   param is gone.
 5. **Identity surface**: - `safetyNumber.ts`: canonical `pqIdentityKey || signingKeyV2`, **both required and exact length** (1,216 / 1,952).
    Remove normalization 32/64 and branch "allow empty for legacy/fallback".
 - `store/verification.ts`: `computeFingerprint` no longer drops to
      `peer.publicKey` if key pair is not available (return `null`);
      in `loadInitialStatus`, delete the comparison branch `storedKey === peer.publicKey` (that field is missing). The stored value remains a string
      plain fingerprint — **no scheme prefix**.
-   - `deviceLinkTag.ts`: transkrip `token|pqPublicKey|signingKeyV2`;
+   - `deviceLinkTag.ts`: transcript `token|pqPublicKey|signingKeyV2`;
 `LINK_TAG_TRANSCRIPT_VERSION` **still `'1'`** (the only form that
      ever existed).
    - `burner.ts`: link **4 parts** `#roomId:hostUserId:hostDeviceId:pqPk`,
@@ -244,7 +244,7 @@ code.
      `classicalPk` from body `POST /api/burner/rooms` as well as status response.
      The burner message payload no longer carries `burnerVersion`; host initializes
      unconditional X-Wing ratchet.
-   - `deviceLinking.ts`, `linkHistory*`, `peerIdentityTrust`, UI profil.
+   - `deviceLinking.ts`, `linkHistory*`, `peerIdentityTrust`, profile UI.
 - `transportClient.ts`: not just `senderDeviceKey` — event map
      `session:request_key`/`group:fulfill_key_request` (127/132) and
      `emitGroupKeyRequest` (1068) carries the classic `requesterPublicKey` used
@@ -252,7 +252,7 @@ code.
 6. **Server**: `keyBundle.ts`, `mappers.ts`, `routes/keys|users|auth`,
    `ktIdentityLog.ts`, `keyTransparency.ts`, **`network/realtimeHandlers.ts`**,
    **`utils/deviceLinking.ts`**, **`pir/snapshot.ts` + `jobs/pirSnapshot.ts`**,
-   **`utils/metrics.ts` (`LEGACY_V1_USAGE`)**, skrip drill
+   **`utils/metrics.ts` (`LEGACY_V1_USAGE`)**, drill script
    (`kt-v2-drill-entries`, `client-drill-seed`, `client-restore-drill.ts/.sh`),
 `sim/up.sh` and a shell script that copies `publicKey`. `audit-v1-residuals`
    **removed**, not adjusted: the "Device v1" concept no longer exists.
@@ -309,7 +309,7 @@ empty, don't bring the version label into the UI.
 
 Tests that have not been recorded and must be changed:
 `server/tests/{realtimeHandlers,pirSnapshotJob,keyTransparency}` (assertion wiring
-405–406 & 449 menyebut `identityKey`/`Device.publicKey`), `keyBundle`,
+in 405–406 & 449 mentions `identityKey`/`Device.publicKey`), `keyBundle`,
 `server/tests/legacyV1Metrics.test.ts` (deleted along with `LEGACY_V1_USAGE`), and
 `web/src/lib/__tests__/{socketListeners,deviceLinking,pqHandshake}`.
 
@@ -334,9 +334,9 @@ Tests that have not been recorded and must be changed:
 2  tools/dr-oracle (A2) → go vet ./... && go run . -write && go run . -check
 3  crypto.worker.ts + crypto-worker-proxy.ts (A3, A4, C3)
 4  web/src/utils/crypto.ts + messagePipeline.ts + transportClient.ts (A4, C4)
-5  server routes/utils/skrip (B2, B3, B5, C6, C8 baris 2/4/5) — termasuk hapus
+5  server routes/utils/scripts (B2, B3, B5, C6, C8 rows 2/4/5) — including deleting
    backfillKtV2IdentityOnLogin + flag KT_V2_BACKFILL_ON_LOGIN
-6  permukaan identitas klien + aksesor (B4, C5, C8 baris 1/2/3)
+6  client identity surface + accessors (B4, C5, C8 rows 1/2/3)
 7  gate + docs (STATUS.md, docs/10, 34, 36, 43) + CHANGELOG + ledger
 ```
 
@@ -371,9 +371,9 @@ burner links 4 sections accepted, 5 and 6 sections rejected; vault without
 `pqEncryption`/`signingV2` rejected with restore message; safety number refused
 `signingKeyV2` which is not 1.952 B.
 
-## Risiko & mitigasi
+## Risks & mitigation
 
-| Risiko | Mitigasi |
+| Risk | Mitigation |
 |---|---|
 | Dev local data (pin/fingerprint/vault/link) is in old format | Cleaned once on dev device; no compatibility code. Not a release risk: users don't exist yet. |
 | KT entries of other lengths are parsed as 3.174 B | exact length parser (B1) |
@@ -404,7 +404,7 @@ drift); `check-pq-only` (0 files); `check:status`; `lint` (0 errors); web build
 + servers; Impacted tests server (10 files) and web (10 files). Review notes
 security: [`03-security-review-c.md`](./03-security-review-c.md).
 
-## Penyisiran akhir pasca-CI (2026-12-05)
+## Final sweep after CI (2026-12-05)
 
 A recheck of the plan to code after Parts A–C were committed found a remainder
 small outside the C8 list; everything is tidied up:

@@ -5,7 +5,7 @@ of the code that is read **and** executed on this pass.
 
 ---
 
-##N11-01 (Low, high confidence) — two braid era archive tests failed: red web suite
+## N11-01 (Low, high confidence) — two braid era archive tests failed: red web suite
 
 **Concise.** `saveSpqrState` now defaults to `advanced: false`
 (`web/src/lib/spqrState.ts:167-176`), and `rotateSpqrStateForNewSession` only
@@ -55,7 +55,7 @@ that's where the regression is hiding).
 
 ---
 
-##N11-02 (Low, medium-high confidence) — guard `advanced` is inertial in production, and its default leads to era loss
+## N11-02 (Low, medium-high confidence) — guard `advanced` is inertial in production, and its default leads to era loss
 
 **Concise.** N10-04 claims that new X3DH sessions can be born repeatedly without
 order v2 and therefore shift the archive. But all state writers braid in
@@ -99,9 +99,9 @@ traffic keeps shifting" in `spqrState.test.ts`, plus one assertion that
 
 ```md
 <!-- docs/33-spqr-wasm.md:448-450 -->
-Tes: dua era dengan state awal berbeda dan tanpa pesan → arsip tetap **satu**
-slot; era yang maju tetap menggeser ke `[baru, lama]` dan penandanya ikut
-terbawa ke arsip.
+Test: two eras with different initial states and no messages → the archive stays at **one**
+slot; an advanced era still shifts to `[new, old]` and the marker is carried
+into the archive.
 ```
 
 With marker `advanced`, two **no message** eras result in **zero** slots
@@ -152,7 +152,7 @@ the information is correct; the content is wrong.
 
 ---
 
-##N11-05 (Info, high confidence) — IPv6 CIDR in `OHTTP_TRUSTED_PROXIES` is silently ignored
+## N11-05 (Info, high confidence) — IPv6 CIDR in `OHTTP_TRUSTED_PROXIES` is silently ignored
 
 **Compact.** `proxyMatches` supports only **IPv4** exact addresses and CIDRs;
 IPv6 entries with `/` always fail to match because `ipv4ToInt` returns `null`:
@@ -164,12 +164,12 @@ const baseInt = ipv4ToInt(normalizeAddress(base ?? ''));
 if (peerInt === null || baseInt === null) return false;
 ```
 
-**Bukti eksekusi (fungsi asli, `tsx`):**
+**Proof of execution (real function, `tsx`):**
 
 ```
-v4 cidr 172.16/12 -> 203.0.113.9     (header dipakai)
-v6 cidr fe80::/10 -> fe80::1         (header DIABAIKAN → alamat soket)
-v6 exact ::1      -> 203.0.113.9     (header dipakai)
+v4 cidr 172.16/12 -> 203.0.113.9     (header used)
+v6 cidr fe80::/10 -> fe80::1         (header IGNORED → socket address)
+v6 exact ::1      -> 203.0.113.9     (header used)
 untrusted peer    -> 198.51.100.20
 ```
 
