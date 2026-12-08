@@ -187,7 +187,7 @@ Related realtime events (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `bur
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/` | Link preview metadata |
+| POST | `/` | Link preview metadata: `{ url, title, description, image, siteName }` (`image` is an absolute http(s) URL or `null`) |
 | POST | `/image` | Proxied image preview (URL in body; response `private, no-store`) |
 
 ## push — `/api/push`
@@ -265,4 +265,4 @@ Suite `xor-pir-v1` (v2 records are `ix`, 3 candidate slots per index). The shard
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/csrf-token` | Returns CSRF token (public) |
-| GET | `/health` | `{"status":"ok bang"}` — no DB dependency |
+| GET | `/health` | `{"status":"ok"}` — no DB dependency |

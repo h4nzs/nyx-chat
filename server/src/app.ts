@@ -539,7 +539,8 @@ app.use("/.well-known", wellKnownRouter);
 
 // === HEALTH CHECK ===
 app.get("/health", (_req: Request, res: Response) => {
-  res.json({ status: "ok bang" });
+  // Stable machine-readable value: probes and runbooks parse this body.
+  res.json({ status: "ok" });
 });
 
 // Liveness: proses Node hidup (tanpa dependensi) — alias eksplisit untuk probe.

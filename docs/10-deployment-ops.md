@@ -187,7 +187,7 @@ ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10
 
 ## 10.5 Post-deploy checklist
 
-1. `curl https://api.nyx-app.my.id/health` → `{"status":"ok bang"}`.
+1. `curl https://api.nyx-app.my.id/health` → `{"status":"ok"}`.
 2. `pm2 logs nyx-api` — no `DatabaseNotReachable` / `TlsConnectionError`; sweeper started. If it's `WSS_GATEWAY=relay`, checks `pm2 status nyx-relay`, handshakes `/socket.io` via ingress, and the API replies **404** for `/socket.io` (the gateway must not remain attached to two processes).
 3. Open the app with a **hard reload** (service worker update) — check console for `missingKey` or CSP violations.
 4. Register + send a message between two accounts.

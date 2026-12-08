@@ -13,6 +13,7 @@ import {
   objectKeyToken,
   resolveUploadPolicy,
   validateUploadSize,
+  type UploadFolder,
 } from '../utils/uploadLimits.js'
 // [AUDIT media purge] Catat kepemilikan objek (key acak tanpa userId).
 import {
@@ -39,7 +40,17 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
     // [PRIVACY 2026-12-01] `fileName` tidak lagi diminta: server tidak pernah
     // memakainya (key objek acak), dan nama asli hanya membocorkan metadata.
     // Field lama tetap diabaikan bila klien lama masih mengirimnya.
-    const { fileType, folder } = req.body
+    // [AUDIT 2026-12-08] Express 5 leaves `req.body` undefined when no JSON body
+    // was sent; destructuring it threw a TypeError and answered 500 instead of
+    // the 400 that a missing field deserves.
+    const body = (req.body ?? {}) as {
+      fileType?: string
+      folder?: string
+      fileSize?: unknown
+      urlTtl?: unknown
+      fileRetention?: unknown
+    }
+    const { fileType, folder } = body
 
     if (!fileType || !folder) {
       return res.status(400).json({ error: 'Missing required fields: fileType or folder' })
@@ -54,8 +65,9 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
         return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' });
     }
 
-    const allowedFolders = ['avatars', 'attachments', 'groups']
-    const targetFolder = allowedFolders.includes(folder) ? folder : 'misc'
+    const allowedFolders = ['avatars', 'attachments', 'groups'] as const
+    const targetFolder: UploadFolder =
+      folder === 'avatars' || folder === 'attachments' || folder === 'groups' ? folder : 'misc'
 
     // ZERO-KNOWLEDGE PROTOCOL ENFORCEMENT
     // The server must only accept encrypted binary blobs. 
@@ -73,7 +85,7 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       targetFolder === 'avatars' || targetFolder === 'groups' ? targetFolder : 'attachments',
       user.subscriptionTier
     );
-    const sizeCheck = validateUploadSize(req.body.fileSize, policy);
+    const sizeCheck = validateUploadSize(body.fileSize, policy);
     if (!sizeCheck.ok) {
       return res.status(400).json({
         error: sizeCheck.error === 'FILE_SIZE_REQUIRED'
@@ -86,13 +98,13 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
 
     // urlTtl: How long the UPLOAD LINK works (default 5 mins)
     // [AUDIT F-06] di-clamp: klien tidak boleh meminta URL berumur setahun.
-    const urlTtl = clampUploadUrlTtl(req.body.urlTtl);
+    const urlTtl = clampUploadUrlTtl(body.urlTtl);
 
     // fileRetention: How long the FILE lives before expiration (optional, seconds)
     // Used for Disappearing Messages or temporary transfers
     // [AUDIT F-06] dibatasi maksimum 30 hari.
     let deleteAt: Date | undefined;
-    const fileRetention = clampFileRetentionSeconds(req.body.fileRetention);
+    const fileRetention = clampFileRetentionSeconds(body.fileRetention);
 
     if (fileRetention > 0) {
       deleteAt = new Date();
@@ -153,7 +165,15 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
     }
 
     // [PRIVACY 2026-12-01] Nama file tidak diminta di jalur burner juga.
-    const { fileType, folder } = req.body
+    // [AUDIT 2026-12-08] Same Express 5 guard as the authenticated route: no
+    // JSON body must give 400, not a TypeError turned 500.
+    const body = (req.body ?? {}) as {
+      fileType?: string
+      folder?: string
+      fileSize?: unknown
+      fileRetention?: unknown
+    }
+    const { fileType, folder } = body
 
     if (!fileType || folder !== 'attachments') {
       return res.status(400).json({ error: 'Missing required fields or invalid folder for burner' })
@@ -166,7 +186,7 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
     // [AUDIT 2026-10-24] Sama seperti jalur ber-login: angka dari klien dipakai
     // sebagai `ContentLength` yang ditandatangani, jadi batas 50 MB ditegakkan
     // R2, bukan hanya dipercaya dari body.
-    const sizeCheck = validateUploadSize(req.body.fileSize, resolveUploadPolicy('burner', null));
+    const sizeCheck = validateUploadSize(body.fileSize, resolveUploadPolicy('burner', null));
     if (!sizeCheck.ok) {
       return res.status(400).json({
         error: sizeCheck.error === 'FILE_SIZE_REQUIRED'
@@ -181,7 +201,7 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
     // Burner tidak punya akun pemilik, jadi retensi default harus positif:
     // host room burner hidup 7 hari. Tanpa ini lampiran burner tidak pernah
     // dihapus oleh ledger/lifecycle.
-    const requestedRetention = clampFileRetentionSeconds(req.body.fileRetention);
+    const requestedRetention = clampFileRetentionSeconds(body.fileRetention);
     const fileRetention = requestedRetention > 0
       ? requestedRetention
       : BURNER_ATTACHMENT_RETENTION_SECONDS;

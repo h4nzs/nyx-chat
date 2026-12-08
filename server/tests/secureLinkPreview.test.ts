@@ -14,7 +14,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchImagePinned, isPublicAddress, resolveDns } from '../src/utils/secureLinkPreview.js';
+import {
+  decodeHtmlEntities,
+  fetchImagePinned,
+  isPublicAddress,
+  parseHtmlPreview,
+  resolveDns,
+} from '../src/utils/secureLinkPreview.js';
 
 test('isPublicAddress: alamat publik lolos', () => {
   for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) {
@@ -52,6 +58,52 @@ test('resolveDns: literal IPv4/IPv6 internal ditolak tanpa query DNS', async () 
 
 test('resolveDns: literal IPv6 publik diterima (bracket URL dilepas)', async () => {
   assert.equal(await resolveDns('http://[2606:4700:4700::1111]/'), '2606:4700:4700::1111');
+});
+
+test('parseHtmlPreview: og tags win, entities decoded, relative image resolved', () => {
+  const html = `
+    <html><head>
+      <title>Fallback &amp; title</title>
+      <meta property="og:title" content="Hello &quot;world&quot;">
+      <meta name="description" content="Plain description">
+      <meta property="og:description" content="OG description">
+      <meta property="og:site_name" content="Example">
+      <meta property="og:image" content="/img/cover.png">
+    </head></html>`;
+
+  const preview = parseHtmlPreview(html, 'https://example.com/post/1');
+
+  assert.equal(preview.title, 'Hello "world"');
+  assert.equal(preview.description, 'OG description');
+  assert.equal(preview.siteName, 'Example');
+  assert.equal(preview.image, 'https://example.com/img/cover.png');
+  assert.equal(preview.url, 'https://example.com/post/1');
+});
+
+test('parseHtmlPreview: falls back to <title> and rejects non-http images', () => {
+  const html = '<html><head><title>  Plain\n title </title>' +
+    '<meta property="og:image" content="javascript:alert(1)"></head></html>';
+
+  const preview = parseHtmlPreview(html, 'https://example.com/');
+
+  assert.equal(preview.title, 'Plain title');
+  assert.equal(preview.image, null);
+  assert.equal(preview.description, '');
+  assert.equal(preview.siteName, '');
+});
+
+test('parseHtmlPreview: a page without a title yields an empty title for the caller to reject', () => {
+  const preview = parseHtmlPreview('<html><body>no metadata</body></html>', 'https://example.com/');
+
+  assert.equal(preview.title, '');
+  assert.equal(preview.image, null);
+});
+
+test('decodeHtmlEntities: named and numeric entities', () => {
+  assert.equal(
+    decodeHtmlEntities('a &amp; b &#39;c&#x27; &unknown;'),
+    "a & b 'c' &unknown;",
+  );
 });
 
 test('fetchImagePinned: URL internal ditolak sebelum koneksi dibuka', async () => {

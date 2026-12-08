@@ -15,18 +15,17 @@ function safeHost(raw: unknown): string {
 }
 
 router.post('/', requireAuth, async (req, res, _next) => {
-  const { url } = req.body
+  // [AUDIT 2026-12-08] Express 5 keeps `req.body` undefined without a JSON
+  // body; destructuring threw and answered 500 instead of 400.
+  const { url } = req.body ?? {}
   if (!url) {
     return res.status(400).json({ error: 'URL is required' })
   }
 
   try {
-    const preview = await getSecureLinkPreview(url)
-    if ('title' in preview) {
-      res.json(preview)
-    } else {
-      res.status(404).json({ error: 'Could not generate a preview for this link.' })
-    }
+    // `getSecureLinkPreview` throws when the page has no usable title, so a
+    // preview is either complete or an error — no partially filled body.
+    res.json(await getSecureLinkPreview(url))
   } catch (_error) {
     console.warn('[Link Preview] Failed to fetch metadata for host:', safeHost(url));
     res.status(400).json({ error: 'Failed to extract link preview. Target site is protected or unreachable.' });

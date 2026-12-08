@@ -1,35 +1,66 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// This file is part of NYX, licensed under the AGPL-3.0.
+// For commercial licensing, contact [admin@nyx-app.my.id].
+
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma.js';
 import { emitEventToUsers } from '../network/redisBridge.js';
 import { resolveRoutingUser } from '../utils/routingIdentity.js';
 import { runWithJobLock } from '../utils/jobLock.js';
 
-/** Satu halaman query. Cukup kecil supaya insert/notifikasi antar-halaman tetap responsif. */
-const SWEEP_BATCH_SIZE = 500;
+/** One query page. Small enough that inserts/notifications between pages stay responsive. */
+export const SWEEP_BATCH_SIZE = 500;
 
 /**
- * [AUDIT 2026-10-24] Batas halaman per menit. Dulu sweeper mengambil maksimum
- * 500 pesan/menit TANPA `orderBy`, jadi saat burst melebihi 500/menit antrean
- * tumbuh tanpa batas dan yang terhapus acak (pesan paling lama bisa tertinggal
- * berjam-jam). Sekarang urut `expiresAt` lalu lanjut ke halaman berikutnya
- * dalam run yang sama; 20 halaman = 10.000 pesan/menit kapasitas drain, dan
- * batas ini mencegah satu run berjalan melewati menit berikutnya.
+ * [AUDIT 2026-10-24] Page cap per minute. Without it a burst above 500/minute
+ * grew the backlog without bound and deleted rows in arbitrary order (the
+ * oldest could lag for hours). Pages are ordered by `expiresAt`, so one run
+ * drains up to 20 pages = 10,000 messages/minute, and the cap keeps a run from
+ * spilling into the next minute.
  */
-const MAX_SWEEP_BATCHES_PER_RUN = 20;
+export const MAX_SWEEP_BATCHES_PER_RUN = 20;
 
 /**
- * Ambil + notifikasi + hapus SATU halaman pesan kedaluwarsa.
- *
- * Urutan: `expiresAt` paling lama dulu (NULL = baris yang jatuh lewat batas
- * 14 hari, didahulukan agar tidak kelaparan saat antrean panjang). Notifikasi
- * dikirim sebelum `deleteMany` — kalau proses mati setelah delete, klien tidak
- * pernah tahu pesan itu hilang.
- *
- * @returns jumlah baris yang terhapus pada halaman ini.
+ * Minimal Prisma slice used here, so the policy below can be tested with a fake
+ * (no Postgres, no Redis) the way `jobs/cleanup.ts` is.
  */
-async function sweepBatch (now: Date, fourteenDaysAgo: Date): Promise<number> {
-  // Ambil ID pesan yang kadaluarsa
-  const expiredMessages = await prisma.message.findMany({
+export interface SweeperDb {
+  message: {
+    findMany(args: unknown): Promise<Array<{ id: string; conversationId: string }>>;
+    deleteMany(args: unknown): Promise<{ count: number }>;
+  };
+  userHiddenConversation: {
+    findMany(args: unknown): Promise<Array<{ userId: string | null; conversationId: string }>>;
+  };
+}
+
+export interface SweepDeps {
+  db: SweeperDb;
+  /** Opens a sealed routing identity; `null` for token-only membership rows. */
+  resolveUser: (stored: string | null) => Promise<string | null>;
+  /** Fan-out to connected clients; may throw (Redis down) and must not block deletion. */
+  notify: (userIds: string[], event: string, data: unknown) => Promise<void>;
+  log?: (message: string) => void;
+}
+
+/**
+ * Delete ONE page of expired messages: notify, then remove the rows.
+ *
+ * Order: oldest `expiresAt` first (NULL rows are the ones past the 14-day cap,
+ * so they lead instead of starving behind a long queue). Notifications are sent
+ * before `deleteMany` — if the process dies after the delete, clients would
+ * never learn the message is gone.
+ *
+ * @returns number of rows deleted in this page.
+ */
+export async function sweepExpiredBatch (
+  deps: SweepDeps,
+  now: Date,
+  fourteenDaysAgo: Date,
+): Promise<number> {
+  const log = deps.log ?? ((message: string) => console.log(message));
+
+  const expiredMessages = await deps.db.message.findMany({
     where: {
       OR: [
         { expiresAt: { not: null, lte: now } },
@@ -43,77 +74,91 @@ async function sweepBatch (now: Date, fourteenDaysAgo: Date): Promise<number> {
 
   if (expiredMessages.length === 0) return 0;
 
-  console.log(`📡 Notifying clients and deleting ${expiredMessages.length} expired messages...`);
+  log(`📡 Notifying clients and deleting ${expiredMessages.length} expired messages...`);
 
-  // 1. Kelompokkan berdasarkan percakapan untuk efisiensi broadcast
+  // Group by conversation so one Redis frame covers every message in it.
   const deletedByConversation = new Map<string, string[]>();
   for (const m of expiredMessages) {
-    const arr = deletedByConversation.get(m.conversationId) || [];
+    const arr = deletedByConversation.get(m.conversationId) ?? [];
     arr.push(m.id);
     deletedByConversation.set(m.conversationId, arr);
   }
 
-  // 2. Beritahu klien via Redis Bridge (Opaque Mailbox: cari user via UserHiddenConversation)
-  // N+1 FIX: satu query untuk SEMUA conversation yang terpengaruh (bukan per-conversation)
+  // Opaque mailbox: recipients come from membership rows, not from the message.
+  // One query for every affected conversation (not one per conversation).
   const affectedConversationIds = Array.from(deletedByConversation.keys());
-  const userConvs = await prisma.userHiddenConversation.findMany({
+  const memberships = await deps.db.userHiddenConversation.findMany({
     where: { conversationId: { in: affectedConversationIds } },
     select: { userId: true, conversationId: true }
   });
 
   const recipientsByConversation = new Map<string, string[]>();
-  for (const uc of userConvs) {
-    // [T3b TOKEN-FIRST] userId nullable (routing-only) — baris tanpa
-    // userId dilewati (membership murni token tidak punya jalur push).
-    // [docs/28 Tier 1.2] nilai kolom = routing identity ter-seal →
-    // dibuka di sini supaya notifikasi tetap sampai ke user asli.
-    const routingUser = await resolveRoutingUser(uc.userId);
+  for (const membership of memberships) {
+    // [T3b TOKEN-FIRST] `userId` is nullable (routing-only); rows without one
+    // have no push path and are skipped.
+    // [docs/28 Tier 1.2] The column holds a sealed routing identity, opened here
+    // so the notification still reaches the real user.
+    const routingUser = await deps.resolveUser(membership.userId);
     if (!routingUser) continue;
-    const arr = recipientsByConversation.get(uc.conversationId) || [];
+    const arr = recipientsByConversation.get(membership.conversationId) ?? [];
     arr.push(routingUser);
-    recipientsByConversation.set(uc.conversationId, arr);
+    recipientsByConversation.set(membership.conversationId, arr);
   }
 
-  for (const [conversationId, msgIds] of deletedByConversation.entries()) {
-    const recipientIds = recipientsByConversation.get(conversationId) || [];
-    if (recipientIds.length > 0) {
-      await emitEventToUsers(recipientIds, 'message:deleted_batch', { messageIds: msgIds, conversationId });
+  // [AUDIT 2026-12-08] Notification is best-effort. `emitEventToUsers` throws
+  // when Redis is unavailable, and the await used to abort the batch before the
+  // delete below: expired ciphertext then stayed readable past its TTL for as
+  // long as Redis was down, and the backlog only grew. Clients that miss the
+  // event re-sync on reconnect; the retention promise cannot wait for that.
+  for (const [conversationId, messageIds] of deletedByConversation.entries()) {
+    const recipientIds = recipientsByConversation.get(conversationId) ?? [];
+    if (recipientIds.length === 0) continue;
+    try {
+      await deps.notify(recipientIds, 'message:deleted_batch', { messageIds, conversationId });
+    } catch (error) {
+      log(
+        '[Sweeper] failed to notify clients about expired messages (deleting anyway): ' +
+        (error instanceof Error ? error.message : String(error))
+      );
     }
   }
 
-  // 3. ✅ PERBAIKAN: Hapus fisik segera agar tidak ter-query lagi di menit berikutnya
-  const messageIds = expiredMessages.map(m => m.id);
-  await prisma.message.deleteMany({
-    where: { id: { in: messageIds } }
-  });
+  const messageIds = expiredMessages.map((m) => m.id);
+  await deps.db.message.deleteMany({ where: { id: { in: messageIds } } });
 
-  console.log(`✅ Permanently deleted ${messageIds.length} messages.`);
+  log(`✅ Permanently deleted ${messageIds.length} messages.`);
   return expiredMessages.length;
 }
 
-// Job: MESSAGE SWEEPER (Setiap menit)
-// Fokus: Menghapus pesan kadaluarsa dan memberitahu klien agar langsung hilang dari UI.
+// Job: MESSAGE SWEEPER (every minute)
+// Deletes expired messages and tells clients to drop them from the UI.
 export const startMessageSweeper = () => {
   console.log('🧹 Message Sweeper started...');
 
-  // TTL 600 dtk > backlog maksimum (MAX_SWEEP_BATCHES_PER_RUN halaman);
-  // 120 dtk bisa habis di tengah drain dan membiarkan worker lain menimpa.
+  const deps: SweepDeps = {
+    db: prisma as unknown as SweeperDb,
+    resolveUser: (stored) => resolveRoutingUser(stored),
+    notify: (userIds, event, data) => emitEventToUsers(userIds, event, data),
+  };
+
+  // TTL 600 s > maximum backlog (MAX_SWEEP_BATCHES_PER_RUN pages); 120 s can
+  // expire mid-drain and let another worker take the lock over.
   cron.schedule('* * * * *', () => runWithJobLock('message-sweeper', 600, async () => {
     try {
       const now = new Date();
       const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
 
-      // Drain berurutan sampai halaman terakhir kosong/pendek. `now` dikunci
-      // sekali per run supaya cutoff tidak bergeser di tengah backlog.
+      // Drain sequentially until a page is empty/short. `now` is fixed once per
+      // run so the cutoff does not drift while working through a backlog.
       let total = 0;
       for (let batch = 0; batch < MAX_SWEEP_BATCHES_PER_RUN; batch++) {
-        const deleted = await sweepBatch(now, fourteenDaysAgo);
+        const deleted = await sweepExpiredBatch(deps, now, fourteenDaysAgo);
         total += deleted;
         if (deleted < SWEEP_BATCH_SIZE) return;
         if (batch === MAX_SWEEP_BATCHES_PER_RUN - 1) {
           console.warn(
-            `⚠️ Message Sweeper mencapai batas ${MAX_SWEEP_BATCHES_PER_RUN} halaman ` +
-            `(${total} pesan); sisa backlog dilanjutkan pada run berikutnya.`
+            `⚠️ Message Sweeper reached the ${MAX_SWEEP_BATCHES_PER_RUN}-page cap ` +
+            `(${total} messages); the rest continues on the next run.`
           );
         }
       }

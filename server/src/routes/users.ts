@@ -547,7 +547,7 @@ router.get('/search', searchIpLimiter, searchLimiter, async (req, res, next) => 
     // hidup menjadi oracle keanggotaan. Penolakan ini berlaku untuk semua akun
     // (termasuk yang terverifikasi) — klien memang selalu meng-hash lebih dulu.
     if (!isSearchableIdentifier(q)) {
-      throw new ApiError(400, 'INVALID_IDENTIFIER_HASH: Search hanya menerima hash identifier (43 karakter base64url atau 64 hex).');
+      throw new ApiError(400, 'INVALID_IDENTIFIER_HASH: Search only accepts an identifier hash (43 base64url characters or 64 hex).');
     }
 
     // [docs/28 §R5] shareId (`s1_…`) adalah ID publik acak → lookup kolom

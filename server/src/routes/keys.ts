@@ -3,7 +3,6 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
-import { Prisma } from '@prisma/client'
 import { requireAuth } from '../middleware/auth.js'
 import { generalLimiter } from '../middleware/rateLimiter.js'
 import { z } from 'zod'
@@ -538,7 +537,16 @@ router.post(
                 )
                 RETURNING id, "keyId", "pqPublicKey"
               `.then((res: unknown) => (Array.isArray(res) && res.length > 0 ? res[0] : null) as OneTimePreKeyRow | null);
-            } catch (e) {}
+            } catch (error) {
+              // [AUDIT 2026-12-08] Do not swallow this: a failed consume serves a
+              // bundle WITHOUT a one-time prekey, silently downgrading the X3DH
+              // handshake. The request still succeeds (an OTPK is optional on the
+              // client), but the failure must be visible.
+              console.warn(
+                '[PreKeys] OTPK consume failed; serving a bundle without a one-time prekey:',
+                error instanceof Error ? error.message : String(error),
+              )
+            }
 
             userBundles.push(toPreKeyBundle(template, otpk));
           }

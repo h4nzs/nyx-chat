@@ -2,11 +2,14 @@
 
 NYX: zero-knowledge post-quantum messenger. pnpm monorepo: `web` (React 19 + Vite 8), `server` (Express 5 + Prisma 7 + Redis bridge), `marketing` (Astro), `packages/shared` (`@nyx/shared`), `server/transport-sidecar` (Rust WebTransport).
 
-## Documentation and comment language
+## Language: English everywhere in this repository
 
-- **Always write documentation, code comments, commit messages, and explanatory text in English**, regardless of the language the user uses in chat.
-- Code identifiers, API names, event names, and existing UI strings follow the code conventions; do not translate identifiers.
-- Existing docs were migrated to English on 2026-12-07. Every new document or edited section must be written in English.
+- **Every word written into this repository is English** — documentation, code comments (including inline `#`, `//`, `--`, `;;` comments and comments inside code fences in docs), commit messages, PR text, YAML/HCL/SQL/nginx/systemd config comments, script comments, test names and failure messages, log and error strings, JSDoc, and TODOs. This holds regardless of the language the user writes in chat.
+- Chat replies follow the user's language; repository content never does. Translate as you write — never leave Indonesian (or any other language) prose behind.
+- Do not translate code identifiers, API names, wire-format fields, event names, environment variables, or existing UI strings. UI copy lives in the locale files (`web/public/locales/{en,es,id,pt-BR}`).
+- **Fix on sight, opportunistically.** When a task touches a file whose comments or docs are not English, translate that text in the same change. Do not leave it for later, and never add a `TODO: translate` marker.
+- **No repo-wide translation passes.** Source comments, configs and scripts outside `docs/` are still partly Indonesian; translate the files a task already needs, and do not churn untouched files just to translate them.
+- History: docs were migrated to English on 2026-12-07; any non-English text found afterwards is a bug, fixed in the change that touches it.
 
 ## Commands that matter
 
