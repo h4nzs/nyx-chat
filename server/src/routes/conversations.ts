@@ -351,7 +351,14 @@ router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySche
     if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
       await emitEventToUsers(targetRecipients, 'conversation:updated', { id: asConversationId(id), encryptedMetadata: updatedConversation.encryptedMetadata ?? undefined });
     }
-    res.json(updatedConversation)
+    // [AUDIT 2026-12-08] Reply with the client shape, not the raw row: the
+    // Prisma record also carries `authSecret` and `adminSecretHash` (the group
+    // token / admin capability hashes the server promises to only ever store)
+    // plus internal rotation columns. Same mapper as the other conversation
+    // routes; no participant roster is exposed here.
+    const safeConversation = toConversation(hoistConvoKeys(updatedConversation as RawConversationData));
+    safeConversation.participants = [];
+    res.json(safeConversation)
   } catch (error) {
     next(error)
   }

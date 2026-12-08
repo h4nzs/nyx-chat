@@ -37,9 +37,37 @@ const DEV_ORIGINS = [
   'http://storage.nyx-app.my.id',
 ];
 
-/** Escape karakter regex sebelum wildcard pada `CORS_ORIGIN` diubah jadi `.*`. */
+/** Escape regex metacharacters in a `CORS_ORIGIN` fragment before it is used in a pattern. */
 export function escapeRegExp (value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * [AUDIT 2026-12-08] A wildcard entry must stay host-scoped.
+ *
+ * The previous implementation replaced every `*` with `.*`, so a `CORS_ORIGIN`
+ * of `*`, `https://*`, or `https://*example.com` became "accept every origin"
+ * while `cors({ credentials: true })` was in force: any site could then make
+ * credentialed cross-origin requests. Only `scheme://*.domain.tld[:port]` is
+ * honoured now — the `*` must be a whole left-most label of a domain the
+ * operator named explicitly.
+ */
+const WILDCARD_ORIGIN_PATTERN =
+  /^(https?):\/\/\*\.([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?::(\d{1,5}))?$/i;
+
+/**
+ * Compile a wildcard `CORS_ORIGIN` entry into a matcher, or `null` when the
+ * entry is not a valid host-scoped wildcard (and must therefore never match).
+ */
+export function wildcardOriginPattern (allowedOrigin: string): RegExp | null {
+  const match = WILDCARD_ORIGIN_PATTERN.exec(allowedOrigin.trim());
+  if (!match) return null;
+  const [, scheme, domain, port] = match;
+  const portPart = port ? `:${port}` : '';
+  return new RegExp(
+    `^${escapeRegExp(scheme!)}://[A-Za-z0-9.-]+\\.${escapeRegExp(domain!)}${portPart}$`,
+    'i',
+  );
 }
 
 export interface OriginAllowlistOptions {
@@ -66,8 +94,8 @@ export function isAllowedOrigin (origin: string, opts: OriginAllowlistOptions): 
   return allowedOrigins.some((allowedOrigin) => {
     if (!allowedOrigin) return false;
     if (allowedOrigin.includes('*')) {
-      const pattern = escapeRegExp(allowedOrigin).replace(/\\\*/g, '.*');
-      return new RegExp('^' + pattern + '$').test(origin);
+      const pattern = wildcardOriginPattern(allowedOrigin);
+      return pattern ? pattern.test(origin) : false;
     }
     return allowedOrigin === origin;
   });

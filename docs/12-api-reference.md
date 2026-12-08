@@ -60,7 +60,7 @@ The gate is **off when `MIN_CLIENT_VERSION` is unset**, and a request **without*
 | GET | `/me` | Own profile (opaque encryptedProfile) |
 | PUT | `/me` | Update `{encryptedProfile?, autoDestructDays?}` → returns updated user + emits `user:updated` |
 | POST | `/me/complete-onboarding` | Set `hasCompletedOnboarding` |
-| POST | `/me/logout` | Revoke own refresh token, clear cookies |
+| POST | `/me/logout` | Revoke own refresh token, blacklist the access-token JTI (Redis `revoked_jti:`), clear cookies |
 | DELETE | `/me` | Delete account (`{password}`) → delete all R2 objects via ledger `UploadedObject` + cloud backup, then KICK. The key list is no longer accepted from the client |
 | GET | `/me/devices` | List own devices |
 | DELETE | `/me/devices/:deviceId` | Remove a device |
@@ -188,7 +188,7 @@ Related realtime events (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `bur
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/` | Link preview metadata: `{ url, title, description, image, siteName }` (`image` is an absolute http(s) URL or `null`) |
-| POST | `/image` | Proxied image preview (URL in body; response `private, no-store`) |
+| POST | `/image` | Proxied image preview (URL in body; response `private, no-store`). Targets must resolve to a public address and be a raster image (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`) — anything else, SVG included, is rejected with 400 and never echoed back with the target's `Content-Type` |
 
 ## push — `/api/push`
 

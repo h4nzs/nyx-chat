@@ -29,6 +29,7 @@ import {
   openAtRest,
 } from '../utils/atRestSecrets.js';
 import { ensureUserShareId } from '../utils/userShareId.js';
+import { ACCESS_TOKEN_TTL_SECONDS } from '../utils/jwt.js';
 import {
   purgeSealedUserRows, resolveRoutingUser, routingCandidates, tagCandidates,
   type SealedOwnedRowsPrisma
@@ -495,6 +496,18 @@ router.post('/me/logout', async (req, res, next) => {
       } catch (e) {
         // Token invalid or expired, just proceed
       }
+    }
+
+    // [AUDIT 2026-12-08] Deleting the refresh row only stops `/refresh`; the
+    // access token already issued stayed valid for its remaining lifetime, so a
+    // copied `at` survived a logout. Blacklist its JTI the same way session
+    // revocation does, and never fail the logout when Redis is down (the cookie
+    // is cleared either way).
+    const accessJti = (req.user as AuthJwtPayload | undefined)?.jti
+    if (accessJti) {
+      await redisClient
+        .setEx(`revoked_jti:${accessJti}`, ACCESS_TOKEN_TTL_SECONDS, '1')
+        .catch((error: unknown) => console.warn('[Auth] Failed to blacklist logout JTI:', error))
     }
 
     clearAuthCookies(res)

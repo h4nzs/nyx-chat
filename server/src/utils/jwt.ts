@@ -2,7 +2,9 @@ import jwt, { JwtPayload, SignOptions } from 'jsonwebtoken'
 import crypto from 'node:crypto'
 import { env } from '../config.js'
 
-const ACCESS_TTL = '15m'
+/** Access-token lifetime in seconds. Also the blacklist TTL for a revoked JTI. */
+export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60
+const ACCESS_TTL = `${ACCESS_TOKEN_TTL_SECONDS}s`
 const REFRESH_TTL_SEC = 60 * 60 * 24 * 30 // 30d
 
 export function signTransportTicket (payload: object) {

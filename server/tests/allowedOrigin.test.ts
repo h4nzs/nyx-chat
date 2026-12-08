@@ -55,3 +55,33 @@ test('entri kosong di CORS_ORIGIN tidak menjadi wildcard', () => {
   const opts = { corsOrigin: ['', ''], isProd: true };
   assert.equal(isAllowedOrigin('https://evil.example.org', opts), false);
 });
+
+test('a wildcard entry must stay host-scoped, never allow-all', () => {
+  // Every entry below used to compile to `.*`, i.e. accept any origin while
+  // credentials were enabled.
+  for (const corsOrigin of [
+    '*',
+    'https://*',
+    'http://*',
+    'https://*example.com',
+    'https://example.*',
+    'https://*.',
+    '*.example.com',
+  ]) {
+    const opts = { corsOrigin, isProd: true };
+    assert.equal(isAllowedOrigin('https://evil.example.org', opts), false, corsOrigin);
+    assert.equal(isAllowedOrigin('https://example.com', opts), false, corsOrigin);
+  }
+});
+
+test('host-scoped wildcard covers subdomains and honours an explicit port', () => {
+  const opts = { corsOrigin: 'https://*.example.com', isProd: true };
+  assert.equal(isAllowedOrigin('https://chat.example.com', opts), true);
+  assert.equal(isAllowedOrigin('https://a.b.example.com', opts), true);
+  assert.equal(isAllowedOrigin('https://evil-example.com', opts), false);
+
+  const withPort = { corsOrigin: 'https://*.example.com:8443', isProd: true };
+  assert.equal(isAllowedOrigin('https://chat.example.com:8443', withPort), true);
+  assert.equal(isAllowedOrigin('https://chat.example.com:9443', withPort), false);
+  assert.equal(isAllowedOrigin('https://chat.example.com', withPort), false);
+});

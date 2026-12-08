@@ -19,6 +19,7 @@ import {
   fetchImagePinned,
   isPublicAddress,
   parseHtmlPreview,
+  proxiedImageContentType,
   resolveDns,
 } from '../src/utils/secureLinkPreview.js';
 
@@ -104,6 +105,28 @@ test('decodeHtmlEntities: named and numeric entities', () => {
     decodeHtmlEntities('a &amp; b &#39;c&#x27; &unknown;'),
     "a & b 'c' &unknown;",
   );
+});
+
+test('image proxy accepts raster types only and normalizes the header', () => {
+  assert.equal(proxiedImageContentType('image/png'), 'image/png');
+  assert.equal(proxiedImageContentType('IMAGE/JPEG; charset=binary'), 'image/jpeg');
+  assert.equal(proxiedImageContentType(' image/webp '), 'image/webp');
+  assert.equal(proxiedImageContentType('image/avif'), 'image/avif');
+
+  // Script-capable and non-image types must never be echoed back to the client.
+  for (const rejected of [
+    'image/svg+xml',
+    'image/svg',
+    'image/svg+xml; charset=utf-8',
+    'text/html',
+    'application/octet-stream',
+    'image/pngx',
+    '',
+    null,
+    undefined,
+  ]) {
+    assert.equal(proxiedImageContentType(rejected as string | null | undefined), null, String(rejected));
+  }
 });
 
 test('fetchImagePinned: URL internal ditolak sebelum koneksi dibuka', async () => {

@@ -123,6 +123,34 @@ export interface PinnedImage {
 }
 
 /**
+ * [AUDIT 2026-12-08] Image types the preview proxy is allowed to relay.
+ *
+ * The proxy used to accept any `image/*` and echo the target's `Content-Type`
+ * back from the API origin. `image/svg+xml` is a script-capable document, so a
+ * third-party page could make an authenticated origin serve attacker script
+ * (session cookies live on the parent domain in the split-origin deployment).
+ * Raster formats cannot execute anything, so the allowlist is raster-only.
+ */
+export const PROXY_IMAGE_CONTENT_TYPES: ReadonlySet<string> = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+])
+
+/**
+ * Normalize a remote `Content-Type` and accept it only when it is a raster
+ * image type. Returns `null` for anything else (including parameters such as
+ * `; charset=…`, which are dropped from the returned value).
+ */
+export function proxiedImageContentType (raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null
+  const mediaType = (raw.split(';', 1)[0] ?? '').trim().toLowerCase()
+  return PROXY_IMAGE_CONTENT_TYPES.has(mediaType) ? mediaType : null
+}
+
+/**
  * Ambil gambar lewat koneksi ter-pin, dengan batas ukuran dan tanpa redirect.
  * Dipakai rute `/api/previews/image`; `validateRedirectChain` sudah memastikan
  * URL final.
@@ -143,9 +171,10 @@ export async function fetchImagePinned (
     }
     if (!response.ok) throw new Error(`Target responded with ${response.status}`)
 
-    const contentType = response.headers.get('content-type')
-    if (!contentType || !contentType.startsWith('image/')) {
-      throw new Error('Target is not an image')
+    // [AUDIT 2026-12-08] Raster allowlist, not `image/*`: SVG is a document.
+    const contentType = proxiedImageContentType(response.headers.get('content-type'))
+    if (!contentType) {
+      throw new Error('Target is not a supported image type')
     }
 
     const body = response.body
