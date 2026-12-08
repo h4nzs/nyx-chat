@@ -195,6 +195,7 @@
     "make_admin": "Hacer administrador",
     "dismiss_admin": "Quitar administrador",
     "remove": "Eliminar del grupo",
+    "remove_selection": "Quitar de la selección",
     "block": "Bloquear usuario",
     "unblock": "Desbloquear",
     "admin_role": "Admin",

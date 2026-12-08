@@ -195,6 +195,7 @@
     "make_admin": "Jadikan Admin",
     "dismiss_admin": "Berhentikan sebagai Admin",
     "remove": "Hapus dari Grup",
+    "remove_selection": "Hapus dari pilihan",
     "block": "Blokir Pengguna",
     "unblock": "Buka Blokir",
     "admin_role": "Admin",

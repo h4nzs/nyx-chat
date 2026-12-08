@@ -97,9 +97,10 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
         <div className="flex flex-shrink-0 items-center justify-between border-b border-black/5 bg-bg-main px-6 py-4 dark:border-white/5">
           <div className="flex items-center gap-3">
             <div className="h-4 w-1.5 rounded-full bg-accent shadow-neu-icon" />
-            <h1 id={titleId} className="text-sm font-black uppercase tracking-widest text-text-primary">
+            {/* h2: the page keeps its own h1; a dialog title must not create a second top-level heading. */}
+            <h2 id={titleId} className="text-sm font-black uppercase tracking-widest text-text-primary">
               {title}
-            </h1>
+            </h2>
           </div>
           <button
             type="button"

@@ -252,8 +252,12 @@ export default function CreateStoryModal({ onClose }: { onClose: () => void }) {
                 <FiUsers className="text-accent" size={20} />
                 <h3 className="font-bold text-text-primary text-lg">{t('modals:create_story.privacy.label')}</h3>
               </div>
-              <button onClick={() => setShowPrivacySettings(false)} className="text-text-secondary hover:text-text-primary p-1 bg-black/5 dark:bg-white/5 rounded-full transition-colors">
-                <FiX size={18} />
+              <button
+                onClick={() => setShowPrivacySettings(false)}
+                aria-label={t('common:actions.close')}
+                className="text-text-secondary hover:text-text-primary p-1 bg-black/5 dark:bg-white/5 rounded-full transition-colors"
+              >
+                <FiX size={18} aria-hidden="true" />
               </button>
             </div>
             

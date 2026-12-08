@@ -136,6 +136,39 @@ export async function resolveCallRelayToken(
 }
 
 /**
+ * Prisma slice used to validate peer ids (a fake is enough in tests).
+ */
+export interface CallRelayUserDb {
+  user: {
+    findMany(args: unknown): Promise<Array<{ id: string }>>;
+  };
+}
+
+/**
+ * [AUDIT 2026-12-08] Drop ids that are not real accounts.
+ *
+ * Peer ids arrive from the client, and every accepted id allocates two 12-hour
+ * Redis keys (`callrelay:tok:*` and `callrelay:user:*`). Minting those for ids
+ * that do not exist is pure growth with no reachable peer, and the general
+ * limiter is per IP so repeated requests add up. Signaling to a non-existent
+ * account can never succeed, so filtering the id out loses nothing.
+ *
+ * One query for the whole batch; callers dedupe before calling.
+ */
+export async function knownCallPeerIds(
+  db: CallRelayUserDb,
+  ids: readonly string[],
+): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.user.findMany({
+    where: { id: { in: [...ids] } },
+    select: { id: true },
+  });
+  const known = new Set(rows.map((row) => row.id));
+  return ids.filter((id) => known.has(id));
+}
+
+/**
  * Envelope yang benar-benar dikirim ke peer. Bentuk akhirnya **tidak pernah**
  * memuat userId pengirim — test mengunci properti ini secara langsung atas
  * nilai balik fungsi (bukan atas teks sumber).

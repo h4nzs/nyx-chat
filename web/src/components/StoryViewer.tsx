@@ -392,7 +392,11 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
              onPointerDown={(e) => e.stopPropagation()}
            >
              <input 
-               type="text" 
+               type="text"
+               name="storyReply"
+               autoComplete="off"
+               enterKeyHint="send"
+               aria-label={t('input.message_text')}
                placeholder={t('stories.reply_placeholder', 'Reply to story...')} 
                value={replyText}
                onChange={e => setReplyText(e.target.value)}
@@ -400,8 +404,13 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
                onBlur={() => setIsTyping(false)}
                className="flex-1 bg-transparent border-none text-white text-sm focus:outline-none placeholder:text-white/60"
              />
-             <button type="submit" disabled={!replyText.trim()} className="text-white p-1.5 hover:text-accent hover:scale-110 active:scale-95 transition-all disabled:opacity-30 disabled:hover:scale-100">
-               <FiSend size={18} />
+             <button
+               type="submit"
+               disabled={!replyText.trim()}
+               aria-label={t('input.send_message')}
+               className="text-white p-1.5 hover:text-accent hover:scale-110 active:scale-95 transition-all disabled:opacity-30 disabled:hover:scale-100"
+             >
+               <FiSend size={18} aria-hidden="true" />
              </button>
            </form>
         </div>

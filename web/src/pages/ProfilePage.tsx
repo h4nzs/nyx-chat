@@ -110,9 +110,10 @@ export default function ProfilePage() {
           <div className="flex items-center gap-4">
             <button 
               onClick={() => navigate(-1)}
+              aria-label={t('common:actions.back')}
               className="p-3 rounded-full bg-bg-main shadow-neu-flat dark:shadow-neu-flat-dark active:shadow-neu-pressed dark:active:shadow-neu-pressed-dark hover:text-accent transition-all"
             >
-              <FiArrowLeft />
+              <FiArrowLeft aria-hidden="true" />
             </button>
             <div>
               <h1 className="text-3xl md:text-4xl font-black uppercase tracking-tighter text-text-primary">

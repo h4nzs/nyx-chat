@@ -83,9 +83,10 @@ const SessionBlade = ({ session, onLogout, isCurrent }: { session: Session, onLo
             active:shadow-neu-pressed-light dark:active:shadow-neu-pressed-dark
             hover:text-red-600 hover:scale-105 active:scale-95 transition-all
           "
+          aria-label={t('settings:emergency.eject')}
           title={t('settings:emergency.eject')}
         >
-          <FiLogOut size={20} />
+          <FiLogOut size={20} aria-hidden="true" />
         </button>
       )}
     </div>

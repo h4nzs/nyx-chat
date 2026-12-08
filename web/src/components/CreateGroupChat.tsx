@@ -220,8 +220,13 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
           {selectedUsers.map(user => (
             <div key={user.id} className="flex items-center bg-accent text-accent-foreground rounded-full px-3 py-1 text-sm font-medium">
               <span>{user.name}</span>
-              <button type="button" onClick={() => handleRemoveUser(user.id)} className="ml-2 text-accent-foreground/70 hover:text-accent-foreground font-bold">
-                &times;
+              <button
+                type="button"
+                onClick={() => handleRemoveUser(user.id)}
+                aria-label={t('participants.remove_selection')}
+                className="ml-2 text-accent-foreground/70 hover:text-accent-foreground font-bold"
+              >
+                <span aria-hidden="true">&times;</span>
               </button>
             </div>
           ))}

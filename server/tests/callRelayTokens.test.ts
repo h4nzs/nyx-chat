@@ -28,6 +28,7 @@ import {
   currentCallRelayToken,
   ensureCallRelayToken,
   isCallRelayToken,
+  knownCallPeerIds,
   newCallRelayToken,
   relayCallSignal,
   resolveCallRelayToken,
@@ -183,6 +184,29 @@ test('relay sukses: peer hanya melihat token, tidak pernah userId siapa pun', as
   assert.equal(second?.envelope.from, decision!.envelope.from);
   assert.equal(redis.writes, writesAfterFirst);
   assert.equal(await currentCallRelayToken(redis, USER), decision!.envelope.from);
+});
+
+test('knownCallPeerIds: unknown ids never get a relay address, one batched query', async () => {
+  const seen: unknown[] = [];
+  const db = {
+    user: {
+      async findMany(args: unknown) {
+        seen.push(args);
+        const ids = (args as { where: { id: { in: string[] } } }).where.id.in;
+        return ids.filter((id) => id === PEER).map((id) => ({ id }));
+      },
+    },
+  };
+
+  // A ghost id (would allocate two 12 h Redis keys) is dropped; the real one stays.
+  assert.deepEqual(await knownCallPeerIds(db, [PEER, 'ghost-user-id']), [PEER]);
+  assert.equal(seen.length, 1, 'semua id divalidasi dalam SATU query, bukan per id');
+  assert.deepEqual((seen[0] as { where: { id: { in: string[] } } }).where.id.in, [PEER, 'ghost-user-id']);
+
+  // Empty input must not touch the database at all.
+  seen.length = 0;
+  assert.deepEqual(await knownCallPeerIds(db, []), []);
+  assert.equal(seen.length, 0);
 });
 
 test('buildCallRelayEnvelope: bentuk keluaran terkunci (from/type/payload saja)', () => {

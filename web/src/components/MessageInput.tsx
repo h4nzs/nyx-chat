@@ -59,7 +59,7 @@ const EditPreview = () => {
           <span className="text-2xs font-mono uppercase tracking-widest text-accent flex items-center gap-1"><FiEdit2 size={10}/> {t('input.editing')}</span>
           <span className="text-xs text-text-secondary truncate max-w-[200px]">{editingMessage.content}</span>
         </div>
-        <button onClick={() => setEditingMessage(null)} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors"><FiX size={14} /></button>
+        <button onClick={() => setEditingMessage(null)} aria-label={t('common:actions.cancel')} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors"><FiX size={14} aria-hidden="true" /></button>
       </div>
     </motion.div>
   );
@@ -98,9 +98,7 @@ const ReplyPreview = () => {
           <span className="text-2xs font-mono uppercase tracking-widest text-accent">{t('input.replying_to', { name: authorName })}</span>
           <span className="text-xs text-text-secondary truncate max-w-[200px]">{contentPreview}</span>
         </div>
-        <button onClick={() => setReplyingTo(null)} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors">
-          <FiX size={14} />
-        </button>
+                <button onClick={() => setReplyingTo(null)} aria-label={t('common:actions.cancel')} className="p-1 rounded-full hover:bg-red-500/10 hover:text-red-500 transition-colors"> <FiX size={14} aria-hidden="true" /></button>
       </div>
     </motion.div>
   );
@@ -519,8 +517,8 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
                                     <>
                                       <img width="80" height="80" loading="lazy" decoding="async" src={url} alt={t('common:defaults.preview')} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
                                       <div className="absolute top-1 left-1 flex items-center gap-1 z-10">
-                                          <button type="button" onClick={(e) => { e.preventDefault(); setPaintTarget({ id: staged.id, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiEdit3 size={12} /></button>
-                                          <button type="button" onClick={(e) => { e.preventDefault(); setCropTarget({ id: staged.id, url, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiCrop size={12} /></button>
+                                          <button type="button" aria-label={t('modals:editor.draw')} onClick={(e) => { e.preventDefault(); setPaintTarget({ id: staged.id, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiEdit3 size={12} aria-hidden="true" /></button>
+                                          <button type="button" aria-label={t('modals:editor.crop')} onClick={(e) => { e.preventDefault(); setCropTarget({ id: staged.id, url, file: staged.file }); }} className="bg-black/60 hover:bg-accent text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiCrop size={12} aria-hidden="true" /></button>
                                       </div>
                                     </>
                                 ) : (
@@ -529,7 +527,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
                                         <span className="text-3xs mt-1 px-1 truncate w-full text-center">{staged.file.name}</span>
                                     </div>
                                 )}
-                                <button type="button" onClick={() => removeStagedFile(staged.id)} className="absolute top-1 right-1 bg-black/60 hover:bg-red-500 text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiX size={12} /></button>
+                                <button type="button" aria-label={t('modals:editor.remove')} onClick={() => removeStagedFile(staged.id)} className="absolute top-1 right-1 bg-black/60 hover:bg-red-500 text-white p-1 rounded-full backdrop-blur-md transition-colors"><FiX size={12} aria-hidden="true" /></button>
                             </div>
                         );
                     })}

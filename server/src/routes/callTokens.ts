@@ -3,40 +3,51 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/30 §30.9 WS-E(2)] Penerbit alamat relay panggilan.
+ * [docs/30 §30.9 WS-E(2)] Call relay address issuer.
  *
- * Dua operasi, keduanya `requireAuth`:
+ * Two operations, both `requireAuth`:
  *
- *   POST /api/call-tokens           → `{ self, peers }`  (alamat relay saya +
- *                                     alamat relay peer yang saya tuju)
- *   POST /api/call-tokens/resolve   → `{ users }`        (token masuk → userId,
- *                                     supaya penerima tahu siapa yang memanggil)
+ *   POST /api/call-tokens           → `{ self, peers }`  (my relay address plus
+ *                                     the relay addresses of the peers I target)
+ *   POST /api/call-tokens/resolve   → `{ users }`        (incoming token → userId,
+ *                                     so the receiver knows who is calling)
  *
- * Yang TIDAK dilakukan endpoint ini: mengembalikan userId untuk sebuah token
- * atau token untuk userId tanpa autentikasi. Body hanya memuat id yang sudah
- * diketahui pemanggil (mis. dari daftar percakapan), dan alamat yang dikembalikan
- * adalah nilai acak — jadi endpoint ini tidak bisa dipakai untuk enumerasi.
+ * What this endpoint deliberately does NOT do: return a userId for a token, or a
+ * token for a userId, without authentication. The body only carries ids the
+ * caller already knows (for example from the conversation list), and the
+ * addresses returned are random values — so the endpoint cannot be used for
+ * enumeration.
+ *
+ * [AUDIT 2026-12-08] Peer ids are client input and are now checked against real
+ * accounts before a token is minted. Without that check any authenticated caller
+ * could allocate two 12-hour Redis keys per id (`callrelay:tok:*` plus
+ * `callrelay:user:*`) for ids that do not exist; the general limiter is per IP,
+ * so repeated requests grew Redis without bound while signaling to those ids
+ * could never succeed.
  */
 
 import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
 import { requireAuth } from '../middleware/auth.js'
+import { prisma } from '../lib/prisma.js'
 import { redisClient } from '../lib/redis.js'
 import { zodValidate } from '../utils/validate.js'
 import { identityKey } from '../utils/redisIdentity.js'
 import {
   ensureCallRelayToken,
   isCallRelayToken,
+  knownCallPeerIds,
   resolveCallRelayToken,
+  type CallRelayUserDb,
 } from '../utils/callRelayTokens.js'
 import type { AuthJwtPayload } from '@nyx/shared'
 
 const router = Router()
 
-/** Batas jumlah peer per permintaan (panggilan grup mesh punya plafon ukuran). */
+/** Peer cap per request (a group mesh call has a hard size bound). */
 export const MAX_CALL_TOKEN_PEERS = 32
 
-/** Batas jumlah token yang boleh diselesaikan sekaligus. */
+/** Cap on tokens that may be resolved in one request. */
 export const MAX_CALL_TOKEN_RESOLVE = 64
 
 const issueSchema = z.object({
@@ -48,9 +59,9 @@ const resolveSchema = z.object({
 })
 
 /**
- * Perangkat aktif peer dari Redis (kalau ada). Dipakai supaya alamat relay
- * diarahkan ke perangkat yang benar-benar login; `null` → sidecar meneruskan ke
- * semua perangkat user (perilaku lama).
+ * Active peer device from Redis (when known). Used so the relay address points
+ * at the device that is actually signed in; `null` → the sidecar forwards to
+ * every device of that user (previous behaviour).
  */
 async function activeDeviceOf(userId: string): Promise<string | null> {
   const deviceId = await redisClient.get(identityKey('active_device', userId)).catch(() => null)
@@ -67,9 +78,13 @@ router.post('/', requireAuth, zodValidate({ body: issueSchema }), async (req: Re
   })
 
   const peers: Record<string, string> = {}
-  const requested = [...new Set(body.userIds ?? [])]
+  // Only real accounts get a relay address: unknown ids would allocate Redis
+  // keys for principals that can never receive the signal (see the file header).
+  const requested = await knownCallPeerIds(
+    prisma as unknown as CallRelayUserDb,
+    [...new Set(body.userIds ?? [])].filter((peerId) => peerId !== auth.id),
+  )
   for (const peerId of requested) {
-    if (peerId === auth.id) continue
     peers[peerId] = await ensureCallRelayToken(redisClient, {
       userId: peerId,
       deviceId: await activeDeviceOf(peerId),
@@ -83,8 +98,8 @@ router.post('/resolve', requireAuth, zodValidate({ body: resolveSchema }), async
   const body = req.body as z.infer<typeof resolveSchema>
   const users: Record<string, string | null> = {}
 
-  // Token berbentuk salah dijawab `null` (bukan error) supaya klien bisa
-  // memproses paket relay yang datang bersamaan tanpa membocorkan alasan.
+  // A malformed token answers `null` (not an error) so the client can process a
+  // batch of relay packets that arrived together without leaking why.
   for (const token of Array.from(new Set(body.tokens))) {
     if (!isCallRelayToken(token)) {
       users[token] = null
