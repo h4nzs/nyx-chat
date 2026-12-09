@@ -10,11 +10,11 @@ import { zodValidate } from '../utils/validate.js'
 import { ApiError } from '../utils/errors.js'
 import { Buffer } from 'buffer'
 import { redisClient } from '../lib/redis.js'
-// [docs/28 Tier 1.5 / D14] key cache Redis memakai tag, bukan userId asli.
+// [docs/28 Tier 1.5 / D14] the Redis key cache uses a tag, never the raw userId.
 import { identityKey, identityTag } from '../utils/redisIdentity.js'
-// [docs/30 §30.5 WS-A] Rotasi kunci identitas → entri log KT (verifikasi kepemilikan identifier).
+// [docs/30 §30.5 WS-A] identity key rotation → KT log entry (identifier ownership check).
 import { identityKeysChanged, publishIdentityKeyChange } from '../utils/ktIdentityLog.js'
-// [docs/30 §30.9 WS-E(1)] coturn self-host: kredensial TURN time-limited (HMAC).
+// [docs/30 §30.9 WS-E(1)] self-hosted coturn: time-limited TURN credentials (HMAC).
 import {
   buildTurnIceServers,
   isCoturnConfigured,
@@ -22,11 +22,11 @@ import {
   parseTurnUrls,
   type TurnIceServer,
 } from '../utils/turnCredentials.js'
-// ✅ Menggunakan AuthJwtPayload dari paket shared
+// Uses AuthJwtPayload from the shared package.
 import type { AuthJwtPayload, IDeviceTemplate, IPreKeyBundle } from '@nyx/shared'
 import { makeOtpkQuotaGate } from '../utils/otpkQuota.js'
 import { validateEncryptedPrivateKeysPayload, toEncryptedPrivateKeyPatch } from '../utils/encryptedKeysSync.js'
-// [docs/30 WS-G(4)] Pemetaan perangkat → bundle dipakai di 3 jalur; satu util teruji.
+// [docs/30 WS-G(4)] the device → bundle mapping is used on 3 paths; one tested util.
 import {
   parseOtpkMode,
   requireBundleDevice,
@@ -40,7 +40,7 @@ import {
   countRemainingPreKeys,
   packPreKeyPage,
 } from '../utils/preKeyPage.js'
-// [docs/35 Fase 1.3] Bundle v2: verifikasi tanda tangan ML-DSA-65 atas material kunci.
+// [docs/35 Phase 1.3] Bundle v2: verify the ML-DSA-65 signature over the key material.
 import {
   buildBundleV2Message,
   BUNDLE_V2_FIELD_LENGTHS,
@@ -48,11 +48,11 @@ import {
   PQ_V2_DOMAINS,
 } from '@nyx/shared'
 import { verifyMlDsaSignature } from '../utils/mlDsa.js'
-// [AUDIT PIR stale] Bundle upload mengubah kunci yang masuk record PIR.
+// [AUDIT PIR stale] A bundle upload changes the keys that go into the PIR record.
 import { markPirSnapshotDirty } from '../pir/dirty.js'
 
-// === Kuota harian konsumsi OTPK per pasangan (requester, target) ===
-// Lua INCR+EXPIRE atomik — pola yang sama dengan limiter lain di repo.
+// === Daily OTPK consumption quota per (requester, target) pair ===
+// Atomic Lua INCR+EXPIRE — the same pattern as the other limiters in this repo.
 const OTPK_QUOTA_LUA = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -80,14 +80,14 @@ router.post(
   zodValidate({
     body: z.object({
       pqIdentityKey: z.string().regex(base64UrlRegex, 'Invalid pq identity key format'),
-      // [Temuan #2] Salinan encryptedPrivateKey terbaru — sinkron dengan bundle
-      // yang diupload. Opsional di skema agar client lama tidak rusak; handler
-      // tetap menimpa kolom device setiap kali field dikirim.
+      // [Finding #2] Latest encryptedPrivateKey copy — kept in sync with the
+      // uploaded bundle. Optional in the schema so old clients keep working; the
+      // handler still overwrites the device column whenever the field is sent.
       encryptedPrivateKeys: z.string().min(1).max(100_000).optional(),
-      // [docs/30 §30.5 WS-A] Identifier mentah Argon2id (base64url 32 byte) —
-      // dibutuhkan HANYA untuk menulis entri log saat kunci identitas berubah
-      // (server tak bisa menurunkan search key dari identifier ter-pepper).
-      // Opsional: klien lama tetap jalan, rotasinya tidak tercatat (`no_identifier`).
+      // [docs/30 §30.5 WS-A] Raw Argon2id identifier (32-byte base64url) —
+      // needed ONLY to write a log entry when the identity key changes (the
+      // server cannot derive the search key from a peppered identifier).
+      // Optional: old clients keep working, their rotation is simply not logged (`no_identifier`).
       usernameHash: z.string().regex(base64UrlRegex, 'Invalid identifier format').optional(),
       signedPreKey: z.object({
         pqKey: z.string().regex(base64UrlRegex, 'Invalid pq pre-key format'),
@@ -104,16 +104,16 @@ router.post(
       if (!authUser.deviceId) throw new ApiError(400, 'Device ID missing from session.');
       
       const deviceId = String(authUser.deviceId);
-      // [BUGFIX 2026-10-09] Dulu variabel body ini bernama `identityKey` dan
-      // MENUTUPI helper `identityKey()` dari utils/redisIdentity →
-      // `identityKey('cache:keys:bundle', userId)` melempar
-      // "identityKey is not a function" dan cache pre-key TIDAK pernah
-      // di-invalidate (peer menerima bundle basi sampai TTL 1 jam habis).
+      // [BUGFIX 2026-10-09] This body variable used to be named `identityKey`,
+      // SHADOWING the `identityKey()` helper from utils/redisIdentity →
+      // `identityKey('cache:keys:bundle', userId)` threw
+      // "identityKey is not a function" and the pre-key cache was NEVER
+      // invalidated (peers received a stale bundle until the 1-hour TTL expired).
       const { pqIdentityKey, signedPreKey, signingKeyV2, signatureV2, usernameHash } = req.body;
 
-      // [docs/35 Fase 1.3] Verifikasi bundle v2 SEBELUM menyentuh DB: server
-      // hanya menyimpan setelah tanda tangan ML-DSA-65 atas seluruh material
-      // kunci terbukti sah.
+      // [docs/35 Phase 1.3] Verify the v2 bundle BEFORE touching the DB: the
+      // server stores only once the ML-DSA-65 signature over the whole key
+      // material checks out.
       const pqIdentityBuf = Buffer.from(pqIdentityKey, 'base64url');
       const pqSignedPreKeyBuf = Buffer.from(signedPreKey.pqKey, 'base64url');
       const signingKeyV2Buf = Buffer.from(signingKeyV2, 'base64url');
@@ -142,16 +142,16 @@ router.post(
         throw new ApiError(400, 'Tanda tangan bundle v2 tidak valid.');
       }
 
-      // [docs/30 §30.5 WS-A] Material identitas SEBELUM update — dasar keputusan
-      // "kunci benar-benar berubah" (upload ulang bundle yang sama bukan rotasi).
+      // [docs/30 §30.5 WS-A] Identity material BEFORE the update — the basis for
+      // deciding "the key really changed" (re-uploading the same bundle is not a rotation).
       const previousIdentity = await prisma.device.findUnique({
         where: { id: deviceId },
         select: { pqPublicKey: true, signingKeyV2: true }
       });
 
-      // [Temuan #2] Validasi ulang payload encrypted keys (defense in depth;
-      // zod sudah memvalidasi bentuknya). Client lama tanpa field → undefined
-      // → kolom device tidak disentuh.
+      // [Finding #2] Re-validate the encrypted-keys payload (defense in depth;
+      // zod already validates its shape). Old clients without the field → undefined
+      // → the device column is left untouched.
       const encryptedKeysPayload = validateEncryptedPrivateKeysPayload(req.body.encryptedPrivateKeys);
 
       await prisma.$transaction(async (tx) => {
@@ -159,7 +159,7 @@ router.post(
         //    that were bound to the previous one.
         await tx.preKeyPage.deleteMany({ where: { deviceId } });
 
-        // 2. Perbarui atau Buat Bundle Baru
+        // 2. Update or create the bundle
         await tx.preKeyBundle.upsert({
           where: { deviceId },
           update: {
@@ -175,23 +175,23 @@ router.post(
           }
         });
 
-        // 3. Perbarui identitas perangkat (satu identitas PQ per perangkat).
+        // 3. Update the device identity (one PQ identity per device).
         await tx.device.update({
           where: { id: deviceId },
           data: {
             pqPublicKey: pqIdentityBuf,
             signingKeyV2: signingKeyV2Buf,
-            // [Temuan #2] Sinkronkan salinan encryptedPrivateKey server SETIAP
-            // upload bundle — mencegah login blind di device baru menerima
-            // bundle basi dari identitas lama.
+            // [Finding #2] Sync the server-side encryptedPrivateKey copy on EVERY
+            // bundle upload — prevents a blind login on a new device from getting
+            // a stale bundle from the old identity.
             ...(encryptedKeysPayload !== undefined && toEncryptedPrivateKeyPatch(encryptedKeysPayload))
           }
         });
       });
 
-      // [docs/30 §30.5 WS-A] Rotasi kunci identitas WAJIB terlihat di log.
-      // Fire-and-forget: latensi/keberhasilan upload bundle tidak bergantung pada
-      // log (kegagalannya fail-visible lewat `nyx_kt_writes_total{result}`).
+      // [docs/30 §30.5 WS-A] Identity key rotation MUST be visible in the log.
+      // Fire-and-forget: bundle upload latency/success does not depend on the
+      // log (its failure is fail-visible through `nyx_kt_writes_total{result}`).
       if (
         identityKeysChanged(previousIdentity, {
           pqIdentityKey: pqIdentityBuf,
@@ -206,9 +206,9 @@ router.post(
         });
       }
 
-      // [AUDIT PIR stale] Record PIR memuat `Device.pqPublicKey`/
-      // `signingKeyV2`; tanpa penanda ini pencarian mengembalikan kunci lama
-      // sampai ada penulisan lain atau snapshot harian.
+      // [AUDIT PIR stale] The PIR record holds `Device.pqPublicKey`/
+      // `signingKeyV2`; without this marker a search returns the old keys
+      // until another write or the daily snapshot.
       void markPirSnapshotDirty('prekey-bundle')
 
       res.status(201).json({ message: 'Pre-key bundle updated successfully.' });
@@ -216,7 +216,7 @@ router.post(
       // Invalidate Redis cache
       try {
         const userId = authUser.id;
-        // [docs/28 Tier 1.5 / D14] sufiks key = tag (Redis tak memuat userId asli).
+        // [docs/28 Tier 1.5 / D14] key suffix = tag (Redis never holds the raw userId).
         await redisClient.del(identityKey('cache:keys:bundle', userId));
         await redisClient.del(identityKey('cache:keys:public', userId));
       } catch (cacheError) {
@@ -321,19 +321,19 @@ router.delete('/otpk', requireAuth, async (req, res, next) => {
 router.get(
   '/prekey-bundle/:userId',
   requireAuth,
-  // [docs/28 Tier 2 — B5] id user kini UUID (non-time-ordered), bukan cuid.
-  // Validator menerima keduanya (baris lama tetap cuid) — bentuk aman, bukan
-  // `.cuid()` yang akan menolak user baru.
+  // [docs/28 Tier 2 — B5] the user id is now a UUID (not time-ordered), not cuid.
+  // The validator accepts both (old rows stay cuid) — a safe shape, unlike
+  // `.cuid()`, which would reject new users.
   zodValidate({ params: z.object({ userId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) }) }),
   async (req, res, next) => {
     try {
       const { userId } = req.params
-      // [docs/35 Fase 4] `read` (PIR/preview) tidak mengonsumsi OTPK, jadi tidak
-      // boleh memotong kuota konsumsi — kalau dipotong, preview profil tetap
-      // "membakar" jatah harian walau kolam OTPK tidak disentuh.
+      // [docs/35 Phase 4] `read` (PIR/preview) does not consume an OTPK, so it
+      // must not cut into the consume quota — otherwise a profile preview still
+      // "burns" the daily allowance without touching the OTPK pool.
       const otpkMode = parseOtpkMode(req.query.otpk)
 
-      // Kuota harian: tolak SEBELUM cache/DB/query konsumsi OTPK (fail-closed)
+      // Daily quota: reject BEFORE the cache/DB/OTPK-consume query (fail-closed)
       if (otpkMode === 'consume') {
         await consumeOtpkQuota((req.user as AuthJwtPayload).id, [String(userId)])
       }
@@ -356,7 +356,7 @@ router.get(
         const devices = await prisma.device.findMany({
           where: { userId: String(userId) },
           include: { preKeyBundle: true },
-          // [docs/28 Tier 2 — B4] bucket 15 menit → tie-break deterministik.
+          // [docs/28 Tier 2 — B4] 15-minute bucket → deterministic tie-break.
           orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }],
           take: 1
         })
@@ -371,10 +371,10 @@ router.get(
         }
       }
 
-      // 3. Fetch and DELETE one OTPK from DB (Atomic) — hanya pada mode
-      //    `consume`. [docs/35 Fase 4] Jalur PIR/preview memakai
-      //    `?otpk=read`: identitas + signed pre-key tanpa menguras kolam OTPK
-      //    peer (dulu setiap GET membakar satu pre-key, termasuk retry jaringan).
+      // 3. Claim one OTPK from the page store (atomic) — only in `consume`
+      //    mode. [docs/35 Phase 4] The PIR/preview path uses `?otpk=read`:
+      //    identity + signed pre-key without draining the peer's OTPK pool
+      //    (a GET used to burn one pre-key, including network retries).
       let otpk = null;
       if (otpkMode === 'read') {
         res.json(toPreKeyBundle(deviceTemplate, null));
@@ -386,8 +386,9 @@ router.get(
         console.error('[DB] Failed to consume OTPK:', dbError);
       }
 
-      // 4. Combine and return. OTPK habis ≠ gagal: bundle tetap dikirim tanpa
-      //    `oneTimePreKey` (perilaku lama dipertahankan, kini satu implementasi).
+      // 4. Combine and return. An empty OTPK pool is not a failure: the bundle
+      //    is still sent without `oneTimePreKey` (previous behaviour kept, now
+      //    in one implementation).
       res.json(toPreKeyBundle(deviceTemplate, otpk));
     } catch (e: unknown) {
       next(e)
@@ -489,8 +490,8 @@ router.post(
         return res.json({});
       }
 
-      // Kuota harian: validasi SEMUA pasangan di depan agar request gagal-tutup
-      // sebelum ada satu pun OTPK dikonsumsi
+      // Daily quota: validate EVERY pair up front so the request fails closed
+      // before a single OTPK is consumed
       await consumeOtpkQuota((req.user as AuthJwtPayload).id, userIds)
 
       const responseMap = new Map<string, Record<string, unknown>[]>();
@@ -606,7 +607,7 @@ router.get(
       }
 
       res.json({
-        // FIX 5: Konversi encryptedKey ke Base64
+        // FIX 5: convert encryptedKey to Base64
         encryptedKey: Buffer.isBuffer(keyRecord.encryptedKey) || keyRecord.encryptedKey instanceof Uint8Array ? Buffer.from(keyRecord.encryptedKey).toString('base64url') : String(keyRecord.encryptedKey),
         initiatorCiphertextsStr: Buffer.from(keyRecord.initiatorCiphertexts!).toString('base64url'),
         initiatorSigningKeyV2: Buffer.from(initiatorRecord.device.signingKeyV2).toString('base64url')
@@ -645,10 +646,10 @@ const withOperatorStun = (stun: string[]): { iceServers: Array<{ urls: string }>
 router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
   const stun = operatorStunServers();
   try {
-    // [docs/30 §30.9 WS-E(1)] coturn self-host = PRIMER. Kredensial di-terbitkan
-    // server (HMAC time-limited), username memakai `identityTag` — bukan userId —
-    // sehingga log coturn tidak memetakan sesi call ke akun (docs/28).
-    // Cloudflare TURN tetap ada di bawah sebagai cadangan bila coturn kosong.
+    // [docs/30 §30.9 WS-E(1)] self-hosted coturn = PRIMARY. Credentials are issued
+    // by the server (HMAC, time-limited), the username uses `identityTag` — not userId —
+    // so coturn logs do not map a call session to an account (docs/28).
+    // Cloudflare TURN stays below as the fallback when coturn is not configured.
     const turnUrls = parseTurnUrls(process.env.TURN_URLS);
     const turnSecret = process.env.TURN_STATIC_AUTH_SECRET;
     if (isCoturnConfigured(turnSecret, turnUrls)) {

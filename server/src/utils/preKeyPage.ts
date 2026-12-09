@@ -84,8 +84,11 @@ export function readPreKeyAt (page: PreKeyPageRow, index: number): OneTimePreKey
 
 /**
  * Claims the lowest key across all pages of a device. The UPDATE is a single
- * statement, so concurrent claimants skip a locked page (`SKIP LOCKED`) instead
- * of serialising; an exhausted page is removed right after the claim.
+ * statement, so the page row is locked for microseconds and a concurrent claim
+ * waits for it (`FOR UPDATE`) instead of being told the pool is empty: one page
+ * holds many keys, so `SKIP LOCKED` would drop a second claimant that arrives
+ * while the first is still committing. An exhausted page is removed right after
+ * the claim.
  */
 export async function claimOneTimePreKey (deviceId: string): Promise<OneTimePreKeyRow | null> {
   const rows = await prisma.$queryRaw<PreKeyPageRow[]>`
@@ -97,7 +100,7 @@ export async function claimOneTimePreKey (deviceId: string): Promise<OneTimePreK
         AND "nextIndex" <= ("endKeyId" - "startKeyId")
       ORDER BY "startKeyId" ASC
       LIMIT 1
-      FOR UPDATE SKIP LOCKED
+      FOR UPDATE
     )
     RETURNING "id", "startKeyId", "endKeyId", "nextIndex", "pqPublicKeys"
   `

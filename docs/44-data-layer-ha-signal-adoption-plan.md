@@ -43,6 +43,10 @@ not as a schema to copy:
 
 ## 44.1 Current system map
 
+> Baseline at authoring time (2026-12-08). Workstreams A and B replaced
+> `MessageStatus` with `ReceiptBatch` and `OneTimePreKey` with `PreKeyPage`;
+> §44.15 records what is actually in the tree today.
+
 ### 44.1.1 Schema
 
 `server/prisma/schema.prisma` has **19 fixed models**, 44 secondary indexes, and
@@ -76,7 +80,7 @@ Nearly every hot query is a key or a short range:
 - history: `conversationId + seq DESC`, limit 250;
 - status/receipt: `(messageId, userId)` unique;
 - group mailbox: `(conversationId, createdAt)` and `(conversationId, tag)`;
-- OTPK claim: `DELETE ... WHERE id = (SELECT ... ORDER BY keyId FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING ...`;
+- OTPK claim: `UPDATE "PreKeyPage" … RETURNING …` (one row per page, §44.15);
 - cleanup: `expiresAt <= now` or `createdAt <= cutoff`;
 - auth: short transactions on `User`, `Device`, `RefreshToken`.
 
@@ -984,7 +988,7 @@ Known limits of this implementation:
 | Artifact | Purpose |
 |---|---|
 | `server/prisma/schema.prisma` | `OneTimePreKey` replaced by `PreKeyPage`: `startKeyId`, `endKeyId`, concatenated `pqPublicKeys`, `nextIndex`; ids are implicit (`startKeyId + i`), no `createdAt`; `Device.preKeyPages`; the only index is `@@unique([deviceId, startKeyId])`, which also serves the claim's `ORDER BY startKeyId` |
-| `server/src/utils/preKeyPage.ts` | `packPreKeyPage` validates size (≤100), non-negative consecutive ids and exact 1216-byte X-Wing keys; `claimOneTimePreKey` is one atomic `UPDATE ... nextIndex + 1` with `FOR UPDATE SKIP LOCKED`, deleting the page once it is exhausted; `countRemainingPreKeys` sums `endKeyId - startKeyId + 1 - nextIndex` |
+| `server/src/utils/preKeyPage.ts` | `packPreKeyPage` validates size (≤100), non-negative consecutive ids and exact 1216-byte X-Wing keys; `claimOneTimePreKey` is one atomic `UPDATE ... nextIndex + 1` that waits for the page row lock (`FOR UPDATE`, **not** `SKIP LOCKED`: a page holds many keys, so skipping would answer “no keys” while it still has dozens — verified on a scratch Postgres, 0 rows with `SKIP LOCKED` vs the next index without), deleting the page once it is exhausted; `countRemainingPreKeys` sums `endKeyId - startKeyId + 1 - nextIndex` |
 | `server/src/routes/keys.ts` | `POST /upload-otpk` packs the request into a page, answers 200 for an overlapping page (retry) and for the unique-constraint loser of a concurrent duplicate; `GET /count-otpk` uses the remaining-key sum; `DELETE /otpk` and the identity-rotation cleanup delete pages; both bundle paths call `claimOneTimePreKey` |
 | `web/src/utils/crypto.ts` | `OTPK_BATCH_SIZE` 20 → 50, so one refill is exactly one page; wire shape and thresholds unchanged |
 | `server/tests/preKeyPage.test.ts`, `preKeyPageUpload.test.ts`, `keyBundle.test.ts`, `tier2Residual.test.ts` | packing/slicing rules, route retry and race over real HTTP, atomic claim statement, no timestamp column, quota-before-claim order |

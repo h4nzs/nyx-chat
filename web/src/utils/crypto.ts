@@ -704,9 +704,9 @@ export const fetchPreKeyBundles = async (userIds: string[]): Promise<Record<stri
 
 let isUploadingPrekeys = false;
 let lastPrekeyRefill = 0;
-// [MID-SESSION REFILL] Ambang stok rendah untuk pemicu di tengah sesi
-// (visibilitychange / bundle tanpa OTPK). Refill penuh ke 50 tetap dilakukan;
-// angka kecil ini hanya menentukan KAPAN cek tengah sesi bersedia mengisi.
+// [MID-SESSION REFILL] Low-stock threshold for the mid-session trigger
+// (visibilitychange / a bundle without an OTPK). The full refill to 50 still runs;
+// this small number only decides WHEN a mid-session check is willing to top up.
 export const OTPK_LOW_STOCK_THRESHOLD = 3;
 
 export async function checkAndRefillOneTimePreKeys(opts?: { force?: boolean }): Promise<void> {
@@ -758,9 +758,9 @@ export async function checkAndRefillOneTimePreKeys(opts?: { force?: boolean }): 
     isUploadingPrekeys = false;
   }
 }
-// [MID-SESSION REFILL] Fire-and-forget: cek stok OTPK server; refill (melewati
-// cooldown) HANYA bila stok < OTPK_LOW_STOCK_THRESHOLD (termasuk habis = 0).
-// Aman dipanggil sering — cek murah (1 GET) dan error di-swallow.
+// [MID-SESSION REFILL] Fire-and-forget: check the server OTPK stock; refill
+// (bypassing the cooldown) ONLY when the stock is < OTPK_LOW_STOCK_THRESHOLD (0 included).
+// Safe to call often — the check is cheap (1 GET) and errors are swallowed.
 export function scheduleOtpkTopUpCheck(): void {
   void (async () => {
     try {
@@ -769,24 +769,24 @@ export function scheduleOtpkTopUpCheck(): void {
         await checkAndRefillOneTimePreKeys({ force: true });
       }
     } catch {
-      // Off-line / belum auth — coba lagi di pemicu berikutnya.
+      // Offline / not authenticated yet — retry on the next trigger.
     }
   })();
 }
 
-// Dipanggil dari lifecycle app (visibilitychange): user kembali ke tab →
-// kesempatan alami mengecek stok di tengah sesi tanpa menunggu login berikutnya.
+// Called from the app lifecycle (visibilitychange): the user returns to the tab →
+// a natural moment to check the stock mid-session without waiting for the next login.
 export function installOtpkMidSessionRefill(): void {
   if (typeof document === 'undefined') return;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       scheduleOtpkTopUpCheck();
     } else {
-      // [docs/33 §33.5/§33.7] Tab disembunyikan = kesempatan terakhir menulis
-      // state braid v2 yang masih tertahan debounce 250 ms. Kehilangan tulis itu
-      // berarti langkah ratchet terakhir tidak tersimpan → frame berikutnya bisa
-      // mengulang chunk yang sudah dipakai peer (pesan tak terbaca). Fire-and-
-      // forget: menulis state tidak boleh menahan UI.
+      // [docs/33 §33.5/§33.7] The tab is hidden = the last chance to write the
+      // braid v2 state still held by the 250 ms debounce. Losing that write means
+      // the last ratchet step is not saved → the next frame can reuse a chunk the
+      // peer already consumed (message unreadable). Fire-and-forget: writing state
+      // must never block the UI.
       void flushSpqrState().catch(() => {});
     }
   });

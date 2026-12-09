@@ -113,7 +113,7 @@ What **can** — here are the dangers, ranked from worst:
    clear-cookie-resistant identifier.
 3. **Time pattern/traffic analysis.** `Message.createdAt` (+ `expiresAt`,
    `isViewOnce`, `isViewed`, `repliedToId`, `sessionId`), `Conversation.lastMessageAt`,
-   `Device/User.lastActiveAt`, `Authenticator.counter`, `OneTimePreKey.createdAt`.
+   `Device/User.lastActiveAt`, `Authenticator.counter`.
 → who is active when, who replies to whom, reply speed, when the group is busy.
 4. **Secret authority (can be used immediately if A2):** `CredentialIssuerKey.privateKeyPkcs8`,
    `Conversation.authSecret`, `Message.deleteSecret`, `Tenant.apiKey`.
@@ -306,14 +306,14 @@ Guard: `schemaPrivacy.test.ts` (D4/D9/D10 residual).
 ### D11 — MEDIUM: temporal/quantitative metadata
 `Message.createdAt/expiresAt/isViewOnce/isViewed/sessionId/repliedToId`,
 `Conversation.lastMessageAt/createdAt/isGroup`, `Device/User.lastActiveAt`,
-`Authenticator.counter`, `OneTimePreKey.createdAt`, `cuid()` time-ordered ids. **Danger:**
+`Authenticator.counter`, `cuid()` time-ordered ids. **Danger:**
 high class traffic analysis (who is active, who replies quickly, which groups are busy, when
 they stop), plus `isGroup` classifies conversations without opening the contents. 8KB
 padding protects **message size on the wire**, not pattern temporal in DB. **STATUS:
 COMPLETE (Tier 2 B1–B5 + residual 2.2/2.4).** `createdAt`/`expiresAt` (15 min cut),
 `ReceiptBatch.createdAt`/`expiresAt` (15 min), `User.lastActiveDay` (day), `Device.lastActiveAt` (15
 min); move sequence to `Message.seq`; all PKs `cuid()` → `uuid()`; `repliedToId` sealed;
-`OneTimePreKey.createdAt` deleted. `Authenticator.counter` is RETAINED knowingly (WebAuthn
+`PreKeyPage` stores no timestamp at all (paged OTPK store). `Authenticator.counter` is RETAINED knowingly (WebAuthn
 clone detection) — see §28.9.
 
 ### D12 — LOW/NOTE: `GroupCredential.serial` (historical)
@@ -322,7 +322,7 @@ retained as a reference when the credential is turned on again: serial is
 proof of bearer membership, so never log in.
 
 ### D13 — LOW: public key material
-`PreKeyBundle`/`OneTimePreKey` is indeed public; `SessionKey.encryptedKey`/
+`PreKeyBundle`/`PreKeyPage` is indeed public; `SessionKey.encryptedKey`/
 `initiatorCiphertexts` is masterSeed encrypted (server cannot read). What's left
 just graph "device X has a session in conversation C" — worth noting, not a priority.
 
@@ -422,9 +422,10 @@ opened during read (`resolveRepliedToId`). Mapper accidentally left `repliedToId
 for authenticator clone detection (counter should increase monotonically & be stored). Delete
   or making it rough will turn off cloning protection. Acceptable tradeoff: dump loading
   login counter per authenticator, but not a reversible identifier.
-- 2.4 ✅ `OneTimePreKey.createdAt` **removed**; The OTPK line has indeed been deleted atomic
-  right when used (`keys.ts` `DELETE … RETURNING`, `FOR UPDATE SKIP LOCKED`), so no
-  there is history. The "oldest first" order now uses `keyId` (monotonically increasing per batch).
+- 2.4 ✅ **No arrival timestamps on prekeys.** `OneTimePreKey` is replaced by
+  `PreKeyPage` (docs/44 §44.15): one row per 50-key page, no timestamp column, and a claim is
+  a single `UPDATE ... "nextIndex" = "nextIndex" + 1` that deletes the page once exhausted, so
+  no history exists. "Oldest first" is the low `startKeyId` order.
 
 ### Tier 3 — guardrail & pembuktian
 
@@ -668,7 +669,7 @@ Bucketing this column immediately breaks the order/scroll-history/clock.
 | B2 ✅ | **Landing.** The precision send time is sent in plaintext (`sentAt`), not the server field. Send: `store/message.ts` injects `sentAt: Date.now()` into an encrypted JSON object; decrypt: `captureSentAt()` in `messagePipeline.ts` (self-decrypt path + `stripProfileKey`) copies to `Message.sentAt` **then deletes fields** (required — collapse logic `Object.keys(parsed).length === 1`). View uses `sentAt` (bubble, edit window, ChatList, search) with fallback `createdAt`; `sentAt` persist local. Test: `web/src/lib/__tests__/sentAtCapture.test.ts` (5) | Frozen format (`ENCRYPT_DATA`/envelope/padding/opcode) is NOT touched. **Requires E2E verification** real decryption. **[2026-10-16]** `sentAt` local persistence is now **sealed `ENC1:`** (`docs/30` WS-F): ms precision per message no longer plaintext in IndexedDB — ciphertext remains the only form `sentAt` leaving the device |
 | B3 ✅ | **Landed.** `Message.createdAt` was cut by 15 minutes (`messageTimeBucket`) on all create paths (REST, WT chat_message, 2 SYSTEM) and `expiresAt` was **dropped from the same rough time** (otherwise `expiresAt − TTL` leaked createdAt). `Conversation.lastMessageAt` follows the same rough time. The local vault uses precision `sentAt` as the index when present. Test: `tests/temporalBucket.test.ts` | TTL sweeper tolerance ≤1 bucket (15 min). `ReceiptBatch.createdAt` is **also** coarsened the same way (explicit `messageTimeBucket()`, `expiresAt` derived from it) |
 | B4 ✅ | **Landed.** `User.lastActiveAt` → `lastActiveDay` (bucket **day**, UTC) + index adjusted; written in `user.create` (auth & engine) and `issueTokens` (updateMany no-op if same day) — while also fixing a DMS bug that used to use stale values. `Device.lastActiveAt` is bucketed **15 minutes** (`deviceActivityBucket`) on all write paths, with deterministic tie-break `[{lastActiveAt desc},{createdAt desc}]` on all readers. Util: `utils/temporalBucket.ts`. Test: `tests/temporalBucket.test.ts` (10) | The "newest" device selection is now tied in 1 bucket → tie-break `createdAt`; DMS behavior changed (now actually follows activity) |
-| B5 ✅ | **Landing.** `Message.id` → `@default(uuid())` (non-time-ordered); The old id `cuid()` remains valid (opaque to clients). Explicit id SYSTEM metadata `msg_sys_meta_<Date.now()>_…` replaced `sys_meta_<randomUUID>`. Guard at `tests/temporalBucket.test.ts`. **Completed for ALL default PK models**: User, Conversation, Device, Tenant, SessionKey, RefreshToken, PushSubscription, OneTimePreKey, UserHiddenConversation, BlockedUser are all `@default(uuid())` — no `cuid()` left in the schema (D11). Validator `keys.ts` (formerly `.cuid()`) relaxed so that old (cuid) & new (uuid) users both pass | `Authenticator.id` is indeed an explicit PK (not a random id) |
+| B5 ✅ | **Landing.** `Message.id` → `@default(uuid())` (non-time-ordered); The old id `cuid()` remains valid (opaque to clients). Explicit id SYSTEM metadata `msg_sys_meta_<Date.now()>_…` replaced `sys_meta_<randomUUID>`. Guard at `tests/temporalBucket.test.ts`. **Completed for ALL default PK models**: User, Conversation, Device, Tenant, SessionKey, RefreshToken, PushSubscription, PreKeyPage, UserHiddenConversation, BlockedUser are all `@default(uuid())` — no `cuid()` left in the schema (D11). Validator `keys.ts` (formerly `.cuid()`) relaxed so that old (cuid) & new (uuid) users both pass | `Authenticator.id` is indeed an explicit PK (not a random id) |
 
 **Migration note B1 (backfill `seq`):** row `Message` that existed before migration
 has `seq = 0`. Order & pagination remains correct via tie-break `createdAt`,

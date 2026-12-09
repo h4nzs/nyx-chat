@@ -183,7 +183,9 @@ test('wiring keys.ts: quota is checked before an OTPK is claimed (fail-closed)',
   // The atomic claim itself lives in the paged util.
   const page = readFileSync(path.join(here, '../src/utils/preKeyPage.ts'), 'utf8');
   assert.match(page, /UPDATE "PreKeyPage"/, 'the claim is one UPDATE over a page');
-  assert.match(page, /FOR UPDATE SKIP LOCKED/, 'concurrent claims skip a locked page');
+  assert.match(page, /FOR UPDATE/, 'a concurrent claim waits for the page row lock');
+  const claimSql = page.slice(page.indexOf('UPDATE "PreKeyPage"'), page.indexOf('RETURNING "id"'));
+  assert.doesNotMatch(claimSql, /SKIP LOCKED/, 'skipping the page would report an empty pool while it still holds keys');
 });
 
 test('wiring preKeyPage.ts: the claim is one atomic UPDATE over a page', () => {
