@@ -9,7 +9,7 @@ NYX has no phone number or email. Identity is built from three independent piece
 | Piece | Where it lives | Purpose |
 |---|---|---|
 | `usernameHash` (blind index) | Server (`User.usernameHash`, unique) | Findable-but-anonymous handle. Computed client-side with Argon2id (64 MB, 3 iter). The server cannot reverse it. |
-| Device key bundle | Server (`Device` + `PreKeyBundle` + `OneTimePreKey`) | X-Wing (X25519 + ML-KEM-768) identity and signed pre-key, ML-DSA-65 signing key, PQ OTPKs. Used for PQX3DH. |
+| Device key bundle | Server (`Device` + `PreKeyBundle` + `PreKeyPage`) | X-Wing (X25519 + ML-KEM-768) identity and signed pre-key, ML-DSA-65 signing key, PQ OTPKs (one page row per 50 keys). Used for PQX3DH. |
 | Encrypted private keys | Client (`IndexedDB kvStore.nyx_encrypted_keys`) | The master seed, X-Wing encryption keys, ML-DSA-65 signing key — encrypted at rest with a password-derived KEK (Argon2id). |
 
 **Key files:** `web/src/store/auth.ts`, `web/src/lib/keyStorage.ts`, `web/src/lib/crypto-worker-proxy.ts`, `web/src/workers/crypto.worker.ts`, `web/src/utils/crypto.ts`, `web/src/utils/fingerprint.ts`, `server/src/routes/auth.ts`, `server/src/routes/users.ts`, `server/src/routes/keys.ts`, `server/src/routes/sessions.ts`.

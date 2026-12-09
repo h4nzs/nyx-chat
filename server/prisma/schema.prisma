@@ -110,9 +110,9 @@ model Device {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Relasi Sesi & Kriptografi terikat pada Perangkat
+  // Session and crypto relations are bound to the device.
   preKeyBundle      PreKeyBundle?
-  oneTimePreKeys    OneTimePreKey[]
+  preKeyPages       PreKeyPage[]
   sessionKeys       SessionKey[]
   refreshTokens     RefreshToken[]
   pushSubscriptions PushSubscription[]
@@ -121,20 +121,28 @@ model Device {
   @@index([lastActiveAt])
 }
 
-model OneTimePreKey {
-  id          String @id @default(uuid())
-  keyId       Int
-  deviceId    String // Diubah dari userId
-  pqPublicKey Bytes // X-Wing one-time pre-key
-  // [docs/28 Tier 2 — 2.4] `createdAt` DIHAPUS: baris OTPK sudah dihapus atomik
-  // tepat saat dipakai (keys.ts: DELETE ... RETURNING), jadi tak ada riwayat
-  // waktu. Urutan "paling tua dulu" kini memakai `keyId` (monotonik per batch)
-  // — tanpa kolom timestamp yang bisa bocor ke dump.
+// [docs/44 B] Paged one-time prekeys: one row per page of consecutive keys
+// instead of one row per key, so a 50-key page costs a single write. A claim
+// increments `nextIndex`; the key id is `startKeyId + index`, which keeps the
+// wire format unchanged while storing no per-key rows.
+//
+// No timestamp column on purpose (docs/28 Tier 2 §2.4): a page is deleted as
+// soon as it is exhausted, so it carries no usage history that a dump could
+// turn into a timing signal.
+model PreKeyPage {
+  id           String @id @default(uuid())
+  deviceId     String
+  startKeyId   Int
+  endKeyId     Int
+  // Concatenation of fixed-size X-Wing public keys: index i is keyId
+  // `startKeyId + i`, so the page length is (endKeyId - startKeyId + 1) keys.
+  pqPublicKeys Bytes
+  nextIndex    Int    @default(0)
 
   device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
-  @@unique([deviceId, keyId])
-  @@index([deviceId])
+  @@unique([deviceId, startKeyId])
+  @@index([deviceId, nextIndex])
 }
 
 model PreKeyBundle {

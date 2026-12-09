@@ -33,8 +33,13 @@ import {
   toDeviceTemplate,
   toPreKeyBundle,
   toPublicDeviceBundle,
-  type OneTimePreKeyRow,
 } from '../utils/keyBundle.js'
+// [docs/44 B] Paged one-time prekeys: one row per 50-key page.
+import {
+  claimOneTimePreKey,
+  countRemainingPreKeys,
+  packPreKeyPage,
+} from '../utils/preKeyPage.js'
 // [docs/35 Fase 1.3] Bundle v2: verifikasi tanda tangan ML-DSA-65 atas material kunci.
 import {
   buildBundleV2Message,
@@ -150,10 +155,9 @@ router.post(
       const encryptedKeysPayload = validateEncryptedPrivateKeysPayload(req.body.encryptedPrivateKeys);
 
       await prisma.$transaction(async (tx) => {
-        // 1. Bersihkan sisa OTPK lama untuk mencegah "Identity Crisis"
-        await tx.oneTimePreKey.deleteMany({
-          where: { deviceId } 
-        });
+        // 1. Drop stale pre-key pages so a rotated identity cannot inherit keys
+        //    that were bound to the previous one.
+        await tx.preKeyPage.deleteMany({ where: { deviceId } });
 
         // 2. Perbarui atau Buat Bundle Baru
         await tx.preKeyBundle.upsert({
@@ -245,13 +249,29 @@ router.post(
 
       const { keys } = req.body;
 
-      await prisma.oneTimePreKey.createMany({
-        data: keys.map((k: { keyId: number; pqPublicKey: string }) => ({
+      // [docs/44 B] One request stores one page. The wire shape is unchanged:
+      // the client still sends keyId + pqPublicKey per key.
+      const page = packPreKeyPage(keys.map((k: { keyId: number; pqPublicKey: string }) => ({
+        keyId: k.keyId,
+        pqPublicKey: Buffer.from(k.pqPublicKey, 'base64url'),
+      })))
+
+      // A retry of the same upload is not an error: the page is already there.
+      const overlap = await prisma.preKeyPage.findFirst({
+        where: {
           deviceId,
-          keyId: k.keyId,
-          pqPublicKey: Buffer.from(k.pqPublicKey, 'base64url'),
-        })),
-        skipDuplicates: true
+          startKeyId: { lte: page.endKeyId },
+          endKeyId: { gte: page.startKeyId },
+        },
+        select: { id: true },
+      })
+      if (overlap) {
+        res.status(200).json({ message: 'Pre-key page already stored.' })
+        return
+      }
+
+      await prisma.preKeyPage.create({
+        data: { deviceId, ...page, pqPublicKeys: new Uint8Array(page.pqPublicKeys) }
       })
 
       res.status(201).json({ message: `Uploaded ${keys.length} One-Time Pre-Keys.` })
@@ -268,7 +288,7 @@ router.get('/count-otpk', requireAuth, async (req, res, next) => {
     const deviceId = authUser.deviceId;
     if (!deviceId) throw new ApiError(400, 'Device ID missing from session.')
 
-    const count = await prisma.oneTimePreKey.count({ where: { deviceId } })
+    const count = await countRemainingPreKeys(deviceId)
     res.json({ count })
   } catch (e) { next(e) }
 })
@@ -280,7 +300,7 @@ router.delete('/otpk', requireAuth, async (req, res, next) => {
     const deviceId = authUser.deviceId;
     if (!deviceId) throw new ApiError(400, 'Device ID missing from session.')
 
-    await prisma.oneTimePreKey.deleteMany({ where: { deviceId } })
+    await prisma.preKeyPage.deleteMany({ where: { deviceId } })
     res.status(204).send()
   } catch (e) { next(e) }
 })
@@ -349,17 +369,7 @@ router.get(
         return;
       }
       try {
-        otpk = await prisma.$queryRaw`
-          DELETE FROM "OneTimePreKey"
-          WHERE id = (
-            SELECT id FROM "OneTimePreKey"
-            WHERE "deviceId" = ${deviceTemplate.id}
-            ORDER BY "keyId" ASC
-            FOR UPDATE SKIP LOCKED
-            LIMIT 1
-          )
-          RETURNING id, "keyId", "pqPublicKey"
-        `.then((res: unknown) => (Array.isArray(res) && res.length > 0 ? res[0] : null) as OneTimePreKeyRow | null);
+        otpk = await claimOneTimePreKey(deviceTemplate.id)
       } catch (dbError) {
         console.error('[DB] Failed to consume OTPK:', dbError);
       }
@@ -526,17 +536,7 @@ router.post(
           for (const template of templates as unknown as IDeviceTemplate[]) {
             let otpk = null;
             try {
-              otpk = await prisma.$queryRaw`
-                DELETE FROM "OneTimePreKey"
-                WHERE id = (
-                  SELECT id FROM "OneTimePreKey"
-                  WHERE "deviceId" = ${template.id}
-                  ORDER BY "keyId" ASC
-                  FOR UPDATE SKIP LOCKED
-                  LIMIT 1
-                )
-                RETURNING id, "keyId", "pqPublicKey"
-              `.then((res: unknown) => (Array.isArray(res) && res.length > 0 ? res[0] : null) as OneTimePreKeyRow | null);
+              otpk = await claimOneTimePreKey(template.id)
             } catch (error) {
               // [AUDIT 2026-12-08] Do not swallow this: a failed consume serves a
               // bundle WITHOUT a one-time prekey, silently downgrading the X3DH

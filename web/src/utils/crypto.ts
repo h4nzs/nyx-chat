@@ -719,7 +719,9 @@ export async function checkAndRefillOneTimePreKeys(opts?: { force?: boolean }): 
   try {
     const { count } = await authFetch<{ count: number }>('/api/keys/count-otpk');
     const OTPK_THRESHOLD = 50;
-    const OTPK_BATCH_SIZE = 20;
+    // [docs/44 B] The server stores one page per upload, so one batch of 50
+    // keys is one row instead of 50. Keep it at the threshold: one refill.
+    const OTPK_BATCH_SIZE = 50;
 
     if (count >= OTPK_THRESHOLD) return;
 

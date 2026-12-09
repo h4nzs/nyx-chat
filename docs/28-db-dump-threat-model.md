@@ -55,7 +55,7 @@ erDiagram
     User ||--o{ UserHiddenConversation : "userId (routing-only)"
     Message ||--o{ ReceiptBatch : "readerTag (opaque)"
     Device ||--|{ PreKeyBundle : owns
-    Device ||--o{ OneTimePreKey : holds
+    Device ||--o{ PreKeyPage : holds
     Device ||--o{ RefreshToken : "mints (ipAddress,userAgent)"
     Device ||--o{ PushSubscription : registers
     Device ||--o{ SessionKey : stores
@@ -79,7 +79,7 @@ reader acknowledged.
 | `User` | `usernameHash` (blind index), `passwordHash`, `encryptedProfile`, `encryptedContactBundle`, role/ban/subscription, `lastActiveAt`, `autoDestructDays`, `externalId` | Partial: safe opaque blob; blind index + metadata does not |
 | `Tenant` | `name`, `apiKey` (plaintext), `allowedDomains` | Ya (plaintext) |
 | `Device` | public keys (X25519/ML-KEM/Ed25519), `fingerprint`, `installationId`, `name` | Yes — device identifier |
-| `PreKeyBundle`, `OneTimePreKey` | PQX3DH public materials | Yes (indeed public) |
+| `PreKeyBundle`, `PreKeyPage` | PQX3DH public materials (one page row per 50 OTPKs) | Yes (indeed public) |
 | `RefreshToken` | `jti`, `familyId`, `ipAddress`, `userAgent`, `deviceId`, rotation chain | Yes — session metadata |
 | `SessionKey` | `encryptedKey`, `initiatorCiphertexts` (masterSeed encrypted) | No (opaque) — but the session graph is visible |
 | `PushSubscription` | `endpoint`, `p256dh`, `auth`, `deviceId` | Yes — push device identifier |

@@ -149,45 +149,48 @@ test('requireBundleDevice: pilih yang pertama, dua kondisi 404 dibedakan', () =>
 });
 
 /**
- * Urutan gate kuota vs konsumsi OTPK di rute — properti keamanan, bukan gaya.
- * Rutenya tidak bisa diimpor tanpa Prisma/Redis, jadi yang diuji adalah kode
- * sumbernya: `consumeOtpkQuota` harus muncul SEBELUM `DELETE FROM "OneTimePreKey"`
- * di kedua jalur yang mengonsumsi OTPK.
+ * Quota gate vs OTPK claim order in the route — a security property, not style.
+ * The route cannot be imported without Prisma/Redis, so the source is asserted:
+ * `consumeOtpkQuota` must appear BEFORE `claimOneTimePreKey` on both paths that
+ * hand out a one-time pre-key.
  */
-test('wiring keys.ts: kuota dicek sebelum OTPK dikonsumsi (fail-closed)', () => {
+test('wiring keys.ts: quota is checked before an OTPK is claimed (fail-closed)', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(path.join(here, '../src/routes/keys.ts'), 'utf8');
 
-  const consumeQuery = 'DELETE FROM "OneTimePreKey"';
-  assert.ok(source.includes(consumeQuery), 'rute harus mengonsumsi OTPK lewat query hapus atomik');
+  const consumeCall = 'claimOneTimePreKey(';
+  assert.ok(source.includes(consumeCall), 'both paths claim through the shared paged util');
 
   // Dua jalur: bundle tunggal dan bulk.
   const quotaCalls = source.split('consumeOtpkQuota(').length - 1;
-  assert.ok(quotaCalls >= 2, `kuota harus dicek di kedua jalur, ditemukan ${quotaCalls}`);
+  assert.ok(quotaCalls >= 2, `both paths must check the quota, found ${quotaCalls}`);
 
   const firstQuota = source.indexOf('consumeOtpkQuota(');
-  const firstConsume = source.indexOf(consumeQuery);
-  assert.ok(firstQuota > -1 && firstConsume > -1 && firstQuota < firstConsume, 'kuota sebelum konsumsi OTPK');
+  const firstConsume = source.indexOf(consumeCall);
+  assert.ok(firstQuota > -1 && firstConsume > -1 && firstQuota < firstConsume, 'quota comes before the claim');
 
-  // Jalur bulk memeriksa kuota untuk SEMUA target di depan (satu request gagal
-  // sebelum satu pun OTPK terbuang).
+  // The bulk path checks the quota for every target up front, so one over-quota
+  // request cannot burn a single key.
   assert.match(source, /consumeOtpkQuota\(\(req\.user as AuthJwtPayload\)\.id, userIds\)/);
 
-  // Pemetaan OTPK tidak lagi disalin: dua jalur memakai util bersama, dan tidak
-  // ada lagi blok inline `bundle.oneTimePreKey = { … }` di rute.
+  // OTPK mapping is no longer copied: both paths use the shared util and there
+  // is no inline `bundle.oneTimePreKey = { … }` left in the route.
   const utilCalls = source.split('toPreKeyBundle(').length - 1;
-  assert.ok(utilCalls >= 2, `kedua jalur harus memakai toPreKeyBundle, ditemukan ${utilCalls}`);
-  assert.ok(!source.includes('bundle.oneTimePreKey ='), 'pemetaan OTPK inline harus dihapus dari rute');
-  assert.ok(!source.includes('Buffer.isBuffer(otpk.publicKey)'), 'ekspresi biner inline harus dihapus dari rute');
+  assert.ok(utilCalls >= 2, `both paths must use toPreKeyBundle, found ${utilCalls}`);
+  assert.ok(!source.includes('bundle.oneTimePreKey ='), 'inline OTPK mapping must stay out of the route');
+  assert.ok(!source.includes('Buffer.isBuffer(otpk.publicKey)'), 'inline binary handling must stay out of the route');
+
+  // The atomic claim itself lives in the paged util.
+  const page = readFileSync(path.join(here, '../src/utils/preKeyPage.ts'), 'utf8');
+  assert.match(page, /UPDATE "PreKeyPage"/, 'the claim is one UPDATE over a page');
+  assert.match(page, /FOR UPDATE SKIP LOCKED/, 'concurrent claims skip a locked page');
 });
 
-test('wiring keys.ts: kedua raw SQL OTPK hanya RETURNING kolom yang masih ada', () => {
-  // Pass-19 menghapus `OneTimePreKey.publicKey`. Raw SQL tidak dicek tsc, dan
-  // error-nya ditelan `catch` — kolom hantu membuat OTPK tidak pernah
-  // terkonsumsi (bundle selalu terkirim tanpa forward secrecy tambahan).
-  const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/routes/keys.ts'), 'utf8');
-  assert.equal(source.includes('RETURNING id, "keyId", "publicKey"'), false);
-  assert.equal(source.split('RETURNING id, "keyId", "pqPublicKey"').length - 1, 2);
+test('wiring preKeyPage.ts: the claim is one atomic UPDATE over a page', () => {
+  const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/utils/preKeyPage.ts'), 'utf8');
+  assert.equal(source.split('UPDATE "PreKeyPage"').length - 1, 1);
+  assert.match(source, /RETURNING "id", "startKeyId", "endKeyId", "nextIndex", "pqPublicKeys"/);
+  assert.ok(!source.includes('"OneTimePreKey"'), 'the per-key table is gone');
 });
 
 test('[docs/35 Fase 4] parseOtpkMode: default consume, hanya `read` yang melewati konsumsi', () => {
@@ -199,13 +202,13 @@ test('[docs/35 Fase 4] parseOtpkMode: default consume, hanya `read` yang melewat
   assert.equal(parseOtpkMode(1), 'consume');
 });
 
-test('[docs/35 Fase 4] wiring keys.ts: mode read kembali TANPA menghapus OTPK', () => {
+test('[docs/35 Fase 4] wiring keys.ts: read mode returns WITHOUT consuming an OTPK', () => {
   const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/routes/keys.ts'), 'utf8');
   const guard = source.indexOf("if (otpkMode === 'read')");
-  const removal = source.indexOf('DELETE FROM "OneTimePreKey"');
-  assert.ok(guard > 0, 'ada cabang read eksplisit');
-  assert.ok(removal > guard, 'cabang read berada SEBELUM penghapusan OTPK');
-  assert.match(source, /toPreKeyBundle\(deviceTemplate, null\)/, 'mode read tidak mengirim oneTimePreKey');
+  const removal = source.indexOf('claimOneTimePreKey(deviceTemplate.id)');
+  assert.ok(guard > 0, 'the read branch is explicit');
+  assert.ok(removal > guard, 'the read branch comes BEFORE any claim');
+  assert.match(source, /toPreKeyBundle\(deviceTemplate, null\)/, 'read mode sends no oneTimePreKey');
 });
 
 test('toPublicDeviceBundle memakai deviceId dan tanpa signed pre-key', () => {

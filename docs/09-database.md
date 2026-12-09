@@ -16,7 +16,7 @@ erDiagram
     User ||--o{ BlockedUser : blocks
     User ||--o{ UserHiddenConversation : hides
     Message ||--o{ ReceiptBatch : "opaque batches"
-    Device ||--o{ OneTimePreKey : holds
+    Device ||--o{ PreKeyPage : holds
     Device ||--|{ PreKeyBundle : owns
     Device ||--o{ RefreshToken : mints
     Device ||--o{ PushSubscription : registers
@@ -31,7 +31,7 @@ erDiagram
 |---|---|
 | `User` | usernameHash, passwordHash, encryptedProfile blob, trust tier, subscription, auto-destruct, ban state |
 | `Device` | per-device identity/public keys (X25519 + ML-KEM + Ed25519), fingerprint + installationId anchors |
-| `OneTimePreKey` / `PreKeyBundle` | PQX3DH key material (blind) |
+| `PreKeyPage` / `PreKeyBundle` | PQX3DH key material (blind); one row per 50-key page, ids implicit |
 | `RefreshToken` | rotating refresh tokens with `familyId` reuse detection |
 | `SessionKey` | blind-relayed session keys (initiator ciphertexts) |
 | `PushSubscription` | Web Push endpoints per device |

@@ -80,14 +80,15 @@ test('2.2 wiring: write menyegel, read membuka', () => {
   assert.match(mappers, /export async function resolveRepliedToId/, 'helper resolve ada');
 });
 
-test('2.4: OneTimePreKey.createdAt dihapus, urutan pakai keyId', () => {
-  const otpk = modelBody(read('../prisma/schema.prisma'), 'OneTimePreKey');
-  assert.doesNotMatch(otpk, /^\s*createdAt\s+\S/m, 'kolom waktu dihapus');
+test('2.4: prekey pages carry no timestamp column; claims are ordered by startKeyId', () => {
+  const page = modelBody(read('../prisma/schema.prisma'), 'PreKeyPage');
+  assert.doesNotMatch(page, /^\s*createdAt\s+\S/m, 'waktu kedatangan tidak disimpan');
 
-  const keys = read('../src/routes/keys.ts');
-  assert.match(keys, /ORDER BY "keyId" ASC/, 'urutan konsumsi pakai keyId');
-  assert.doesNotMatch(keys, /ORDER BY "createdAt" ASC[\s\S]{0,80}FOR UPDATE/, 'tidak lagi mengurut by createdAt');
-  assert.match(keys, /DELETE FROM "OneTimePreKey"/, 'baris OTPK dihapus atomik saat dipakai');
+  const claim = read('../src/utils/preKeyPage.ts');
+  assert.match(claim, /ORDER BY "startKeyId" ASC/, 'urutan konsumsi pakai startKeyId');
+  assert.doesNotMatch(claim, /ORDER BY "createdAt" ASC[\s\S]{0,80}FOR UPDATE/, 'tidak mengurut by createdAt');
+  assert.match(claim, /DELETE FROM "PreKeyPage"/, 'halaman habis dihapus atomik');
+  assert.doesNotMatch(read('../src/routes/keys.ts'), /"OneTimePreKey"/, 'model per-key lama tidak dipakai lagi');
 });
 
 test('2.3: Authenticator.counter SENGAJA dipertahankan (deteksi kloning WebAuthn)', () => {

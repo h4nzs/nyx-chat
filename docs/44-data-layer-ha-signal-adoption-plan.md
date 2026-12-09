@@ -559,13 +559,12 @@ Replace one row per OTPK with one row per page of keys:
 
 ```prisma
 model PreKeyPage {
-  id         String   @id @default(uuid())
-  deviceId   String
-  startKeyId Int
-  endKeyId   Int
-  keys       Bytes    // serialized [keyId, X-Wing public key] entries
-  nextIndex  Int      @default(0)
-  createdAt  DateTime @default(now())
+  id           String  @id @default(uuid())
+  deviceId     String
+  startKeyId   Int
+  endKeyId     Int
+  pqPublicKeys Bytes   // concatenated fixed-length X-Wing public keys
+  nextIndex    Int     @default(0)
 
   @@unique([deviceId, startKeyId])
   @@index([deviceId, nextIndex])
@@ -574,9 +573,11 @@ model PreKeyPage {
 
 - Client uploads a page of 50 keys (same count as today).
 - Server validates monotonic key IDs, page size, and X-Wing public-key length.
+- Key IDs are implicit: the key at offset `i` has id `startKeyId + i`, so the
+  page stores no per-key id and no `createdAt` (arrival time is metadata).
 - Claim one key with a single atomic `UPDATE ... SET "nextIndex" = "nextIndex" + 1
-  WHERE ... RETURNING keys, "nextIndex"`; if the page is exhausted, delete it and
-  claim from the next page.
+  WHERE ... RETURNING "pqPublicKeys", "nextIndex"`; if the page is exhausted,
+  delete it and claim from the next page.
 - `GET /api/keys/count` returns the number of remaining keys across pages.
 - The bundle response shape is unchanged: still one `oneTimePreKey` or absent.
 - Refill threshold and client upload logic remain in the crypto worker/proxy.
@@ -976,5 +977,20 @@ Known limits of this implementation:
 - k6 numbers are recorded in §44.15a above. They are a 50-VU local sim run with
   different DB paths, not a 500-VU production gate.
 - A is now implemented (§44.15 above), and §44.13 item 3 is decided: aggregate
-  receipts only, no per-member read-by. B (paged prekeys), C (view-once in
-  Redis), and G (push challenge) are still planned.
+  receipts only, no per-member read-by. B (paged prekeys) is implemented as
+  well; C (view-once in Redis) and G (push challenge) are still planned.
+
+### B — paged one-time prekeys (2026-12-09)
+
+| Artifact | Purpose |
+|---|---|
+| `server/prisma/schema.prisma` | `OneTimePreKey` replaced by `PreKeyPage`: `startKeyId`, `endKeyId`, concatenated `pqPublicKeys`, `nextIndex`; ids are implicit (`startKeyId + i`), no `createdAt`; `Device.preKeyPages` |
+| `server/src/utils/preKeyPage.ts` | `packPreKeyPage` validates size (≤100), non-negative consecutive ids and exact 1216-byte X-Wing keys; `claimOneTimePreKey` is one atomic `UPDATE ... nextIndex + 1` with `FOR UPDATE SKIP LOCKED`, deleting the page once it is exhausted; `countRemainingPreKeys` sums `endKeyId - startKeyId + 1 - nextIndex` |
+| `server/src/routes/keys.ts` | `POST /upload-otpk` packs the request into a page and answers 200 for an overlapping page (retry), 201 otherwise; `GET /count-otpk` uses the remaining-key sum; `DELETE /otpk` and the identity-rotation cleanup delete pages; both bundle paths call `claimOneTimePreKey` |
+| `web/src/utils/crypto.ts` | `OTPK_BATCH_SIZE` 20 → 50, so one refill is exactly one page; wire shape and thresholds unchanged |
+| `server/tests/preKeyPage.test.ts`, `keyBundle.test.ts`, `tier2Residual.test.ts` | packing/slicing rules, atomic claim statement, no timestamp column, quota-before-claim order |
+
+Trade-off recorded while implementing: the planned `keys Bytes // [keyId, key]`
+column was dropped in favour of implicit ids, which removes the array column and
+the parsing loop. A crash after `nextIndex + 1` loses one key, and unused keys at
+the end of a replaced page are discarded — both acceptable.
