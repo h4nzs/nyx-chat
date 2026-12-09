@@ -216,7 +216,9 @@ test('wiring: realtimeHandlers tidak menyimpan userId mentah ke kolom senderId',
 test('wiring: routes/messages menyegel sessionId dan membukanya saat read', () => {
   const src = read('../src/routes/messages.ts');
   assert.match(src, /sessionId: sessionId \? await sealAtRest\(sessionId\) : null/);
-  assert.equal((src.match(/openMessageForClient\(/g) || []).length, 2, 'read list + respons POST');
+  // [C9] Tambah satu jalur: pemutaran ulang idempotensi mengembalikan pesan
+  // yang sudah tersimpan lewat `openMessageForClient` juga.
+  assert.equal((src.match(/openMessageForClient\(/g) || []).length, 3, 'read list + replay idempotensi + respons POST');
 });
 
 test('wiring: routes/conversations menyimpan metadata tersanitasi & createdAt kasar', () => {

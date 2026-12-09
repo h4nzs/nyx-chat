@@ -152,9 +152,13 @@ export async function emitEventToUser(userId: string, event: string, data: unkno
 
 /**
  * Emits a named event to multiple users.
+ *
+ * [C5] Satu frame `nyx:downstream` (`user_ids`), bukan N publish Redis. Relay
+ * WT dan gateway WSS sudah memecah daftar ke sesi lokal; penerima pertama
+ * tetap di `user_id` untuk kompatibilitas relay lama.
  */
 export async function emitEventToUsers(userIds: string[], event: string, data: unknown) {
-  await Promise.all(userIds.map(userId => emitEventToUser(userId, event, data)));
+  await broadcastToUsers(userIds, TransportOpCode.KEY_SYNC, { event, data });
 }
 
 /**

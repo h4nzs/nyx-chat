@@ -1,0 +1,15 @@
+# etcd — satu dari tiga anggota quorum Patroni (core / core-b / kt).
+# Bind HANYA ke alamat WireGuard: port 2379/2380 tidak boleh terbuka ke
+# internet. Produksi memakai TLS peer+client; karena semua trafik sudah di
+# dalam WireGuard, template ini mengandalkan isolasi itu dan nftables
+# `scripts/mesh/`. Ganti `__ETCD_*__` bila memakai TLS.
+name: core
+data-dir: /var/lib/etcd/core
+listen-client-urls: http://10.44.0.1:2379
+advertise-client-urls: http://10.44.0.1:2379
+listen-peer-urls: http://10.44.0.1:2380
+initial-advertise-peer-urls: http://10.44.0.1:2380
+initial-cluster: core=http://10.44.0.1:2380,core-b=http://10.44.0.6:2380,kt=http://10.44.0.3:2380
+initial-cluster-state: new
+initial-cluster-token: nyx-etcd
+quota-backend-bytes: 8589934592

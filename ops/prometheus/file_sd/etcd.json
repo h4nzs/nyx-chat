@@ -1,0 +1,14 @@
+[
+  {
+    "targets": ["10.44.0.1:2379"],
+    "labels": { "host": "core", "role": "etcd" }
+  },
+  {
+    "targets": ["10.44.0.6:2379"],
+    "labels": { "host": "core-b", "role": "etcd" }
+  },
+  {
+    "targets": ["10.44.0.3:2379"],
+    "labels": { "host": "kt", "role": "etcd" }
+  }
+]

@@ -1,0 +1,12 @@
+# etcd — anggota quorum di `kt`. Host ini tidak melayani publik, tetapi tetap
+# memegang data kelas I (log KT); jangan menaruh komponen lain di sini.
+name: kt
+data-dir: /var/lib/etcd/kt
+listen-client-urls: http://10.44.0.3:2379
+advertise-client-urls: http://10.44.0.3:2379
+listen-peer-urls: http://10.44.0.3:2380
+initial-advertise-peer-urls: http://10.44.0.3:2380
+initial-cluster: core=http://10.44.0.1:2380,core-b=http://10.44.0.6:2380,kt=http://10.44.0.3:2380
+initial-cluster-state: new
+initial-cluster-token: nyx-etcd
+quota-backend-bytes: 8589934592

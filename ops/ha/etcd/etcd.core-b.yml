@@ -1,0 +1,11 @@
+# etcd — anggota quorum di `core-b` (lihat etcd.core.yml untuk catatan TLS).
+name: core-b
+data-dir: /var/lib/etcd/core-b
+listen-client-urls: http://10.44.0.6:2379
+advertise-client-urls: http://10.44.0.6:2379
+listen-peer-urls: http://10.44.0.6:2380
+initial-advertise-peer-urls: http://10.44.0.6:2380
+initial-cluster: core=http://10.44.0.1:2380,core-b=http://10.44.0.6:2380,kt=http://10.44.0.3:2380
+initial-cluster-state: new
+initial-cluster-token: nyx-etcd
+quota-backend-bytes: 8589934592

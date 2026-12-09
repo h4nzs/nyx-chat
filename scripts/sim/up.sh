@@ -111,6 +111,8 @@ ensure_secret() {
 }
 
 ensure_secret SIM_DB_PASSWORD 16
+# [B2] Password role replikasi `nyx_replicator` untuk standby core-b.
+ensure_secret SIM_DB_REPLICATION_PASSWORD 24
 ensure_secret SIM_JWT_SECRET 32
 ensure_secret SIM_CSRF_SECRET 32
 ensure_secret SIM_CHAT_SECRET 32
@@ -300,7 +302,7 @@ wait_service() {
   return 1
 }
 
-for svc in postgres redis server relay kt-query kt-auditor pir-a pir-b \
+for svc in postgres postgres-b pgbouncer redis server server-b relay kt-query kt-auditor pir-a pir-b \
   ohttp-relay ohttp-relay-a ohttp-relay-b sidecar web edge; do
   echo -n "⏳ $svc"
   if wait_service "$svc" 150; then echo " ✅"; else exit 1; fi

@@ -52,7 +52,7 @@ export interface MailboxRow {
 
 export interface MailboxDb {
   groupMailboxItem: {
-    create (args: { data: Record<string, unknown> }): Promise<{ id: string }>
+    createMany (args: { data: Array<Record<string, unknown>> }): Promise<{ count: number }>
     findMany (args: {
       where: Record<string, unknown>
       orderBy?: Record<string, 'asc' | 'desc'> | Array<Record<string, 'asc' | 'desc'>>
@@ -127,23 +127,23 @@ export async function postMailboxItems (
 ): Promise<number> {
   const now = input.now ?? new Date()
   const expiresAt = new Date(now.getTime() + MAILBOX_TTL_MS)
-  let written = 0
+  if (input.items.length === 0) return 0
 
-  for (const item of input.items) {
-    await db.groupMailboxItem.create({
-      data: {
-        conversationId: input.conversationId,
-        epoch: input.epoch,
-        kind: item.kind,
-        tag: item.tag,
-        payload: item.payload,
-        createdAt: now,
-        expiresAt,
-      },
-    })
-    written += 1
-  }
-  return written
+  // [C2] Satu statement untuk seluruh batch (maks 32 item). Validasi sudah
+  // dilakukan pemanggil lewat `validateMailboxItems`, jadi tidak ada item yang
+  // bisa gagal di tengah dan meninggalkan batch setengah tertulis.
+  const result = await db.groupMailboxItem.createMany({
+    data: input.items.map((item) => ({
+      conversationId: input.conversationId,
+      epoch: input.epoch,
+      kind: item.kind,
+      tag: item.tag,
+      payload: item.payload,
+      createdAt: now,
+      expiresAt,
+    })),
+  })
+  return result.count
 }
 
 export interface MailboxPull {

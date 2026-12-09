@@ -228,6 +228,7 @@ test('upsertMemberships: 500 anggota ditulis lewat satu findMany + satu createMa
   const inputs = Array.from({ length: 500 }, (_, index) => ({
     userId: `user-${index}`,
     token: `${index.toString(36).padStart(8, '0')}${'A'.repeat(35)}`,
+    tokenEpoch: 7,
   }));
 
   const result = await upsertMemberships(prisma, 'c1', inputs);
@@ -236,6 +237,7 @@ test('upsertMemberships: 500 anggota ditulis lewat satu findMany + satu createMa
   assert.equal(rows.length, 500);
   assert.deepEqual(log, ['findMany', 'createMany'], 'bukan 2 query per anggota');
   assert.ok(rows.every((row) => row.userId && row.userId !== 'user-0'), 'semua routing id ter-seal');
+  assert.ok(rows.every((row) => row.tokenEpoch === 7), 'epoch dari pemanggil tidak jatuh ke 0');
 });
 
 test('upsertMemberships createOnly: token anggota lama tidak tertimpa', async () => {
@@ -398,7 +400,15 @@ test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversati
     'empat jalur penulisan keanggotaan memakai helper'
   );
 
-  assert.match(sweeper, /await resolveRoutingUser\(uc\.userId\)/, 'sweeper membuka routing identity sebelum notifikasi');
+  for (const [name, src] of [['realtimeHandlers', handlers], ['messages', messages]] as const) {
+    assert.match(
+      src,
+      /tokenEpoch: conversation\.groupEpoch \?\? 0/,
+      `${name}: baris keanggotaan baru memakai epoch grup saat ini`
+    );
+  }
+
+  assert.match(sweeper, /resolveUser: \(stored\) => resolveRoutingUser\(stored\)/, 'sweeper membuka routing identity sebelum notifikasi');
   assert.match(users, /await resolveRoutingUser\(p\.userId\)/, 'broadcast profil membuka routing identity peer');
   assert.match(presence, /await routingCandidates\(userId\)/, 'presence memakai kandidat lookup');
   assert.match(presence, /peers\.map\(\(p\) => resolveRoutingUser\(p\.userId\)\)/, 'presence membuka routing identity peer');

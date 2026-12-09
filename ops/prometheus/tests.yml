@@ -1996,3 +1996,118 @@ tests:
       - eval_time: 15m
         alertname: NyxMetricsSourceSilent
         exp_alerts: []
+
+  # ==========================================================================
+  # [B2 / docs/44 §44.3.8] PostgreSQL HA
+  # ==========================================================================
+  - name: 'NyxPostgresDown: menyala saat pg_up=0'
+    interval: 30s
+    input_series:
+      - series: 'pg_up{job="postgres",host="core"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NyxPostgresDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: postgres
+              host: core
+              alertname: NyxPostgresDown
+            exp_annotations:
+              summary: 'PostgreSQL core tidak bisa di-scrape'
+              description: "postgres_exporter melaporkan pg_up=0 selama 2 menit. Periksa `systemctl status nyx-patroni` dan apakah host masih hidup. Failover Patroni tidak akan menolong bila semua node mati; cek quorum etcd (`NyxEtcdNoLeader`)."
+
+  - name: 'NyxPostgresDown: tidak menyala saat pg_up=1'
+    interval: 30s
+    input_series:
+      - series: 'pg_up{job="postgres",host="core"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NyxPostgresDown
+        exp_alerts: []
+
+  - name: 'NyxPostgresReplicaLag: menyala di atas 30 detik'
+    interval: 30s
+    input_series:
+      - series: 'pg_replication_lag{job="postgres",host="core-b"}'
+        values: '100x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NyxPostgresReplicaLag
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres
+              host: core-b
+              alertname: NyxPostgresReplicaLag
+            exp_annotations:
+              summary: 'Replica PostgreSQL core-b tertinggal > 30s'
+              description: "Lag replikasi melewati 30 detik selama 5 menit. Dengan synchronous_mode, ini berarti standby tidak menerapkan WAL tepat waktu; tulis bisa tertahan. Periksa jaringan WireGuard ke primary, `pg_stat_replication`, dan disk standby. Jangan mematikan synchronous_mode tanpa mencatat window kehilangan data."
+
+  - name: 'NyxEtcdNoLeader: menyala saat tidak ada leader'
+    interval: 30s
+    input_series:
+      - series: 'etcd_server_has_leader{job="etcd",host="core"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NyxEtcdNoLeader
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: etcd
+              host: core
+              alertname: NyxEtcdNoLeader
+            exp_annotations:
+              summary: 'etcd core tidak punya leader'
+              description: "Quorum etcd hilang atau sedang election. Patroni TIDAK bisa failover tanpa DCS. Periksa 3 anggota (core/core-b/kt), link WireGuard 2379/2380, dan `etcdctl endpoint health --cluster`. Jangan mempromosikan PostgreSQL manual saat quorum tidak pasti."
+
+  - name: 'NyxPatroniNoPrimary: menyala saat semua patroni_master=0'
+    interval: 30s
+    input_series:
+      - series: 'patroni_master{job="patroni",host="core"}'
+        values: '0x30'
+      - series: 'patroni_master{job="patroni",host="core-b"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NyxPatroniNoPrimary
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              alertname: NyxPatroniNoPrimary
+            exp_annotations:
+              summary: "Tidak ada node Patroni yang menjabat primary"
+              description: "Semua `patroni_master` bernilai 0 selama 2 menit. Cek `patronictl -c /etc/patroni/patroni.yml list`; bila ada dua primary, fencing gagal dan itu lebih berbahaya daripada outage — hentikan salah satunya sebelum menulis."
+
+  - name: 'NyxPatroniNoPrimary: tidak menyala saat ada primary'
+    interval: 30s
+    input_series:
+      - series: 'patroni_master{job="patroni",host="core"}'
+        values: '1x30'
+      - series: 'patroni_master{job="patroni",host="core-b"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NyxPatroniNoPrimary
+        exp_alerts: []
+
+  - name: 'NyxPgBouncerSaturated: menyala saat klien menunggu > 20'
+    interval: 30s
+    input_series:
+      - series: 'pgbouncer_pools_client_waiting_connections{job="pgbouncer",host="core"}'
+        values: '50x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NyxPgBouncerSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: pgbouncer
+              host: core
+              alertname: NyxPgBouncerSaturated
+            exp_annotations:
+              summary: 'PgBouncer core kehabisan koneksi server'
+              description: "Lebih dari 20 klien menunggu koneksi server selama 10 menit. Naikkan `default_pool_size` hanya setelah memeriksa `max_connections` PostgreSQL dan jumlah worker API; menaikkan pool tanpa anggaran koneksi akan membuat Postgres menolak koneksi."

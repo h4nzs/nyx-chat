@@ -294,18 +294,25 @@ Cost figures using 2 vCPU / 4 GB units ≈ $10–15/month; it's not the price
 certain providers. What determines the tier is not RAM, but rather the number of violations
 rule §43.6.2 is still acceptable and written.
 
-### 43.6.4 Tier 5-host (recommended, used `docs/10`)
+### 43.6.4 Tier 5-host + `core-b` (B2, recommended, used `docs/10`)
 
 WG addresses are mesh plan `10.44.0.0/24` (one `/32` per host); public port
 only those listed.
 
 | Host | WG | Contents | Public port | Visible data |
 |---|---|---|---|---|
-| `core` | `10.44.0.1` | nginx (web + marketing), API + `nyx-relay` (`:4001` loopback), Postgres, Redis | 443/tcp (via tunnel/nginx) | class I |
+| `core` | `10.44.0.1` | nginx (web + marketing), API + `nyx-relay` (`:4001` loopback), Postgres primary (Patroni), Redis | 443/tcp (via tunnel/nginx) | class I |
+| `core-b` | `10.44.0.6` | nginx, API + relay kedua, Postgres synchronous standby (Patroni), Redis replica, etcd | 443/tcp (via tunnel/nginx) | class I |
 | `edge` | `10.44.0.2` | sidecar WebTransport, coturn, relay OHTTP | 33333/udp, 3478 tcp+udp, 5349/tcp, rentang relay TURN | kelas III |
 | `kt` | `10.44.0.3` | KT v2 log (`nyx-kt-query-v2`) + daily snapshot | none | class III (commitment) |
 | `pir-a` | `10.44.0.4` | PIR A sidecar | none | class III (shard A) |
 | `pir-b-ops` | `10.44.0.5` | PIR B sidecar, KT auditor, Prometheus central + Alertmanager + Grafana | none (UI ops via tunnel/SSH) | class III + class IV |
+
+`core-b` exists because PostgreSQL HA alone is not service HA: if `core` dies,
+the API/nginx/relay/Redis die with it. Patroni + etcd + PgBouncer/HAProxy and
+pgBackRest config live in `ops/ha/`; failover/PITR drills in `scripts/ha/`.
+The local sim mirrors the shape (`docker-compose.yml` services `postgres-b`,
+`pgbouncer`, `server-b`) with plain streaming replication.
 
 `deploy.yml` continues to build and maintain `core` (web, marketing, `nyx-api`,
 and process `nyx-relay`); binary `nyx-sidecar` is also built, but in tier

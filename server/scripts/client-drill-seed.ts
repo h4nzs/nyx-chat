@@ -33,6 +33,7 @@ import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { encodeMessageContent } from '../src/utils/messageContent.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,12 +56,20 @@ const DEVICE_NEW_ID = '22222222-2222-4222-8222-222222222223';
 const CONVERSATION_ID = '33333333-3333-4333-8333-333333333333';
 const MESSAGE_ONE_ID = '44444444-4444-4444-8444-444444444441';
 const MESSAGE_TWO_ID = '44444444-4444-4444-8444-444444444442';
+// Jangan memakai tanggal tetap: sweeper menghapus pesan yang `createdAt`-nya
+// lebih tua dari 14 hari, sehingga drill yang dijalankan belakangan bisa
+// kehilangan fixture sebelum `pg_dump`. Dua detik terakhir cukup untuk urutan.
+const SEED_NOW = Date.now();
 
 const bytes = (size: number, fill: number): Uint8Array => new Uint8Array(size).fill(fill);
 // Bentuk `ENC1:` yang sah untuk drill: prefix + base64url. Isinya tetap acak
 // sintetis — yang dibuktikan drill adalah "tidak berubah", bukan "bisa dibuka".
 const sealed = (suffix: string): string =>
   `ENC1:${Buffer.from(`nyx-client-drill-${suffix}`).toString('base64url')}`;
+// Ciphertext pengganti yang sah: bytea menyimpan hasil decode base64url, dan
+// fixture dump meng-encode balik ke bentuk wire yang sama.
+const ciphertext = (suffix: string): string =>
+  Buffer.from(`nyx-client-drill-${suffix}`).toString('base64url');
 
 async function main(): Promise<void> {
   // Hapus anak dulu (FK), lalu induknya. Urutannya penting: Message → Device →
@@ -106,7 +115,7 @@ async function main(): Promise<void> {
       isGroup: false,
       encryptedMetadata: sealed('conversation-metadata'),
       messageSeq: 2,
-      lastMessageAt: new Date('2026-01-01T00:00:01.000Z'),
+      lastMessageAt: new Date(SEED_NOW - 1000),
     },
   });
 
@@ -118,17 +127,17 @@ async function main(): Promise<void> {
         id: MESSAGE_ONE_ID,
         conversationId: CONVERSATION_ID,
         senderId: null, // 1:1 memakai sealed sender — server tidak tahu pengirim.
-        content: sealed('message-1'),
+        content: encodeMessageContent(ciphertext('message-1'), 'USER'),
         seq: 1,
-        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        createdAt: new Date(SEED_NOW - 2000),
       },
       {
         id: MESSAGE_TWO_ID,
         conversationId: CONVERSATION_ID,
         senderId: null,
-        content: sealed('message-2'),
+        content: encodeMessageContent(ciphertext('message-2'), 'USER'),
         seq: 2,
-        createdAt: new Date('2026-01-01T00:00:01.000Z'),
+        createdAt: new Date(SEED_NOW - 1000),
       },
     ],
   });
@@ -141,7 +150,7 @@ async function main(): Promise<void> {
   };
   console.log(
     `✅ seed drill: ${counts.users} user, ${counts.devices} perangkat, ` +
-      `${counts.conversations} percakapan, ${counts.messages} pesan (semua bertanda ENC1:).`
+      `${counts.conversations} percakapan, ${counts.messages} pesan (content bytea + kolom lain ter-seal).`
   );
 }
 

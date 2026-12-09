@@ -1,0 +1,13 @@
+# Image drill: PostgreSQL 18 + Patroni + etcd3 client + pgBackRest. Dipakai
+# oleh drill failover dan drill restore repository; produksi memakai paket
+# host.
+#
+# Pin versi Patroni supaya perilaku drill deterministik. `py3-psycopg2` dari
+# Alpine menghindari build toolchain saat `pip install`.
+FROM postgres:18-alpine
+RUN apk add --no-cache python3 py3-pip py3-psycopg2 curl tzdata pgbackrest \
+    && pip install --break-system-packages "patroni[etcd3]==4.0.6" \
+    && rm -rf /root/.cache
+COPY deploy/ha/patroni-drill-entrypoint.sh /usr/local/bin/patroni-drill-entrypoint.sh
+RUN chmod 755 /usr/local/bin/patroni-drill-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/patroni-drill-entrypoint.sh"]

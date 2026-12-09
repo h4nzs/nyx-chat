@@ -1,0 +1,10 @@
+[
+  {
+    "targets": ["10.44.0.1:8008"],
+    "labels": { "host": "core", "role": "patroni" }
+  },
+  {
+    "targets": ["10.44.0.6:8008"],
+    "labels": { "host": "core-b", "role": "patroni" }
+  }
+]

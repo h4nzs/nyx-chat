@@ -1,0 +1,57 @@
+scope: nyx-ha-drill
+namespace: /nyx-drill/
+name: patroni-a
+
+restapi:
+  listen: 0.0.0.0:8008
+  connect_address: patroni-a:8008
+
+etcd3:
+  hosts:
+    - etcd:2379
+
+bootstrap:
+  dcs:
+    ttl: 10
+    loop_wait: 2
+    retry_timeout: 5
+    maximum_lag_on_failover: 1048576
+    synchronous_mode: true
+    synchronous_mode_strict: false
+    synchronous_node_count: 1
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        wal_level: replica
+        max_wal_senders: 10
+        max_replication_slots: 10
+        hot_standby: on
+        synchronous_commit: remote_apply
+        max_connections: 50
+        shared_buffers: 128MB
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  pg_hba:
+    - local all all trust
+    - host replication replicator all scram-sha-256
+    - host all all all scram-sha-256
+
+postgresql:
+  listen: 0.0.0.0:5432
+  connect_address: patroni-a:5432
+  data_dir: /var/lib/postgresql/pgdata
+  bin_dir: /usr/local/bin
+  authentication:
+    replication:
+      username: replicator
+      password: 'drill-replication-password'
+    superuser:
+      username: postgres
+      password: 'drill-postgres-password'
+  parameters:
+    unix_socket_directories: /tmp
+
+watchdog:
+  mode: off

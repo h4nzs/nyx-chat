@@ -2015,3 +2015,74 @@ turns on repeatedly (client bug), or `invalid` appears with `<reason>` besides
 Either way, don't raise `invalid` to `error`: they both have it
 different causes and actions, and `NyxKeyTransparencyWriteFailing` already
 guards the `error` path.
+
+## 10.24 PostgreSQL HA with `core-b` (B2) — added 2026-12-08
+
+Decision and full plan: `docs/44` §44.3/§44.15. This is the operator runbook
+for the sixth host; it does not replace the single-host (tier 4) setup.
+
+**Role split**
+
+| Host | Role |
+|---|---|
+| `core` `10.44.0.1` | nginx/web/API/relay/Redis + PostgreSQL primary (Patroni) |
+| `core-b` `10.44.0.6` | nginx/API/relay + Redis replica + synchronous PostgreSQL standby (Patroni) + second etcd |
+| `kt` `10.44.0.3` | KT log + third etcd member |
+
+Three etcd members are required for quorum; do not run with two. Patroni owns
+`postgresql.service` on both DB hosts — never start PostgreSQL directly.
+
+**Install order**
+
+1. Copy `ops/ha/etcd/etcd.<host>.yml` to all three hosts, start etcd, verify
+   `etcdctl endpoint health --cluster`.
+2. Install PostgreSQL 18 + Patroni on `core`, replace placeholders in
+   `ops/ha/patroni.core.yml` (file owned `postgres`, mode 0600; pgBackRest
+   cipher pass in `/etc/patroni/patroni.env`, 0600 root), enable
+   `nyx-patroni`, and confirm
+   `patronictl -c /etc/patroni/patroni.yml list` shows `core` as Leader.
+3. Repeat on `core-b` with `patroni.core-b.yml`; Patroni clones it as a
+   synchronous standby.
+4. Install `ops/ha/haproxy.cfg` and `ops/ha/pgbouncer.ini` on both API hosts
+   (`nyx-haproxy`, `nyx-pgbouncer`). Create the SCRAM userlist locally; never
+   commit it.
+5. Set `DATABASE_URL=postgresql://nyx:...@127.0.0.1:6432/nyx_app` on the API
+   processes. Keep `DIRECT_URL` on `127.0.0.1:5432` for `prisma db push`.
+6. Start `server-b`, add it to ingress, and only then enable
+   `synchronous_commit=remote_apply` (Patroni config already sets it; verify
+   `SHOW synchronous_commit` and `pg_stat_replication.sync_state`).
+7. Run `bash scripts/ha/postgres-failover-drill.sh` and
+   `bash scripts/ha/postgres-pitr-drill.sh` before claiming HA.
+
+**Backups/PITR**
+
+`ops/ha/pgbackrest.conf` archives WAL to an off-host S3/R2 repository with
+AES-256 encryption and 14-day archive retention. `archive_command` failure is
+visible through `pg_stat_archiver` (`failed_count`, `last_failed_wal`) and must
+page before disk fills; the committed Prometheus rules do not yet scrape
+postgres_exporter, so this check is still manual. Repository restore is drilled
+by `scripts/ha/pgbackrest-restore-drill.sh` (S3-compatible LocalStack behind a
+TLS proxy, full backup + WAL archive + `--type=time` restore). It proves the
+before-target row returns and the after-target row does not. The older
+`postgres-pitr-drill.sh` remains the credential-free local-archive drill.
+
+**Failover behavior expected by the API**
+
+In-flight transactions fail. Prisma surfaces a connection/transaction error;
+the API must answer a retryable `503` (with `Retry-After`) rather than a generic
+`500`. Writes are safe to retry only with an idempotency key (C9 for REST,
+`deviceId+tempId` for realtime). Readiness must include a cheap DB probe but
+must not restart every worker during a 30-second failover.
+
+**Local simulation**
+
+`docker-compose.yml` adds the `core-b` host group: `postgres-b` (streaming
+standby built with `pg_basebackup`), `pgbouncer` + `pgbouncer-exporter`
+(transaction pooling in front of the primary), and `server-b`. Ingress
+load-balances `/api`, `/uploads`, and `/health` across `server` and `server-b`
+with a sticky `nyx_sim_backend` cookie; `/socket.io` stays on the single
+`relay`. The sim intentionally uses plain streaming replication rather than
+Patroni/etcd to stay light; Patroni behavior is covered by
+`scripts/ha/postgres-failover-drill.sh`. `scripts/sim/smoke.sh` checks
+`pg_is_in_recovery()`, WAL receiver state, PgBouncer + exporter, both sticky
+backends, `server-b` health, and the `nyx.host=core-b` labels.

@@ -85,7 +85,7 @@ decrypted (`Kunci database SQLite tidak dapat dibuka`, `ciphertext cannot be dec
   localStorage, sessionStorage, service worker, cookie) or use
   clean profile/incognito.
 
-## Host-group (mirip tier 5-host)
+## Host-group (mirip tier 5-host + `core-b`)
 
 Each service is labeled `nyx.host` which states its role in the host
 `docs/43` §43.6.4. `smoke.sh` checks that label, so the "auditor's limit is not in
@@ -93,7 +93,8 @@ host log" and "PIR A ≠ PIR B" cannot disappear silently when compose is change
 
 | `nyx.host` | Service |
 |---|---|
-| `core` | postgres, redis, migrate, server (API), relay (WSS `:4001`), web, edge (nginx) |
+| `core` | postgres (primary), pgbouncer + exporter, redis, migrate, server (API), relay (WSS `:4001`), web, edge (nginx) |
+| `core-b` | postgres-b (streaming standby), server-b (API kedua) |
 | `edge` | sidecar WebTransport, ohttp-relay, ohttp-relay-a, coturn |
 | `kt` | kt-init, kt-query (log KT + snapshot) |
 | `pir-a` | pir-a |
@@ -103,6 +104,23 @@ Everything remains one Docker machine; label + assertion that makes the separati
 for testing purposes. What's really separated in this stack: auditors don't
 mount `ktdata` (only `ktauditor-key` + state), and PIR A/B uses volume
 each shard.
+
+[B2/docs/44 §44.15] `core-b` is the sixth host. The sim stores the shape — a
+CSV standby (`postgres-b`, built once with `pg_basebackup`), a local transaction
+pool (`pgbouncer`), and a second API process (`server-b`). `edge` load-balances
+`/api`, `/uploads`, and `/health` across `server` and `server-b`; the first
+request gets a `nyx_sim_backend` cookie and later requests stay on that API
+(sticky). Docker makes all host traffic look like one gateway IP, so the initial
+choice is a deterministic split of IP + User-Agent rather than `ip_hash`;
+production nginx/Cloudflare can use real client IPs. `/socket.io` still goes to
+the single `relay` process, matching the current production WSS gateway. The sim
+does **not** run Patroni/etcd: the real failover semantics are proved by
+`scripts/ha/postgres-failover-drill.sh`, PITR by
+`scripts/ha/postgres-pitr-drill.sh`, and repository restore by
+`scripts/ha/pgbackrest-restore-drill.sh`. `smoke.sh` asserts
+`pg_is_in_recovery()`, WAL receiver `streaming`, PgBouncer readiness,
+`pgbouncer-exporter`, both sticky backends, `server-b /health`, and both
+`nyx.host=core-b` labels.
 
 ## Created `up.sh`
 

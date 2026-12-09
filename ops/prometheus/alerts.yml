@@ -939,3 +939,58 @@ groups:
         annotations:
           summary: "Metrik {{ $labels.job }} tidak pernah sampai ke Prometheus pusat"
           description: "Tidak ada seri `up` untuk job ini selama 10 menit. Di multi-host artinya host/agent-nya mati, bukan exporter-nya (exporter mati masih menghasilkan `up == 0` bila agent hidup). Cek `systemctl status nyx-prometheus-agent` di host peran itu, link WireGuard `wg0` ke 10.44.0.5, dan `remote_write` di /etc/prometheus/agent.yml. Alarm ini juga menyala bila file_sd target belum dibuat — itu memang kesalahan konfigurasi yang harus terlihat."
+
+  # ==========================================================================
+  # [B2 / docs/44 §44.3.8] PostgreSQL HA: primary/standby, quorum, pool.
+  #
+  # Metrik berasal dari postgres_exporter, Patroni REST, etcd, dan PgBouncer
+  # exporter — semuanya loopback-only di agent masing-masing host. Tidak ada
+  # label identitas: hanya job/host/role yang memang infrastruktur.
+  # ==========================================================================
+  - name: nyx-postgres-ha
+    rules:
+      - alert: NyxPostgresDown
+        expr: pg_up{job="postgres"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL {{ $labels.host }} tidak bisa di-scrape"
+          description: "postgres_exporter melaporkan pg_up=0 selama 2 menit. Periksa `systemctl status nyx-patroni` dan apakah host masih hidup. Failover Patroni tidak akan menolong bila semua node mati; cek quorum etcd (`NyxEtcdNoLeader`)."
+
+      - alert: NyxPostgresReplicaLag
+        expr: pg_replication_lag{job="postgres"} > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Replica PostgreSQL {{ $labels.host }} tertinggal > 30s"
+          description: "Lag replikasi melewati 30 detik selama 5 menit. Dengan synchronous_mode, ini berarti standby tidak menerapkan WAL tepat waktu; tulis bisa tertahan. Periksa jaringan WireGuard ke primary, `pg_stat_replication`, dan disk standby. Jangan mematikan synchronous_mode tanpa mencatat window kehilangan data."
+
+      - alert: NyxEtcdNoLeader
+        expr: etcd_server_has_leader{job="etcd"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "etcd {{ $labels.host }} tidak punya leader"
+          description: "Quorum etcd hilang atau sedang election. Patroni TIDAK bisa failover tanpa DCS. Periksa 3 anggota (core/core-b/kt), link WireGuard 2379/2380, dan `etcdctl endpoint health --cluster`. Jangan mempromosikan PostgreSQL manual saat quorum tidak pasti."
+
+      - alert: NyxPatroniNoPrimary
+        expr: max(patroni_master{job="patroni"}) < 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tidak ada node Patroni yang menjabat primary"
+          description: "Semua `patroni_master` bernilai 0 selama 2 menit. Cek `patronictl -c /etc/patroni/patroni.yml list`; bila ada dua primary, fencing gagal dan itu lebih berbahaya daripada outage — hentikan salah satunya sebelum menulis."
+
+      - alert: NyxPgBouncerSaturated
+        expr: pgbouncer_pools_client_waiting_connections{job="pgbouncer"} > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PgBouncer {{ $labels.host }} kehabisan koneksi server"
+          description: "Lebih dari 20 klien menunggu koneksi server selama 10 menit. Naikkan `default_pool_size` hanya setelah memeriksa `max_connections` PostgreSQL dan jumlah worker API; menaikkan pool tanpa anggaran koneksi akan membuat Postgres menolak koneksi."
+  # (akhir grup nyx-postgres-ha)

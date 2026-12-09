@@ -126,9 +126,16 @@ test('B3 skema+wiring: MessageStatus.updatedAt coarse (bukan @updatedAt)', () =>
   assert.doesNotMatch(status, /^\s*updatedAt\s+DateTime\s+@updatedAt/m, '`@updatedAt` dihapus (menimpa dengan waktu presisi)');
 
   const wt = readFileSync(path.join(here, '../src/network/realtimeHandlers.ts'), 'utf8');
-  // Kedua jalur receipt (per-pesan & batch) menulis updatedAt bucket.
+  // Jalur per-pesan menulis bucket di create+update. Jalur batch [C1] memakai
+  // satu INSERT ... unnest sehingga bucket menjadi parameter SQL, bukan dua
+  // literal `updatedAt:`.
   const matches = wt.match(/updatedAt: messageTimeBucket\(\)/g) || [];
-  assert.ok(matches.length >= 4, `updatedAt bucket di kedua upsert (create+update), dapat ${matches.length}`);
+  assert.ok(matches.length >= 2, `updatedAt bucket di upsert per-pesan (create+update), dapat ${matches.length}`);
+  assert.match(
+    wt,
+    /SELECT gen_random_uuid\(\), m, \$\{persistedReaderId\}, \$\{status\}::"DeliveryStatus", \$\{messageTimeBucket\(\)\}/,
+    'batch receipt menulis updatedAt bucket sebagai parameter INSERT'
+  );
 });
 
 test('[43.16.3] Story & MessageViewOnceRecipient: waktu dikasar, bukan @default(now())', () => {

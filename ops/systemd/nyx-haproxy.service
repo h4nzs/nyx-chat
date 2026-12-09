@@ -1,0 +1,22 @@
+# HAProxy lokal yang mengarahkan PgBouncer ke primary Patroni (:5433).
+# Config sengaja terpisah dari HAProxy publik; jangan mencampur ingress web.
+[Unit]
+Description=NYX HAProxy (PostgreSQL primary routing)
+Documentation=file:///etc/haproxy/haproxy.cfg
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=haproxy
+Group=haproxy
+RuntimeDirectory=haproxy
+RuntimeDirectoryMode=0750
+ExecStart=/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg
+ExecReload=/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg -sf $MAINPID
+Restart=on-failure
+RestartSec=2s
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

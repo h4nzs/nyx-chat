@@ -427,7 +427,8 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
   assert.equal(persisted['type'], 'SYSTEM');
   assert.equal(persisted['conversationId'], 'c1');
   assert.equal(persisted['senderId'], 'BBBBBBBBBBBBBBBBBBBBBB', 'senderId = pseudonym, bukan userId auth');
-  const content = JSON.parse(String(persisted['content'])) as {
+  // [C7] content SYSTEM kini bytea JSON UTF-8.
+  const content = JSON.parse(Buffer.from(persisted['content'] as Uint8Array).toString('utf8')) as {
     type: string;
     key: string;
     senderSigningKeyV2?: string;
@@ -502,6 +503,17 @@ function makeCtxForBatch(opts: {
   const ttlUpdates: Array<{ ids: string[]; expiresAt: Date }> = [];
 
   const prisma = {
+    // [C1] Batch receipt memakai satu INSERT ... unnest; fake mencatat id yang
+    // benar-benar ikut batch supaya asersi tetap sama.
+    $executeRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+      // Urutan parameter mengikuti placeholder SQL: reader, status, bucket,
+      // lalu array id di `unnest(...)`.
+      const ids = Array.isArray(values[3]) ? values[3] as string[] : [];
+      const userId = String(values[0]);
+      const status = String(values[1]);
+      for (const messageId of ids) upserts.push({ messageId, userId, status });
+      return ids.length;
+    },
     message: {
       findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
         opts.messages.filter((m) => where.id.in.includes(m.id)),

@@ -72,6 +72,11 @@ x-ohttp-relay: &ohttp-relay
 # PIR A/B tidak boleh satu grup, dan API/DB tidak boleh di `edge`.
 x-host-core: &host-core
   nyx.host: core
+# [B2] Host keenam: API/nginx/relay/Redis kedua + replica Postgres
+# (docs/44 §44.3.2). Sim menjalankan satu API aktif di ingress, tetapi
+# `server-b` + `postgres-b` benar-benar hidup supaya jalur failover diuji.
+x-host-core-b: &host-core-b
+  nyx.host: core-b
 x-host-edge: &host-edge
   nyx.host: edge
 x-host-kt: &host-kt
@@ -90,13 +95,98 @@ services:
       POSTGRES_USER: nyx
       POSTGRES_PASSWORD: ${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}
       POSTGRES_DB: nyx
+      DB_REPLICATION_PASSWORD: ${SIM_DB_REPLICATION_PASSWORD:-nyx-sim-replication-password-not-for-prod}
     volumes:
       - pgdata:/var/lib/postgresql
+      # Role replikasi hanya dibuat saat volume kosong (image init hook).
+      - ./deploy/sim/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nyx -d nyx"]
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [data]
+
+  # Standby streaming (bukan Patroni). Produksi memakai Patroni + etcd
+  # (`ops/ha/`), tetapi bentuknya sama: satu primary di core, satu standby
+  # sinkron di core-b. Drill failover sesungguhnya ada di `scripts/ha/`.
+  postgres-b:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    labels: *host-core-b
+    environment:
+      PGDATA: /var/lib/postgresql-b/18/docker
+      PGPASSWORD: ${SIM_DB_REPLICATION_PASSWORD:-nyx-sim-replication-password-not-for-prod}
+    volumes:
+      - pgdata-b:/var/lib/postgresql-b
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p "$$PGDATA"
+        chown -R postgres:postgres /var/lib/postgresql-b
+        chmod 700 "$$PGDATA"
+        if [ ! -f "$$PGDATA/PG_VERSION" ]; then
+          gosu postgres pg_basebackup -h postgres -U nyx_replicator -D "$$PGDATA" -Fp -Xs -P
+          touch "$$PGDATA/standby.signal"
+          { echo "primary_conninfo = 'host=postgres port=5432 user=nyx_replicator password=$$PGPASSWORD'"; } >> "$$PGDATA/postgresql.auto.conf"
+        fi
+        exec gosu postgres postgres -D "$$PGDATA"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nyx -d nyx -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    networks: [data]
+
+  # [B2] Proxy lokal di depan Postgres, seperti `core`/`core-b` di produksi.
+  # Server memakai `pool_mode=transaction`; `migrate` tetap konek langsung
+  # karena `prisma db push` butuh session state.
+  pgbouncer:
+    # Image siap pakai (env → config/userlist). Produksi memakai paket host; yang
+    # diuji di sini adalah mode transaksi + jalur Prisma lewat proxy.
+    image: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+    restart: unless-stopped
+    labels: *host-core
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: nyx
+      DB_PASSWORD: ${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}
+      DB_NAME: nyx
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      LISTEN_PORT: "6432"
+      # Exporter butuh SHOW POOLS; `nyx` juga ada di userlist.
+      ADMIN_USERS: "nyx"
+      MAX_CLIENT_CONN: "200"
+      DEFAULT_POOL_SIZE: "20"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U nyx -d nyx"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  # [B2] `NyxPgBouncerSaturated` butuh metrik SHOW POOLS. Exporter hanya di
+  # jaringan `data`; Prometheus agent di host yang sama men-scrape loopback.
+  pgbouncer-exporter:
+    image: prometheuscommunity/pgbouncer-exporter@sha256:30f31b6c2efdad3647f8182cc7c1a3a19e42bae5d17387694989f969371c230d
+    restart: unless-stopped
+    labels: *host-core
+    environment:
+      PGBOUNCER_EXPORTER_CONNECTION_STRING: postgres://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@pgbouncer:6432/pgbouncer?sslmode=disable
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
     networks: [data]
 
   redis:
@@ -136,6 +226,9 @@ services:
 
   server:
     build: *node-build
+    # [B2] Tag bersama: `server-b` (extends) memakai image yang sama, tidak
+    # membangun image kedua yang identik.
+    image: nyx-sim-server
     restart: unless-stopped
     labels: *host-core
     working_dir: /app/server
@@ -148,7 +241,8 @@ services:
       # [docs/10 §10.10.0] Stack ini menguji cutover target: gateway socket.io
       # hidup di proses `relay` terpisah, bukan menempel di API.
       WSS_GATEWAY: "relay"
-      DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
+      # [B2] Jalur aplikasi → PgBouncer lokal → Postgres, bukan langsung.
+      DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@pgbouncer:6432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
       REDIS_URL: redis://redis:6379
       APP_URL: http://localhost:8080
@@ -196,6 +290,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      pgbouncer:
+        condition: service_healthy
       redis:
         condition: service_healthy
       kt-query:
@@ -218,6 +314,15 @@ services:
       start_period: 20s
     networks: [edge, appnet, data]
 
+  # [B2] API kedua di host `core-b`. `edge` membagi `/api`, `/uploads`, dan
+  # `/health` ke `server`/`server-b` dengan cookie sticky; `/socket.io` tetap
+  # di proses `relay`. `scripts/sim/smoke.sh` memeriksa kedua backend.
+  server-b:
+    extends:
+      service: server
+    image: nyx-sim-server
+    labels: *host-core-b
+
   # [docs/10 §10.10.0 · docs/43 §43.6.2] Relay WSS proses terpisah di `core`,
   # bukan `edge`: gateway melihat token/identitas dan membutuhkan Redis +
   # Postgres, jadi diperlakukan sebagai kelas I. Hanya `/socket.io` dilayani.
@@ -238,7 +343,7 @@ services:
       RELAY_PORT: "4001"
       # Exporter tidak di-scrape di stack ini; matikan agar tidak ada port liar.
       RELAY_METRICS_PORT: "0"
-      DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
+      DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@pgbouncer:6432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
       REDIS_URL: redis://redis:6379
       CORS_ORIGIN: http://localhost:8080
@@ -481,6 +586,7 @@ services:
     labels: *host-core
     volumes:
       - ./deploy/sim/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/sim/nginx-lb.inc:/etc/nginx/nyx-lb.inc:ro
     ports:
       - "8080:80"
     depends_on:
@@ -534,6 +640,9 @@ services:
 
 volumes:
   pgdata:
+  # [B2] Replica di core-b; volume terpisah supaya `down --volumes` menghapus
+  # keduanya dan basebackup berikutnya bersih.
+  pgdata-b:
   uploads:
   sidecar-certs:
   # Server menulis cache shard ke /shards/<id>; tiap sidecar punya volume sendiri

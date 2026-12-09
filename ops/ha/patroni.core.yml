@@ -1,0 +1,89 @@
+# Patroni — host `core` (10.44.0.1), tier 5-host + core-b B2 (docs/44 §44.3).
+# Salin ke /etc/patroni/patroni.yml, ganti placeholder `__...__` dari secret
+# manager, lalu `systemctl enable --now nyx-patroni`. Jangan commit nilai asli.
+scope: nyx-postgres
+namespace: /nyx/
+name: core
+
+restapi:
+  listen: 10.44.0.1:8008
+  connect_address: 10.44.0.1:8008
+
+etcd3:
+  hosts:
+    - 10.44.0.1:2379
+    - 10.44.0.6:2379
+    - 10.44.0.3:2379
+
+bootstrap:
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    maximum_lag_on_failover: 1048576
+    # RPO 0: transaksi commit menunggu standby menerapkan WAL. Ukur p95 commit
+    # sebelum menaikkan beban; kalau terlalu mahal, turunkan ke `on` dan catat
+    # jendela kehilangan yang diterima — jangan kembali ke async diam-diam.
+    synchronous_mode: true
+    synchronous_mode_strict: true
+    synchronous_node_count: 1
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        wal_level: replica
+        max_wal_senders: 10
+        max_replication_slots: 10
+        wal_keep_size: 2GB
+        hot_standby: on
+        synchronous_commit: remote_apply
+        max_connections: 200
+        # Host-sized (4 core / 8 GB). Jangan salin angka VPS 1 GB lama.
+        shared_buffers: 2GB
+        effective_cache_size: 6GB
+        # PITR: WAL diarsipkan ke repository pgBackRest (off-host/R2).
+        archive_mode: on
+        archive_command: 'pgbackrest --stanza=nyx archive-push %p'
+        restore_command: 'pgbackrest --stanza=nyx archive-get %f "%p"'
+        archive_timeout: 60s
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  pg_hba:
+    - local all all trust
+    - host replication replicator 10.44.0.0/24 scram-sha-256
+    - host all all 10.44.0.0/24 scram-sha-256
+  users:
+    # Hanya untuk bootstrap cluster baru. Ganti lewat secret manager sebelum
+    # `systemctl start`; setelah cluster hidup, ubah dengan ALTER ROLE.
+    nyx:
+      password: '__NYX_DB_PASSWORD__'
+      options:
+        - superuser
+
+postgresql:
+  listen: 10.44.0.1:5432
+  connect_address: 10.44.0.1:5432
+  data_dir: /var/lib/postgresql/18/main
+  bin_dir: /usr/lib/postgresql/18/bin
+  authentication:
+    replication:
+      username: replicator
+      password: '__NYX_REPLICATION_PASSWORD__'
+    superuser:
+      username: postgres
+      password: '__NYX_POSTGRES_PASSWORD__'
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+
+# Fencing: promotor tidak boleh jalan di host yang masih bisa menulis. Pakai
+# watchdog nyata (mis. `watchdog: {mode: required, device: /dev/watchdog}`)
+# bila tersedia. Tanpa itu, partisi jaringan adalah skenario berbahaya.
+watchdog:
+  mode: off
+
+tags:
+  nofailover: false
+  noloadbalance: false
+  clonefrom: false
+  nosync: false

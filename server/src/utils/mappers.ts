@@ -8,6 +8,7 @@ import {
   type MinimalProfile
 } from '@nyx/shared';
 import { openAtRest } from './atRestSecrets.js';
+import { decodeMessageContent } from './messageContent.js';
 
 /**
  * [docs/28 Tier 2 — 2.2] `Message.repliedToId` disimpan **TER-SEAL** (`sealAtRest`).
@@ -59,7 +60,9 @@ export interface PrismaMessageInput {
   type?: string;
   conversationId: string;
   senderId: string | null;
-  content?: string | null; // Pengganti ciphertext dalam E2EE payload
+  // [C7] bytea (Buffer) dari Prisma; string tetap diterima agar fake test dan
+  // pemanggil lama tidak memecah kontrak mapper.
+  content?: string | Uint8Array | null;
   fileKey?: string | null;
   sessionId?: string | null;
   encryptedSessionKey?: string | null;
@@ -186,7 +189,7 @@ export const toRawServerMessage = (msg: PrismaMessageInput): RawServerMessage =>
   senderId: asUserId(msg.senderId || ''),
   sender: msg.sender ? toMinimalProfile(msg.sender) : undefined,
   // NOTE: `ciphertext` (duplikat `content`) dihapus — payload relay turun ~50%.
-  content: msg.content,
+  content: decodeMessageContent(msg.content, msg.type === 'SYSTEM' ? 'SYSTEM' : 'USER'),
   fileKey: msg.fileKey,
   sessionId: msg.sessionId,
   encryptedSessionKey: msg.encryptedSessionKey,

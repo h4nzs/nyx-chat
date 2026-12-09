@@ -50,6 +50,23 @@ else
   if curl -fsS http://localhost:8080/ >/dev/null; then ok "web /"; else bad "web /"; fi
 fi
 
+echo "— Ingress load-balance dua API (sticky cookie) —"
+for pair in a:server:4000 b:server-b:4000; do
+  key="${pair%%:*}"; want="${pair#*:}"
+  got="$(curl -fsS -D - -o /dev/null -H "Cookie: nyx_sim_backend=$key" http://localhost:8080/health 2>/dev/null \
+    | tr -d '\r' | awk -F': ' 'tolower($1)=="x-nyx-sim-backend"{print $2}' | tail -1)"
+  if [[ "$got" == "$want" ]]; then
+    ok "cookie $key → $got"
+  else
+    bad "cookie $key → ${got:-<kosong>} (harus $want)"
+  fi
+done
+if curl -fsS -D - -o /dev/null http://localhost:8080/health 2>/dev/null | tr -d '\r' | grep -qiE '^set-cookie: nyx_sim_backend=(a|b)'; then
+  ok "request tanpa cookie diberi cookie sticky"
+else
+  bad "request tanpa cookie tidak mendapat cookie sticky"
+fi
+
 echo "— WebTransport —"
 if "${COMPOSE[@]}" exec -T sidecar test -s /certs/transport_cert.der; then
   ok "sidecar cert ada ($("${COMPOSE[@]}" exec -T sidecar sha256sum /certs/transport_cert.der | cut -d' ' -f1 | cut -c1-16)…)"
@@ -90,6 +107,37 @@ if "${COMPOSE[@]}" exec -T server node -e \
   ok "API tidak lagi melayani /socket.io (404)"
 else
   bad "API masih melayani /socket.io — WSS_GATEWAY bukan relay?"
+fi
+
+echo "— core-b (B2: API + replica Postgres) —"
+if "${COMPOSE[@]}" ps --status running --services | grep -qx postgres-b; then
+  recovery="$("${COMPOSE[@]}" exec -T postgres-b psql -U nyx -d nyx -tAc 'select pg_is_in_recovery()' 2>/dev/null | tr -d '[:space:]')"
+  if [[ "$recovery" == "t" ]]; then
+    ok "postgres-b adalah standby (pg_is_in_recovery = t)"
+  else
+    bad "postgres-b bukan standby (pg_is_in_recovery = ${recovery:-<kosong>})"
+  fi
+  exp_layer="$("${COMPOSE[@]}" exec -T postgres-b psql -U nyx -d nyx -tAc "select coalesce(status,'none') from pg_stat_wal_receiver" 2>/dev/null | tr -d '[:space:]')"
+  [[ "$exp_layer" == "streaming" ]] && ok "postgres-b menerima WAL streaming" || bad "postgres-b wal receiver = ${exp_layer:-<kosong>}"
+else
+  bad "postgres-b tidak berjalan"
+fi
+if "${COMPOSE[@]}" exec -T pgbouncer pg_isready -h 127.0.0.1 -p 6432 -U nyx -d nyx >/dev/null 2>&1; then
+  ok "pgbouncer :6432 listen"
+else
+  bad "pgbouncer :6432 tidak listen"
+fi
+if "${COMPOSE[@]}" exec -T server node -e \
+  "fetch('http://pgbouncer-exporter:9127/metrics').then(async r=>process.exit(r.ok && (await r.text()).includes('pgbouncer_pools_client_waiting_connections') ? 0 : 1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+  ok "pgbouncer-exporter /metrics (SHOW POOLS)"
+else
+  bad "pgbouncer-exporter /metrics"
+fi
+if "${COMPOSE[@]}" exec -T server-b node -e \
+  "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+  ok "server-b /health"
+else
+  bad "server-b /health"
 fi
 
 echo "— OHTTP (relay proses terpisah) —"
@@ -160,7 +208,7 @@ fi
 echo "— TURN (coturn, host network) —"
 if ss -lun 2>/dev/null | grep -q ':3478'; then ok "UDP 3478 listen"; else bad "UDP 3478 tidak listen"; fi
 
-echo "— Host-group (tier 5-host, docs/43 §43.6.4) —"
+echo "— Host-group (tier 5-host + core-b, docs/43 §43.6.4) —"
 expect_host() {
   local svc="$1" want="$2" cid got
   cid="$("${COMPOSE[@]}" ps -q "$svc" | head -1)"
@@ -175,7 +223,8 @@ expect_host() {
     bad "$svc → nyx.host=${got:-<kosong>} (harus $want)"
   fi
 }
-for svc in postgres redis relay server web edge; do expect_host "$svc" core; done
+for svc in postgres pgbouncer pgbouncer-exporter redis relay server web edge; do expect_host "$svc" core; done
+for svc in postgres-b server-b; do expect_host "$svc" core-b; done
 for svc in ohttp-relay ohttp-relay-a sidecar coturn; do expect_host "$svc" edge; done
 expect_host ohttp-relay-b pir-b-ops
 expect_host kt-query kt

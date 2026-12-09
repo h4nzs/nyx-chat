@@ -99,6 +99,7 @@ export interface MembershipBatchPrisma extends MembershipPrisma {
         tokenEpoch: number;
         expiresAt: Date;
       }>;
+      skipDuplicates?: boolean;
     }): Promise<{ count: number }>;
     updateMany(args: {
       where: { id: { in: string[] } };
@@ -240,7 +241,11 @@ export async function upsertMemberships(
   }
 
   if (toCreate.length > 0) {
-    await prisma.userHiddenConversation.createMany({ data: toCreate })
+    // Dua request paralel dapat sama-sama melihat "belum ada baris" lalu
+    // mencoba membuat baris yang sama. Tanpa `skipDuplicates`, satu konflik
+    // unik menggagalkan seluruh batch; dengan itu paritasnya kembali ke
+    // `upsert` per anggota (yang juga idempoten).
+    await prisma.userHiddenConversation.createMany({ data: toCreate, skipDuplicates: true })
   }
   if (extendIds.length > 0) {
     await prisma.userHiddenConversation.updateMany({

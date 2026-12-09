@@ -17,3 +17,18 @@ core		pir-b-ops	tcp	9090,9471		remote-write Prometheus pusat + PIR B /query + /a
 edge		pir-b-ops	tcp	9090			agent Prometheus edge
 kt		pir-b-ops	tcp	9090			agent Prometheus kt
 pir-a		pir-b-ops	tcp	9090			agent Prometheus pir-a
+# [B2] core-b: API/relay kedua + replica PostgreSQL + etcd (docs/44 §44.3)
+core-b	core	tcp	5432,8008		login replika + REST Patroni
+core	core-b	tcp	5432,8008		health check Patroni + replika balik
+core-b	core	tcp	6379			Redis (replika butuh akses primer saat bootstrap)
+core	core-b	tcp	4000,4001,6379	nginx/ingress ke API & relay kedua + Redis replika
+core-b	kt	tcp	8088,8089		KT tulis/baca dari core-b
+core-b	pir-a	tcp	9470			PIR A dari core-b
+core-b	pir-b-ops	tcp	9090,9471		remote-write + PIR B dari core-b
+# etcd quorum (core, core-b, kt): client 2379 + peer 2380, dua arah.
+core	core-b	tcp	2379,2380		etcd
+core-b	core	tcp	2379,2380		etcd
+core	kt	tcp	2379,2380		etcd
+kt	core	tcp	2379,2380		etcd
+core-b	kt	tcp	2379,2380		etcd
+kt	core-b	tcp	2379,2380		etcd

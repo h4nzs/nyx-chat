@@ -1,0 +1,42 @@
+# Patroni — satu instance per host DB (`core`, `core-b`). Patroni adalah
+# SATU-SATUNYA proses yang boleh start/stop PostgreSQL; jangan menyalakan
+# `postgresql.service` di host yang sama (flock/port bentrok).
+#
+# Pemasangan:
+#   install -d -m 750 -o postgres -g postgres /etc/patroni
+#   install -m 600 -o postgres -g postgres ops/ha/patroni.core.yml /etc/patroni/patroni.yml
+#   install -m 644 ops/systemd/nyx-patroni.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now nyx-patroni
+#
+# Kata sandi diisi ke YAML dari secret manager sebelum menyalin (file harus
+# bisa dibaca user postgres). EnvironmentFile hanya untuk kunci pgBackRest,
+# karena `archive_command` mewarisi environment Patroni:
+#   /etc/patroni/patroni.env (0600 root): PGBACKREST_REPO1_CIPHER_PASS=...
+# `restart=on-failure` dibatasi supaya loop crash tidak menyembunyikan
+# kesalahan konfigurasi.
+
+[Unit]
+Description=NYX Patroni (PostgreSQL 18 HA)
+Documentation=file:///etc/patroni/patroni.yml
+Documentation=file:///root/nyx-app/docs/44-data-layer-ha-signal-adoption-plan.md
+After=network-online.target etcd.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+# etcd boleh datang belakangan (unit berbeda nama di distro lain), tetapi
+# Patroni akan menunggu DCS dan tidak pernah mempromosikan diri sendiri.
+
+[Service]
+Type=simple
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/patroni /etc/patroni/patroni.yml
+Restart=on-failure
+RestartSec=5s
+EnvironmentFile=-/etc/patroni/patroni.env
+KillSignal=SIGTERM
+TimeoutStopSec=120
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

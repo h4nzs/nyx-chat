@@ -278,7 +278,9 @@ model Message {
   // [T1 GROUP PSEUDONYMS] Bukan FK ke User: pesan grup v2 mem-persist
   // PSEUDONYM di kolom ini (opaque); 1:1 selalu NULL (sealed sender).
   senderId       String?
-  content        String?      @db.Text
+  // [C7] bytea: ciphertext base64url didekode di batas API (lihat
+  // utils/messageContent.ts). Pesan SYSTEM menyimpan JSON UTF-8.
+  content        Bytes?
   type           MessageType  @default(USER)
   deleteSecret   String? // Secret token for blind deletion authorization
 
@@ -304,7 +306,10 @@ model Message {
   // resolveRepliedToId(); baris legacy plaintext tetap terbaca.
   repliedToId String? @map("replied_to_id")
 
-  @@index([conversationId, createdAt(sort: Desc)])
+  // [C8] `(conversationId, createdAt)` dihapus: history SELALU order by seq,
+  // dan sweeper memakai index global `createdAt`. Composite lama hanya menambah
+  // biaya tulis per pesan. `(conversationId, seq)` tetap satu-satunya index
+  // halaman percakapan.
   @@index([conversationId, seq(sort: Desc)])
   @@index([senderId])
   @@index([sessionId])
@@ -336,9 +341,10 @@ model MessageStatus {
   updatedAt DateTime
 
   @@unique([messageId, userId])
+  // [C6] Prefix unik `(messageId, userId)` sudah melayani lookup per messageId;
+  // `status` low-cardinality dan tidak pernah difilter sendiri. `(userId,status)`
+  // tetap ada karena prefix `userId` dipakai bukti peserta (`messageStatus.findMany`).
   @@index([userId, status])
-  @@index([messageId])
-  @@index([status])
   @@index([updatedAt])
 }
 

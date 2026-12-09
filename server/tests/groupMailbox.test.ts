@@ -31,14 +31,15 @@ function makeDb (rows: MailboxRow[] = []): { db: MailboxDb; rows: MailboxRow[]; 
   const created: Array<Record<string, unknown>> = [];
   const db: MailboxDb = {
     groupMailboxItem: {
-      create: async ({ data }) => {
-        created.push(data);
-        const row = {
-          id: `item-${rows.length + 1}`,
-          ...data,
-        } as MailboxRow;
-        rows.push(row);
-        return { id: row.id };
+      createMany: async ({ data }) => {
+        for (const entry of data) {
+          created.push(entry);
+          rows.push({
+            id: `item-${rows.length + 1}`,
+            ...entry,
+          } as MailboxRow);
+        }
+        return { count: data.length };
       },
       findMany: async ({ where, take }) => {
         const w = where as {
@@ -126,6 +127,30 @@ test('post: TTL 7 hari, epoch dari pemanggil, TIDAK ada kolom pengirim', async (
   assert.equal(data.tag, TAG);
   assert.equal(new Date(data.expiresAt as Date).getTime(), now.getTime() + MAILBOX_TTL_MS);
   assert.ok(!('senderId' in data) && !('userId' in data), 'mailbox tidak boleh menyimpan pengirim');
+});
+
+test('post: seluruh batch ditulis lewat satu createMany', async () => {
+  let calls = 0;
+  const { db, rows } = makeDb();
+  const createMany = db.groupMailboxItem.createMany;
+  db.groupMailboxItem.createMany = async (args) => {
+    calls += 1;
+    return createMany(args);
+  };
+
+  const written = await postMailboxItems(db, {
+    conversationId: 'conv-1',
+    epoch: 1,
+    items: [
+      { kind: 'KEY_REQUEST', tag: TAG, payload: PAYLOAD },
+      { kind: 'KEY_ENVELOPE', tag: TAG, payload: PAYLOAD },
+      { kind: 'COVER', tag: null, payload: PAYLOAD },
+    ],
+  });
+
+  assert.equal(written, 3);
+  assert.equal(calls, 1, 'satu query untuk satu batch post');
+  assert.equal(rows.length, 3);
 });
 
 test('pull: hanya epoch berjalan, TTL dihormati, cursor maju', async () => {

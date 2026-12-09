@@ -13,6 +13,7 @@
 # Alamat di bawah adalah TEST-NET-3 (RFC 5737) — ganti dengan IP publik nyata
 # sebelum dipasang. Jangan pernah menaruh kunci privat di berkas ini.
 core		10.44.0.1	203.0.113.10	51820	22,443			-				nginx + web + API + gateway WSS + Postgres + Redis
+core-b		10.44.0.6	203.0.113.15	51820	22,443			-				API/nginx/relay WSS + Redis replika + standby PostgreSQL (B2)
 edge		10.44.0.2	203.0.113.11	51820	22,443,3478,5349	33333,3478,49152-65535	sidecar WebTransport + coturn + relay OHTTP
 kt		10.44.0.3	203.0.113.12	51820	22			-				log KT v2 + snapshot harian
 pir-a		10.44.0.4	203.0.113.13	51820	22			-				sidecar PIR A (:9470)

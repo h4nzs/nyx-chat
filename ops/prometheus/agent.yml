@@ -82,6 +82,23 @@ scrape_configs:
       - files: [/etc/prometheus/file_sd/postgres.json]
         refresh_interval: 30s
 
+  # [B2/docs/44 §44.3.8] HA control plane: Patroni REST, etcd quorum, dan
+  # PgBouncer lokal. Semua exporter tetap loopback-only dan di-scrape agent.
+  - job_name: patroni
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/patroni.json]
+        refresh_interval: 30s
+
+  - job_name: etcd
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/etcd.json]
+        refresh_interval: 30s
+
+  - job_name: pgbouncer
+    file_sd_configs:
+      - files: [/etc/prometheus/file_sd/pgbouncer.json]
+        refresh_interval: 30s
+
   - job_name: redis
     file_sd_configs:
       - files: [/etc/prometheus/file_sd/redis.json]

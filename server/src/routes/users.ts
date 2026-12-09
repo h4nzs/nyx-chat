@@ -1,4 +1,4 @@
-import { sendJsonToUser, emitEventToUser } from '../network/redisBridge.js';
+import { sendJsonToUser, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js';
 import { clearAuthCookies } from '../utils/sessionUtils.js';
 import { redisClient } from '../lib/redis.js';
 import { TransportOpCode } from '@nyx/shared';
@@ -276,9 +276,16 @@ router.put('/me',
               distinct: ['userId']
             })
             const peerPayload = { id: updatedUser.id as UserId, encryptedProfile: updatedUser.encryptedProfile }
+            // [C5] Satu publish untuk semua peer, bukan satu relay call per peer.
+            // Dedupe tetap diperlukan: baris routing bisa muncul lebih dari sekali
+            // dan `distinct` hanya berlaku pada kolom userId tersegel.
+            const peerIds = new Set<string>()
             for (const p of peers) {
               const peerId = await resolveRoutingUser(p.userId)
-              if (peerId) await emitEventToUser(peerId, 'user:updated', peerPayload)
+              if (peerId) peerIds.add(peerId)
+            }
+            if (peerIds.size > 0) {
+              await emitEventToUsers(Array.from(peerIds), 'user:updated', peerPayload)
             }
           }
         } catch (broadcastErr) {

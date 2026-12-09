@@ -30,6 +30,7 @@ import type {
 } from '@nyx/shared';
 import crypto from 'crypto';
 import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js';
+import { encodeMessageContent } from '../utils/messageContent.js';
 // [docs/28 Tier 2 — B1] seq atomik per-conversation.
 import { reserveMessageSeq, type SeqPrismaClient } from '../utils/messageSequence.js';
 // [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
@@ -68,9 +69,9 @@ import {
 import {
   filterConversationMembers,
   tagCandidates,
-  upsertMembership,
+  upsertMemberships,
   type ConversationMembershipLookup,
-  type MembershipPrisma,
+  type MembershipBatchPrisma,
 } from '../utils/routingIdentity.js';
 // [AUDIT 2026-10-31 — F-02/F-11] Otorisasi tulis baris SYSTEM lewat realtime.
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js';
@@ -404,18 +405,26 @@ export async function handleChatMessage(
     // relay). Gagal menulis = throw ke catch luar → ACK error, bukan sukses
     // tanpa delivery.
     if (Array.isArray(rawTargetRecipients)) {
+      const membershipInputs: Array<{ userId: string; token: string; tokenEpoch: number }> = [];
       for (const targetId of rawTargetRecipients) {
         const targetToken = targetDeliveryTokens?.[targetId];
         if (!targetToken || targetId === userId) continue;
-        // [docs/28 Tier 1.2] routing identity ter-seal (lihat util-nya).
-        await upsertMembership(ctx.prisma as unknown as MembershipPrisma, {
-          userId: targetId, conversationId, token: targetToken,
+        membershipInputs.push({
+          userId: targetId,
+          token: targetToken,
           tokenEpoch: conversation.groupEpoch ?? 0,
-          // Token dari pesan = undangan, bukan otoritas rotasi. Hanya token
-          // yang diterbitkan jalur grup resmi boleh mengganti baris lama.
-          createOnly: true,
         });
-        roster?.add(targetId);
+      }
+      if (membershipInputs.length > 0) {
+        // [C3] Satu batch untuk seluruh target; token dari pesan = undangan,
+        // bukan otoritas rotasi (`createOnly` menjaga baris lama).
+        await upsertMemberships(
+          ctx.prisma as unknown as MembershipBatchPrisma,
+          conversationId,
+          membershipInputs,
+          { createOnly: true },
+        );
+        for (const input of membershipInputs) roster?.add(input.userId);
       }
     }
 
@@ -455,7 +464,7 @@ export async function handleChatMessage(
               userId,
               senderPseudonym,
             }),
-            content,
+            content: encodeMessageContent(content, 'USER'),
             // [docs/28 Tier 4] sessionId (relasi device↔percakapan) ter-seal.
             sessionId: sessionId ? await sealAtRest(sessionId) : null,
             // [docs/28 Tier 2 — 2.2] edge balasan disimpan TER-SEAL (dump tidak
@@ -885,7 +894,7 @@ export async function handleKeySync(
                    createdAt: groupKeyAt,
                    // [docs/28 Tier 4] Device.id target disimpan TER-SEAL; server
                    // membukanya kembali saat relay/catch-up (openMessageForClient).
-                   content: await sealSystemContentDeviceKeys(JSON.stringify({ type: 'GROUP_KEY', key: encryptedKey, senderDeviceKey, ...(typeof senderSigningKeyV2 === 'string' && senderSigningKeyV2 ? { senderSigningKeyV2 } : {}), targetDeviceKey: targetDeviceId, ...(typeof (data as { targetDeviceKey?: unknown }).targetDeviceKey === 'string' && (data as { targetDeviceKey?: string }).targetDeviceKey ? { targetIdentityKey: (data as { targetDeviceKey?: string }).targetDeviceKey } : {}), ...(adminToken ? { adminToken: true } : {}) })),
+                   content: encodeMessageContent(await sealSystemContentDeviceKeys(JSON.stringify({ type: 'GROUP_KEY', key: encryptedKey, senderDeviceKey, ...(typeof senderSigningKeyV2 === 'string' && senderSigningKeyV2 ? { senderSigningKeyV2 } : {}), targetDeviceKey: targetDeviceId, ...(typeof (data as { targetDeviceKey?: unknown }).targetDeviceKey === 'string' && (data as { targetDeviceKey?: string }).targetDeviceKey ? { targetIdentityKey: (data as { targetDeviceKey?: string }).targetDeviceKey } : {}), ...(adminToken ? { adminToken: true } : {}) })), 'SYSTEM'),
                    expiresAt: new Date(groupKeyAt.getTime() + 7 * 24 * 60 * 60 * 1000)
                  }
                });
@@ -938,7 +947,7 @@ export async function handleKeySync(
                    type: 'SYSTEM',
                    seq,
                    createdAt: metaAt,
-                   content: JSON.stringify({ type: 'METADATA_UPDATED', encryptedMetadata: safeMetadata }),
+                   content: encodeMessageContent(JSON.stringify({ type: 'METADATA_UPDATED', encryptedMetadata: safeMetadata }), 'SYSTEM'),
                    isViewOnce: false,
                    expiresAt: new Date(metaAt.getTime() + 7 * 24 * 60 * 60 * 1000)
                  }
@@ -1600,18 +1609,23 @@ async function handleMessageStatusBatchUpdate(
       existingStatuses.filter((s) => s.status === 'READ').map((s) => s.messageId)
     );
 
-    // 3. Upsert paralel — skip pesan sendiri (pengirim tidak me-receipt dirinya)
-    await Promise.all(messages
-      // Paritas dengan jalur per-pesan: skip berdasarkan identitas PENGIRIM
-      // (userId/pseudonym), bukan tag pembaca.
+    // 3. [C1] Satu INSERT ... unnest(...) ON CONFLICT untuk seluruh batch —
+    // sebelumnya satu upsert per pesan (100 pesan = 100 round-trip). Skip pesan
+    // sendiri dengan paritas jalur per-pesan (identitas PENGIRIM, bukan tag
+    // pembaca). Pesan yang terhapus di tengah batch tidak membatalkan receipt
+    // lain: kegagalan SQL dicatat dan broadcast tetap berjalan.
+    const receiptIds = messages
       .filter((m) => m.senderId === null || (m.senderId !== userId && m.senderId !== readerPseudonym))
-      .map((m) => ctx.prisma.messageStatus.upsert({
-        where: { messageId_userId: { messageId: m.id, userId: persistedReaderId } },
-        // [docs/28 Tier 2 — B3] updatedAt coarse (bucket) — eksplisit.
-        update: { status, updatedAt: messageTimeBucket() },
-        create: { messageId: m.id, userId: persistedReaderId, status, updatedAt: messageTimeBucket() }
-      }).catch(() => {}) // P2003: pesan dihapus race — abaikan per-item
-      ));
+      .map((m) => m.id);
+    if (receiptIds.length > 0) {
+      await ctx.prisma.$executeRaw`
+        INSERT INTO "MessageStatus" ("id", "messageId", "userId", "status", "updatedAt")
+        SELECT gen_random_uuid(), m, ${persistedReaderId}, ${status}::"DeliveryStatus", ${messageTimeBucket()}
+        FROM unnest(${receiptIds}::text[]) AS m
+        ON CONFLICT ("messageId", "userId")
+        DO UPDATE SET "status" = EXCLUDED."status", "updatedAt" = EXCLUDED."updatedAt"
+      `.catch((e: unknown) => console.warn('[Receipt] batch upsert gagal:', e));
+    }
 
     // 4. Broadcast status ke pengirim — paralel (senderId bisa null pada pesan
     //    1:1 sealed-sender → fallback ke target Opaque Mailbox dari klien;

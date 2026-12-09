@@ -1,0 +1,935 @@
+# 44 — Data Layer, HA Postgres, and Signal-Inspired Minimization Plan
+
+Status: **B2 and workstream C implemented** (2026-12-08). Workstreams A–G remain
+planned except where noted. Implementation map: §44.15.
+
+Scope: keep PostgreSQL, make the current data layer cheaper to operate, reduce
+what the server stores, and plan HA for the 6-host topology (`core` + `core-b`).
+This document covers:
+
+- **B** — HA PostgreSQL for the `core`/`core-b` pair (Patroni + etcd + PgBouncer,
+synchronous replica, pgBackRest, failover/PITR drills).
+- **C** — query batching, index, and write-path improvements.
+- **A–G** — Signal-inspired changes:
+  - A. remove per-recipient `MessageStatus`, replace with encrypted receipt batches;
+  - B. paged one-time prekeys;
+  - C. move view-once open state to Redis;
+  - D. TTL for abuse/bug reports;
+  - E. deleted-account username tombstones;
+  - F. monotonic profile versions;
+  - G. push-endpoint challenge verification.
+
+This is a planning document, not a commitment to implement every item in one
+release. It records ordering, blast radius, test gates, and the decisions that
+must be made before code changes.
+
+### Signal source basis
+
+The Signal checkout at `~/signal/Signal-Server` is used as a design reference,
+not as a schema to copy:
+
+| NYX item | Signal source | What is adopted | What is not copied |
+|---|---|---|---|
+| A receipts | `MessagesManager`, `MessageStream`, message envelope flow | receipts as E2EE data, not a server-side per-user table | per-device queues and FoundationDB/DynamoDB storage |
+| B prekeys | `PagedSingleUseKEMPreKeyStore`, `KEMPreKeyPage` | paged one-time keys, claim one, discard page remainder | S3 page objects and AWS-specific plumbing |
+| C view-once | `MessagesCacheRemoveRecipientViewFromMrmDataScript` | ephemeral open state in Redis | multi-recipient message (MRM) payload layout |
+| D reports | `ReportMessageDynamoDb` | hash-only report + TTL | DynamoDB table |
+| E tombstones | `Accounts.DELETED_ACCOUNTS_TIME_TO_LIVE` | 30-day deleted-account reservation | phone-number identity and deleted-account lock tables |
+| F profile version | `VersionedProfileV1`, `Profiles` | monotonic version / anti-rollback | per-version partition keys and JSON blob account |
+| G push challenge | `VerificationController` push challenge | one-time challenge bound to the push endpoint | phone verification session flow |
+
+---
+
+## 44.1 Current system map
+
+### 44.1.1 Schema
+
+`server/prisma/schema.prisma` has **19 fixed models**, 44 secondary indexes, and
+7 composite unique constraints. There is no JSON attribute column used as a
+schema escape hatch; only ciphertext and opaque metadata are variable.
+
+| Group | Models | Nature |
+|---|---|---|
+| Identity and keys | `User`, `Device`, `OneTimePreKey`, `PreKeyBundle`, `RefreshToken`, `Authenticator` | Small rows, frequent updates, unique constraints matter |
+| Messaging | `Conversation`, `Message`, `MessageStatus`, `MessageViewOnceOpen`, `MessageViewOnceRecipient`, `GroupMailboxItem` | Append-heavy, 14-day retention, per-recipient fan-out |
+| Side data | `SessionKey`, `PushSubscription`, `UserHiddenConversation`, `BlockedUser`, `Story`, `UploadedObject`, `Report` | Mixed TTL, sealed identifiers, some permanent rows |
+
+The database is a **14-day store-and-forward buffer**, not an archive:
+
+- `MAX_MESSAGE_TTL_SECONDS = 14 days` in `packages/shared/src/schemas.ts`.
+- `POST /api/messages` defaults to 14 days when `expiresIn` is absent and rejects
+  longer values (`server/src/routes/messages.ts`).
+- `GET /api/messages/:conversationId` filters `createdAt` to the last 14 days.
+- `messageSweeper` deletes `expiresAt <= now` and anything older than 14 days
+  every minute (`server/src/jobs/messageSweeper.ts`).
+
+The earlier storage estimate that assumed indefinite growth was wrong. At
+steady state the message table is bounded by 14 days. The real cost drivers are
+fixed-size padding, group fan-out, and per-recipient receipt rows — not an
+unbounded timeline.
+
+### 44.1.2 Access pattern
+
+Nearly every hot query is a key or a short range:
+
+- history: `conversationId + seq DESC`, limit 250;
+- status/receipt: `(messageId, userId)` unique;
+- group mailbox: `(conversationId, createdAt)` and `(conversationId, tag)`;
+- OTPK claim: `DELETE ... WHERE id = (SELECT ... ORDER BY keyId FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING ...`;
+- cleanup: `expiresAt <= now` or `createdAt <= cutoff`;
+- auth: short transactions on `User`, `Device`, `RefreshToken`.
+
+There is no full-text search, no wide join, and no analytical aggregation in the
+hot path. PostgreSQL is the correct engine for this shape. The weak points are
+fan-out writes, not the engine choice.
+
+### 44.1.3 Current retention and data-minimization gaps
+
+| Area | Current state | Risk / cost |
+|---|---|---|
+| Message receipts | One `MessageStatus` row per `(message, reader)`; group of 500 can create up to 499 rows per message | Storage and write amplification; server can reconstruct per-message reader graph (sealed tag, but still a graph) |
+| One-time prekeys | One `OneTimePreKey` row per key; 50 per device | Many small rows and many claim/delete operations |
+| View-once | `MessageViewOnceOpen` + `MessageViewOnceRecipient` permanent until message deletion | Extra tables/rows for ephemeral state that Redis can hold |
+| Reports | No `expiresAt`; sealed title/details remain forever | Sensitive content with no retention bound |
+| Deleted accounts | Hard delete frees `usernameHash` immediately | Username can be re-registered, enabling impersonation of old contacts |
+| Profiles | `encryptedProfile` has no version | A stale/replayed profile cannot be rejected by clients |
+| Push subscriptions | Endpoint is sealed, but ownership is not proven | A client can attach an endpoint it does not control; push abuse |
+| HA | One PostgreSQL on `core`; no replica, no PITR, no failover | `core` host loss is both DB and API loss |
+
+### 44.1.4 HA topology facts
+
+The deployed tier is the 5-host topology in `docs/43` §43.6.4:
+
+| Host | Current role |
+|---|---|
+| `core` 10.44.0.1 | nginx, web, API, WSS relay, PostgreSQL, Redis |
+| `edge` 10.44.0.2 | WebTransport, coturn, OHTTP relay |
+| `kt` 10.44.0.3 | KT v2 log + snapshot |
+| `pir-a` 10.44.0.4 | PIR A |
+| `pir-b-ops` 10.44.0.5 | PIR B, KT auditor, Prometheus/Alertmanager/Grafana |
+
+There is no second API host and no second Redis host. Therefore:
+
+> **A PostgreSQL replica alone does not make NYX highly available.** If `core`
+> dies, the API, nginx, WSS relay, and Redis die with it. A promoted replica on
+> another host gives data durability and a faster database recovery, but users
+> still see an outage until an API host exists.
+
+This is the central decision in §44.3.
+
+---
+
+## 44.2 Invariants and non-goals
+
+These are **not** changed by this plan:
+
+- The server never sees plaintext, display names, group metadata, or message
+  content.
+- At-rest values stay `ENC2:<keyId>:<payload>`; sealed lookup remains a single
+  deterministic value.
+- Message padding remains uniform (8 KB traffic cover). Do not shrink it to save
+  bytes.
+- Crypto remains hybrid/PQ (X-Wing, ML-DSA-65, SPQR braid, KT ML-DSA-65).
+- One protocol version and one at-rest format. Greenfield means no legacy
+  readers, no dual writers, and no compatibility columns kept "just in case".
+- Do not split `web/src/workers/crypto.worker.ts`,
+  `crypto-worker-proxy.ts`, or the message pipeline.
+- E2E gates, the required-tests manifest, and the snapshot are part of every
+  change. A schema/API change without an E2E gate update is incomplete.
+
+Non-goals:
+
+- Replacing PostgreSQL with Cassandra, ScyllaDB, DynamoDB, FoundationDB, or
+  CockroachDB.
+- Multi-region active-active writes.
+- Partitioning `Message` now. With 14-day retention and thousands of users it is
+  unnecessary. Revisit only if retention grows or measured size approaches
+  ~300–500 GB.
+- Copying Signal's per-device message queue. NYX needs a conversation timeline
+  for catch-up and multi-device pagination; the queue model would be a regression.
+
+---
+
+## 44.3 Workstream B — HA PostgreSQL for the 5-host deployment
+
+### 44.3.1 Decision: DB HA is not service HA
+
+Two viable scopes:
+
+| Option | What it buys | What it does not buy | Recommendation |
+|---|---|---|---|
+| **B1 — DB-only HA inside 5 hosts** | Synchronous replica, automatic DB failover, PITR, no data loss on `core` disk/host failure | API, nginx, WSS, and Redis are still single-host; users see an outage if `core` dies | Minimum acceptable if the 5-host count is fixed |
+| **B2 — service HA with a sixth `core-b` host** | API/nginx/relay/Redis on a second host, DB replica on `core-b`, failover of both tiers | More cost and one more host to patch | **Recommended** for production that claims HA |
+
+Targets (measure before promising them):
+
+| Property | B1 | B2 |
+|---|---|---|
+| RPO for committed writes | 0 with `synchronous_commit=remote_apply` | 0 with the same setting |
+| Database RTO | < 60 s with Patroni | < 60 s |
+| API/service RTO | equal to `core` reboot time (may be hours) | 1–5 min with ingress health checks |
+| PITR RTO | 2–4 h depending on repository/bandwidth | 2–4 h |
+
+Do not publish these as SLOs until the failover and PITR drills have actually run.
+
+The plan should not pretend B1 is full HA. If the product promise is "the
+service stays up when a host dies", B2 is required. If the promise is only "the
+database survives and comes back quickly", B1 is enough.
+
+**Decision D-B1 (2026-12-08): B2 approved.** `core-b` is host `10.44.0.6`; it
+runs API/nginx/relay/Redis plus the synchronous PostgreSQL standby. `core`
+remains the initial primary. Config lives in `ops/ha/`, mesh links in
+`scripts/mesh/`, and the failover/PITR drills in `scripts/ha/`. The local sim
+mirrors the shape (second API, streaming replica, PgBouncer) but uses plain
+streaming replication instead of Patroni so it stays light; see §44.15.
+
+### 44.3.2 Target architecture (B2)
+
+```
+                    public 443
+                         |
+                 nginx (core / core-b)
+                    |             |
+             nyx-api (core)   nyx-api (core-b)
+                    |             |
+             local PgBouncer   local PgBouncer
+                    \             /
+                  Patroni + etcd quorum
+                    |             |
+             PostgreSQL primary  synchronous standby
+                  (core)            (core-b)
+                    |
+             pgBackRest WAL/archive -> R2 (or off-host repo)
+```
+
+- PostgreSQL 18, streaming replication over WireGuard `10.44.0.0/24`.
+- Primary on `core`; synchronous standby on `core-b`.
+- Patroni on both DB hosts; 3-node etcd quorum (for example `core`,
+  `core-b`, `kt`). If `core` is lost, `core-b` + `kt` retain quorum.
+- Local PgBouncer on each API host; Prisma connects to `127.0.0.1:6432`, not
+  directly to the database host.
+- nginx/Cloudflare tunnel sends traffic to both API hosts; sticky sessions are
+  required for the socket.io handshake/upgrade path (see `docs/10` §10.10).
+- Redis needs its own HA story: replica + Sentinel on `core`/`core-b`/`kt`, or
+  an equivalent managed setup. Redis is not made highly available by Patroni.
+- `deploy.yml` remains manual and targets one host. `core-b` installation is an
+  operator runbook, like `edge`, `kt`, and PIR today.
+
+### 44.3.3 If the host count must stay at 5 (B1)
+
+Use the least-bad placement and document the compromise:
+
+- primary: `core`;
+- synchronous standby: `kt` (no public ports, WireGuard only);
+- etcd: `core`, `kt`, `pir-b-ops`;
+- Patroni on `core` and `kt`;
+- local PgBouncer only on `core`.
+
+This makes `kt` hold class I database data in addition to the KT log. That
+violates the one-role isolation in `docs/43` §43.6.2 and means one `kt`
+compromise exposes both the KT log and the message metadata. `edge` must not
+hold the replica (public UDP/TURN parser). `pir-b-ops` is also a poor choice
+(ops + auditor + PIR B already share it). If B1 is chosen, record the compromise
+in `docs/10` and `docs/43`, not only in this plan.
+
+WireGuard links to add (default-deny, per-host nftables):
+
+| Source | Destination | Port | Purpose |
+|---|---|---|---|
+| `core` / `core-b` | peer DB host | 5432/tcp | streaming replication + PgBouncer |
+| `core` / `core-b` | peer DB host | 8008/tcp | Patroni REST |
+| etcd peers | each other | 2379, 2380/tcp | etcd client/peer |
+| `core-b` | `core` | 5432/tcp | standby connects to primary |
+
+If B2 is approved, add `core-b` to `scripts/mesh/hosts.tsv` and the links to
+`scripts/mesh/links.tsv`; do not hand-edit generated nftables. If B1 is chosen,
+the same ports apply between `core` and `kt`.
+
+### 44.3.4 PostgreSQL settings
+
+Starting point, to be tuned after measurement:
+
+```conf
+wal_level = replica
+max_wal_senders = 10
+max_replication_slots = 10
+wal_keep_size = 2GB
+hot_standby = on
+synchronous_standby_names = 'ANY 1 (nyx_core_b)'
+synchronous_commit = remote_apply
+```
+
+- `remote_apply` gives RPO 0 for committed transactions but adds one
+  WireGuard round trip. Measure p95 commit latency before enabling globally.
+- If `remote_apply` is too expensive, use `on` and document the narrow window;
+  do not silently fall back to asynchronous replication.
+- `max_connections` stays bounded. PgBouncer transaction pooling should keep the
+  origin connection count near `DATABASE_POOL_MAX × workers`, not per client.
+- `shared_buffers` and `effective_cache_size` are host-sized after `core-b`
+  exists; do not copy numbers from the old 1 GB VPS notes.
+
+### 44.3.5 Patroni and quorum
+
+- Patroni `ttl=30`, `loop_wait=10`, `retry_timeout=10`,
+  `maximum_lag_on_failover=1MB`.
+- A failed primary must be fenced before promotion. Use Patroni's watchdog or
+  an equivalent STONITH-like mechanism; never promote on a host that can still
+  write.
+- After failover, run `pg_rewind` on the old primary before rejoining.
+- Test a network partition, not only a clean `systemctl stop`. The dangerous
+  case is an isolated old primary that still believes it is primary.
+- etcd must be on three hosts with an odd quorum. Do not put all etcd members on
+  `core` and `core-b` only.
+
+### 44.3.6 Connection path and Prisma
+
+Current `server/src/lib/prisma.ts` creates a `pg.Pool` with
+`DATABASE_POOL_MAX` (default 10) and appends `sslmode=require` only for
+non-local hosts. The HA path changes only the URL and the local proxy:
+
+```env
+DATABASE_URL=postgresql://nyx:...@127.0.0.1:6432/nyx_app
+```
+
+PgBouncer requirements:
+
+- `pool_mode=transaction`;
+- SCRAM auth;
+- no session-level state in application queries;
+- `server_reset_query=''` for transaction pooling;
+- verify Prisma `@prisma/adapter-pg` behavior before cutover. If prepared
+  statements or session state break under transaction pooling, use HAProxy TCP
+  with a PostgreSQL health check instead of PgBouncer.
+
+Failover behavior:
+
+- in-flight transactions fail; the API must return a retryable `503` rather than
+  a generic `500`;
+- reads may retry once with jitter;
+- writes must not be retried blindly. Add an idempotency mechanism for message
+  creation before promising transparent failover (see C9);
+- readiness should include a cheap database probe, but Kubernetes-style
+  liveness probes must not restart every worker during a 30-second failover.
+
+### 44.3.7 Backups and PITR
+
+Current state: nightly `pg_dump` on the VPS (`/root/backups/`) and restore drills
+in `docs/39`. That is not enough for RPO near zero.
+
+Target:
+
+- `pgBackRest` (or WAL-G) with WAL archiving to an off-host repository (R2 or a
+  dedicated backup host), encrypted at rest;
+- full weekly, differential daily, WAL retained at least 14 days;
+- `archive_command` failure alerts;
+- quarterly restore drill: restore to a throwaway cluster, run
+  `prisma db push`/read smoke, compare table counts and a known message row;
+- document the human decision to promote vs restore. Patroni handles DB
+  failover; it does not decide whether to restore from PITR after corruption.
+
+`scripts/client-restore-drill.sh` covers client backup, not server PITR. Add a
+separate `scripts/ha/postgres-pitr-drill.sh`; do not overload the client drill.
+
+### 44.3.8 Monitoring and alerts
+
+New metrics/alerts (event-only, no identity labels):
+
+| Signal | Alert |
+|---|---|
+| `pg_stat_replication` lag bytes/seconds | `NyxPostgresReplicaLag` |
+| Patroni primary/standby role changes | `NyxPostgresFailover` |
+| etcd quorum / leader | `NyxEtcdNoQuorum` |
+| PgBouncer waiting clients / pool saturation | `NyxPgBouncerSaturated` |
+| `pg_stat_activity` long transactions | `NyxPostgresLongTransaction` |
+| archive_command failures | `NyxPostgresArchiveFailing` |
+| disk usage / WAL retention | `NyxPostgresDiskPressure` |
+
+Add `postgres_exporter` per DB host and a Patroni metrics endpoint. They remain
+loopback-only and are scraped through the per-host Prometheus agent
+(`docs/10` §10.1.2).
+
+### 44.3.9 HA test plan and blast radius
+
+Test gates, in order:
+
+1. `scripts/ha/postgres-failover-drill.sh` on two local PostgreSQL containers:
+   create table, write row, stop primary, wait for promotion, write again,
+   verify no lost committed row, verify old primary rejoins with `pg_rewind`.
+2. Simulated API failover: `/healthz` returns `503` during failover, then `200`;
+   a message send that was not committed returns retryable `503`; a committed
+   send is not duplicated.
+3. PITR drill: restore to a timestamp between two writes; verify the first write
+   exists and the second does not.
+4. Nightly CI job `ha-drill` (not per-PR): Docker-based two-node Patroni test.
+5. Production cutover: maintenance window, `pg_basebackup`, start standby,
+   verify replication lag, switch `DATABASE_URL` to PgBouncer, then enable
+   `synchronous_commit=remote_apply`.
+
+Blast radius:
+
+- `server/src/lib/prisma.ts` (connection URL only);
+- `server/.env`/root `.env` (operator, not committed);
+- `deploy.yml` (if it manages the API host; currently only `core`);
+- `ops/systemd/`, `ops/prometheus/`, `scripts/mesh/` (new ports/links);
+- `docs/10`, `docs/39`, `docs/43`;
+- no schema change, no client change.
+
+---
+
+## 44.4 Workstream C — query batching, indexes, and write path
+
+Do this before A where possible. If A removes `MessageStatus`, do not optimize
+the receipt upsert path first; optimize the receipt batch only if A is deferred.
+
+### 44.4.1 Measurement first
+
+Enable `pg_stat_statements` on a staging clone and capture:
+
+- top queries by total time, calls, rows;
+- `pg_stat_user_indexes` for unused/duplicate indexes;
+- table bloat and index-to-table ratio for `Message`, `MessageStatus`,
+  `GroupMailboxItem`;
+- k6 profile in `scripts/load/run-relay-load.sh` at 1×, 5×, and 10× projected
+  load, with group fan-out as a separate scenario.
+
+No index is dropped and no query is rewritten based only on this document.
+Numbers decide.
+
+### 44.4.2 Batching list
+
+| ID | Location | Current | Change | Expected effect | Risk |
+|---|---|---|---|---|---|
+| C1 | `realtimeHandlers.ts` `handleMessageStatusBatchUpdate` | One `findUnique`/`upsert` per message, even in batch | Single `INSERT ... SELECT unnest(...) ON CONFLICT DO UPDATE`; one `updateMany` for TTL grace | Removes N round trips for a 100-message batch | Raw SQL; test with real Postgres, not a fake |
+| C2 | `utils/groupMailbox.ts` `postMailboxItems` | `create` in a loop, one query per item | `createMany({ data })`; cap already enforced at 32 | 32 → 1 query per post | Duplicate/constraint behavior; keep validation before write |
+| C3 | `routes/messages.ts` target membership loop | `upsertMembership` per target, 2 queries each | Use existing `upsertMemberships(..., { createOnly: true })` | 500 targets → a few queries | Must preserve token-first semantics and failure of a missing membership |
+| C4 | `routes/messages.ts` history | Three `findMany` calls (page, 50 system, first system) plus `include statuses` | Two queries: page + system window; separate lightweight status fetch only if needed | Lower latency and payload for a 250-message page | Client schema depends on `statuses`; coordinate with A |
+| C5 | `routes/users.ts` profile broadcast | `emitEventToUser` in a peer loop | `emitEventToUsers` once per page | Removes N relay calls | Target list must be deduped; no identity leak in metrics |
+| C6 | `schema.prisma` `MessageStatus` indexes | `@@index([messageId])` duplicates the unique prefix; `@@index([status])` low cardinality | Drop after `pg_stat_user_indexes` confirms no scans; keep unique `(messageId,userId)` and `(userId,status)` if used | Fewer index writes per receipt | Verify query plans first; rollback is a normal index create |
+| C7 | `Message.content` `Text` base64 | Base64 expands ciphertext by ~33% | Store `Bytes` (`bytea`) and encode only at the API boundary | ~25% less message storage | Migration changes response mapping; client wire can stay base64url |
+| C8 | `Message` indexes | `(conversationId, createdAt)` and `(conversationId, seq)` both exist | Keep `(conversationId, seq)` for history; keep `createdAt` for retention; validate the rest with `pg_stat` | Less write amplification | A dropped index is hard to undo under load; measure first |
+| C9 | `POST /api/messages` | No idempotency key; client `tempId` is not a server-side unique key | Add a short-lived hashed idempotency key per sender/conversation (Redis or a small table) | Makes retry-after-failover safe | Cannot key on plaintext identity; use HMAC; decide TTL and scope |
+
+C1 SQL shape (illustrative, not final):
+
+```sql
+INSERT INTO "MessageStatus" (id, "messageId", "userId", status, "updatedAt")
+SELECT gen_random_uuid(), m, $reader, $status, $ts
+FROM unnest($ids::text[]) AS m
+ON CONFLICT ("messageId", "userId")
+DO UPDATE SET status = EXCLUDED.status, "updatedAt" = EXCLUDED."updatedAt";
+```
+
+Do not add `gen_random_uuid()` to an extension-less database; PostgreSQL 18 has
+it built in, but verify the production extension set.
+
+### 44.4.3 Batching anti-patterns to leave alone
+
+- `filterReadableConversations` is already a batched 4-query gate; do not turn it
+  into per-conversation queries.
+- `recordViewOnceRecipients` already uses `createMany`.
+- `reserveMessageSeq` + message insert + conversation update must stay in one
+  transaction. Parallelizing those writes would break sequence ordering.
+- Do not use `Promise.all` over independent writes that must be atomic. It is
+  not a transaction.
+
+### 44.4.4 Query test gates
+
+- Unit tests with fake Prisma for branch logic.
+- A real-Postgres integration test for C1/C2 (the current fake-based tests
+  cannot prove SQL semantics).
+- `server/tests/httpContract.test.ts` (`NYX_HTTP_CONTRACT=1`) for response shape.
+- k6 before/after with p50/p95/p99 and error rate; record the numbers in the PR.
+- `pnpm --filter nyx-server run test:coverage` and `npx tsc --noEmit`.
+
+---
+
+## 44.5 A — Replace per-recipient `MessageStatus` with encrypted receipt batches
+
+### 44.5.1 Why
+
+`MessageStatus` is the largest avoidable fan-out. A group message creates up to
+one row per recipient, plus indexes, and the server can still see a per-message
+reader graph (sealed with a pepper, but present). Signal has no server-side
+per-recipient receipt table: receipts are E2EE messages, and the server only
+queues envelopes. NYX needs a persistent conversation timeline, so the closest
+safe design is a **batched opaque receipt row**, not one row per message per
+reader.
+
+### 44.5.2 Target model
+
+```prisma
+model ReceiptBatch {
+  id             String   @id @default(uuid())
+  conversationId String
+  // HMAC(pepper, conversationId || userId) or the group pseudonym.
+  // Never a raw userId, never a device id.
+  readerTag      String
+  // Encrypted batch: { messageIds[], status, readAt } under the conversation key.
+  ciphertext     String   @db.Text
+  createdAt      DateTime
+  expiresAt      DateTime
+
+  @@index([conversationId, createdAt])
+  @@index([expiresAt])
+}
+```
+
+Properties:
+
+- one row per read batch, not per message;
+- server cannot read which messages are acknowledged;
+- server still knows that *some* reader acknowledged in a conversation, which it
+  already knows from the relay;
+- `readerTag` remains per-conversation, so cross-conversation linkage is not
+  possible without the pepper;
+- 14-day TTL, deleted by the same cleanup path as messages;
+- fixed, smaller padding for control envelopes (for example 1 KB) is acceptable
+  because the server already sees the endpoint/opcode; this is not message
+  content and must be documented in `docs/28`.
+
+### 44.5.3 API and client flow
+
+1. Reader batches acknowledgements (max 100 message IDs, same chunking as today).
+2. Reader encrypts `{messageIds, status, readAt}` with the conversation key and
+   sends `POST /api/messages/:conversationId/receipts` with
+   `{ciphertext, targetRecipient}`.
+3. Server verifies the reader is a participant, validates ciphertext shape and
+   size, stores one `ReceiptBatch`, and relays `receipt:batch` to the target
+   (after checking that the target is a participant).
+4. Offline sender fetches receipts with
+   `GET /api/messages/:conversationId/receipts?after=<cursor>`; the cursor is
+   `(createdAt, id)`.
+5. Client decrypts and updates local per-message status. **Decision (2026-12-08):**
+   group message details keep a per-member "read by" list, following Signal's
+   message-details model — the identities/pseudonyms travel *inside* the
+   encrypted receipt batch and never become server-side rows. There is no
+   aggregate-only fallback and no plaintext reader graph on the server.
+6. Remove `messages:mark_read`, `messages:mark_as_read`,
+   `messages:mark_delivered` after the new path is live. Since this is
+   pre-launch, there is no legacy client path.
+
+### 44.5.4 Server-side consequences
+
+This is not only a table swap:
+
+- `conversationParticipants.ts` uses `MessageStatus` as one proof of
+  participation. Replace it with a `ReceiptBatch` lookup by `readerTag`; the tag
+  must be computed with the same `conversationScopedTag` function.
+- `sessionKeyRelayGuard.ts` also reads `MessageStatus`; replace the proof source
+  or explicitly keep a non-receipt proof (membership/session key). Do not
+  silently weaken the gate.
+- `handleMessageStatusUpdate` / `handleMessageStatusBatchUpdate` are removed.
+  The READ grace-TTL behavior (24 h after read for 1:1) disappears; messages
+  remain for 14 days. This is a storage increase for read messages, but removes
+  a server-side read signal. Decide explicitly whether to keep a client-driven
+  delete request.
+- `packages/shared/src/types.ts` drops `MessageStatus` and `statuses` from
+  `Message`; `MessageItem`, `message.ts`, `socketListeners.ts`, and
+  `deliveryReceipts.ts` move to decrypted receipts.
+- `utils/dumpAudit.ts`, `lib/temporalBuckets.ts`, `docs/28`, and `docs/37` are
+  updated in the same change.
+
+### 44.5.5 Test and blast-radius gates
+
+New tests:
+
+- `web/e2e/receipts.spec.ts`: 1:1 delivered → read; group read by two members;
+  offline sender receives the batch after reconnect; tampered ciphertext is
+  ignored.
+- Unit: receipt chunking, duplicate message IDs, expired batch, wrong
+  conversation key, participant rejection.
+- Server integration: `ReceiptBatch` TTL cleanup and participant proof fallback.
+- Update `web/e2e/core-specs.json`, `required-tests.json`, and
+  `required-tests.snapshot.json` in the same PR. The new spec must be in
+  `mustPass` for chromium/chrome.
+
+Blast radius: schema, message routes, realtime handlers, participant proof,
+session-key guard, shared types, client message store/UI, socket listeners,
+receipt sender, dump audit, temporal buckets, E2E snapshot. This is the largest
+client-visible item; treat it as a protocol release, not a table cleanup.
+
+---
+
+## 44.6 B — Paged one-time prekeys
+
+### 44.6.1 Target
+
+Replace one row per OTPK with one row per page of keys:
+
+```prisma
+model PreKeyPage {
+  id         String   @id @default(uuid())
+  deviceId   String
+  startKeyId Int
+  endKeyId   Int
+  keys       Bytes    // serialized [keyId, X-Wing public key] entries
+  nextIndex  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@unique([deviceId, startKeyId])
+  @@index([deviceId, nextIndex])
+}
+```
+
+- Client uploads a page of 50 keys (same count as today).
+- Server validates monotonic key IDs, page size, and X-Wing public-key length.
+- Claim one key with a single atomic `UPDATE ... SET "nextIndex" = "nextIndex" + 1
+  WHERE ... RETURNING keys, "nextIndex"`; if the page is exhausted, delete it and
+  claim from the next page.
+- `GET /api/keys/count` returns the number of remaining keys across pages.
+- The bundle response shape is unchanged: still one `oneTimePreKey` or absent.
+- Refill threshold and client upload logic remain in the crypto worker/proxy.
+
+Trade-off: a crash after incrementing `nextIndex` loses one key; that is
+acceptable. Unused keys at the end of a page are discarded when the page is
+replaced, same as Signal's paged store. This is still far cheaper than one row
+per key.
+
+### 44.6.2 Blast radius and tests
+
+- `server/prisma/schema.prisma`, `server/src/routes/keys.ts`,
+  `server/src/utils/keyBundle.ts`;
+- client OTPK generation/upload/refill (`web/src/utils/crypto.ts`,
+  `web/src/workers/crypto.worker.ts`, keychain storage);
+- unit tests for page parsing, exhaustion, duplicate IDs, oversized page;
+- registration + first-message E2E (`chat.spec.ts` / `pqV2.spec.ts`) must still
+  consume exactly one OTPK and fall back to a bundle without one when empty;
+- no wire-format change, so the client version gate does not change.
+
+---
+
+## 44.7 C — Move view-once state to Redis
+
+### 44.7.1 Target
+
+Remove `MessageViewOnceOpen` and `MessageViewOnceRecipient`. Keep only
+`Message.isViewOnce` and the message row itself.
+
+Redis keys, per message:
+
+```
+viewonce:{messageId}:recipients  SET of conversationScopedTag(reader)
+viewonce:{messageId}:opened      SET of conversationScopedTag(reader)
+```
+
+- On send: `SADD` all verified recipient tags, set TTL = message `expiresAt` +
+  a small grace (never longer than 14 days).
+- On open: check participant, `SADD opened`, then `SCARD` both sets. If
+  `opened >= recipients`, delete the message; otherwise keep it.
+- 1:1: keep the existing behavior of deleting on open; no recipient set is
+  needed.
+- Redis failure: do **not** delete the message. The content remains until TTL;
+  opening state may be lost. This is a degradation, not a data-loss path.
+- Redis restart: opened state lost; a recipient can reopen. Document this
+  explicitly; if unacceptable, use AOF with fsync every second or keep a
+  fallback table. Do not silently promise durable view-once state.
+
+### 44.7.2 Blast radius and tests
+
+- `routes/messages.ts` GET (opened-content masking), send recipient recording;
+- `realtimeHandlers.ts` `message:view_once_opened`;
+- delete `utils/viewOnceRecipients.ts` and its tests; remove schema models,
+  dump-audit entries, and temporal-bucket entries;
+- E2E: 1:1 open once, group open once by two members, Redis flush/restart
+  behavior, expired message cleanup;
+- metrics: `viewonce_finalize_total{result}` with no message IDs.
+
+---
+
+## 44.8 D — TTL for reports
+
+Add `Report.expiresAt DateTime` (default 90 days, configurable) and an index.
+`runCleanup` deletes expired reports. Keep sealed details; do not introduce a
+plaintext dedupe key. If dedupe is needed, use a peppered HMAC of
+`kind + reporter + reported + coarse day`, not the raw values.
+
+- Files: `schema.prisma`, `routes/reports.ts`, `jobs/cleanup.ts`,
+  `utils/dumpAudit.ts`, tests.
+- E2E: report submission still succeeds; cleanup unit test; admin read before
+  expiry.
+- Risk: losing a report before an operator handles it. 90 days is a policy
+  decision; make it an env var with a safe default, not a hard-coded surprise.
+
+---
+
+## 44.9 E — Deleted-account username tombstones
+
+### 44.9.1 Target
+
+```prisma
+model DeletedAccount {
+  usernameHash String   @id
+  deletedAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@index([expiresAt])
+}
+```
+
+- On account deletion, write the tombstone and delete the user in one
+  transaction after cloud-object purge succeeds.
+- Registration checks the tombstone before creating a user. A live tombstone
+  returns `409 USERNAME_RECENTLY_DELETED`; do not reveal who deleted it.
+- 30 days is the starting TTL, matching Signal's deleted-account window. After
+  expiry, cleanup deletes the tombstone and the username can be reused.
+- Only the blind index is stored. No userId, no profile, no reason.
+
+### 44.9.2 Blast radius and tests
+
+- `routes/users.ts` deletion, `routes/auth.ts` registration;
+- `jobs/cleanup.ts`;
+- unit test: delete → immediate re-register rejected → after expiry allowed;
+- E2E: `auth.spec.ts` or a new API-level test; no UI change required.
+- Risk: the deletion transaction must not leave a tombstone for a user that was
+  not deleted. Do not write the tombstone before the R2 purge; write it in the
+  same transaction as `user.delete`.
+
+---
+
+## 44.10 F — Monotonic profile versions
+
+Add `User.profileVersion Int @default(0)`. Increment it atomically whenever
+`encryptedProfile` changes. Return it in `/me`, login/register, participant
+mappers, and `user:updated`. Include it in the PIR snapshot.
+
+Client behavior:
+
+- store the highest seen `profileVersion` per user;
+- reject a lower version (stale/replay) and keep the cached profile;
+- send `expectedProfileVersion` on update; a mismatch returns
+  `409 PROFILE_VERSION_CONFLICT` with the current ciphertext for the owner.
+
+This is the same anti-rollback property as Signal's versioned profile, without
+copying its per-version DynamoDB key layout.
+
+Blast radius: schema, `routes/users.ts`, `routes/auth.ts`, `utils/mappers.ts`,
+`jobs/pirSnapshot.ts`, `packages/shared/src/types.ts`, `useUserProfile`/contact
+cache, `profile.spec.ts`. Migration is additive; the client can treat a missing
+version as 0 during the one coordinated release.
+
+---
+
+## 44.11 G — Push-endpoint challenge verification
+
+Add `PushSubscription.verifiedAt DateTime?`. Only verified subscriptions are
+used by `sendPushNotification`; unverified rows expire after 24 hours.
+
+Flow:
+
+1. Client sends `push:subscribe` as today.
+2. Server stores the sealed endpoint and generates a 32-byte random challenge
+   bound to `(deviceId, endpointSealed)` in Redis, TTL 5 minutes, rate-limited.
+3. Server sends a push with the challenge (random value only; no identity, no
+   message content).
+4. The service worker receives the push and sends `push:verify` with the
+   challenge over the authenticated socket.
+5. Server compares in constant time, sets `verifiedAt`, deletes the Redis key.
+6. Failed/expired challenges leave the subscription unverified; repeat is
+   rate-limited. Do not log the challenge or endpoint.
+
+Why it matters: sealing the endpoint hides it from a DB dump, but does not prove
+the subscriber can receive at that endpoint. A challenge prevents attaching an
+endpoint the client does not control and reduces push abuse. It is not a
+substitute for VAPID authentication.
+
+Blast radius: schema, `realtimeHandlers.ts` push cases, `sendPushNotification.ts`,
+service worker, client push registration, tests. E2E with a real push provider is
+not available locally; use unit/contract tests and a manual staging check with
+VAPID keys. Do not add a fake production push path just to make E2E green.
+
+---
+
+## 44.12 Sequencing, dependencies, and gates
+
+### 44.12.1 Recommended order
+
+| Phase | Work | Depends on | Gate |
+|---|---|---|---|
+| 0 | Measure baseline (`pg_stat_statements`, k6 1×/5×/10×), decide B1 vs B2 | none | Numbers recorded; no code change |
+| 1 | C2, C3, C5, C6/C8 (low-risk batching/indexes) | phase 0 | Unit + real-PG integration + k6 |
+| 2 | D report TTL, E tombstone, F profile version | phase 1 | Unit + contract + E2E snapshot update if UI changes |
+| 3 | C view-once Redis, B paged prekeys | phase 1 | E2E group/view-once and first-message |
+| 4 | C9 idempotency, then B1/B2 HA PostgreSQL | phase 1; C9 before transparent retry | Failover drill, PITR drill, API retry test |
+| 5 | G push challenge | phase 2 | Unit/contract; staging manual push |
+| 6 | A encrypted receipt batches | C4, C1 decision, participant-proof replacement | Full E2E + required-tests snapshot + two-week soak |
+| 7 | Optional C7 `bytea` and index cleanup | phase 1 measurement | Storage measurement and rollback plan |
+
+A is last because it touches the most client and server paths. If A is approved
+early, skip C1 (do not optimize a table that will be deleted), but keep C4
+because history payloads still matter.
+
+### 44.12.2 E2E impact matrix
+
+| Change | Existing gates likely affected | New/updated gate |
+|---|---|---|
+| HA | `server/tests/httpContract.test.ts`, stack smoke | `ha-drill` script; API 503/retry test |
+| Batching | `chat.spec.ts`, group API tests | Real-PG integration, k6 numbers |
+| A receipts | `chat.spec.ts`, `groupLifecycle`, `offlineQueue`, `transportFallback` | `receipts.spec.ts` in core + snapshot |
+| B prekeys | `chat.spec.ts`, `pqV2.spec.ts`, registration | OTPK exhaustion/refill unit + E2E |
+| C view-once | `groupLifecycle`, storage | group view-once E2E + Redis failure |
+| D reports | `settings`/API contract | cleanup unit |
+| E tombstone | `auth.spec.ts` | delete/re-register API test |
+| F profile | `profile.spec.ts` | stale-version unit + E2E |
+| G push | push registration path | unit/contract, staging manual |
+
+The current E2E suite has **33 tests per project**, `mustPass` 18 (chromium) / 30
+(chrome), and 15 files in the PR core suite. Any new spec must be added to
+`core-specs.json`, `required-tests.json`, and the generated
+`required-tests.snapshot.json`; run `pnpm --filter nyx-web run test:e2e:snapshot`
+from `web/`. A spec that can skip is not acceptable for these security paths.
+
+### 44.12.3 Deployment constraints
+
+- `deploy.yml` is manual and only targets `core`; `core-b`, `edge`, `kt`, and
+  PIR hosts are operator-managed. Do not assume a push to `main` deploys the HA
+  topology.
+- Schema changes use `prisma db push` (there is no migration chain). Pre-launch
+  allows destructive changes, but the deploy order is still: server + schema,
+  then client, then remove old fields/tables after the new path has been green.
+- If the VPS database is reset, `prisma db push` needs
+  `PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION` and a human decision. Scripts
+  must set it explicitly; never bypass the guard silently.
+- Client/server capability: if a change alters the wire (A), add a
+  `SERVER_CAPABILITIES` entry and gate the client on it. Do not ship a client
+  that sends receipts the server cannot store.
+
+---
+
+## 44.13 Risks and open decisions
+
+1. **B1 vs B2.** Without a second API host, PostgreSQL HA is data HA only. Decide
+   whether the product promise is DB survival or service survival.
+2. **Replica placement in 5 hosts.** A standby on `kt` violates role isolation.
+   A sixth `core-b` is the clean answer. Do not put a replica on `edge`.
+3. **Receipt UX.** Keep per-member "read by" (requires decrypted identities in
+   the receipt batch) or show only aggregate status. This changes A's payload
+   and UI.
+4. **Read-delete TTL.** Removing `MessageStatus` also removes the server's
+   READ-triggered 24-hour TTL. Accept 14-day retention, or add a client-driven
+   delete request that is not a read receipt.
+5. **Report retention.** 90 days is a policy choice; make it configurable and
+   visible to operators.
+6. **View-once durability.** Redis restart loses opened state. Accept reopen, or
+   enable persistence and pay the operational cost. Do not claim durable
+   view-once without it.
+7. **Push verification rollout.** Enforce verified subscriptions immediately
+   (greenfield) or allow a short grandfather window. Immediate enforcement is
+   simpler and matches the pre-launch policy.
+8. **Idempotency before HA.** Transparent failover without duplicate messages
+   needs C9. If C9 is deferred, failover must return retryable errors and the
+   client must dedupe by its existing local message ID/temp ID.
+
+---
+
+## 44.14 Definition of done per workstream
+
+- **B:** replica lag alert, Patroni failover drill green, PITR restore drill
+  green, API retry behavior documented, `docs/10`/`docs/39` updated.
+- **C:** before/after k6 numbers, real-PG tests for raw SQL, no unused indexes,
+  no query plan regression.
+- **A:** no `MessageStatus` reads/writes, receipt E2E in core gate, participant
+  proof still fail-closed, dump audit updated.
+- **B (prekeys):** OTPK exhaustion still yields a valid bundle without OTPK,
+  page corruption is rejected, refill path tested.
+- **C (view-once):** 1:1/group behavior preserved; Redis failure does not delete
+  content or expose it to a non-recipient.
+- **D:** expired reports removed; no plaintext dedupe.
+- **E:** re-registration blocked for 30 days, then allowed; tombstone cleaned.
+- **F:** stale profile rejected; PIR snapshot carries the version.
+- **G:** unverified push subscriptions never send; challenge replay rejected.
+
+Any implementation PR must include the relevant tests and docs update in the
+same change. A plan-only document is not evidence that a workstream is done.
+
+---
+
+## 44.15 Implementation map (2026-12-08)
+
+This section records what is actually in the tree, so the plan does not drift
+from the code.
+
+### B2 — service HA with `core-b`
+
+| Artifact | Purpose |
+|---|---|
+| `ops/ha/patroni.core.yml`, `patroni.core-b.yml` | Patroni scope `nyx-postgres`, synchronous standby, `remote_apply`, pgBackRest archive/restore commands |
+| `ops/ha/etcd/etcd.{core,core-b,kt}.yml` | 3-member etcd quorum on WireGuard addresses |
+| `ops/ha/haproxy.cfg` | loopback `:5433`, routes PgBouncer to the Patroni primary via `/primary` health check |
+| `ops/ha/pgbouncer.ini` | local transaction pooling `:6432` in front of HAProxy |
+| `ops/ha/pgbackrest.conf` | S3/R2 repository, AES-256 encryption, 14-day WAL retention |
+| `ops/systemd/nyx-{patroni,pgbouncer,haproxy}.service` | unit files; Patroni is the only process allowed to manage PostgreSQL |
+| `scripts/ha/postgres-failover-drill.sh` | real two-node Patroni + etcd: write → kill leader → promote → write → rejoin with `pg_rewind` → verify both rows |
+| `scripts/ha/postgres-pitr-drill.sh` | base backup + archived WAL restored to `recovery_target_time`; proves a write after the target is absent |
+| `scripts/ha/pgbackrest-restore-drill.sh` | full backup + WAL archive to an S3-compatible repository (LocalStack + TLS proxy), wipe PGDATA, restore `--type=time`; before-target row present, after-target row absent |
+| `deploy/sim/nginx-lb.inc` | sim ingress split across `server`/`server-b` with sticky `nyx_sim_backend` cookie |
+| `ops/prometheus/file_sd/{patroni,etcd,pgbouncer}.json` | committed scrape targets; sim runs `prometheus-pgbouncer-exporter` on `:9127` |
+| `ops/prometheus/alerts.yml` | `NyxPostgresDown`, `NyxPostgresReplicaLag`, `NyxEtcdNoLeader`, `NyxPatroniNoPrimary`, `NyxPgBouncerSaturated` plus drill cases in `tests.yml` |
+| `scripts/mesh/{hosts,links}.tsv` | `core-b` at `10.44.0.6`, replication/Patroni/etcd/API/Redis links |
+| `docker-compose.yml` | sim `core-b` group: `postgres-b` streaming standby, `pgbouncer`, `server-b`; application path is `server → pgbouncer → postgres` |
+
+Operational cutover (still manual, in order): build etcd quorum → install
+Patroni on `core` → verify primary → clone `core-b` → verify synchronous
+replication → install PgBouncer/HAProxy on both API hosts → point
+`DATABASE_URL` at `127.0.0.1:6432` → start `server-b` → add it to ingress →
+enable `synchronous_commit=remote_apply` (already the Patroni default) →
+run both drills at least once against staging.
+
+### C — batching/indexes/write path
+
+| ID | Implementation |
+|---|---|
+| C1 | `handleMessageStatusBatchUpdate` uses one `INSERT ... SELECT unnest(...) ON CONFLICT DO UPDATE`; fake-Prisma test records the batched ids |
+| C2 | `postMailboxItems` uses one `createMany` (32-item cap enforced before the write) |
+| C3 | REST and realtime message paths call `upsertMemberships` once per message instead of two queries per recipient; token-first `createOnly` semantics unchanged |
+| C4 | history page + one system window (≤ 50); the extra first-system query runs only when the window is full, and neither query joins unused `MessageStatus` rows |
+| C5 | `emitEventToUsers` publishes one `nyx:downstream` frame with `user_ids`; profile broadcast dedupes peers |
+| C6 | dropped `MessageStatus.@@index([messageId])` (unique-prefix duplicate) and `@@index([status])` (unused, low cardinality); kept `(userId,status)` for the participant proof |
+| C7 | `Message.content` is `bytea`; `utils/messageContent.ts` decodes base64url ciphertext / UTF-8 SYSTEM JSON at the API boundary |
+| C8 | dropped `Message.@@index([conversationId, createdAt])`; history orders by `seq`, sweeper uses the global `createdAt` index |
+| C9 | REST `POST /api/messages` accepts `idempotencyKey`; a hashed Redis slot (24 h) returns the stored message on retry. Realtime already deduped by `(deviceId, tempId)` |
+
+### 44.15a k6 before/after (local sim, 2026-12-09)
+
+Same machine, same account, separate empty databases. Baseline is `git` HEAD
+`e2113204` (before C1–C9) built into its own container with a **direct**
+Postgres connection; “after” is the working tree in the sim, whose API path is
+`server → PgBouncer → Postgres`. The delta therefore includes the PgBouncer hop,
+not only C1–C9. Profile: `NYX_MAX_VUS=50`, `NYX_ITER_SLEEP_SECONDS=25`, 0%
+errors in both runs. A 100-VU run was rejected as a comparison because the
+baseline dropped 17.5% of sends (connection/pool pressure), so its latencies
+were not valid.
+
+| Metric | Before | After | Delta |
+|---|---:|---:|---:|
+| send p50 | 52.1 ms | 60.4 ms | +15.9% |
+| send p95 | 82.3 ms | 112.3 ms | +36.5% |
+| fetch p50 | 52.9 ms | 42.5 ms | −19.6% |
+| fetch p95 | 83.8 ms | 68.3 ms | −18.5% |
+| error rate | 0% | 0% | — |
+
+Reading: the batched read path wins clearly; the write path does **not** show a
+clean win at 50 VU and includes one 1.34 s send outlier. Because the after path
+also adds PgBouncer, this table cannot attribute the write delta to C9 alone.
+These are local sim numbers, not a 500-VU production gate; run
+`scripts/load/run-relay-load.sh` at 1×/5×/10× before claiming a production
+improvement.
+
+Known limits of this implementation:
+
+- The sim ingress load-balances `/api`, `/uploads`, and `/health` across
+  `server` and `server-b` with a sticky `nyx_sim_backend` cookie; `/socket.io`
+  still goes to the single `relay` process. Production nginx/Cloudflare must
+  keep sticky sessions for the socket.io upgrade path.
+- `ops/prometheus/file_sd/{patroni,etcd,pgbouncer}.json` are committed. The sim
+  runs `prometheus-pgbouncer-exporter` (`pgbouncer-exporter` service), so
+  `NyxPgBouncerSaturated` has real `SHOW POOLS` data there; the VPS still needs
+  the exporter package/unit installed (`ops/ha/README.md`).
+- `scripts/ha/pgbackrest-restore-drill.sh` restores from an S3-compatible
+  repository (LocalStack behind a TLS proxy) and proves PITR: the row before
+  the target returns, the row after it does not. The older
+  `postgres-pitr-drill.sh` remains the credential-free local-archive drill.
+- k6 numbers are recorded in §44.15a above. They are a 50-VU local sim run with
+  different DB paths, not a 500-VU production gate.
+- A (receipt batches), B (paged prekeys), D–G are not implemented in this
+  change. The UI decision for A is now fixed (per-member read-by inside the
+  encrypted batch).

@@ -127,7 +127,9 @@ SELECT json_build_object(
     ) c),
   'messages', (
     SELECT coalesce(json_agg(row_to_json(m)), '[]'::json) FROM (
-      SELECT id, "conversationId", "senderId", content, seq, type::text AS type, "createdAt"
+      SELECT id, "conversationId", "senderId",
+             translate(rtrim(encode(content, 'base64'), '='), '+/', '-_') AS content,
+             seq, type::text AS type, "createdAt"
       FROM "Message" ORDER BY "createdAt"
     ) m),
   'devices', (

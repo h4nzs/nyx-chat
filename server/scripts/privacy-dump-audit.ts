@@ -51,6 +51,7 @@ import { conversationScopedTag, deviceInstallationTag, sealAtRest } from '../src
 import { routingIdentity } from '../src/utils/routingIdentity.js';
 import { hashGroupToken } from '../src/utils/groupTokens.js';
 import { messageTimeBucket } from '../src/utils/temporalBucket.js';
+import { encodeMessageContent } from '../src/utils/messageContent.js';
 
 function argValue(flag: string): string | undefined {
   const index = process.argv.indexOf(flag);
@@ -187,7 +188,10 @@ async function runLive(): Promise<number> {
         id: msgId,
         conversationId: convId,
         senderId: null,
-        content: 'opaque-ciphertext',
+        content: encodeMessageContent(
+          Buffer.from('opaque-ciphertext').toString('base64url'),
+          'USER',
+        ),
         seq: 1,
         createdAt: messageTimeBucket(new Date()),
         deleteSecret: 'b'.repeat(64),

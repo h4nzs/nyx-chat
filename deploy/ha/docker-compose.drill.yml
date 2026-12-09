@@ -1,0 +1,59 @@
+# Dua node Patroni + satu etcd untuk drill failover (bukan topologi produksi).
+# Produksi memakai tiga etcd (core/core-b/kt); di drill satu etcd sudah cukup
+# untuk membuktikan promosi, dan tidak ada data nyata yang dipertaruhkan.
+#
+#   bash scripts/ha/postgres-failover-drill.sh
+#
+# Jangan arahkan variabel/port stack ini ke database produksi.
+name: nyx-ha-drill
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.21
+    command:
+      - etcd
+      - --name=etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=etcd=http://etcd:2380
+      - --initial-cluster-state=new
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  patroni-a:
+    build:
+      context: ../..
+      dockerfile: deploy/ha/Dockerfile.patroni
+    volumes:
+      - patroni-a-data:/var/lib/postgresql/pgdata
+      - ./patroni-a.yml:/config/patroni.yml:ro
+    ports:
+      - "127.0.0.1:18008:8008"
+    depends_on:
+      etcd:
+        condition: service_healthy
+    stop_grace_period: 15s
+
+  patroni-b:
+    build:
+      context: ../..
+      dockerfile: deploy/ha/Dockerfile.patroni
+    volumes:
+      - patroni-b-data:/var/lib/postgresql/pgdata
+      - ./patroni-b.yml:/config/patroni.yml:ro
+    ports:
+      - "127.0.0.1:18009:8008"
+    depends_on:
+      etcd:
+        condition: service_healthy
+    stop_grace_period: 15s
+
+volumes:
+  patroni-a-data:
+  patroni-b-data:

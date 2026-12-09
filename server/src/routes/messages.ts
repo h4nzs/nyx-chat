@@ -7,12 +7,15 @@ import { requireAuth } from '../middleware/auth.js'
 import { sendJsonToUser } from '../network/redisBridge.js';
 import { TransportOpCode, MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared';
 import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js'
+import { encodeMessageContent } from '../utils/messageContent.js'
 import { ApiError } from '../utils/errors.js'
 import { deleteR2File } from '../utils/r2.js'
 import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { sanitizeForLog } from '../utils/logger.js'
 import { conversationScopedTag, credentialTokenMatches, hashCredentialToken, sealAtRest } from '../utils/atRestSecrets.js'
+// [C9] Key idempotensi di Redis tidak boleh memuat userId mentah.
+import { identityTag } from '../utils/redisIdentity.js'
 // [docs/28 Tier 4] identitas at-rest: senderId/sessionId/device-key ter-seal.
 import { openMessageForClient, senderIdForStorage } from '../utils/senderIdentity.js'
 // [AUDIT F-08] key objek R2 valid & kepemilikan dibuktikan token HMAC (T2).
@@ -20,9 +23,9 @@ import { verifyObjectKeyToken } from '../utils/uploadLimits.js'
 import { env } from '../config.js'
 import {
   filterConversationMembers,
-  upsertMembership,
+  upsertMemberships,
   type ConversationMembershipLookup,
-  type MembershipPrisma,
+  type MembershipBatchPrisma,
 } from '../utils/routingIdentity.js'
 // [docs/28 Tier 2 — B1] seq atomik per-conversation + parser kursor.
 import { reserveMessageSeq, parseMessageCursor, type SeqPrismaClient } from '../utils/messageSequence.js'
@@ -111,9 +114,8 @@ router.get('/:conversationId', async (req, res, next) => {
       take: take + 1,
       // [docs/28 Tier 2 — B1] urutan = seq (unik per conversation).
       orderBy: [{ seq: 'desc' }],
-      include: {
-        statuses: true // Biarkan untuk kompatibilitas tipe balikan (meskipun isinya mungkin kosong)
-      }
+      // [C4] Jangan ikut join `MessageStatus`: receipt per penerima tidak
+      // pernah masuk `RawServerMessage`.
     })
 
     const hasMore = messages.length > take;
@@ -134,28 +136,28 @@ router.get('/:conversationId', async (req, res, next) => {
       },
       orderBy: [{ seq: 'desc' }],
       take: 50,
-      include: {
-        statuses: true
-      }
+      // [C4] Receipt tidak dibutuhkan untuk pesan SYSTEM; jangan ikut membawa
+      // baris `MessageStatus` di setiap halaman.
     })
 
-    // AMBIL PESAN SYSTEM PERTAMA
-    const firstSystemMessage = await prisma.message.findFirst({
-      where: {
-        conversationId,
-        type: 'SYSTEM',
-        createdAt: retentionWindow,
-        ...(seqWindow ? { seq: seqWindow } : {}),
-        OR: [
-          { expiresAt: null },
-          { expiresAt: { gt: now } }
-        ]
-      },
-      orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }],
-      include: {
-        statuses: true
-      }
-    })
+    // AMBIL PESAN SYSTEM PERTAMA — hanya bila jendela 50 pesan di atas mungkin
+    // terpotong. Kelompok dengan < 50 pesan system sudah memuat yang paling awal
+    // di `systemMessagesDesc`, jadi query ketiga ini jarang berjalan.
+    const firstSystemMessage = systemMessagesDesc.length >= 50
+      ? await prisma.message.findFirst({
+          where: {
+            conversationId,
+            type: 'SYSTEM',
+            createdAt: retentionWindow,
+            ...(seqWindow ? { seq: seqWindow } : {}),
+            OR: [
+              { expiresAt: null },
+              { expiresAt: { gt: now } }
+            ]
+          },
+          orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }],
+        })
+      : null
 
     // Gabungkan pesan normal dan pesan system (tanpa duplikasi)
     const allMessagesMap = new Map();
@@ -226,6 +228,37 @@ router.get('/:conversationId', async (req, res, next) => {
 // ==========================================
 // 2. POST MESSAGE (Opaque Mailbox Store-and-Forward)
 // ==========================================
+// [C9] Idempotensi REST untuk retry saat failover. Klien mengirim
+// `idempotencyKey` acak dan MENGULANG nilai yang sama saat retry; kunci disimpan
+// sebagai hash (bukan nilai mentah) dan hanya mengikat satu percakapan. Jalur
+// realtime sudah punya dedupe (deviceId+tempId) di `realtimeHandlers.ts`.
+const REST_SEND_DEDUPE_TTL_SECONDS = 24 * 60 * 60
+// Slot `pending` hanya boleh menahan retry selama request aslinya mungkin masih
+// hidup. TTL 24 jam membuat API yang mati setelah reservasi menolak retry
+// pengganti selama sehari — justru skenario failover yang ingin ditutup C9.
+const REST_SEND_DEDUPE_PENDING_TTL_SECONDS = 60
+
+function restSendDedupeKey (conversationId: string, senderId: string, key: string): string {
+  return `nyx:rest_send:${conversationId}:${identityTag(senderId)}:${hashCredentialToken(key)}`
+}
+
+/**
+ * Klaim slot dedupe. `SET NX` mengembalikan null saat key SUDAH ADA, bukan
+ * hanya saat Redis gagal — dua kondisi itu tidak boleh disamakan, atau retry
+ * selalu dianggap kegagalan Redis dan membuat pesan kedua.
+ */
+async function claimRestSendSlot (key: string): Promise<'reserved' | 'exists' | 'unavailable'> {
+  try {
+    const result = await redisClient.set(key, 'pending', {
+      NX: true,
+      EX: REST_SEND_DEDUPE_PENDING_TTL_SECONDS,
+    })
+    return result === 'OK' ? 'reserved' : 'exists'
+  } catch {
+    return 'unavailable'
+  }
+}
+
 router.post('/', zodValidate({
   body: z.object({
     conversationId: z.string().min(1),
@@ -249,9 +282,16 @@ router.post('/', zodValidate({
     targetRecipients: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(500).optional(),
     // [T3b] Delivery tokens (dual-write saat invite relay) — jalur REST fallback
     // [T3b] Key = userId, value = token (Zod 4: argumen pertama z.record = schema KEY).
-    targetDeliveryTokens: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional()
+    targetDeliveryTokens: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional(),
+    // [C9] Opsional: retry dengan kunci yang sama mengembalikan pesan yang SUDAH
+    // tersimpan, bukan duplikat. 128 bit cukup untuk mencegah tabrakan acak.
+    idempotencyKey: z.string().min(16).max(128).optional()
   }).refine(data => data.content, { message: "Message must contain content" })
 }), async (req, res, next) => {
+  // [C9] Deklarasi di luar `try` supaya kegagalan setelah reservasi bisa
+  // melepas slot dedupe (retry berikutnya tidak tertahan 24 jam).
+  let dedupeKey: string | null = null
+  let dedupeReserved = false
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const senderId = req.user.id
@@ -261,6 +301,48 @@ router.post('/', zodValidate({
     // per-IP tidak membatasi satu akun yang berpindah IP/proxy.
     if (!await consumeRestChatRateLimit(redisClient, senderId)) {
       return res.status(429).json({ error: 'CHAT_RATE_LIMIT' })
+    }
+
+    // [C9] Reserve slot dedupe sebelum menyentuh DB. Redis gagal = fail-open
+    // (request tetap diproses tanpa dedupe, seperti jalur realtime).
+    dedupeKey = typeof req.body.idempotencyKey === 'string'
+      ? restSendDedupeKey(conversationId, senderId, req.body.idempotencyKey)
+      : null
+    if (dedupeKey) {
+      const claim = await claimRestSendSlot(dedupeKey)
+      if (claim === 'reserved') {
+        dedupeReserved = true
+      } else if (claim === 'unavailable') {
+        dedupeKey = null
+      } else {
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 150))
+          const storedId = await redisClient.get(dedupeKey).catch(() => null)
+          if (!storedId || storedId === 'pending') continue
+          const existing = await prisma.message.findUnique({ where: { id: storedId } })
+          if (existing) {
+            const safe = toRawServerMessage(await openMessageForClient(existing))
+            safe.repliedToId = (await resolveRepliedToId(existing.repliedToId)) ?? undefined
+            if (tempId !== undefined) {
+              safe.tempId = typeof tempId === 'string' ? parseInt(tempId, 10) : tempId
+            }
+            return res.status(201).json(safe)
+          }
+          // Pesan sudah dihapus sweeper: slot basi. Klaim ulang dengan NX —
+          // dua retry yang balapan tidak boleh sama-sama lolos.
+          const reclaimed = await claimRestSendSlot(dedupeKey)
+          if (reclaimed === 'reserved') {
+            dedupeReserved = true
+          } else if (reclaimed === 'unavailable') {
+            dedupeKey = null // Redis gagal: fail-open, tanpa dedupe.
+          }
+          // `exists`: retry lain memegang slot — biarkan 503 di bawah.
+          break
+        }
+        if (!dedupeReserved && dedupeKey) {
+          return res.status(503).set('Retry-After', '1').json({ error: 'SEND_IN_PROGRESS' })
+        }
+      }
     }
 
     // HITUNG TTL (Umur Pesan di Server)
@@ -328,25 +410,35 @@ router.post('/', zodValidate({
     // lebih dulu sehingga penerima undangan token-first — yang barisnya baru
     // dibuat di loop relay — dibuang filter: pesan dijawab 201 tanpa relay dan
     // tanpa baris keanggotaan.
+    // [C3] Satu `upsertMemberships` untuk seluruh target (maks 500), bukan dua
+    // query per target. Semantik token-first tetap: `createOnly` tidak menimpa
+    // token anggota yang sudah ada.
     if (Array.isArray(requestedRecipients)) {
+      const membershipInputs: Array<{ userId: string; token: string; tokenEpoch: number }> = []
       for (const targetId of requestedRecipients) {
         const targetToken = targetDeliveryTokens?.[targetId]
         if (!targetToken || targetId === senderId) continue;
+        membershipInputs.push({
+          userId: targetId,
+          token: targetToken,
+          tokenEpoch: conversation.groupEpoch ?? 0,
+        })
+      }
+      if (membershipInputs.length > 0) {
         try {
-          // [docs/28 Tier 1.2] routing identity ter-seal (nilai DB tidak lagi userId asli).
-          await upsertMembership(prisma as unknown as MembershipPrisma, {
-            userId: targetId, conversationId, token: targetToken,
-            tokenEpoch: conversation.groupEpoch ?? 0,
-            // Lihat realtimeHandlers: pesan hanya boleh membuat baris baru.
-            createOnly: true,
-          })
+          await upsertMemberships(
+            prisma as unknown as MembershipBatchPrisma,
+            conversationId,
+            membershipInputs,
+            { createOnly: true },
+          )
         } catch (e) {
           // Tanpa baris ini penerima tidak akan pernah bisa membaca pesannya;
           // jawab gagal (503) daripada 201 tanpa delivery.
           console.error('[OpaqueMailbox] gagal menulis keanggotaan penerima:', e)
           throw new ApiError(503, 'CONVERSATION_MEMBERSHIP_UNAVAILABLE')
         }
-        roster?.add(targetId)
+        for (const input of membershipInputs) roster?.add(input.userId)
       }
     }
 
@@ -376,7 +468,7 @@ router.post('/', zodValidate({
             userId: senderId,
             senderPseudonym,
           }),
-          content,
+          content: encodeMessageContent(content, 'USER'),
           // [docs/28 Tier 4] sessionId (relasi device↔percakapan) disimpan TER-SEAL.
           sessionId: sessionId ? await sealAtRest(sessionId) : null,
           // [docs/28 Tier 2 — 2.2] edge balasan disimpan TER-SEAL.
@@ -399,6 +491,16 @@ router.post('/', zodValidate({
       });
       return created;
     })
+
+    // [C9] Simpan id pesan di slot dedupe SEBELUM respons; retry setelah
+    // failover membaca id ini dan mengembalikan pesan yang sama.
+    if (dedupeKey) {
+      await redisClient.set(dedupeKey, newMessageRaw.id, { EX: REST_SEND_DEDUPE_TTL_SECONDS })
+        .catch((e: unknown) => console.warn('[Dedupe] gagal menyimpan slot REST:', e))
+      // Pesan sudah tersimpan: kegagalan SETELAH titik ini tidak boleh
+      // menghapus slot (retry akan membuat duplikat).
+      dedupeReserved = false
+    }
 
     const safeMessage = toRawServerMessage(await openMessageForClient(newMessageRaw));
     // [docs/28 Tier 2 — 2.2] kirim id balasan ASLI, bukan nilai ter-seal.
@@ -458,6 +560,9 @@ router.post('/', zodValidate({
     // Push payloads are now handled completely separately by the client directly calling a new push endpoint,
     // or we omit it here since the server doesn't know the participants.
   } catch (error) {
+    if (dedupeKey && dedupeReserved) {
+      await redisClient.del(dedupeKey).catch(() => {})
+    }
     next(error)
   }
 })

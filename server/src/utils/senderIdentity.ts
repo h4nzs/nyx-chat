@@ -118,7 +118,9 @@ export async function openSystemContentDeviceKeys(content: string): Promise<stri
 export interface SealedMessageFields {
   senderId?: string | null
   sessionId?: string | null
-  content?: string | null
+  // [C7] content kini bytea (Buffer); string tetap diterima dari fake test.
+  content?: string | Uint8Array | null
+  type?: string | null
 }
 
 /**
@@ -133,10 +135,16 @@ export async function openMessageForClient<T extends SealedMessageFields>(msg: T
   const sessionId = typeof msg.sessionId === 'string'
     ? (await openAtRest(msg.sessionId)) ?? msg.sessionId
     : msg.sessionId
-  const content = typeof msg.content === 'string'
-    ? await openSystemContentDeviceKeys(msg.content)
-    : msg.content
+  // [C7] Pesan SYSTEM disimpan sebagai JSON UTF-8 di bytea. Device id di
+  // dalamnya tetap ter-seal, jadi dekode dulu sebelum transform; hasilnya
+  // string dan mapper membacanya apa adanya.
+  let content: string | Uint8Array | null | undefined = msg.content
+  if (typeof content === 'string') {
+    content = await openSystemContentDeviceKeys(content)
+  } else if (content && msg.type === 'SYSTEM') {
+    content = await openSystemContentDeviceKeys(Buffer.from(content).toString('utf8'))
+  }
 
   if (senderId === msg.senderId && sessionId === msg.sessionId && content === msg.content) return msg
-  return { ...msg, senderId, sessionId, content }
+  return { ...msg, senderId, sessionId, content } as T
 }
