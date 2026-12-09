@@ -41,9 +41,16 @@ import { recordViewOnceRecipients, type ViewOnceRecipientDb } from '../utils/vie
 import {
   canReadConversation,
   filterConversationParticipants,
+  isConversationParticipant,
   type ConversationParticipantDb,
   type ReadableConversationDb,
 } from '../utils/conversationParticipants.js'
+// [docs/44 A] Encrypted receipt batches replace per-recipient status rows.
+import {
+  isReceiptCiphertext,
+  MAX_RECEIPTS_PAGE,
+  receiptExpiry,
+} from '../utils/receiptBatches.js'
 // [AUDIT message authz] Bucket per akun untuk jalur REST (paritas realtime).
 import { consumeRestChatRateLimit } from '../utils/chatRateLimit.js'
 import { redisClient } from '../lib/redis.js'
@@ -114,8 +121,8 @@ router.get('/:conversationId', async (req, res, next) => {
       take: take + 1,
       // [docs/28 Tier 2 — B1] urutan = seq (unik per conversation).
       orderBy: [{ seq: 'desc' }],
-      // [C4] Jangan ikut join `MessageStatus`: receipt per penerima tidak
-      // pernah masuk `RawServerMessage`.
+      // [C4] Receipts live in their own opaque batches and never enter
+      // `RawServerMessage`, so history has no per-recipient join.
     })
 
     const hasMore = messages.length > take;
@@ -136,8 +143,7 @@ router.get('/:conversationId', async (req, res, next) => {
       },
       orderBy: [{ seq: 'desc' }],
       take: 50,
-      // [C4] Receipt tidak dibutuhkan untuk pesan SYSTEM; jangan ikut membawa
-      // baris `MessageStatus` di setiap halaman.
+      // [C4] SYSTEM messages never carry receipt data.
     })
 
     // AMBIL PESAN SYSTEM PERTAMA — hanya bila jendela 50 pesan di atas mungkin
@@ -480,9 +486,6 @@ router.post('/', zodValidate({
           // [AUDIT F-03] tanpanya `DELETE /:id` selalu 403 BLIND_AUTH_REQUIRED.
           deleteSecret: deleteSecret ? hashCredentialToken(deleteSecret) : null
         },
-        include: {
-          statuses: true
-        }
       });
       await tx.conversation.update({
         where: { id: conversationId },
@@ -641,6 +644,137 @@ router.delete('/:id', async (req, res, next) => {
 
     // Beritahu sukses, tidak peduli apakah pesan ada di DB server atau tidak
     res.status(204).send()
+  } catch (error) {
+    next(error)
+  }
+})
+
+// ==========================================
+// 5. RECEIPTS (docs/44 A)
+//
+// The reader seals `{ reader, status, readAt, messageIds }` with the
+// conversation key and posts one batch. The server stores the opaque batch
+// (plus a peppered per-conversation reader tag used only as participant proof)
+// and relays it to the message sender. Neither the stored row nor the relay
+// reveals which messages were acknowledged.
+// ==========================================
+router.post('/:conversationId/receipts', async (req, res, next) => {
+  try {
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const { conversationId } = req.params
+    const body = (req.body ?? {}) as { ciphertext?: unknown; targetRecipient?: unknown }
+
+    if (!isReceiptCiphertext(body.ciphertext)) {
+      throw new ApiError(400, 'INVALID_RECEIPT: ciphertext must be base64url up to 16 KB')
+    }
+    if (typeof body.targetRecipient !== 'string' || body.targetRecipient.length === 0 || body.targetRecipient.length > 64) {
+      throw new ApiError(400, 'INVALID_RECEIPT_TARGET: targetRecipient required')
+    }
+    if (!await consumeRestChatRateLimit(redisClient, req.user.id)) {
+      throw new ApiError(429, 'Too many receipts, slow down.')
+    }
+
+    const db = prisma as unknown as ConversationParticipantDb
+    // Fail-closed: only a participant who can still READ the conversation may
+    // write a receipt batch. For groups this means a membership row, so a
+    // kicked member's old receipt row is not a lasting write proof.
+    const canWrite = await canReadConversation(
+      prisma as unknown as ReadableConversationDb,
+      conversationId,
+      req.user.id,
+    )
+    if (!canWrite) {
+      return res.status(403).json({ error: 'NOT_PARTICIPANT' })
+    }
+    // The relay target must also be a proven participant of this conversation.
+    const [target] = await filterConversationParticipants(db, conversationId, [body.targetRecipient])
+    if (!target) {
+      return res.status(403).json({ error: 'TARGET_NOT_PARTICIPANT' })
+    }
+
+    const createdAt = messageTimeBucket()
+    const batch = await prisma.receiptBatch.create({
+      data: {
+        conversationId,
+        readerTag: conversationScopedTag(conversationId, req.user.id),
+        ciphertext: body.ciphertext,
+        createdAt,
+        expiresAt: receiptExpiry(createdAt),
+      },
+      select: { id: true, createdAt: true },
+    })
+
+    res.status(201).json({ id: batch.id, createdAt: batch.createdAt.toISOString() })
+
+    // Best-effort live relay; an offline sender fetches the same batch through
+    // GET /:conversationId/receipts. No identity travels in this payload.
+    await sendJsonToUser(target, TransportOpCode.KEY_SYNC, {
+      event: 'receipt:batch',
+      msgId: '',
+      data: {
+        conversationId,
+        id: batch.id,
+        ciphertext: body.ciphertext,
+        createdAt: batch.createdAt.toISOString(),
+      },
+    }).catch((e: unknown) => console.warn('[Receipt] relay gagal:', e))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.get('/:conversationId/receipts', async (req, res, next) => {
+  try {
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const { conversationId } = req.params
+
+    const canRead = await canReadConversation(
+      prisma as unknown as ReadableConversationDb,
+      conversationId,
+      req.user.id,
+    )
+    if (!canRead) {
+      return res.status(404).json({ error: 'Conversation not found' })
+    }
+
+    // Cursor = (createdAt, id). `createdAt` is bucketed, so the id tiebreak is
+    // required to page rows that share one bucket.
+    const afterRaw = typeof req.query.after === 'string' ? new Date(req.query.after) : null
+    const after = afterRaw && !Number.isNaN(afterRaw.getTime()) ? afterRaw : null
+    const afterId = typeof req.query.afterId === 'string' && req.query.afterId.length > 0
+      ? req.query.afterId
+      : null
+    const cursor = after
+      ? {
+          OR: [
+            { createdAt: { gt: after } },
+            ...(afterId ? [{ createdAt: after, id: { gt: afterId } }] : []),
+          ],
+        }
+      : {}
+
+    const batches = await prisma.receiptBatch.findMany({
+      where: {
+        conversationId,
+        expiresAt: { gt: new Date() },
+        ...cursor,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: MAX_RECEIPTS_PAGE,
+      select: { id: true, ciphertext: true, createdAt: true },
+    })
+
+    const last = batches[batches.length - 1]
+    res.json({
+      batches: batches.map((batch) => ({
+        id: batch.id,
+        ciphertext: batch.ciphertext,
+        createdAt: batch.createdAt.toISOString(),
+      })),
+      nextCursor: batches.length === MAX_RECEIPTS_PAGE && last
+        ? { after: last.createdAt.toISOString(), afterId: last.id }
+        : null,
+    })
   } catch (error) {
     next(error)
   }

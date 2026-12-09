@@ -70,7 +70,7 @@ const getVaultKey = async () => {
 `content`, `repliedTo`, `senderName/Username/AvatarUrl`, `fileMeta`, `participants`,
 `decryptedMetadata` — all `encryptVaultText` (vault keys). `ENC1:`
 (`masterSeed`) only for structure columns (`seq`, `expiresAt`, `autoDelete`,
-`reactions`, `statuses`, and state ratchet/group).
+`reactions`, `receipt`, and state ratchet/group).
 
 Consequence: the linked device has a **new identity private key**, so
 copying the lines `messages`/`conversations` as is produces a history that
@@ -374,7 +374,7 @@ with `participants`/`decryptedMetadata` already decrypted. `unreadCount`
    - line `waiting_for_key` / `error` (no contents to display),
    - messages whose `expiresAt` have passed,
    - view-once (view-once media metadata **not** included; see §40.13 point 4),
-   - `statuses` (check read) → empty, so that import does not send a receipt,
+   - `receipt` (delivered/read tick) → empty, so that import does not send a receipt,
    - `seq` **maintained** (server sequence number per conversation is still valid for
      the same account; without it "load old messages" loses cursor),
    - `offlineQueue`, `pendingHeaders`, `messageKeys`, `skippedKeys`, all
@@ -658,7 +658,7 @@ uploaded → new device reads it with new identity vault key →
 ### Phase 2 — messages & progress — **LANDED**
 - `decodeMessageRecord` extracted in `shadowVaultDb.ts`; `getMessagesForExport()`
   discard expired, view-once, and `waiting_for_key` messages, as well
-  empty `statuses` (no fake receipts when importing).
+  empty `receipt` (no fake receipts when importing).
 - Import write messages per batch of 250 via `upsertMessages` and report
   `{frame, totalFrames, messages}` to UI (`auth:link.import_progress`, 4 languages).
   Since 2026-10-30 **all** frames are validated (marker `k` + table name) before

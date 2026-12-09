@@ -76,7 +76,7 @@ function extractHandledKeySyncEvents(source: string): string[] {
 }
 
 test('WSS_KEYS_SYNC_EVENTS non-kosong dan unik', () => {
-  assert.ok(WSS_KEYS_SYNC_EVENTS.length >= 20, 'minimal 20 event KEY_SYNC');
+  assert.ok(WSS_KEYS_SYNC_EVENTS.length >= 16, 'minimal 16 event KEY_SYNC');
   assert.equal(new Set(WSS_KEYS_SYNC_EVENTS).size, WSS_KEYS_SYNC_EVENTS.length, 'tidak ada duplikat');
 });
 
@@ -94,7 +94,6 @@ test('tabel inbound = jalur tetap + seluruh KEY_SYNC, tanpa duplikat', () => {
   // Jenis dispatch menempel pada event yang benar — bukan hanya nama yang ada.
   const kindOf = (event: string) => table.find((entry) => entry.event === event)?.kind;
   assert.equal(kindOf('message:send'), 'chat');
-  assert.equal(kindOf('message:ack_delivered'), 'ack');
   assert.equal(kindOf('presence:update'), 'presence');
   assert.equal(kindOf('webrtc:secure_signal'), 'webrtc');
   for (const event of WSS_KEYS_SYNC_EVENTS) {
@@ -112,9 +111,9 @@ test('setiap event gateway WSS punya case di handleKeySync (tidak ada event basi
 });
 
 test('setiap case handleKeySync bisa dicapai dari WSS (tidak ada gap WT-only)', () => {
-  // [PARITY 2026-11-29] Dulu ada daftar KNOWN_WT_ONLY (`message:ack_delivered`,
-  // `message:deleted`). Dua-duanya kini punya rute: ACK lewat jalur tetap
-  // `message:ack_delivered`, dan `message:deleted` masuk WSS_KEYS_SYNC_EVENTS.
+  // [PARITY 2026-11-29] Dulu ada daftar KNOWN_WT_ONLY. ACK tetap jalur tetap
+  // (downstream only, docs/44 A) dan `message:deleted` masuk
+  // WSS_KEYS_SYNC_EVENTS.
   // Kontraknya sekarang lebih keras — daftar gap kosong, jadi case baru di
   // handleKeySync langsung memerahkan test ini sampai WSS juga bisa mencapainya.
   const handled = new Set(extractHandledKeySyncEvents(handlersSource));
@@ -170,10 +169,10 @@ test('routing downstream: KEY_SYNC memakai event dari payload dan mengirim `data
   // Paritas jalur WT: klien menerima { event, data } → socket.io meng-emit
   // nama event dengan `data` sebagai argumen (bukan seluruh envelope).
   const keySync = TransportOpCode.KEY_SYNC;
-  const markRead = { event: 'message:mark_read', data: { messageId: 'm1' } };
-  assert.deepEqual(wssDownstreamRoute(keySync, markRead), {
-    event: 'message:mark_read',
-    payload: { messageId: 'm1' },
+  const receipt = { event: 'receipt:batch', data: { conversationId: 'c1', ciphertext: 'opaque' } };
+  assert.deepEqual(wssDownstreamRoute(keySync, receipt), {
+    event: 'receipt:batch',
+    payload: { conversationId: 'c1', ciphertext: 'opaque' },
   });
 
   // Envelope cacat tetap punya tujuan yang aman, bukan melempar.

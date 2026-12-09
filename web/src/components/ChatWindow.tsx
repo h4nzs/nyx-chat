@@ -11,7 +11,7 @@ import { useConversationStore, type Conversation, type Message } from "@store/co
 import { useMessageStore } from '@store/message';
 import { useMessageInputStore } from '@store/messageInput';
 import { scrollBehavior } from '@lib/motion';
-import { getMyPseudonym } from '@utils/crypto';
+import { getMyPseudonym, resolvePseudonymToUserId } from '@utils/crypto';
 import { useMessageSearchStore } from '@store/messageSearch';
 import { usePresenceStore } from "@store/presence";
 import { toAbsoluteUrl } from "@utils/url";
@@ -411,37 +411,28 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
          const visibleMessageIds = visibleMessageIdsRef.current;
          const isMine = (senderId: string) =>
              senderId === meId || (myPseudonym !== undefined && senderId === myPseudonym);
-         // [docs/28 Tier 1.1 — D2] 1:1: receipt saya = tag opaque per-percakapan
-         // (server tidak menyimpan userId), dan hanya saya yang bisa menandai
-         // pesan yang saya terima sebagai READ → cukup cek statusnya.
-         const isMyRead = (s: { userId: string; status: string }) =>
-             s.status === 'READ' &&
-             (!isGroup || s.userId === meId || (myPseudonym !== undefined && s.userId === myPseudonym));
+         // [docs/44 A + §44.13 item 3] Aggregate receipt: `receipt: 'READ'` on a
+         // message I received means my own READ batch already covered it.
          const unreadVisible = messages.filter(m =>
              !isMine(m.senderId) &&
              visibleMessageIds.has(m.id) &&
-             (!m.statuses || !m.statuses.some(isMyRead))
+             m.receipt !== 'READ'
          );
 
-         // Batasi maksimal 20 pesan sekaligus untuk mencegah spam socket.
-         // [BATCH] Kirim satu event plural (chunk 100 = BATCH_RECEIPT_MAX server)
-         // alih-alih N event per-pesan — 1 round-trip untuk semua receipt. targets
-         // (Opaque Mailbox) dipetakan per messageId karena DB 1:1 sealed-sender
-         // menyimpan senderId null; server pakai peta ini untuk notifikasi.
+         // [docs/44 A] READ is one sealed receipt batch per (sender, session).
+         // The batch carries only message IDs and status inside the ciphertext;
+         // the server stores it opaque. A failed batch is logged and dropped,
+         // never retried in a loop.
          const msgsToAck = unreadVisible.slice(-20);
-         const CHUNK = 100;
-         // [T3a] Identitas pembaca = pseudonym (grup metadata v2) — server
-         // menyimpannya di MessageStatus.userId, bukan akun.
-         const readerPseudonym = myPseudonym;
-         for (let i = 0; i < msgsToAck.length; i += CHUNK) {
-           const chunk = msgsToAck.slice(i, i + CHUNK);
-           transportClient.sendEvent('messages:mark_as_read', {
-             conversationId: id,
-             messageIds: chunk.map(m => m.id),
-             targets: Object.fromEntries(chunk.map(m => [m.id, m.senderId])),
-             readerPseudonym,
-           });
-         }
+         if (msgsToAck.length === 0) return;
+         const { sendDeliveryReceipts } = await import('@lib/deliveryReceipts');
+         await sendDeliveryReceipts(
+           id,
+           isGroup,
+           msgsToAck.map((m) => ({ id: m.id, senderId: m.senderId, sessionId: m.sessionId ?? null })),
+           'READ',
+           (m) => resolvePseudonymToUserId(id, m.senderId as string) ?? (m.senderId as string),
+         ).catch((error: unknown) => console.warn('[Receipt] READ batch gagal:', error));
     };
 
     markUnreadAsRead();

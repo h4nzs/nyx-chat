@@ -26,6 +26,7 @@
       "pqV2.spec.ts::PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2 › grup memakai tanda tangan ML-DSA (sigV=2 + senderKeyId)",
       "privacyPassSync.spec.ts::Group sync anonim (Privacy Pass) › PP_SYNC_REQUIRED menolak sync tanpa bukti dan menerima token sekali pakai tanpa cookie",
       "profile.spec.ts::Profile & Identity Settings › Update profile display name and bio",
+      "receipts.spec.ts::Encrypted receipt batches (docs/44 A) › group receipts are opaque, participant-gated, and fetched offline",
       "recovery.spec.ts::Pemulihan akun (recovery v2) › frasa memulihkan akun dan server menerima tanda tangan ML-DSA",
       "regression.spec.ts::Regression: burner flows › burner conversation destroyed on host stays deleted after reload (regression: reappears)",
       "regression.spec.ts::Regression: burner flows › host sends a photo → guest bubble shows a preview (regression: no preview on host→guest files)",
@@ -35,7 +36,8 @@
       "story.spec.ts::Story › posting, penerima kunci, tanpa kunci, blokir, expiry",
       "transport.spec.ts::Real-time Transport (WebTransport) › kirim pesan → terima di peer (latency end-to-end)",
       "transport.spec.ts::Real-time Transport (WebTransport) › unsend: pengirim menghapus → pesan hilang di kedua sisi",
-      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT gagal → WSS, pesan tetap sampai"
+      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT gagal → WSS, pesan tetap sampai",
+      "webkitPersistent.spec.ts::WebKit persisten: registrasi, OPFS, dan sesi bertahan setelah reload"
     ],
     "chrome": [
       "auth.spec.ts::Authentication & Onboarding › Fail login with incorrect password",
@@ -61,6 +63,7 @@
       "pqV2.spec.ts::PQ v2 (X3DH/grup/burner) — gerbang VITE_PQ_V2 › grup memakai tanda tangan ML-DSA (sigV=2 + senderKeyId)",
       "privacyPassSync.spec.ts::Group sync anonim (Privacy Pass) › PP_SYNC_REQUIRED menolak sync tanpa bukti dan menerima token sekali pakai tanpa cookie",
       "profile.spec.ts::Profile & Identity Settings › Update profile display name and bio",
+      "receipts.spec.ts::Encrypted receipt batches (docs/44 A) › group receipts are opaque, participant-gated, and fetched offline",
       "recovery.spec.ts::Pemulihan akun (recovery v2) › frasa memulihkan akun dan server menerima tanda tangan ML-DSA",
       "regression.spec.ts::Regression: burner flows › burner conversation destroyed on host stays deleted after reload (regression: reappears)",
       "regression.spec.ts::Regression: burner flows › host sends a photo → guest bubble shows a preview (regression: no preview on host→guest files)",
@@ -70,7 +73,8 @@
       "story.spec.ts::Story › posting, penerima kunci, tanpa kunci, blokir, expiry",
       "transport.spec.ts::Real-time Transport (WebTransport) › kirim pesan → terima di peer (latency end-to-end)",
       "transport.spec.ts::Real-time Transport (WebTransport) › unsend: pengirim menghapus → pesan hilang di kedua sisi",
-      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT gagal → WSS, pesan tetap sampai"
+      "transportFallback.spec.ts::Transport fallback (WebTransport → WebSocket) › WT gagal → WSS, pesan tetap sampai",
+      "webkitPersistent.spec.ts::WebKit persisten: registrasi, OPFS, dan sesi bertahan setelah reload"
     ]
   }
 }

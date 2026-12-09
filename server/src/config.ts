@@ -108,6 +108,17 @@ export const env = {
   r2BucketName: process.env.R2_BUCKET_NAME || "",
   r2PublicDomain: process.env.R2_PUBLIC_DOMAIN || "",
   discordReportWebhookUrl: process.env.DISCORD_REPORT_WEBHOOK_URL,
+  // [docs/44 D] Retensi laporan abuse/bug. 90 hari default; operator dapat
+  // memperpanjang/memendekkan tanpa mengubah kode. Nilai tidak valid = default.
+  reportRetentionDays: (() => {
+    const parsed = Number(process.env.REPORT_RETENTION_DAYS ?? 90)
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 90
+  })(),
+  // [docs/44 E] Username reservation after account deletion (Signal uses 30d).
+  deletedAccountRetentionDays: (() => {
+    const parsed = Number(process.env.DELETED_ACCOUNT_RETENTION_DAYS ?? 30)
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 30
+  })(),
   appVersion: pkg.version,
 
   cfAccountId: process.env.CF_ACCOUNT_ID || '',

@@ -32,6 +32,11 @@ export interface SweeperDb {
   userHiddenConversation: {
     findMany(args: unknown): Promise<Array<{ userId: string | null; conversationId: string }>>;
   };
+  // [docs/44 A] Receipt batches share the 14-day retention and have no message
+  // FK, so the sweeper removes them on their own `expiresAt`.
+  receiptBatch: {
+    deleteMany(args: unknown): Promise<{ count: number }>;
+  };
 }
 
 export interface SweepDeps {
@@ -59,6 +64,12 @@ export async function sweepExpiredBatch (
   fourteenDaysAgo: Date,
 ): Promise<number> {
   const log = deps.log ?? ((message: string) => console.log(message));
+
+  // [docs/44 A] Expired receipt batches go first: they are independent of the
+  // message rows and must not survive the retention window.
+  const expiredReceipts = await deps.db.receiptBatch.deleteMany({ where: { expiresAt: { lte: now } } })
+    .catch(() => ({ count: 0 }));
+  if (expiredReceipts.count > 0) log(`🧾 Deleted ${expiredReceipts.count} expired receipt batches.`);
 
   const expiredMessages = await deps.db.message.findMany({
     where: {

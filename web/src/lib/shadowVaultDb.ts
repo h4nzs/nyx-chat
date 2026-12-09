@@ -506,14 +506,13 @@ class NyxShadowVaultProxy {
         // Disimpan sebagai kolom struktur ter-seal (`ENC1:`) — pola yang sama
         // dengan `senderId`/`repliedToId` (docs/30 WS-F), bukan `encryptVaultText`
         // (itu butuh identity key di memori dan menahan tulis latar).
-        // [BUGFIX 2026-10-18] Status baca (`Message.statuses`) ikut ditulis dengan
-        // aturan yang sama seperti reaksi: array (termasuk `[]`) = keadaan
-        // eksplisit, sedangkan salinan yang tidak membawa field itu (mis. baris
-        // server lama) mempertahankan isi lama alih-alih menghapus centang biru
-        // yang sudah tersimpan.
-        let encryptedStatuses: string | undefined = existing?.statuses ?? undefined;
-        if (Array.isArray(m.statuses)) {
-            encryptedStatuses = (await sealLocalText(JSON.stringify(m.statuses))) ?? undefined;
+        // [docs/44 A] Aggregate receipt state (`Message.receipt`) is written with
+        // the same rule as reactions: a value writes the new state, while a copy
+        // that does not carry the field (server copy, partial tombstone) keeps
+        // the stored value instead of clearing a tick that is already shown.
+        let encryptedReceipt: string | undefined = existing?.receipt ?? undefined;
+        if (m.receipt === 'DELIVERED' || m.receipt === 'READ') {
+            encryptedReceipt = (await sealLocalText(JSON.stringify(m.receipt))) ?? undefined;
         }
 
         // [BUGFIX 2026-10-18] Penanda auto-delete: hanya ditulis bila pesan
@@ -595,7 +594,7 @@ class NyxShadowVaultProxy {
             : existing?.repliedToId,
           repliedTo: encryptedRepliedTo,
           reactions: encryptedReactions,
-          statuses: encryptedStatuses,
+          receipt: encryptedReceipt,
           autoDelete: autoDeleteRaw,
           // [docs/28 Tier 2 — B3] waktu presisi (sentAt) bila ada, supaya
           // paginasi/urutan lokal tidak terganggu createdAt server yang kasar.
@@ -740,32 +739,17 @@ class NyxShadowVaultProxy {
             }
         }
 
-        // [BUGFIX 2026-10-18] Status baca dipulihkan dari lapis ter-seal (pola
-        // sama dengan reaksi). Entri rusak/bukan array di-drop diam-diam —
-        // peta centang yang cacat tidak boleh menggagalkan seluruh baris.
-        let decryptedStatuses: Message['statuses'];
-        if (r.statuses) {
-            const rawStatuses = await openLocalText(r.statuses);
-            if (rawStatuses) {
+        // [docs/44 A] Aggregate receipt restored from the sealed layer (same
+        // pattern as reactions). A corrupt envelope drops the receipt only — a
+        // bad tick value must never make the whole row unreadable.
+        let decryptedReceipt: Message['receipt'];
+        if (r.receipt) {
+            const rawReceipt = await openLocalText(r.receipt);
+            if (rawReceipt) {
                 try {
-                    const parsed = JSON.parse(rawStatuses);
-                    // `[]` tetap dikembalikan apa adanya (keadaan eksplisit
-                    // "tidak ada receipt"), bukan undefined.
-                    if (Array.isArray(parsed)) {
-                        type StoredStatus = NonNullable<Message['statuses']>[number];
-                        decryptedStatuses = parsed
-                            .filter((e): e is StoredStatus =>
-                                !!e && typeof e === 'object' &&
-                                typeof (e as { status?: unknown }).status === 'string' &&
-                                typeof (e as { userId?: unknown }).userId === 'string'
-                            )
-                            .map((e) => ({
-                                ...e,
-                                userId: asUserId(String(e.userId)),
-                                messageId: asMessageId(String(e.messageId ?? r.id)),
-                            }));
-                    }
-                } catch { /* not JSON — baris rusak, abaikan */ }
+                    const parsed: unknown = JSON.parse(rawReceipt);
+                    if (parsed === 'DELIVERED' || parsed === 'READ') decryptedReceipt = parsed;
+                } catch { /* not JSON — corrupt row, drop the receipt */ }
             }
         }
 
@@ -777,7 +761,7 @@ class NyxShadowVaultProxy {
           repliedToId: repliedToIdText ? asMessageId(repliedToIdText) : undefined,
           repliedTo: decryptedRepliedTo,
           reactions: decryptedReactions,
-          statuses: decryptedStatuses,
+          receipt: decryptedReceipt,
           autoDelete,
           // [docs/30 WS-F] presisi dipulihkan dari lapis ter-seal (baris baru)
           // atau plaintext lama. Baris tanpa waktu sama sekali tidak punya
@@ -833,7 +817,8 @@ class NyxShadowVaultProxy {
    *     `isExpiredMessageRow`),
    *   - `waiting_for_key` / bubble gagal — tidak ada isi untuk dipindahkan,
    *   - view-once — memindahkannya menghidupkan konten yang sudah "terbakar",
-   *   - `statuses` (centang baca) — impor tidak boleh mengirim receipt palsu.
+   *   - `receipt` (centang delivered/read) — impor tidak boleh mengirim receipt
+   *     palsu.
    *
    * `seq` dan `createdAt` **dipertahankan**: nomor urut server masih valid untuk
    * akun yang sama, dan tanpanya "muat pesan lama" di perangkat baru kehilangan
@@ -854,7 +839,7 @@ class NyxShadowVaultProxy {
           if (msg.error) continue;
           if (msg.content === 'waiting_for_key') continue;
           if (msg.isViewOnce) continue;
-          messages.push({ ...msg, statuses: undefined });
+          messages.push({ ...msg, receipt: undefined });
         } catch (e) {
           // Satu baris rusak tidak boleh menggagalkan seluruh arsip — pesan lain
           // tetap bisa dipindahkan (dan baris itu memang tidak terbaca di sini).

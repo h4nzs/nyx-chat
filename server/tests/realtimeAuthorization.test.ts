@@ -91,7 +91,7 @@ function makeViewOnceCtx (opts: {
       }),
       delete: async () => { deletes += 1; return {}; },
     },
-    messageStatus: {
+    receiptBatch: {
       findFirst: async () => (opts.receipt ? { id: 'receipt-1' } : null),
     },
     sessionKey: {
@@ -365,85 +365,6 @@ test('F-02: anggota grup boleh menulis envelove kunci', async () => {
 });
 
 // ============================================================================
-// PASS-16 — receipt harus menunjuk percakapan tempat pesan berada
-// ============================================================================
-
-function makeReceiptCtx (messageConversationId: string, participant = true) {
-  let statusUpserts = 0;
-  let ttlUpdates = 0;
-  const messageRow = {
-    id: 'm1',
-    conversationId: messageConversationId,
-    senderId: null,
-    conversation: { isGroup: false },
-  };
-  const prisma = {
-    message: {
-      findUnique: async () => messageRow,
-      findMany: async () => [messageRow],
-      updateMany: async () => { ttlUpdates += 1; return { count: 1 }; },
-    },
-    messageStatus: {
-      // [PASS-16] Bukti peserta: cek receipt lama (tidak ada), lalu SessionKey.
-      findFirst: async () => null,
-      findUnique: async () => null,
-      findMany: async () => [],
-      upsert: async () => { statusUpserts += 1; return {}; },
-    },
-    userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
-    sessionKey: { findFirst: async () => (participant ? { id: 'sk-1' } : null) },
-  };
-  return { ...makeCtx(prisma), counters: () => ({ statusUpserts, ttlUpdates }) };
-}
-
-test('PASS-16: mark_read dengan conversationId palsu tidak menulis status/TTL', async () => {
-  const { ctx, counters } = makeReceiptCtx('c-real');
-  await handleKeySync(ctx, 'u-attacker', 'd1', {
-    event: 'message:mark_read',
-    msgId: 'evt-r1',
-    data: { conversationId: 'c-pilihan-penyerang', messageId: 'm1', targetRecipient: 'u-victim' },
-  });
-
-  assert.deepEqual(counters(), { statusUpserts: 0, ttlUpdates: 0 });
-});
-
-test('PASS-16: batch mark_as_read membuang pesan dari percakapan lain', async () => {
-  const { ctx, counters } = makeReceiptCtx('c-real');
-  await handleKeySync(ctx, 'u-attacker', 'd1', {
-    event: 'messages:mark_as_read',
-    msgId: 'evt-r2',
-    data: { conversationId: 'c-pilihan-penyerang', messageIds: ['m1'] },
-  });
-
-  assert.deepEqual(counters(), { statusUpserts: 0, ttlUpdates: 0 });
-});
-
-test('PASS-16: pembaca tanpa bukti peserta tidak bisa menulis receipt/TTL', async () => {
-  // Keputusan pemilik: percakapan tanpa bukti apa pun (tanpa keanggotaan,
-  // receipt lama, atau SessionKey) TIDAK memberi jalur bootstrap lewat receipt
-  // itu sendiri. Id pesan yang bocor tidak cukup.
-  const { ctx, counters } = makeReceiptCtx('c-real', false);
-  await handleKeySync(ctx, 'u-stranger', 'd1', {
-    event: 'message:mark_read',
-    msgId: 'evt-r0',
-    data: { conversationId: 'c-real', messageId: 'm1', targetRecipient: 'u-victim' },
-  });
-
-  assert.deepEqual(counters(), { statusUpserts: 0, ttlUpdates: 0 });
-});
-
-test('PASS-16: receipt pada percakapan yang benar tetap diproses', async () => {
-  const { ctx, counters } = makeReceiptCtx('c-real');
-  await handleKeySync(ctx, 'u-recipient', 'd1', {
-    event: 'message:mark_read',
-    msgId: 'evt-r3',
-    data: { conversationId: 'c-real', messageId: 'm1', targetRecipient: 'u-sender' },
-  });
-
-  assert.deepEqual(counters(), { statusUpserts: 1, ttlUpdates: 1 });
-});
-
-// ============================================================================
 // F-05 — typing fan-out
 // ============================================================================
 
@@ -467,7 +388,7 @@ test('F-05: typing ke non-peer tidak diteruskan', async () => {
       findMany: async () => [{ conversationId: 'c1' }],
       findFirst: async () => null,
     },
-    messageStatus: { findFirst: async () => null },
+    receiptBatch: { findFirst: async () => null },
     sessionKey: { findFirst: async () => null },
   });
   await handlePresence(ctx, 'u1', {
@@ -489,7 +410,7 @@ test('F-05: typing ke non-peer tidak diteruskan', async () => {
 test('REG-2: typing 1:1 tetap sampai walau tidak ada baris keanggotaan (bukti receipt)', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
-    messageStatus: { findFirst: async () => ({ id: 'receipt-1' }) },
+    receiptBatch: { findFirst: async () => ({ id: 'receipt-1' }) },
     sessionKey: { findFirst: async () => null },
   });
   await handlePresence(ctx, 'u-a', {
@@ -506,7 +427,7 @@ test('REG-2: typing 1:1 tetap sampai walau tidak ada baris keanggotaan (bukti re
 test('REG-2: session:fulfill_response 1:1 direlay bila requester punya session key', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
-    messageStatus: { findFirst: async () => null },
+    receiptBatch: { findFirst: async () => null },
     sessionKey: { findFirst: async () => ({ id: 'sk-1' }) },
   });
   await handleKeySync(ctx, 'u-b', 'd1', {
@@ -528,7 +449,7 @@ test('REG-2: session:fulfill_response 1:1 direlay bila requester punya session k
 test('F-11: session:fulfill_response ke non-peer ditolak', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
-    messageStatus: { findFirst: async () => null },
+    receiptBatch: { findFirst: async () => null },
     sessionKey: { findFirst: async () => null },
   });
   await handleKeySync(ctx, 'u1', 'd1', {

@@ -45,11 +45,12 @@ sequenceDiagram
 
 ## 15.3 Message statuses & read receipts
 
-- Statuses: `SENT` → `DELIVERED` → `READ`. The server stores `MessageStatus` rows and relays `message:status_updated`.
-- **Arrived ≠ read.** Messages that merely arrive live (`doAddIncomingMessage`) or are backfilled on connect (`loadMessagesForConversation`) are receipted `DELIVERED` via `sendDeliveryReceipts` (`web/src/lib/deliveryReceipts.ts` → `messages:mark_delivered`, chunked at the server's batch limit, with an explicit messageId → senderId `targets` map because 1:1 sealed-sender rows store a `NULL` sender on the wire). `READ` comes only from `ChatWindow`/`MessageItem` when the bubble is actually visible.
-- **Statuses persist at rest.** `Message.statuses` is stored in the Shadow Vault as a sealed (`ENC1:`) structural column. A write that does not carry `statuses` (server copy, partial tombstone) keeps the stored value; `statuses: []` means “no receipts”; malformed entries are dropped without failing the row.
-- **1:1 read = TTL grace, not immediate delete:** a READ receipt arms a 24-hour grace window (`READ_DELETE_GRACE_MS`) on the server row; the `messageSweeper` deletes after expiry. Receipts are one-shot — repeat READs never extend retention. The grace doubles as the **heal window** (§15.7.1): ciphertext that failed to decrypt client-side can be re-fetched for re-decryption once keys are repaired. Client-side, READ receipts are only sent for messages that **successfully decrypted** (`isLiveReadSafe` / `isUndecryptable` guards) — a premature receipt used to destroy the only server copy.
-- `ChatWindow` batches mark-as-read events and only fires them when the Virtuoso row is actually visible (IntersectionObserver).
+- Statuses: `SENT` → `DELIVERED` → `READ`, as seen by the sender's client. Since [docs/44 A] the server stores **one encrypted receipt batch** per acknowledgement (`ReceiptBatch`) instead of one `MessageStatus` row per message and reader, and there is no `message:status_updated` event.
+- **Aggregate only, never per member** ([docs/44 §44.13 item 3]): a batch carries `{status, readAt, ids}` and **no reader identity**. One grey double check means "at least one recipient got it", one blue double check "at least one read it" (the Signal model). A per-member list is impossible by design: every group member can open the shared group key, so a member map would show each member who else read what.
+- **Arrived ≠ read.** Messages that merely arrive live (`doAddIncomingMessage`) or are backfilled on connect (`loadMessagesForConversation`) are receipted `DELIVERED` via `sendDeliveryReceipts` (`web/src/lib/deliveryReceipts.ts`), which seals the batch with the group key or a 1:1 session key, pads it to 8 KB, and posts one batch per `(sender, session)` to `POST /api/messages/:conversationId/receipts`. `READ` comes only from `ChatWindow`/`MessageItem` when the bubble is actually visible. An offline sender catches up with `GET /api/messages/:conversationId/receipts`.
+- **Receipt state persists locally only.** `Message.receipt` (`DELIVERED` | `READ`, monotonic) is a client-side projection stored in the Shadow Vault as a sealed (`ENC1:`) structural column; the server never returns it. On a message I sent it means "at least one recipient"; on a message I received, `READ` means **I** acknowledged it, and a batch opened from another member never sets it — otherwise a member would inherit another member's read state from a batch it can open with the group key. A write that does not carry `receipt` (server copy, partial tombstone) keeps the stored value; a malformed value is dropped without failing the row.
+- **READ no longer shortens retention.** Since [docs/44 A] the server has no read signal, so it cannot arm the old 24-hour READ grace (`READ_DELETE_GRACE_MS` is gone). Messages keep the normal 14-day store-and-forward TTL, which is also the heal window (§15.7.1): ciphertext that failed to decrypt client-side can be re-fetched once keys are repaired. Client-side, READ receipts are only sent for messages that **successfully decrypted** (`isLiveReadSafe` / `isUndecryptable` guards).
+- `ChatWindow` batches one READ receipt for the visible unread rows, and `MessageItem` sends one when its bubble becomes visible (IntersectionObserver); both only fire for a row that is actually on screen.
 
 ## 15.4 Reactions, edits, unsend
 
@@ -141,7 +142,7 @@ prompt (NYX warns automatically, consistent with its opaque/blind-index posture)
 
 | File | Role |
 |---|---|
-| `web/src/store/message.ts` | send/receive, optimistic updates, statuses, offline queue, reactions |
+| `web/src/store/message.ts` | send/receive, optimistic updates, aggregate receipts, offline queue, reactions |
 | `web/src/store/messageInput.ts` | composer state, staged files, reply/edit/expiry/view-once/HD/anon |
 | `web/src/lib/messagePipeline.ts` | central decrypt + control-message evaluation |
 | `web/src/lib/offlineQueueDb.ts` | offline send queue |

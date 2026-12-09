@@ -198,12 +198,15 @@ async function runLive(): Promise<number> {
         repliedToId: await sealAtRest('parent-message-id'),
       },
     });
-    await prisma.messageStatus.create({
+    // [docs/44 A] Receipt batch: opaque ciphertext + peppered reader tag.
+    const receiptAt = messageTimeBucket(new Date());
+    await prisma.receiptBatch.create({
       data: {
-        messageId: msgId,
-        userId: conversationScopedTag(convId, bobId),
-        status: 'READ',
-        updatedAt: messageTimeBucket(new Date()),
+        conversationId: convId,
+        readerTag: conversationScopedTag(convId, bobId),
+        ciphertext: Buffer.from('opaque-receipt-batch').toString('base64url'),
+        createdAt: receiptAt,
+        expiresAt: new Date(receiptAt.getTime() + 14 * 86400_000),
       },
     });
 
@@ -297,7 +300,7 @@ async function runLive(): Promise<number> {
   } finally {
     await unlink(dumpFile).catch(() => {});
     // Cleanup: hapus HANYA baris milik run ini (FK order).
-    await prisma.messageStatus.deleteMany({ where: { messageId: msgId } }).catch(() => {});
+    await prisma.receiptBatch.deleteMany({ where: { conversationId: convId } }).catch(() => {});
     await prisma.message.deleteMany({ where: { id: msgId } }).catch(() => {});
     await prisma.userHiddenConversation.deleteMany({ where: { conversationId: convId } }).catch(() => {});
     await prisma.story.deleteMany({ where: { authorTag: await routingIdentity(aliceId) } }).catch(() => {});

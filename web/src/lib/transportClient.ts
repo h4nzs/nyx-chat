@@ -41,6 +41,7 @@ import type {
 // selalu dipakai klien ini.
 const ANNOUNCED_CLIENT_CAPABILITIES: string[] = [
   CLIENT_CAPABILITIES.HELLO_V1,
+  CLIENT_CAPABILITIES.RECEIPT_BATCHES,
   ...advertisedCapabilities(),
   ...advertisedPqCapabilities(),
 ];
@@ -87,7 +88,8 @@ type TransportEvents = {
   'message:deleted_remotely': [data: { conversationId: string; messageId: string; deletedBy?: string }];
   'message:deleted_batch': [data: { conversationId: string; messageIds: string[] }];
   'message:viewed': [data: { conversationId: string; messageId: string }];
-  'message:status_updated': [data: { conversationId: string; messageId: string; userId: string; status: string }];
+  // [docs/44 A] One opaque, encrypted receipt batch (no per-message status).
+  'receipt:batch': [data: { conversationId: string; id: string; ciphertext: string; createdAt: string }];
   
   // Conversations
   'conversation:new': [conversation: Conversation];

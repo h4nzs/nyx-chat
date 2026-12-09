@@ -70,10 +70,10 @@ async function makeDb (opts: FakeOpts = {}) {
       },
       async findFirst () { return null; },
     },
-    messageStatus: {
-      async findFirst (args: { where: { userId?: string; message?: { conversationId?: string } } }) {
+    receiptBatch: {
+      async findFirst (args: { where: { readerTag?: string; conversationId?: string } }) {
         const { where } = args;
-        return where.message?.conversationId === CONV && receipts.has(where.userId ?? '')
+        return where.conversationId === CONV && receipts.has(where.readerTag ?? '')
           ? { id: 'receipt-1' }
           : null;
       },

@@ -9,7 +9,7 @@ import { api, authFetch, ApiError } from "@lib/api";
 import { transportClient, emitSessionKeyRequest, emitGroupKeyDistribution } from '@lib/transportClient';
 // [docs/35 Fase 3] Jitter/batching kirim pada mode Maximum (client-local).
 import { applyMaximumSendDelay } from '@lib/sendTiming';
-// [BUGFIX 2026-10-18] Receipt pesan-tiba = 'messages:mark_delivered' (bukan READ).
+// [docs/44 A] Receipts are encrypted batches; arrival = DELIVERED, never READ.
 import { sendDeliveryReceipts } from '@lib/deliveryReceipts';
 import { captureAndLog } from '@utils/feedback';
 // [2026-10-27] Kode error 4xx dari server tidak boleh tampil mentah.
@@ -27,6 +27,7 @@ import {
   retrieveRatchetStateSecurely,
   getPseudonymMap,
   getMyPseudonym,
+  resolvePseudonymToUserId,
   // [docs/28 Tier 4] hydrate pseudonym agar senderPseudonym tidak kosong
   // (dulu kosong → server menyimpan userId asli di Message.senderId).
   ensureMyPseudonym,
@@ -35,7 +36,7 @@ import {
 import toast from "react-hot-toast";
 import { useAuthStore } from "./auth";
 import type { RawServerMessage } from "./conversation";
-import type { User, Message, Participant } from '@nyx/shared';
+import type { User, Message, MessageReceipt, Participant } from '@nyx/shared';
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland';
 import { useConversationStore } from "./conversation";
 import { addToQueue, getQueueItems, removeFromQueue, updateQueueAttempt } from "@lib/offlineQueueDb";
@@ -460,7 +461,13 @@ type Actions = {
   removeLocalReaction: (conversationId: string, messageId: string, reactionId: string) => void;
   replaceOptimisticReaction: (conversationId: string, messageId: string, tempId: string, finalReaction: { id: string; emoji: string; userId: string; isMessage?: boolean }) => void;
   updateSenderDetails: (user: Partial<User>) => void;
-  updateMessageStatus: (conversationId: string, messageId: string, userId: string, status: string) => void;
+  /**
+   * [docs/44 A + §44.13 item 3] Aggregate receipt from a batch opened for a
+   * message I sent: DELIVERED/READ once at least one recipient acknowledged.
+   */
+  applyReceivedReceipts: (conversationId: string, messageIds: string[], receipt: MessageReceipt) => void;
+  /** [docs/44 A] I acknowledged these messages; stops a repeated READ batch. */
+  markMessagesReadByMe: (conversationId: string, messageIds: string[]) => void;
   /**
    * `preserveVault`: jangan hapus pesan di ShadowVault maupun state kripto
    * (kunci grup per era). Dipakai saat anggota dikeluarkan dari grup — riwayat
@@ -511,7 +518,63 @@ const initialState: State = {
 };
 
 // ✅ FIX: Use composite key `${conversationId}:${messageId}` to prevent race overwrites
-const pendingStatuses: Record<string, { conversationId: string; userId: string, status: string }> = {};
+// [docs/44 A] A batch can arrive before the optimistic row gets its real id.
+const pendingReceipts: Record<string, MessageReceipt> = {};
+
+const RECEIPT_RANK: Record<MessageReceipt, number> = { DELIVERED: 1, READ: 2 };
+
+/** Monotonic: a receipt never goes backwards (READ then DELIVERED = READ). */
+function higherReceipt(current: Message['receipt'], next: MessageReceipt): MessageReceipt {
+  if (!current) return next;
+  return RECEIPT_RANK[next] > RECEIPT_RANK[current] ? next : current;
+}
+
+/**
+ * [docs/44 A + §44.13 item 3] Apply one aggregate receipt to a message list.
+ *
+ * `onlyMine` = the receipt came from another member: it may only move messages
+ * I sent, because `receipt` on a received message means "I acknowledged it".
+ * Without that rule a member would inherit another member's read state from a
+ * batch it can open with the shared group key.
+ *
+ * Returns the new list and the rows to persist, or null when nothing changed.
+ */
+export function applyReceiptToMessages(
+  messages: Message[] | undefined,
+  options: {
+    conversationId: string;
+    messageIds: string[];
+    receipt: MessageReceipt;
+    meId: string | undefined;
+    onlyMine: boolean;
+  },
+): { messages: Message[]; changed: Message[] } | null {
+  if (!messages || messages.length === 0 || options.messageIds.length === 0) return null;
+  const wanted = new Set(options.messageIds);
+  const changed: Message[] = [];
+  const next = messages.map((message) => {
+    if (!wanted.has(message.id)) return message;
+    if (options.onlyMine) {
+      const mine = !!options.meId
+        && (message.senderId === options.meId
+          || resolvePseudonymToUserId(options.conversationId, message.senderId) === options.meId);
+      if (!mine) return message;
+    }
+    const receipt = higherReceipt(message.receipt, options.receipt);
+    if (receipt === message.receipt) return message;
+    const updated = { ...message, receipt };
+    changed.push(updated);
+    return updated;
+  });
+  return changed.length > 0 ? { messages: next, changed } : null;
+}
+
+function persistReceiptRows(changed: Message[]): void {
+  if (changed.length === 0) return;
+  import('@lib/shadowVaultDb')
+    .then((module) => module.shadowVault.upsertMessages(changed))
+    .catch(captureAndLog);
+}
 
 /**
  * Hapus pesan + blob lampirannya di server: satu jalur untuk hapus tunggal
@@ -907,7 +970,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             // [BUGFIX 2026-10-18] Timer di bubble sendiri langsung benar (tanpa
             // menunggu echo server) hanya bila pengirim memang menyalakan timer.
             autoDelete: isAutoDeleteRequested ? true : undefined,
-            statuses: [{ userId: asUserId(user.id), status: 'READ', messageId: asMessageId(`temp_${actualTempId}`), id: `temp_status_${actualTempId}`, updatedAt: new Date().toISOString() }],
             status: 'SENDING',
             repliedTo: data.repliedTo,
             isSilent: isOptimisticSilent || data.isSilent,
@@ -1671,7 +1733,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       sentAt: Date.now(),
       conversationId: asConversationId(conversationId),
       reactions: [],
-      statuses: [{ userId: asUserId(user.id), status: 'READ', messageId: asMessageId(`temp_${tempId}`), id: `temp_status_${tempId}`, updatedAt: new Date().toISOString() }],
       fileName: file.name,
       fileSize: file.size,
       fileType: file.type,
@@ -2158,15 +2219,23 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           const receiptable = processedMessages.filter(
             (m) => !isUndecryptable(m) && m.senderId && m.senderId !== user.id
           );
-          // [T3a] Identitas pembaca = pseudonym (grup metadata v2).
-          const readerPseudonym = await getMyPseudonym(id);
+          const receiptIsGroup = useConversationStore.getState().conversations
+            .find((conversation) => conversation.id === id)?.isGroup === true;
           const sendReceiptBatch = () => {
-            sendDeliveryReceipts(
-              transportClient,
+            void sendDeliveryReceipts(
               id,
-              receiptable.map((m) => ({ id: m.id, senderId: m.senderId as string })),
-              readerPseudonym,
-            );
+              receiptIsGroup,
+              receiptable.map((m) => ({
+                id: m.id,
+                senderId: m.senderId as string,
+                sessionId: m.sessionId ?? null,
+              })),
+              'DELIVERED',
+              (m) => {
+                const sender = m.senderId as string;
+                return resolvePseudonymToUserId(id, sender) ?? sender;
+              },
+            ).catch((error: unknown) => console.warn('[Receipt] batch DELIVERED gagal:', error));
           };
           // [26.10.5] Ephemeral receipts (grup Maximum / burner): kirim via
           // jitter acak 0-45s agar waktu-tiba tidak berkorelasi dengan
@@ -2176,6 +2245,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           } else if (receiptable.length > 0) {
             sendReceiptBatch();
           }
+          // [docs/44 A] Catch up on batches stored while this client was offline.
+          void import('@lib/deliveryReceipts')
+            .then((module) => module.syncReceipts(id, receiptIsGroup))
+            .catch(() => {});
         }
 
         // 5. UPDATE UI
@@ -2551,13 +2624,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       if (currentUser && decrypted.senderId === currentUser.id && message.tempId) {
           const optimistic = get().messages[conversationId]?.find(m => m.tempId && String(m.tempId) === String(message.tempId));
           if (optimistic) {
-              // 2. Do NOT copy optimistic.content. Only merge UI statuses.
+              // 2. Do NOT copy optimistic.content. Only merge the receipt state.
               decrypted = {
                   ...decrypted,
                   id: message.id,
                   tempId: message.tempId,
                   createdAt: message.createdAt,
-                  statuses: (message.statuses && message.statuses.length > 0) ? message.statuses : (optimistic.statuses || [])
+                  receipt: message.receipt ?? optimistic.receipt
               };
           }
       }
@@ -2913,20 +2986,26 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   && finalDecrypted.content !== 'waiting_for_key'
                   && !(typeof finalDecrypted.content === 'string' && finalDecrypted.content.startsWith('['));
               if (socket?.connected && currentUser && finalDecrypted.senderId !== currentUser.id && !finalDecrypted.isSilent && isLiveReadSafe) {
-                  // [T3a] pembaca grup v2 dikenali via pseudonym
-                  const readerPseudonym = await getMyPseudonym(conversationId);
                   // [BUGFIX 2026-10-18] Pesan yang baru TIBA = `DELIVERED`, bukan
                   // READ. Menandai READ di sini membuat centang biru muncul di
                   // pengirim hanya karena penerimanya online — walau percakapan
                   // ini tidak sedang dibuka/di-render. READ dikirim oleh
                   // ChatWindow + IntersectionObserver saat bubble terlihat.
+                  // [docs/44 A] One sealed DELIVERED batch per send; the real
+                  // sender id is resolved from a group pseudonym when needed.
+                  const liveIsGroup = useConversationStore.getState().conversations
+                      .find((c) => c.id === conversationId)?.isGroup === true;
                   const sendLiveReceipt = () => {
-                      sendDeliveryReceipts(
-                          transportClient,
+                      void sendDeliveryReceipts(
                           conversationId,
-                          [{ id: finalDecrypted.id, senderId: finalDecrypted.senderId }],
-                          readerPseudonym,
-                      );
+                          liveIsGroup,
+                          [{ id: finalDecrypted.id, senderId: finalDecrypted.senderId, sessionId: finalDecrypted.sessionId ?? null }],
+                          'DELIVERED',
+                          (m) => {
+                              const sender = m.senderId as string;
+                              return resolvePseudonymToUserId(conversationId, sender) ?? sender;
+                          },
+                      ).catch((error: unknown) => console.warn('[Receipt] live DELIVERED gagal:', error));
                   };
                   // [26.10.5] Ephemeral receipts (grup Maximum / burner): jitter acak
                   // 0-45s — receipt tetap terkirim, waktunya tidak bisa dikorelasikan.
@@ -3027,31 +3106,23 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       );
       
       const newMsgIdStr = newMessage.id ? String(newMessage.id) : '';
-      // ✅ FIX: Use composite key for pendingStatuses lookup
+      // ✅ FIX: Use composite key for pendingReceipts lookup
       const pendingKey = newMsgIdStr ? `${newMessage.conversationId}:${newMsgIdStr}` : '';
-      const pending = pendingKey ? pendingStatuses[pendingKey] : undefined;
+      const pending = pendingKey ? pendingReceipts[pendingKey] : undefined;
 
-      const finalStatuses = pending
-          ? [{
-              userId: asUserId(pending.userId),
-              status: pending.status as 'SENT' | 'DELIVERED' | 'READ',
-              messageId: asMessageId(newMsgIdStr),
-              id: `temp-status-${Date.now()}`,
-              updatedAt: new Date().toISOString()
-            }]
-          : (newMessage.statuses && newMessage.statuses.length > 0)
-              ? newMessage.statuses
-              : (oldMsg?.statuses || []);
+      // [docs/44 A] A receipt that arrived before this row had its real id wins
+      // over an older state carried by the new copy.
+      const finalReceipt = pending ?? newMessage.receipt ?? oldMsg?.receipt;
 
       if (pending && pendingKey) {
-          delete pendingStatuses[pendingKey];
+          delete pendingReceipts[pendingKey];
       }
 
       const finalMessage: Message = {
         ...oldMsg,
         ...(newMessage as Message), 
         // === FIX CENTANG BIRU HILANG ===
-        statuses: finalStatuses,
+        receipt: finalReceipt,
         content: newMessage.content !== undefined ? newMessage.content : oldMsg?.content,
         fileUrl: newMessage.fileUrl !== undefined ? newMessage.fileUrl : oldMsg?.fileUrl,
         fileKey: newMessage.fileKey !== undefined ? newMessage.fileKey : oldMsg?.fileKey,
@@ -3234,68 +3305,40 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             return { messages: newMessages };
             }),
 
-            updateMessageStatus: (conversationId, messageId, userId, status) => {
+            // [docs/44 A + §44.13 item 3] Aggregate receipts: one state per
+            // message, never a per-member list. A batch from another member only
+            // moves messages I sent; my own READ marks that I acknowledged it.
+            applyReceivedReceipts: (conversationId, messageIds, status) => {
+            const meId = useAuthStore.getState().user?.id;
+            let changed: Message[] = [];
             set(state => {
-              const newMessages = { ...state.messages };
-              const convoMessages = newMessages[conversationId];
-              if (!convoMessages) return state;
-            
-              let msgToSave: Message | null = null;
-              let found = false;
-              
-              // 1. Pastikan status adalah tipe literal (bukan sembarang string)
-              const validStatus = status as 'SENT' | 'DELIVERED' | 'READ';
-              // [T3a] userId dari event bisa pseudonym (grup metadata v2) — simpan
-              // apa adanya; UI read-check me-resolve lewat peta yang sama.
-            
-              newMessages[conversationId] = convoMessages.map(m => {
-                if (m.id === messageId) {
-                  found = true;
-                  const existingStatus = m.statuses?.find(s => s.userId === userId);
-                  const updatedMsg = { ...m };
-                  
-                  if (existingStatus) {
-                     updatedMsg.statuses = updatedMsg.statuses!.map(s => 
-                       s.userId === userId 
-                         ? { ...s, status: validStatus, updatedAt: new Date().toISOString() } 
-                         : s
-                     );
-                  } else {
-                     // 2. Bungkus parameter string ke dalam Branded Type menggunakan asUserId dan asMessageId
-                     updatedMsg.statuses = [
-                       ...(updatedMsg.statuses || []), 
-                       { 
-                         userId: asUserId(userId), 
-                         status: validStatus, 
-                         messageId: asMessageId(messageId), 
-                         id: `temp-status-${Date.now()}`, 
-                         updatedAt: new Date().toISOString() 
-                       }
-                     ];
-                  }
-                  
-                  msgToSave = updatedMsg;
-                  return updatedMsg;
-                }
-                return m;
-              }) as Message[];
-            
-              if (!found) {
-                  // Jika pesan belum ditemukan (masih berstatus temp_id), simpan ke pendingStatuses
-                  // ✅ FIX: Use composite key to prevent race overwrites across conversations
-                  const compositeKey = `${conversationId}:${messageId}`;
-                  pendingStatuses[compositeKey] = { conversationId, userId, status: validStatus };
-              }
-
-              if (msgToSave) {
-                 // Ambil objeknya dengan aman, hindari operator '!'
-                 const savedObj = msgToSave as Message;
-                 import('@lib/shadowVaultDb').then(m => m.shadowVault.upsertMessages([savedObj]));
-              }
-            
-              return { messages: newMessages };
+              const result = applyReceiptToMessages(state.messages[conversationId], {
+                conversationId, messageIds, receipt: status, meId, onlyMine: true,
+              });
+              if (!result) return state;
+              changed = result.changed;
+              return { messages: { ...state.messages, [conversationId]: result.messages } };
             });
-          },
+            persistReceiptRows(changed);
+            // A batch can arrive before the optimistic row got its real id.
+            const known = new Set<string>((get().messages[conversationId] ?? []).map(m => String(m.id)));
+            for (const id of messageIds) {
+              if (!known.has(id)) pendingReceipts[conversationId + ":" + id] = status;
+            }
+            },
+
+            markMessagesReadByMe: (conversationId, messageIds) => {
+            let changed: Message[] = [];
+            set(state => {
+              const result = applyReceiptToMessages(state.messages[conversationId], {
+                conversationId, messageIds, receipt: "READ", meId: undefined, onlyMine: false,
+              });
+              if (!result) return state;
+              changed = result.changed;
+              return { messages: { ...state.messages, [conversationId]: result.messages } };
+            });
+            persistReceiptRows(changed);
+            },
 
             clearMessagesForConversation: (conversationId, opts) => {
             // [BUGFIX 2026-10-18] Kick (`preserveVault`) tidak boleh menyentuh

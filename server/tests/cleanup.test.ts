@@ -31,6 +31,8 @@ interface Recorder {
   storyWhere?: Where;
   storyFindWhere?: Where;
   mailboxWhere?: Where;
+  reportWhere?: Where;
+  deletedAccountWhere?: Where;
   ledgerFindWhere?: Where;
   ledgerWhere?: Where;
   userFindWhere?: Where;
@@ -47,6 +49,8 @@ interface FakeOptions {
   stories?: number;
   storyMedia?: Array<{ mediaObjectKey: string | null }>;
   mailboxItems?: number;
+  reports?: number;
+  deletedAccounts?: number;
   expiredObjectKeys?: string[];
   purgeFailsFor?: string[];
   failStep?: 'refresh_token' | 'session_key' | 'subscription' | 'story' | 'group_mailbox';
@@ -96,6 +100,18 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
         if (options.failStep === 'group_mailbox') throw new Error('mailbox table tidak ada');
         rec.mailboxWhere = args.where as Where;
         return { count: options.mailboxItems ?? 0 };
+      },
+    },
+    report: {
+      async deleteMany(args) {
+        rec.reportWhere = args.where as Where;
+        return { count: options.reports ?? 0 };
+      },
+    },
+    deletedAccount: {
+      async deleteMany(args) {
+        rec.deletedAccountWhere = args.where as Where;
+        return { count: options.deletedAccounts ?? 0 };
       },
     },
     uploadedObject: {
@@ -168,6 +184,22 @@ test('runCleanup: langganan jatuh tempo diturunkan ke FREE, bukan dihapus', asyn
     subscriptionTier: 'SUBSCRIBER',
     subscriptionExpiresAt: { lt: NOW },
   });
+});
+
+test('runCleanup: reservasi username lewat retensi dihapus', async () => {
+  const { db, rec } = makeDb({ deletedAccounts: 2 });
+  const report = await runCleanup(db, { now: NOW });
+
+  assert.equal(report.deletedAccounts, 2);
+  assert.deepEqual(rec.deletedAccountWhere, { expiresAt: { lte: NOW } });
+});
+
+test('runCleanup: laporan lewat retensi dihapus, bukan disimpan abadi', async () => {
+  const { db, rec } = makeDb({ reports: 3 });
+  const report = await runCleanup(db, { now: NOW });
+
+  assert.equal(report.reports, 3);
+  assert.deepEqual(rec.reportWhere, { expiresAt: { lte: NOW } });
 });
 
 test('runCleanup: story kadaluarsa dihapus fisik', async () => {
@@ -307,6 +339,8 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
       subscriptions: report.subscriptions,
       stories: report.stories,
       mailboxItems: report.mailboxItems,
+      reports: report.reports,
+      deletedAccounts: report.deletedAccounts,
       uploadedObjects: report.uploadedObjects,
       errors: report.errors,
     },
@@ -317,6 +351,8 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
       subscriptions: 0,
       stories: 0,
       mailboxItems: 0,
+      reports: 0,
+      deletedAccounts: 0,
       uploadedObjects: 0,
       errors: [],
     }

@@ -9,6 +9,9 @@ import { sealAtRest } from '../utils/atRestSecrets.js'
 import { buildDiscordReportPayload, type ReportKind } from '../utils/reportDiscord.js'
 
 const router: Router = Router()
+// [docs/44 D] TTL kebijakan, bukan timestamp tersembunyi di query cleanup.
+const REPORT_TTL_MS = env.reportRetentionDays * 24 * 60 * 60 * 1000
+const reportExpiresAt = () => new Date(Date.now() + REPORT_TTL_MS)
 
 /**
  * Kirim notifikasi opaque ke Discord (best-effort).
@@ -54,6 +57,7 @@ router.post('/user', generalLimiter, requireAuth, zodValidate({
         reporterSealed: await sealAtRest(reporter.id),
         reportedSealed: await sealAtRest(reportedUserId),
         detailsSealed: await sealAtRest(reason?.trim() || 'No reason provided'),
+        expiresAt: reportExpiresAt(),
       },
       select: { id: true, createdAt: true },
     })
@@ -83,6 +87,7 @@ router.post('/', generalLimiter, requireAuth, zodValidate({
         reporterSealed: await sealAtRest(user.id),
         titleSealed: await sealAtRest(title),
         detailsSealed: await sealAtRest(description),
+        expiresAt: reportExpiresAt(),
       },
       select: { id: true, createdAt: true },
     })

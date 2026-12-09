@@ -114,28 +114,21 @@ test('B5 skema: SEMUA id NON-time-ordered (uuid, tak ada cuid tersisa)', () => {
   assert.match(message, /id\s+String\s+@id\s+@default\(uuid\(\)\)/, 'Message.id uuid');
   // Model yang diminta tuntas: User/Conversation/Device + seluruh model lain.
   // Model dengan PK ber-default (Authenticator punya PK eksplisit).
-  for (const model of ['User', 'Conversation', 'Device', 'MessageStatus', 'SessionKey', 'RefreshToken', 'PushSubscription', 'OneTimePreKey', 'UserHiddenConversation', 'BlockedUser']) {
+  for (const model of ['User', 'Conversation', 'Device', 'ReceiptBatch', 'SessionKey', 'RefreshToken', 'PushSubscription', 'OneTimePreKey', 'UserHiddenConversation', 'BlockedUser']) {
     assert.match(modelBody(schema, model), /@default\(uuid\(\)\)/, `${model}.id uuid`);
   }
   assert.doesNotMatch(schema, /@default\(cuid\(\)\)/, 'tidak boleh ada cuid time-ordered tersisa (D11)');
 });
 
-test('B3 skema+wiring: MessageStatus.updatedAt coarse (bukan @updatedAt)', () => {
-  const status = modelBody(readSchema(), 'MessageStatus');
-  // Cek FIELD-nya (bukan komentar yang menyebut `@updatedAt`).
-  assert.doesNotMatch(status, /^\s*updatedAt\s+DateTime\s+@updatedAt/m, '`@updatedAt` dihapus (menimpa dengan waktu presisi)');
+test('[docs/44 A] ReceiptBatch.createdAt is bucketed, expiresAt is derived', () => {
+  const schema = readSchema();
+  const batch = modelBody(schema, 'ReceiptBatch');
+  assert.doesNotMatch(batch, /createdAt\s+DateTime\s+@default\(now\(\)\)/, 'createdAt filled explicitly');
+  assert.match(batch, /expiresAt\s+DateTime\s*$/m, 'expiresAt has no default (derived in the route)');
 
-  const wt = readFileSync(path.join(here, '../src/network/realtimeHandlers.ts'), 'utf8');
-  // Jalur per-pesan menulis bucket di create+update. Jalur batch [C1] memakai
-  // satu INSERT ... unnest sehingga bucket menjadi parameter SQL, bukan dua
-  // literal `updatedAt:`.
-  const matches = wt.match(/updatedAt: messageTimeBucket\(\)/g) || [];
-  assert.ok(matches.length >= 2, `updatedAt bucket di upsert per-pesan (create+update), dapat ${matches.length}`);
-  assert.match(
-    wt,
-    /SELECT gen_random_uuid\(\), m, \$\{persistedReaderId\}, \$\{status\}::"DeliveryStatus", \$\{messageTimeBucket\(\)\}/,
-    'batch receipt menulis updatedAt bucket sebagai parameter INSERT'
-  );
+  const routes = readFileSync(path.join(here, '../src/routes/messages.ts'), 'utf8');
+  assert.match(routes, /createdAt = messageTimeBucket\(\)/, 'route writes a coarse createdAt');
+  assert.match(routes, /expiresAt: receiptExpiry\(createdAt\)/, 'expiry derives from the bucketed time');
 });
 
 test('[43.16.3] Story & MessageViewOnceRecipient: waktu dikasar, bukan @default(now())', () => {

@@ -37,6 +37,8 @@ export type CleanupStep =
   | 'subscription'
   | 'story'
   | 'group_mailbox'
+  | 'report'
+  | 'deleted_account'
   | 'upload_expiry';
 
 export interface CleanupCounts {
@@ -52,6 +54,10 @@ export interface CleanupCounts {
   stories: number;
   /** [docs/37 §37.3.2] Item mailbox grup yang lewat TTL. */
   mailboxItems: number;
+  /** [docs/44 D] Laporan abuse/bug yang lewat retensi. */
+  reports: number;
+  /** [docs/44 E] Reservasi username yang sudah lewat 30 hari. */
+  deletedAccounts: number;
   /** Objek R2 yang retensinya sudah lewat dan berhasil dihapus. */
   uploadedObjects: number;
 }
@@ -114,6 +120,14 @@ export interface CleanupDb {
   groupMailboxItem: {
     deleteMany(args?: unknown): Promise<{ count: number }>;
   };
+  // [docs/44 D] Laporan punya TTL sendiri; detail ter-seal tidak boleh abadi.
+  report: {
+    deleteMany(args?: unknown): Promise<{ count: number }>;
+  };
+  // [docs/44 E] Tombstone username setelah masa reservasi berakhir.
+  deletedAccount: {
+    deleteMany(args?: unknown): Promise<{ count: number }>;
+  };
   // [AUDIT media retention] Ledger objek R2: objek dengan `deleteAt` dihapus
   // fisik lalu barisnya. Baris tanpa `deleteAt` = objek permanen dan TIDAK
   // boleh dibuang hanya karena umurnya (avatar/grup butuh baris untuk purge).
@@ -164,6 +178,8 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     subscriptions: 0,
     stories: 0,
     mailboxItems: 0,
+    reports: 0,
+    deletedAccounts: 0,
     uploadedObjects: 0,
     errors: [],
   };
@@ -258,6 +274,22 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     const deleted = await db.groupMailboxItem.deleteMany({ where: { expiresAt: { lte: now } } });
     report.mailboxItems = deleted.count;
     if (deleted.count > 0) log(`[Cleanup] ${deleted.count} item mailbox grup kadaluarsa dihapus.`);
+  });
+
+  // 5a. Laporan lewat retensi (docs/44 D). Detail ter-seal ikut terhapus;
+  // tidak ada dedupe plaintext yang perlu dipertahankan.
+  await step('report', async () => {
+    const deleted = await db.report.deleteMany({ where: { expiresAt: { lte: now } } });
+    report.reports = deleted.count;
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} laporan kadaluarsa dihapus.`);
+  });
+
+  // 5a2. Reservasi username kadaluarsa (docs/44 E). Setelah ini username
+  // boleh didaftarkan lagi; tidak ada data akun lama yang tersisa di tombstone.
+  await step('deleted_account', async () => {
+    const deleted = await db.deletedAccount.deleteMany({ where: { expiresAt: { lte: now } } });
+    report.deletedAccounts = deleted.count;
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} reservasi username kadaluarsa dihapus.`);
   });
 
   // 5. Story kadaluarsa: hapus media R2 lalu barisnya (dulu hanya baris DB,

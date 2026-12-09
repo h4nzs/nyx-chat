@@ -75,7 +75,7 @@ async function reset() {
   );
   try {
     await prisma.$transaction([
-      prisma.messageStatus.deleteMany(),
+      prisma.receiptBatch.deleteMany(),
       prisma.message.deleteMany(),
       prisma.userHiddenConversation.deleteMany(),
       prisma.conversation.deleteMany(),

@@ -16,6 +16,7 @@
     "backupRestore.spec.ts",
     "panic.spec.ts",
     "story.spec.ts",
+    "receipts.spec.ts",
     "offlineQueue.spec.ts"
   ]
 }

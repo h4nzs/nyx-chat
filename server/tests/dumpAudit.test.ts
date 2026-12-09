@@ -65,8 +65,8 @@ COPY public."Message" (id, "conversationId", "senderId", replied_to_id, "deleteS
 ${MSG}\tconv-1\t\\N\t\t${HASH}
 \\.
 
-COPY public."MessageStatus" (id, "messageId", "userId", status) FROM stdin;
-st-1\t${MSG}\t${HASH}\tREAD
+COPY public."ReceiptBatch" (id, "conversationId", "readerTag", ciphertext) FROM stdin;
+st-1\tconv-1\t${HASH}\topaque-receipt
 \\.
 
 COPY public."UserHiddenConversation" (id, "userId", "conversationId", "tokenHash", "tokenEpoch", "expiresAt") FROM stdin;
@@ -88,7 +88,7 @@ push-1\t${SEAL_MSG}
 
 /** Dump "bocor": regresi D2/D4/D10 mengembalikan identitas apa adanya. */
 const LEAKY_DUMP = CLEAN_DUMP
-  .replace(`st-1\t${MSG}\t${HASH}`, `st-1\t${MSG}\t${ALICE}`)
+  .replace(`st-1\tconv-1\t${HASH}`, `st-1\tconv-1\t${ALICE}`)
   .replace(`m-1\t${SEAL_ALICE}`, `m-1\t${ALICE}`)
   .replace(`${MSG}\tconv-1\t\\N`, `${MSG}\tconv-1\t${BOB}`)
   .replace(`conv-1\t${HASH}`, `conv-1\tplaintext-auth-secret`);
@@ -108,8 +108,8 @@ test('parseCopySections: baca tabel, kolom (tanpa kutip), baris & NULL', () => {
     'Conversation',
     'Device',
     'Message',
-    'MessageStatus',
     'PushSubscription',
+    'ReceiptBatch',
     'Story',
     'User',
     'UserHiddenConversation',
@@ -150,7 +150,7 @@ test('audit dump BOCOR → GAGAL, tepat pada kolom yang bocor', () => {
   assert.deepEqual(failed, [
     'Conversation.authSecret-hashed', // plaintext-auth-secret
     'Message.senderId',               // BOB apa adanya
-    'MessageStatus.userId',           // ALICE apa adanya
+    'ReceiptBatch.readerTag',         // ALICE apa adanya
     'UserHiddenConversation.userId',  // ALICE apa adanya
   ]);
 });
@@ -168,7 +168,7 @@ test('parseCopySections: tabel KOSONG tidak menelan tabel berikutnya', () => {
   const dump = `COPY public."Empty" (id) FROM stdin;
 \\.
 
-COPY public."MessageStatus" (id, "userId") FROM stdin;
+COPY public."ReceiptBatch" (id, "readerTag") FROM stdin;
 st-1\t${ALICE}
 \\.
 
@@ -182,11 +182,11 @@ u-1
   const sections = parseCopySections(dump);
   assert.deepEqual(sections.map((s) => `${s.table}:${s.rows.length}`), [
     'Empty:0',
-    'MessageStatus:1',
+    'ReceiptBatch:1',
     'AlsoEmpty:0',
     'User:1',
   ]);
-  assert.deepEqual(columnValues(sections, 'MessageStatus', 'userId'), [ALICE]);
+  assert.deepEqual(columnValues(sections, 'ReceiptBatch', 'readerTag'), [ALICE]);
 });
 
 test('audit: kebocoran SETELAH tabel kosong tetap ditangkap', () => {
@@ -228,7 +228,7 @@ test('audit parse gagal → finding dump-parseable GAGAL (bukan diam-diam lolos)
 
 test('leakedSecrets: hanya nilai yang cocok, tanpa duplikasi palsu', () => {
   const sections = parseCopySections(LEAKY_DUMP);
-  assert.deepEqual(leakedSecrets(sections, 'MessageStatus', 'userId', [ALICE, BOB]), [ALICE]);
+  assert.deepEqual(leakedSecrets(sections, 'ReceiptBatch', 'readerTag', [ALICE, BOB]), [ALICE]);
   assert.deepEqual(leakedSecrets(sections, 'Story', 'authorTag', [ALICE]), [], 'authorTag ter-seal aman');
   assert.deepEqual(leakedSecrets(sections, 'Story', 'authorTag', []), [], 'tanpa rahasia → tidak ada klaim');
 });

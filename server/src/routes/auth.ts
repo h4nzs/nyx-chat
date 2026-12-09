@@ -60,6 +60,7 @@ import { hasHistoryIntent, markHistoryIntent, readHistoryState } from '../utils/
 import { identityKey, identityTag } from '../utils/redisIdentity.js'
 // [docs/30 §30.12 WS-H] Guard burst registrasi (per sumber IP-hash & instalasi).
 import { enforceRegistrationBurst, mayWaiveAttestation } from '../utils/registrationGuard.js'
+import { isUsernameTombstoned } from '../utils/deletedAccount.js'
 // [AUDIT PASS 6 — N6-01] Rencana KICK device-scoped untuk `/logout`.
 import { planDeviceLogoutKick } from '../utils/logoutKick.js'
 // [docs/30 §30.12 WS-H] Attestation yang DITOLAK harus terlihat tanpa membaca log:
@@ -351,6 +352,12 @@ async (req, res, next) => {
       select: { id: true }
     })
     if (existingUser) throw new ApiError(409, 'Username already taken (Hash Collision).')
+
+    // [docs/44 E] Username yang baru dihapus masih direservasi. Hanya blind
+    // index ter-pepper yang disimpan; respons tidak menyebut siapa pemilik lama.
+    if (await isUsernameTombstoned(prisma, pepperedIdentifier(usernameHash))) {
+      throw new ApiError(409, 'USERNAME_RECENTLY_DELETED')
+    }
 
     const passwordHash = await hashPassword(password)
     

@@ -67,20 +67,19 @@ async function makeDb (opts: FakeOpts = {}) {
       },
       async findFirst () { return null; },
     },
-    messageStatus: {
-      async findMany (args: { where: { userId?: { in?: string[] }; message?: { conversationId?: string } } }) {
+    receiptBatch: {
+      async findMany (args: { where: { conversationId?: string; readerTag?: { in?: string[] } } }) {
         calls.receipts += 1;
         const { where } = args;
-        if (where.message?.conversationId !== CONV) return [];
-        const wanted = new Set(where.userId?.in ?? []);
-        const found: Array<{ userId: string }> = [];
+        if (where.conversationId !== CONV) return [];
+        const wanted = new Set(where.readerTag?.in ?? []);
+        const found: Array<{ readerTag: string }> = [];
         for (const userId of opts.receipts ?? []) {
           const tag = conversationScopedTag(CONV, userId);
-          if (wanted.has(tag) && receiptTags.has(tag)) found.push({ userId: tag });
+          if (wanted.has(tag) && receiptTags.has(tag)) found.push({ readerTag: tag });
         }
         return found;
       },
-      async findFirst () { return null; },
     },
     device: {
       async findMany (args: { where: { id?: { in?: string[] } } }) {

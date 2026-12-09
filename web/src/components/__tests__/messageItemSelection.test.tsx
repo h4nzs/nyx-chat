@@ -82,7 +82,6 @@ const message = {
   createdAt: new Date().toISOString(),
   sentAt: new Date().toISOString(),
   status: 'SENT',
-  statuses: [],
   reactions: [],
   optimistic: false,
 } as unknown as Message;

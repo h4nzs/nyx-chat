@@ -322,8 +322,16 @@ export function initSocketListeners() {
     useMessageStore.getState().updateMessage(data.conversationId, data.messageId, { isDeletedLocal: true, content: null });
   });
 
-  transportClient.on('message:status_updated', (data: { conversationId: string; messageId: string; userId: string; status: string }) => {
-    useMessageStore.getState().updateMessageStatus(data.conversationId, data.messageId, data.userId, data.status);
+  // [docs/44 A] Receipts arrive as one encrypted batch. The reader is inside
+  // the ciphertext, so the server never sees who acknowledged which message.
+  // A wrong key or tampered batch is dropped, never retried in a loop.
+  transportClient.on('receipt:batch', (data: { conversationId: string; id: string; ciphertext: string; createdAt: string }) => {
+    if (!data?.conversationId || typeof data.ciphertext !== 'string') return;
+    const isGroup = useConversationStore.getState().conversations
+      .find((conversation) => conversation.id === data.conversationId)?.isGroup === true;
+    void import('@lib/deliveryReceipts')
+      .then((module) => module.applyIncomingReceipt(data, isGroup))
+      .catch((error: unknown) => console.warn('[Receipt] batch ditolak:', error));
   });
 
   // 2. CONVERSATIONS

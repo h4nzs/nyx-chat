@@ -53,7 +53,7 @@ erDiagram
     User ||--o{ Authenticator : authenticators
     User ||--o{ BlockedUser : "blocker / blocked"
     User ||--o{ UserHiddenConversation : "userId (routing-only)"
-    User ||--o{ MessageStatus : "userId / pseudonym"
+    Message ||--o{ ReceiptBatch : "readerTag (opaque)"
     Device ||--|{ PreKeyBundle : owns
     Device ||--o{ OneTimePreKey : holds
     Device ||--o{ RefreshToken : "mints (ipAddress,userAgent)"
@@ -62,13 +62,17 @@ erDiagram
     Conversation ||--o{ Message : contains
     Conversation ||--o{ SessionKey : has
     Conversation ||--o{ UserHiddenConversation : hidden_by
-    Message ||--o{ MessageStatus : statuses
+
 ```
 
 Note: `Message.senderId` is **not** FK (pseudonym for group v2, `NULL` for
-1:1). `MessageStatus.userId` and `UserHiddenConversation.userId` are also not FK to
-`User` in the Prisma schema, but both are filled in **real userId** on the 1:1 path
-(lihat D2).
+1:1). `ReceiptBatch.readerTag` and `UserHiddenConversation.userId` are also not FK
+to `User`; both hold a peppered value, not a raw account id (D2).
+
+[docs/44 A] `MessageStatus` is gone: a receipt is one sealed batch per
+acknowledgement batch, not one row per message and reader. The server sees an
+opaque ciphertext plus a per-conversation tag; it cannot tell which messages a
+reader acknowledged.
 
 | Table | Contents | Can the server read it? |
 |---|---|---|
@@ -81,7 +85,7 @@ Note: `Message.senderId` is **not** FK (pseudonym for group v2, `NULL` for
 | `PushSubscription` | `endpoint`, `p256dh`, `auth`, `deviceId` | Yes — push device identifier |
 | `Conversation` | `isGroup`, `encryptedMetadata`, `authSecret` (SHA-256 token), `groupTokenExpiresAt`, `adminSecretHash`, `lastMessageAt`, `metadata` (JSON tenant) | Hash/timestamp only; native token does not |
 | `Message` | `content` (ciphertext E2EE), `deleteSecret` (plaintext), `senderId` (pseudonym/NULL), `sessionId`, `repliedToId`, `isViewOnce/isViewed`, `createdAt`, `expiresAt` | Ciphertext does not; secret & metadata yes |
-| `MessageStatus` | `userId` (native for 1:1), `status`, `updatedAt` | Yes — readers + reading time |
+| `ReceiptBatch` | `readerTag` (HMAC per conversation), `ciphertext` (sealed message IDs, status, read time), `createdAt`, `expiresAt` | No — the dump sees only opaque bytes and an unlinkable tag; no per-message reader graph |
 | `MessageViewOnceOpen` | `openerTag` (**HMAC per conversation**, not userId), `openedAt` (15 min) | No — the dump only sees "message X opened by anonymous tag"; without pepper tag cannot be linked to account |
 | `MessageViewOnceRecipient` | `recipientTag` (**HMAC per conversation**, not userId), `createdAt` | Cannot be linked to an account without pepper, but **dump looks at the number of destinations per message** (the same metadata the server already has when relaying; only the retention changes) |
 | `UserHiddenConversation` | `userId` (sealed, routing-only), `tokenHash`, `tokenEpoch`, `expiresAt` | Yes — group membership (native token no) |
@@ -99,9 +103,10 @@ masterSeed), kontak (opaque bundle).
 What **can** — here are the dangers, ranked from worst:
 
 1. **Full social graph 1:1 and groups.** Not from `senderId` (already `NULL`/pseudonym),
-   but from the pair `MessageStatus.userId` + `UserHiddenConversation.userId` +
-   `Message.conversationId`. Results: "A and B have a conversation", "C is in group G",
-   plus **who read what message, when**.
+   but from `UserHiddenConversation.userId` + `Message.conversationId`. Results:
+   "A and B have a conversation", "C is in group G". Since [docs/44 A] the dump
+   no longer answers **who read what message, when**: a `ReceiptBatch` is opaque
+   and its tag is unlinkable without the pepper.
 2. **Device & session map.** `Device` (device name, fingerprint, installationId),
    `RefreshToken` (IP-hash, userAgent, rantai rotasi), `PushSubscription`
 (`endpoint` FCM/APNs), `Authenticator`. → one human = N devices, with
@@ -156,9 +161,11 @@ But:
 who, when the message was read) — so the privacy effect = equal before anonymization
 `senderId`. For "real ZK", **1:1 receipt reciprocity must be blinded
 also**, and `UserHiddenConversation.userId` should stop saving the real identity.
-**STATUS: COMPLETE (Tier 1.1 + 1.2 + 1.5).** `MessageStatus.userId` now
-`conversationScopedTag` (HMAC per-conversation — not real userId and **not**
-value from clients); `UserHiddenConversation.userId` is now routing identity
+**STATUS: COMPLETE (Tier 1.1 + 1.2 + 1.5).** Since [docs/44 A] the receipt row
+is a `ReceiptBatch` whose only identity column is `readerTag`
+(`conversationScopedTag`, HMAC per-conversation — not a real userId and **not**
+a value from clients), and its ciphertext carries no reader identity at all
+(docs/44 §44.13 item 3); `UserHiddenConversation.userId` is now routing identity
 **sealed** which is only opened by the server for internal routing. Guards:
 `tests/schemaPrivacy.test.ts` (D2), `tests/routingIdentity.test.ts` (9).
 The remaining residuals are: graph `Conversation` + `Message.conversationId`
@@ -304,7 +311,7 @@ high class traffic analysis (who is active, who replies quickly, which groups ar
 they stop), plus `isGroup` classifies conversations without opening the contents. 8KB
 padding protects **message size on the wire**, not pattern temporal in DB. **STATUS:
 COMPLETE (Tier 2 B1–B5 + residual 2.2/2.4).** `createdAt`/`expiresAt` (15 min cut),
-`MessageStatus.updatedAt` (15 min), `User.lastActiveDay` (day), `Device.lastActiveAt` (15
+`ReceiptBatch.createdAt`/`expiresAt` (15 min), `User.lastActiveDay` (day), `Device.lastActiveAt` (15
 min); move sequence to `Message.seq`; all PKs `cuid()` → `uuid()`; `repliedToId` sealed;
 `OneTimePreKey.createdAt` deleted. `Authenticator.counter` is RETAINED knowingly (WebAuthn
 clone detection) — see §28.9.
@@ -610,7 +617,7 @@ All pepper/keys come from env `NYX_AT_REST_PEPPER` (production: required).
 |---|---|---|
 | 0.2 ✅ | Pepper blind index `usernameHash` | **Landing.** Register stores `HMAC(pepper, argonKlien)`; login/recovery-verify/register-check/user search uses candidate `[ter-pepper, apa adanya]` (`findFirst` + `in`), so client & legacy lines are unchanged. Nonce recovery is keyed by a peppered identifier (Redis also does not load raw identifiers) with a candidate fallback. `isExactHash` accepts 43-char base64url (client Argon2id) **and** 64-hex (server echoed indexed value) so that the echoed invitation link can still be used to search for contacts. `engine.ts` (B2B user) also got peppered. Test: `tests/usernameBlindIndex.test.ts` (5 tests: privacy properties + wiring). |
 | 0.7 ✅ | Presence per-contact | **Landing.** Snapshot `{type:'bulk'}` and broadcast `join`/`leave` now only contain **peers** (users who share the conversation), not the entire contents of `online_users`. Peer derived server from `UserHiddenConversation` (`utils/presencePeers.ts`), **not** client declaration — so no new leak exchange (have client send its contact list = new leak). Disconnect (`handleDisconnect`) uses the same path + `try/catch` so that DB failure does not thwart connection cleanup. Client: store conversation requests a refresh presence after creating a group so new member badges populate immediately; another path follows at the next presence refresh/connect (limitation aware). Tests: `tests/presencePeers.test.ts` (6 tests). |
-| 1.1 ✅ | Blind receipts 1:1 | **Landed.** On the 1:1 path & group v1, `MessageStatus.userId` is now filled with **server-derived opaque tag** (`conversationScopedTag` = `HMAC(pepper, "receipt:<conversationId>:<userId>")`) — not the original userId, and **not** the value from the client (if the client can choose, it can forge a receipt in the name of another user). Tag properties: deterministic per (conversation, user) → upsert/guard TTL remains idempotent; different between conversations → cannot correlate readers across chats; can't be turned over without pepper. Clients: in 1:1 state matching can no longer use identities (the server does not store them) — UI/guard now treats states in 1:1 as belonging to the only peer (`MessageItem` tick + guard receipt, `ChatWindow` `unreadVisible`), while the group pseudonym logic is unchanged. Test: 2 old contracts in `realtimeHandlers.test.ts` updated (behavior did change) + new regression guard. |
+| 1.1 ✅ | Blind receipts 1:1 | **Landed, then superseded by [docs/44 A].** The per-reader row (`MessageStatus.userId` = `conversationScopedTag`, server-derived, never a client value) is gone. A receipt is now one `ReceiptBatch` per acknowledgement keyed by the same peppered `readerTag` (idempotent proof only, unlinkable across conversations without the pepper), and the sealed payload names no reader at all (§44.13 item 3: aggregate tick, not a per-member list). Test: `server/tests/receiptBatches.test.ts`, `web/src/store/__tests__/messageReceiptAggregate.test.ts`. |
 | 1.2 ✅ | `UserHiddenConversation.userId` | **Landing.** The column now contains the **sealed routing identity** (`sealAtRest` = deterministic AEAD, key from pepper), instead of the original userId. The server can still open it for routing (push/sweeper, broadcast profile, peer presence), but the DB dump alone no longer contains the membership list. Sealing is centered on `utils/routingIdentity.ts` (`routingIdentity`, `routingCandidates`, `resolveRoutingUser`, `upsertMembership`, `findMembership`, `deleteMembership`) — all writes pass through the helper (4 sites) and revocation uses `deleteMany` (unique deliveryToken). [2026-10 purge] `routingCandidates` returns **one** sealed value; plaintext & legacy reader candidates removed. Readers included in the adjustment: `messageSweeper`, broadcast profile `users.ts`, `presencePeers`, kick/leave `conversations.ts`. Test: `tests/routingIdentity.test.ts` + 2 old contracts updated |
 
 **1.3/1.4 migration notes (final 2026-10):** after DB reset & no rows
@@ -659,9 +666,9 @@ Bucketing this column immediately breaks the order/scroll-history/clock.
 |---|---|---|
 | B1 ✅ | **Land.** `Conversation.messageSeq` (counter) + `Message.seq` + index `[conversationId, seq(sort: Desc)]`. Atomic increment via Prisma `increment` in transactions (util `utils/messageSequence.ts` → `reserveMessageSeq`), used in 4 create points (REST, WT `chat_message`, SYSTEM fulfilled_key & metadata_updated). Pagination cursor moves to `seq` (`parseMessageCursor` accepts seq **or** ISO date legacy); main sequence `seq`, `createdAt` becomes legacy line tie-break; mapper sends `seq` only >0. The client co-sorts with `seq` (fallback createdAt). Test: `tests/messageSequence.test.ts` (6) | **Backfill of old rows not yet executed** (no Postgres on dev machine) — pre-B1 rows remain seq=0 and sort via createdAt; backfill notes are below |
 | B2 ✅ | **Landing.** The precision send time is sent in plaintext (`sentAt`), not the server field. Send: `store/message.ts` injects `sentAt: Date.now()` into an encrypted JSON object; decrypt: `captureSentAt()` in `messagePipeline.ts` (self-decrypt path + `stripProfileKey`) copies to `Message.sentAt` **then deletes fields** (required — collapse logic `Object.keys(parsed).length === 1`). View uses `sentAt` (bubble, edit window, ChatList, search) with fallback `createdAt`; `sentAt` persist local. Test: `web/src/lib/__tests__/sentAtCapture.test.ts` (5) | Frozen format (`ENCRYPT_DATA`/envelope/padding/opcode) is NOT touched. **Requires E2E verification** real decryption. **[2026-10-16]** `sentAt` local persistence is now **sealed `ENC1:`** (`docs/30` WS-F): ms precision per message no longer plaintext in IndexedDB — ciphertext remains the only form `sentAt` leaving the device |
-| B3 ✅ | **Landed.** `Message.createdAt` was cut by 15 minutes (`messageTimeBucket`) on all create paths (REST, WT chat_message, 2 SYSTEM) and `expiresAt` was **dropped from the same rough time** (otherwise `expiresAt − TTL` leaked createdAt). `Conversation.lastMessageAt` follows the same rough time. The local vault uses precision `sentAt` as the index when present. Test: `tests/temporalBucket.test.ts` | TTL sweeper tolerance ≤1 bucket (15 min). `MessageStatus.updatedAt` is **also** coarsened: `@updatedAt` is removed & its value is written explicitly (`messageTimeBucket()`) in both receipt lines |
+| B3 ✅ | **Landed.** `Message.createdAt` was cut by 15 minutes (`messageTimeBucket`) on all create paths (REST, WT chat_message, 2 SYSTEM) and `expiresAt` was **dropped from the same rough time** (otherwise `expiresAt − TTL` leaked createdAt). `Conversation.lastMessageAt` follows the same rough time. The local vault uses precision `sentAt` as the index when present. Test: `tests/temporalBucket.test.ts` | TTL sweeper tolerance ≤1 bucket (15 min). `ReceiptBatch.createdAt` is **also** coarsened the same way (explicit `messageTimeBucket()`, `expiresAt` derived from it) |
 | B4 ✅ | **Landed.** `User.lastActiveAt` → `lastActiveDay` (bucket **day**, UTC) + index adjusted; written in `user.create` (auth & engine) and `issueTokens` (updateMany no-op if same day) — while also fixing a DMS bug that used to use stale values. `Device.lastActiveAt` is bucketed **15 minutes** (`deviceActivityBucket`) on all write paths, with deterministic tie-break `[{lastActiveAt desc},{createdAt desc}]` on all readers. Util: `utils/temporalBucket.ts`. Test: `tests/temporalBucket.test.ts` (10) | The "newest" device selection is now tied in 1 bucket → tie-break `createdAt`; DMS behavior changed (now actually follows activity) |
-| B5 ✅ | **Landing.** `Message.id` → `@default(uuid())` (non-time-ordered); The old id `cuid()` remains valid (opaque to clients). Explicit id SYSTEM metadata `msg_sys_meta_<Date.now()>_…` replaced `sys_meta_<randomUUID>`. Guard at `tests/temporalBucket.test.ts`. **Completed for ALL default PK models**: User, Conversation, Device, Tenant, MessageStatus, SessionKey, RefreshToken, PushSubscription, OneTimePreKey, UserHiddenConversation, BlockedUser are all `@default(uuid())` — no `cuid()` left in the schema (D11). Validator `keys.ts` (formerly `.cuid()`) relaxed so that old (cuid) & new (uuid) users both pass | `Authenticator.id` is indeed an explicit PK (not a random id) |
+| B5 ✅ | **Landing.** `Message.id` → `@default(uuid())` (non-time-ordered); The old id `cuid()` remains valid (opaque to clients). Explicit id SYSTEM metadata `msg_sys_meta_<Date.now()>_…` replaced `sys_meta_<randomUUID>`. Guard at `tests/temporalBucket.test.ts`. **Completed for ALL default PK models**: User, Conversation, Device, Tenant, SessionKey, RefreshToken, PushSubscription, OneTimePreKey, UserHiddenConversation, BlockedUser are all `@default(uuid())` — no `cuid()` left in the schema (D11). Validator `keys.ts` (formerly `.cuid()`) relaxed so that old (cuid) & new (uuid) users both pass | `Authenticator.id` is indeed an explicit PK (not a random id) |
 
 **Migration note B1 (backfill `seq`):** row `Message` that existed before migration
 has `seq = 0`. Order & pagination remains correct via tie-break `createdAt`,

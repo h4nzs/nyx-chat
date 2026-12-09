@@ -1,5 +1,5 @@
 import { useEffect, useState, memo, lazy, Suspense } from "react";
-import { Message, MessageStatus } from "@store/conversation";
+import { Message } from "@store/conversation";
 import { useAuthStore } from "@store/auth";
 import { FiClock, FiEyeOff, FiCamera, FiVideo, FiMic, FiEye, FiVolumeX } from "react-icons/fi";
 import LinkPreviewCard from "./LinkPreviewCard";

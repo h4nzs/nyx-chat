@@ -8,8 +8,8 @@
  * Yang dikunci di sini adalah bentuk DATA produksi, bukan fake yang
  * "seharusnya": percakapan 1:1 tidak punya baris `UserHiddenConversation`
  * (klien tidak mengirim `targetDeliveryTokens` untuk 1:1), jadi bukti harus
- * datang dari receipt (`MessageStatus` bertag opaque) atau session key
- * perangkat. Tanpa itu, typing dan pemulihan session key 1:1 mati.
+ * datang dari a receipt batch (`ReceiptBatch.readerTag`, docs/44 A) or a
+ * device session key. Without either, typing and 1:1 session-key recovery die.
  */
 
 import { test } from 'node:test';
@@ -80,13 +80,13 @@ async function makeDb (opts: FakeOptions = {}) {
         return candidates.filter((candidate) => sealed.has(candidate)).map((userId) => ({ userId }));
       },
     },
-    messageStatus: {
+    receiptBatch: {
       async findFirst (args) {
         calls.receipt += 1;
-        const where = args.where as { userId?: string; message?: { conversationId?: string } };
-        // Receipt WAJIB ter-scope ke pesan di percakapan yang dimaksud.
-        if (where.message?.conversationId !== conversationId) return null;
-        return typeof where.userId === 'string' && receiptTags.has(where.userId) ? { id: 'receipt' } : null;
+        const where = args.where as { readerTag?: string; conversationId?: string };
+        // [docs/44 A] A receipt batch is scoped to its conversation.
+        if (where.conversationId !== conversationId) return null;
+        return typeof where.readerTag === 'string' && receiptTags.has(where.readerTag) ? { id: 'receipt' } : null;
       },
     },
     sessionKey: {
@@ -243,14 +243,14 @@ async function makeReadableDb (opts: {
           .map(([conv]) => ({ conversationId: conv }));
       },
     },
-    messageStatus: {
+    receiptBatch: {
       async findMany (args) {
-        const allowed = new Set(args.where.message.conversationId.in);
-        const rows: Array<{ message: { conversationId: string } }> = [];
+        const allowed = new Set(args.where.conversationId.in);
+        const rows: Array<{ conversationId: string }> = [];
         for (const [conv, tags] of receiptTags) {
           if (!allowed.has(conv)) continue;
-          if (args.where.userId.in.some((tag) => tags.has(tag))) {
-            rows.push({ message: { conversationId: conv } });
+          if (args.where.readerTag.in.some((tag) => tags.has(tag))) {
+            rows.push({ conversationId: conv });
           }
         }
         return rows;

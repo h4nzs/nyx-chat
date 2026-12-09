@@ -49,11 +49,11 @@ const MAX_KEY_B64 = 8192
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
 export interface SessionKeyRelayGuardDb extends ConversationMembershipLookup {
-  messageStatus: {
+  receiptBatch: {
     findMany(args: {
       where: Record<string, unknown>
-      select: { userId?: boolean }
-    }): Promise<Array<{ userId?: string }>>
+      select: { readerTag?: boolean }
+    }): Promise<Array<{ readerTag?: string }>>
   }
   device: {
     findMany(args: {
@@ -162,15 +162,17 @@ async function provenParticipants(
   const remaining = wanted.filter((id) => !members.has(id))
   if (remaining.length === 0) return members
 
-  const receipts = await db.messageStatus.findMany({
+  // [docs/44 A] Receipt proof is now an opaque ReceiptBatch row: readerTag is
+  // the same per-conversation peppered tag, never a raw userId.
+  const receipts = await db.receiptBatch.findMany({
     where: {
-      userId: { in: remaining.map((id) => conversationScopedTag(conversationId, id)) },
-      message: { conversationId },
+      conversationId,
+      readerTag: { in: remaining.map((id) => conversationScopedTag(conversationId, id)) },
     },
-    select: { userId: true },
-  }).catch(() => [] as Array<{ userId?: string }>)
+    select: { readerTag: true },
+  }).catch(() => [] as Array<{ readerTag?: string }>)
 
-  const tags = new Set(receipts.map((row) => row.userId).filter((tag): tag is string => typeof tag === 'string'))
+  const tags = new Set(receipts.map((row) => row.readerTag).filter((tag): tag is string => typeof tag === 'string'))
   for (const userId of remaining) {
     if (tags.has(conversationScopedTag(conversationId, userId))) members.add(userId)
   }

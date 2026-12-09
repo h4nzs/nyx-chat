@@ -8,7 +8,7 @@
  *   - tombstone tetap ikut (supaya "dihapus" tidak menghidupkan pesan di
  *     perangkat baru),
  *   - `seq`/`createdAt` dipertahankan (kursor paginasi server),
- *   - `statuses` dikosongkan (impor tidak boleh mengirim centang baca palsu).
+ *   - `receipt` dikosongkan (impor tidak boleh mengirim centang baca palsu).
  *
  * Dexie, crypto worker, dan lapis at-rest di-stub — konvensi repo; yang diuji
  * adalah logika proyeksi, bukan IndexedDB atau primitif kripto.
@@ -30,7 +30,7 @@ type Row = {
   expiresAt?: number | null;
   isViewOnce?: boolean;
   isDeletedLocal?: boolean;
-  statuses?: string | null;
+  receipt?: string | null;
 };
 
 const rows: Row[] = [
@@ -43,9 +43,7 @@ const rows: Row[] = [
     senderName: 'VAULT:' + Buffer.from('Alice', 'utf8').toString('base64'),
     seq: 42,
     expiresAt: NOW + 60 * 60 * 1000,
-    statuses: B64(
-      JSON.stringify([{ userId: 'peer-a', status: 'READ', messageId: 'm-plain' }])
-    ),
+    receipt: B64(JSON.stringify('READ')),
   },
   {
     id: 'm-expired',
@@ -232,7 +230,7 @@ describe('arsip riwayat: proyeksi pesan', () => {
     expect(plain?.seq).toBe(42);
     expect(plain?.createdAt).toBe(new Date(NOW - 60_000).toISOString());
     // Centang baca tidak ikut: impor tidak boleh mengirim receipt palsu.
-    expect(plain?.statuses).toBeUndefined();
+    expect(plain?.receipt).toBeUndefined();
   });
 
   it('membuang pesan timer kedaluwarsa, view-once, dan waiting_for_key', async () => {

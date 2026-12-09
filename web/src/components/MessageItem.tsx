@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import type { Message, Conversation, Participant, MessageStatus } from "@store/conversation";
+import type { Message, Conversation, Participant } from "@store/conversation";
 import { useAuthStore } from "@store/auth";
 import { useMessageInputStore } from "@store/messageInput";
 import { transportClient, } from '@lib/transportClient';
@@ -21,7 +21,7 @@ import DefaultAvatar from '@/components/ui/DefaultAvatar';
 import { useTranslation } from "react-i18next";
 import { resolvePseudonymToUserId } from '@lib/groupPseudonyms';
 
-const MessageStatusIcon = ({ message, participants, isGroup }: { message: Message; participants: Participant[]; isGroup: boolean }) => {
+const MessageStatusIcon = ({ message }: { message: Message }) => {
   const meId = useAuthStore((s) => s.user?.id);
   const retrySendMessage = useMessageInputStore(s => s.retrySendMessage);
   const { t } = useTranslation('chat');
@@ -45,27 +45,14 @@ const MessageStatusIcon = ({ message, participants, isGroup }: { message: Messag
      return <FiClock size={14} className="text-text-secondary opacity-70" />;
   }
 
-  const otherParticipants = participants.filter((p: Participant) => p.id !== meId) || [];
-  if (otherParticipants.length === 0) return <FaCheck size={14} className="text-text-secondary" />;
-  
-  const statuses = message.statuses || [];
-  // [T3a] Status pembaca grup v2 tersimpan dengan pseudonym — samakan dengan
-  // participant via peta metadata (resolvePseudonymToUserId).
-  // [docs/28 Tier 1.1 — D2] Di 1:1, server tidak lagi menyimpan identitas
-  // pembaca (tag opaque per-percakapan) — pembacanya pasti satu-satunya peer,
-  // jadi cukup cocokkan status-nya (tanpa mencoba menyamakan id).
-  const statusMatches = (p: Participant, st: 'READ' | 'DELIVERED') =>
-    isGroup
-      ? statuses.some((s: MessageStatus) =>
-          (s.userId === p.id || resolvePseudonymToUserId(message.conversationId, s.userId) === p.id) && s.status === st
-        )
-      : statuses.some((s: MessageStatus) => s.status === st);
-  const isReadAll = otherParticipants.every((p: Participant) => statusMatches(p, 'READ'));
-  if (isReadAll) return <FaCheckDouble size={14} className="text-blue-500" />;
-  
-  const isDeliveredAll = otherParticipants.every((p: Participant) => statusMatches(p, 'DELIVERED'));
-  if (isDeliveredAll) return <FaCheckDouble size={14} className="text-text-secondary" />;
-  
+  // [docs/44 A + §44.13 item 3] Aggregate receipt: one state per message, never
+  // a per-member list. Every group member can open the shared group key, so a
+  // member list would show each member who else read what. A double grey check
+  // means "at least one recipient got it", a blue one "at least one read it"
+  // (the Signal model).
+  if (message.receipt === 'READ') return <FaCheckDouble size={14} className="text-blue-500" />;
+  if (message.receipt === 'DELIVERED') return <FaCheckDouble size={14} className="text-text-secondary" />;
+
   return <FaCheck size={14} className="text-text-secondary" />;
 };
 
@@ -142,30 +129,34 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) {
         onVisibilityChange?.(message.id, true);
-        // [T3a] Pembaca grup v2 dikenali via pseudonym (bukan userId akun).
-        Promise.all([
-          import('@utils/crypto').then(({ getMyPseudonym }) => getMyPseudonym(message.conversationId)),
-          // [26.10.5] Ephemeral receipts: jitter acak 0-45s untuk grup Maximum
-          // (scheduleEphemeralReceipt mengirim langsung bila delay = 0 atau
-          // percakapan tidak ephemeral — caller tak perlu tahu bedanya).
-          import('@lib/groupPseudonyms').then(({ isEphemeralReceipts, scheduleEphemeralReceipt, RECEIPT_JITTER_MAX_MS }) => ({
-            isEphemeral: isEphemeralReceipts(message.conversationId),
-            jitter: scheduleEphemeralReceipt,
-            maxJitter: RECEIPT_JITTER_MAX_MS,
-          })),
-        ]).then(([readerPseudonym, receiptCfg]) => {
-          // [docs/28 Tier 1.1 — D2] 1:1: receipt saya tersimpan sebagai tag
-          // opaque (bukan userId), dan pembacanya hanya bisa saya — jadi status
-          // READ apa pun di sini adalah milik saya.
-          const isMyRead = (s: MessageStatus) =>
-            s.status === 'READ' &&
-            (!isGroup || s.userId === meId || (!!meId && resolvePseudonymToUserId(message.conversationId, s.userId) === meId));
-          const alreadyRead = message.statuses?.some(isMyRead);
-          if (!alreadyRead) {
-            const sendRead = () => transportClient.sendEvent('message:mark_as_read', { messageId: message.id, conversationId: message.conversationId, targetRecipient: message.senderId, readerPseudonym });
-            if (receiptCfg.isEphemeral) receiptCfg.jitter(message.conversationId, receiptCfg.maxJitter, sendRead);
-            else sendRead();
-          }
+        // [26.10.5] Ephemeral receipts: jitter acak 0-45s untuk grup Maximum
+        // (scheduleEphemeralReceipt mengirim langsung bila delay = 0 atau
+        // percakapan tidak ephemeral — caller tak perlu tahu bedanya).
+        import('@lib/groupPseudonyms').then(({ isEphemeralReceipts, scheduleEphemeralReceipt, RECEIPT_JITTER_MAX_MS }) => ({
+          isEphemeral: isEphemeralReceipts(message.conversationId),
+          jitter: scheduleEphemeralReceipt,
+          maxJitter: RECEIPT_JITTER_MAX_MS,
+        })).then((receiptCfg) => {
+          // [docs/44 A] `READ` here means I already acknowledged this bubble in
+          // this session (the aggregate batch applied it locally).
+          if (message.receipt === 'READ') return;
+          // [docs/44 A] READ is one encrypted receipt batch. The wire target is
+          // a real account id: group v2 senders are pseudonyms, so resolve it
+          // through the local metadata map first.
+          const targetSenderId = resolvePseudonymToUserId(message.conversationId, message.senderId) ?? message.senderId;
+          if (!targetSenderId) return;
+          const sendRead = () => {
+            void import('@lib/deliveryReceipts')
+              .then(({ sendReadReceipt }) => sendReadReceipt(
+                message.conversationId,
+                { id: message.id, sessionId: message.sessionId ?? null },
+                targetSenderId,
+                isGroup,
+              ))
+              .catch((error: unknown) => console.warn('[Receipt] READ gagal dikirim:', error));
+          };
+          if (receiptCfg.isEphemeral) receiptCfg.jitter(message.conversationId, receiptCfg.maxJitter, sendRead);
+          else sendRead();
         });
         observer.disconnect();
       }
@@ -175,7 +166,7 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
       onVisibilityChange?.(message.id, false);
       observer.disconnect();
     };
-  }, [message.id, message.conversationId, mine, meId, message.statuses, onVisibilityChange]);
+  }, [message.id, message.conversationId, mine, meId, message.receipt, onVisibilityChange, isGroup]);
 
   if (message.type === 'SYSTEM' || message.content?.startsWith('You sent') || message.content?.startsWith('Secure session') || message.content?.startsWith('System')) {
     const getSystemIcon = (text: string) => {
@@ -461,7 +452,7 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
                 isLastInSequence={isLastInSequence}
               />
               <div className="flex-shrink-0 mb-1">
-                  <MessageStatusIcon message={message} participants={participants} isGroup={isGroup} />
+                  <MessageStatusIcon message={message} />
               </div>
               {!isSelectionMode && (
                 <button

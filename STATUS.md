@@ -17,6 +17,7 @@
 - hello-v1
 - spqr-ratchet
 - pq-v2
+- receipt-batches-v1
 
 ## Privacy routes (installed in server/src/app.ts)
 

@@ -121,7 +121,8 @@ export interface DecryptedMessageRecord {
   repliedToId?: string | null;
   repliedTo?: string;
   reactions?: string | null;
-  statuses?: string | null;
+  /** [docs/44 A] Sealed aggregate receipt state (`DELIVERED`/`READ`). */
+  receipt?: string | null;
   autoDelete?: boolean | string;
   /** Bentuk lama; baris baru menyegel presisi di `createdAtSealed`. */
   createdAt: string | Date | null;

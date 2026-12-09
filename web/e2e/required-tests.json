@@ -3,11 +3,15 @@
   "note": "Manifest tes wajib E2E (docs/41 \u00a76.5). Dibaca oleh web/e2e/verify-required-tests.mjs dari report JSON Playwright. Aturannya: `minTotal` = jumlah tes yang harus terkumpul untuk project itu; `mustPass` = tes yang wajib ada DAN benar-benar dijalankan (skip selalu pelanggaran); `allowedSkipReasons` = substring/regex alasan skip yang boleh (skip tanpa alasan atau dengan alasan baru = pelanggaran, jadi skip baru harus lewat PR yang mengubah berkas ini).",
   "projects": {
     "chromium": {
-      "minTotal": 33,
+      "minTotal": 35,
       "mustPass": [
         {
           "file": "story.spec.ts",
           "title": "Story \u203a posting, penerima kunci, tanpa kunci, blokir, expiry"
+        },
+        {
+          "file": "receipts.spec.ts",
+          "title": "Encrypted receipt batches (docs/44 A) \u203a group receipts are opaque, participant-gated, and fetched offline"
         },
         {
           "file": "offlineQueue.spec.ts",
@@ -95,11 +99,15 @@
       ]
     },
     "chrome": {
-      "minTotal": 33,
+      "minTotal": 35,
       "mustPass": [
         {
           "file": "story.spec.ts",
           "title": "Story \u203a posting, penerima kunci, tanpa kunci, blokir, expiry"
+        },
+        {
+          "file": "receipts.spec.ts",
+          "title": "Encrypted receipt batches (docs/44 A) \u203a group receipts are opaque, participant-gated, and fetched offline"
         },
         {
           "file": "offlineQueue.spec.ts",

@@ -25,6 +25,9 @@ model User {
   shareId          String? @unique
   passwordHash     String
   encryptedProfile String? @db.Text
+  // [docs/44 F] Monotonic anti-rollback version. Incremented atomically only
+  // when encryptedProfile changes; clients reject a lower version.
+  profileVersion   Int     @default(0)
 
   hasCompletedOnboarding Boolean          @default(false)
   isVerified             Boolean          @default(false) // WebAuthn / Trust Tier status
@@ -290,7 +293,6 @@ model Message {
   // `Conversation.messageSeq`). 0 = baris legacy/backfill belum jalan.
   seq                 Int             @default(0)
   createdAt           DateTime        @default(now())
-  statuses            MessageStatus[]
   // [AUDIT PASS 2 residual — view-once grup] Pembukaan per penerima.
   viewOnceOpens       MessageViewOnceOpen[]
   // [PASS-2 residual lanjutan — view-once penerima] Daftar TUJUAN pesan ini
@@ -318,34 +320,28 @@ model Message {
   @@index([expiresAt]) // Message Sweeper: filter expiresAt <= now setiap menit
 }
 
-enum DeliveryStatus {
-  SENT
-  DELIVERED
-  READ
-}
+// [docs/44 A] Encrypted receipt batch. One row per acknowledgement batch, not
+// one row per message and reader, so a 500-member group no longer fans out one
+// row per message. `ciphertext` is sealed with the conversation key (group key,
+// or the 1:1 message session key) and holds the message IDs, status, read time
+// and reader pseudonym. The server therefore knows that some participant
+// acknowledged in a conversation, but not which messages or which reader.
+//
+// `readerTag` = conversationScopedTag(conversationId, userId): a peppered blind
+// index, never a raw user or device id, and different per conversation.
+model ReceiptBatch {
+  id             String   @id @default(uuid())
+  conversationId String
+  readerTag      String
+  // base64url XChaCha envelope; see utils/receiptBatches.ts for shape checks.
+  ciphertext     String   @db.Text
+  // Bucketed in routes/messages.ts (messageTimeBucket); `expiresAt` is derived
+  // from it (createdAt + 14 days), same as Message.
+  createdAt      DateTime
+  expiresAt      DateTime
 
-model MessageStatus {
-  id        String         @id @default(uuid())
-  message   Message        @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  messageId String
-  // [T3a + docs/28 Tier 1.1 — D2] Bukan FK ke User. Grup v2 menyimpan
-  // PSEUDONYM dari klien (opaque, unlinkable). 1:1 & grup v1 menyimpan
-  // `conversationScopedTag` (HMAC per-conversation, lihat utils/atRestSecrets.ts)
-  // — userId asli TIDAK pernah persist, sehingga dump DB tidak bisa
-  // merekonstruksi "siapa membaca pesan apa".
-  userId    String
-  status    DeliveryStatus @default(SENT)
-  // [docs/28 Tier 2 — B3] coarse (dipotong 15 mnt). `@updatedAt` dihapus karena
-  // Prisma akan menimpa dengan waktu presisi; nilai ditulis EKSPLISIT oleh kedua
-  // jalur receipt (realtimeHandlers) via messageTimeBucket().
-  updatedAt DateTime
-
-  @@unique([messageId, userId])
-  // [C6] Prefix unik `(messageId, userId)` sudah melayani lookup per messageId;
-  // `status` low-cardinality dan tidak pernah difilter sendiri. `(userId,status)`
-  // tetap ada karena prefix `userId` dipakai bukti peserta (`messageStatus.findMany`).
-  @@index([userId, status])
-  @@index([updatedAt])
+  @@index([conversationId, createdAt])
+  @@index([expiresAt])
 }
 
 // [AUDIT PASS 2 residual — view-once di grup] Sebelumnya anggota pertama yang
@@ -529,6 +525,17 @@ model UploadedObject {
   @@index([deleteAt])
 }
 
+// [docs/44 E] Reserved username after account deletion. Only the peppered
+// blind index is stored: no userId, profile, or deletion reason. A live row
+// blocks re-registration for the retention window, then cleanup removes it.
+model DeletedAccount {
+  usernameHash String   @id
+  deletedAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@index([expiresAt])
+}
+
 // [AUDIT laporan] Detail laporan abuse/bug disimpan TER-SEAL di server.
 // Discord hanya menerima id opaque + jenis + waktu; pemetaan identitas tidak
 // pernah keluar ke pihak ketiga. Operator membuka detail lewat endpoint admin.
@@ -540,8 +547,11 @@ model Report {
   titleSealed    String?    @db.Text
   detailsSealed  String     @db.Text
   createdAt      DateTime   @default(now())
+  // [docs/44 D] Retensi laporan; detail ter-seal tetap utuh sampai tenggat.
+  expiresAt      DateTime
 
   @@index([createdAt])
+  @@index([expiresAt])
   @@index([reporterSealed])
   @@index([reportedSealed])
 }

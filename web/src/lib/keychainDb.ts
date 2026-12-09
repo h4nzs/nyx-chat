@@ -732,6 +732,24 @@ export async function getSessionKey(
   return (await keys.get(`${KEY_PREFIX.session}${storageKey}`)) ?? null;
 }
 
+/**
+ * [docs/44 A] Every session key for one conversation. Receipt batches do not
+ * carry a session hint (that would add a server-side link), so a reader tries
+ * each key until one opens the batch.
+ */
+export async function listSessionKeys(
+  conversationId: string
+): Promise<Array<{ sessionId: string; key: Uint8Array }>> {
+  const prefix = `${KEY_PREFIX.session}${conversationId}_`;
+  const keys = await sqliteKeys();
+  const rows: Array<{ sessionId: string; key: Uint8Array }> = [];
+  for (const name of await keys.keys(prefix)) {
+    const key = await keys.get(name);
+    if (key) rows.push({ sessionId: name.slice(prefix.length), key });
+  }
+  return rows;
+}
+
 export async function getLatestSessionKey(
   conversationId: string
 ): Promise<{ sessionId: string; key: Uint8Array } | null> {

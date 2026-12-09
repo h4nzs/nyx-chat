@@ -20,10 +20,10 @@
  *
  *   1. baris keanggotaan `UserHiddenConversation` (userId ter-seal) — anggota
  *      grup era token-first, juga penerima pesan grup yang membawa token;
- *   2. receipt `MessageStatus` — kolom `userId`-nya tag opaque turunan server
- *      (`conversationScopedTag(conversationId, userId)`), jadi server bisa
- *      memeriksa keanggotaan tanpa menyimpan userId:
- *      `where: { userId: tag, message: { conversationId } }`;
+ *   2. a `ReceiptBatch` row (docs/44 A) — `readerTag` is the server-derived
+ *      opaque tag (`conversationScopedTag(conversationId, userId)`), so
+ *      membership can be checked without storing a raw userId:
+ *      `where: { conversationId, readerTag }`;
  *   3. `SessionKey` milik perangkat user itu pada percakapan tersebut
  *      (`where: { conversationId, device: { userId } }`) — ini yang membuat
  *      pemulihan kunci 1:1 bekerja walau penerima belum pernah mengirim receipt
@@ -55,7 +55,7 @@ export interface ParticipantRowLookup {
 }
 
 export interface ConversationParticipantDb extends ConversationMembershipLookup {
-  messageStatus: ParticipantRowLookup
+  receiptBatch: ParticipantRowLookup
   sessionKey: ParticipantRowLookup
 }
 
@@ -89,11 +89,11 @@ export interface ReadableConversationsDb {
       select: { conversationId: boolean }
     }): Promise<Array<{ conversationId: string }>>
   }
-  messageStatus: {
+  receiptBatch: {
     findMany(args: {
-      where: { userId: { in: string[] }; message: { conversationId: { in: string[] } } }
-      select: { message: { select: { conversationId: boolean } } }
-    }): Promise<Array<{ message?: { conversationId?: string } }>>
+      where: { conversationId: { in: string[] }; readerTag: { in: string[] } }
+      select: { conversationId?: boolean }
+    }): Promise<Array<{ conversationId?: string }>>
   }
   conversation: {
     findMany(args: {
@@ -130,10 +130,10 @@ async function proveParticipant(
   const membership = await filterConversationMembers(db, conversationId, [userId])
   if (membership.length > 0) return true
 
-  // 2. Receipt milik user ini di percakapan tersebut (tag opaque server).
+  // 2. A receipt batch from this user in this conversation (opaque server tag).
   const tag = conversationScopedTag(conversationId, userId)
-  const receipt = await db.messageStatus
-    .findFirst({ where: { userId: tag, message: { conversationId } }, select: { id: true } })
+  const receipt = await db.receiptBatch
+    .findFirst({ where: { conversationId, readerTag: tag }, select: { id: true } })
   if (receipt !== null) return true
 
   // 3. Session key perangkat user ini pada percakapan tersebut.
@@ -307,13 +307,12 @@ export async function filterReadableConversations(
 
   if (remaining.length > 0) {
     const tags = remaining.map((conversationId) => conversationScopedTag(conversationId, userId))
-    const receipts = await db.messageStatus.findMany({
-      where: { userId: { in: tags }, message: { conversationId: { in: remaining } } },
-      select: { message: { select: { conversationId: true } } },
-    }).catch(() => [] as Array<{ message?: { conversationId?: string } }>)
+    const receipts = await db.receiptBatch.findMany({
+      where: { conversationId: { in: remaining }, readerTag: { in: tags } },
+      select: { conversationId: true },
+    }).catch(() => [] as Array<{ conversationId?: string }>)
     for (const receipt of receipts) {
-      const conversationId = receipt.message?.conversationId
-      if (typeof conversationId === 'string') allowed.add(conversationId)
+      if (typeof receipt.conversationId === 'string') allowed.add(receipt.conversationId)
     }
   }
 

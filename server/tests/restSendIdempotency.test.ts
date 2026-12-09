@@ -35,7 +35,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
   // Fake hanya di method yang disentuh jalur POST tanpa targetRecipients.
   const conversation = prisma.conversation as unknown as Record<string, unknown>
   const hidden = prisma.userHiddenConversation as unknown as Record<string, unknown>
-  const status = prisma.messageStatus as unknown as Record<string, unknown>
+  const receipt = prisma.receiptBatch as unknown as Record<string, unknown>
   const message = prisma.message as unknown as Record<string, unknown>
   const user = prisma.user as unknown as Record<string, unknown>
   const db = prisma as unknown as Record<string, unknown>
@@ -44,7 +44,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
   const originals = {
     conversationFindUnique: conversation.findUnique,
     hiddenFindMany: hidden.findMany,
-    statusFindFirst: status.findFirst,
+    receiptFindFirst: receipt.findFirst,
     messageFindUnique: message.findUnique,
     userFindUnique: user.findUnique,
     transaction: db.$transaction,
@@ -76,7 +76,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
 
   conversation.findUnique = async () => ({ id: CONVERSATION_ID, isGroup: false, groupEpoch: 0 })
   hidden.findMany = async () => []
-  status.findFirst = async () => ({ id: 'receipt-proof' })
+  receipt.findFirst = async () => ({ id: 'receipt-proof' })
   message.findUnique = async ({ where }: { where: { id: string } }) =>
     created.find((row) => row['id'] === where.id) ?? null
   // Gerbang ban: user ini tidak di-ban (fake tidak menyentuh Postgres).
@@ -141,7 +141,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
     )
     conversation.findUnique = originals.conversationFindUnique
     hidden.findMany = originals.hiddenFindMany
-    status.findFirst = originals.statusFindFirst
+    receipt.findFirst = originals.receiptFindFirst
     message.findUnique = originals.messageFindUnique
     user.findUnique = originals.userFindUnique
     db.$transaction = originals.transaction

@@ -12,6 +12,7 @@ import { Router } from 'express'
 import jwt from 'jsonwebtoken'
 import { verifyPassword } from '../utils/password.js'
 import { env } from '../config.js'
+import { deletedAccountExpiry } from '../utils/deletedAccount.js'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 // [docs/35 Fase 4] Pencarian dibatasi per akun + per IP (endpoint enumerasi).
@@ -457,8 +458,19 @@ router.delete('/me', zodValidate({
       // [docs/28 D8/D9]: Story (authorTag) & BlockedUser (blockerTag/blockedTag).
       await purgeSealedUserRows(prisma as unknown as SealedOwnedRowsPrisma, userId)
 
-      // 3. Delete user
-      await prisma.user.delete({ where: { id: userId } })
+      // 3. [docs/44 E] Tombstone + delete must commit together. If the delete
+      // fails, the reservation must roll back with it; otherwise a live account
+      // could lose its username. The tombstone is written only after the R2 purge
+      // above succeeded.
+      const tombstoneExpiry = deletedAccountExpiry(env.deletedAccountRetentionDays)
+      await prisma.$transaction(async (tx) => {
+        await tx.deletedAccount.upsert({
+          where: { usernameHash: user.usernameHash },
+          create: { usernameHash: user.usernameHash, expiresAt: tombstoneExpiry },
+          update: { deletedAt: new Date(), expiresAt: tombstoneExpiry },
+        })
+        await tx.user.delete({ where: { id: userId } })
+      })
       accountDeleted = true
     } finally {
       if (!accountDeleted) {

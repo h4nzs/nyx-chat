@@ -60,7 +60,6 @@ import {
   handleChatMessage,
   handleKeySync,
   handlePresence,
-  handleAck,
   handleWebRtcRelay,
   type RealtimeContext,
 } from '../network/realtimeHandlers.js';
@@ -184,8 +183,8 @@ let downstreamSubRef: typeof redisClient | null = null;
 /**
  * Daftar otoritatif event KEY_SYNC yang diteruskan gateway WSS ke
  * handleKeySync. [PARITY 2026-11-29] Daftar ini sekarang **menutup seluruh**
- * case `handleKeySync` (realtimeHandlers.ts), termasuk batch `messages:mark_*`
- * dan `message:deleted` yang dulu hanya bisa datang dari jalur WT. Tidak ada
+ * case `handleKeySync` (realtimeHandlers.ts), termasuk `message:deleted` yang
+ * dulu hanya bisa datang dari jalur WT. Tidak ada
  * lagi event yang bisa dikirim lewat WT tetapi jatuh ke pintu kosong di WSS;
  * `gatewayParity.test.ts` gagal bila daftar ini menyusut atau handler punya
  * case baru tanpa rute WSS.
@@ -199,11 +198,8 @@ export const WSS_KEYS_SYNC_EVENTS = [
   'group:request_key',
   'group:fulfilled_key',
   'messages:distribute_keys',
-  'message:mark_as_read',
-  'message:mark_read',
-  'messages:mark_as_read',
-  'messages:mark_read',
-  'messages:mark_delivered',
+  // [docs/44 A] `message:mark_*` / `messages:mark_*` are gone: a receipt is a
+  // sealed batch posted over REST, not a realtime status write.
   'message:unsend',
   // [PARITY 2026-11-29] Dulu satu-satunya case handleKeySync yang tidak punya
   // rute WSS (`KNOWN_WT_ONLY`). Klien WSS meng-unsend lewat `message:unsend`,
@@ -228,14 +224,16 @@ export const WSS_KEYS_SYNC_EVENTS = [
  * teks sumber untuk membuktikannya — dan refactor yang setara (mis. memindahkan
  * handler ke tabel) memerahkan test tanpa ada perilaku yang berubah.
  */
+// [docs/44 A] `message:ack_delivered` is no longer an inbound receipt: the
+// outbound ACK opcode still maps to that event for message-send correlation,
+// but a client cannot write a receipt status through it anymore.
 export const WSS_FIXED_EVENTS = [
   'message:send',
-  'message:ack_delivered',
   'presence:update',
   'webrtc:secure_signal',
 ] as const;
 
-export type WssInboundKind = 'chat' | 'ack' | 'presence' | 'webrtc' | 'keysync';
+export type WssInboundKind = 'chat' | 'presence' | 'webrtc' | 'keysync';
 
 export interface WssInboundEntry {
   event: string;
@@ -251,7 +249,6 @@ export interface WssInboundEntry {
 export function wssInboundTable(): WssInboundEntry[] {
   return [
     { event: 'message:send', kind: 'chat' },
-    { event: 'message:ack_delivered', kind: 'ack' },
     { event: 'presence:update', kind: 'presence' },
     { event: 'webrtc:secure_signal', kind: 'webrtc' },
     ...WSS_KEYS_SYNC_EVENTS.map((event): WssInboundEntry => ({ event, kind: 'keysync' })),
@@ -472,12 +469,6 @@ export function attachWssGateway(httpServer: HttpServer): void {
       );
     };
 
-    // --- Inbound: ACK (delivery receipt) --- (limit ada di handleAck)
-    const ackHandler = async (payload: unknown) => {
-      if (!await isActiveDeviceAllowed(userId, deviceId)) return;
-      await handleAck(wsCtx, userId, deviceId, payload as { conversationId: string; messageId: string; targetRecipient?: string });
-    };
-
     // --- Inbound: PRESENCE --- (limit ada di handlePresence)
     const presenceHandler = async (payload: unknown) => {
       if (!await isActiveDeviceAllowed(userId, deviceId)) return;
@@ -527,9 +518,6 @@ export function attachWssGateway(httpServer: HttpServer): void {
       switch (entry.kind) {
         case 'chat':
           guardedOn(entry.event, chatHandler);
-          break;
-        case 'ack':
-          guardedOn(entry.event, ackHandler);
           break;
         case 'presence':
           guardedOn(entry.event, presenceHandler);

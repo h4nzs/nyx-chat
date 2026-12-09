@@ -72,6 +72,7 @@ async function collectSources(): Promise<import('../pir/snapshot.js').PirRecordS
     select: {
       id: true,
       encryptedProfile: true,
+      profileVersion: true,
       isVerified: true,
       hasCompletedOnboarding: true,
       oprfIndex: true,
@@ -85,6 +86,7 @@ async function collectSources(): Promise<import('../pir/snapshot.js').PirRecordS
   return users.map((user) => ({
     id: user.id,
     encryptedProfile: user.encryptedProfile,
+    profileVersion: user.profileVersion,
     isVerified: user.isVerified,
     hasCompletedOnboarding: user.hasCompletedOnboarding,
     oprfIndex: user.oprfIndex,

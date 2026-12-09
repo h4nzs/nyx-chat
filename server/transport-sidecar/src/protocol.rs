@@ -68,14 +68,20 @@ pub fn downstream_user_ids(user_id: &str, user_ids: Option<&[String]>) -> Vec<St
 
 /// Versi protokol transport yang dipahami sidecar ini.
 pub const TRANSPORT_PROTOCOL_VERSION: u32 = 1;
-/// Kapabilitas yang diiklankan sidecar.
+/// Capabilities the sidecar advertises.
 ///
-/// `spqr-ratchet` = saklar tingkat deployment untuk jalur ratchet v2 (braid
-/// SPQR, `docs/33`): relay hanya meneruskan payload opaque, jadi yang
-/// dinyatakan adalah "frame jalur v2 boleh lewat", bukan kemampuan peer mana
-/// pun (bukti kemampuan peer datang in-band lewat `ackV` di payload ter-seal).
-/// Menghapusnya dari daftar = kill switch deployment (semua klien kembali ke v1).
-pub const SERVER_CAPABILITIES: [&str; 3] = ["hello-v1", "spqr-ratchet", "pq-v2"];
+/// `spqr-ratchet` = deployment-level switch for the v2 ratchet path (SPQR
+/// braid, `docs/33`): the relay only forwards opaque payloads, so the flag
+/// states "v2 frames may pass", not any peer capability (peer proof arrives
+/// in-band in the sealed payload). Removing it from the list is the deployment
+/// kill switch.
+///
+/// `receipt-batches-v1` = the API stores and fetches opaque receipt batches
+/// (`docs/44 A`). It must stay identical to `SERVER_CAPABILITIES` in
+/// `packages/shared/src/transport.ts`; the web parity test (web/src/lib/__tests__/transportCapabilities.test.ts)
+/// fails otherwise.
+pub const SERVER_CAPABILITIES: [&str; 4] =
+    ["hello-v1", "spqr-ratchet", "pq-v2", "receipt-batches-v1"];
 pub const HELLO_MAX_CAPS: usize = 32;
 pub const HELLO_MAX_CAP_LENGTH: usize = 64;
 pub const HELLO_MAX_VERSION: u32 = 65535;

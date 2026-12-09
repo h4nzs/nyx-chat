@@ -9,7 +9,7 @@ import { transportClient, emitSessionKeyRequest, fireGhostSync, emitGroupKeyDist
 import { useVerificationStore } from './verification';
 import { useAuthStore, User } from './auth';
 import { asConversationId, asMessageId } from '@nyx/shared';
-import type { ConversationId, UserId, MessageId, MessageStatus, RawServerMessage, Message, Participant, ConversationUi as Conversation, GroupMemberEntry } from '@nyx/shared';
+import type { ConversationId, UserId, MessageId, MessageReceipt, RawServerMessage, Message, Participant, ConversationUi as Conversation, GroupMemberEntry } from '@nyx/shared';
 import { asUserId, parseGroupMembers, getParticipantUserId } from '@nyx/shared';
 // Removed all crypto imports
 import toast from 'react-hot-toast';
@@ -27,7 +27,7 @@ import { isPreviewableMessage, pickPreviewLastMessage, withPreview } from '@util
 import i18n from '../i18n';
 import { apiErrorTranslator, formatApiError, hasApiErrorDetail } from '@lib/apiErrorText';
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice';
-export type { MessageStatus, RawServerMessage, Message, Participant, Conversation };
+export type { MessageReceipt, RawServerMessage, Message, Participant, Conversation };
 
 /**
  * [2026-10-27] Pesan error dari server adalah **kode mesin** (`TOKEN_STALE`,

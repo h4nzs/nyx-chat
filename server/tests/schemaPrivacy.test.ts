@@ -10,7 +10,7 @@
  * mewakili satu temuan di docs/28-db-dump-threat-model.md:
  *
  *   D1  kunci privat issuer grup TIDAK di DB        (server/api/config)
- *   D2  identitas tidak persist di MessageStatus / UserHiddenConversation
+ *   D2  receipts and membership never persist a raw identity
  *   D3  authSecret & deleteSecret disimpan sebagai hash
  *   D5  tidak ada ipAddress/userAgent per sesi
  *   D6  blind index username ter-pepper
@@ -43,21 +43,20 @@ function modelBody(schema: string, model: string): string {
   return match[1]!;
 }
 
-test('D2: identitas asli tidak dipersist di MessageStatus maupun UserHiddenConversation', () => {
+test('D2: receipts and membership never persist a raw identity', () => {
   const handlers = read('../src/network/realtimeHandlers.ts');
+  const routes = read('../src/routes/messages.ts');
   const schema = read('../prisma/schema.prisma');
 
-  // Receipt: tag opaque turunan server untuk 1:1/grup v1, pseudonym untuk grup v2.
-  // [PASS-2 residual] Pemakaian ketiga: `MessageViewOnceOpen.openerTag` pada
-  // `message:view_once_opened` — mencatat pembukaan per penerima tanpa userId.
-  assert.equal(
-    (handlers.match(/conversationScopedTag\(conversationId, userId\)/g) || []).length,
-    3,
-    'dua jalur receipt + tag pembuka view-once memakai tag opaque'
-  );
-  // [PASS-2 REG-1] Jalur view-once memakai bukti peserta dari server; tag
-  // penerima dihitung di utils/conversationParticipants.ts (tidak menyimpan
-  // userId asli), bukan dari `targetRecipient === userId` klien.
+  // [docs/44 A] A receipt batch stores only the peppered reader tag; the route
+  // derives it from the authenticated user and never accepts it from the body.
+  assert.match(routes, /readerTag: conversationScopedTag\(conversationId, req\.user\.id\)/, 'receipt reader tag is server-derived');
+  assert.doesNotMatch(routes, /readerTag:\s*body\./, 'client cannot choose the reader tag');
+  assert.doesNotMatch(schema, /model MessageStatus/, 'per-message receipt rows are gone');
+
+  // [PASS-2 residual] View-once still records its opener as an opaque tag.
+  assert.match(handlers, /conversationScopedTag\(conversationId, userId\)/, 'view-once opener tag stays opaque');
+  // [PASS-2 REG-1] Bukti peserta diturunkan server, bukan dari klien.
   assert.match(handlers, /isConversationParticipant\(/, 'view-once memakai bukti peserta per percakapan');
   assert.doesNotMatch(handlers, /persistedReaderId\s*=\s*[^;]*:\s*userId\b/, 'tidak ada fallback userId asli');
 

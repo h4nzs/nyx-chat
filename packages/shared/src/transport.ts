@@ -36,6 +36,8 @@ export const CLIENT_CAPABILITIES = {
   SPQR_RATCHET: 'spqr-ratchet',
   /** Kesiapan migrasi crypto PQ v2 (bundle/X3DH/sealed-box KEM). */
   PQ_V2: 'pq-v2',
+  /** [docs/44 A] Client writes encrypted receipt batches instead of status events. */
+  RECEIPT_BATCHES: 'receipt-batches-v1',
   // Catatan: TIDAK ADA kapabilitas multi-device. NYX memilih satu perangkat
   // aktif per akun sebagai properti keamanan (docs/30 §30.6/§30.18), jadi
   // kapabilitas untuk fitur itu sengaja tidak pernah dideklarasikan —
@@ -68,6 +70,10 @@ export const SERVER_CAPABILITIES: readonly string[] = [
   CLIENT_CAPABILITIES.HELLO_V1,
   CLIENT_CAPABILITIES.SPQR_RATCHET,
   CLIENT_CAPABILITIES.PQ_V2,
+  // [docs/44 A] The server stores and fetches opaque receipt batches. The web
+  // client and server ship in one release, so the client does not need a
+  // fallback path; the flag lets other clients detect the API shape.
+  CLIENT_CAPABILITIES.RECEIPT_BATCHES,
 ];
 
 export interface TransportHello {

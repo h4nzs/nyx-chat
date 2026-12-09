@@ -150,7 +150,7 @@ async function seedDevice(device: DrillDevice, fixture: Fixture): Promise<void> 
     createdAt: null,
     createdAtSealed: sealed(message.createdAt),
     reactions: sealed('[]'),
-    statuses: sealed('{}'),
+    receipt: sealed('"READ"'),
     autoDeleteSecs: sealed('0'),
   }));
   await device.messages.bulkPut(messages);

@@ -434,8 +434,8 @@ export async function openAtRest(sealed: string | null | undefined): Promise<str
  * [docs/28 Tier 1.1 — D2] Tag pembaca receipt (READ/DELIVERED) untuk percakapan
  * 1:1 yang tidak punya pseudonym klien.
  *
- * Sebelumnya `MessageStatus.userId` menyimpan **userId asli** di jalur ini —
- * jadi dump DB masih merekonstruksi edge "A↔B" meski `Message.senderId` sudah
+ * Previously the per-recipient receipt row stored a **raw userId** here, so a
+ * dump reconstructed the "A↔B" edge even though `Message.senderId` was
  * di-NULL-kan (sealed sender). Sekarang kolom itu diisi tag opaque:
  *   - deterministik per (conversation, user) → upsert/guard idempoten,
  *   - berbeda antar percakapan → tidak bisa mengkorelasikan user lintas chat,

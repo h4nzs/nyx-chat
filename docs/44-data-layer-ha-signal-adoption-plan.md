@@ -1,7 +1,8 @@
 # 44 — Data Layer, HA Postgres, and Signal-Inspired Minimization Plan
 
-Status: **B2 and workstream C implemented** (2026-12-08). Workstreams A–G remain
-planned except where noted. Implementation map: §44.15.
+Status: **B2, C, A, D, E, and F implemented** (2026-12-09). Workstreams B
+(paged prekeys), C (view-once Redis), and G (push challenge) remain planned.
+Implementation map: §44.15.
 
 Scope: keep PostgreSQL, make the current data layer cheaper to operate, reduce
 what the server stores, and plan HA for the 6-host topology (`core` + `core-b`).
@@ -801,9 +802,15 @@ from `web/`. A spec that can skip is not acceptable for these security paths.
    whether the product promise is DB survival or service survival.
 2. **Replica placement in 5 hosts.** A standby on `kt` violates role isolation.
    A sixth `core-b` is the clean answer. Do not put a replica on `edge`.
-3. **Receipt UX.** Keep per-member "read by" (requires decrypted identities in
-   the receipt batch) or show only aggregate status. This changes A's payload
-   and UI.
+3. **Receipt UX — DECIDED 2026-12-09: aggregate only.** The batch carries no
+   reader identity (`{status, readAt, ids}`) and the sender sees one state per
+   message: `DELIVERED` when at least one recipient acknowledged arrival, `READ`
+   when at least one opened it (the Signal model). Per-member "read by" is
+   rejected: the group key is shared, so every member can open every other
+   member's batch, and a member map would expose the group's whole read graph to
+   everyone in it — the opposite of the anti-linkability goal. The cost is that
+   a sender cannot see *who* read a group message; do not reuse `receipt` for
+   anything but the tick.
 4. **Read-delete TTL.** Removing `MessageStatus` also removes the server's
    READ-triggered 24-hour TTL. Accept 14-day retention, or add a client-driven
    delete request that is not a read receipt.
@@ -914,6 +921,44 @@ These are local sim numbers, not a 500-VU production gate; run
 `scripts/load/run-relay-load.sh` at 1×/5×/10× before claiming a production
 improvement.
 
+### A — encrypted receipt batches (2026-12-09)
+
+| Artifact | Purpose |
+|---|---|
+| `server/prisma/schema.prisma` | `MessageStatus`/`DeliveryStatus` removed; `ReceiptBatch` stores one opaque sealed batch per acknowledgement, with `readerTag = conversationScopedTag(conversationId, userId)` and a 14-day `expiresAt` |
+| `server/src/routes/messages.ts` | `POST /:conversationId/receipts` validates shape, requires read access, checks the relay target, stores the batch, relays `receipt:batch`; `GET /:conversationId/receipts?after=&afterId=` pages batches by `(createdAt, id)` |
+| `server/src/network/realtimeHandlers.ts` | `handleMessageStatusUpdate`/`handleMessageStatusBatchUpdate`/`handleAck` and every `message:mark_*` case removed; receipts are never a realtime status write |
+| `server/src/utils/conversationParticipants.ts`, `server/src/utils/sessionKeyRelayGuard.ts` | Participant proof now reads `ReceiptBatch.readerTag` instead of `MessageStatus.userId`; group write access still requires a membership row |
+| `server/src/jobs/messageSweeper.ts` | Deletes expired receipt batches on the same minute cron as messages |
+| `web/src/lib/deliveryReceipts.ts` | Seals `{status, readAt, ids}` (no reader identity, §44.13 item 3) to 8 KB, key = group key or 1:1 session key, posts one batch per (sender, session), applies fetched batches, and records my own READ locally |
+| `web/src/lib/socketListeners.ts` | `receipt:batch` replaces `message:status_updated`; unknown key/tampered batch is dropped |
+| `packages/shared` | `MessageStatus` type → `MessageReceipt` (`DELIVERED` | `READ`, client-only aggregate); `receipt-batches-v1` capability |
+| `web/src/store/message.ts`, `web/src/components/MessageItem.tsx` | `receipt` is aggregate and monotonic; a batch from another member only moves messages I sent, so a member never inherits another member's read state; one grey/blue double check instead of a per-member list |
+| `web/e2e/receipts.spec.ts` | API contract: non-participant 403, two opaque batches fetched unchanged, shape 400s, target 403 |
+
+Decisions taken in this implementation:
+
+- READ no longer shortens a 1:1 message TTL. The server has no read signal, so
+  messages keep the normal 14-day retention. There is no client-driven delete
+  request yet (§44.13 item 4).
+- The batch is sealed with the group key in groups and with the message session
+  key in 1:1. A group member can therefore open another member's batch; that is
+  the same trust model as group messages, and the server still sees only opaque
+  bytes.
+- A stored 1:1 message often carries no session id (the send path writes
+  `sessionId: undefined`), so a batch uses the exact session key when the client
+  knows it and otherwise any session key of the conversation. The sender tries
+  every key it holds when it opens a batch, so the fallback still opens on the
+  sender side. Without it a 1:1 receipt would never leave the reader.
+- The relay reaches the sender only, so the reader applies its own batch to the
+  local store after the POST. Without that, every render that still sees the
+  message as unread would post the same READ batch again.
+- Batches are padded to 8 KB so their length does not reveal how many message
+  IDs they hold.
+- The batch carries no reader identity (§44.13 item 3). The sender's client keeps
+  one aggregate `receipt` value per message, and the server's per-reader link is
+  only the peppered `readerTag` used as participant proof.
+
 Known limits of this implementation:
 
 - The sim ingress load-balances `/api`, `/uploads`, and `/health` across
@@ -930,6 +975,6 @@ Known limits of this implementation:
   `postgres-pitr-drill.sh` remains the credential-free local-archive drill.
 - k6 numbers are recorded in §44.15a above. They are a 50-VU local sim run with
   different DB paths, not a 500-VU production gate.
-- A (receipt batches), B (paged prekeys), D–G are not implemented in this
-  change. The UI decision for A is now fixed (per-member read-by inside the
-  encrypted batch).
+- A is now implemented (§44.15 above), and §44.13 item 3 is decided: aggregate
+  receipts only, no per-member read-by. B (paged prekeys), C (view-once in
+  Redis), and G (push challenge) are still planned.

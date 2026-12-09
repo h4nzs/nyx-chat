@@ -18,7 +18,7 @@
  * Yang diperiksa (adversary A1 = pencuri dump):
  *  - label device, anchor instalasi, endpoint push,
  *  - keanggotaan (`UserHiddenConversation.userId`), penulis story, block,
- *  - sender 1:1 (`Message.senderId` NULL) & receipt (`MessageStatus.userId` tag),
+ *  - sender 1:1 (`Message.senderId` NULL) & receipt (`ReceiptBatch.readerTag` tag),
  *  - reply edge (`Message.repliedToId` ter-seal),
  *  - rahasia otoritas (`authSecret`/`deleteSecret`) berbentuk hash,
  *  - Redis (key + member SET) tidak memuat userId asli.
@@ -60,7 +60,7 @@ const IDENTITY_TARGETS: ReadonlyArray<{
   secrets: keyof DumpAuditContext;
   label: string;
 }> = [
-  { table: 'MessageStatus', column: 'userId', secrets: 'userIds', label: 'receipt (tag per-conversation)' },
+  { table: 'ReceiptBatch', column: 'readerTag', secrets: 'userIds', label: 'receipt batch (tag per-conversation)' },
   { table: 'UserHiddenConversation', column: 'userId', secrets: 'userIds', label: 'keanggotaan (routing identity ter-seal)' },
   { table: 'Message', column: 'senderId', secrets: 'userIds', label: 'sender (NULL di 1:1 / pseudonym grup v2)' },
   { table: 'Story', column: 'authorTag', secrets: 'userIds', label: 'penulis story (ter-seal)' },

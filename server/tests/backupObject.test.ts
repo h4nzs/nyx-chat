@@ -137,7 +137,9 @@ test('akun dihapus → objek backup awan ikut dihapus (sebelum baris user dihapu
   )
 
   const cleanupIndex = users.indexOf('await purgeUserCloudObjects(')
-  const deleteUserIndex = users.indexOf('prisma.user.delete({ where: { id: userId } })')
+  // [docs/44 E] The delete runs inside the tombstone transaction (`tx.user`).
+  const deleteUserIndex = users.search(/\.user\.delete\(\{ where: \{ id: userId \} \}\)/)
+  assert.match(users, /\.user\.delete\(\{ where: \{ id: userId \} \}\)/, 'user row is still deleted')
   assert.ok(cleanupIndex >= 0 && deleteUserIndex >= 0, 'kedua langkah harus ada')
   assert.ok(cleanupIndex < deleteUserIndex, 'hapus backup sebelum baris user dihapus')
 

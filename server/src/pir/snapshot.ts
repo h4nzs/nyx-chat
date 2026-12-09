@@ -16,6 +16,7 @@ export const PIR_DEFAULT_RECORD_BYTES = 2048;
 export interface PirRecordSource {
   id: string;
   encryptedProfile: string | null;
+  profileVersion: number;
   isVerified: boolean;
   hasCompletedOnboarding: boolean;
   oprfIndex: string | null;
@@ -35,6 +36,7 @@ export function pirRecordBody(source: PirRecordSource): Uint8Array {
   const record = {
     id: source.id,
     encryptedProfile: source.encryptedProfile,
+    profileVersion: source.profileVersion,
     isVerified: source.isVerified,
     hasCompletedOnboarding: source.hasCompletedOnboarding,
     pqPublicKey: base64url(source.device?.pqPublicKey),

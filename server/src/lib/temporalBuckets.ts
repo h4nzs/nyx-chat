@@ -73,7 +73,6 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
     { field: 'lastUsedAt', ...TOUCHED },
     { field: 'revokedAt', ...EVENT },
   ],
-  MessageStatus: [{ field: 'updatedAt', ...EVENT }],
   SessionKey: [{ field: 'createdAt', ...ACTIVITY }],
   PushSubscription: [{ field: 'createdAt', ...ACTIVITY }],
   Conversation: [
@@ -99,7 +98,7 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
 };
 
 /** Model yang waktu `expiresAt`-nya diturunkan di route, bukan di sini. */
-export const DERIVED_TIME_MODELS = ['Message', 'Story'] as const;
+export const DERIVED_TIME_MODELS = ['Message', 'Story', 'ReceiptBatch'] as const;
 
 /**
  * Kolom DateTime yang sengaja TIDAK dipotong, beserta alasannya. Didaftar
@@ -118,6 +117,15 @@ export const TEMPORAL_EXCEPTIONS: Record<string, Record<string, string>> = {
   },
   Report: {
     createdAt: 'waktu laporan dipakai operator untuk menindak abuse; pelapor/terlapor tersimpan ter-seal, jadi presisi tidak mengidentifikasi user',
+    // [docs/44 D] Deadline derived from createdAt at insert; bucketing would
+    // move the deletion time away from the policy window.
+    expiresAt: 'retention deadline = createdAt + REPORT_RETENTION_DAYS; presisi bukan aktivitas user',
+  },
+  DeletedAccount: {
+    // [docs/44 E] Reservation window derived from the deletion instant.
+    // Bucketing it would shorten or extend the block on re-registration.
+    deletedAt: 'penanda waktu hapus akun; hanya blind index yang disimpan',
+    expiresAt: 'batas reservasi username = waktu hapus + TTL; memotongnya mengubah lama blokir',
   },
   UploadedObject: {
     deleteAt: 'batas retensi per objek harus sama dengan metadata delete-at yang ditandatangani saat presign; memotongnya mengubah janji retensi ke pengguna',

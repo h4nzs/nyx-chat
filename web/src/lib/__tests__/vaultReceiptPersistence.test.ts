@@ -3,28 +3,18 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [BUGFIX 2026-10-18] Status baca (`Message.statuses`) harus ikut dipersist ke
- * ShadowVault.
+ * [docs/44 A] The aggregate receipt state (`Message.receipt`) must survive a
+ * conversation switch and a reload.
  *
- * Gejala yang dilaporkan: centang biru/abu di bubble pengirim hilang setelah
- * berpindah percakapan dan setelah reload. Penyebabnya sama dengan reaksi:
- * `upsertMessages` menulis daftar kolom eksplisit dan `statuses` tidak ada di
- * daftar itu, jadi peta receipt hanya hidup di memori:
- *   - langkah "baca vault → replace store" pada `loadMessagesForConversation`
- *     menghapusnya begitu percakapan dibuka kembali;
- *   - reload menghapusnya permanen (pesan sinyal receipt tidak ikut ter-fetch
- *     ulang).
+ * `upsertMessages` writes an explicit column list, so the receipt is one sealed
+ * (`ENC1:`) structural column like `reactions`:
+ *   - a write that carries the value stores it;
+ *   - a write that does not carry the field (server copy, partial tombstone)
+ *     keeps the stored value instead of clearing a tick that is already shown;
+ *   - a corrupt envelope drops the receipt only — the row stays readable.
  *
- * Kontrak yang dikunci di sini:
- *   1. Round-trip tulis→baca mempertahankan status (status/userId/messageId).
- *   2. Baris mentah TER-SEAL (`ENC1:`), bukan userId plaintext.
- *   3. Update yang TIDAK membawa `statuses` (salinan server, tombstone parsial)
- *      mempertahankan status yang sudah tersimpan.
- *   4. `statuses: []` eksplisit = keadaan "tidak ada receipt" (dibersihkan).
- *   5. Envelope rusak hanya menghilangkan status — baris tetap terbaca.
- *
- * Semua pesan di sini tombstone (`isDeletedLocal`) sehingga tidak ada
- * pemanggilan crypto selain seal kolom status.
+ * Every message here is a tombstone (`isDeletedLocal`), so no crypto runs
+ * beyond sealing the receipt column.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -102,8 +92,6 @@ vi.mock('@lib/keychainDb', () => ({
 
 const { shadowVault } = await import('@lib/shadowVaultDb');
 
-const READER_ID = 'reader-aaaa-1111';
-
 const baseTombstone = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
   conversationId: 'c1',
@@ -114,61 +102,38 @@ const baseTombstone = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const sampleStatus = {
-  id: 'st-1',
-  status: 'DELIVERED',
-  userId: READER_ID,
-  messageId: 'm1',
-  updatedAt: '2026-10-08T10:00:05.000Z',
-};
-
 beforeEach(() => fakeMessages._rows.clear());
 
-describe('ShadowVault — persistensi status baca (BUGFIX 2026-10-18)', () => {
-  it('menulis status ke record dan mengembalikannya saat dibaca', async () => {
-    await shadowVault.upsertMessages([
-      baseTombstone('m1', { statuses: [sampleStatus] }) as never,
-    ]);
+describe('ShadowVault — aggregate receipt persistence (docs/44 A)', () => {
+  it('writes the receipt and returns it on read', async () => {
+    await shadowVault.upsertMessages([baseTombstone('m1', { receipt: 'READ' }) as never]);
 
     const restored = await shadowVault.getMessagesByConversation('c1', 50);
     expect(restored).toHaveLength(1);
-    expect(restored[0]!.statuses).toEqual([sampleStatus]);
+    expect(restored[0]!.receipt).toBe('READ');
   });
 
-  it('baris mentah TER-SEAL — userId tidak plaintext', async () => {
-    await shadowVault.upsertMessages([
-      baseTombstone('m1', { statuses: [sampleStatus] }) as never,
-    ]);
+  it('stores the raw column sealed', async () => {
+    await shadowVault.upsertMessages([baseTombstone('m1', { receipt: 'DELIVERED' }) as never]);
 
-    const raw = String(fakeMessages._rows.get('m1')?.statuses ?? '');
+    const raw = String(fakeMessages._rows.get('m1')?.receipt ?? '');
     expect(raw.startsWith('ENC1:')).toBe(true);
-    // Base64 standar tidak memuat '-' → userId bergaris hubung tidak mungkin
-    // muncul verbatim bila benar-benar ter-seal.
-    expect(raw).not.toContain(READER_ID);
-    expect(raw).not.toContain('DELIVERED');
+    expect(raw).not.toContain('"DELIVERED"');
   });
 
-  it('update tanpa `statuses` mempertahankan status yang sudah tersimpan', async () => {
-    await shadowVault.upsertMessages([baseTombstone('m1', { statuses: [sampleStatus] }) as never]);
-    const firstRaw = fakeMessages._rows.get('m1')?.statuses;
+  it('a write without `receipt` keeps the stored value', async () => {
+    await shadowVault.upsertMessages([baseTombstone('m1', { receipt: 'READ' }) as never]);
+    const firstRaw = fakeMessages._rows.get('m1')?.receipt;
 
-    // Salinan server / tombstone parsial: tidak membawa field statuses.
+    // Server copy / partial tombstone: no receipt field.
     await shadowVault.upsertMessages([baseTombstone('m1') as never]);
 
-    expect(fakeMessages._rows.get('m1')?.statuses).toBe(firstRaw);
+    expect(fakeMessages._rows.get('m1')?.receipt).toBe(firstRaw);
     const restored = await shadowVault.getMessagesByConversation('c1', 50);
-    expect(restored[0]!.statuses).toEqual([sampleStatus]);
+    expect(restored[0]!.receipt).toBe('READ');
   });
 
-  it('`statuses: []` eksplisit = tidak ada receipt (dibersihkan)', async () => {
-    await shadowVault.upsertMessages([baseTombstone('m1', { statuses: [sampleStatus] }) as never]);
-    await shadowVault.upsertMessages([baseTombstone('m1', { statuses: [] }) as never]);
-
-    const restored = await shadowVault.getMessagesByConversation('c1', 50);
-    expect(restored[0]!.statuses).toEqual([]);
-  });
-
-  it('entri rusak hanya di-drop — baris tetap terbaca', async () => {
+  it('a corrupt envelope drops the receipt only — the row stays readable', async () => {
     fakeMessages._rows.set('m-broken', {
       id: 'm-broken',
       conversationId: 'c1',
@@ -176,14 +141,13 @@ describe('ShadowVault — persistensi status baca (BUGFIX 2026-10-18)', () => {
       createdAt: '2026-10-08T09:00:00.000Z',
       senderId: 'u2',
       isDeletedLocal: true,
-      statuses: 'ENC1:' + Buffer.from(JSON.stringify([{ status: 'READ' }, null, { userId: 'u9' }]), 'utf8').toString('base64'),
+      receipt: 'ENC1:' + Buffer.from('not-a-receipt', 'utf8').toString('base64'),
     });
     await shadowVault.normalizeOrderIndex();
 
     const restored = await shadowVault.getMessagesByConversation('c1', 50);
     const broken = restored.find((m) => m.id === 'm-broken');
     expect(broken).toBeTruthy();
-    // Entri tanpa userId/status valid dibuang; tidak ada yang tersisa.
-    expect(broken!.statuses).toEqual([]);
+    expect(broken!.receipt).toBeUndefined();
   });
 });

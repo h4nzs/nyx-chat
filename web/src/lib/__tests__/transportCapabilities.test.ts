@@ -333,7 +333,10 @@ describe('paritas jalur WT ↔ WSS (audit 2026-10-18)', () => {
     // Gateway WSS memakai bucket HANDLER (satu hitungan; lihat gatewayParity.test.ts
     // di paket server) — di sini dipastikan pesan:send tetap lewat handler itu.
     expect(gateway).toMatch(/await handleChatMessage\(/);
-    expect(gateway).toMatch(/await handleAck\(/);
     expect(gateway).toMatch(/await handlePresence\(/);
+    // [docs/44 A] There is no inbound ACK or receipt handler anymore: a receipt
+    // is a REST batch, and the ACK opcode only travels downstream (send
+    // correlation). A second inbound path would be a second rate-limit bucket.
+    expect(gateway).not.toMatch(/await handleAck\(/);
   });
 });

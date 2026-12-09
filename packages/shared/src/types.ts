@@ -40,19 +40,24 @@ export type ProfileUser = {
   username?: string;
   avatarUrl?: string | null;
   encryptedProfile?: string | null;
+  /** [docs/44 F] Monotonic; a lower value is stale and must not overwrite. */
+  profileVersion?: number;
   pqPublicKey?: string;
   signingKeyV2?: string | null;
   isVerified?: boolean;
   subscriptionTier?: SubscriptionTier;
 };
 
-export type MessageStatus = {
-  id: string;
-  messageId: MessageId;
-  userId: UserId;
-  status: 'SENT' | 'DELIVERED' | 'READ';
-  updatedAt: string;
-};
+/**
+ * [docs/44 A + §44.13 item 3] Aggregate receipt state, client-side only.
+ *
+ * A receipt batch carries no reader identity (docs/44 §44.13 item 3 decided
+ * aggregate-only), so the sender sees one state per message: `DELIVERED` when
+ * at least one recipient acknowledged arrival, `READ` when at least one opened
+ * it. There is no per-member list: every group member can open the shared
+ * group key, so a per-member map would show each member who else read what.
+ */
+export type MessageReceipt = 'DELIVERED' | 'READ';
 
 export interface SystemMessagePayload {
   type: string;
@@ -113,7 +118,12 @@ export type Message = z.infer<typeof IncomingMessageSchema> & {
   repliedToId?: MessageId;
   linkPreview?: unknown;
   duration?: number;
-  statuses?: MessageStatus[];
+  /**
+   * [docs/44 A] Aggregate receipt from decrypted batches only: on a message I
+   * sent it means "at least one recipient delivered/read it"; on a message I
+   * received, `READ` means I acknowledged it (stops a repeated READ batch).
+   */
+  receipt?: MessageReceipt;
   status?: 'SENDING' | 'SENT' | 'FAILED';
   deletedAt?: string | Date | null;
   expiresAt?: string | null;
@@ -148,6 +158,7 @@ export type Participant = {
       [key: string]: unknown 
   };
   encryptedProfile?: string | null;
+  profileVersion?: number;
   pqPublicKey?: string;
   signingKeyV2?: string | null;
   devices?: { id: string; pqPublicKey?: string | null; signingKeyV2?: string | null }[];

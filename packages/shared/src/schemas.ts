@@ -39,6 +39,7 @@ export const MinimalUserSchema = z.object({
   name: z.string().optional(),
   avatarUrl: z.string().nullable().optional(),
   encryptedProfile: Base64StringSchema.nullable().optional(),
+  profileVersion: z.number().int().nonnegative().optional(),
   role: z.string().optional(),
   isVerified: z.boolean().optional(),
   subscriptionTier: z.nativeEnum(SubscriptionTier).optional(),
@@ -66,6 +67,7 @@ export const ParticipantSchema = z.object({
     signingKeyV2: z.string().nullable().optional(),
   }).passthrough().optional(),
   encryptedProfile: Base64StringSchema.nullable().optional(),
+  profileVersion: z.number().int().nonnegative().optional(),
   pqPublicKey: z.string().optional(),
   signingKeyV2: z.string().nullable().optional(),
   devices: z.array(z.object({

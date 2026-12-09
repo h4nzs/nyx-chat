@@ -33,7 +33,14 @@ function fakeDb (
 ) {
   const deleted: string[] = [];
   const queries: unknown[] = [];
+  const receiptQueries: unknown[] = [];
   const db: SweeperDb = {
+    receiptBatch: {
+      async deleteMany (args) {
+        receiptQueries.push(args);
+        return { count: 0 };
+      },
+    },
     message: {
       async findMany (args) {
         queries.push(args);
@@ -51,7 +58,7 @@ function fakeDb (
       },
     },
   };
-  return { db, deleted, queries };
+  return { db, deleted, queries, receiptQueries };
 }
 
 test('sweeper deletes expired messages even when the Redis fan-out throws', async () => {
@@ -113,6 +120,19 @@ test('sweeper deletes nothing and notifies nobody when no message is expired', a
 
   assert.equal(removed, 0);
   assert.deepEqual(deleted, []);
+});
+
+test('[docs/44 A] sweeper deletes expired receipt batches on the same run', async () => {
+  const { db, receiptQueries } = fakeDb([], []);
+
+  await sweepExpiredBatch({
+    db,
+    resolveUser: async () => null,
+    notify: async () => {},
+    log: () => {},
+  }, NOW, FOURTEEN_DAYS_AGO);
+
+  assert.deepEqual(receiptQueries, [{ where: { expiresAt: { lte: NOW } } }]);
 });
 
 test('sweeper page asks only for expired rows, oldest first', async () => {

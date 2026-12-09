@@ -104,12 +104,12 @@ export interface ServerToClientEvents {
     // emitter di server — perubahan peran diumumkan lewat `conversation:updated`
     // + refresh metadata terenkripsi.
     "user:updated": (user: Partial<User> & { id: string }) => void;
-    "message:status_updated": (payload: {
+    // [docs/44 A] One opaque, encrypted receipt batch (no per-message status).
+    "receipt:batch": (payload: {
         conversationId: string;
-        messageId: string;
-        deliveredTo?: string;
-        readBy?: string;
-        status: 'SENT' | 'DELIVERED' | 'READ';
+        id: string;
+        ciphertext: string;
+        createdAt: string;
     }) => void;
     // [CLEANUP 2026-10-18] `presence:init` / `presence:user_joined` /
     // `presence:user_left` DIHAPUS: sisa kontrak socket.io lama, tidak pernah

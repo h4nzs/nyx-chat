@@ -41,6 +41,7 @@ export interface PrismaUserProfileInput {
   id: string;
   usernameHash?: string | null; // Sesuai schema baru
   encryptedProfile?: string | null;
+  profileVersion?: number | null;
   pqPublicKey?: string | null;
   signingKeyV2?: string | null;
   devices?: { id: string; pqPublicKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }[] | null;
@@ -143,6 +144,7 @@ export const toMinimalProfile = (user: PrismaUserProfileInput): MinimalProfile =
   name: '', // Selalu kosong dari server, didekripsi di klien
   avatarUrl: null, // Selalu null dari server, didekripsi di klien
   encryptedProfile: user.encryptedProfile,
+  profileVersion: user.profileVersion ?? 0,
 });
 
 export const toParticipant = (p: HoistedParticipant): Participant => ({
@@ -153,6 +155,7 @@ export const toParticipant = (p: HoistedParticipant): Participant => ({
   isPinned: p.isPinned ?? false,
   // Hapus name/username/avatarUrl yang tidak aman, klien akan mendekripsi encryptedProfile
   encryptedProfile: p.user?.encryptedProfile ?? undefined,
+  profileVersion: p.user?.profileVersion ?? undefined,
   pqPublicKey: p.user?.pqPublicKey ?? undefined,
   signingKeyV2: p.user?.signingKeyV2 ?? undefined,
   devices: p.user?.devices ?? undefined,
