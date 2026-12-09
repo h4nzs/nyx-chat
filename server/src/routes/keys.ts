@@ -270,9 +270,21 @@ router.post(
         return
       }
 
-      await prisma.preKeyPage.create({
-        data: { deviceId, ...page, pqPublicKeys: new Uint8Array(page.pqPublicKeys) }
-      })
+      try {
+        await prisma.preKeyPage.create({
+          data: { deviceId, ...page, pqPublicKeys: new Uint8Array(page.pqPublicKeys) }
+        })
+      } catch (e: unknown) {
+        // [docs/44 B] Two identical uploads can pass the overlap check together
+        // (two tabs, or a retry racing the original). The unique startKeyId
+        // makes the loser fail here; that is the same retry, not an error.
+        if (typeof e === 'object' && e !== null && 'code' in e &&
+            (e as Record<string, unknown>).code === 'P2002') {
+          res.status(200).json({ message: 'Pre-key page already stored.' })
+          return
+        }
+        throw e
+      }
 
       res.status(201).json({ message: `Uploaded ${keys.length} One-Time Pre-Keys.` })
     } catch (e) {

@@ -566,8 +566,7 @@ model PreKeyPage {
   pqPublicKeys Bytes   // concatenated fixed-length X-Wing public keys
   nextIndex    Int     @default(0)
 
-  @@unique([deviceId, startKeyId])
-  @@index([deviceId, nextIndex])
+  @@unique([deviceId, startKeyId]) // also serves the claim's ORDER BY startKeyId
 }
 ```
 
@@ -578,7 +577,7 @@ model PreKeyPage {
 - Claim one key with a single atomic `UPDATE ... SET "nextIndex" = "nextIndex" + 1
   WHERE ... RETURNING "pqPublicKeys", "nextIndex"`; if the page is exhausted,
   delete it and claim from the next page.
-- `GET /api/keys/count` returns the number of remaining keys across pages.
+- `GET /api/keys/count-otpk` returns the number of remaining keys across pages.
 - The bundle response shape is unchanged: still one `oneTimePreKey` or absent.
 - Refill threshold and client upload logic remain in the crypto worker/proxy.
 
@@ -984,11 +983,11 @@ Known limits of this implementation:
 
 | Artifact | Purpose |
 |---|---|
-| `server/prisma/schema.prisma` | `OneTimePreKey` replaced by `PreKeyPage`: `startKeyId`, `endKeyId`, concatenated `pqPublicKeys`, `nextIndex`; ids are implicit (`startKeyId + i`), no `createdAt`; `Device.preKeyPages` |
+| `server/prisma/schema.prisma` | `OneTimePreKey` replaced by `PreKeyPage`: `startKeyId`, `endKeyId`, concatenated `pqPublicKeys`, `nextIndex`; ids are implicit (`startKeyId + i`), no `createdAt`; `Device.preKeyPages`; the only index is `@@unique([deviceId, startKeyId])`, which also serves the claim's `ORDER BY startKeyId` |
 | `server/src/utils/preKeyPage.ts` | `packPreKeyPage` validates size (≤100), non-negative consecutive ids and exact 1216-byte X-Wing keys; `claimOneTimePreKey` is one atomic `UPDATE ... nextIndex + 1` with `FOR UPDATE SKIP LOCKED`, deleting the page once it is exhausted; `countRemainingPreKeys` sums `endKeyId - startKeyId + 1 - nextIndex` |
-| `server/src/routes/keys.ts` | `POST /upload-otpk` packs the request into a page and answers 200 for an overlapping page (retry), 201 otherwise; `GET /count-otpk` uses the remaining-key sum; `DELETE /otpk` and the identity-rotation cleanup delete pages; both bundle paths call `claimOneTimePreKey` |
+| `server/src/routes/keys.ts` | `POST /upload-otpk` packs the request into a page, answers 200 for an overlapping page (retry) and for the unique-constraint loser of a concurrent duplicate; `GET /count-otpk` uses the remaining-key sum; `DELETE /otpk` and the identity-rotation cleanup delete pages; both bundle paths call `claimOneTimePreKey` |
 | `web/src/utils/crypto.ts` | `OTPK_BATCH_SIZE` 20 → 50, so one refill is exactly one page; wire shape and thresholds unchanged |
-| `server/tests/preKeyPage.test.ts`, `keyBundle.test.ts`, `tier2Residual.test.ts` | packing/slicing rules, atomic claim statement, no timestamp column, quota-before-claim order |
+| `server/tests/preKeyPage.test.ts`, `preKeyPageUpload.test.ts`, `keyBundle.test.ts`, `tier2Residual.test.ts` | packing/slicing rules, route retry and race over real HTTP, atomic claim statement, no timestamp column, quota-before-claim order |
 
 Trade-off recorded while implementing: the planned `keys Bytes // [keyId, key]`
 column was dropped in favour of implicit ids, which removes the array column and

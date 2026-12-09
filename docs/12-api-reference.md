@@ -120,7 +120,7 @@ there is a handler that writes/reads `userId` (`docs/37` §37.3).
 | GET | `/prekey-bundle/:userId` | Fetch a user's bundle (Redis-cached 1h). Default consumes one OTPK atomik; `?otpk=read` returns identity + signed pre-key only (PIR/preview) |
 | POST | `/prekey-bundles` | Batch fetch (≤50 users); consumes one OTPK per device |
 | POST | `/public-keys` | Batch public keys (≤50 users) → `{pqPublicKey, signingKeyV2}` per device |
-| POST | `/upload-otpk` | Refill one-time prekeys: `{keys:[{keyId, pqPublicKey}]}` (≤100; `pqPublicKey` = X-Wing) |
+| POST | `/upload-otpk` | Refill one-time prekeys: `{keys:[{keyId, pqPublicKey}]}` (≤100, stored as one page per request; `pqPublicKey` = X-Wing) |
 | GET | `/count-otpk` | Remaining OTPK count |
 | DELETE | `/otpk` | Reset OTPKs |
 | GET | `/initial-session/:conversationId/:sessionId` | Initial session key for a conversation → `{initiatorSigningKeyV2}` |

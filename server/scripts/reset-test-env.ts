@@ -2,19 +2,19 @@ import * as dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Muat variabel lingkungan
+// Load environment variables
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-// ✅ FIX: Inisialisasi Prisma dengan pg adapter secara eksplisit
-// Persis seperti yang dilakukan di server/src/lib/prisma.ts
+// Initialize Prisma with the pg adapter explicitly, the same way
+// server/src/lib/prisma.ts does.
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createClient } from 'redis';
 
-// Atur koneksi pool PostgreSQL
+// PostgreSQL pool settings
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error("DATABASE_URL is not set in the environment variables.");
@@ -27,36 +27,35 @@ const redisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const redis = createClient({ url: redisUrl });
 
 /**
- * Hanya loopback yang boleh dihapus. Versi lama memakai `includes('postgres')`
- * sehingga URL eksternal apa pun (`postgres://user@db.prod/...`) LOLOS guard.
- * Parsing hostname juga membuat target yang akan dihapus tercetak tanpa
- * kredensial, sehingga operator bisa melihat DB mana yang kena sebelum data
- * hilang.
+ * Only loopback may be wiped. The old version matched `includes('postgres')`,
+ * so any external URL (`postgres://user@db.prod/...`) slipped past the guard.
+ * Parsing the hostname also prints the target without credentials, so an
+ * operator can see which DB is about to lose its data.
  */
 function assertLoopback(raw: string | undefined, label: string): URL {
   if (!raw) {
-    console.error(`❌ ${label} tidak diset — tidak ada yang dihapus.`);
+    console.error(`❌ ${label} is not set — nothing was deleted.`);
     process.exit(1);
   }
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    console.error(`❌ ${label} bukan URL yang bisa di-parse — tidak ada yang dihapus.`);
+    console.error(`❌ ${label} is not a parsable URL — nothing was deleted.`);
     process.exit(1);
   }
   const host = url.hostname;
   const isLoopback =
     host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
   if (!isLoopback) {
-    console.error(`❌ DANGER: ${label} menunjuk host non-loopback (${host}); wipe dibatalkan.`);
+    console.error(`❌ DANGER: ${label} points at a non-loopback host (${host}); wipe aborted.`);
     process.exit(1);
   }
   return url;
 }
 
 async function reset() {
-  // 🚨 CRITICAL GUARDRAIL: Production atau host eksternal tidak boleh dihapus.
+  // 🚨 CRITICAL GUARDRAIL: production and external hosts must never be wiped.
   if (process.env.NODE_ENV === 'production') {
     console.error('❌ DANGER: Attempted to wipe database in production environment!');
     process.exit(1);
@@ -64,14 +63,14 @@ async function reset() {
   const dbTarget = assertLoopback(process.env.DATABASE_URL, 'DATABASE_URL');
   const redisTarget = assertLoopback(redisUrl, 'REDIS_URL');
 
-  // Cetak TARGET, bukan kredensial: operator selfhost harus bisa melihat bahwa
-  // E2E akan menghapus DB aplikasi sebelum hal itu terjadi.
+  // Print the TARGET, not credentials: a self-hosting operator must be able to
+  // see that E2E is about to wipe the application DB before it happens.
   console.log(
     `🔄 Resetting database "${dbTarget.pathname.replace(/^\//, '')}" on ${dbTarget.hostname} ` +
       `and Redis on ${redisTarget.hostname} for E2E tests...`
   );
   console.log(
-    '   (pakai NYX_E2E_DATABASE_URL untuk mengarahkan E2E ke DB terpisah — lihat docs/11)'
+    '   (use NYX_E2E_DATABASE_URL to point E2E at a separate DB — see docs/11)'
   );
   try {
     await prisma.$transaction([
@@ -81,14 +80,14 @@ async function reset() {
       prisma.conversation.deleteMany(),
       prisma.story.deleteMany(),
       prisma.sessionKey.deleteMany(),
-      prisma.oneTimePreKey.deleteMany(),
+      prisma.preKeyPage.deleteMany(),
       prisma.preKeyBundle.deleteMany(),
       prisma.refreshToken.deleteMany(),
       prisma.pushSubscription.deleteMany(),
       prisma.device.deleteMany(),
       prisma.authenticator.deleteMany(),
       prisma.blockedUser.deleteMany(),
-      // [AUDIT laporan/media purge] Tabel tanpa FK ke User.
+      // [AUDIT report/media purge] Tables without an FK to User.
       prisma.report.deleteMany(),
       prisma.uploadedObject.deleteMany(),
       prisma.user.deleteMany(),
@@ -108,7 +107,7 @@ async function reset() {
     process.exit(1);
   } finally {
     await prisma.$disconnect();
-    // Pastikan pool ditutup agar script bisa berhenti dengan sempurna
+    // Make sure the pool is closed so the script can exit cleanly
     await pool.end();
   }
 }

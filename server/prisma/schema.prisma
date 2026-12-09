@@ -142,7 +142,6 @@ model PreKeyPage {
   device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@unique([deviceId, startKeyId])
-  @@index([deviceId, nextIndex])
 }
 
 model PreKeyBundle {
