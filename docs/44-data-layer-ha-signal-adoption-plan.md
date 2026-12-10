@@ -1,7 +1,8 @@
 # 44 — Data Layer, HA Postgres, and Signal-Inspired Minimization Plan
 
 Status: **B2, C (batching), A, B (paged prekeys), C (view-once), D, E, F, and G
-implemented** (2026-12-10). Deferred follow-ons H–L are planned in §44.16–§44.20.
+implemented** (2026-12-10). Deferred follow-ons H–L are planned in §44.16–§44.20;
+M (deliver-then-delete payloads) is decided in §44.22.
 Implementation map: §44.15.
 
 Scope: keep PostgreSQL, make the current data layer cheaper to operate, reduce
@@ -19,8 +20,9 @@ synchronous replica, pgBackRest, failover/PITR drills).
   - E. deleted-account username tombstones;
   - F. monotonic profile versions;
   - G. push-endpoint challenge verification.
-- **H–L** — deferred follow-ons that change the protocol or the schema shape;
-  see §44.16–§44.20. None of them is part of the implemented set above.
+- **H–M** — deferred follow-ons that change the protocol or the schema shape;
+  see §44.16–§44.22. None of them is part of the implemented set above, and M is
+  the only one whose design is already decided.
 
 This is a planning document, not a commitment to implement every item in one
 release. It records ordering, blast radius, test gates, and the decisions that
@@ -837,9 +839,11 @@ early, skip C1 (do not optimize a table that will be deleted), but keep C4
 because history payloads still matter.
 
 Phases 0–7 describe the path that is now implemented (B2, C batching, A, B, C
-view-once, D, E, F, G). H–L (§44.16–§44.20) are deliberately outside it: each
+view-once, D, E, F, G). H–M (§44.16–§44.22) are deliberately outside it: each
 changes the protocol or the schema shape, so each needs its own design review and
-must not be mixed into the HA and batching work.
+must not be mixed into the HA and batching work. M is the exception in one
+respect: its design is already fixed (§44.22), so implementation can start as soon
+as H lands, but it still ships as its own change.
 
 ### 44.12.2 E2E impact matrix
 
@@ -1456,3 +1460,99 @@ migration; the third is deliberately left open.
 | Delete-vs-register lock (`deletedAccountsLock`) | `pg_advisory_xact_lock(hashtext(usernameHash))` held around the registration transaction and the account-deletion transaction | serializes the two writers on the existing `DeletedAccount.usernameHash` key; a lock table would duplicate it |
 | Username-change cooldown (`changeNumberWaitingPeriods`) | `username:cooldown:<hash>` in Redis with a TTL, checked before a rename | the cooldown is transient; a column would also become a timestamp that needs bucketing |
 | Device attestation (`appleDeviceChecks`) | deferred, no design | it adds a vendor signal; decide only after a privacy review, and never as a stable device id |
+
+## 44.22 M — Deliver-then-delete payloads (decided 2026-12-10)
+
+Decision: **adopt ack-cursor deletion (M3)**. The conversation row and its `seq`
+stay; the ciphertext does not. A payload is erased once every member has
+acknowledged a sequence number at or above it, so the server keeps a timeline of
+pointers instead of a 14-day history of ciphertext.
+
+### 44.22.1 What the timeline actually costs
+
+The timeline has three parts and only one of them is expensive.
+
+| Part | Sensitivity | Verdict |
+|---|---|---|
+| `Message.seq` (monotonic number per conversation) | near zero; reveals only that a conversation advanced | keep |
+| Per-conversation volume and timing (`createdAt` bucket 15 min, `lastMessageAt`) | low to medium; traffic analysis per conversation | already bucketed, J2 (§44.18.2) removes the last field |
+| Ciphertext at rest (up to 14 days, ~10.9 KB per message after 8 KB padding) | high; a dump or a seized host holds a complete history nobody can read but everybody can count | remove |
+
+Removing the whole timeline (Signal's model) would also remove `seq`, catch-up,
+group epoch state and the mailbox. Deleting only the payload keeps all four and
+still removes the stored history. In bytes, an active conversation then holds
+almost no ciphertext; only conversations with a member who never acknowledges
+keep payloads until the existing 14-day sweeper removes them.
+
+### 44.22.2 Options
+
+| Option | Mechanism | Verdict |
+|---|---|---|
+| M1 | status quo: every message readable for 14 days | rejected; largest remaining at-rest surface after H |
+| M2 | shorter uniform TTL (24–72 h) | rejected; cheapest to build, but it deletes payloads for members who were simply offline and still keeps everything for 72 h |
+| **M3** | ack cursor per membership, delete payload below the floor | **chosen** |
+| M4 | per-device envelope queues (Signal) | rejected; trades history for per-device delivery metadata and drops server catch-up (§44.20) |
+
+### 44.22.3 Decided design
+
+Redis only; no new Postgres column.
+
+```
+conv:{conversationId}:readers   SET of readerTag (H §44.16.3), one per membership
+conv:{conversationId}:ack       HASH readerTag -> highest acknowledged seq
+```
+
+- **Ack.** `POST /api/messages/:conversationId/ack` with `{ ackedSeq }`, authorized
+  by the conversation token like every other H route. The value is monotonic: a
+  lower value is ignored, never written.
+- **Floor.** `floor = min(ackedSeq)` over the reader set, and only when every
+  reader tag in `conv:{id}:readers` has an entry. A missing reader (a member who
+  joined, an evicted key) means no deletion. Fail-closed: never erase content
+  someone has not confirmed.
+- **Deletion.** `UPDATE "Message" SET content = NULL WHERE "conversationId" = $1
+  AND seq <= $2 AND content IS NOT NULL`, batched by 500 rows and guarded by
+  `pg_try_advisory_xact_lock(hashtext(conversationId))` so concurrent acks do not
+  stampede. The row survives, so receipts, view-once, unsend and `seq` ordering
+  keep working; the fetch route skips rows whose `content` is null.
+- **Backstop.** The existing `messageSweeper` 14-day TTL is unchanged, so a Redis
+  loss or restart degrades to today's behaviour and never resurrects content.
+- **Clients that never ack.** The floor simply never advances; payloads behave
+  exactly as today. No version gate is required.
+
+### 44.22.4 Limits this accepts
+
+- **An offline device past the floor loses history.** The ack is the member's
+  declaration "I have persisted up to N", not a per-device truth; a second device
+  that stays offline while the first device acknowledges finds a gap. This is the
+  same class of loss Signal accepts for a device that is off past its queue
+  lifetime, and it is why H moves new-device bootstrap to link history and
+  `.nyxbak` (§44.16.4).
+- **Read position becomes visible per membership.** The server learns "tag X has
+  acknowledged up to seq N". The tag is opaque and unlinkable without the pepper,
+  but the number is exact; `ReceiptBatch` stays sealed and unaffected.
+- **Deletion is not instantaneous across a burst.** The floor advances on the next
+  ack after a message arrives, so a quiet conversation can hold a payload until
+  its next ack or the sweeper. The bound is still far below 14 days.
+- **No proof of deletion to the client.** The client cannot verify that the server
+  really erased the payload; the §44.19 K dump-replay drill is the check, not the
+  protocol.
+
+### 44.22.5 Gates
+
+- Unit: floor computation (missing tag means no delete, equal seq deletes, stale
+  ack ignored), batch bound, advisory-lock no-op path.
+- Route: ack accepted only with a valid conversation token; the `TOKEN_*` errors
+  are identical to §44.16.2; an acked seq above the conversation's `messageSeq`
+  is clamped.
+- E2E: two members ack, `content` becomes null and the fetch omits the row; a
+  third client that never acked still receives it; a Redis flush leaves payloads
+  to the sweeper and throws nothing.
+- Dump audit (§44.19 K): after every member acks, `pg_dump` contains no ciphertext
+  for those messages.
+- Metrics: `nyx_payload_deleted_total{reason="ack"|"ttl"}` and a gauge for the age
+  of the oldest stored ciphertext, so a stuck floor is visible.
+- Load: the ack path at the same k6 profile as sends, because ack becomes the
+  per-fetch write.
+
+Nothing here is implemented. M depends on H (`readerTag`, token auth) and is
+independent of J.
