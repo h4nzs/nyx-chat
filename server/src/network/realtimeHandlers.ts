@@ -57,15 +57,15 @@ import {
   openIdentityMembers,
   sealIdentity,
 } from '../utils/redisIdentity.js';
-import { conversationScopedTag } from '../utils/atRestSecrets.js';
-// [PASS-2 residual lanjutan — view-once] daftar penerima per pesan + hapus
-// baris begitu SEMUA penerima membuka (bukan menunggu `expiresAt`).
+// [docs/44 C] View-once keys are conversation-scoped HMAC tags built inside
+// viewOnceState.ts, so this module needs no direct tag import.
+// [docs/44 C] View-once recipient/open state lives in Redis; the only thing
+// Postgres keeps is the `isViewOnce` flag on the message row.
 import {
-  finalizeViewOnceIfAllOpened,
   isAddressedViewOnceRecipient,
+  markViewOnceOpened,
   recordViewOnceRecipients,
-  type ViewOnceRecipientDb,
-} from '../utils/viewOnceRecipients.js';
+} from '../utils/viewOnceState.js';
 import {
   filterConversationMembers,
   tagCandidates,
@@ -99,7 +99,7 @@ import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js';
 // [docs/30 §30.9 WS-E(2)] Relay panggilan dialamatkan lewat token relay buram.
 import { relayCallSignal } from '../utils/callRelayTokens.js';
 // [docs/30 WS-G] Metrik event-only: label = opcode pendek, tidak pernah userId.
-import { incCounter, SECURITY_BLOCKS } from '../utils/metrics.js';
+import { incCounter, SECURITY_BLOCKS, VIEW_ONCE_FINALIZE } from '../utils/metrics.js';
 // [AUDIT 2026-10-24] Batas khusus GUEST (identitas burner bisa dibuat berulang)
 // dan index room per-user supaya pembersihan disconnect tidak memindai keyspace.
 import { isEphemeralGuestSubject } from '../utils/sessionUtils.js';
@@ -505,18 +505,23 @@ export async function handleChatMessage(
     // Acknowledge the sender
     if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true, msg: safeMessage });
 
-    // [PASS-2 residual lanjutan — view-once penerima] Catat SIAPA yang dituju
-    // pesan ini (tag per percakapan, bukan userId) supaya server bisa menghapus
-    // baris pesan pada pembukaan TERAKHIR, alih-alih menunggu `expiresAt`.
-    // Dijalankan setelah ACK: pengirim tidak menunggu query tambahan. Kegagalan
-    // hanya dicatat — pesan sudah tersimpan dan sudah di-ACK.
+    // [docs/44 C] Record WHO this view-once message was relayed to (Redis set of
+    // per-conversation HMAC tags, never raw user ids) so the server can delete
+    // the row on the LAST open instead of waiting for `expiresAt`. Runs after
+    // the ACK: the sender does not wait for the extra round trip, and a failure
+    // is only logged — the message is already stored and acknowledged.
     if (isViewOnce === true && Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      await recordViewOnceRecipients(ctx.prisma as unknown as ViewOnceRecipientDb, {
-        conversationId,
-        messageId: newMessageRaw.id,
-        senderId: userId,
-        recipients: targetRecipients,
-      }).catch((e: unknown) => console.warn('[ViewOnce] gagal mencatat penerima:', e));
+      await recordViewOnceRecipients(
+        ctx.redisClient,
+        ctx.prisma as unknown as ConversationParticipantDb,
+        {
+          conversationId,
+          messageId: newMessageRaw.id,
+          senderId: userId,
+          recipients: targetRecipients,
+          expiresAt: newMessageRaw.expiresAt,
+        }
+      ).catch((e: unknown) => console.warn('[ViewOnce] failed to record recipients:', e));
     }
 
     // [docs/37 §37.4 P8] Jitter rilis grup. Dijalankan SETELAH ACK supaya
@@ -1041,7 +1046,7 @@ export async function handleKeySync(
          if (!messageId || !conversationId) return;
          // [PASS-2 residual] `conversation.isGroup` menentukan apakah baris boleh
          // dihapus: di grup baris harus bertahan untuk penerima lain.
-         const msg = await ctx.prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true, senderId: true, deleteSecret: true, isViewOnce: true, conversation: { select: { isGroup: true } } } });
+         const msg = await ctx.prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true, senderId: true, deleteSecret: true, isViewOnce: true, expiresAt: true, conversation: { select: { isGroup: true } } } });
          if (!msg || msg.conversationId !== conversationId) return;
          // [PASS-2 REG-1] Event ini HANYA untuk pesan view-once. Tanpa cek ini,
          // "bukti peserta" di bawah akan mengizinkan peserta mana pun menghapus
@@ -1084,7 +1089,7 @@ export async function handleKeySync(
          // `null` → kembali ke bukti peserta seperti sebelumnya.
          if (isRecipient) {
            const addressed = await isAddressedViewOnceRecipient(
-             ctx.prisma as unknown as ViewOnceRecipientDb,
+             ctx.redisClient,
              { messageId, conversationId, userId },
            ).catch(() => null);
            if (addressed === false) {
@@ -1105,42 +1110,34 @@ export async function handleKeySync(
              await emitEventToUser(ctx, notifyCandidate, 'message:viewed', { messageId, conversationId });
            }
          }
-         // [PASS-2 residual — view-once grup] Catat pembukaan PER PENERIMA.
-         // Tag = HMAC per percakapan (bukan userId), jadi dump tidak menyebut
-         // siapa yang sudah membuka. Diperlukan jalur baca untuk mengosongkan
-         // konten bagi penerima yang sudah membuka tanpa menghapus pesan orang
-         // lain (lihat GET /api/messages/:conversationId).
-         const openerTag = conversationScopedTag(conversationId, userId);
-         await ctx.prisma.messageViewOnceOpen.upsert({
-           where: { messageId_openerTag: { messageId, openerTag } },
-           update: {},
-           create: { messageId, openerTag, openedAt: messageTimeBucket() },
-         }).catch(() => {});
+         // [docs/44 C] Record the open in Redis, tagged with the per-conversation
+         // HMAC rather than a raw user id. This is also what lets the read path
+         // blank the content for this reader only (GET /api/messages/:conversationId).
+         const viewOnceState = await markViewOnceOpened(ctx.redisClient, {
+           messageId,
+           conversationId,
+           userId,
+           expiresAt: msg.expiresAt,
+         }).catch(() => null);
 
-         // 1:1: hanya ada satu penerima → menghapus baris tetap benar (perilaku
-         // lama) dan membuat "buka sekali" bertahan walau klien memuat ulang.
-         // Grup: JANGAN hapus pada pembukaan pertama. Dulu anggota pertama yang
-         // membuka menghapus pesan untuk SEMUA orang, sehingga anggota lain tidak
-         // pernah sempat membaca; isinya tetap dikosongkan khusus bagi yang sudah
-         // membuka (lihat GET /api/messages/:conversationId).
+         // 1:1: exactly one recipient, so deleting the row on the first open is
+         // still correct and keeps "open once" true across reloads. Group: never
+         // delete on the first open — other members have not read it yet. Delete
+         // only when every recorded recipient has opened.
          //
-         // [PASS-2 residual lanjutan] Daftar penerima pesan ini kini dicatat saat
-         // kirim (`MessageViewOnceRecipient`), jadi "semua sudah membuka" BISA
-         // dihitung: baris dihapus pada pembukaan terakhir, bukan menunggu TTL.
-         // Pesan lama (tanpa daftar penerima) tetap memakai `expiresAt`/unsend.
-         // Penerima yang tidak pernah membuka mendapat mekanisme tunggu sendiri -
-         // tidak ada: daftar itu ikut terhapus bersama pesannya (cascade).
+         // A Redis failure is degradation, not data loss: the row stays until
+         // `expiresAt` and a reader may open it twice. Never delete on null.
          if (msg.conversation?.isGroup !== true) {
            await ctx.prisma.message.delete({ where: { id: messageId } }).catch(() => {});
-         } else {
-           const completed = await finalizeViewOnceIfAllOpened(
-             ctx.prisma as unknown as ViewOnceRecipientDb,
-             { messageId },
-           ).catch(() => false);
-           if (completed) {
-             console.log('[ViewOnce] semua penerima sudah membuka → baris pesan dihapus:', sanitizeForLog(messageId));
-           }
+         } else if (viewOnceState?.allOpened) {
+           await ctx.prisma.message.delete({ where: { id: messageId } }).catch(() => {});
+           console.log('[ViewOnce] every recipient has opened; message row deleted:', sanitizeForLog(messageId));
          }
+         incCounter(VIEW_ONCE_FINALIZE, {
+           result: msg.conversation?.isGroup !== true
+             ? 'direct'
+             : viewOnceState?.allOpened ? 'completed' : 'pending',
+         });
          break;
        }
 

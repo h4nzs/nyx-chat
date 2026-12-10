@@ -84,10 +84,9 @@ reader acknowledged.
 | `SessionKey` | `encryptedKey`, `initiatorCiphertexts` (masterSeed encrypted) | No (opaque) — but the session graph is visible |
 | `PushSubscription` | `endpoint`, `p256dh`, `auth`, `deviceId` | Yes — push device identifier |
 | `Conversation` | `isGroup`, `encryptedMetadata`, `authSecret` (SHA-256 token), `groupTokenExpiresAt`, `adminSecretHash`, `lastMessageAt`, `metadata` (JSON tenant) | Hash/timestamp only; native token does not |
-| `Message` | `content` (ciphertext E2EE), `deleteSecret` (plaintext), `senderId` (pseudonym/NULL), `sessionId`, `repliedToId`, `isViewOnce/isViewed`, `createdAt`, `expiresAt` | Ciphertext does not; secret & metadata yes |
+| `Message` | `content` (ciphertext E2EE), `deleteSecret` (plaintext), `senderId` (pseudonym/NULL), `sessionId`, `repliedToId`, `isViewOnce`, `createdAt`, `expiresAt` | Ciphertext does not; secret & metadata yes |
 | `ReceiptBatch` | `readerTag` (HMAC per conversation), `ciphertext` (sealed message IDs, status, read time), `createdAt`, `expiresAt` | No — the dump sees only opaque bytes and an unlinkable tag; no per-message reader graph |
-| `MessageViewOnceOpen` | `openerTag` (**HMAC per conversation**, not userId), `openedAt` (15 min) | No — the dump only sees "message X opened by anonymous tag"; without pepper tag cannot be linked to account |
-| `MessageViewOnceRecipient` | `recipientTag` (**HMAC per conversation**, not userId), `createdAt` | Cannot be linked to an account without pepper, but **dump looks at the number of destinations per message** (the same metadata the server already has when relaying; only the retention changes) |
+| `MessageViewOnceOpen` / `MessageViewOnceRecipient` (removed 2026-12-09) | no Postgres rows any more; Redis holds `viewonce:{id}:recipients` / `:opened` sets of **per-conversation HMAC tags** with a TTL (docs/44 §44.7) | No — without the pepper the tags are unlinkable, and a dump has no reader graph at all |
 | `UserHiddenConversation` | `userId` (sealed, routing-only), `tokenHash`, `tokenEpoch`, `expiresAt` | Yes — group membership (native token no) |
 | `GroupCredential` (historical; model removed 2026-10-23) | `serial` (64-hex), `conversationId`, `keyVersion` | Yes — anonymous |
 | `CredentialIssuerKey` (historical; model removed 2026-10-23) | `publicKeyJwk`, **`privateKeyPkcs8` (PLAINTEXT)** | Yes — **root of trust** |
@@ -112,7 +111,7 @@ What **can** — here are the dangers, ranked from worst:
 (`endpoint` FCM/APNs), `Authenticator`. → one human = N devices, with
    clear-cookie-resistant identifier.
 3. **Time pattern/traffic analysis.** `Message.createdAt` (+ `expiresAt`,
-   `isViewOnce`, `isViewed`, `repliedToId`, `sessionId`), `Conversation.lastMessageAt`,
+   `isViewOnce`, `repliedToId`, `sessionId`), `Conversation.lastMessageAt`,
    `Device/User.lastActiveAt`, `Authenticator.counter`.
 → who is active when, who replies to whom, reply speed, when the group is busy.
 4. **Secret authority (can be used immediately if A2):** `CredentialIssuerKey.privateKeyPkcs8`,
@@ -304,7 +303,7 @@ allows cross-account device tracking.
 Guard: `schemaPrivacy.test.ts` (D4/D9/D10 residual).
 
 ### D11 — MEDIUM: temporal/quantitative metadata
-`Message.createdAt/expiresAt/isViewOnce/isViewed/sessionId/repliedToId`,
+`Message.createdAt/expiresAt/isViewOnce/sessionId/repliedToId`,
 `Conversation.lastMessageAt/createdAt/isGroup`, `Device/User.lastActiveAt`,
 `Authenticator.counter`, `cuid()` time-ordered ids. **Danger:**
 high class traffic analysis (who is active, who replies quickly, which groups are busy, when

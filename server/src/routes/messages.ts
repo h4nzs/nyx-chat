@@ -34,9 +34,9 @@ import { messageTimeBucket } from '../utils/temporalBucket.js'
 // [AUDIT 2026-10-24] Cap penerima khusus guest (paritas dengan jalur realtime).
 import { maxRecipientsFor } from '../utils/guestPolicy.js'
 import { applyGroupReleaseJitter } from '../utils/releaseJitter.js'
-// [PASS-2 residual lanjutan — view-once] paritas jalur WT: catat penerima
-// pesan view-once supaya barisnya bisa dihapus saat semua membuka.
-import { recordViewOnceRecipients, type ViewOnceRecipientDb } from '../utils/viewOnceRecipients.js'
+// [docs/44 C] View-once recipient/open state lives in Redis; Postgres keeps
+// only the `isViewOnce` flag on the message row.
+import { openedViewOnceIds, recordViewOnceRecipients } from '../utils/viewOnceState.js'
 // [AUDIT P18-03] Baca pesan wajib bukti peserta server (UHC/receipt/SessionKey).
 import {
   canReadConversation,
@@ -185,27 +185,26 @@ router.get('/:conversationId', async (req, res, next) => {
     const viewOnceIds = mergedMessages
       .filter((msg) => msg.isViewOnce === true)
       .map((msg) => msg.id);
-    const openedViewOnce = new Set<string>();
-    if (viewOnceIds.length > 0) {
-      const openerTag = conversationScopedTag(conversationId, req.user.id);
-      const opens = await prisma.messageViewOnceOpen.findMany({
-        where: { messageId: { in: viewOnceIds }, openerTag },
-        select: { messageId: true },
-      });
-      for (const row of opens) openedViewOnce.add(row.messageId);
-    }
+    // [docs/44 C] Opened state is read from Redis (per-conversation HMAC tag) for
+    // this viewer only. A Redis failure hides nothing: the content is just not
+    // blanked until the client applies its own local `isViewed`.
+    const openedViewOnce = await openedViewOnceIds(redisClient, {
+      conversationId,
+      userId: req.user.id,
+      messageIds: viewOnceIds,
+    }).catch(() => new Set<string>());
 
     const safeMessages = await Promise.all(mergedMessages.map(async (msg) => {
-      // [docs/28 Tier 4] buka senderId/sessionId/device-key ter-seal sebelum relay.
+      // [docs/28 Tier 4] open the sealed senderId/sessionId/device key before relaying.
       const opened = await openMessageForClient(msg);
       const mapped = toRawServerMessage(opened);
       const realReply = await resolveRepliedToId(msg.repliedToId);
       if (realReply) mapped.repliedToId = realReply;
       if (openedViewOnce.has(msg.id)) {
         mapped.content = null;
-        // `isViewed` tidak ada di tipe `RawServerMessage` (kontrak shared) —
-        // dikirim sebagai field tambahan; klien memakai `content: null` sebagai
-        // sinyal utama bahwa isinya sudah tidak tersedia.
+        // `isViewed` is not part of the shared `RawServerMessage` contract, so it
+        // is attached as an extra field; clients treat `content: null` as the
+        // primary signal that the payload is no longer available.
         (mapped as unknown as { isViewed?: boolean }).isViewed = true;
       }
       return mapped;
@@ -520,23 +519,28 @@ router.post('/', zodValidate({
 
     res.status(201).json(safeMessage)
 
-    // [PASS-2 residual lanjutan — view-once penerima] Hanya id yang lolos bukti
-    // peserta server yang dicatat (difilter di helper), minus pengirim. Non-fatal:
-    // respons 201 sudah terkirim; tanpa daftar ini pesan hanya bertahan sampai
-    // `expiresAt`, tidak ada data yang rusak.
+    // [docs/44 C] Record the relay targets of a view-once message as per-
+    // conversation HMAC tags in Redis, so the row can be deleted on the last
+    // open. Non-fatal: the 201 is already sent; without the set the message
+    // simply lives until `expiresAt`.
     if (isViewOnce === true && Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      await recordViewOnceRecipients(prisma as unknown as ViewOnceRecipientDb, {
-        conversationId,
-        messageId: newMessageRaw.id,
-        senderId,
-        recipients: targetRecipients,
-      }).catch((e: unknown) => console.warn('[ViewOnce] gagal mencatat penerima:', e))
+      await recordViewOnceRecipients(
+        redisClient,
+        prisma as unknown as ConversationParticipantDb,
+        {
+          conversationId,
+          messageId: newMessageRaw.id,
+          senderId,
+          recipients: targetRecipients,
+          expiresAt: finalExpiresAt,
+        }
+      ).catch((e: unknown) => console.warn('[ViewOnce] failed to record recipients:', e))
     }
 
     // EMIT & PUSH NOTIFICATION (Opaque Mailbox: explicit targetRecipients from client)
     if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-        // [docs/37 §37.4 P8] Jitter rilis grup — setelah respons terkirim ke
-        // pengirim, hanya menunda relay ke penerima. Default mati.
+        // [docs/37 §37.4 P8] Group release jitter — after the response has reached
+        // the sender, only the relay to recipients is delayed. Off by default.
         await applyGroupReleaseJitter(conversation.isGroup === true)
         // PARALEL: relay ke semua penerima sekaligus (sebelumnya sequential)
         await Promise.all(targetRecipients.map(async (targetIdRaw) => {

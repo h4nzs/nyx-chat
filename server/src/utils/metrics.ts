@@ -384,6 +384,18 @@ export const SWEEPER_LAST_RUN = defineGauge(
   ['result']
 );
 
+/**
+ * [docs/44 C] Outcome of a view-once open event. `direct` is a 1:1 message
+ * deleted on the first open, `completed` a group message deleted after its last
+ * recipient opened, `pending` a group message that still has unread recipients.
+ * Labels never carry a message or user id.
+ */
+export const VIEW_ONCE_FINALIZE = defineCounter(
+  'nyx_viewonce_finalize_total',
+  'View-once open handling, per outcome',
+  ['result']
+);
+
 /** [docs/31 §31.6 fase 3] Operasi backup (presign/unduh/hapus), per hasil. Tanpa identitas. */
 export const BACKUP_OPS = defineCounter(
   'nyx_backup_ops_total',

@@ -1,7 +1,7 @@
 # 44 — Data Layer, HA Postgres, and Signal-Inspired Minimization Plan
 
-Status: **B2, C, A, D, E, and F implemented** (2026-12-09). Workstreams B
-(paged prekeys), C (view-once Redis), and G (push challenge) remain planned.
+Status: **B2, C (batching), A, B (paged prekeys), C (view-once), D, E, and F
+implemented** (2026-12-09). Only G (push challenge) remains planned.
 Implementation map: §44.15.
 
 Scope: keep PostgreSQL, make the current data layer cheaper to operate, reduce
@@ -44,19 +44,21 @@ not as a schema to copy:
 ## 44.1 Current system map
 
 > Baseline at authoring time (2026-12-08). Workstreams A and B replaced
-> `MessageStatus` with `ReceiptBatch` and `OneTimePreKey` with `PreKeyPage`;
+> `MessageStatus` with `ReceiptBatch` and `OneTimePreKey` with `PreKeyPage`,
+> and C moved view-once open state out of Postgres into Redis (§44.7);
 > §44.15 records what is actually in the tree today.
 
 ### 44.1.1 Schema
 
-`server/prisma/schema.prisma` has **19 fixed models**, 44 secondary indexes, and
+`server/prisma/schema.prisma` had **19 fixed models** at authoring time and has
+**18** today (view-once state moved to Redis, §44.7), 44 secondary indexes, and
 7 composite unique constraints. There is no JSON attribute column used as a
 schema escape hatch; only ciphertext and opaque metadata are variable.
 
 | Group | Models | Nature |
 |---|---|---|
-| Identity and keys | `User`, `Device`, `OneTimePreKey`, `PreKeyBundle`, `RefreshToken`, `Authenticator` | Small rows, frequent updates, unique constraints matter |
-| Messaging | `Conversation`, `Message`, `MessageStatus`, `MessageViewOnceOpen`, `MessageViewOnceRecipient`, `GroupMailboxItem` | Append-heavy, 14-day retention, per-recipient fan-out |
+| Identity and keys | `User`, `Device`, `PreKeyPage`, `PreKeyBundle`, `RefreshToken`, `Authenticator` | Small rows, frequent updates, unique constraints matter |
+| Messaging | `Conversation`, `Message`, `ReceiptBatch`, `GroupMailboxItem` | Append-heavy, 14-day retention, one receipt row per batch instead of per recipient; view-once state lives in Redis |
 | Side data | `SessionKey`, `PushSubscription`, `UserHiddenConversation`, `BlockedUser`, `Story`, `UploadedObject`, `Report` | Mixed TTL, sealed identifiers, some permanent rows |
 
 The database is a **14-day store-and-forward buffer**, not an archive:
@@ -94,7 +96,7 @@ fan-out writes, not the engine choice.
 |---|---|---|
 | Message receipts | One `MessageStatus` row per `(message, reader)`; group of 500 can create up to 499 rows per message | Storage and write amplification; server can reconstruct per-message reader graph (sealed tag, but still a graph) |
 | One-time prekeys | One `OneTimePreKey` row per key; 50 per device | Many small rows and many claim/delete operations |
-| View-once | `MessageViewOnceOpen` + `MessageViewOnceRecipient` permanent until message deletion | Extra tables/rows for ephemeral state that Redis can hold |
+| View-once | ~~`MessageViewOnceOpen` + `MessageViewOnceRecipient` permanent until message deletion~~ **done (2026-12-09):** Redis sets with TTL, no Postgres rows | Was extra tables/rows for ephemeral state; resolved by §44.7 |
 | Reports | No `expiresAt`; sealed title/details remain forever | Sensitive content with no retention bound |
 | Deleted accounts | Hard delete frees `usernameHash` immediately | Username can be re-registered, enabling impersonation of old contacts |
 | Profiles | `encryptedProfile` has no version | A stale/replayed profile cannot be rejected by clients |
@@ -431,7 +433,8 @@ it built in, but verify the production extension set.
 
 - `filterReadableConversations` is already a batched 4-query gate; do not turn it
   into per-conversation queries.
-- `recordViewOnceRecipients` already uses `createMany`.
+- `recordViewOnceRecipients` writes one Redis set per message, not one row per
+  recipient (§44.7).
 - `reserveMessageSeq` + message insert + conversation update must stay in one
   transaction. Parallelizing those writes would break sequence ordering.
 - Do not use `Promise.all` over independent writes that must be atomic. It is
@@ -603,7 +606,7 @@ per key.
 
 ---
 
-## 44.7 C — Move view-once state to Redis
+## 44.7 C — Move view-once state to Redis (implemented 2026-12-09)
 
 ### 44.7.1 Target
 
@@ -638,6 +641,30 @@ viewonce:{messageId}:opened      SET of conversationScopedTag(reader)
 - E2E: 1:1 open once, group open once by two members, Redis flush/restart
   behavior, expired message cleanup;
 - metrics: `viewonce_finalize_total{result}` with no message IDs.
+
+### 44.7.3 What shipped
+
+| Artifact | Purpose |
+|---|---|
+| `server/src/utils/viewOnceState.ts` | the only writer/reader of `viewonce:{id}:recipients` and `viewonce:{id}:opened`; participant filtering, opaque per-conversation tags, TTL clamp (message `expiresAt` + 1 h, never above 14 days + 1 h) |
+| `server/prisma/schema.prisma` | `MessageViewOnceOpen`, `MessageViewOnceRecipient`, and the never-written `Message.isViewed` column removed; `Message.isViewOnce` is the only view-once column left |
+| `server/src/network/realtimeHandlers.ts` | the send path records recipient tags with TTL; `message:view_once_opened` marks the opener, deletes 1:1 on open, and deletes a group message only when `opened >= recipients` |
+| `server/src/routes/messages.ts` | history masking reads `SISMEMBER` per view-once id (one `Promise.all`, no Postgres query); the REST send path records recipients the same way |
+| `server/src/utils/metrics.ts` | `nyx_viewonce_finalize_total{result}` with `direct`, `completed`, `pending` — never a message id |
+| `server/src/lib/temporalBuckets.ts` | the two view-once timestamp entries removed with the tables |
+| `server/tests/viewOnceState.test.ts`, `realtimeAuthorization.test.ts`, `temporalBucket.test.ts`, `schemaPrivacy.test.ts` | tag opacity, TTL clamp, complete-only-on-last-open, idempotent reopen, Redis-less addressed check, no timestamp column |
+
+Behaviour and limits, recorded rather than promised away:
+
+- an empty recipient set is never written, so a message that predates this change
+  (or whose Redis write failed) keeps the TTL-only behaviour;
+- Redis failure never deletes the message, and a failed `SADD` only leaves the
+  group message undeleted until `expiresAt` — degradation, not loss;
+- Redis restart or eviction loses `opened`, so a recipient can reopen a message
+  that was already consumed; durability would need AOF `everysec` and is not
+  claimed;
+- unsend and the sweeper do not delete these keys; TTL bounds them, and the
+  values are per-conversation HMAC tags only.
 
 ---
 
@@ -981,7 +1008,8 @@ Known limits of this implementation:
   different DB paths, not a 500-VU production gate.
 - A is now implemented (§44.15 above), and §44.13 item 3 is decided: aggregate
   receipts only, no per-member read-by. B (paged prekeys) is implemented as
-  well; C (view-once in Redis) and G (push challenge) are still planned.
+  well; B (paged prekeys) and C (view-once in Redis) are implemented as well;
+  only G (push challenge) is still planned.
 
 ### B — paged one-time prekeys (2026-12-09)
 
@@ -997,3 +1025,20 @@ Trade-off recorded while implementing: the planned `keys Bytes // [keyId, key]`
 column was dropped in favour of implicit ids, which removes the array column and
 the parsing loop. A crash after `nextIndex + 1` loses one key, and unused keys at
 the end of a replaced page are discarded — both acceptable.
+
+### C — view-once state in Redis (2026-12-09)
+
+| Artifact | Purpose |
+|---|---|
+| `server/prisma/schema.prisma` | `MessageViewOnceOpen`, `MessageViewOnceRecipient`, and `Message.isViewed` removed; `Message.isViewOnce` is the only view-once column left, so a dump can no longer see who opened what |
+| `server/src/utils/viewOnceState.ts` | sole owner of `viewonce:{id}:recipients` / `viewonce:{id}:opened`: filters recipients through the participant proof minus the sender, stores only `conversationScopedTag` values, clamps the TTL to `expiresAt + 1 h` (max 14 days + 1 h), and reads opened state per reader |
+| `server/src/network/realtimeHandlers.ts` | send path records the recipient tags with TTL; `message:view_once_opened` marks the opener, deletes a 1:1 message on any open and a group message only when every recipient opened |
+| `server/src/routes/messages.ts` | history masking is one `Promise.all` of `SISMEMBER` over the page's view-once ids (no Postgres query); the REST send path records recipients |
+| `server/src/utils/metrics.ts` | `nyx_viewonce_finalize_total{result}` with `direct`, `completed`, `pending` — event-only, no message ids |
+| `server/src/lib/temporalBuckets.ts` | the two view-once timestamp entries removed with their tables |
+| `server/tests/viewOnceState.test.ts`, `realtimeAuthorization.test.ts`, `temporalBucket.test.ts`, `schemaPrivacy.test.ts` | opaque tags, TTL clamp, complete only on the last open, idempotent reopen, addressed check without Redis, no timestamp column |
+
+Limits recorded in §44.7.3: a Redis restart or eviction loses `opened` (a
+recipient can reopen); a Redis failure never deletes the message — the group row
+survives until `expiresAt`; unsend and the sweeper do not delete the keys, TTL
+does. Nothing here is promised as durable.

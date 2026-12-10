@@ -25,6 +25,7 @@ import {
   type RealtimeContext,
 } from '../src/network/realtimeHandlers.js';
 import { clearAtRestSecretCacheForTests, conversationScopedTag } from '../src/utils/atRestSecrets.js';
+import { viewOnceOpenedKey, viewOnceRecipientsKey } from '../src/utils/viewOnceState.js';
 
 // [PASS-3] Tag penerima view-once = HMAC ber-pepper; tes butuh pepper stabil.
 process.env.NYX_AT_REST_PEPPER = 'realtime-authz-pepper-'.padEnd(64, 'z');
@@ -36,7 +37,7 @@ interface SentCall {
   data: unknown;
 }
 
-function makeCtx (prisma: Record<string, unknown>) {
+function makeCtx (prisma: Record<string, unknown>, redis?: RealtimeContext['redisClient']) {
   const sent: SentCall[] = [];
   const ctx = {
     sendToUser: async () => {},
@@ -48,7 +49,7 @@ function makeCtx (prisma: Record<string, unknown>) {
     checkRateLimit: async () => true,
     isActiveDeviceAllowed: async () => true,
     prisma: prisma as unknown as RealtimeContext['prisma'],
-    redisClient: {} as RealtimeContext['redisClient'],
+    redisClient: redis ?? ({} as RealtimeContext['redisClient']),
     pubClient: {} as RealtimeContext['pubClient'],
   } as unknown as RealtimeContext;
   return { ctx, sent };
@@ -73,13 +74,33 @@ function makeViewOnceCtx (opts: {
   sessionKey?: boolean;
   isViewOnce?: boolean;
   isGroup?: boolean;
-  /** Jumlah penerima yang tercatat saat kirim (0 = baris lama tanpa daftar). */
-  recipientCount?: number;
-  /** Tag penerima yang tercatat saat kirim (untuk cek "pembuka = penerima"). */
+  /** Recipient tags recorded at send time (absent = legacy message, no set). */
   recipientTags?: string[];
 }) {
   let deletes = 0;
-  const opens: Array<{ messageId: string; openerTag: string }> = [];
+  const sets = new Map<string, Set<string>>();
+  const expiries = new Map<string, number>();
+  const recipientsKey = viewOnceRecipientsKey('m1');
+  const openedKey = viewOnceOpenedKey('m1');
+  if (opts.recipientTags?.length) sets.set(recipientsKey, new Set(opts.recipientTags));
+
+  const redisClient = {
+    sAdd: async (key: string, members: string[]) => {
+      const set = sets.get(key) ?? new Set<string>();
+      let added = 0;
+      for (const member of members) {
+        if (!set.has(member)) { set.add(member); added += 1; }
+      }
+      sets.set(key, set);
+      return added;
+    },
+    sIsMember: async (key: string, member: string) => (sets.get(key)?.has(member) ? 1 : 0),
+    sCard: async (key: string) => sets.get(key)?.size ?? 0,
+    exists: async (key: string) => (sets.has(key) ? 1 : 0),
+    expire: async (key: string, seconds: number) => { expiries.set(key, seconds); return 1; },
+    ttl: async (key: string) => expiries.get(key) ?? (sets.has(key) ? -1 : -2),
+  } as unknown as RealtimeContext['redisClient'];
+
   const prisma = {
     message: {
       findUnique: async () => ({
@@ -87,6 +108,7 @@ function makeViewOnceCtx (opts: {
         senderId: opts.senderId ?? null,
         deleteSecret: opts.storedDeleteSecret ?? null,
         isViewOnce: opts.isViewOnce ?? true,
+        expiresAt: new Date(Date.now() + 60_000),
         conversation: { isGroup: opts.isGroup ?? false },
       }),
       delete: async () => { deletes += 1; return {}; },
@@ -102,33 +124,9 @@ function makeViewOnceCtx (opts: {
       findFirst: async () => null,
     },
     conversation: { findUnique: async () => ({ id: 'c1', isGroup: opts.isGroup ?? false }) },
-    // [PASS-2 residual] pencatatan pembukaan per penerima.
-    messageViewOnceOpen: {
-      upsert: async ({ where }: { where: { messageId_openerTag: { messageId: string; openerTag: string } } }) => {
-        const key = where.messageId_openerTag;
-        // Upsert idempoten: penerima yang sama membuka dua kali tetap satu baris.
-        if (!opens.some((o) => o.messageId === key.messageId && o.openerTag === key.openerTag)) {
-          opens.push(key);
-        }
-        return {};
-      },
-      count: async ({ where }: { where: { messageId?: string } }) =>
-        opens.filter((o) => o.messageId === where.messageId).length,
-    },
-    // [PASS-2 residual lanjutan] daftar penerima yang dicatat saat kirim.
-    messageViewOnceRecipient: {
-      count: async ({ where }: { where: { messageId?: string; recipientTag?: string } }) => {
-        if (where.messageId !== 'm1') return 0;
-        // Query bertag = "apakah user ini penerima pesan itu".
-        if (typeof where.recipientTag === 'string') {
-          return (opts.recipientTags ?? []).includes(where.recipientTag) ? 1 : 0;
-        }
-        return opts.recipientCount ?? (opts.recipientTags?.length ?? 0);
-      },
-    },
   };
-  const built = makeCtx(prisma);
-  return { ...built, deletes: () => deletes, opens: () => opens };
+  const built = makeCtx(prisma, redisClient);
+  return { ...built, deletes: () => deletes, opens: () => [...(sets.get(openedKey) ?? [])] };
 }
 
 test('F-01: pihak ketiga tidak bisa menghapus pesan view-once orang lain', async () => {
@@ -195,10 +193,10 @@ test('REG-1 residual: view-once di GRUP tidak menghapus pesan anggota lain', asy
     data: { messageId: 'm1', conversationId: 'c1', targetRecipient: 'u-sender' },
   });
 
-  assert.equal(deletes(), 0, 'baris harus bertahan supaya anggota lain bisa membuka');
-  assert.equal(opens().length, 1, 'pembukaan dicatat per penerima');
-  assert.ok(opens()[0]!.openerTag.length > 0, 'tag pembaca opaque (bukan userId)');
-  assert.notEqual(opens()[0]!.openerTag, 'u-recipient');
+  assert.equal(deletes(), 0, 'the row must survive so other members can open it');
+  assert.equal(opens().length, 1, 'the open is recorded per recipient');
+  assert.ok(opens()[0]!.length > 0, 'the reader tag is opaque (not a userId)');
+  assert.notEqual(opens()[0], 'u-recipient');
   assert.equal(
     sent.filter((c) => (c.data as { event?: string }).event === 'message:viewed').length,
     1,
@@ -211,7 +209,6 @@ test('REG-1 lanjutan: view-once grup TIDAK dihapus selama masih ada penerima yan
     senderId: null,
     receipt: true,
     isGroup: true,
-    recipientCount: 2,
     recipientTags: [conversationScopedTag('c1', 'u-recipient-a'), conversationScopedTag('c1', 'u-recipient-b')],
   });
   await handleKeySync(ctx, 'u-recipient-a', 'd1', {
@@ -229,7 +226,6 @@ test('REG-1 lanjutan: penerima TERAKHIR membuka → baris dihapus tanpa menunggu
     senderId: null,
     receipt: true,
     isGroup: true,
-    recipientCount: 1,
     recipientTags: [conversationScopedTag('c1', 'u-recipient')],
   });
   await handleKeySync(ctx, 'u-recipient', 'd1', {
@@ -248,7 +244,6 @@ test('N3-01 lanjutan: keanggotaan palsu tetap tidak bisa menghapus view-once ora
     senderId: null,
     receipt: true,
     isGroup: true,
-    recipientCount: 1,
     recipientTags: [conversationScopedTag('c1', 'u-real-recipient')],
   });
 

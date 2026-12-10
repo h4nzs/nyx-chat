@@ -1299,18 +1299,18 @@ mandatory, not optional.
 - **IP/UA not persisted.** `RefreshToken` does not have `ipAddress`/`userAgent`;
   register session using `Device.nameSealed` + `jti` + `isCurrent`
   (`routes/sessions.ts:54`). Rate limit uses the HMAC tag `clientIpTag`, not IP.
-- **Sealed/tagged identity:** `UserHiddenConversation.userId`, `MessageStatus.userId`
+- **Sealed/tagged identity:** `UserHiddenConversation.userId`, `ReceiptBatch.readerTag`
 (per-conversation tag), `Message.senderId` (NULL in 1:1 / group pseudonym),
   `Story.authorTag`, `BlockedUser.blockerTag/blockedTag`, `Device.nameSealed`,
   `Device.installationTag`, `PushSubscription.endpointSealed`.
-- **Blind index ber-pepper:** `usernameHash`, `oprfIndex`, `shareId` acak; PK
+- **Peppered blind index:** `usernameHash`, `oprfIndex`, random `shareId`; PK
 `uuid()` (not time-ordered `cuid()`).
 - **Times already roughed in hot lane:** `Message.createdAt` + `expiresAt`
-  (15 minutes, `routes/messages.ts:235-240`), `MessageStatus.updatedAt`,
-  `MessageViewOnceOpen.openedAt`, `Conversation.lastMessageAt`,
+  (15 minutes, `routes/messages.ts:235-240`), `ReceiptBatch.createdAt`,
+  `Conversation.lastMessageAt`,
   `Device.lastActiveAt` (15 minutes), `User.lastActiveDay` (daily).
-- **Group without graph:** membership only `tokenHash`, mailbox without column
-  original sender/recipient, `kind` + `tag` HMAC, `COVER` available.
+- **Group without graph:** membership only `tokenHash`, mailbox without a
+  sender/recipient column, `kind` + `tag` HMAC, `COVER` available.
 - **Upload only `application/octet-stream`** (encrypted blob), size locked
   in presign, retention is clamped.
 - **Basic transit:** API `Cache-Control: no-store`, per-installation CSRF,
@@ -1358,7 +1358,7 @@ tie-breaker `id`. Unfortunately, this principle has only been applied to message
 | Subscription | `User.subscriptionExpiresAt` | model `User` | Payment cycle; quite precise day |
 | Device/session | `Device.createdAt`, `RefreshToken.createdAt`, `RefreshToken.lastUsedAt`, `SessionKey.createdAt`, `PushSubscription.createdAt` | related models | `lastUsedAt` = online hours per device (used sequentially in `sessions.ts:50`); 15 minute bucket while maintaining sequence |
 | Conversations/groups | `Conversation.updatedAt`, `Conversation.epochRotatedAt`, `UserHiddenConversation.createdAt/expiresAt`, `GroupMailboxItem.createdAt`, `BlockedUser.createdAt` | related models | Join/leave times, key rotation, envelope distribution, and blocking |
-| Content | `Story.createdAt` **and** `Story.expiresAt`; `MessageViewOnceRecipient.createdAt` | models `Story`, `MessageViewOnceRecipient` | `expiresAt = createdAt + 24 jam` **turn off** bucket: fixed precision read from difference; `MessageViewOnceOpen.openedAt` has a bucket, recipient table has not |
+| Content | `Story.createdAt` **and** `Story.expiresAt` | model `Story` | `expiresAt = createdAt + 24 hours` **defeats** the bucket: exact precision is readable from the difference. View-once state lives in Redis since 2026-12-09 (docs/44 C), so it adds no Postgres timestamp |
 
 DoD: one round of changes roughing all of the above columns (15 minutes for
 activity, daily for subscriptions), `expiresAt` is derived from the same time,
@@ -1375,7 +1375,7 @@ the new model didn't make the cut. `lastUsedAt` can still be sorted; the resolut
 | R3 | **`banReason` free text** | ✅ finished 2026-11-17: `BanReason` enum in `schema.prisma`; `toBanReason()` maps free sentences, 403 response carries code |
 | R4 | **Fingerprint authenticator** | `Authenticator.credentialID`, `transports`, `credentialDeviceType`, `credentialBackedUp` | **Fixed (2026-11-18):** `transports` is not decorative metadata — used `routes/auth.ts:1666/1725/1820` + `utils/webauthnCredentials.ts:50` (`allowCredentials` list and assertion verification). Removing it lowers the passkey UX without removing the fingerprint (credentialID + deviceType + backedUp is enough). Low risk, recorded as residual |
 | R5 | **Push key + deviceId** | `PushSubscription.p256dh`/`auth` plaintext, `deviceId` FK | Not an identifier per se, but device bound. Endpoint is sealed; let |
-| R6 | **Unused table** | `MessageViewOnceRecipient`, `PreKeyBundle`, `GroupMailboxItem` **used** via `utils/viewOnceRecipients.ts`, `utils/keyBundle.ts`, `utils/groupMailbox.ts`; `Tenant` (the only dead table) has been removed | ✅ `Tenant` deleted 11-17-2026 (§43.17); no orphan tables left |
+| R6 | **Unused table** | `PreKeyPage`, `PreKeyBundle`, `GroupMailboxItem` are used via `utils/preKeyPage.ts`, `utils/keyBundle.ts`, `utils/groupMailbox.ts`; `MessageViewOnceOpen`/`MessageViewOnceRecipient` were removed on 2026-12-09 (view-once state in Redis, docs/44 C) | ✅ `Tenant` deleted 2026-11-17 (§43.17), view-once tables 2026-12-09; no orphan tables left |
 | R7 | **Deterministic identifier** | `usernameHash`, `oprfIndex` unique | It's peppered, so a dump without an env can't flip; Online enumeration is limited by rate limits. Maintain |
 | R8 | **Authority secret hash** | `Conversation.authSecret`, `adminSecretHash`, `Message.deleteSecret` | SHA-256 of a random 256-bit token — correct, do not replace |
 | R9 | **Dump audit has not checked time/graph** | `utils/dumpAudit.ts` | **Done 2026-11-18:** `auditTemporalBuckets()` reads `TEMPORAL_BUCKETS`/`TEMPORAL_EXCEPTIONS`/`DERIVED_TIME_MODELS` and fails if timestamp value does not fall in bucket limit (15 minutes / daily); `auditResidualPlaintextEdges()` scans ALL dump columns and only allows the original userId in `User.id` + `Device.userId` (R1), so new columns that you forgot to seal are immediately caught; `parseDumpTimestamp()` respects zone offset. The script `scripts/privacy-dump-audit.ts` uses `auditDumpComprehensive()`; 7 tests on `server/tests/dumpAudit.test.ts` (19 total) locks including negative controls (leaked precision & userId in unregistered column → FAILED) |
@@ -1390,9 +1390,9 @@ the new model didn't make the cut. `lastUsedAt` can still be sorted; the resolut
 > shipping per subscription (Redis `push:link:<token>`, TTL 24 hours, exchange
 > via `POST /api/push/link`; the token is put on the hash `/chat#push=…` so that it doesn't
 > enter access log). Buckets
-> `Story`/`MessageViewOnceRecipient` uses `messageTimeBucket()`, `@default(now())`
-> deleted. Test: `pushPayload.test.ts`, `uploadLimits.test.ts`,
-> `temporalBucket.test.ts`, `viewOnceRecipients.test.ts`.
+> `Story` uses `messageTimeBucket()`, `@default(now())` removed. Test:
+> `pushPayload.test.ts`, `uploadLimits.test.ts`,
+> `temporalBucket.test.ts`, `viewOnceState.test.ts`.
 >
 > **Status 2026-11-17 — P1 transit (T4–T7) implemented.** Header sidik jari
 > removed from Express and nginx; gateway/redis logs use `identityTag`
@@ -1429,7 +1429,7 @@ the new model didn't make the cut. `lastUsedAt` can still be sorted; the resolut
 > so the new time column doesn't pass silently) and `banReason.test.ts` (4).
 
 1. **P0 (one small PR):** T1 preview, T2 key upload, T3 payload push, plus
-   bucket `Story.createdAt/expiresAt` + `MessageViewOnceRecipient.createdAt`.
+   bucket `Story.createdAt/expiresAt`.
 2. **P1:** T4 header, T5 log, T6 compression, T7 TURN, remaining timestamp in §43.16.3,
    `banReason`.
 3. **P2:** R9 expansion `dumpAudit`, R1/R2 residual documentation, R4.

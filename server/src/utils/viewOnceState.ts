@@ -1,0 +1,190 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// This file is part of NYX, licensed under the AGPL-3.0.
+// For commercial licensing, contact [admin@nyx-app.my.id].
+
+/**
+ * [docs/44 §44.7] View-once recipient and open state lives in Redis, not in
+ * Postgres.
+ *
+ * Two sets per message, both keyed by `conversationScopedTag(conversationId,
+ * userId)` — the peppered HMAC used elsewhere, never a raw user id:
+ *
+ *   viewonce:{messageId}:recipients   who the message was relayed to
+ *   viewonce:{messageId}:opened       who has opened it
+ *
+ * The recipient set is written once at send time and the opened set grows as
+ * readers open. A group message is deleted when the two sets are the same size;
+ * a 1:1 message is still deleted on first open. Both keys expire with the
+ * message (`expiresAt` plus a short grace), so no sweeper is needed.
+ *
+ * Privacy properties are unchanged from the Postgres version: the server
+ * already knows the relay target list at send time, the tags are
+ * conversation-scoped and irreversible, and the client-supplied list is still
+ * filtered through the server's participant proof.
+ *
+ * Durability is deliberately weaker: Redis is a cache here, not the system of
+ * record. Losing the sets (restart, eviction) can let a reader open a view-once
+ * message twice, and can leave a group message until `expiresAt` instead of
+ * being deleted early. It never deletes a message that nobody opened, so the
+ * failure mode is degradation, not data loss.
+ */
+
+import { conversationScopedTag } from './atRestSecrets.js'
+import {
+  filterConversationParticipants,
+  type ConversationParticipantDb,
+} from './conversationParticipants.js'
+
+/** Extra time a state key outlives its message, so a late open still counts. */
+export const VIEW_ONCE_GRACE_SECONDS = 60 * 60
+
+const MAX_MESSAGE_TTL_SECONDS = 14 * 24 * 60 * 60
+export const MAX_VIEW_ONCE_TTL_SECONDS = MAX_MESSAGE_TTL_SECONDS + VIEW_ONCE_GRACE_SECONDS
+
+/**
+ * The Redis surface used here, declared loosely so the real client and a
+ * minimal Map-backed fake both fit without casting.
+ */
+export interface ViewOnceRedisClient {
+  sAdd(key: string, members: string[]): Promise<number | boolean>
+  sIsMember(key: string, member: string): Promise<number | boolean>
+  sCard(key: string): Promise<number | boolean>
+  exists(key: string): Promise<number | boolean>
+  expire(key: string, seconds: number): Promise<number | boolean>
+  ttl(key: string): Promise<number | boolean>
+}
+
+export function viewOnceRecipientsKey(messageId: string): string {
+  return `viewonce:${messageId}:recipients`
+}
+
+export function viewOnceOpenedKey(messageId: string): string {
+  return `viewonce:${messageId}:opened`
+}
+
+/**
+ * Seconds until a state key may be dropped. Clamped to one hour on the low side
+ * (a message about to expire still needs its state for the open in flight) and
+ * to 14 days plus grace on the high side, so a bad `expiresAt` cannot create a
+ * permanent key.
+ */
+export function viewOnceTtlSeconds(expiresAt?: Date | null): number {
+  const remaining = expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 1000) : 0
+  if (!Number.isFinite(remaining) || remaining <= 0) return MAX_VIEW_ONCE_TTL_SECONDS
+  return Math.min(remaining + VIEW_ONCE_GRACE_SECONDS, MAX_VIEW_ONCE_TTL_SECONDS)
+}
+
+/**
+ * Record the verified recipients of one view-once message.
+ *
+ * @returns number of tags written (0 = no valid recipients). Callers treat a
+ *          failure as non-fatal: the message is already stored and relayed, and
+ *          without this list it simply lives until `expiresAt`.
+ */
+export async function recordViewOnceRecipients(
+  redis: ViewOnceRedisClient,
+  db: ConversationParticipantDb,
+  opts: {
+    conversationId: string
+    messageId: string
+    senderId: string
+    recipients: readonly unknown[]
+    expiresAt?: Date | null
+  }
+): Promise<number> {
+  const { conversationId, messageId, senderId, recipients, expiresAt } = opts
+  if (!conversationId || !messageId || recipients.length === 0) return 0
+
+  // Only ids that pass the server's participant proof are recorded; the sender
+  // never "opens" their own message, so dropping it lets the count complete.
+  const verified = await filterConversationParticipants(
+    db,
+    conversationId,
+    recipients.filter((id) => id !== senderId)
+  )
+  if (verified.length === 0) return 0
+
+  const tags = Array.from(new Set(verified)).map((userId) =>
+    conversationScopedTag(conversationId, userId)
+  )
+  await redis.sAdd(viewOnceRecipientsKey(messageId), tags)
+  await redis.expire(viewOnceRecipientsKey(messageId), viewOnceTtlSeconds(expiresAt))
+  return tags.length
+}
+
+/**
+ * [AUDIT PASS 3 — N3-01] Was this user actually a relay target of the message?
+ *
+ * @returns `true`/`false` when the recipient set is known, `null` for a message
+ *          without one (legacy, or Redis lost the key) — the caller then falls
+ *          back to the membership check alone.
+ */
+export async function isAddressedViewOnceRecipient(
+  redis: ViewOnceRedisClient,
+  opts: { messageId: string; conversationId: string; userId: string }
+): Promise<boolean | null> {
+  const { messageId, conversationId, userId } = opts
+  if (!messageId || !conversationId || !userId) return null
+
+  const key = viewOnceRecipientsKey(messageId)
+  if (Number(await redis.exists(key)) === 0) return null
+  return Number(await redis.sIsMember(key, conversationScopedTag(conversationId, userId))) > 0
+}
+
+/**
+ * Mark one reader as having opened the message and report whether every
+ * recorded recipient has now opened it. The caller deletes the message in that
+ * case (group) or on the first open (1:1).
+ */
+export async function markViewOnceOpened(
+  redis: ViewOnceRedisClient,
+  opts: {
+    messageId: string
+    conversationId: string
+    userId: string
+    expiresAt?: Date | null
+  }
+): Promise<{ recipients: number; opened: number; allOpened: boolean }> {
+  const { messageId, conversationId, userId, expiresAt } = opts
+  const openedKey = viewOnceOpenedKey(messageId)
+  const recipientsKey = viewOnceRecipientsKey(messageId)
+
+  await redis.sAdd(openedKey, [conversationScopedTag(conversationId, userId)])
+  const recipientsTtl = Number(await redis.ttl(recipientsKey))
+  await redis.expire(
+    openedKey,
+    recipientsTtl > 0 ? Math.min(recipientsTtl, MAX_VIEW_ONCE_TTL_SECONDS) : viewOnceTtlSeconds(expiresAt)
+  )
+
+  const [recipients, opened] = await Promise.all([
+    redis.sCard(recipientsKey).then(Number),
+    redis.sCard(openedKey).then(Number),
+  ])
+  // No recipient set (legacy message, or Redis lost it): never guess that
+  // everyone opened. Group messages then wait for `expiresAt`.
+  return { recipients, opened, allOpened: recipients > 0 && opened >= recipients }
+}
+
+/**
+ * Which of these messages the reader has already opened. Used by the history
+ * endpoint to blank the content for that reader only.
+ */
+export async function openedViewOnceIds(
+  redis: ViewOnceRedisClient,
+  opts: { conversationId: string; userId: string; messageIds: readonly string[] }
+): Promise<Set<string>> {
+  const { conversationId, userId, messageIds } = opts
+  const opened = new Set<string>()
+  if (messageIds.length === 0) return opened
+
+  const tag = conversationScopedTag(conversationId, userId)
+  const results = await Promise.all(
+    messageIds.map((messageId) =>
+      redis.sIsMember(viewOnceOpenedKey(messageId), tag).then(Number).catch(() => 0)
+    )
+  )
+  messageIds.forEach((messageId, index) => {
+    if (results[index] === 1) opened.add(messageId)
+  })
+  return opened
+}

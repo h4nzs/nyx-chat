@@ -38,8 +38,6 @@ erDiagram
 | `Conversation` | isGroup, encryptedMetadata blob, `authSecret` (blind auth for group ops), `adminSecretHash` (SHA-256 hex of the admin capability token; nullable in schema, but group creation rejects a missing hash and a NULL value is fail-closed — no admin op possible) |
 | `Message` | store-and-forward ciphertext (≤14 days), `deleteSecret`, view-once flags |
 | `ReceiptBatch` | one encrypted acknowledgement batch per reader (`readerTag` = HMAC per conversation, ciphertext sealed with the group key or 1:1 session key, 14-day TTL; docs/44 A) |
-| `MessageViewOnceOpen` | per-recipient view-once opens (`openerTag` = HMAC per conversation, no raw userId) |
-| `MessageViewOnceRecipient` | view-once recipient list per message (`recipientTag` per recipient, not userId) |
 | `UserHiddenConversation` | per-user conversation visibility (Opaque Mailbox discovery) |
 | `GroupMailboxItem` | mailbox envelope group key (`kind` KEY_REQUEST/KEY_ENVELOPE/META/COVER, `tag` = HMAC recipient token, TTL 7 days; docs/37 §37.3.2) |
 | `Story` | encrypted story blobs with expiry |

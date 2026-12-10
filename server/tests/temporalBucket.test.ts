@@ -131,23 +131,20 @@ test('[docs/44 A] ReceiptBatch.createdAt is bucketed, expiresAt is derived', () 
   assert.match(routes, /expiresAt: receiptExpiry\(createdAt\)/, 'expiry derives from the bucketed time');
 });
 
-test('[43.16.3] Story & MessageViewOnceRecipient: waktu dikasar, bukan @default(now())', () => {
+test('[43.16.3] Story keeps a coarse createdAt; view-once state has no timestamps', () => {
   const schema = readSchema();
   const story = modelBody(schema, 'Story');
-  assert.match(story, /^\s*createdAt\s+DateTime\s*$/m, 'Story.createdAt diisi eksplisit');
-  assert.doesNotMatch(story, /createdAt\s+DateTime\s+@default\(now\(\)\)/, 'default presisi dihapus');
-
-  const recipients = modelBody(schema, 'MessageViewOnceRecipient');
-  assert.match(recipients, /^\s*createdAt\s+DateTime\s*$/m, 'penerima diisi eksplisit');
-  assert.doesNotMatch(recipients, /createdAt\s+DateTime\s+@default\(now\(\)\)/, 'default presisi dihapus');
+  assert.match(story, /^\s*createdAt\s+DateTime\s*$/m, 'Story.createdAt is written explicitly');
+  assert.doesNotMatch(story, /createdAt\s+DateTime\s+@default\(now\(\)\)/, 'the precise default is gone');
 
   const stories = readFileSync(path.join(here, '../src/routes/stories.ts'), 'utf8');
-  assert.match(stories, /const createdAt = messageTimeBucket\(\)/, 'Story.createdAt memakai bucket');
-  assert.match(stories, /createdAt\.getTime\(\) \+ 24 \* 60 \* 60 \* 1000/, 'expiresAt diturunkan dari waktu kasar yang sama');
+  assert.match(stories, /const createdAt = messageTimeBucket\(\)/, 'Story.createdAt uses the bucket');
+  assert.match(stories, /createdAt\.getTime\(\) \+ 24 \* 60 \* 60 \* 1000/, 'expiresAt derives from the same coarse time');
 
-  const viewOnce = readFileSync(path.join(here, '../src/utils/viewOnceRecipients.ts'), 'utf8');
-  assert.match(viewOnce, /const createdAt = messageTimeBucket\(\)/, 'penerima view-once memakai bucket');
-  assert.match(viewOnce, /createdAt,/, 'createdAt ikut ditulis ke baris penerima');
+  assert.doesNotMatch(schema, /model MessageViewOnceRecipient/, 'docs/44 C moved this state to Redis');
+  assert.doesNotMatch(schema, /model MessageViewOnceOpen/, 'no per-reader rows are stored in Postgres');
+  const viewOnce = readFileSync(path.join(here, '../src/utils/viewOnceState.ts'), 'utf8');
+  assert.doesNotMatch(viewOnce, /openedAt|createdAt/, 'no arrival timestamp survives the move');
 });
 
 test('B5 wiring: id SYSTEM metadata tidak lagi memakai Date.now()', () => {

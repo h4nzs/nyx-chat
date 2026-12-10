@@ -90,8 +90,8 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
     { field: 'expiresAt', ...EVENT },
   ],
   BlockedUser: [{ field: 'createdAt', ...ACTIVITY }],
-  MessageViewOnceOpen: [{ field: 'openedAt', ...ACTIVITY }],
-  MessageViewOnceRecipient: [{ field: 'createdAt', ...ACTIVITY }],
+  // [docs/44 C] view-once state lives in Redis, so there is no bucketed column
+  // to declare here.
   // [AUDIT media purge] Waktu unggah tidak diperlukan presisi (hanya untuk
   // retensi/cleanup); potong seperti metadata aktivitas lain.
   UploadedObject: [{ field: 'createdAt', ...ACTIVITY }],

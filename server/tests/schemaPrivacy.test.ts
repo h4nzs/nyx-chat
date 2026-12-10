@@ -54,8 +54,11 @@ test('D2: receipts and membership never persist a raw identity', () => {
   assert.doesNotMatch(routes, /readerTag:\s*body\./, 'client cannot choose the reader tag');
   assert.doesNotMatch(schema, /model MessageStatus/, 'per-message receipt rows are gone');
 
-  // [PASS-2 residual] View-once still records its opener as an opaque tag.
-  assert.match(handlers, /conversationScopedTag\(conversationId, userId\)/, 'view-once opener tag stays opaque');
+  // [docs/44 C] View-once recipient/open state lives in Redis, still as opaque
+  // per-conversation tags and with no Postgres tables behind it.
+  const viewOnce = read('../src/utils/viewOnceState.ts');
+  assert.match(viewOnce, /conversationScopedTag\(conversationId, userId\)/, 'view-once tags stay opaque');
+  assert.doesNotMatch(schema, /model MessageViewOnce/, 'view-once state is not persisted in Postgres');
   // [PASS-2 REG-1] Bukti peserta diturunkan server, bukan dari klien.
   assert.match(handlers, /isConversationParticipant\(/, 'view-once memakai bukti peserta per percakapan');
   assert.doesNotMatch(handlers, /persistedReaderId\s*=\s*[^;]*:\s*userId\b/, 'tidak ada fallback userId asli');
