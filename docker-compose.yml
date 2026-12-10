@@ -10,7 +10,8 @@
 # Jaringan:
 #   edge    — hanya titik masuk publik (web, API, relay, sidecar, coturn)
 #   appnet  — internal: API ↔ relay ↔ PIR ↔ KT (tanpa rute keluar)
-#   data    — internal: Postgres/Redis; hanya API & sidecar yang menyentuh
+#   data    — internal: Postgres/PgBouncer/HAProxy Redis; hanya API & sidecar
+#   redisnet — internal: Redis master/replica/Sentinel (alamat tetap)
 # =============================================================================
 name: nyx-sim
 
@@ -199,7 +200,153 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [data]
+    # Fixed address on a private network: Sentinel must still resolve/route to
+    # the master after its container stops. Without this, Docker DNS drops the
+    # name and Sentinel enters TILT instead of failing over (seen in the first
+    # drill run). Production uses a stable WireGuard address for the same reason.
+    networks:
+      redisnet:
+        ipv4_address: 10.231.0.11
+
+  # [B2 / docs/44 §44.3.2] Redis HA core-b half. Production runs the same
+  # shape on `core-b`: a streaming replica, not a second independent cache.
+  # The bootstrap `--replicaof` is the container's start-up command; Sentinel
+  # promotes it at runtime and rewrites only its own config, so a restart of
+  # this container re-attaches it to `redis` (fine for the sim, and the drill
+  # `scripts/ha/redis-failover-drill.sh` proves the promotion itself).
+  redis-b:
+    image: redis:7-alpine
+    restart: unless-stopped
+    labels: *host-core-b
+    command:
+      ["redis-server", "--save", "", "--appendonly", "no", "--replicaof", "redis", "6379"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      redisnet:
+        ipv4_address: 10.231.0.12
+
+  # Three Sentinels on three hosts (core / core-b / kt), quorum 2: one dead host
+  # still leaves a majority, and a majority is what promotes the replica.
+  # `sentinel-c` sits on `kt` because docs/44 §44.3.2 puts the odd quorum member
+  # outside the two database hosts — never all members on core + core-b.
+  sentinel-a:
+    image: redis:7-alpine
+    restart: unless-stopped
+    labels: *host-core
+    volumes:
+      - ./deploy/sim/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cp /etc/redis/sentinel.conf /tmp/sentinel.conf
+        exec redis-server /tmp/sentinel.conf --sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+      redis-b:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Pin the two Redis names in /etc/hosts: Sentinel keeps monitoring a master
+    # whose container (and therefore its Docker DNS entry) is gone.
+    extra_hosts:
+      - "redis:10.231.0.11"
+      - "redis-b:10.231.0.12"
+    networks: [redisnet]
+
+  sentinel-b:
+    image: redis:7-alpine
+    restart: unless-stopped
+    labels: *host-core-b
+    volumes:
+      - ./deploy/sim/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cp /etc/redis/sentinel.conf /tmp/sentinel.conf
+        exec redis-server /tmp/sentinel.conf --sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+      redis-b:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Pin the two Redis names in /etc/hosts: Sentinel keeps monitoring a master
+    # whose container (and therefore its Docker DNS entry) is gone.
+    extra_hosts:
+      - "redis:10.231.0.11"
+      - "redis-b:10.231.0.12"
+    networks: [redisnet]
+
+  sentinel-c:
+    image: redis:7-alpine
+    restart: unless-stopped
+    labels: *host-kt
+    volumes:
+      - ./deploy/sim/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cp /etc/redis/sentinel.conf /tmp/sentinel.conf
+        exec redis-server /tmp/sentinel.conf --sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+      redis-b:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Pin the two Redis names in /etc/hosts: Sentinel keeps monitoring a master
+    # whose container (and therefore its Docker DNS entry) is gone.
+    extra_hosts:
+      - "redis:10.231.0.11"
+      - "redis-b:10.231.0.12"
+    networks: [redisnet]
+
+  # [B2] Stable Redis endpoint for the app, like PgBouncer for PostgreSQL.
+  # HAProxy forwards only to the node that answers `role:master`; Sentinel owns
+  # the promotion decision. `REDIS_URL` therefore never names one instance.
+  redis-ha:
+    image: haproxy:3.0-alpine
+    restart: unless-stopped
+    labels: *host-core
+    volumes:
+      - ./deploy/sim/redis/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    extra_hosts:
+      - "redis:10.231.0.11"
+      - "redis-b:10.231.0.12"
+    healthcheck:
+      test: ["CMD-SHELL", "printf 'PING\\r\\n' | nc -w 1 127.0.0.1 6379 | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data, redisnet]
 
   # Satu kali jalan: schema Prisma. Server menunggu job ini selesai.
   migrate:
@@ -244,7 +391,9 @@ services:
       # [B2] Jalur aplikasi → PgBouncer lokal → Postgres, bukan langsung.
       DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@pgbouncer:6432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
-      REDIS_URL: redis://redis:6379
+      # [B2] HAProxy → current master (Sentinel decides). Not `redis:6379`:
+      # that would die together with the `core` host.
+      REDIS_URL: redis://redis-ha:6379
       APP_URL: http://localhost:8080
       CORS_ORIGIN: http://localhost:8080
       UPLOAD_DIR: uploads
@@ -292,7 +441,7 @@ services:
         condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy
-      redis:
+      redis-ha:
         condition: service_healthy
       kt-query:
         condition: service_healthy
@@ -345,12 +494,12 @@ services:
       RELAY_METRICS_PORT: "0"
       DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@pgbouncer:6432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://redis-ha:6379
       CORS_ORIGIN: http://localhost:8080
     depends_on:
       migrate:
         condition: service_completed_successfully
-      redis:
+      redis-ha:
         condition: service_healthy
     healthcheck:
       test:
@@ -393,7 +542,7 @@ services:
       - .sim/env
     environment:
       JWT_SECRET: ${SIM_JWT_SECRET:-nyx-sim-jwt-secret-not-for-prod}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://redis-ha:6379
       TRANSPORT_PORT: "33333"
       # Exporter tidak di-scrape di stack ini; matikan agar tidak ada port liar.
       TRANSPORT_METRICS_ADDR: "0"
@@ -402,7 +551,7 @@ services:
     ports:
       - "33333:33333/udp"
     depends_on:
-      redis:
+      redis-ha:
         condition: service_healthy
     networks: [edge, data]
 
@@ -661,3 +810,11 @@ networks:
     internal: true
   data:
     internal: true
+  # [B2] Dedicated to Redis HA. A fixed subnet is required for the static
+  # addresses that Sentinel needs after a master container is gone; none of
+  # this network is reachable from the host or the public edge.
+  redisnet:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.231.0.0/24

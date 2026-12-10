@@ -18,6 +18,35 @@ pgbackrest.conf                   off-host S3/R2 repo, AES-256, 14-day WAL
 ../../ops/prometheus/file_sd/    committed Patroni/etcd/PgBouncer targets
 ```
 
+## Redis HA (`core`/`core-b`/`kt`)
+
+Patroni does not manage Redis. The committed Redis HA config lives in
+`deploy/sim/redis/` and is used by both the sim and the drill:
+
+```
+sentinel.conf       3 Sentinels, quorum 2, monitor name `nyx-redis`
+haproxy.cfg         loopback :6379 -> the node that answers `role:master`
+```
+
+- `redis-b` is the replica (bootstrap `--replicaof`, then Sentinel owns the
+  role). Place one Sentinel on each of `core`, `core-b`, and `kt`; two members
+  cannot survive the loss of one, and a third member on a database host is
+  worthless if that host is the one that fails.
+- The application connects to the HAProxy endpoint, never to one instance.
+  `REDIS_URL` stays `redis://127.0.0.1:6379` only while Redis is a single
+  instance; with HA the endpoint is the local HAProxy port.
+- Monitor the master by a stable address (WireGuard IP in production). Sentinel
+  that cannot resolve the master hostname enters TILT and never promotes — this
+  is why the drill uses fixed addresses and `extra_hosts`.
+- Redis runs without persistence on purpose (view-once state must not outlive
+  `expiresAt`, `docs/44` §44.13 #6). A restart may lose sessions, rate-limit
+  buckets, and opened-view-once state; it must never lose message content.
+
+Drill: `bash scripts/ha/redis-failover-drill.sh` (also weekly in
+`.github/workflows/drills.yml`). It kills the master container, waits for the
+Sentinel promotion, reads the old key and writes a new one through HAProxy, then
+rejoins the old master as a replica and checks both keys on both nodes.
+
 ## Invariants
 
 - Patroni is the only process that starts/stops PostgreSQL on `core`/`core-b`.
@@ -79,6 +108,9 @@ etcdctl --endpoints=https://10.44.0.1:2379,https://10.44.0.6:2379,https://10.44.
 bash scripts/ha/postgres-failover-drill.sh
 bash scripts/ha/postgres-pitr-drill.sh
 bash scripts/ha/pgbackrest-restore-drill.sh
+
+# Redis HA: promotion by Sentinel, endpoint follows through HAProxy
+bash scripts/ha/redis-failover-drill.sh
 ```
 
 Expected after failover: a write already committed is present on the promoted

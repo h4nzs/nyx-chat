@@ -93,10 +93,10 @@ host log" and "PIR A ≠ PIR B" cannot disappear silently when compose is change
 
 | `nyx.host` | Service |
 |---|---|
-| `core` | postgres (primary), pgbouncer + exporter, redis, migrate, server (API), relay (WSS `:4001`), web, edge (nginx) |
-| `core-b` | postgres-b (streaming standby), server-b (API kedua) |
+| `core` | postgres (primary), pgbouncer + exporter, redis (master), redis-ha (HAProxy), sentinel-a, migrate, server (API), relay (WSS `:4001`), web, edge (nginx) |
+| `core-b` | postgres-b (streaming standby), redis-b (Redis replica), sentinel-b, server-b (API kedua) |
 | `edge` | sidecar WebTransport, ohttp-relay, ohttp-relay-a, coturn |
-| `kt` | kt-init, kt-query (log KT + snapshot) |
+| `kt` | kt-init, kt-query (log KT + snapshot), sentinel-c (odd quorum member outside the two DB hosts) |
 | `pir-a` | pir-a |
 | `pir-b-ops` | pir-b, kt-auditor, ohttp-relay-b |
 
@@ -117,7 +117,14 @@ the single `relay` process, matching the current production WSS gateway. The sim
 does **not** run Patroni/etcd: the real failover semantics are proved by
 `scripts/ha/postgres-failover-drill.sh`, PITR by
 `scripts/ha/postgres-pitr-drill.sh`, and repository restore by
-`scripts/ha/pgbackrest-restore-drill.sh`. `smoke.sh` asserts
+`scripts/ha/pgbackrest-restore-drill.sh`. Those three plus the Redis drill run
+weekly in `.github/workflows/drills.yml`.
+
+Redis has its own HA path because Patroni does not manage it: `redis-b` is a
+replica on `core-b`, `sentinel-a/b/c` sit on `core`/`core-b`/`kt` with quorum 2,
+and `redis-ha` (HAProxy) forwards only to the node that answers `role:master`.
+The app uses `REDIS_URL=redis://redis-ha:6379`, so a master death changes the
+route, not the configuration. `smoke.sh` asserts
 `pg_is_in_recovery()`, WAL receiver `streaming`, PgBouncer readiness,
 `pgbouncer-exporter`, both sticky backends, `server-b /health`, and both
 `nyx.host=core-b` labels.

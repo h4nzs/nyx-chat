@@ -1,0 +1,120 @@
+# [B2 / docs/44 §44.3.2] Redis HA drill: one master, one replica, three
+# Sentinels, and HAProxy in front of the master — the same shape as
+# `core`/`core-b`/`kt`, with no real data.
+#
+#   bash scripts/ha/redis-failover-drill.sh
+#
+# Service names, the Sentinel config, and the HAProxy config are the ones the
+# simulation stack uses (`deploy/sim/redis/`), so this drill tests the files that
+# `docker-compose.yml` really runs. Never point these ports or volumes at a
+# production Redis.
+#
+# Fixed addresses + `extra_hosts`: when the master container stops, Docker DNS
+# drops the name `redis`, and a Sentinel that cannot resolve the master enters
+# TILT and never promotes. Production uses a stable WireGuard address for the
+# same reason. The subnet differs from the sim (10.231.0.0/24) so both stacks can
+# run at the same time.
+name: nyx-redis-drill
+
+x-sentinel: &sentinel
+  image: redis:7-alpine
+  restart: unless-stopped
+  volumes:
+    - ../sim/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+  command:
+    - sh
+    - -c
+    - |
+      set -e
+      cp /etc/redis/sentinel.conf /tmp/sentinel.conf
+      exec redis-server /tmp/sentinel.conf --sentinel
+  extra_hosts:
+    - "redis:10.232.0.11"
+    - "redis-b:10.232.0.12"
+  healthcheck:
+    test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+  networks: [redisnet]
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      redisnet:
+        ipv4_address: 10.232.0.11
+
+  redis-b:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      ["redis-server", "--save", "", "--appendonly", "no", "--replicaof", "redis", "6379"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      redisnet:
+        ipv4_address: 10.232.0.12
+
+  sentinel-a:
+    <<: *sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+      redis-b:
+        condition: service_healthy
+
+  sentinel-b:
+    <<: *sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+      redis-b:
+        condition: service_healthy
+
+  sentinel-c:
+    <<: *sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+      redis-b:
+        condition: service_healthy
+
+  redis-ha:
+    image: haproxy:3.0-alpine
+    restart: unless-stopped
+    volumes:
+      - ../sim/redis/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    extra_hosts:
+      - "redis:10.232.0.11"
+      - "redis-b:10.232.0.12"
+    ports:
+      - "127.0.0.1:16379:6379"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "printf 'PING\\r\\n' | nc -w 1 127.0.0.1 6379 | grep -q PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [redisnet]
+
+networks:
+  redisnet:
+    ipam:
+      config:
+        - subnet: 10.232.0.0/24

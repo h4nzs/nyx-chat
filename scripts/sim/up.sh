@@ -245,8 +245,8 @@ echo "🏗️  Build sidecar transport + PIR + KT..."
 echo "🔑 Menyiapkan salinan kunci auditor (volume terpisah)..."
 "${COMPOSE[@]}" run --rm --no-deps kt-init
 
-echo "🚀 Menyalakan Postgres, Redis, dan sidecar untuk membuat sertifikat..."
-"${COMPOSE[@]}" up -d postgres redis sidecar
+echo "🚀 Starting Postgres, Redis HA, and the sidecar (to create the certificate)..."
+"${COMPOSE[@]}" up -d postgres redis redis-b redis-ha sentinel-a sentinel-b sentinel-c sidecar
 
 for _ in $(seq 1 90); do
   if "${COMPOSE[@]}" exec -T sidecar test -s /certs/transport_cert.der >/dev/null 2>&1; then
@@ -302,7 +302,8 @@ wait_service() {
   return 1
 }
 
-for svc in postgres postgres-b pgbouncer redis server server-b relay kt-query kt-auditor pir-a pir-b \
+for svc in postgres postgres-b pgbouncer redis redis-b redis-ha sentinel-a sentinel-b sentinel-c \
+  server server-b relay kt-query kt-auditor pir-a pir-b \
   ohttp-relay ohttp-relay-a ohttp-relay-b sidecar web edge; do
   echo -n "⏳ $svc"
   if wait_service "$svc" 150; then echo " ✅"; else exit 1; fi

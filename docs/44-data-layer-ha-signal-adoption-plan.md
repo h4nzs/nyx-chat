@@ -219,6 +219,13 @@ streaming replication instead of Patroni so it stays light; see §44.15.
   required for the socket.io handshake/upgrade path (see `docs/10` §10.10).
 - Redis needs its own HA story: replica + Sentinel on `core`/`core-b`/`kt`, or
   an equivalent managed setup. Redis is not made highly available by Patroni.
+  Implemented in the sim (2026-12-10): `redis-b` replica on `core-b`, three
+  Sentinels on `core`/`core-b`/`kt` (quorum 2), and a local HAProxy that
+  forwards only to the node that answers `role:master`. The app keeps one
+  `REDIS_URL` and is not Sentinel-aware, the same shape as Prisma behind
+  PgBouncer. Production reuses `deploy/sim/redis/*` with WireGuard addresses.
+  The behaviour is proved by `scripts/ha/redis-failover-drill.sh` (weekly in
+  `.github/workflows/drills.yml`), not by the config files alone.
 - `deploy.yml` remains manual and targets one host. `core-b` installation is an
   operator runbook, like `edge`, `kt`, and PIR today.
 
@@ -367,7 +374,9 @@ Test gates, in order:
    send is not duplicated.
 3. PITR drill: restore to a timestamp between two writes; verify the first write
    exists and the second does not.
-4. Nightly CI job `ha-drill` (not per-PR): Docker-based two-node Patroni test.
+4. Scheduled CI job (not per-PR, weekly) in `.github/workflows/drills.yml`:
+   Docker-based two-node Patroni test, WAL PITR, pgBackRest repository restore,
+   and Redis Sentinel failover.
 5. Production cutover: maintenance window, `pg_basebackup`, start standby,
    verify replication lag, switch `DATABASE_URL` to PgBouncer, then enable
    `synchronous_commit=remote_apply`.
@@ -871,28 +880,41 @@ from `web/`. A spec that can skip is not acceptable for these security paths.
    everyone in it — the opposite of the anti-linkability goal. The cost is that
    a sender cannot see *who* read a group message; do not reuse `receipt` for
    anything but the tick.
-4. **Read-delete TTL.** Removing `MessageStatus` also removes the server's
-   READ-triggered 24-hour TTL. Accept 14-day retention, or add a client-driven
-   delete request that is not a read receipt.
-5. **Report retention.** 90 days is a policy choice; make it configurable and
-   visible to operators.
-6. **View-once durability.** Redis restart loses opened state. Accept reopen, or
-   enable persistence and pay the operational cost. Do not claim durable
-   view-once without it.
+4. **Read-delete TTL — DECIDED 2026-12-10: accept 14-day retention.** No
+   client-driven delete request. After A there is no server-side read signal,
+   so a message lives until `expiresAt` (14 days) and `ReceiptBatch.expiresAt`
+   matches that window. A delete request would be a second removal path with
+   its own relay and proof rules, and no user data exists yet to justify it. If
+   the window must shrink later, change the message retention value, not the
+   receipt path.
+5. **Report retention — DECIDED 2026-12-10: configurable and visible.**
+   `REPORT_RETENTION_DAYS` (default 90, invalid values fall back to 90) is in
+   `.env.example` and `server/.env.example`, so an operator sees the knob
+   without reading the code.
+6. **View-once durability — DECIDED 2026-12-10: accept reopen.** Redis runs
+   without persistence (`--save "" --appendonly no`), so a restart or eviction
+   loses `opened` and a recipient can open the message again. Persistence would
+   keep the state past `expiresAt`, which is worse. A Redis failure never
+   deletes the message; do not claim durable view-once anywhere.
 7. **Push verification rollout — DECIDED 2026-12-10: immediate enforcement.**
    No grandfather window: an unverified subscription never receives a
    notification and is removed after 24 hours. There is no live user data to
    preserve, and a window would only keep unproven endpoints alive.
-8. **Idempotency before HA.** Transparent failover without duplicate messages
-   needs C9. If C9 is deferred, failover must return retryable errors and the
-   client must dedupe by its existing local message ID/temp ID.
+8. **Idempotency before HA — MET by C9 (2026-12-10).** A retried
+   `POST /api/messages` with the same `idempotencyKey` returns the stored
+   message (hashed Redis slot, 24 h), and realtime already dedupes by
+   `(deviceId, tempId)`. Failover therefore does not have to rely only on
+   retryable errors plus client temp-ID dedupe.
 
 ---
 
 ## 44.14 Definition of done per workstream
 
 - **B:** replica lag alert, Patroni failover drill green, PITR restore drill
-  green, API retry behavior documented, `docs/10`/`docs/39` updated.
+  green, API retry behavior documented, `docs/10`/`docs/39` updated. Evidence
+  for the drills is the weekly job set in `.github/workflows/drills.yml`
+  (Patroni failover, WAL PITR, pgBackRest repository restore, Redis failover),
+  not a one-off manual run.
 - **C:** before/after k6 numbers, real-PG tests for raw SQL, no unused indexes,
   no query plan regression.
 - **A:** no `MessageStatus` reads/writes, receipt E2E in core gate, participant
@@ -929,11 +951,28 @@ from the code.
 | `scripts/ha/postgres-failover-drill.sh` | real two-node Patroni + etcd: write → kill leader → promote → write → rejoin with `pg_rewind` → verify both rows |
 | `scripts/ha/postgres-pitr-drill.sh` | base backup + archived WAL restored to `recovery_target_time`; proves a write after the target is absent |
 | `scripts/ha/pgbackrest-restore-drill.sh` | full backup + WAL archive to an S3-compatible repository (LocalStack + TLS proxy), wipe PGDATA, restore `--type=time`; before-target row present, after-target row absent |
+| `deploy/sim/redis/sentinel.conf`, `haproxy.cfg` | three Sentinels (quorum 2) and a loopback HAProxy that forwards only to `role:master`; the app endpoint is `redis-ha:6379`, so `REDIS_URL` never names one instance |
+| `scripts/ha/redis-failover-drill.sh` | master → Sentinel promotion → HAProxy follows; the old master rejoins as a replica and no committed key is lost |
+| `.github/workflows/drills.yml` | weekly HA drills: Patroni failover, WAL PITR, pgBackRest repository restore, Redis failover (the DoD B evidence) |
 | `deploy/sim/nginx-lb.inc` | sim ingress split across `server`/`server-b` with sticky `nyx_sim_backend` cookie |
 | `ops/prometheus/file_sd/{patroni,etcd,pgbouncer}.json` | committed scrape targets; sim runs `prometheus-pgbouncer-exporter` on `:9127` |
 | `ops/prometheus/alerts.yml` | `NyxPostgresDown`, `NyxPostgresReplicaLag`, `NyxEtcdNoLeader`, `NyxPatroniNoPrimary`, `NyxPgBouncerSaturated` plus drill cases in `tests.yml` |
 | `scripts/mesh/{hosts,links}.tsv` | `core-b` at `10.44.0.6`, replication/Patroni/etcd/API/Redis links |
-| `docker-compose.yml` | sim `core-b` group: `postgres-b` streaming standby, `pgbouncer`, `server-b`; application path is `server → pgbouncer → postgres` |
+| `docker-compose.yml` | sim `core-b` group: `postgres-b` streaming standby, `pgbouncer`, `server-b`, `redis-b` replica; application paths are `server → pgbouncer → postgres` and `server → redis-ha → current master` |
+
+Redis HA (2026-12-10): `redis-b` replica, three Sentinels (quorum 2), and a
+loopback HAProxy are in the sim and in the drill stack. Verified on this
+machine: the drill passed (promotion, endpoint follows, old master rejoins as a
+replica, no committed key lost). In the live sim, stopping the `redis`
+container moved the master to `redis-b` while `redis-ha` kept answering, and the
+old master came back as a replica. `scripts/sim/smoke.sh` reports 65/65 on the
+resulting stack. Not verified: the same layout on the VPS, or a network
+partition instead of a stopped container.
+
+The four HA drills now run weekly in `.github/workflows/drills.yml`. All four
+were also run on this machine on 2026-12-10 and passed: Patroni failover, WAL
+PITR, pgBackRest repository restore (a second attempt was needed after a stale
+`pgbackrest` lock from an interrupted run), and Redis Sentinel failover.
 
 Operational cutover (still manual, in order): build etcd quorum → install
 Patroni on `core` → verify primary → clone `core-b` → verify synchronous

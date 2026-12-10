@@ -13,6 +13,12 @@
 # belum pernah jalan di CI sama sekali (butuh Postgres + dump nyata), jadi job
 # di bawah ini juga satu-satunya jalur otomatis untuk drill itu.
 #
+# [B2 / docs/44 §44.3.9 · §44.14] Empat drill HA di bawah ini menutup Definition
+# of Done B: failover PostgreSQL (Patroni + etcd), PITR dari arsip WAL, restore
+# dari repository pgBackRest, dan failover Redis (Sentinel + HAProxy).
+# Sebelumnya keempatnya hanya "pernah lulus manual", dan DoD B tidak punya bukti
+# berkala. Semuanya berjalan di Docker runner; tidak ada kredensial produksi.
+#
 # Manual: `gh workflow run drills.yml` atau tab Actions → Drills (terjadwal).
 name: Drills (terjadwal)
 
@@ -45,6 +51,65 @@ jobs:
       # API sungguhan. Berlaku sama seperti job `alerts` di `ci.yml`.
       - name: Drill alert (config + aturan + kasus menyala/tidak-menyala)
         run: SKIP_LIVE=1 bash scripts/drill-alerts.sh
+
+  # [B2 / docs/44 §44.3.9] Real PostgreSQL failover: two Patroni nodes + etcd,
+  # write a row, stop the leader, promote, write again, start the old host and
+  # wait for `pg_rewind` + catch-up. Separate stack (`nyx-ha-drill`) on
+  # 127.0.0.1:18008/18009; it never touches a database outside the runner.
+  ha-postgres-failover:
+    name: Drill HA failover PostgreSQL (Patroni)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Drill failover (dua node Patroni + etcd)
+        run: bash scripts/ha/postgres-failover-drill.sh
+
+  # [B2 / docs/44 §44.3.7] PITR drill: base backup + WAL archive restored to a
+  # `recovery_target_time` between two commits. It needs a PostgreSQL client on
+  # the host (psql/pg_isready); the server is a container, so no version pin.
+  ha-pitr:
+    name: Drill HA PITR (arsip WAL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Siapkan klien PostgreSQL (psql/pg_isready) di PATH
+        run: |
+          if ! command -v psql >/dev/null 2>&1 || ! command -v pg_isready >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql --version
+          pg_isready --version
+      - name: Drill PITR (base backup + WAL → recovery_target_time)
+        run: bash scripts/ha/postgres-pitr-drill.sh
+
+  # [B2 / docs/44 §44.3.7] Restore FROM THE REPOSITORY (pgBackRest +
+  # S3-compatible LocalStack + TLS proxy). It wipes PGDATA for real, then runs
+  # `--type=time`: the row before the target returns, the row after it does not.
+  # Heaviest drill here: the Postgres+Patroni image is built once per run.
+  ha-pgbackrest-restore:
+    name: Drill HA restore repository (pgBackRest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - name: Drill restore repository S3 (LocalStack + TLS proxy)
+        run: bash scripts/ha/pgbackrest-restore-drill.sh
+
+  # [B2 / docs/44 §44.3.2] Redis HA has its own story: Patroni does not manage
+  # Redis. This drill proves that a replica + three Sentinels (quorum 2) +
+  # HAProxy move the application endpoint when the master dies, with no lost
+  # data.
+  ha-redis-failover:
+    name: Drill HA failover Redis (Sentinel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Drill failover (promosi Sentinel + HAProxy)
+        run: bash scripts/ha/redis-failover-drill.sh
 
   kt-v2-restore:
     name: Drill pemulihan KT v2

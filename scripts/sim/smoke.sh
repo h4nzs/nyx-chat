@@ -140,6 +140,34 @@ else
   bad "server-b /health"
 fi
 
+echo "— Redis HA (replica + 3 Sentinels + HAProxy, docs/44 §44.3.2) —"
+if "${COMPOSE[@]}" ps --status running --services | grep -qx redis-b; then
+  role="$("${COMPOSE[@]}" exec -T redis-b redis-cli INFO replication 2>/dev/null | tr -d '\r' | sed -n 's/^role://p')"
+  [[ "$role" == "slave" ]] && ok "redis-b is a replica (role=slave)" || bad "redis-b role=${role:-<empty>} (must be slave)"
+else
+  bad "redis-b is not running"
+fi
+for svc in sentinel-a sentinel-b sentinel-c; do
+  if "${COMPOSE[@]}" ps --status running --services | grep -qx "$svc"; then
+    ok "$svc is running"
+  else
+    bad "$svc is not running"
+  fi
+done
+quorum="$("${COMPOSE[@]}" exec -T sentinel-a redis-cli -p 26379 SENTINEL ckquorum nyx-redis 2>/dev/null | tr -d '\r')"
+[[ "$quorum" == *"OK 3 usable"* ]] && ok "Sentinel quorum 3/3" || bad "Sentinel quorum: ${quorum:-<empty>}"
+# The value is a name (`redis`) or a fixed address after a promotion; what
+# matters is that a Sentinel names one master, not nothing.
+master="$("${COMPOSE[@]}" exec -T sentinel-a redis-cli -p 26379 SENTINEL get-master-addr-by-name nyx-redis 2>/dev/null | head -1 | tr -d '\r')"
+[[ -n "$master" ]] && ok "Sentinel names a master ($master)" || bad "Sentinel has no master"
+# The application endpoint is not a Redis instance, so a master change does not
+# change REDIS_URL. `PING` proves HAProxy forwards to the node with role master.
+if [[ "$("${COMPOSE[@]}" exec -T redis redis-cli -h redis-ha ping 2>/dev/null | tr -d '\r')" == "PONG" ]]; then
+  ok "redis-ha (HAProxy) answers PING"
+else
+  bad "redis-ha does not answer PING"
+fi
+
 echo "— OHTTP (relay proses terpisah) —"
 for svc in ohttp-relay ohttp-relay-a ohttp-relay-b; do
   if "${COMPOSE[@]}" exec -T "$svc" node -e \
@@ -223,8 +251,11 @@ expect_host() {
     bad "$svc → nyx.host=${got:-<kosong>} (harus $want)"
   fi
 }
-for svc in postgres pgbouncer pgbouncer-exporter redis relay server web edge; do expect_host "$svc" core; done
-for svc in postgres-b server-b; do expect_host "$svc" core-b; done
+for svc in postgres pgbouncer pgbouncer-exporter redis redis-ha sentinel-a relay server web edge; do expect_host "$svc" core; done
+for svc in postgres-b redis-b sentinel-b server-b; do expect_host "$svc" core-b; done
+# The third Sentinel sits outside the two database hosts on purpose: an odd
+# quorum must stay a majority when one database host dies (docs/44 §44.3.5).
+expect_host sentinel-c kt
 for svc in ohttp-relay ohttp-relay-a sidecar coturn; do expect_host "$svc" edge; done
 expect_host ohttp-relay-b pir-b-ops
 expect_host kt-query kt
