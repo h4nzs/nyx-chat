@@ -1296,6 +1296,20 @@ messages. Consequences:
 - Document the residual: the relay still sees IP and timing unless the request rides
   OHTTP (I).
 
+### 44.16.7 Shipped so far (2026-12-10)
+
+| Piece | Where | State |
+|---|---|---|
+| Proof verifier (headers, 60 s window, five error codes, no account lookup) | `server/src/utils/conversationAuth.ts` | done, 9 tests |
+| `UserHiddenConversation.readerTag` (opaque 32-byte tag per membership) | `server/prisma/schema.prisma`, `server/src/utils/routingIdentity.ts` | done; existing rows are not backfilled (pre-launch) |
+| `readerTag` returned by the token lookup instead of an account | `server/src/utils/conversationAuth.ts` | done |
+| JWT conversation list deleted, together with the `Device` → `SessionKey` backfill | `server/src/routes/conversations.ts`, `web/src/store/conversation.ts`, `web/src/main.tsx` | done |
+| 1:1 token enrollment (`POST /api/conversations/:id/membership-token`) | `server/src/routes/conversations.ts`, `server/src/utils/routingIdentity.ts` | done, 2 tests |
+| Raw body kept for the proof | `server/src/app.ts` | done |
+
+Still open: token auth on send/fetch/receipts (`routes/messages.ts`), the socket
+view-once event, the client headers and token storage, and the gates in §44.16.6.
+
 ## 44.17 I — OHTTP by default for sessionless REST (planned)
 
 OHTTP is implemented and fail-closed, but gated behind `VITE_OHTTP_ENABLED === '1'`
