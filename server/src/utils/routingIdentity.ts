@@ -118,6 +118,51 @@ export interface MembershipBatchPrisma extends MembershipPrisma {
 }
 
 /**
+ * [docs/44 §44.16] A member registers a token it minted itself.
+ *
+ * Groups keep creator-issued tokens (they travel inside the encrypted
+ * metadata), but a 1:1 conversation has no metadata channel, so each side
+ * mints its own token and enrolls the hash here once. The call is
+ * account-authenticated, which is the only point where the server learns the
+ * (account, conversation) pair — the same pair it already learns when the
+ * conversation is created.
+ *
+ * The epoch is left untouched: a group client that enrolled itself would
+ * otherwise diverge from the epoch inside its metadata. Returns `null` when
+ * the caller holds no membership row, so the route can answer 404.
+ */
+export interface MembershipTokenEnrollDb {
+  userHiddenConversation: {
+    findFirst(args: {
+      where: { conversationId: string; userId: { in: string[] } }
+      select: { id: true; tokenEpoch: true }
+    }): Promise<{ id: string; tokenEpoch: number } | null>
+    update(args: {
+      where: { id: string }
+      data: { tokenHash: string; expiresAt: Date }
+    }): Promise<unknown>
+  }
+}
+
+export async function enrollMembershipToken(
+  prisma: MembershipTokenEnrollDb,
+  input: { userId: string; conversationId: string; token: string },
+): Promise<{ tokenEpoch: number } | null> {
+  const candidates = await routingCandidates(input.userId)
+  const existing = await prisma.userHiddenConversation.findFirst({
+    where: { conversationId: input.conversationId, userId: { in: candidates } },
+    select: { id: true, tokenEpoch: true },
+  })
+  if (!existing?.id) return null
+
+  await prisma.userHiddenConversation.update({
+    where: { id: existing.id },
+    data: { tokenHash: hashGroupToken(input.token), expiresAt: memberTokenExpiry() },
+  })
+  return { tokenEpoch: existing.tokenEpoch }
+}
+
+/**
  * Upsert baris keanggotaan (conversation + member token) untuk seorang user.
  *
  * [docs/37 §37.3.1] Token mentah TIDAK disimpan: yang ditulis hanya

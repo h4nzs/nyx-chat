@@ -20,7 +20,8 @@ import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
 import { messageTimeBucket } from '../utils/temporalBucket.js'
 import {
   upsertMemberships, deleteMembership, removeMembershipAndNotify,
-  type MembershipPrisma, type MembershipBatchPrisma
+  enrollMembershipToken,
+  type MembershipPrisma, type MembershipBatchPrisma, type MembershipTokenEnrollDb
 } from '../utils/routingIdentity.js'
 import type { Conversation } from '@nyx/shared'
 // [BUGFIX 2026-10-16] Skema body pembuatan percakapan dipindah ke
@@ -227,6 +228,32 @@ router.get('/:id', async (req, res, next) => {
     const safeConversation = toConversation(hoistConvoKeys(conversation as RawConversationData));
     safeConversation.participants = [];
     res.json(safeConversation)
+  } catch (error) {
+    next(error)
+  }
+})
+
+// [docs/44 §44.16] Self-enrollment for a member-minted conversation token.
+// Groups still receive creator-issued tokens inside the encrypted metadata; a
+// 1:1 conversation has no metadata channel, so each side mints its own 32-byte
+// token here once and the server stores only its hash.
+const MEMBERSHIP_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/
+
+router.post('/:id/membership-token', async (req, res, next) => {
+  try {
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const token = (req.body as { token?: unknown }).token
+    if (typeof token !== 'string' || !MEMBERSHIP_TOKEN_SHAPE.test(token)) {
+      return res.status(400).json({ error: 'INVALID_TOKEN_SHAPE' })
+    }
+
+    const enrolled = await enrollMembershipToken(
+      prisma as unknown as MembershipTokenEnrollDb,
+      { userId: req.user.id, conversationId: req.params.id as string, token },
+    )
+    if (!enrolled) return res.status(404).json({ error: 'Conversation not found' })
+
+    res.json({ tokenEpoch: enrolled.tokenEpoch })
   } catch (error) {
     next(error)
   }
