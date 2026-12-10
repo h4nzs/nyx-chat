@@ -28,7 +28,7 @@
  * dropped, never retried forever.
  */
 
-import { authFetch } from '@lib/api';
+import { conversationFetch } from '@lib/conversationAuth';
 import {
   getGroupKey,
   getSessionKey,
@@ -143,7 +143,7 @@ async function sealBatch(
 }
 
 async function postBatch(conversationId: string, ciphertext: string, targetRecipient: string): Promise<void> {
-  await authFetch(`/api/messages/${encodeURIComponent(conversationId)}/receipts`, {
+  await conversationFetch(conversationId, `/api/messages/${encodeURIComponent(conversationId)}/receipts`, {
     method: 'POST',
     body: JSON.stringify({ ciphertext, targetRecipient }),
   });
@@ -340,7 +340,8 @@ export async function syncReceipts(conversationId: string, isGroup: boolean): Pr
     const query = new URLSearchParams();
     if (cursor) query.set('after', cursor);
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
-    const response = await authFetch<ReceiptPage>(
+    const response = await conversationFetch<ReceiptPage>(
+      conversationId,
       `/api/messages/${encodeURIComponent(conversationId)}/receipts${suffix}`,
     );
     for (const batch of response.batches) {

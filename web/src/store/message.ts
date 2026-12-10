@@ -6,6 +6,7 @@ import { asUserId, asConversationId, asMessageId, getParticipantUserId } from '@
 import { createWithEqualityFn } from "zustand/traditional";
 const uuidv4 = () => crypto.randomUUID();
 import { api, authFetch, ApiError } from "@lib/api"; 
+import { conversationFetch } from "@lib/conversationAuth";
 import { transportClient, emitSessionKeyRequest, emitGroupKeyDistribution } from '@lib/transportClient';
 // [docs/35 Fase 3] Jitter/batching kirim pada mode Maximum (client-local).
 import { applyMaximumSendDelay } from '@lib/sendTiming';
@@ -1878,8 +1879,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
       for (let pageIndex = 0; pageIndex < MAX_BACKFILL_PAGES; pageIndex++) {
         const cursorParam: string = cursor ? `&before=${encodeURIComponent(cursor)}` : '';
-        const res = await api<{ items: Message[]; hasMore?: boolean; nextCursor?: string | null }>(
-          `/api/messages/${id}?limit=250${cursorParam}`
+        const res = await conversationFetch<{ items: Message[]; hasMore?: boolean; nextCursor?: string | null }>(
+          id,
+          `/api/messages/${id}?limit=250${cursorParam}`,
         );
         const pageItems = res.items || [];
         allFetched = allFetched.concat(pageItems);
@@ -2324,8 +2326,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         // Tidak ada kursor sah = tidak ada request; `finally` tetap mereset flag.
         const before = olderPageCursor(oldestMessage);
         if (!before) return;
-        const res = await api<{ items: Message[]; hasMore?: boolean; nextCursor?: string | null }>(
-          `/api/messages/${conversationId}?limit=50&before=${encodeURIComponent(before)}`
+        const res = await conversationFetch<{ items: Message[]; hasMore?: boolean; nextCursor?: string | null }>(
+          conversationId,
+          `/api/messages/${conversationId}?limit=50&before=${encodeURIComponent(before)}`,
         );
         const fetched = res.items || [];
         // serverHasMore untuk conversation ini ikuti halaman terakhir.

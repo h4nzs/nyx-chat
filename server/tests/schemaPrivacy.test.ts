@@ -48,9 +48,9 @@ test('D2: receipts and membership never persist a raw identity', () => {
   const routes = read('../src/routes/messages.ts');
   const schema = read('../prisma/schema.prisma');
 
-  // [docs/44 A] A receipt batch stores only the peppered reader tag; the route
-  // derives it from the authenticated user and never accepts it from the body.
-  assert.match(routes, /readerTag: conversationScopedTag\(conversationId, req\.user\.id\)/, 'receipt reader tag is server-derived');
+  // [docs/44 H] A receipt batch stores only the membership's opaque reader tag;
+  // the route takes it from the verified token, not from the body or account.
+  assert.match(routes, /readerTag: reader\.readerTag/, 'receipt reader tag comes from the token membership');
   assert.doesNotMatch(routes, /readerTag:\s*body\./, 'client cannot choose the reader tag');
   assert.doesNotMatch(schema, /model MessageStatus/, 'per-message receipt rows are gone');
 

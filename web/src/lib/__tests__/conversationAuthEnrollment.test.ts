@@ -1,0 +1,126 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// This file is part of NYX, licensed under the AGPL-3.0.
+// For commercial licensing, contact [admin@nyx-app.my.id].
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => {
+  const kv = new Map<string, unknown>();
+  return {
+    kv,
+    api: vi.fn(),
+    authFetch: vi.fn(),
+    generateDeliveryToken: vi.fn(async () => 'A'.repeat(43)),
+    groupToken: { value: undefined as string | undefined },
+    conversations: [{ id: 'direct-1', isGroup: false }] as Array<{ id: string; isGroup: boolean }>,
+  };
+});
+
+vi.mock('@lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api')>();
+  return { ...actual, api: mocks.api, authFetch: mocks.authFetch };
+});
+vi.mock('@lib/groupPseudonyms', () => ({
+  generateDeliveryToken: mocks.generateDeliveryToken,
+  getMyDeliveryToken: () => mocks.groupToken.value,
+}));
+vi.mock('@store/conversation', () => ({
+  useConversationStore: {
+    getState: () => ({ conversations: mocks.conversations }),
+  },
+}));
+vi.mock('@lib/storage/appKv', () => ({
+  getKvStore: async () => ({
+    get: async (key: string) => mocks.kv.get(key) ?? null,
+    put: async ({ key, value }: { key: string; value: unknown }) => {
+      mocks.kv.set(key, value);
+    },
+  }),
+}));
+vi.mock('@lib/keychainDb', () => ({
+  encryptValueAtRest: async (plain: string) => `ENC1:${plain}`,
+  decryptValueAtRest: async (sealed: string) =>
+    sealed.startsWith('ENC1:') ? sealed.slice(5) : null,
+}));
+
+const { ApiError } = await import('../api');
+const { conversationFetch, rememberConversationEpochs, resetConversationAuthForTests } =
+  await import('../conversationAuth');
+
+beforeEach(() => {
+  mocks.kv.clear();
+  mocks.api.mockReset();
+  mocks.authFetch.mockReset();
+  mocks.generateDeliveryToken.mockClear();
+  mocks.groupToken.value = undefined;
+  mocks.conversations = [{ id: 'direct-1', isGroup: false }];
+  resetConversationAuthForTests();
+});
+
+describe('conversation credential', () => {
+  it('mints and enrolls a 1:1 token once, then sends token-only requests', async () => {
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 2 });
+    mocks.api.mockResolvedValue({ items: [] });
+
+    await conversationFetch('direct-1', '/api/messages/direct-1');
+    await conversationFetch('direct-1', '/api/messages/direct-1');
+
+    expect(mocks.authFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/direct-1/membership-token');
+    expect(mocks.authFetch.mock.calls[0]![1]).toMatchObject({ method: 'POST' });
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+
+    const options = mocks.api.mock.calls[0]![1] as {
+      anonymous?: boolean;
+      headers?: Record<string, string>;
+    };
+    expect(options.anonymous).toBe(true);
+    expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('A'.repeat(43));
+    expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('2');
+    expect(options.headers?.['X-Nyx-Token-Proof']).toMatch(/^[A-Za-z0-9_-]+$/);
+    // The sealed row survives a reload; memory-only state would re-enroll.
+    expect([...mocks.kv.keys()].some((key) => key.includes('direct-1'))).toBe(true);
+  });
+
+  it('refreshes a stale epoch and retries exactly once', async () => {
+    mocks.authFetch
+      .mockResolvedValueOnce({ tokenEpoch: 1 })
+      .mockResolvedValueOnce({ tokenEpoch: 5 });
+    mocks.api
+      .mockRejectedValueOnce(new ApiError(403, 'TOKEN_EPOCH_STALE: rotated'))
+      .mockResolvedValueOnce({ ok: true });
+
+    const result = await conversationFetch('direct-1', '/api/messages/direct-1');
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> };
+    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('5');
+    // The second authFetch is the epoch lookup, not a second enrollment.
+    expect(mocks.authFetch.mock.calls[1]![1]).toBeUndefined();
+  });
+
+  it('uses the epoch cached by anonymous group sync (no account lookup)', async () => {
+    mocks.conversations = [{ id: 'group-1', isGroup: true }];
+    mocks.groupToken.value = 'G'.repeat(43);
+    await rememberConversationEpochs([{ conversationId: 'group-1', epoch: 7 }]);
+    mocks.api.mockResolvedValue({ ok: true });
+
+    await conversationFetch('group-1', '/api/messages/group-1');
+
+    expect(mocks.authFetch).not.toHaveBeenCalled();
+    const options = mocks.api.mock.calls[0]![1] as { headers?: Record<string, string> };
+    expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('G'.repeat(43));
+    expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('7');
+  });
+
+  it('does not retry a proof failure', async () => {
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 1 });
+    mocks.api.mockRejectedValue(new ApiError(400, 'TOKEN_PROOF_INVALID: no'));
+
+    await expect(conversationFetch('direct-1', '/api/messages/direct-1')).rejects.toThrow(
+      /TOKEN_PROOF_INVALID/,
+    );
+    expect(mocks.api).toHaveBeenCalledTimes(1);
+  });
+});

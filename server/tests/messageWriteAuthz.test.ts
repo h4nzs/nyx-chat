@@ -8,9 +8,9 @@
  * Sebelumnya REST maupun realtime hanya memeriksa keberadaan conversation.
  * Siapa pun yang tahu conversationId bisa menulis, dan anggota grup yang sudah
  * di-kick tetap bisa mengirim. Test ini mengunci:
- *   1. gate `canReadConversation` sebelum insert di KEDUA jalur;
+ *   1. REST memakai conversation token (tanpa akun), realtime tetap gate peserta;
  *   2. penyaringan `targetRecipients` ke peserta server;
- *   3. bucket rate-limit khusus REST;
+ *   3. bucket rate-limit REST per tokenHash + epoch;
  *   4. `session:request_key` hanya ke peserta percakapan.
  */
 
@@ -23,16 +23,23 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
-test('REST POST /messages: gate peserta + filter penerima + bucket chat', () => {
+test('REST POST /messages: token + filter penerima + bucket per token', () => {
   const src = read('../src/routes/messages.ts');
 
-  const gate = src.indexOf('canReadConversation(');
-  const insert = src.indexOf('prisma.$transaction(');
-  assert.ok(gate > 0, 'gate peserta harus dipanggil');
-  assert.ok(insert > gate, 'gate harus SEBELUM insert pesan');
+  const sendStart = src.indexOf("router.post('/',");
+  const sendEnd = src.indexOf("router.delete('/:id'", sendStart);
+  assert.ok(sendStart > 0 && sendEnd > sendStart);
+  const send = src.slice(sendStart, sendEnd);
+
+  const gate = send.indexOf('await requireConversationToken(req)');
+  const insert = send.indexOf('prisma.$transaction(');
+  assert.ok(gate > 0, 'token conversation harus diverifikasi');
+  assert.ok(insert > gate, 'token harus diverifikasi SEBELUM insert pesan');
+  assert.doesNotMatch(send, /canReadConversation\(/, 'jalur REST tidak boleh kembali ke gate akun');
+  assert.doesNotMatch(send, /req\.user\.id/, 'jalur token tidak boleh memakai account id');
 
   assert.match(src, /filterConversationParticipants\(/, 'penerima dari klien harus disaring');
-  assert.match(src, /consumeRestChatRateLimit\(redisClient, senderId\)/, 'bucket per akun, bukan hanya per IP');
+  assert.match(send, /consumeRestChatRateLimit\(redisClient, `\$\{reader\.tokenHash\}:\$\{reader\.tokenEpoch\}`\)/, 'bucket per tokenHash + epoch');
 });
 
 test('realtime CHAT_MESSAGE: gate peserta + filter penerima sebelum insert', () => {

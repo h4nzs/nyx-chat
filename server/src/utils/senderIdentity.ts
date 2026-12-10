@@ -47,14 +47,19 @@ export function isUsableSenderPseudonym(value: unknown, userId: string): value i
 /** Nilai yang disimpan di kolom `Message.senderId` (null untuk 1:1 sealed sender). */
 export async function senderIdForStorage(input: {
   isGroup: boolean
-  userId: string
+  /** Absent on the token-only path: H must not hand the account to storage. */
+  userId?: string | null
   senderPseudonym?: unknown
 }): Promise<string | null> {
   if (!input.isGroup) return null
-  if (isUsableSenderPseudonym(input.senderPseudonym, input.userId)) {
+  const userId = input.userId ?? ''
+  if (isUsableSenderPseudonym(input.senderPseudonym, userId)) {
     return input.senderPseudonym.trim()
   }
-  return sealAtRest(input.userId)
+  // No account on the anonymous path. The authenticated realtime path still
+  // seals the userId for groups without a pseudonym; token-only send stores
+  // null rather than resolving the account behind the token.
+  return userId ? sealAtRest(userId) : null
 }
 
 /** Buka `Message.senderId` tersimpan (baris legacy plaintext ikut terbaca). */

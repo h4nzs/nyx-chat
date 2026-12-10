@@ -60,12 +60,12 @@ async function readDirectHandshakes(page: Page): Promise<DirectHandshake[]> {
     if (!conversation) return [];
 
     // @ts-ignore — path absolut Vite dev server (runtime-only)
-    const { api } = (await import('/src/lib/api.ts')) as {
-      api: <T>(path: string) => Promise<T>;
+    const { conversationFetch } = (await import('/src/lib/conversationAuth.ts')) as {
+      conversationFetch: <T>(conversationId: string, path: string) => Promise<T>;
     };
     let payload: unknown;
     try {
-      payload = await api(`/api/messages/${conversation.id}?limit=100`);
+      payload = await conversationFetch(conversation.id, `/api/messages/${conversation.id}?limit=100`);
     } catch {
       return [];
     }
@@ -121,12 +121,12 @@ async function readGroupEnvelopes(page: Page, title: string): Promise<GroupEnvel
     if (!conversation) return [];
 
     // @ts-ignore — path absolut Vite dev server (runtime-only)
-    const { api } = (await import('/src/lib/api.ts')) as {
-      api: <T>(path: string) => Promise<T>;
+    const { conversationFetch } = (await import('/src/lib/conversationAuth.ts')) as {
+      conversationFetch: <T>(conversationId: string, path: string) => Promise<T>;
     };
     let payload: unknown;
     try {
-      payload = await api(`/api/messages/${conversation.id}?limit=100`);
+      payload = await conversationFetch(conversation.id, `/api/messages/${conversation.id}?limit=100`);
     } catch {
       return [];
     }

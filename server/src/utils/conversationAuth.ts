@@ -44,6 +44,8 @@ export interface ConversationAuthContext {
   membershipId: string;
   conversationId: string;
   tokenEpoch: number;
+  /** SHA-256 of the presented token; rate-limit/dedupe key, never an account. */
+  tokenHash: string;
   /**
    * Opaque per-membership pseudonym. Routes use it where they used to derive
    * `conversationScopedTag(conversationId, userId)`, so the request can be
@@ -80,6 +82,20 @@ export interface ConversationRequestProof {
   path: string;
   bodyDigest: string;
   timestamp: number;
+}
+
+/**
+ * Only the two token-authenticated POST endpoints are exempt from cookie CSRF.
+ * A token header on any other route must not disable CSRF for that route.
+ */
+export function isConversationTokenHttpRequest (request: {
+  headers: Record<string, unknown>
+  method: string
+  path: string
+}): boolean {
+  return headerValue(request.headers, CONVERSATION_TOKEN_HEADERS.token) !== undefined &&
+    request.method === 'POST' &&
+    /^\/api\/messages(?:\/[^/]+\/receipts)?\/?$/.test(request.path)
 }
 
 export function bodyDigestOf(body: Buffer | Uint8Array | string | null | undefined): string {
@@ -151,8 +167,9 @@ export async function authenticateConversationRequest(
     throw new ApiError(400, 'TOKEN_PROOF_INVALID: proof does not match this request.');
   }
 
+  const tokenHash = hashGroupToken(token)
   const row = await db.userHiddenConversation.findUnique({
-    where: { tokenHash: hashGroupToken(token) },
+    where: { tokenHash },
     select: { id: true, conversationId: true, tokenEpoch: true, readerTag: true, expiresAt: true },
   });
   if (!row) {
@@ -169,6 +186,7 @@ export async function authenticateConversationRequest(
     membershipId: row.id,
     conversationId: row.conversationId,
     tokenEpoch: row.tokenEpoch,
+    tokenHash,
     readerTag: row.readerTag,
   };
 }

@@ -23,6 +23,7 @@ import { authorizeAdminCleanup } from "./utils/adminCleanupAuth.js";
 import { runCleanup } from "./jobs/cleanup.js";
 import { ADMIN_CLEANUP, incCounter } from "./utils/metrics.js";
 import { authCookieOptions } from "./utils/sessionUtils.js";
+import { CONVERSATION_TOKEN_HEADERS, isConversationTokenHttpRequest } from "./utils/conversationAuth.js";
 
 import authRouter from "./routes/auth.js";
 // [docs/40] Arsip riwayat perangkat hasil link — dimount SEBELUM `/api/auth`
@@ -235,7 +236,11 @@ const corsMiddleware = cors({
     // [audit F-14/04 · drift #18] `x-delivery-tokens` dihapus dari protokol
     // (hard cut token grup per-anggota); menyisakannya hanya memperluas
     // permukaan preflight tanpa ada klien yang mengirimnya.
-    "x-delete-token"
+    "x-delete-token",
+    // [docs/44 §44.16.2] Conversation-token auth. All four are read by
+    // `utils/conversationAuth.ts`; without the preflight allowlist the browser
+    // blocks send/fetch/receipts on a different API origin.
+    ...Object.values(CONVERSATION_TOKEN_HEADERS),
   ],
   // Tidak ada header respons non-sederhana yang perlu dibaca klien: manifest
   // PIR kini `no-store` (docs/42 WP5), jadi ETag tidak diekspos lagi.
@@ -412,6 +417,14 @@ const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
   size: 64,
   ignoredMethods: ["GET", "HEAD", "OPTIONS"],
   getCsrfTokenFromRequest: (req) => String(req.headers['csrf-token'] ?? ''),
+  // [docs/44 H] Conversation-token requests are bearer-authorised, not cookie
+  // requests. Their proof is verified by the route; CSRF does not apply. A
+  // forged header on a cookie route still hits that route's own auth gate.
+  skipCsrfProtection: (req) => isConversationTokenHttpRequest({
+    headers: req.headers as Record<string, unknown>,
+    method: req.method,
+    path: req.path,
+  }),
 });
 
 // [docs/35 Fase 3] OHTTP di-mount SEBELUM lapisan CSRF global: amplopnya opaque

@@ -840,10 +840,11 @@ sent by the server, one measures what the logs actually receive.
 
 **Load test relay:** `scripts/load/relay.k6.js` (500 VU, ambang p95 < 200 ms,
 error < 1%). Put on the wrapper, `scripts/load/run-relay-load.sh`: it checks
-Live API, setting up account+device+test conversation (`server/scripts/load-test-user.ts`,
-idempotent), running **SMOKE 5 VU first** (without this step, failure
-auth/CSRF seems like a light load — quickly rejected without touching the DB),
-just full load. This script **writes** messages — run only to the test server,
+the live API, sets up the account + test conversation + conversation token
+(`server/scripts/load-test-user.ts`, idempotent), then runs **SMOKE 5 VU first**
+(without this step an auth/proof failure looks like a light load — quickly
+rejected without touching the DB), then the full load. Since docs/44 H the
+harness authenticates only with the token + HMAC proof: no login, cookie or CSRF. This script **writes** messages — run only to the test server,
 not production. Measured 2026-10-14 (500 VU): send p95 74.4 ms, fetch p95 68.8 ms,
 `http_req_failed` 0%. WebTransport/WSS binary paths are measured separately via the harness
 browser (`docs/11`), because k6 doesn't have WebTransport.

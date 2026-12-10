@@ -7,10 +7,10 @@
 #
 #   1. pastikan API hidup (kalau tidak, keluar dengan pesan jelas — bukan hasil
 #      "p95 cepat" dari endpoint yang tidak ada);
-#   2. siapkan akun + device + percakapan uji (idempoten);
-#   3. SMOKE dulu (5 VU): membuktikan sesi, cookie CSRF, dan device benar-benar
-#      terbawa. Tanpa langkah ini, kegagalan autentikasi tampak seperti beban
-#      ringan (401/403 dijawab cepat tanpa menyentuh DB);
+#   2. siapkan akun + percakapan + conversation token uji (idempoten);
+#   3. SMOKE dulu (5 VU): membuktikan token + proof HMAC benar-benar terbawa.
+#      Tanpa langkah ini, kegagalan autentikasi tampak seperti beban ringan
+#      (401/403 dijawab cepat tanpa menyentuh DB);
 #   4. profil penuh (default 500 VU, ~20 pesan/s agregat saat fase hold).
 #
 # Beban ini MENULIS pesan ke DB lokal dan butuh Postgres + Redis hidup.
@@ -40,20 +40,18 @@ echo
 echo "── 2/4 siapkan akun + device + percakapan uji ──"
 # `--exports` mencetak baris `export …` (tanpa PII runtime selain hash username).
 eval "$(cd "$ROOT" && pnpm --filter nyx-server exec tsx scripts/load-test-user.ts --exports 2>/dev/null | grep '^export')"
-[[ -n "${NYX_CONVERSATION_ID:-}" && -n "${NYX_DEVICE_ID:-}" ]] || fail "penyiapan akun gagal (env tidak lengkap)."
+[[ -n "${NYX_CONVERSATION_ID:-}" && -n "${NYX_CONVERSATION_TOKEN:-}" ]] || fail "penyiapan akun gagal (env tidak lengkap)."
 ok "akun siap (conversation=$NYX_CONVERSATION_ID)"
 
 common_env=(
   --env "BASE_URL=$BASE_URL"
-  --env "NYX_USER=$NYX_USER"
-  --env "NYX_PASS=$NYX_PASS"
-  --env "NYX_USERNAME_HASH=$NYX_USERNAME_HASH"
   --env "NYX_CONVERSATION_ID=$NYX_CONVERSATION_ID"
-  --env "NYX_DEVICE_ID=$NYX_DEVICE_ID"
+  --env "NYX_CONVERSATION_TOKEN=$NYX_CONVERSATION_TOKEN"
+  --env "NYX_TOKEN_EPOCH=$NYX_TOKEN_EPOCH"
 )
 
 echo
-echo "── 3/4 SMOKE (5 VU) — buktikan sesi & CSRF benar-benar terbawa ──"
+echo "── 3/4 SMOKE (5 VU) — buktikan token & proof HMAC terbawa ──"
 k6 run --quiet "${common_env[@]}" --env NYX_SMOKE=1 --env NYX_ITER_SLEEP_SECONDS=1 \
   "$ROOT/scripts/load/relay.k6.js" \
   || fail "SMOKE gagal: harness belum sehat (jangan lanjut ke beban penuh)."

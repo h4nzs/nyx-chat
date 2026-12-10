@@ -9,6 +9,7 @@
  * lain (mis. antrean offline) tidak menyalin blok yang sama.
  */
 import { expect, type APIResponse, type Page } from '@playwright/test';
+import { createHash, createHmac } from 'node:crypto';
 
 export type Api = {
   get: (path: string) => Promise<APIResponse>;
@@ -23,6 +24,40 @@ export async function csrfFor(page: Page, installationId: string): Promise<strin
   });
   expect(response.status(), 'GET /api/csrf-token harus 200').toBe(200);
   return ((await response.json()) as { csrfToken: string }).csrfToken;
+}
+
+/**
+ * [docs/44 H] Sign one conversation-token request exactly like the browser:
+ * HMAC-SHA256(token, METHOD ‖ path ‖ sha256hex(body) ‖ timestamp). The body
+ * must be the exact string sent, so callers pass a JSON string, not `data`.
+ */
+export async function conversationRequest(
+  page: Page,
+  input: {
+    token: string;
+    epoch: number;
+    method: 'GET' | 'POST';
+    path: string;
+    body?: string;
+  },
+): Promise<APIResponse> {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const body = input.body ?? '';
+  const digest = createHash('sha256').update(body).digest('hex');
+  const proof = createHmac('sha256', input.token)
+    .update([input.method, input.path, digest, String(timestamp)].join('\n'))
+    .digest('base64url');
+  return page.request.fetch(input.path, {
+    method: input.method,
+    headers: {
+      'content-type': 'application/json',
+      'x-nyx-conversation-token': input.token,
+      'x-nyx-token-epoch': String(input.epoch),
+      'x-nyx-token-time': String(timestamp),
+      'x-nyx-token-proof': proof,
+    },
+    data: body || undefined,
+  });
 }
 
 /**

@@ -61,8 +61,8 @@ function initWebMCP(): void {
             required: ['conversationId']
           },
           execute: async (args: { conversationId: string; limit?: number }) => {
-            const response = await fetch('/api/messages/' + encodeURIComponent(args.conversationId), { credentials: 'include', headers: clientVersionHeaders() });
-            return response.json();
+            const { conversationFetch } = await import('./lib/conversationAuth');
+            return conversationFetch(args.conversationId, '/api/messages/' + encodeURIComponent(args.conversationId));
           }
         },
         {

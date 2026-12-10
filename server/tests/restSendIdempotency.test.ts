@@ -16,15 +16,20 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
-import jwt from 'jsonwebtoken'
 
-import { env } from '../src/config.js'
 import { prisma } from '../src/lib/prisma.js'
+import {
+  CONVERSATION_TOKEN_HEADERS,
+  bodyDigestOf,
+  conversationProof,
+} from '../src/utils/conversationAuth.js'
+import { hashGroupToken } from '../src/utils/groupTokens.js'
 import { redisClient } from '../src/lib/redis.js'
 
 const CIPHERTEXT = Buffer.from('nyx-idempotency-test').toString('base64url')
 const IDEMPOTENCY_KEY = 'k'.repeat(32)
 const CONVERSATION_ID = 'conv-1'
+const TOKEN = Buffer.alloc(32, 9).toString('base64url')
 
 test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () => {
   const created: Array<Record<string, unknown>> = []
@@ -44,6 +49,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
   const originals = {
     conversationFindUnique: conversation.findUnique,
     hiddenFindMany: hidden.findMany,
+    hiddenFindUnique: hidden.findUnique,
     receiptFindFirst: receipt.findFirst,
     messageFindUnique: message.findUnique,
     userFindUnique: user.findUnique,
@@ -76,6 +82,17 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
 
   conversation.findUnique = async () => ({ id: CONVERSATION_ID, isGroup: false, groupEpoch: 0 })
   hidden.findMany = async () => []
+  // [docs/44 H] Token lookup is the only auth on this route.
+  hidden.findUnique = async ({ where }: { where: { tokenHash: string } }) =>
+    where.tokenHash === hashGroupToken(TOKEN)
+      ? {
+          id: 'membership-1',
+          conversationId: CONVERSATION_ID,
+          tokenEpoch: 0,
+          readerTag: 'reader-tag-1',
+          expiresAt: new Date(Date.now() + 3_600_000),
+        }
+      : null
   receipt.findFirst = async () => ({ id: 'receipt-proof' })
   message.findUnique = async ({ where }: { where: { id: string } }) =>
     created.find((row) => row['id'] === where.id) ?? null
@@ -97,7 +114,11 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
   redis.setEx = async () => 'OK'
 
   const app = express()
-  app.use(express.json())
+  app.use(express.json({
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = buf
+    },
+  }))
   const { default: messagesRouter } = await import('../src/routes/messages.js')
   app.use('/api/messages', messagesRouter)
 
@@ -106,18 +127,27 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
   const port = (server.address() as AddressInfo).port
 
   try {
-    const token = jwt.sign({ id: 'user-1' }, env.jwtSecret, { expiresIn: '1h' })
+    const body = JSON.stringify({
+      conversationId: CONVERSATION_ID,
+      content: CIPHERTEXT,
+      idempotencyKey: IDEMPOTENCY_KEY,
+    })
+    const timestamp = Math.floor(Date.now() / 1000)
     const send = () => fetch(`http://127.0.0.1:${port}/api/messages`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${token}`,
+        [CONVERSATION_TOKEN_HEADERS.token]: TOKEN,
+        [CONVERSATION_TOKEN_HEADERS.epoch]: '0',
+        [CONVERSATION_TOKEN_HEADERS.time]: String(timestamp),
+        [CONVERSATION_TOKEN_HEADERS.proof]: conversationProof(TOKEN, {
+          method: 'POST',
+          path: '/api/messages',
+          bodyDigest: bodyDigestOf(body),
+          timestamp,
+        }),
       },
-      body: JSON.stringify({
-        conversationId: CONVERSATION_ID,
-        content: CIPHERTEXT,
-        idempotencyKey: IDEMPOTENCY_KEY,
-      }),
+      body,
     })
 
     const first = await send()
@@ -133,7 +163,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
     assert.equal(created.length, 1, 'message.create hanya sekali')
     assert.equal(slots.size, 1, 'satu slot dedupe')
     assert.match([...slots.keys()][0]!, /^nyx:rest_send:/)
-    assert.equal([...slots.keys()][0]!.includes('user-1'), false, 'key Redis tidak memuat userId mentah')
+    assert.equal([...slots.keys()][0]!.includes('membership-1'), false, 'key Redis tidak memuat id membership mentah')
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve, reject) =>
@@ -141,6 +171,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
     )
     conversation.findUnique = originals.conversationFindUnique
     hidden.findMany = originals.hiddenFindMany
+    hidden.findUnique = originals.hiddenFindUnique
     receipt.findFirst = originals.receiptFindFirst
     message.findUnique = originals.messageFindUnique
     user.findUnique = originals.userFindUnique

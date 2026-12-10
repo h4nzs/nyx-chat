@@ -6,6 +6,7 @@ import {
   authenticateConversationRequest,
   bodyDigestOf,
   conversationProof,
+  isConversationTokenHttpRequest,
   CONVERSATION_TOKEN_HEADERS,
   type ConversationTokenRow,
 } from '../src/utils/conversationAuth.js';
@@ -87,6 +88,7 @@ test('accepts a correctly signed request and returns the membership, not an acco
     membershipId: 'membership-1',
     conversationId: 'c1',
     tokenEpoch: EPOCH,
+    tokenHash: hashGroupToken(TOKEN),
     readerTag: 'tag-1',
   });
   assert.deepEqual(calls, [hashGroupToken(TOKEN)]);
@@ -184,11 +186,32 @@ test('rejects an expired membership', async () => {
   );
 });
 
+test('CSRF exemption is limited to the two token-only POST routes', () => {
+  const headers = { [CONVERSATION_TOKEN_HEADERS.token]: TOKEN };
+  assert.equal(
+    isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages' }),
+    true,
+  );
+  assert.equal(
+    isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages/c1/receipts' }),
+    true,
+  );
+  assert.equal(
+    isConversationTokenHttpRequest({ headers, method: 'DELETE', path: '/api/messages/m1' }),
+    false,
+    'a token header must not remove CSRF from the JWT delete route',
+  );
+  assert.equal(
+    isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/users/me' }),
+    false,
+  );
+});
+
 test('a token for one conversation cannot act on another', () => {
   assert.throws(
     () =>
       assertConversationMatches(
-        { membershipId: 'm', conversationId: 'c1', tokenEpoch: 1 },
+        { membershipId: 'm', conversationId: 'c1', tokenEpoch: 1, tokenHash: 'h', readerTag: 't' },
         'c2',
       ),
     (error: { statusCode?: number; message?: string }) => {
@@ -198,6 +221,6 @@ test('a token for one conversation cannot act on another', () => {
     },
   );
   assert.doesNotThrow(() =>
-    assertConversationMatches({ membershipId: 'm', conversationId: 'c1', tokenEpoch: 1 }, 'c1'),
+    assertConversationMatches({ membershipId: 'm', conversationId: 'c1', tokenEpoch: 1, tokenHash: 'h', readerTag: 't' }, 'c1'),
   );
 });

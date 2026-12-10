@@ -273,11 +273,15 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           conversationId: proofGroup?.id,
         });
         rawConversations = Array.isArray(sync?.conversations) ? sync.conversations : [];
+        // [docs/44 H] Cache the token epoch from the anonymous sync so the first
+        // send/fetch after a reload needs no account-authenticated lookup.
+        if (Array.isArray(sync?.memberships) && sync.memberships.length > 0) {
+          const { rememberConversationEpochs } = await import('@lib/conversationAuth');
+          await rememberConversationEpochs(sync.memberships);
+        }
       }
-      // [docs/44 §44.16.4] The local store is the only conversation list. H
-      // deletes the JWT hydration route (`/api/conversations/sync?ids=`): with
-      // anonymous send and read there is no account-scoped endpoint left to
-      // fetch the list from, and the client already orders and persists it.
+      // [docs/44 §44.16.4] The local store is the only conversation list. The
+      // JWT hydration route no longer exists; the client orders and persists it.
       if (!Array.isArray(rawConversations)) throw new Error('Invalid data from server.');
 
       // If server returned discovered conversations, persist them locally

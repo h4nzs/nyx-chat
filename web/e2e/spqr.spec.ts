@@ -78,12 +78,13 @@ async function readEnvelope(page: Page): Promise<WireHeader[]> {
     const conversation = conversations[0];
     if (!conversation) return [];
 
-    const response = await fetch(`/api/messages/${conversation.id}?limit=100`, {
-      credentials: 'include',
-    });
-    if (!response.ok) return [];
-
-    const payload = (await response.json()) as unknown;
+    // @ts-ignore — path absolut Vite dev server (runtime-only)
+    const { conversationFetch } = await import('/src/lib/conversationAuth.ts');
+    const payload = await conversationFetch(
+      conversation.id,
+      `/api/messages/${conversation.id}?limit=100`,
+    ).catch(() => null);
+    if (!payload) return [];
     const list = Array.isArray(payload) ? payload : ((payload as { items?: unknown[] }).items ?? []);
 
     return list.flatMap((message) => {

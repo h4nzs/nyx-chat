@@ -33,7 +33,7 @@ import {
 const mocks = vi.hoisted(() => ({
   applyReceivedReceipts: vi.fn(),
   markMessagesReadByMe: vi.fn(),
-  authFetch: vi.fn(async (_url: string): Promise<unknown> => ({ batches: [], nextCursor: null })),
+  conversationFetch: vi.fn(async (_id: string, _url: string): Promise<unknown> => ({ batches: [], nextCursor: null })),
   getSessionKey: vi.fn(async (): Promise<Uint8Array | null> => null),
   listSessionKeys: vi.fn(async () => [{ sessionId: 's1', key: new Uint8Array([1, 2, 3]) }]),
   getGroupKey: vi.fn(async (): Promise<Uint8Array | null> => null),
@@ -48,7 +48,8 @@ vi.mock('@store/message', () => ({
     }),
   },
 }));
-vi.mock('@lib/api', () => ({ authFetch: mocks.authFetch }));
+vi.mock('@lib/api', () => ({}));
+vi.mock('@lib/conversationAuth', () => ({ conversationFetch: mocks.conversationFetch }));
 vi.mock('@lib/keychainDb', () => ({
   getSessionKey: mocks.getSessionKey,
   listSessionKeys: mocks.listSessionKeys,
@@ -231,34 +232,34 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
   });
 
   it('posts one READ batch for bubbles that become visible together', async () => {
-    mocks.authFetch.mockClear();
+    mocks.conversationFetch.mockClear();
 
     queueReadReceipt('c1', msg('m1', 'u1'), 'u1', false);
     queueReadReceipt('c1', msg('m2', 'u1'), 'u1', false);
     queueReadReceipt('c1', msg('m3', 'u1'), 'u1', false);
     // Nothing is posted before the flush: one request per bubble would spend the
     // shared REST budget on receipts.
-    expect(mocks.authFetch).not.toHaveBeenCalled();
+    expect(mocks.conversationFetch).not.toHaveBeenCalled();
 
     await flushReadQueue();
 
-    const urls = mocks.authFetch.mock.calls.map((call) => String(call[0]));
+    const urls = mocks.conversationFetch.mock.calls.map((call) => String(call[1]));
     expect(urls).toHaveLength(1);
     expect(urls[0]).toContain('/api/messages/c1/receipts');
   });
 
   it('advances the sync cursor past the last fetched batch', async () => {
-    mocks.authFetch.mockResolvedValue({
+    mocks.conversationFetch.mockResolvedValue({
       batches: [{ seq: '7', ciphertext: 'ct' }],
       nextCursor: null,
     });
     // Count only the calls of this test: the mock is shared by the whole file.
-    mocks.authFetch.mockClear();
+    mocks.conversationFetch.mockClear();
 
     await syncReceipts('cursor-conv', false);
     await syncReceipts('cursor-conv', false);
 
-    const urls = mocks.authFetch.mock.calls.map((call) => String(call[0]));
+    const urls = mocks.conversationFetch.mock.calls.map((call) => String(call[1]));
     expect(urls[0]).not.toContain('after=');
     // The final page is short, so a cursor taken only from `nextCursor` would
     // leave it unread and re-decrypt it on every conversation open.

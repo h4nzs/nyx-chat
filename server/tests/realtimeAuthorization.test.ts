@@ -99,6 +99,27 @@ function makeViewOnceCtx (opts: {
     exists: async (key: string) => (sets.has(key) ? 1 : 0),
     expire: async (key: string, seconds: number) => { expiries.set(key, seconds); return 1; },
     ttl: async (key: string) => expiries.get(key) ?? (sets.has(key) ? -1 : -2),
+    // `markViewOnceOpened` writes/counts in one MULTI; the fake executes the
+    // queued operations in order and returns their replies.
+    multi: () => {
+      const queued: Array<() => Promise<unknown>> = [];
+      const chain = {
+        sAdd: (key: string, members: string[]) => {
+          queued.push(() => redisClient.sAdd(key, members));
+          return chain;
+        },
+        expire: (key: string, seconds: number) => {
+          queued.push(() => redisClient.expire(key, seconds));
+          return chain;
+        },
+        sCard: (key: string) => {
+          queued.push(() => redisClient.sCard(key));
+          return chain;
+        },
+        exec: async () => Promise.all(queued.map((run) => run())),
+      };
+      return chain;
+    },
   } as unknown as RealtimeContext['redisClient'];
 
   const prisma = {

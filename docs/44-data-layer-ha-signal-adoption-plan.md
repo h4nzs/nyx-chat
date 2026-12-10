@@ -1,8 +1,9 @@
 # 44 — Data Layer, HA Postgres, and Signal-Inspired Minimization Plan
 
-Status: **B2, C (batching), A, B (paged prekeys), C (view-once), D, E, F, and G
-implemented** (2026-12-10). Deferred follow-ons H–L are planned in §44.16–§44.20;
-M (deliver-then-delete payloads) is decided in §44.22.
+Status: **B2, C (batching), A, B (paged prekeys), C (view-once), D, E, F, G,
+and H (anonymous send/read) implemented** (2026-12-10). Deferred follow-ons I–L
+are planned in §44.17–§44.20; M (deliver-then-delete payloads) is decided in
+§44.22.
 Implementation map: §44.15.
 
 Scope: keep PostgreSQL, make the current data layer cheaper to operate, reduce
@@ -1144,22 +1145,17 @@ does. Nothing here is promised as durable.
 Not proven: a real push through FCM/APNs. The manual staging check with VAPID
 keys stays open, and no fake provider path was added to E2E.
 
-## 44.16 H — Anonymous send and read (planned)
+## 44.16 H — Anonymous send and read (implemented)
 
 NYX hides content, size, timing, and the sender **at rest**: `Message.senderId` is
 `null` for 1:1 and a group pseudonym for groups, `Message.content` is `bytea`
 ciphertext, and `conversationScopedTag()` keeps receipt and view-once tags
-unlinkable. It does not hide the sender **while sending**. `POST /api/messages`
-authenticates with the session JWT and derives `const senderId = req.user.id`
-(`server/src/routes/messages.ts:302`); the realtime path derives the same value
-from the authenticated socket. The server therefore knows which account handed
-over the ciphertext, even though it forgets it immediately afterwards.
-
-The read side fails the same way, and is easier to overlook: `GET
-/api/messages/:conversationId` authorizes with `canReadConversation`, so the server
-learns which account fetched which conversation and when. H is therefore two
-halves — anonymous submit and anonymous fetch — and both must use the same
-credential, or the second half re-identifies everything the first half hid.
+unlinkable. Before H it did not hide the sender **while sending**: `POST
+/api/messages` authenticated with the session JWT and derived `const senderId =
+req.user.id`, and the read side used `canReadConversation`, so the server knew
+which account submitted or fetched which conversation and when. H replaces both
+halves with the membership token, so send and fetch hide the account behind an
+opaque membership.
 
 Signal closes that gap with sealed sender: the envelope carries a sender
 certificate that the recipient verifies, and the server accepts the submission
@@ -1205,8 +1201,10 @@ Rules:
    `TOKEN_CONVERSATION_MISMATCH` (403).
 3. Routes that move onto the token: `POST /api/messages`,
    `GET /api/messages/:conversationId`, `POST /:conversationId/receipts`,
-   `GET /:conversationId/receipts`, and the `message:view_once_opened` handler.
-   Group sync and the mailbox are already token-based. `GET
+   `GET /:conversationId/receipts`. Group sync and the mailbox are already
+   token-based. The `message:view_once_opened` socket event stays account-socket
+   authenticated (residual below); its stored receipt/view-once tags are opaque.
+   `GET
    /api/conversations/sync?ids=` is not moved but deleted (§44.16.4), together
    with its `Device` → `SessionKey` backfill branch.
 4. `senderIdForStorage()` receives no account id: 1:1 stays `null`, groups keep the
@@ -1296,19 +1294,27 @@ messages. Consequences:
 - Document the residual: the relay still sees IP and timing unless the request rides
   OHTTP (I).
 
-### 44.16.7 Shipped so far (2026-12-10)
+### 44.16.7 Shipped (2026-12-10)
 
 | Piece | Where | State |
 |---|---|---|
-| Proof verifier (headers, 60 s window, five error codes, no account lookup) | `server/src/utils/conversationAuth.ts` | done, 9 tests |
+| Proof verifier (headers, 60 s window, five error codes, no account lookup) | `server/src/utils/conversationAuth.ts` | done, 10 tests |
 | `UserHiddenConversation.readerTag` (opaque 32-byte tag per membership) | `server/prisma/schema.prisma`, `server/src/utils/routingIdentity.ts` | done; existing rows are not backfilled (pre-launch) |
 | `readerTag` returned by the token lookup instead of an account | `server/src/utils/conversationAuth.ts` | done |
 | JWT conversation list deleted, together with the `Device` → `SessionKey` backfill | `server/src/routes/conversations.ts`, `web/src/store/conversation.ts`, `web/src/main.tsx` | done |
-| 1:1 token enrollment (`POST /api/conversations/:id/membership-token`) | `server/src/routes/conversations.ts`, `server/src/utils/routingIdentity.ts` | done, 2 tests |
-| Raw body kept for the proof | `server/src/app.ts` | done |
+| 1:1 token enrollment (`POST`) + epoch discovery (`GET`) at `/api/conversations/:id/membership-token` | `server/src/routes/conversations.ts`, `server/src/utils/routingIdentity.ts` | done, 2 tests |
+| Raw body kept for the proof; token headers in CORS and exempt from cookie CSRF | `server/src/app.ts` | done |
+| Token auth on send, history and both receipt routes; `canReadConversation` removed there; rate limit/dedupe keyed on `tokenHash + epoch`; `readerTag` used for receipts and view-once | `server/src/routes/messages.ts`, `server/src/utils/viewOnceState.ts` | done |
+| Client proof (`METHOD ‖ path ‖ sha256hex(body) ‖ timestamp`), 1:1 enrollment, sealed SQLite credential, epoch cached from anonymous group sync, stale-epoch retry | `web/src/lib/conversationAuth.ts`, `web/src/store/conversation.ts` | done, 7 tests |
+| Client call sites (history, receipt post/fetch, agent tool, E2E helpers) | `web/src/store/message.ts`, `web/src/lib/deliveryReceipts.ts`, `web/src/main.tsx`, `web/e2e/` | done |
+| View-once open path (`message:view_once_opened` → `message:viewed`/deletion) | `server/src/network/realtimeHandlers.ts`, `web/src/components/Lightbox.tsx` | already shipped with C; token send records opaque recipient tags, but the socket event itself still reveals the opening account |
+| Header redaction + E2E rotation/kick/second-device + token-only k6 harness | `server/src/utils/logger.ts`, `web/e2e/receipts.spec.ts`, `scripts/load/` | done; E2E and k6 were not executed in this environment |
 
-Still open: token auth on send/fetch/receipts (`routes/messages.ts`), the socket
-view-once event, the client headers and token storage, and the gates in §44.16.6.
+Residual, unchanged: the relay still sees IP and timing unless the request rides
+OHTTP (I). A linked device still shows device↔account at link time. Opening a
+view-once message still travels over the account-authenticated socket, so that
+one event links the account to the message (moving it to a token would not hide
+the socket identity anyway; it belongs with anonymous realtime in I).
 
 ## 44.17 I — OHTTP by default for sessionless REST (planned)
 
@@ -1449,7 +1455,7 @@ worth adopting. Verdicts, not a backlog:
 | `deletedAccounts` + 30-day TTL | adopted (E) | username tombstone |
 | `VersionedProfileV1` / `Profiles` | adopted (F) | monotonic `profileVersion` |
 | `VerificationController` push challenge | adopted (G) | one-time challenge per endpoint |
-| `MessagesAnonymousGrpcService`, sealed sender | planned (H) | largest remaining anonymity gap, now covering send and read |
+| `MessagesAnonymousGrpcService`, sealed sender | adopted (H) | token-authorized send and read; the view-once socket event remains a documented residual |
 | `deletedAccountsLock` | candidate | serialize delete-vs-register so a tombstone cannot race a re-registration; small, adopt with the next E touch |
 | `changeNumberWaitingPeriods` | candidate | NYX analog is a username-change cooldown; only useful if username changes become self-service |
 | `appleDeviceChecks` / DeviceCheck | candidate, needs privacy review | adds a vendor attestation signal; acceptable only as an abuse input, never as identity, and it must not become a stable device id |

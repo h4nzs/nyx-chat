@@ -105,12 +105,15 @@ export async function recordViewOnceRecipients(
   opts: {
     conversationId: string
     messageId: string
-    senderId: string
+    /** Absent on token-only send: the account must not be resolved. */
+    senderId?: string
+    /** Opaque reader tag of the sender, used instead of `senderId`. */
+    senderTag?: string
     recipients: readonly unknown[]
     expiresAt?: Date | null
   }
 ): Promise<number> {
-  const { conversationId, messageId, senderId, recipients, expiresAt } = opts
+  const { conversationId, messageId, senderId, senderTag, recipients, expiresAt } = opts
   if (!conversationId || !messageId || recipients.length === 0) return 0
 
   // Only ids that pass the server's participant proof are recorded; the sender
@@ -118,13 +121,14 @@ export async function recordViewOnceRecipients(
   const verified = await filterConversationParticipants(
     db,
     conversationId,
-    recipients.filter((id) => id !== senderId)
+    senderId ? recipients.filter((id) => id !== senderId) : recipients.slice()
   )
   if (verified.length === 0) return 0
 
-  const tags = Array.from(new Set(verified)).map((userId) =>
-    conversationScopedTag(conversationId, userId)
-  )
+  const tags = Array.from(new Set(verified))
+    .map((userId) => conversationScopedTag(conversationId, userId))
+    .filter((tag) => tag !== senderTag)
+  if (tags.length === 0) return 0
   const key = viewOnceRecipientsKey(messageId)
   // One MULTI: the set is never written without its TTL.
   await redis.multi().sAdd(key, tags).expire(key, viewOnceTtlSeconds(expiresAt)).exec()
@@ -140,14 +144,15 @@ export async function recordViewOnceRecipients(
  */
 export async function isAddressedViewOnceRecipient(
   redis: ViewOnceRedisClient,
-  opts: { messageId: string; conversationId: string; userId: string }
+  opts: { messageId: string; conversationId: string; userId?: string; readerTag?: string }
 ): Promise<boolean | null> {
-  const { messageId, conversationId, userId } = opts
-  if (!messageId || !conversationId || !userId) return null
+  const { messageId, conversationId, userId, readerTag } = opts
+  if (!messageId || !conversationId || (!userId && !readerTag)) return null
 
   const key = viewOnceRecipientsKey(messageId)
   if (Number(await redis.exists(key)) === 0) return null
-  return Number(await redis.sIsMember(key, conversationScopedTag(conversationId, userId))) > 0
+  const tag = readerTag ?? conversationScopedTag(conversationId, userId!)
+  return Number(await redis.sIsMember(key, tag)) > 0
 }
 
 /**
@@ -160,13 +165,16 @@ export async function markViewOnceOpened(
   opts: {
     messageId: string
     conversationId: string
-    userId: string
+    userId?: string
+    readerTag?: string
     expiresAt?: Date | null
   }
 ): Promise<{ recipients: number; opened: number; allOpened: boolean }> {
-  const { messageId, conversationId, userId, expiresAt } = opts
+  const { messageId, conversationId, userId, readerTag, expiresAt } = opts
+  const tag = readerTag ?? conversationScopedTag(conversationId, userId!)
   const openedKey = viewOnceOpenedKey(messageId)
   const recipientsKey = viewOnceRecipientsKey(messageId)
+  if (!userId && !readerTag) return { recipients: 0, opened: 0, allOpened: false }
 
   const recipientsTtl = Number(await redis.ttl(recipientsKey))
   const ttl = recipientsTtl > 0
@@ -175,7 +183,7 @@ export async function markViewOnceOpened(
   // Add, expire and count in one MULTI, so the counts cannot race another open.
   const result = await redis
     .multi()
-    .sAdd(openedKey, [conversationScopedTag(conversationId, userId)])
+    .sAdd(openedKey, [tag])
     .expire(openedKey, ttl)
     .sCard(recipientsKey)
     .sCard(openedKey)
@@ -194,13 +202,14 @@ export async function markViewOnceOpened(
  */
 export async function openedViewOnceIds(
   redis: ViewOnceRedisClient,
-  opts: { conversationId: string; userId: string; messageIds: readonly string[] }
+  opts: { conversationId: string; userId?: string; readerTag?: string; messageIds: readonly string[] }
 ): Promise<Set<string>> {
-  const { conversationId, userId, messageIds } = opts
+  const { conversationId, userId, readerTag, messageIds } = opts
   const opened = new Set<string>()
   if (messageIds.length === 0) return opened
+  if (!userId && !readerTag) return opened
 
-  const tag = conversationScopedTag(conversationId, userId)
+  const tag = readerTag ?? conversationScopedTag(conversationId, userId!)
   // One pipeline instead of one round trip per message: a 100-message history
   // used to make 100 calls.
   const multi = redis.multi()

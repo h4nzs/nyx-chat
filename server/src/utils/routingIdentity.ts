@@ -144,6 +144,19 @@ export interface MembershipTokenEnrollDb {
   }
 }
 
+/** Current epoch of the caller's membership; used by the client to sign. */
+export async function membershipTokenEpoch(
+  prisma: MembershipTokenEnrollDb,
+  input: { userId: string; conversationId: string },
+): Promise<{ tokenEpoch: number } | null> {
+  const candidates = await routingCandidates(input.userId)
+  const existing = await prisma.userHiddenConversation.findFirst({
+    where: { conversationId: input.conversationId, userId: { in: candidates } },
+    select: { id: true, tokenEpoch: true },
+  })
+  return existing ? { tokenEpoch: existing.tokenEpoch } : null
+}
+
 export async function enrollMembershipToken(
   prisma: MembershipTokenEnrollDb,
   input: { userId: string; conversationId: string; token: string },

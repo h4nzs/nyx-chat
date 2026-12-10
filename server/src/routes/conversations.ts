@@ -20,7 +20,7 @@ import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
 import { messageTimeBucket } from '../utils/temporalBucket.js'
 import {
   upsertMemberships, deleteMembership, removeMembershipAndNotify,
-  enrollMembershipToken,
+  enrollMembershipToken, membershipTokenEpoch,
   type MembershipPrisma, type MembershipBatchPrisma, type MembershipTokenEnrollDb
 } from '../utils/routingIdentity.js'
 import type { Conversation } from '@nyx/shared'
@@ -238,6 +238,20 @@ router.get('/:id', async (req, res, next) => {
 // 1:1 conversation has no metadata channel, so each side mints its own 32-byte
 // token here once and the server stores only its hash.
 const MEMBERSHIP_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/
+
+// Epoch discovery without changing the token (groups rotate it server-side; the
+// client gets the new token through the mailbox but needs the epoch to sign).
+router.get('/:id/membership-token', async (req, res, next) => {
+  try {
+    if (!req.user) throw new ApiError(401, 'Authentication required.')
+    const status = await membershipTokenEpoch(
+      prisma as unknown as MembershipTokenEnrollDb,
+      { userId: req.user.id, conversationId: req.params.id as string },
+    )
+    if (!status) return res.status(404).json({ error: 'Conversation not found' })
+    res.json(status)
+  } catch (error) { next(error) }
+})
 
 router.post('/:id/membership-token', async (req, res, next) => {
   try {

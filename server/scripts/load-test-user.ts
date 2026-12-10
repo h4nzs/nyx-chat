@@ -37,7 +37,9 @@ import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { hashPassword } from '../src/utils/password.js';
 import { pepperedIdentifier } from '../src/utils/atRestSecrets.js';
-import { randomBytes } from 'node:crypto';
+import { hashGroupToken } from '../src/utils/groupTokens.js';
+import { routingIdentity } from '../src/utils/routingIdentity.js';
+import { createHash, randomBytes } from 'node:crypto';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error('DATABASE_URL is not set.');
@@ -151,6 +153,22 @@ async function main() {
     select: { id: true },
   });
 
+  // [docs/44 H] The load harness authenticates with a conversation token, not
+  // a session. Fixed value makes the script idempotent; only its hash is stored.
+  const LOAD_TOKEN = createHash('sha256').update('nyx-load-test-v1').digest('base64url');
+  await prisma.userHiddenConversation.upsert({
+    where: { tokenHash: hashGroupToken(LOAD_TOKEN) },
+    update: { expiresAt: new Date(Date.now() + 30 * 86400_000), tokenEpoch: 0 },
+    create: {
+      userId: await routingIdentity(user.id),
+      conversationId: conversation.id,
+      tokenHash: hashGroupToken(LOAD_TOKEN),
+      tokenEpoch: 0,
+      readerTag: randomBytes(32).toString('base64url'),
+      expiresAt: new Date(Date.now() + 30 * 86400_000),
+    },
+  });
+
   const summary = {
     userId: user.id,
     peerId: peer.id,
@@ -167,6 +185,8 @@ async function main() {
         `export NYX_USERNAME_HASH='${usernameHash}'`,
         `export NYX_CONVERSATION_ID='${conversation.id}'`,
         `export NYX_DEVICE_ID='${loadDevice.id}'`,
+        `export NYX_CONVERSATION_TOKEN='${LOAD_TOKEN}'`,
+        `export NYX_TOKEN_EPOCH='0'`,
         '',
       ].join('\n')
     );

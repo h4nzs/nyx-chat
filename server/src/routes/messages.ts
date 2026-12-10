@@ -1,9 +1,17 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
+// [docs/44 §44.16] Token auth: no account is resolved on send/fetch/receipts.
+import {
+  assertConversationMatches,
+  authenticateConversationRequest,
+  bodyDigestOf,
+  type ConversationAuthContext,
+  type ConversationTokenDb,
+} from '../utils/conversationAuth.js'
 import { sendJsonToUser } from '../network/redisBridge.js';
 import { TransportOpCode, MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared';
 import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js'
@@ -13,7 +21,7 @@ import { deleteR2File } from '../utils/r2.js'
 import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { sanitizeForLog } from '../utils/logger.js'
-import { conversationScopedTag, credentialTokenMatches, hashCredentialToken, sealAtRest } from '../utils/atRestSecrets.js'
+import { credentialTokenMatches, hashCredentialToken, sealAtRest } from '../utils/atRestSecrets.js'
 // [C9] Key idempotensi di Redis tidak boleh memuat userId mentah.
 import { identityTag } from '../utils/redisIdentity.js'
 // [docs/28 Tier 4] identitas at-rest: senderId/sessionId/device-key ter-seal.
@@ -31,19 +39,14 @@ import {
 import { reserveMessageSeq, parseMessageCursor, type SeqPrismaClient } from '../utils/messageSequence.js'
 // [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
 import { messageTimeBucket } from '../utils/temporalBucket.js'
-// [AUDIT 2026-10-24] Cap penerima khusus guest (paritas dengan jalur realtime).
-import { maxRecipientsFor } from '../utils/guestPolicy.js'
 import { applyGroupReleaseJitter } from '../utils/releaseJitter.js'
 // [docs/44 C] View-once recipient/open state lives in Redis; Postgres keeps
 // only the `isViewOnce` flag on the message row.
 import { openedViewOnceIds, recordViewOnceRecipients } from '../utils/viewOnceState.js'
 // [AUDIT P18-03] Baca pesan wajib bukti peserta server (UHC/receipt/SessionKey).
 import {
-  canReadConversation,
   filterConversationParticipants,
-  isConversationParticipant,
   type ConversationParticipantDb,
-  type ReadableConversationDb,
 } from '../utils/conversationParticipants.js'
 // [docs/44 A] Encrypted receipt batches replace per-recipient status rows.
 import {
@@ -56,7 +59,21 @@ import { consumeRestChatRateLimit, REST_RECEIPT_RATE_LIMIT } from '../utils/chat
 import { redisClient } from '../lib/redis.js'
 
 const router: Router = Router()
-router.use(requireAuth)
+
+/**
+ * Authenticate one conversation request by the token it carries. The proof
+ * binds method, path, body and time; the server never reads `req.user` here.
+ */
+async function requireConversationToken (req: Request): Promise<ConversationAuthContext> {
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody
+  const path = req.baseUrl + (req.path === '/' ? '' : req.path)
+  return authenticateConversationRequest(prisma as unknown as ConversationTokenDb, {
+    headers: req.headers as Record<string, unknown>,
+    method: req.method,
+    path,
+    bodyDigest: bodyDigestOf(rawBody),
+  })
+}
 
 
 // ==========================================
@@ -74,20 +91,11 @@ const CATCH_UP_MAX_CURSOR_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 router.get('/:conversationId', async (req, res, next) => {
   try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
     const { conversationId } = req.params
-
-    // [AUDIT P18-03] UUID bukan lagi capability baca. 404 (bukan 403) supaya
-    // non-peserta tidak bisa mengonfirmasi keberadaan percakapan lewat selisih
-    // status; anggota tanpa bukti apa pun juga mendapat jawaban yang sama.
-    const canRead = await canReadConversation(
-      prisma as unknown as ReadableConversationDb,
-      conversationId,
-      req.user.id,
-    )
-    if (!canRead) {
-      return res.status(404).json({ error: 'Conversation not found' })
-    }
+    // [docs/44 H] The token is the whole authorization: a valid membership row
+    // for THIS conversation. No JWT, no account lookup, no canReadConversation.
+    const reader = await requireConversationToken(req)
+    assertConversationMatches(reader, conversationId)
 
     const now = new Date();
     const fourteenDaysAgo = new Date(now.getTime() - CATCH_UP_MAX_CURSOR_AGE_MS);
@@ -190,7 +198,7 @@ router.get('/:conversationId', async (req, res, next) => {
     // blanked until the client applies its own local `isViewed`.
     const openedViewOnce = await openedViewOnceIds(redisClient, {
       conversationId,
-      userId: req.user.id,
+      readerTag: reader.readerTag,
       messageIds: viewOnceIds,
     }).catch(() => new Set<string>());
 
@@ -298,20 +306,23 @@ router.post('/', zodValidate({
   let dedupeKey: string | null = null
   let dedupeReserved = false
   try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
-    const senderId = req.user.id
+    // [docs/44 H] Token-only submit: the request proves membership, never an
+    // account. The body carries the conversation, so the route checks it against
+    // the token after the signature has already covered the exact body bytes.
+    const reader = await requireConversationToken(req)
     const { conversationId, content, sessionId, tempId, expiresIn, isViewOnce, deleteSecret, repliedToId, senderPseudonym } = req.body
+    assertConversationMatches(reader, conversationId)
 
-    // [AUDIT message authz] Bucket per akun sebelum menyentuh DB. Limiter umum
-    // per-IP tidak membatasi satu akun yang berpindah IP/proxy.
-    if (!await consumeRestChatRateLimit(redisClient, senderId)) {
+    // [docs/44 §44.16.2 rule 5] Rate-limit bucket is tokenHash + epoch, not an
+    // account. A rotated token starts a fresh bucket; a kicked token has none.
+    if (!await consumeRestChatRateLimit(redisClient, `${reader.tokenHash}:${reader.tokenEpoch}`)) {
       return res.status(429).json({ error: 'CHAT_RATE_LIMIT' })
     }
 
-    // [C9] Reserve slot dedupe sebelum menyentuh DB. Redis gagal = fail-open
-    // (request tetap diproses tanpa dedupe, seperti jalur realtime).
+    // [C9] Reserve slot dedupe before touching the DB. Redis failure = fail-open
+    // (same as realtime); key is scoped to this membership, never an account.
     dedupeKey = typeof req.body.idempotencyKey === 'string'
-      ? restSendDedupeKey(conversationId, senderId, req.body.idempotencyKey)
+      ? restSendDedupeKey(conversationId, reader.membershipId, req.body.idempotencyKey)
       : null
     if (dedupeKey) {
       const claim = await claimRestSendSlot(dedupeKey)
@@ -374,41 +385,21 @@ router.post('/', zodValidate({
       throw new ApiError(404, 'Conversation not found')
     }
 
-    // [AUDIT 2026-10-24] Cap penerima = aturan yang sama dengan jalur realtime
-    // (`utils/guestPolicy.ts`): guest hanya boleh menyebut sedikit penerima,
-    // karena identitasnya bisa dibuat berulang tanpa biaya. Diperiksa SEBELUM
-    // insert supaya pesan yang tidak boleh direlay tidak tersimpan.
+    // [docs/44 H] No account to derive a guest cap from. The schema-bound
+    // recipient cap (500) and the token rate limit are the only limits; the
+    // target filter below still proves each recipient.
     const requestedRecipients = req.body.targetRecipients as string[] | undefined
     const targetDeliveryTokens = req.body.targetDeliveryTokens as Record<string, string> | undefined
-    const recipientCap = maxRecipientsFor(senderId)
-    if (Array.isArray(requestedRecipients) && requestedRecipients.length > recipientCap) {
-      throw new ApiError(400, `Too many recipients (max ${recipientCap})`)
-    }
 
-    // [AUDIT message authz] UUID bukan capability tulis. Tanpa gate ini siapa pun
-    // yang tahu conversationId bisa menyimpan pesan, dan anggota grup yang sudah
-    // di-kick tetap bisa menulis. 404 agar non-peserta tidak mendapat oracle.
-    //
-    // [AUDIT hot path] Satu query roster untuk pengirim + penerima yang diminta:
-    // gate grup memakainya langsung, dan saringan penerima di bawah memakainya
-    // lagi. Dulu gate membaca Conversation (untuk KEDUA kalinya) + membership,
-    // lalu filter mengulang query membership yang sama.
+    // [AUDIT hot path] One roster query for all requested recipients. The token
+    // already proved the sender's own membership, so it is not in this lookup.
     const roster = Array.isArray(requestedRecipients) && requestedRecipients.length > 0
       ? new Set(await filterConversationMembers(
           prisma as unknown as ConversationMembershipLookup,
           conversationId,
-          [senderId, ...requestedRecipients],
+          requestedRecipients,
         ))
       : undefined
-    const canWrite = await canReadConversation(
-      prisma as unknown as ReadableConversationDb,
-      conversationId,
-      senderId,
-      { isGroup: conversation.isGroup === true, members: roster },
-    )
-    if (!canWrite) {
-      throw new ApiError(404, 'Conversation not found')
-    }
 
     // [AUDIT membership-first] Token delivery dari klien adalah undangan, jadi
     // baris keanggotaan ditulis SEBELUM saringan penerima. Dulu filter berjalan
@@ -422,7 +413,7 @@ router.post('/', zodValidate({
       const membershipInputs: Array<{ userId: string; token: string; tokenEpoch: number }> = []
       for (const targetId of requestedRecipients) {
         const targetToken = targetDeliveryTokens?.[targetId]
-        if (!targetToken || targetId === senderId) continue;
+        if (!targetToken) continue;
         membershipInputs.push({
           userId: targetId,
           token: targetToken,
@@ -470,7 +461,7 @@ router.post('/', zodValidate({
           // ter-seal, 1:1 tetap sealed-sender (null).
           senderId: await senderIdForStorage({
             isGroup: conversation.isGroup === true,
-            userId: senderId,
+            // Token-only path: never resolve the account behind the membership.
             senderPseudonym,
           }),
           content: encodeMessageContent(content, 'USER'),
@@ -530,7 +521,7 @@ router.post('/', zodValidate({
         {
           conversationId,
           messageId: newMessageRaw.id,
-          senderId,
+          senderTag: reader.readerTag,
           recipients: targetRecipients,
           expiresAt: finalExpiresAt,
         }
@@ -545,21 +536,19 @@ router.post('/', zodValidate({
         // PARALEL: relay ke semua penerima sekaligus (sebelumnya sequential)
         await Promise.all(targetRecipients.map(async (targetIdRaw) => {
             const targetId = String(targetIdRaw);
-            if (targetId !== senderId) {
-                // [AUDIT P18-03] Tulis bukti baca LEBIH DULU, baru relay: gate
-                // baca grup memakai baris keanggotaan, dan klien penerima bisa
-                // langsung fetch setelah event tiba. Dulu upsert fire-and-forget
-                // sehingga fetch pertama bisa 404.
-                // [T3b TOKEN-FIRST] Membership row kunci token; userId routing-only.
-                // Baris sudah ditulis SEBELUM saringan penerima (lihat blok upsert
-                // di atas) supaya undangan token-first tidak dibuang filter.
-                // [AUDIT 2026-12-06] 201 sudah terkirim sebelum blok ini; publish
-                // yang gagal dulu dilempar ke `catch` luar → `next(error)` setelah
-                // header terkirim ("Cannot set headers after they are sent") dan
-                // pengirim tidak pernah tahu relay gagal. Relay kini best-effort.
-                await sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage)
-                    .catch((e: unknown) => console.warn('[OpaqueMailbox] relay penerima gagal:', e));
-            }
+            // [AUDIT P18-03] Tulis bukti baca LEBIH DULU, baru relay: gate
+            // baca grup memakai baris keanggotaan, dan klien penerima bisa
+            // langsung fetch setelah event tiba. Dulu upsert fire-and-forget
+            // sehingga fetch pertama bisa 404.
+            // [T3b TOKEN-FIRST] Membership row kunci token; userId routing-only.
+            // Baris sudah ditulis SEBELUM saringan penerima (lihat blok upsert
+            // di atas) supaya undangan token-first tidak dibuang filter.
+            // [AUDIT 2026-12-06] 201 sudah terkirim sebelum blok ini; publish
+            // yang gagal dulu dilempar ke `catch` luar → `next(error)` setelah
+            // header terkirim ("Cannot set headers after they are sent") dan
+            // pengirim tidak pernah tahu relay gagal. Relay kini best-effort.
+            await sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage)
+                .catch((e: unknown) => console.warn('[OpaqueMailbox] relay penerima gagal:', e));
         }));
     }
 
@@ -577,11 +566,11 @@ router.post('/', zodValidate({
 // ==========================================
 // 4. DELETE MESSAGE (FILE CLEANUP ONLY)
 // ==========================================
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireAuth, async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const userId = req.user.id
-    const messageId = req.params.id
+    const messageId = String(req.params.id)
     const r2Key = req.query.r2Key ? String(req.query.r2Key) : undefined
     const r2KeyToken = req.query.r2KeyToken ? String(req.query.r2KeyToken) : undefined
     const deleteToken = req.headers['x-delete-token']
@@ -664,8 +653,9 @@ router.delete('/:id', async (req, res, next) => {
 // ==========================================
 router.post('/:conversationId/receipts', async (req, res, next) => {
   try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
     const { conversationId } = req.params
+    const reader = await requireConversationToken(req)
+    assertConversationMatches(reader, conversationId)
     const body = (req.body ?? {}) as { ciphertext?: unknown; targetRecipient?: unknown }
 
     if (!isReceiptCiphertext(body.ciphertext)) {
@@ -676,7 +666,7 @@ router.post('/:conversationId/receipts', async (req, res, next) => {
     }
     if (!await consumeRestChatRateLimit(
       redisClient,
-      req.user.id,
+      `${reader.tokenHash}:${reader.tokenEpoch}`,
       REST_RECEIPT_RATE_LIMIT.limit,
       REST_RECEIPT_RATE_LIMIT.windowSeconds,
       'receipt',
@@ -685,17 +675,8 @@ router.post('/:conversationId/receipts', async (req, res, next) => {
     }
 
     const db = prisma as unknown as ConversationParticipantDb
-    // Fail-closed: only a participant who can still READ the conversation may
-    // write a receipt batch. For groups this means a membership row, so a
-    // kicked member's old receipt row is not a lasting write proof.
-    const canWrite = await canReadConversation(
-      prisma as unknown as ReadableConversationDb,
-      conversationId,
-      req.user.id,
-    )
-    if (!canWrite) {
-      return res.status(403).json({ error: 'NOT_PARTICIPANT' })
-    }
+    // The token itself is the fail-closed membership proof; a kicked member's
+    // row stops resolving. No account lookup and no canReadConversation.
     // The relay target must also be a proven participant of this conversation.
     const [target] = await filterConversationParticipants(db, conversationId, [body.targetRecipient])
     if (!target) {
@@ -706,7 +687,7 @@ router.post('/:conversationId/receipts', async (req, res, next) => {
     const batch = await prisma.receiptBatch.create({
       data: {
         conversationId,
-        readerTag: conversationScopedTag(conversationId, req.user.id),
+        readerTag: reader.readerTag,
         ciphertext: body.ciphertext,
         createdAt,
         expiresAt: receiptExpiry(createdAt),
@@ -735,17 +716,9 @@ router.post('/:conversationId/receipts', async (req, res, next) => {
 
 router.get('/:conversationId/receipts', async (req, res, next) => {
   try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
     const { conversationId } = req.params
-
-    const canRead = await canReadConversation(
-      prisma as unknown as ReadableConversationDb,
-      conversationId,
-      req.user.id,
-    )
-    if (!canRead) {
-      return res.status(404).json({ error: 'Conversation not found' })
-    }
+    const reader = await requireConversationToken(req)
+    assertConversationMatches(reader, conversationId)
 
     // Cursor = `seq`, a monotonic column. `createdAt` is bucketed (15 min) and
     // `id` is a random uuid, so a (createdAt, id) cursor could skip a batch that
