@@ -1,7 +1,7 @@
 # 44 — Data Layer, HA Postgres, and Signal-Inspired Minimization Plan
 
-Status: **B2, C (batching), A, B (paged prekeys), C (view-once), D, E, and F
-implemented** (2026-12-09). Only G (push challenge) remains planned.
+Status: **B2, C (batching), A, B (paged prekeys), C (view-once), D, E, F, and G
+implemented** (2026-12-10). Deferred follow-ons H–L are planned in §44.16–§44.20.
 Implementation map: §44.15.
 
 Scope: keep PostgreSQL, make the current data layer cheaper to operate, reduce
@@ -19,6 +19,8 @@ synchronous replica, pgBackRest, failover/PITR drills).
   - E. deleted-account username tombstones;
   - F. monotonic profile versions;
   - G. push-endpoint challenge verification.
+- **H–L** — deferred follow-ons that change the protocol or the schema shape;
+  see §44.16–§44.20. None of them is part of the implemented set above.
 
 This is a planning document, not a commitment to implement every item in one
 release. It records ordering, blast radius, test gates, and the decisions that
@@ -38,6 +40,8 @@ not as a schema to copy:
 | E tombstones | `Accounts.DELETED_ACCOUNTS_TIME_TO_LIVE` | 30-day deleted-account reservation | phone-number identity and deleted-account lock tables |
 | F profile version | `VersionedProfileV1`, `Profiles` | monotonic version / anti-rollback | per-version partition keys and JSON blob account |
 | G push challenge | `VerificationController` push challenge | one-time challenge bound to the push endpoint | phone verification session flow |
+| H sender anonymity | `MessagesAnonymousGrpcService`, `MessageController` sealed sender | accepting a submission authorized by a conversation credential instead of an account | sender certificates and unidentified-access keys tied to phone-number accounts |
+| I OHTTP default | not adopted from Signal (Signal uses SGX enclaves for contact discovery) | the OHTTP path NYX already implements becomes the default for sessionless calls | enclave-based contact discovery and its hardware assumption |
 
 ---
 
@@ -832,6 +836,11 @@ A is last because it touches the most client and server paths. If A is approved
 early, skip C1 (do not optimize a table that will be deleted), but keep C4
 because history payloads still matter.
 
+Phases 0–7 describe the path that is now implemented (B2, C batching, A, B, C
+view-once, D, E, F, G). H–L (§44.16–§44.20) are deliberately outside it: each
+changes the protocol or the schema shape, so each needs its own design review and
+must not be mixed into the HA and batching work.
+
 ### 44.12.2 E2E impact matrix
 
 | Change | Existing gates likely affected | New/updated gate |
@@ -1130,3 +1139,222 @@ does. Nothing here is promised as durable.
 
 Not proven: a real push through FCM/APNs. The manual staging check with VAPID
 keys stays open, and no fake provider path was added to E2E.
+
+## 44.16 H — Sender anonymity at send (planned)
+
+NYX hides content, size, timing, and the sender **at rest**: `Message.senderId` is
+`null` for 1:1 and a group pseudonym for groups, `Message.content` is `bytea`
+ciphertext, and `conversationScopedTag()` keeps receipt and view-once tags
+unlinkable. It does not hide the sender **while sending**. `POST /api/messages`
+authenticates with the session JWT and derives `const senderId = req.user.id`
+(`server/src/routes/messages.ts:302`); the realtime path derives the same value
+from the authenticated socket. The server therefore knows which account handed
+over the ciphertext, even though it forgets it immediately afterwards.
+
+Signal closes that gap with sealed sender: the envelope carries a sender
+certificate that the recipient verifies, and the server accepts the submission
+through `MessagesAnonymousGrpcService` / `MessageController` without resolving the
+account. NYX has the raw material for an equivalent: membership is already
+token-first. `UserHiddenConversation` stores `tokenHash` = SHA-256 of a 256-bit
+client token, keeps `userId` as a sealed routing identity with no FK to `User`, and
+that token already authorizes the unauthenticated `POST /api/groups/sync` and the
+group mailbox. The send path simply never uses it for authorization.
+
+### 44.16.1 Options
+
+| # | Option | What the server learns at submit time | Cost and risk |
+|---|---|---|---|
+| H1 | Token-first send | that *a* valid conversation token submitted a message, not which account | medium: authorization rewrite on the send path; rate limits keyed on the token epoch |
+| H2 | OHTTP + scoped Privacy Pass token | neither the account nor the client IP; only that an anonymous client used the relay | high: needs message upload through the OHTTP gateway, one 8 KB ciphertext body per message, and a relay that is separated from the API host |
+| H3 | Signal-style sender certificate + unidentified access key | an anonymous credential; the recipient verifies the sender | high: depends on account identifiers and key distribution NYX deliberately does not store |
+
+H1 first, then H2. H3 is not copied: it presumes a phone-number account model and a
+per-account access key that the server can hand out, both of which contradict the
+current identity design (`docs/43` §43.3.3).
+
+### 44.16.2 H1 shape (token-first send)
+
+1. The client proves membership with the conversation token it already holds:
+   `X-Nyx-Conversation-Token` plus an HMAC over `(conversationId, clientMessageId)`
+   so a captured header cannot be replayed against a different message.
+2. The server looks the row up by `tokenHash`, checks `tokenEpoch` and `expiresAt`,
+   and writes memberships from the token exactly as it does today.
+3. `senderIdForStorage()` receives no account id. 1:1 stays `null`; groups keep the
+   pseudonym the client sends, which is already the only sender value stored.
+4. Rate limits and PoW counters move from `userId` to `tokenHash + tokenEpoch`.
+   Per-account limits still apply to account-scoped routes (settings, keys).
+5. Rotation and kick revoke sends immediately, because the old token hash no longer
+   resolves. A stolen token is membership until the next epoch rotation — the same
+   window the mailbox and sync already accept.
+
+### 44.16.3 Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Stolen token = ability to send as a member | short token TTL, epoch rotation (24 h / 500 messages), kick revokes the row; same exposure as anonymous sync today |
+| No account to ban on abuse | ban the token hash and its epoch; invites and PoW still gate new memberships; report flow stays sealed |
+| Token becomes a read credential | keep read authorization on `canReadConversation` until the token proof is extended deliberately; do not widen scope silently |
+| Replay of a captured send | HMAC binds `(conversationId, clientMessageId)`; idempotency key (C9) already rejects duplicates |
+| KT and profile flows | unaffected — they run on their own account-scoped endpoints |
+
+### 44.16.4 Gates
+
+- Authorization tests: valid token accepted, rotated/expired/kicked token rejected,
+  HMAC mismatch rejected, cross-conversation token rejected.
+- A dump audit that fails if any row attributes a message to an account.
+- E2E: send after rotation (must use the new token), send after kick (must fail).
+- Load: token-only auth at 1x/5x with the existing k6 profile.
+- Document the residual: the relay still sees IP and timing unless H2 is on.
+
+## 44.17 I — OHTTP by default for sessionless REST (planned)
+
+OHTTP is implemented and fail-closed, but gated behind `VITE_OHTTP_ENABLED === '1'`
+(`web/src/lib/ohttpClient.ts`), so a default build is not using it. Covered call
+sites today: user search (`web/src/lib/userSearch.ts`), `POST /api/groups/sync`
+(`web/src/lib/groupSync.ts`), PIR query and manifest (`web/src/lib/pirClient.ts`,
+`pirManifest.ts`), and KT search (`web/src/lib/ktBundleProof.ts`). `privacyPass.ts`,
+`ohttpPin.ts`, `privacyEvidence.ts`, and `PrivacyStatusPage.tsx` already exist to
+report the state; they must not report "protected" for a build where the flag is off.
+
+The change is to make the covered set the default: pin the gateway config, keep the
+fail-closed behaviour (no silent direct fallback), and measure the added latency
+before enabling it in the sim profile. Authenticated REST (send, history, keys,
+profile) stays out of scope until H lands, because OHTTP cannot hide an
+already-identifying session cookie or JWT.
+
+Open decisions:
+
+- Gateway and relay operator separation: on the 5-host tier the relay must not share
+  a host with the API (it does not today; `docs/10` §10.1).
+- Latency budget: one extra round trip per call; measure before turning it on for
+  group sync, which already runs in the background.
+- Failure UX: a down gateway must produce a clear error, not a retry that leaks the
+  request. The existing fail-closed behaviour is the model.
+- Evidence: `PrivacyStatusPage` must reflect the compiled default, not an env var
+  that happens to be set on one machine.
+
+Gates: E2E with the gateway down (request fails, no fallback), a counter for OHTTP
+success/failure without identifiers, and the sim stack with the separate relay.
+
+## 44.18 J — Conversation metadata minimization (planned)
+
+`Conversation` is an opaque technical anchor, not a social graph: membership lives in
+`UserHiddenConversation` with a sealed `userId` and a unique `tokenHash`, and there is
+no FK from membership to `User`. Two pieces of it still deserve a hard look.
+
+### 44.18.1 J1 — split group state into `GroupState`
+
+Group-only columns on `Conversation` are `isGroup`, `encryptedMetadata`, `authSecret`,
+`groupEpoch`, `groupTokenExpiresAt`, `epochRotatedAt`, and `adminSecretHash`. For a
+1:1 conversation every one of them is `NULL`, and `isGroup` is `false`. Moving them to
+a `GroupState` row keyed by `conversationId` (same cascade) leaves 1:1 rows with `id`
+and `messageSeq` only, which is the minimum the timeline needs. It also makes "does
+this conversation have group state?" a row existence check instead of seven NULL
+columns, and shrinks a dump by not carrying group columns for the majority of rows.
+
+Cost: one join (or one extra query per group operation) on the group paths only;
+`@nyx/shared` conversation types, `toConversation`, epoch rotation, the
+`409 MEMBERS_REMAIN` gate, and admin capability checks all move with the columns.
+
+### 44.18.2 J2 — drop `lastMessageAt`
+
+`lastMessageAt` is a 15-minute bucket of the last activity. Its only server-side
+consumer is the chat-list ordering in `server/src/routes/conversations.ts:142`
+(`orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }]`); it is written in the send
+transaction in `routes/messages.ts` and `realtimeHandlers.ts`, selected into the sync
+payload by `server/src/utils/groupSync.ts`, and nothing else reads it. The client
+already orders locally: `web/src/lib/localOrderKey.ts` documents local order keys
+precisely because these timestamps are bucketed, and `web/src/lib/shadowVaultDb.ts`
+states that `lastMessageAt` is not used for local ordering.
+
+Dropping it removes a per-conversation activity signal from the database and one
+index. The trade-off: the server can no longer return a pre-sorted chat list. Options,
+in order of preference:
+
+1. Client sorts by its local order key (already implemented); the server returns rows
+   in a deterministic but meaningless order (for example `id`).
+2. Server sorts by the newest message it already has to include in the payload, if the
+   query is extended to return one row per conversation — an aggregate, so it costs
+   the very thing C4/C8 removed.
+3. Keep a coarse `lastMessageSeq` per conversation, which leaks activity count rather
+   than time. Not recommended.
+
+Fresh-device bootstrap is the only case that suffers: a new device sees conversations
+unordered until it fetches the first page of each. The doc must state that, and the
+client must not rely on server order. `createdAt` stays (bucketed, no functional
+consumer found in `server/src/jobs/cleanup.ts` today) unless a later change proves it
+unused.
+
+### 44.18.3 J3 and J4
+
+- **J3:** never add derived counters (message count, member count, unread count) to
+  `Conversation`. Each one is an activity graph the server does not need, and each one
+  has to be kept correct under concurrency.
+- **J4:** keep the FK cascade. Deleting one conversation row is the only atomic purge
+  NYX has: it removes `Message`, `SessionKey`, `UserHiddenConversation`, and
+  `GroupMailboxItem` in one statement. Removing the parent would turn that into four
+  manual deletes and orphan rows on a crash.
+
+### 44.18.4 Blast radius and order
+
+Schema and `@nyx/shared` types; `routes/conversations.ts` (list, sync, leave);
+`utils/groupSync.ts` select; `mappers.ts`; client store and
+`web/src/lib/storage/types.ts`; the `.nyxbak` backup format and
+`web/scripts/client-restore-drill.ts`; link-history archive; `temporalBuckets.ts`;
+`docs/09`, `docs/15`, `docs/28`; tests `groupSync`, conversations route,
+backup/restore, and `temporalBucket`.
+
+Order: J2 first (small, reversible, client already sorts), then J1 (schema move, needs
+a migration and an epoch-rotation regression test). Neither belongs in the HA phase.
+
+## 44.19 K — Assurance: external review and dump-replay proof (planned)
+
+Every privacy claim in this repository is currently backed by internal review
+(`docs/audit/*`) and design arguments. That is not the same as an external audit, and
+"more private than Signal" cannot be asserted without one.
+
+Two deliverables:
+
+1. **External review** of the parts that are hard to reason about: KT v2 (ML-DSA log,
+   auditor, gossip), OHTTP/PIR (two-server XOR-PIR, manifest pinning), the SPQR braid,
+   at-rest sealing (`ENC2`, AAD, key ring), and the H sender-anonymity design once it
+   exists. Scope, not dates.
+2. **Dump-replay drill**, repeatable per release: seed a database through the real
+   API, take `pg_dump`, and run an automated checklist that fails on any raw
+   identifier or cross-conversation link. Extend `server/src/utils/dumpAudit.ts` and
+   `server/scripts/privacy-dump-audit.ts`; mirror the structure of
+   `scripts/client-restore-drill.sh` so the check runs in CI against a seeded DB rather
+   than a hand-written fixture.
+
+Until both exist, the honest statement is "designed for X, not yet independently
+verified". The drill is also what catches a regression when someone adds a column
+that stores an identifier.
+
+## 44.20 L — Candidates from Signal examined and deferred
+
+A second pass over `~/signal/Signal-Server` (checkout `e2113204`) for anything else
+worth adopting. Verdicts, not a backlog:
+
+| Signal artifact | Verdict | Reason |
+|---|---|---|
+| `pagedKemKeys` / `KEMPreKeyPage` | adopted (B) | one row per page, claim one |
+| `MessagesManager` / `MessageStream` receipts | adopted (A) | receipts as E2EE batches |
+| `MessagesCacheRemoveRecipientViewFromMrmDataScript` | adopted (C) | view-once state in Redis |
+| `ReportMessageDynamoDb` (hash + TTL) | adopted (D) | no report body server-side |
+| `deletedAccounts` + 30-day TTL | adopted (E) | username tombstone |
+| `VersionedProfileV1` / `Profiles` | adopted (F) | monotonic `profileVersion` |
+| `VerificationController` push challenge | adopted (G) | one-time challenge per endpoint |
+| `MessagesAnonymousGrpcService`, sealed sender | planned (H) | largest remaining anonymity gap |
+| `deletedAccountsLock` | candidate | serialize delete-vs-register so a tombstone cannot race a re-registration; small, adopt with the next E touch |
+| `changeNumberWaitingPeriods` | candidate | NYX analog is a username-change cooldown; only useful if username changes become self-service |
+| `appleDeviceChecks` / DeviceCheck | candidate, needs privacy review | adds a vendor attestation signal; acceptable only as an abuse input, never as identity, and it must not become a stable device id |
+| `RateLimitChallenge` | not adopted | NYX already uses proof of work for registration and a Redis Lua limiter |
+| `Account` JSON blob with optimistic lock | rejected | conflicts with 18 sealed relational models and Prisma transactions |
+| per-device envelope queues (`MessagesDynamoDb`, `FoundationDbMessageStore`) | rejected | N ciphertext copies per group message and no server-side catch-up |
+| `MultiRecipientMessageProvider` | rejected | optimizes the queue model NYX does not use; one row per message is cheaper and leaks less |
+| phone-number identifiers (`accounts.P`, `phoneNumberIdentifiers`) | rejected | the identifier NYX deliberately removed |
+| server-side backups (`backups`, `backupVoucher`) | rejected | NYX exports a client-side `.nyxbak`; a server copy would be a new breach target |
+| `RemoteConfig`, `clientReleases` | out of scope | operational config, not user data |
+
+Nothing here is scheduled. H, I, J, and K each need their own design review, and L is
+a decision record so the same candidates are not re-litigated.
