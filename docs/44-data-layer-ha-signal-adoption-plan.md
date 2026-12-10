@@ -477,6 +477,8 @@ reader.
 ```prisma
 model ReceiptBatch {
   id             String   @id @default(uuid())
+  // Monotonic cursor key (see step 4): createdAt is bucketed, id is random.
+  seq            BigInt   @unique @default(autoincrement())
   conversationId String
   // HMAC(pepper, conversationId || userId) or the group pseudonym.
   // Never a raw userId, never a device id.
@@ -486,7 +488,7 @@ model ReceiptBatch {
   createdAt      DateTime
   expiresAt      DateTime
 
-  @@index([conversationId, createdAt])
+  @@index([conversationId, seq])
   @@index([expiresAt])
 }
 ```
@@ -514,8 +516,10 @@ Properties:
    size, stores one `ReceiptBatch`, and relays `receipt:batch` to the target
    (after checking that the target is a participant).
 4. Offline sender fetches receipts with
-   `GET /api/messages/:conversationId/receipts?after=<cursor>`; the cursor is
-   `(createdAt, id)`.
+   `GET /api/messages/:conversationId/receipts?after=<seq>`; the cursor is the
+   monotonic `seq` column, not `(createdAt, id)` — `createdAt` is bucketed to
+   15 minutes and `id` is a random uuid, so that pair could skip a batch in the
+   same bucket.
 5. Client decrypts and updates local per-message status. **Decision (2026-12-08):**
    group message details keep a per-member "read by" list, following Signal's
    message-details model — the identities/pseudonyms travel *inside* the
@@ -1026,7 +1030,7 @@ improvement.
 | Artifact | Purpose |
 |---|---|
 | `server/prisma/schema.prisma` | `MessageStatus`/`DeliveryStatus` removed; `ReceiptBatch` stores one opaque sealed batch per acknowledgement, with `readerTag = conversationScopedTag(conversationId, userId)` and a 14-day `expiresAt` |
-| `server/src/routes/messages.ts` | `POST /:conversationId/receipts` validates shape, requires read access, checks the relay target, stores the batch, relays `receipt:batch`; `GET /:conversationId/receipts?after=&afterId=` pages batches by `(createdAt, id)` |
+| `server/src/routes/messages.ts` | `POST /:conversationId/receipts` validates shape, requires read access, checks the relay target, stores the batch, relays `receipt:batch`; `GET /:conversationId/receipts?after=<seq>` pages batches by the monotonic `seq` column; a cold read (no cursor) returns the newest page first, so a busy group's recent ticks are not buried under two-week-old rows |
 | `server/src/network/realtimeHandlers.ts` | `handleMessageStatusUpdate`/`handleMessageStatusBatchUpdate`/`handleAck` and every `message:mark_*` case removed; receipts are never a realtime status write |
 | `server/src/utils/conversationParticipants.ts`, `server/src/utils/sessionKeyRelayGuard.ts` | Participant proof now reads `ReceiptBatch.readerTag` instead of `MessageStatus.userId`; group write access still requires a membership row |
 | `server/src/jobs/messageSweeper.ts` | Deletes expired receipt batches on the same minute cron as messages |

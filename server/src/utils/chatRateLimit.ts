@@ -20,6 +20,13 @@ import { identityTag } from './redisIdentity.js'
 
 export const REST_CHAT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const
 
+/**
+ * [docs/44 A] Receipt batches get their own bucket. They share the transport
+ * with message sends but must never spend the send budget: a reader who scrolls
+ * a long chat acknowledges many messages at once.
+ */
+export const REST_RECEIPT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const
+
 const RATE_LIMIT_LUA = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -32,10 +39,11 @@ export async function consumeRestChatRateLimit(
   redis: RedisClientType,
   userId: string,
   limit: number = REST_CHAT_RATE_LIMIT.limit,
-  windowSeconds: number = REST_CHAT_RATE_LIMIT.windowSeconds
+  windowSeconds: number = REST_CHAT_RATE_LIMIT.windowSeconds,
+  scope: string = 'chat'
 ): Promise<boolean> {
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000))
-  const key = `rl:chat-rest:${identityTag(userId)}:${bucket}`
+  const key = `rl:chat-rest:${scope}:${identityTag(userId)}:${bucket}`
   try {
     const count = Number(await redis.eval(RATE_LIMIT_LUA, {
       keys: [key],

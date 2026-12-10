@@ -45,6 +45,18 @@ export const MAX_VIEW_ONCE_TTL_SECONDS = MAX_MESSAGE_TTL_SECONDS + VIEW_ONCE_GRA
  * The Redis surface used here, declared loosely so the real client and a
  * minimal Map-backed fake both fit without casting.
  */
+/**
+ * A MULTI/EXEC queue. Writes and reads that belong together go through one
+ * round trip, so a failed second call cannot leave a key without a TTL.
+ */
+export interface ViewOnceMulti {
+  sAdd(key: string, members: string[]): ViewOnceMulti
+  sIsMember(key: string, member: string): ViewOnceMulti
+  sCard(key: string): ViewOnceMulti
+  expire(key: string, seconds: number): ViewOnceMulti
+  exec(): Promise<unknown>
+}
+
 export interface ViewOnceRedisClient {
   sAdd(key: string, members: string[]): Promise<number | boolean>
   sIsMember(key: string, member: string): Promise<number | boolean>
@@ -52,6 +64,12 @@ export interface ViewOnceRedisClient {
   exists(key: string): Promise<number | boolean>
   expire(key: string, seconds: number): Promise<number | boolean>
   ttl(key: string): Promise<number | boolean>
+  multi(): ViewOnceMulti
+}
+
+/** Replies of `exec()`, whatever shape the client returns. */
+function replies(result: unknown): readonly unknown[] {
+  return Array.isArray(result) ? result : []
 }
 
 export function viewOnceRecipientsKey(messageId: string): string {
@@ -107,8 +125,9 @@ export async function recordViewOnceRecipients(
   const tags = Array.from(new Set(verified)).map((userId) =>
     conversationScopedTag(conversationId, userId)
   )
-  await redis.sAdd(viewOnceRecipientsKey(messageId), tags)
-  await redis.expire(viewOnceRecipientsKey(messageId), viewOnceTtlSeconds(expiresAt))
+  const key = viewOnceRecipientsKey(messageId)
+  // One MULTI: the set is never written without its TTL.
+  await redis.multi().sAdd(key, tags).expire(key, viewOnceTtlSeconds(expiresAt)).exec()
   return tags.length
 }
 
@@ -149,17 +168,21 @@ export async function markViewOnceOpened(
   const openedKey = viewOnceOpenedKey(messageId)
   const recipientsKey = viewOnceRecipientsKey(messageId)
 
-  await redis.sAdd(openedKey, [conversationScopedTag(conversationId, userId)])
   const recipientsTtl = Number(await redis.ttl(recipientsKey))
-  await redis.expire(
-    openedKey,
-    recipientsTtl > 0 ? Math.min(recipientsTtl, MAX_VIEW_ONCE_TTL_SECONDS) : viewOnceTtlSeconds(expiresAt)
-  )
-
-  const [recipients, opened] = await Promise.all([
-    redis.sCard(recipientsKey).then(Number),
-    redis.sCard(openedKey).then(Number),
-  ])
+  const ttl = recipientsTtl > 0
+    ? Math.min(recipientsTtl, MAX_VIEW_ONCE_TTL_SECONDS)
+    : viewOnceTtlSeconds(expiresAt)
+  // Add, expire and count in one MULTI, so the counts cannot race another open.
+  const result = await redis
+    .multi()
+    .sAdd(openedKey, [conversationScopedTag(conversationId, userId)])
+    .expire(openedKey, ttl)
+    .sCard(recipientsKey)
+    .sCard(openedKey)
+    .exec()
+  const counts = replies(result)
+  const recipients = Number(counts[2] ?? 0)
+  const opened = Number(counts[3] ?? 0)
   // No recipient set (legacy message, or Redis lost it): never guess that
   // everyone opened. Group messages then wait for `expiresAt`.
   return { recipients, opened, allOpened: recipients > 0 && opened >= recipients }
@@ -178,13 +201,13 @@ export async function openedViewOnceIds(
   if (messageIds.length === 0) return opened
 
   const tag = conversationScopedTag(conversationId, userId)
-  const results = await Promise.all(
-    messageIds.map((messageId) =>
-      redis.sIsMember(viewOnceOpenedKey(messageId), tag).then(Number).catch(() => 0)
-    )
-  )
+  // One pipeline instead of one round trip per message: a 100-message history
+  // used to make 100 calls.
+  const multi = redis.multi()
+  for (const messageId of messageIds) multi.sIsMember(viewOnceOpenedKey(messageId), tag)
+  const results = replies(await multi.exec())
   messageIds.forEach((messageId, index) => {
-    if (results[index] === 1) opened.add(messageId)
+    if (Number(results[index]) === 1) opened.add(messageId)
   })
   return opened
 }

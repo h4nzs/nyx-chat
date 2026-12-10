@@ -43,6 +43,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 import PrivacyCloak from './components/PrivacyCloak';
 import { Spinner } from './components/Spinner';
+import { markPushVerified } from '@lib/pushVerifyState';
 import { SystemBanner } from './components/SystemBanner';
 import { MaintenancePage } from './pages/MaintenancePage';
 import { ServerDownPage } from './pages/ServerDownPage'; // statis (bukan lazy): harus bisa tampil saat server mati
@@ -353,6 +354,10 @@ const AppContent = () => {
             endpoint: data.endpoint,
             challenge: data.challenge,
           });
+          // [docs/44 G] The server sets `verifiedAt` on the first accepted
+          // challenge; this is the only signal the client gets. Without it
+          // Settings would keep saying "waiting for verification" forever.
+          markPushVerified();
         }
         return;
       }

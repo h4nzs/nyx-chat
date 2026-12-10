@@ -23,6 +23,8 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   RECEIPT_CHUNK_SIZE,
+  flushReadQueue,
+  queueReadReceipt,
   sendDeliveryReceipts,
   syncReceipts,
   type ReceiptBatchPayload,
@@ -228,11 +230,30 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
     await vi.waitFor(() => expect(mocks.markMessagesReadByMe).toHaveBeenCalledWith('c1', ['m2']));
   });
 
+  it('posts one READ batch for bubbles that become visible together', async () => {
+    mocks.authFetch.mockClear();
+
+    queueReadReceipt('c1', msg('m1', 'u1'), 'u1', false);
+    queueReadReceipt('c1', msg('m2', 'u1'), 'u1', false);
+    queueReadReceipt('c1', msg('m3', 'u1'), 'u1', false);
+    // Nothing is posted before the flush: one request per bubble would spend the
+    // shared REST budget on receipts.
+    expect(mocks.authFetch).not.toHaveBeenCalled();
+
+    await flushReadQueue();
+
+    const urls = mocks.authFetch.mock.calls.map((call) => String(call[0]));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('/api/messages/c1/receipts');
+  });
+
   it('advances the sync cursor past the last fetched batch', async () => {
     mocks.authFetch.mockResolvedValue({
-      batches: [{ id: 'b1', ciphertext: 'ct', createdAt: '2026-12-09T10:00:00.000Z' }],
+      batches: [{ seq: '7', ciphertext: 'ct' }],
       nextCursor: null,
     });
+    // Count only the calls of this test: the mock is shared by the whole file.
+    mocks.authFetch.mockClear();
 
     await syncReceipts('cursor-conv', false);
     await syncReceipts('cursor-conv', false);
@@ -241,7 +262,6 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
     expect(urls[0]).not.toContain('after=');
     // The final page is short, so a cursor taken only from `nextCursor` would
     // leave it unread and re-decrypt it on every conversation open.
-    expect(urls[1]).toContain('after=2026-12-09T10%3A00%3A00.000Z');
-    expect(urls[1]).toContain('afterId=b1');
+    expect(urls[1]).toContain('after=7');
   });
 });

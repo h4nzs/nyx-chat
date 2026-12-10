@@ -61,6 +61,7 @@
   },
   "support": {
     "push_notif": "Push Notifications",
+    "push_pending_verification": "Waiting for the test notification. This device receives nothing until it arrives, and an unverified device is removed after 24 hours.",
     "background_guide": "Background Execution Guide",
     "background_desc": "To receive notifications when NYX is closed, we highly recommend installing the app (PWA). If using a browser, ensure it has permission to run in the background.",
     "android_guide_steps": "<0>🤖 Android:</0> Install app via browser menu. Then Settings > Apps > NYX (or your browser) > Battery > <1>Unrestricted</1>",

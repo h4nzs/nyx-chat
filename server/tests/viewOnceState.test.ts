@@ -31,6 +31,7 @@ import {
   viewOnceOpenedKey,
   viewOnceRecipientsKey,
   viewOnceTtlSeconds,
+  type ViewOnceMulti,
   type ViewOnceRedisClient,
 } from '../src/utils/viewOnceState.js';
 
@@ -89,32 +90,46 @@ async function makeDb (opts: FakeOpts = {}) {
 function makeRedis () {
   const sets = new Map<string, Set<string>>();
   const expiries = new Map<string, number>();
+  const sAdd = async (key: string, members: string[]) => {
+    const set = sets.get(key) ?? new Set<string>();
+    let added = 0;
+    for (const member of members) {
+      if (!set.has(member)) { set.add(member); added += 1; }
+    }
+    sets.set(key, set);
+    return added;
+  };
+  const sIsMember = async (key: string, member: string) => (sets.get(key)?.has(member) ? 1 : 0);
+  const sCard = async (key: string) => sets.get(key)?.size ?? 0;
+  const expire = async (key: string, seconds: number) => { expiries.set(key, seconds); return 1; };
+  /** MULTI is applied on `exec`, in order, like the real client. */
+  const multi = (): ViewOnceMulti => {
+    const ops: Array<() => Promise<unknown>> = [];
+    const chain: ViewOnceMulti = {
+      sAdd (key, members) { ops.push(() => sAdd(key, members)); return chain; },
+      sIsMember (key, member) { ops.push(() => sIsMember(key, member)); return chain; },
+      sCard (key) { ops.push(() => sCard(key)); return chain; },
+      expire (key, seconds) { ops.push(() => expire(key, seconds)); return chain; },
+      async exec () {
+        const results: unknown[] = [];
+        for (const op of ops) results.push(await op());
+        return results;
+      },
+    };
+    return chain;
+  };
   const redis: ViewOnceRedisClient = {
-    async sAdd (key, members) {
-      const set = sets.get(key) ?? new Set<string>();
-      let added = 0;
-      for (const member of members) {
-        if (!set.has(member)) { set.add(member); added += 1; }
-      }
-      sets.set(key, set);
-      return added;
-    },
-    async sIsMember (key, member) {
-      return sets.get(key)?.has(member) ? 1 : 0;
-    },
-    async sCard (key) {
-      return sets.get(key)?.size ?? 0;
-    },
+    sAdd,
+    sIsMember,
+    sCard,
     async exists (key) {
       return sets.has(key) ? 1 : 0;
     },
-    async expire (key, seconds) {
-      expiries.set(key, seconds);
-      return 1;
-    },
+    expire,
     async ttl (key) {
       return expiries.get(key) ?? (sets.has(key) ? -1 : -2);
     },
+    multi,
   };
   return { redis, sets, expiries };
 }

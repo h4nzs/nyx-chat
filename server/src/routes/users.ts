@@ -238,9 +238,19 @@ router.put('/me',
       const { encryptedProfile, autoDestructDays } = req.body
 
       const existingUser = await prisma.user.findUnique({ where: { id: userId } })
-      const dataToUpdate: { encryptedProfile?: string, autoDestructDays?: number } = {}
+      const dataToUpdate: {
+        encryptedProfile?: string
+        autoDestructDays?: number
+        profileVersion?: { increment: number }
+      } = {}
       if (encryptedProfile !== undefined) dataToUpdate.encryptedProfile = encryptedProfile
       if (autoDestructDays !== undefined) dataToUpdate.autoDestructDays = autoDestructDays
+      // [docs/44 F] Monotonic anti-rollback version: bumped in the same UPDATE, so
+      // two writers cannot read the same value and both store "+1". Only a real
+      // ciphertext change counts; re-saving the same profile is not a new version.
+      if (encryptedProfile !== undefined && encryptedProfile !== existingUser?.encryptedProfile) {
+        dataToUpdate.profileVersion = { increment: 1 }
+      }
 
       const updatedUser = await prisma.user.update({
         where: { id: userId },

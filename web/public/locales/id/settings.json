@@ -61,6 +61,7 @@
   },
   "support": {
     "push_notif": "Notifikasi Push",
+    "push_pending_verification": "Menunggu notifikasi uji. Perangkat ini belum menerima apa pun sampai notifikasi itu tiba, dan perangkat yang belum terverifikasi dihapus setelah 24 jam.",
     "background_guide": "Panduan Eksekusi Latar Belakang",
     "background_desc": "Untuk menerima notifikasi saat NYX ditutup, kami sangat menyarankan menginstal aplikasi (PWA). Jika menggunakan browser, pastikan browser memiliki izin untuk berjalan di latar belakang.",
     "android_guide_steps": "<0>🤖 Android:</0> Instal aplikasi via menu browser. Lalu Pengaturan > Aplikasi > NYX (atau browser Anda) > Baterai > <1>Tidak Dibatasi</1>",

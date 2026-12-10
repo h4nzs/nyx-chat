@@ -143,6 +143,7 @@ export default function SettingsPage() {
 
   const { 
     isSubscribed, 
+    verificationPending,
     loading: pushLoading, 
     subscribeToPush, 
     unsubscribeFromPush 
@@ -981,6 +982,15 @@ export default function SettingsPage() {
                   onChange={isSubscribed ? unsubscribeFromPush : subscribeToPush}
                   disabled={pushLoading}
                 />
+
+                {/* [docs/44 G] The endpoint receives nothing until it answers the
+                    challenge push. Saying "on" while that is pending is what made
+                    users report dead notifications with no clue. */}
+                {isSubscribed && verificationPending && (
+                  <p className="px-3 text-xs text-yellow-800 dark:text-yellow-300">
+                    {t('settings:support.push_pending_verification')}
+                  </p>
+                )}
 
                 {/* Background Execution Guide - Only show if push is enabled */}
                 {isSubscribed && (

@@ -47,11 +47,6 @@ export interface PushVerifyPayload {
   challenge: string;
 }
 
-export interface MarkAsReadPayload {
-  messageId: string;
-  conversationId: string;
-}
-
 export interface KeyRequestPayload {
   conversationId: string;
   sessionId: string;
@@ -214,8 +209,10 @@ export interface ClientToServerEvents {
     "user:active": () => void;
     "user:away": () => void;
     "message:send": (message: MessageSendPayload, callback: (res: { ok: boolean, msg?: RawServerMessage, error?: string }) => void) => void;
-    "message:ack_delivered": (payload: MarkAsReadPayload) => void;
-    "message:mark_as_read": (payload: MarkAsReadPayload) => void;
+    // [docs/44 A] `message:ack_delivered` / `message:mark_as_read` as INBOUND
+    // events are gone: a receipt is a sealed batch posted to
+    // `POST /api/messages/:conversationId/receipts`. The ACK opcode still maps
+    // to the outbound `message:ack_delivered` event for send correlation.
     "typing:start": (payload: TypingPayload) => void;
     "typing:stop": (payload: TypingPayload) => void;
     // [CLEANUP 2026-10-18] `conversation:join` DIHAPUS: tidak ada handler di

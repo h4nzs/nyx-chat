@@ -337,6 +337,10 @@ model Message {
 // index, never a raw user or device id, and different per conversation.
 model ReceiptBatch {
   id             String   @id @default(uuid())
+  // [docs/44 A] Cursor key. `createdAt` is bucketed (15 min) and `id` is a
+  // random uuid, so a (createdAt, id) cursor could skip a batch that lands in
+  // the same bucket with a smaller id. `seq` is monotonic: no gap, no stall.
+  seq            BigInt   @unique @default(autoincrement())
   conversationId String
   readerTag      String
   // base64url XChaCha envelope; see utils/receiptBatches.ts for shape checks.
@@ -346,7 +350,7 @@ model ReceiptBatch {
   createdAt      DateTime
   expiresAt      DateTime
 
-  @@index([conversationId, createdAt])
+  @@index([conversationId, seq])
   @@index([expiresAt])
 }
 

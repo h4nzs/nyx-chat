@@ -15,7 +15,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RedisClientType } from 'redis';
 
-import { consumeRestChatRateLimit, REST_CHAT_RATE_LIMIT } from '../src/utils/chatRateLimit.js';
+import {
+  consumeRestChatRateLimit,
+  REST_CHAT_RATE_LIMIT,
+  REST_RECEIPT_RATE_LIMIT,
+} from '../src/utils/chatRateLimit.js';
 
 /** Fake Redis: semantik INCR + EXPIRE dari skrip limiter. */
 function fakeRedis() {
@@ -56,8 +60,26 @@ test('key Redis memakai tag HMAC, bukan userId mentah', async () => {
   const { redis, counters } = fakeRedis();
   await consumeRestChatRateLimit(redis, 'user-a');
   const [key] = [...counters.keys()];
-  assert.match(key, /^rl:chat-rest:[0-9a-f]{64}:\d+$/);
+  assert.match(key, /^rl:chat-rest:chat:[0-9a-f]{64}:\d+$/);
   assert.equal(key.includes('user-a'), false, 'dump Redis tidak boleh memuat userId');
+});
+
+test('[docs/44 A] kuota receipt terpisah dari kuota pesan', async () => {
+  const { redis } = fakeRedis();
+  const receipt = () => consumeRestChatRateLimit(
+    redis,
+    'user-a',
+    REST_RECEIPT_RATE_LIMIT.limit,
+    REST_RECEIPT_RATE_LIMIT.windowSeconds,
+    'receipt',
+  );
+
+  for (let i = 1; i <= REST_RECEIPT_RATE_LIMIT.limit; i += 1) {
+    assert.equal(await receipt(), true, `receipt ke-${i} harus lolos`);
+  }
+  assert.equal(await receipt(), false, 'receipt ke-121 harus ditolak');
+  // Bukti pemisahan: 120 receipt tidak boleh menghabiskan 120 pesan.
+  assert.equal(await consumeRestChatRateLimit(redis, 'user-a'), true, 'receipt tidak memakan kuota pesan');
 });
 
 test('Redis error → fail-open (ketersediaan lebih dulu)', async () => {

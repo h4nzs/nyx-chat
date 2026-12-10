@@ -61,6 +61,7 @@
   },
   "support": {
     "push_notif": "Notificaciones Push",
+    "push_pending_verification": "Esperando la notificación de prueba. Este dispositivo no recibe nada hasta que llegue, y un dispositivo no verificado se elimina después de 24 horas.",
     "background_guide": "Guía de ejecución en segundo plano",
     "background_desc": "Para recibir notificaciones cuando NYX esté cerrado, te recomendamos instalar la app (PWA). Si usas un navegador, asegúrate de que tiene permiso para funcionar en segundo plano.",
     "android_guide_steps": "<0>🤖 Android:</0> Instala la app desde el menú del navegador. Luego Ajustes > Apps > NYX (o tu navegador) > Batería > <1>Sin restricciones</1>",

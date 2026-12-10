@@ -52,7 +52,7 @@ import {
   receiptExpiry,
 } from '../utils/receiptBatches.js'
 // [AUDIT message authz] Bucket per akun untuk jalur REST (paritas realtime).
-import { consumeRestChatRateLimit } from '../utils/chatRateLimit.js'
+import { consumeRestChatRateLimit, REST_RECEIPT_RATE_LIMIT } from '../utils/chatRateLimit.js'
 import { redisClient } from '../lib/redis.js'
 
 const router: Router = Router()
@@ -674,7 +674,13 @@ router.post('/:conversationId/receipts', async (req, res, next) => {
     if (typeof body.targetRecipient !== 'string' || body.targetRecipient.length === 0 || body.targetRecipient.length > 64) {
       throw new ApiError(400, 'INVALID_RECEIPT_TARGET: targetRecipient required')
     }
-    if (!await consumeRestChatRateLimit(redisClient, req.user.id)) {
+    if (!await consumeRestChatRateLimit(
+      redisClient,
+      req.user.id,
+      REST_RECEIPT_RATE_LIMIT.limit,
+      REST_RECEIPT_RATE_LIMIT.windowSeconds,
+      'receipt',
+    )) {
       throw new ApiError(429, 'Too many receipts, slow down.')
     }
 
@@ -741,42 +747,44 @@ router.get('/:conversationId/receipts', async (req, res, next) => {
       return res.status(404).json({ error: 'Conversation not found' })
     }
 
-    // Cursor = (createdAt, id). `createdAt` is bucketed, so the id tiebreak is
-    // required to page rows that share one bucket.
-    const afterRaw = typeof req.query.after === 'string' ? new Date(req.query.after) : null
-    const after = afterRaw && !Number.isNaN(afterRaw.getTime()) ? afterRaw : null
-    const afterId = typeof req.query.afterId === 'string' && req.query.afterId.length > 0
-      ? req.query.afterId
-      : null
-    const cursor = after
-      ? {
-          OR: [
-            { createdAt: { gt: after } },
-            ...(afterId ? [{ createdAt: after, id: { gt: afterId } }] : []),
-          ],
-        }
-      : {}
+    // Cursor = `seq`, a monotonic column. `createdAt` is bucketed (15 min) and
+    // `id` is a random uuid, so a (createdAt, id) cursor could skip a batch that
+    // landed in the same bucket with a smaller id. A `gte` on the bucket is not
+    // the answer either: a bucket with more than one page would stall.
+    const afterRaw = typeof req.query.after === 'string' ? req.query.after : ''
+    const after = /^\d+$/.test(afterRaw) ? BigInt(afterRaw) : null
+    const cursor = after === null ? {} : { seq: { gt: after } }
 
+    // A cold read (no cursor) starts at the NEWEST page. Cursor pages run
+    // ascending, so starting from the oldest row of a busy group filled every
+    // page with two-week-old receipts and never reached today's message.
+    // Receipts older than the newest page are not fetched: a tick for a
+    // long-gone message is worth less than the traffic it would cost, and the
+    // next sync continues forward from the cursor.
+    const newestFirst = after === null
     const batches = await prisma.receiptBatch.findMany({
       where: {
         conversationId,
         expiresAt: { gt: new Date() },
         ...cursor,
       },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: { seq: newestFirst ? 'desc' : 'asc' },
       take: MAX_RECEIPTS_PAGE,
-      select: { id: true, ciphertext: true, createdAt: true },
+      select: { id: true, seq: true, ciphertext: true, createdAt: true },
     })
+    // The client expects ascending order and applies the last row as its cursor.
+    if (newestFirst) batches.reverse()
 
     const last = batches[batches.length - 1]
     res.json({
       batches: batches.map((batch) => ({
         id: batch.id,
+        seq: batch.seq.toString(),
         ciphertext: batch.ciphertext,
         createdAt: batch.createdAt.toISOString(),
       })),
-      nextCursor: batches.length === MAX_RECEIPTS_PAGE && last
-        ? { after: last.createdAt.toISOString(), afterId: last.id }
+      nextCursor: !newestFirst && batches.length === MAX_RECEIPTS_PAGE && last
+        ? { after: last.seq.toString() }
         : null,
     })
   } catch (error) {

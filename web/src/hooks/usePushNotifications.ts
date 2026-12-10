@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { transportClient, } from '@lib/transportClient';
 import { isPushSupported } from '@lib/pushSupport';
+import {
+  PUSH_VERIFY_STATE_EVENT,
+  isPushVerificationPending,
+  markPushVerificationPending,
+  markPushVerified,
+} from '@lib/pushVerifyState';
 import { urlBase64ToUint8Array } from '@utils/url';
 import toast from 'react-hot-toast';
 import i18n from '../i18n';
@@ -21,6 +27,15 @@ export function usePushNotifications() {
     return localStorage.getItem('nyx_push_enabled') === 'true';
   });
   const [loading, setLoading] = useState(false);
+  // [docs/44 G] True until the challenge push is answered: the endpoint receives
+  // nothing before that, so Settings must not claim notifications work.
+  const [verificationPending, setVerificationPending] = useState(isPushVerificationPending);
+
+  useEffect(() => {
+    const sync = () => setVerificationPending(isPushVerificationPending());
+    window.addEventListener(PUSH_VERIFY_STATE_EVENT, sync);
+    return () => window.removeEventListener(PUSH_VERIFY_STATE_EVENT, sync);
+  }, []);
 
   const mountedRef = useRef(true);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -131,6 +146,7 @@ export function usePushNotifications() {
         sendSubscriptionToSocket(subscription);
         setIsSubscribed(true);
         localStorage.setItem('nyx_push_enabled', 'true');
+        markPushVerificationPending();
         toast.success(i18n.t('common:notifications_enabled', 'Notifications enabled!'));
       }
     } catch (error: unknown) {
@@ -162,6 +178,7 @@ export function usePushNotifications() {
       if (mountedRef.current) {
         setIsSubscribed(false);
         localStorage.removeItem('nyx_push_enabled');
+        markPushVerified();
 
         const socket = transportClient;
         if (socket && transportClient.connected) {
@@ -183,6 +200,7 @@ export function usePushNotifications() {
   return {
     permission,
     isSubscribed,
+    verificationPending,
     loading,
     subscribeToPush,
     unsubscribeFromPush

@@ -68,7 +68,8 @@ interface ReceiptBatchWire {
 }
 
 const PAD_CHAR = ' ';
-const RECEIPT_CURSORS = new Map<string, { after: string; afterId: string }>();
+/** Last seen `seq` per conversation; the server pages by that monotonic row. */
+const RECEIPT_CURSORS = new Map<string, string>();
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -211,23 +212,70 @@ export async function sendDeliveryReceipts(
 }
 
 /**
- * Send one `READ` receipt for a message that became visible on screen. This is
- * the only path that may produce READ, as before.
+ * How long collected READs wait before one request is posted. Scrolling a long
+ * chat makes many bubbles visible within a few hundred ms.
  */
-export async function sendReadReceipt(
+export const READ_QUEUE_DELAY_MS = 500;
+
+interface QueuedRead {
+  conversationId: string;
+  isGroup: boolean;
+  target: string;
+  messages: ReceiptableMessage[];
+}
+
+const pendingReads = new Map<string, QueuedRead>();
+let readTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Collect one `READ` for the next batch. This is the only path that may produce
+ * READ, as before.
+ *
+ * One request per bubble would spend the shared REST budget on receipts: a chat
+ * with 130 unread bubbles burnt the message-send limit and the next send got a
+ * 429. Batches are grouped the same way `sendDeliveryReceipts` groups them.
+ */
+export function queueReadReceipt(
   conversationId: string,
   message: ReceiptableMessage,
   targetRecipient: string,
   isGroup: boolean,
-): Promise<boolean> {
-  const sent = await sendDeliveryReceipts(
-    conversationId,
-    isGroup,
-    [message],
-    'READ',
-    () => targetRecipient,
-  );
-  return sent > 0;
+): void {
+  if (!conversationId || !message?.id || !targetRecipient) return;
+  const key = `${conversationId}|${targetRecipient}|${isGroup ? '' : message.sessionId ?? ''}`;
+  const queued = pendingReads.get(key)
+    ?? { conversationId, isGroup, target: targetRecipient, messages: [] };
+  if (!queued.messages.some((entry) => entry.id === message.id)) {
+    queued.messages.push(message);
+  }
+  pendingReads.set(key, queued);
+  if (readTimer) return;
+  readTimer = setTimeout(() => { void flushReadQueue(); }, READ_QUEUE_DELAY_MS);
+}
+
+/** Post every collected READ now. Returns how many batches were stored. */
+export async function flushReadQueue(): Promise<number> {
+  if (readTimer) {
+    clearTimeout(readTimer);
+    readTimer = null;
+  }
+  const queued = Array.from(pendingReads.values());
+  pendingReads.clear();
+
+  let posted = 0;
+  for (const entry of queued) {
+    posted += await sendDeliveryReceipts(
+      entry.conversationId,
+      entry.isGroup,
+      entry.messages,
+      'READ',
+      () => entry.target,
+    ).catch((error: unknown) => {
+      console.warn('[Receipt] READ batch not stored:', error);
+      return 0;
+    });
+  }
+  return posted;
 }
 
 /** Open a batch with any conversation key. `null` = wrong key or tampered. */
@@ -276,8 +324,8 @@ export async function applyIncomingReceipt(
 }
 
 interface ReceiptPage {
-  batches: Array<{ id: string; ciphertext: string; createdAt: string }>;
-  nextCursor: { after: string; afterId: string } | null;
+  batches: Array<{ seq: string; ciphertext: string }>;
+  nextCursor: { after: string } | null;
 }
 
 /**
@@ -290,10 +338,7 @@ export async function syncReceipts(conversationId: string, isGroup: boolean): Pr
   let applied = 0;
   for (let page = 0; page < 10; page++) {
     const query = new URLSearchParams();
-    if (cursor) {
-      query.set('after', cursor.after);
-      query.set('afterId', cursor.afterId);
-    }
+    if (cursor) query.set('after', cursor);
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
     const response = await authFetch<ReceiptPage>(
       `/api/messages/${encodeURIComponent(conversationId)}/receipts${suffix}`,
@@ -309,7 +354,7 @@ export async function syncReceipts(conversationId: string, isGroup: boolean): Pr
     // so a cursor kept only from `nextCursor` would re-decrypt it every time.
     const lastBatch = response.batches[response.batches.length - 1];
     if (lastBatch) {
-      cursor = { after: lastBatch.createdAt, afterId: lastBatch.id };
+      cursor = lastBatch.seq;
       RECEIPT_CURSORS.set(conversationId, cursor);
     }
     if (!response.nextCursor) break;

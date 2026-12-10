@@ -147,7 +147,7 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
           if (!targetSenderId) return;
           const sendRead = () => {
             void import('@lib/deliveryReceipts')
-              .then(({ sendReadReceipt }) => sendReadReceipt(
+              .then(({ queueReadReceipt }) => queueReadReceipt(
                 message.conversationId,
                 { id: message.id, sessionId: message.sessionId ?? null },
                 targetSenderId,
