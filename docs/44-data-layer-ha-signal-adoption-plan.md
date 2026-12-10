@@ -1202,7 +1202,9 @@ Rules:
 3. Routes that move onto the token: `POST /api/messages`,
    `GET /api/messages/:conversationId`, `POST /:conversationId/receipts`,
    `GET /:conversationId/receipts`, and the `message:view_once_opened` handler.
-   Group sync and the mailbox are already token-based.
+   Group sync and the mailbox are already token-based. `GET
+   /api/conversations/sync?ids=` is not moved but deleted (§44.16.4), together
+   with its `Device` → `SessionKey` backfill branch.
 4. `senderIdForStorage()` receives no account id: 1:1 stays `null`, groups keep the
    pseudonym the client sends.
 5. Rate limits and PoW counters key on `tokenHash + tokenEpoch`. Account-scoped routes
@@ -1240,17 +1242,25 @@ model UserHiddenConversation {
 
 ### 44.16.4 Conversation list becomes client state
 
-`GET /api/conversations` reads `UserHiddenConversation` by the sealed `userId`; that
-is the last place where the server assembles "this account's conversations". Once
-fetch is token-based the list has no server consumer:
+There is no `GET /api/conversations` route, and "which conversations does this
+account have" is already answered on the client: `loadConversations()`
+(`web/src/store/conversation.ts:243`) reads its own SQLite store, asks `POST
+/api/groups/sync` (token, no cookie) for discovery, and then hydrates metadata
+through `GET /api/conversations/sync?ids=` with a JWT.
+
+H deletes that JWT hydration route (`routes/conversations.ts:88`) and its
+`backfillIds` branch, which discovers ids through `Device` → `SessionKey` by
+`req.user.id`. Metadata is then fetched per conversation with the same token as
+messages. Consequences:
 
 - The client's SQLite store is the source of truth for the list, its order and its
   metadata; `encryptedMetadata` arrives with the conversation payload, not from a
   list route.
 - A new device bootstraps from the encrypted link history / `.nyxbak`, which already
   carries the conversation set. Nothing about memberships is fetched by account.
-- This makes J2 (drop `lastMessageAt`, §44.18.2) a prerequisite rather than a cleanup,
-  because ordering becomes purely local.
+- This makes J2 (drop `lastMessageAt`, §44.18.2) a prerequisite rather than a cleanup:
+  with the sync route gone its `orderBy [{ lastMessageAt }, { id }]` has no reader,
+  and ordering is purely local.
 - Residual, stated plainly: at link time the server still sees device↔account, and the
   relay still routes by the sealed `userId`. Anonymous read hides *which account read
   which conversation when*, not that the device exists.
