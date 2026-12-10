@@ -160,7 +160,7 @@ test('F-01: pengirim dengan deleteSecret sah tetap bisa menghapus pesan view-onc
 });
 
 test('REG-1: payload Lightbox apa adanya (targetRecipient = id PENGIRIM) tetap menghapus + kirim viewed', async () => {
-  const { ctx, sent, deletes } = makeViewOnceCtx({ senderId: null, receipt: true });
+  const { ctx, sent, deletes, opens } = makeViewOnceCtx({ senderId: null, receipt: true });
   await handleKeySync(ctx, 'u-recipient', 'd1', {
     event: 'message:view_once_opened',
     msgId: 'evt-3',
@@ -170,6 +170,7 @@ test('REG-1: payload Lightbox apa adanya (targetRecipient = id PENGIRIM) tetap m
     data: { messageId: 'm1', conversationId: 'c1', targetRecipient: 'u-sender' },
   });
   assert.equal(deletes(), 1, 'pesan view-once penerima harus dihapus dari antrean server');
+  assert.equal(opens().length, 0, 'a 1:1 open writes no opened key; the row is gone');
   const viewed = sent.filter((c) => (c.data as { event?: string }).event === 'message:viewed');
   assert.equal(viewed.length, 1, 'pengirim harus menerima receipt viewed');
   assert.equal(viewed[0]!.target, 'u-sender');
@@ -235,6 +236,33 @@ test('REG-1 lanjutan: penerima TERAKHIR membuka → baris dihapus tanpa menunggu
   });
 
   assert.equal(deletes(), 1, 'semua penerima yang tercatat sudah membuka');
+});
+
+test('C: a sender open does not count toward the group recipient total', async () => {
+  const secret = 'b'.repeat(64);
+  const { ctx, deletes, opens } = makeViewOnceCtx({
+    senderId: null,
+    receipt: true,
+    isGroup: true,
+    storedDeleteSecret: sha256(secret),
+    recipientTags: [conversationScopedTag('c1', 'u-recipient-a'), conversationScopedTag('c1', 'u-recipient-b')],
+  });
+
+  await handleKeySync(ctx, 'u-recipient-a', 'd1', {
+    event: 'message:view_once_opened',
+    msgId: 'evt-group-3a',
+    data: { messageId: 'm1', conversationId: 'c1', targetRecipient: 'u-sender' },
+  });
+  assert.equal(opens().length, 1);
+
+  await handleKeySync(ctx, 'u-sender', 'd1', {
+    event: 'message:view_once_opened',
+    msgId: 'evt-group-3b',
+    data: { messageId: 'm1', conversationId: 'c1', deleteSecret: secret },
+  });
+
+  assert.equal(opens().length, 1, 'the sender must not join the opened set');
+  assert.equal(deletes(), 0, 'one recipient has not opened yet, so the row stays');
 });
 
 test('N3-01 lanjutan: keanggotaan palsu tetap tidak bisa menghapus view-once orang lain', async () => {

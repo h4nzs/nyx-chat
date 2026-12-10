@@ -29,16 +29,16 @@
  * failure mode is degradation, not data loss.
  */
 
-import { conversationScopedTag } from './atRestSecrets.js'
+import { MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared';
+import { conversationScopedTag } from './atRestSecrets.js';
 import {
   filterConversationParticipants,
   type ConversationParticipantDb,
-} from './conversationParticipants.js'
+} from './conversationParticipants.js';
 
 /** Extra time a state key outlives its message, so a late open still counts. */
 export const VIEW_ONCE_GRACE_SECONDS = 60 * 60
 
-const MAX_MESSAGE_TTL_SECONDS = 14 * 24 * 60 * 60
 export const MAX_VIEW_ONCE_TTL_SECONDS = MAX_MESSAGE_TTL_SECONDS + VIEW_ONCE_GRACE_SECONDS
 
 /**

@@ -1113,12 +1113,20 @@ export async function handleKeySync(
          // [docs/44 C] Record the open in Redis, tagged with the per-conversation
          // HMAC rather than a raw user id. This is also what lets the read path
          // blank the content for this reader only (GET /api/messages/:conversationId).
-         const viewOnceState = await markViewOnceOpened(ctx.redisClient, {
-           messageId,
-           conversationId,
-           userId,
-           expiresAt: msg.expiresAt,
-         }).catch(() => null);
+         //
+         // Only a group recipient is recorded: the sender is not in the recipient
+         // set, so a sender-triggered event (own message, or `deleteSecret`) would
+         // otherwise inflate the opened count and delete the row before every
+         // member read it. A 1:1 message deletes on this open anyway, so it needs
+         // no opened key at all.
+         const viewOnceState = isRecipient && msg.conversation?.isGroup === true
+           ? await markViewOnceOpened(ctx.redisClient, {
+             messageId,
+             conversationId,
+             userId,
+             expiresAt: msg.expiresAt,
+           }).catch(() => null)
+           : null;
 
          // 1:1: exactly one recipient, so deleting the row on the first open is
          // still correct and keeps "open once" true across reloads. Group: never

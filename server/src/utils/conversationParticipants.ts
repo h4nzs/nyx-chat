@@ -34,9 +34,9 @@
  * sembarang atau percakapan lain (N-02).
  *
  * CATATAN batas jujur: ini bukti keanggotaan, bukan bukti "pesan ini dikirim ke
- * dia". Untuk pesan view-once di grup, peserta lain tetap bisa memicu
- * penghapusan lebih awal (skema tidak menyimpan penerima per pesan) — residual
- * yang sama seperti sebelum audit, kini dibatasi ke baris `isViewOnce`.
+ * dia". Untuk pesan view-once, daftar penerima kini dicatat di Redis
+ * (docs/44 §44.7), jadi peserta yang tidak ada di daftar itu ditolak; pesan
+ * yang daftarnya hilang (restart Redis) kembali ke bukti keanggotaan saja.
  */
 
 import { conversationScopedTag } from './atRestSecrets.js'
