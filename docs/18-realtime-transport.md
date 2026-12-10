@@ -66,6 +66,7 @@ flowchart LR
 ## 18.7 Push notifications
 
 - `usePushNotifications` subscribes via VAPID; the subscription is sent through the transport (`push:subscribe`).
+- Verification (docs/44 G): `push:subscribe` stores the row unverified and sends a challenge push (`{type:'PUSH_VERIFY', data:{challenge}}`, no identity, no content). The service worker forwards it to open windows, the page answers `push:verify` on the authenticated socket, and only then is `verifiedAt` set. An unverified row never receives a message push and cleanup removes it after 24 h.
 - `sendPushNotification` (server) encrypts a **per-device payload** (`pushPayloadMap[deviceId]`, ≤ 3000 bytes) — the service worker shows generic text; the app decrypts on open.
 - Service worker (`web/src/sw.ts`): `notificationclick` → focus tab + `PWA_ROUTER_NAVIGATE` message; suppressed when already viewing the same chat.
 

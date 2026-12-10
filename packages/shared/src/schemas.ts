@@ -296,6 +296,12 @@ export const KeyFulfillmentPayloadSchema = z.object({
   drHeader: z.any().optional(),
 });
 
+export const PushVerifyPayloadSchema = z.object({
+  endpoint: z.string().min(1).max(2048),
+  // 32 random bytes as hex; anything else never matches a stored challenge.
+  challenge: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
 export const PushSubscribePayloadSchema = z.object({
   // [AUDIT push SSRF] Endpoint harus lolos allowlist provider di server.
   // Batas panjang di sini mencegah body socket besar disegel lalu disimpan.

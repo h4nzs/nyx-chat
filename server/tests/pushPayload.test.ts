@@ -11,8 +11,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-import { buildPushPayload } from '../src/utils/sendPushNotification.js';
+import { buildPushPayload, buildPushChallengePayload } from '../src/utils/sendPushNotification.js';
 
 test('[T3] payload push tanpa id percakapan/pesan (jalur terenkripsi)', () => {
   const payload = buildPushPayload(
@@ -37,4 +38,30 @@ test('[T3] payload push generik juga hanya sinyal "ada pesan"', () => {
   assert.deepEqual(payload.data, {}, 'tanpa data tambahan');
   assert.equal(payload.type, 'GENERIC_MESSAGE');
   assert.doesNotMatch(JSON.stringify(payload), /conversationId|messageId/);
+});
+
+/**
+ * [docs/44 G] The verification push must carry the challenge only: no identity,
+ * no conversation, no message content, no deep link.
+ */
+test('[G] verification push carries only the challenge', () => {
+  const challenge = 'ab'.repeat(32);
+  const payload = buildPushChallengePayload(challenge);
+
+  assert.equal(payload.type, 'PUSH_VERIFY');
+  assert.deepEqual(payload.data, { challenge });
+  assert.doesNotMatch(JSON.stringify(payload), /conversationId|messageId|pushToken|endpoint/i);
+});
+
+/**
+ * [docs/44 G] DoD: an unverified endpoint never receives a message push. This
+ * test needs no database, so it guards the query filter in place — the same
+ * approach `temporalBucket.test.ts` uses for the sweeper call.
+ */
+test('[G] message pushes read only verified subscriptions', () => {
+  const source = readFileSync(
+    new URL('../src/utils/sendPushNotification.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /verifiedAt: \{ not: null \}/);
 });

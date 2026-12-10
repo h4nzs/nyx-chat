@@ -40,6 +40,13 @@ export interface PushSubscribePayload {
   };
 }
 
+export interface PushVerifyPayload {
+  /** The endpoint the subscription was created for; must match the stored row. */
+  endpoint: string;
+  /** Hex challenge received in the verification push (docs/44 G). */
+  challenge: string;
+}
+
 export interface MarkAsReadPayload {
   messageId: string;
   conversationId: string;
@@ -224,6 +231,9 @@ export interface ClientToServerEvents {
     "group:fulfilled_key": (payload: KeyFulfillmentPayload) => void;
     "push:subscribe": (payload: PushSubscribePayload) => void;
     "push:unsubscribe": () => void;
+    // [docs/44 G] Echo of the one-time challenge push. Only a stored, owned
+    // subscription can be verified; the challenge is burned on first match.
+    "push:verify": (payload: PushVerifyPayload) => void;
     // [LINK 2026-10-18] Dipakai `LinkDeviceModal`: server membuat token 5 menit
     // lalu menjawab lewat event `auth:linking_qr_ready`. Token diikat ke SESI
     // pemintanya (userId + deviceId), jadi payload tidak membawa kunci apa pun.

@@ -74,7 +74,12 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
     { field: 'revokedAt', ...EVENT },
   ],
   SessionKey: [{ field: 'createdAt', ...ACTIVITY }],
-  PushSubscription: [{ field: 'createdAt', ...ACTIVITY }],
+  PushSubscription: [
+    { field: 'createdAt', ...ACTIVITY },
+    // [docs/44 G] Verification is device activity. A 15-minute bucket separates
+    // verified from unverified rows without recording when a device was set up.
+    { field: 'verifiedAt', ...EVENT },
+  ],
   Conversation: [
     { field: 'createdAt', ...ACTIVITY },
     { field: 'updatedAt', ...TOUCHED },

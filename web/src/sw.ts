@@ -50,6 +50,22 @@ self.addEventListener('message', (event: ExtendableMessageEvent) => {
 
 // --- 5. Push Notification Logic ---
 
+/**
+ * [docs/44 G] A verification push carries only a random challenge. The page
+ * echoes it over the authenticated transport, so the server learns that this
+ * endpoint can really receive. Nothing is shown to the user.
+ */
+async function forwardVerificationChallenge(raw: unknown): Promise<void> {
+  if (typeof raw !== 'string' || raw.length === 0) return;
+  const subscription = await self.registration.pushManager?.getSubscription();
+  const endpoint = subscription?.endpoint;
+  if (!endpoint) return;
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) {
+    client.postMessage({ type: 'NYX_PUSH_CHALLENGE', endpoint, challenge: raw });
+  }
+}
+
 self.addEventListener('push', (event: PushEvent) => {
   if (!event.data) return;
 
@@ -57,7 +73,12 @@ self.addEventListener('push', (event: PushEvent) => {
     try {
       const data = event.data?.json();
       if (!data) return;
-      
+
+      if (data.type === 'PUSH_VERIFY') {
+        await forwardVerificationChallenge(data.data?.challenge);
+        return;
+      }
+
       let title = data.title || 'New message';
       let body = data.body || 'You have a new message';
       // [docs/43 T3] token opaque per pengiriman; dipakai untuk deep link tanpa

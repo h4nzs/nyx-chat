@@ -39,6 +39,37 @@ export function buildPushPayload(
   };
 }
 
+/**
+ * [docs/44 G] The verification push carries the challenge and nothing else: no
+ * identity, no conversation id, no message content. The service worker forwards
+ * it to the page and shows no notification.
+ */
+export function buildPushChallengePayload(challenge: string) {
+  return { type: 'PUSH_VERIFY', data: { challenge } };
+}
+
+/**
+ * Send the one-time challenge to one subscription. A missing VAPID key or a
+ * rejected endpoint is not an error to report: the row then stays unverified
+ * (and is removed by cleanup after 24 hours).
+ */
+export async function sendPushVerificationChallenge(
+  subscription: { endpointSealed: string; p256dh: string; auth: string },
+  challenge: string,
+): Promise<void> {
+  if (!env.vapidPublicKey || !env.vapidPrivateKey) return;
+  try {
+    const endpoint = await openAtRest(subscription.endpointSealed);
+    if (!endpoint) return;
+    await webpush.sendNotification(
+      { endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
+      JSON.stringify(buildPushChallengePayload(challenge)),
+    );
+  } catch {
+    // The row stays unverified; cleanup removes it.
+  }
+}
+
 /** Batas request push yang berjalan bersamaan; satu grup 500 anggota tidak
  *  boleh membuat 500 koneksi TLS sekaligus. */
 const PUSH_SEND_CONCURRENCY = 8;
@@ -127,7 +158,9 @@ export async function sendPushNotifications(
 
   try {
     const rows = await prisma.pushSubscription.findMany({
-      where: { device: { userId: { in: recipients } } },
+      // [docs/44 G] An unverified endpoint never receives a notification: it has
+      // not proved that anyone can receive there.
+      where: { verifiedAt: { not: null }, device: { userId: { in: recipients } } },
       select: {
         id: true,
         deviceId: true,

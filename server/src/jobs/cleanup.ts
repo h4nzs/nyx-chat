@@ -39,6 +39,7 @@ export type CleanupStep =
   | 'group_mailbox'
   | 'report'
   | 'deleted_account'
+  | 'push_subscription'
   | 'upload_expiry';
 
 export interface CleanupCounts {
@@ -58,6 +59,8 @@ export interface CleanupCounts {
   reports: number;
   /** [docs/44 E] Reservasi username yang sudah lewat 30 hari. */
   deletedAccounts: number;
+  /** [docs/44 G] Push subscriptions that never answered the challenge. */
+  pushSubscriptions: number;
   /** Objek R2 yang retensinya sudah lewat dan berhasil dihapus. */
   uploadedObjects: number;
 }
@@ -69,6 +72,9 @@ export interface CleanupReport extends CleanupCounts {
 
 /** Jendela "kunci sesi basi" — sama dengan versi lama (30 hari). */
 export const STALE_SESSION_KEY_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** [docs/44 G] An unverified push subscription expires after this window. */
+export const UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Batas objek kedaluwarsa yang diproses per putaran; sisanya lanjut besok. */
 const MAX_EXPIRED_OBJECTS_PER_RUN = 1000;
@@ -128,6 +134,10 @@ export interface CleanupDb {
   deletedAccount: {
     deleteMany(args?: unknown): Promise<{ count: number }>;
   };
+  // [docs/44 G] Rows that never answered the challenge must not accumulate.
+  pushSubscription: {
+    deleteMany(args?: unknown): Promise<{ count: number }>;
+  };
   // [AUDIT media retention] Ledger objek R2: objek dengan `deleteAt` dihapus
   // fisik lalu barisnya. Baris tanpa `deleteAt` = objek permanen dan TIDAK
   // boleh dibuang hanya karena umurnya (avatar/grup butuh baris untuk purge).
@@ -180,6 +190,7 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     mailboxItems: 0,
     reports: 0,
     deletedAccounts: 0,
+    pushSubscriptions: 0,
     uploadedObjects: 0,
     errors: [],
   };
@@ -290,6 +301,17 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     const deleted = await db.deletedAccount.deleteMany({ where: { expiresAt: { lte: now } } });
     report.deletedAccounts = deleted.count;
     if (deleted.count > 0) log(`[Cleanup] ${deleted.count} reservasi username kadaluarsa dihapus.`);
+  });
+
+  // 5d. [docs/44 G] Unverified push subscriptions expire after 24 hours: a row
+  // that never proved it can receive must not stay (and never receives a push).
+  await step('push_subscription', async () => {
+    const staleBefore = new Date(now.getTime() - UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS);
+    const deleted = await db.pushSubscription.deleteMany({
+      where: { verifiedAt: null, createdAt: { lte: staleBefore } },
+    });
+    report.pushSubscriptions = deleted.count;
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} unverified push subscription removed.`);
   });
 
   // 5. Story kadaluarsa: hapus media R2 lalu barisnya (dulu hanya baris DB,

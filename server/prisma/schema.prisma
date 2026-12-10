@@ -216,6 +216,10 @@ model PushSubscription {
   auth           String
   deviceId       String // Push Token Notifikasi diikat per-Perangkat
   createdAt      DateTime @default(now())
+  // [docs/44 G] Only a subscription that answered the one-time challenge push
+  // is allowed to receive notifications. NULL = unverified: never used by
+  // `sendPushNotification` and removed by cleanup after 24 hours.
+  verifiedAt     DateTime?
 
   device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 

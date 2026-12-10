@@ -19,6 +19,7 @@ import {
   TransportOpCode,
   MessageSendPayloadSchema,
   PushSubscribePayloadSchema,
+  PushVerifyPayloadSchema,
 } from '@nyx/shared';
 import type {
   MessageSendPayload,
@@ -35,7 +36,13 @@ import { encodeMessageContent } from '../utils/messageContent.js';
 import { reserveMessageSeq, type SeqPrismaClient } from '../utils/messageSequence.js';
 // [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
 import { messageTimeBucket } from '../utils/temporalBucket.js';
-import { sendPushNotifications } from '../utils/sendPushNotification.js';
+import { sendPushNotifications, sendPushVerificationChallenge } from '../utils/sendPushNotification.js';
+// [docs/44 G] One-time challenge binding an endpoint to a device that can receive.
+import {
+  consumePushChallenge,
+  createPushChallenge,
+  type PushChallengeStore,
+} from '../utils/pushChallenge.js';
 import {
   isAllowedPushEndpoint,
   PUSH_MAX_SUBSCRIPTIONS_PER_DEVICE,
@@ -1167,18 +1174,35 @@ export async function handleKeySync(
          const endpointSealed = await sealAtRest(endpoint);
          const existingSubscription = await ctx.prisma.pushSubscription.findFirst({
            where: { endpointSealed },
-           select: { id: true, device: { select: { userId: true } } },
+           select: {
+             id: true,
+             deviceId: true,
+             p256dh: true,
+             auth: true,
+             verifiedAt: true,
+             device: { select: { userId: true } },
+           },
          });
          if (existingSubscription) {
-           // Jangan pindahkan endpoint milik akun lain ke perangkat penyerang.
+           // Never move an endpoint owned by another account to this device.
            if (existingSubscription.device?.userId !== userId) return;
+           // [docs/44 G] Verification survives a repeat subscribe from the same
+           // device with the same keys (the client re-sends its subscription on
+           // every load). A new device or new keys must prove itself again:
+           // keeping it would encrypt message payloads to an unproven key.
+           const verifiedAt = existingSubscription.deviceId === deviceId
+             && existingSubscription.p256dh === keys.p256dh
+             && existingSubscription.auth === keys.auth
+             ? existingSubscription.verifiedAt
+             : null;
            await ctx.prisma.pushSubscription.update({
              where: { id: existingSubscription.id },
-             data: { p256dh: keys.p256dh, auth: keys.auth, deviceId },
+             data: { p256dh: keys.p256dh, auth: keys.auth, deviceId, verifiedAt },
            });
+           if (verifiedAt) break;
          } else {
-           // Batas per perangkat: buang langganan paling tua agar pengguna yang
-           // mengganti browser tetap bisa mendaftar tanpa membuat baris tak terbatas.
+           // Per-device cap: drop the oldest subscription so a user who switches
+           // browsers can still register without unbounded rows.
            const count = await ctx.prisma.pushSubscription.count({ where: { deviceId } });
            if (count >= PUSH_MAX_SUBSCRIPTIONS_PER_DEVICE) {
              const oldest = await ctx.prisma.pushSubscription.findFirst({
@@ -1194,6 +1218,50 @@ export async function handleKeySync(
              data: { endpointSealed, p256dh: keys.p256dh, auth: keys.auth, deviceId },
            });
          }
+
+         // [docs/44 G] Prove the endpoint can receive: send the one-time
+         // challenge and wait for `push:verify` over the authenticated socket.
+         // No challenge (Redis down) or no VAPID keys leaves the row unverified,
+         // so it never receives a message notification.
+         const challenge = await createPushChallenge(
+           ctx.redisClient as unknown as PushChallengeStore,
+           { deviceId, endpointSealed },
+         );
+         if (challenge) {
+           await sendPushVerificationChallenge(
+             { endpointSealed, p256dh: keys.p256dh, auth: keys.auth },
+             challenge,
+           );
+         }
+         break;
+       }
+
+       case 'push:verify': {
+         // [docs/44 G] The challenge is bound to the stored endpoint of THIS
+         // device, compared in constant time and burned on the first match.
+         const parsedVerify = PushVerifyPayloadSchema.safeParse(data);
+         if (!parsedVerify.success) return;
+         const { endpoint, challenge } = parsedVerify.data;
+         if (!isAllowedPushEndpoint(endpoint)) return;
+         if (!await ctx.checkRateLimit(userId, 'push_verify', 10, 60)) return;
+
+         const endpointSealed = await sealAtRest(endpoint);
+         const subscription = await ctx.prisma.pushSubscription.findFirst({
+           where: { endpointSealed, deviceId },
+           select: { id: true },
+         });
+         if (!subscription) return;
+
+         const verified = await consumePushChallenge(
+           ctx.redisClient as unknown as PushChallengeStore,
+           { deviceId, endpointSealed, challenge },
+         );
+         if (!verified) return;
+
+         await ctx.prisma.pushSubscription.update({
+           where: { id: subscription.id },
+           data: { verifiedAt: new Date() },
+         });
          break;
        }
 

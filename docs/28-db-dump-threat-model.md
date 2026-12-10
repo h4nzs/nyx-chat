@@ -300,7 +300,10 @@ allows cross-account device tracking.
 **STATUS: COMPLETE (Tier 1.5, residual).** `endpoint` → `endpointSealed`
 (deterministic seal, `@unique`); opened ONLY when `sendPushNotification`.
 `p256dh`/`auth` fixed (per-device public key material, not identifier).
-Guard: `schemaPrivacy.test.ts` (D4/D9/D10 residual).
+Sealing hides the endpoint but does not prove who can receive there, so since
+docs/44 G a row is used only after it answers a one-time challenge push
+(`verifiedAt`); unverified rows expire in 24 h. Guard: `schemaPrivacy.test.ts`
+(D4/D9/D10 residual) and `pushChallenge.test.ts` (G).
 
 ### D11 — MEDIUM: temporal/quantitative metadata
 `Message.createdAt/expiresAt/isViewOnce/sessionId/repliedToId`,

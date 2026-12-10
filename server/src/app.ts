@@ -370,6 +370,7 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
         accounts: report.accounts,
         subscriptions: report.subscriptions,
         stories: report.stories,
+        pushSubscriptions: report.pushSubscriptions,
       },
       errors: report.errors,
     });

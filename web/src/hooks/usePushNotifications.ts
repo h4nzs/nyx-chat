@@ -89,7 +89,9 @@ export function usePushNotifications() {
     }
   }, [sendSubscriptionToSocket]);
 
-  // 2. Fungsi Subscribe (Dipanggil saat tombol diklik)
+  // 2. Subscribe (called when the user turns notifications on)
+  //    [docs/44 G] The verification challenge is answered in `App.tsx`, not
+  //    here: the push can arrive after this page unmounts.
   const subscribeToPush = useCallback(async () => {
     if (!isPushSupported()) {
       toast.error(i18n.t('errors:push_notifications_not_supported', 'Push notifications not supported'));
@@ -145,7 +147,7 @@ export function usePushNotifications() {
     }
   }, [sendSubscriptionToSocket]);
 
-  // 3. Fungsi Unsubscribe
+  // 3. Unsubscribe
   const unsubscribeFromPush = useCallback(async () => {
     if (!mountedRef.current) return;
     setLoading(true);

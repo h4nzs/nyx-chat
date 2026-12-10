@@ -210,6 +210,7 @@ export const WSS_KEYS_SYNC_EVENTS = [
   'metadata:updated',
   'push:subscribe',
   'push:unsubscribe',
+  'push:verify',
   'auth:request_linking_qr',
   'burner:join',
   'burner:send',

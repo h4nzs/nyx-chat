@@ -339,11 +339,28 @@ const AppContent = () => {
   // --- Service Worker SPA Routing ---
   useEffect(() => {
     const handleSwMessage = (event: MessageEvent) => {
-      if (!event.data || event.data.type !== 'PWA_ROUTER_NAVIGATE') return;
-      // Service worker hanya boleh memerintahkan navigasi internal. Deep link
-      // berasal dari payload push (tak tepercaya), jadi tolak origin lain dan
-      // skema selain path relatif.
-      const url = event.data.url;
+      const data = event.data as
+        | { type?: unknown; url?: unknown; endpoint?: unknown; challenge?: unknown }
+        | null;
+      // [docs/44 G] A verification push must be answered from the always-mounted
+      // shell: it can arrive after the user leaves Settings, and the Settings
+      // hook is gone by then. A closed socket means no answer; the row then
+      // stays unverified and cleanup removes it after 24 hours.
+      if (data?.type === 'NYX_PUSH_CHALLENGE') {
+        if (typeof data.endpoint !== 'string' || typeof data.challenge !== 'string') return;
+        if (transportClient.connected) {
+          transportClient.sendEvent('push:verify', {
+            endpoint: data.endpoint,
+            challenge: data.challenge,
+          });
+        }
+        return;
+      }
+      if (!data || data.type !== 'PWA_ROUTER_NAVIGATE') return;
+      // The service worker may only order an internal navigation. A deep link
+      // comes from a (untrusted) push payload, so reject other origins and any
+      // scheme that is not a relative path.
+      const url = data.url;
       if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return;
       navigate(url);
     };

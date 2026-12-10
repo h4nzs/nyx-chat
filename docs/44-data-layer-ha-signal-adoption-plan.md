@@ -741,7 +741,7 @@ version as 0 during the one coordinated release.
 
 ---
 
-## 44.11 G — Push-endpoint challenge verification
+## 44.11 G — Push-endpoint challenge verification (implemented 2026-12-10)
 
 Add `PushSubscription.verifiedAt DateTime?`. Only verified subscriptions are
 used by `sendPushNotification`; unverified rows expire after 24 hours.
@@ -768,6 +768,35 @@ Blast radius: schema, `realtimeHandlers.ts` push cases, `sendPushNotification.ts
 service worker, client push registration, tests. E2E with a real push provider is
 not available locally; use unit/contract tests and a manual staging check with
 VAPID keys. Do not add a fake production push path just to make E2E green.
+
+What shipped (2026-12-10):
+
+- Call 1 is unchanged in shape, so the client goes on sending `push:subscribe`
+  after it gets a subscription from the browser.
+- The challenge lives in Redis under `push:challenge:<sha256(deviceId + endpointSealed)>`
+  (`utils/pushChallenge.ts`). The key holds neither the endpoint nor the raw
+  device id, the value is 32 random bytes as hex, and the TTL is 300 s. A match
+  is compared with `safeEqualStrings` and the key is deleted, so one challenge
+  verifies one subscription once.
+- A repeat `push:subscribe` from the same device keeps `verifiedAt` (the client
+  re-sends its subscription on every load), but moving the endpoint to another
+  device clears it and demands a new challenge.
+- `push:verify` validates the shape, re-checks the provider allowlist, is rate
+  limited to 10/min, and only accepts the row stored for `(endpointSealed, deviceId)`.
+- `sendPushNotification` reads only rows with `verifiedAt != null`. The challenge
+  itself is sent by `sendPushVerificationChallenge` with
+  `{type:'PUSH_VERIFY', data:{challenge}}` and nothing else.
+- `web/src/sw.ts` forwards the challenge to open windows as
+  `NYX_PUSH_CHALLENGE` and shows no notification; the app shell (`App.tsx`, not
+  the Settings hook — the push can arrive after that page closes) echoes it over
+  the authenticated socket. With no open page nothing answers, the row
+  stays unverified, and cleanup removes it after 24 hours (`push_subscription`
+  step).
+- Limit: a browser may show its own fallback notification when a challenge push
+  arrives with no page open (silent push). That case cannot verify anything, so
+  it only costs one notification before the row expires.
+- Not proven here: a real provider send. Local runs have no VAPID keys, so the
+  manual staging check stays open.
 
 ---
 
@@ -850,9 +879,10 @@ from `web/`. A spec that can skip is not acceptable for these security paths.
 6. **View-once durability.** Redis restart loses opened state. Accept reopen, or
    enable persistence and pay the operational cost. Do not claim durable
    view-once without it.
-7. **Push verification rollout.** Enforce verified subscriptions immediately
-   (greenfield) or allow a short grandfather window. Immediate enforcement is
-   simpler and matches the pre-launch policy.
+7. **Push verification rollout — DECIDED 2026-12-10: immediate enforcement.**
+   No grandfather window: an unverified subscription never receives a
+   notification and is removed after 24 hours. There is no live user data to
+   preserve, and a window would only keep unproven endpoints alive.
 8. **Idempotency before HA.** Transparent failover without duplicate messages
    needs C9. If C9 is deferred, failover must return retryable errors and the
    client must dedupe by its existing local message ID/temp ID.
@@ -1006,10 +1036,9 @@ Known limits of this implementation:
   `postgres-pitr-drill.sh` remains the credential-free local-archive drill.
 - k6 numbers are recorded in §44.15a above. They are a 50-VU local sim run with
   different DB paths, not a 500-VU production gate.
-- A is now implemented (§44.15 above), and §44.13 item 3 is decided: aggregate
-  receipts only, no per-member read-by. B (paged prekeys) is implemented as
-  well; B (paged prekeys) and C (view-once in Redis) are implemented as well;
-  only G (push challenge) is still planned.
+- A, B (paged prekeys), C (view-once in Redis), and G (push challenge) are
+  implemented; §44.13 item 3 is decided (aggregate receipts only, no per-member
+  read-by). No Signal-inspired item in this list is still only planned.
 
 ### B — paged one-time prekeys (2026-12-09)
 
@@ -1042,3 +1071,19 @@ Limits recorded in §44.7.3: a Redis restart or eviction loses `opened` (a
 recipient can reopen); a Redis failure never deletes the message — the group row
 survives until `expiresAt`; unsend and the sweeper do not delete the keys, TTL
 does. Nothing here is promised as durable.
+
+### G — push-endpoint challenge verification (2026-12-10)
+
+| Artifact | Purpose |
+|---|---|
+| `server/prisma/schema.prisma` | `PushSubscription.verifiedAt DateTime?`; NULL = unverified, never used for a message push, removed by cleanup after 24 h |
+| `server/src/utils/pushChallenge.ts` | `push:challenge:<sha256(deviceId + endpointSealed)>` → 32-byte hex challenge, TTL 300 s; constant-time compare; the key is deleted on a match, so a replay fails; Redis errors fail closed |
+| `server/src/network/realtimeHandlers.ts` | `push:subscribe` keeps `verifiedAt` only for the same device and otherwise stores an unverified row, then sends the challenge; `push:verify` checks shape, allowlist, rate limit (10/min), the stored `(endpointSealed, deviceId)` row, burns the challenge and sets `verifiedAt` |
+| `server/src/utils/sendPushNotification.ts` | `sendPushNotifications` filters `verifiedAt != null`; `sendPushVerificationChallenge` opens the sealed endpoint and sends `{type:'PUSH_VERIFY', data:{challenge}}` |
+| `server/src/jobs/cleanup.ts` | `push_subscription` step removes unverified rows older than 24 h; reported as `pushSubscriptions` |
+| `packages/shared` | `PushVerifyPayload` + `push:verify` event and schema (hex challenge, 64 chars) |
+| `web/src/sw.ts`, `web/src/App.tsx` | the SW forwards the challenge to open windows and shows no notification; the always-mounted shell echoes it as `push:verify` on the authenticated socket (a Settings-only listener lost the challenge when the page unmounted) |
+| `server/tests/pushChallenge.test.ts`, `pushPayload.test.ts`, `cleanup.test.ts` | binding without leaking the endpoint/device id, wrong value rejected, replay rejected, Redis failure fails closed, challenge payload has no identity, 24 h expiry threshold |
+
+Not proven: a real push through FCM/APNs. The manual staging check with VAPID
+keys stays open, and no fake provider path was added to E2E.

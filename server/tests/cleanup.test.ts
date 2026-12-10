@@ -19,6 +19,7 @@ import {
   runCleanup,
   REVOKED_REFRESH_TOKEN_RETENTION_MS,
   STALE_SESSION_KEY_MS,
+  UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS,
   type CleanupDb,
 } from '../src/jobs/cleanup.js';
 
@@ -33,6 +34,7 @@ interface Recorder {
   mailboxWhere?: Where;
   reportWhere?: Where;
   deletedAccountWhere?: Where;
+  pushSubscriptionWhere?: Where;
   ledgerFindWhere?: Where;
   ledgerWhere?: Where;
   userFindWhere?: Where;
@@ -51,6 +53,7 @@ interface FakeOptions {
   mailboxItems?: number;
   reports?: number;
   deletedAccounts?: number;
+  pushSubscriptions?: number;
   expiredObjectKeys?: string[];
   purgeFailsFor?: string[];
   failStep?: 'refresh_token' | 'session_key' | 'subscription' | 'story' | 'group_mailbox';
@@ -112,6 +115,12 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
       async deleteMany(args) {
         rec.deletedAccountWhere = args.where as Where;
         return { count: options.deletedAccounts ?? 0 };
+      },
+    },
+    pushSubscription: {
+      async deleteMany(args) {
+        rec.pushSubscriptionWhere = args.where as Where;
+        return { count: options.pushSubscriptions ?? 0 };
       },
     },
     uploadedObject: {
@@ -200,6 +209,20 @@ test('runCleanup: laporan lewat retensi dihapus, bukan disimpan abadi', async ()
 
   assert.equal(report.reports, 3);
   assert.deepEqual(rec.reportWhere, { expiresAt: { lte: NOW } });
+});
+
+test('runCleanup: unverified push subscriptions expire after 24 hours', async () => {
+  const { db, rec } = makeDb({ pushSubscriptions: 2 });
+  const report = await runCleanup(db, { now: NOW });
+
+  assert.equal(report.pushSubscriptions, 2);
+  assert.equal(UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS, 24 * 60 * 60 * 1000);
+  // Verified rows are never touched, and an unverified row newer than the window
+  // stays so its owner can still answer the challenge.
+  assert.deepEqual(rec.pushSubscriptionWhere, {
+    verifiedAt: null,
+    createdAt: { lte: new Date(NOW.getTime() - UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS) },
+  });
 });
 
 test('runCleanup: story kadaluarsa dihapus fisik', async () => {
