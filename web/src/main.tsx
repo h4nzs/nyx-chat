@@ -50,18 +50,6 @@ function initWebMCP(): void {
           }
         },
         {
-          name: 'list_conversations',
-          description: 'List all conversations for the authenticated user',
-          inputSchema: {
-            type: 'object',
-            properties: {}
-          },
-          execute: async () => {
-            const response = await fetch('/api/conversations/sync', { credentials: 'include', headers: clientVersionHeaders() });
-            return response.json();
-          }
-        },
-        {
           name: 'get_messages',
           description: 'Get messages from a specific conversation',
           inputSchema: {

@@ -274,13 +274,10 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         });
         rawConversations = Array.isArray(sync?.conversations) ? sync.conversations : [];
       }
-      if (localIds.length > 0) {
-        const byId = await api<Conversation[]>(`/api/conversations/sync?ids=${localIds.join(',')}`);
-        if (Array.isArray(byId)) {
-          const known = new Set(rawConversations.map(c => c.id));
-          rawConversations = [...rawConversations, ...byId.filter(c => !known.has(c.id))];
-        }
-      }
+      // [docs/44 §44.16.4] The local store is the only conversation list. H
+      // deletes the JWT hydration route (`/api/conversations/sync?ids=`): with
+      // anonymous send and read there is no account-scoped endpoint left to
+      // fetch the list from, and the client already orders and persists it.
       if (!Array.isArray(rawConversations)) throw new Error('Invalid data from server.');
 
       // If server returned discovered conversations, persist them locally

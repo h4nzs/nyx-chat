@@ -44,9 +44,7 @@ import {
 // [AUDIT P18-03] Baca metadata/pesan memakai bukti peserta server, bukan UUID.
 import {
   canReadConversation,
-  filterReadableConversations,
   type ReadableConversationDb,
-  type ReadableConversationsDb,
 } from '../utils/conversationParticipants.js'
 
 const router: Router = Router()
@@ -56,103 +54,6 @@ router.use(requireAuth)
 // dipindah ke `utils/groupAccess.ts` — tes perilakunya di
 // `tests/groupAccess.test.ts` mengunci urutan gate & kode status, bukan teks.
 const groupDb = prisma as unknown as GroupAccessDb
-
-// [AUDIT F-09] Batas jumlah id pada `GET /sync?ids=`.
-// Tanpa cap, satu request bisa memaksa `IN` berisi puluhan ribu id; bentuk id
-// juga divalidasi supaya nilai sampah tidak ikut ke query. Nilai di atas cap
-// diabaikan (bukan error) — klien yang sah mengirim puluhan id, bukan ribuan.
-export const MAX_SYNC_CONVERSATION_IDS = 200;
-const CONVERSATION_ID_SHAPE = /^[A-Za-z0-9_-]{1,64}$/;
-
-/** Parse + validasi + cap daftar id `?ids=a,b,c`. Pure, dipakaiunit test. */
-export function parseSyncConversationIds(raw: unknown): string[] {
-  const value = typeof raw === 'string' ? raw : '';
-  if (!value) return [];
-  const seen = new Set<string>();
-  for (const part of value.split(',')) {
-    const id = part.trim();
-    if (!CONVERSATION_ID_SHAPE.test(id)) continue;
-    seen.add(id);
-    if (seen.size >= MAX_SYNC_CONVERSATION_IDS) break;
-  }
-  return Array.from(seen);
-}
-
-// GET conversations by IDs (Inbox sync for Opaque Mailbox)
-// For new users with no local IDs, discovers conversations from UserHiddenConversation
-// [docs/37 §37.3.3] Discovery token-first sudah PINDAH ke `POST /api/groups/sync`
-// (anonim: token di body, tanpa JWT). Endpoint ini sekarang hanya mengembalikan
-// percakapan berdasarkan **id eksplisit dari klien** (1:1/metadata) dan
-// backfill SessionKey; header `X-Delivery-Tokens` dihapus total (hard cut)
-// supaya tidak ada dua jalur discovery dengan jaminan privasi berbeda.
-router.get('/sync', async (req, res, next) => {
-  try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
-    
-    // [AUDIT F-09] cap + validasi bentuk id (lihat `parseSyncConversationIds`).
-    const conversationIds = parseSyncConversationIds(req.query.ids);
-
-    // [T3b TOKEN-FIRST] userId join DIHAPUS — membership tidak didiscovery
-    // dari identitas akun. Backfill SessionKey (per-device, client-derived)
-    // dipertahankan sebagai jalur pemulihan 1:1.
-    let backfillIds: string[] = [];
-    if (conversationIds.length === 0) {
-      try {
-        const userDevices = await prisma.device.findMany({
-          where: { userId: req.user.id },
-          select: { id: true }
-        });
-        const deviceIds = userDevices.map(d => d.id);
-        if (deviceIds.length > 0) {
-          const sessionKeys = await prisma.sessionKey.findMany({
-            where: { deviceId: { in: deviceIds } },
-            select: { conversationId: true },
-            distinct: ['conversationId']
-          });
-          backfillIds = sessionKeys.map(sk => sk.conversationId);
-        }
-      } catch (e) {
-        console.warn('[Sync] SessionKey backfill failed:', e);
-      }
-    }
-    
-    // Merge known IDs with discovered IDs + backfill, deduplicate
-    const allIds = [...new Set([...conversationIds, ...backfillIds])];
-    
-    if (allIds.length === 0) return res.json([]);
-
-    // [AUDIT P18-03] `/sync?ids=` tidak boleh menjadi bypass gate baca. Satu
-    // saringan 4-query untuk seluruh daftar (bukan 3 query per id).
-    const readable = await filterReadableConversations(
-      prisma as unknown as ReadableConversationsDb,
-      req.user.id,
-      allIds,
-    )
-    const visibleIds = allIds.filter((id) => readable.includes(id))
-    if (visibleIds.length === 0) return res.json([])
-
-    const conversations = await prisma.conversation.findMany({
-      where: {
-        id: { in: visibleIds }
-      },
-      // [AUDIT F-09] `take` eksplisit — jangan biarkan IN besar tanpa batas hasil.
-      take: MAX_SYNC_CONVERSATION_IDS,
-      // [docs/28 Tier 2 — B3] `lastMessageAt` kini di-bucket (15 menit) → tie-break
-      // deterministik supaya urutan daftar chat tidak flip saat seri bucket.
-      orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }]
-    })
-
-    const safeConversations = conversations.map(c => {
-       const conv = toConversation(hoistConvoKeys(c as RawConversationData));
-       conv.participants = []; // Participants are stored locally in Opaque Mailbox
-       return conv;
-    });
-
-    res.json(safeConversations.map(c => ({...c, unreadCount: 0})))
-  } catch (error) {
-    next(error)
-  }
-})
 
 // CREATE a new conversation (Opaque Mailbox)
 router.post('/', zodValidate({ body: createConversationBodySchema }), async (req, res, next) => {

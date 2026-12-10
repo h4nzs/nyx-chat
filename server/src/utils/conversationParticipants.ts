@@ -42,7 +42,6 @@
 import { conversationScopedTag } from './atRestSecrets.js'
 import {
   filterConversationMembers,
-  routingCandidates,
   type ConversationMembershipLookup,
 } from './routingIdentity.js'
 
@@ -69,39 +68,6 @@ export interface ReadableConversationDb extends ConversationParticipantDb {
   }
 }
 
-/** Klien Prisma minimal untuk saringan baca banyak percakapan sekaligus. */
-export interface ReadableConversationsDb {
-  userHiddenConversation: {
-    findMany(args: {
-      where: { conversationId: { in: string[] }; userId: { in: string[] } }
-      select: { conversationId?: boolean }
-    }): Promise<Array<{ conversationId?: string }>>
-  }
-  device: {
-    findMany(args: {
-      where: { userId: string }
-      select: { id: boolean }
-    }): Promise<Array<{ id: string }>>
-  }
-  sessionKey: {
-    findMany(args: {
-      where: { deviceId: { in: string[] }; conversationId: { in: string[] } }
-      select: { conversationId: boolean }
-    }): Promise<Array<{ conversationId: string }>>
-  }
-  receiptBatch: {
-    findMany(args: {
-      where: { conversationId: { in: string[] }; readerTag: { in: string[] } }
-      select: { conversationId?: boolean }
-    }): Promise<Array<{ conversationId?: string }>>
-  }
-  conversation: {
-    findMany(args: {
-      where: { id: { in: string[] } }
-      select: { id: boolean; isGroup: boolean }
-    }): Promise<Array<{ id: string; isGroup: boolean }>>
-  }
-}
 
 /**
  * Batas pemeriksaan per-kandidat (2 query tiap kandidat). Target yang sudah
@@ -242,79 +208,3 @@ export async function canReadConversation(
   return isConversationParticipant(db, conversationId, userId)
 }
 
-/**
- * Saring daftar `conversationId` ke yang boleh DIBACA oleh `userId`. Untuk grup
- * hanya baris keanggotaan yang dihitung (alasan yang sama dengan
- * `canReadConversation`); untuk 1:1 tiga bukti dipakai. Jumlah query tetap
- * (≤5), bukan 3 query per percakapan.
- *
- * Dipakai `GET /api/conversations/sync?ids=…` supaya jalur itu tidak menjadi
- * bypass bagi gate baca `GET /messages/:id` dan `GET /conversations/:id`.
- * Urutannya sama: baris keanggotaan → SessionKey perangkat → receipt bertag.
- *
- * Batas jujur: fungsi ini menjawab "apakah user punya bukti peserta", bukan
- * "apakah percakapan ini memang miliknya"; percakapan tanpa bukti apa pun
- * (dibuat tanpa `initialSession`/token) tidak terlihat sampai bukti pertama ada.
- */
-export async function filterReadableConversations(
-  db: ReadableConversationsDb,
-  userId: unknown,
-  conversationIds: unknown[]
-): Promise<string[]> {
-  if (!isCandidate(userId)) return []
-  const wanted = Array.from(new Set(
-    conversationIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64)
-  ))
-  if (wanted.length === 0) return []
-
-  const allowed = new Set<string>()
-
-  const conversations = await db.conversation.findMany({
-    where: { id: { in: wanted } },
-    select: { id: true, isGroup: true },
-  }).catch(() => [] as Array<{ id: string; isGroup: boolean }>)
-  const groupIds = new Set(conversations.filter((c) => c.isGroup).map((c) => c.id))
-  const directIds = new Set(conversations.filter((c) => !c.isGroup).map((c) => c.id))
-  if (groupIds.size === 0 && directIds.size === 0) return []
-
-  const candidates = await routingCandidates(userId)
-  const memberships = await db.userHiddenConversation.findMany({
-    where: { conversationId: { in: wanted }, userId: { in: candidates } },
-    select: { conversationId: true },
-  }).catch(() => [] as Array<{ conversationId?: string }>)
-  for (const row of memberships) {
-    if (typeof row.conversationId === 'string') allowed.add(row.conversationId)
-  }
-
-  // Grup selesai di sini: tanpa baris keanggotaan = tidak boleh dibaca.
-  let remaining = Array.from(directIds).filter((id) => !allowed.has(id))
-  if (remaining.length > 0) {
-    const devices = await db.device
-      .findMany({ where: { userId }, select: { id: true } })
-      .catch(() => [] as Array<{ id: string }>)
-    const deviceIds = devices.map((device) => device.id)
-    if (deviceIds.length > 0) {
-      const keys = await db.sessionKey.findMany({
-        where: { deviceId: { in: deviceIds }, conversationId: { in: remaining } },
-        select: { conversationId: true },
-      }).catch(() => [] as Array<{ conversationId: string }>)
-      for (const key of keys) {
-        if (typeof key.conversationId === 'string') allowed.add(key.conversationId)
-      }
-    }
-    remaining = wanted.filter((id) => !allowed.has(id))
-  }
-
-  if (remaining.length > 0) {
-    const tags = remaining.map((conversationId) => conversationScopedTag(conversationId, userId))
-    const receipts = await db.receiptBatch.findMany({
-      where: { conversationId: { in: remaining }, readerTag: { in: tags } },
-      select: { conversationId: true },
-    }).catch(() => [] as Array<{ conversationId?: string }>)
-    for (const receipt of receipts) {
-      if (typeof receipt.conversationId === 'string') allowed.add(receipt.conversationId)
-    }
-  }
-
-  return wanted.filter((id) => allowed.has(id))
-}
