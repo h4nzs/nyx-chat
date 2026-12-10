@@ -40,7 +40,7 @@ not as a schema to copy:
 | E tombstones | `Accounts.DELETED_ACCOUNTS_TIME_TO_LIVE` | 30-day deleted-account reservation | phone-number identity and deleted-account lock tables |
 | F profile version | `VersionedProfileV1`, `Profiles` | monotonic version / anti-rollback | per-version partition keys and JSON blob account |
 | G push challenge | `VerificationController` push challenge | one-time challenge bound to the push endpoint | phone verification session flow |
-| H sender anonymity | `MessagesAnonymousGrpcService`, `MessageController` sealed sender | accepting a submission authorized by a conversation credential instead of an account | sender certificates and unidentified-access keys tied to phone-number accounts |
+| H send and read anonymity | `MessagesAnonymousGrpcService`, `MessageController` sealed sender | accepting a submission or a fetch authorized by a conversation credential instead of an account | sender certificates and unidentified-access keys tied to phone-number accounts |
 | I OHTTP default | not adopted from Signal (Signal uses SGX enclaves for contact discovery) | the OHTTP path NYX already implements becomes the default for sessionless calls | enclave-based contact discovery and its hardware assumption |
 
 ---
@@ -1140,7 +1140,7 @@ does. Nothing here is promised as durable.
 Not proven: a real push through FCM/APNs. The manual staging check with VAPID
 keys stays open, and no fake provider path was added to E2E.
 
-## 44.16 H — Sender anonymity at send (planned)
+## 44.16 H — Anonymous send and read (planned)
 
 NYX hides content, size, timing, and the sender **at rest**: `Message.senderId` is
 `null` for 1:1 and a group pseudonym for groups, `Message.content` is `bytea`
@@ -1151,6 +1151,12 @@ authenticates with the session JWT and derives `const senderId = req.user.id`
 from the authenticated socket. The server therefore knows which account handed
 over the ciphertext, even though it forgets it immediately afterwards.
 
+The read side fails the same way, and is easier to overlook: `GET
+/api/messages/:conversationId` authorizes with `canReadConversation`, so the server
+learns which account fetched which conversation and when. H is therefore two
+halves — anonymous submit and anonymous fetch — and both must use the same
+credential, or the second half re-identifies everything the first half hid.
+
 Signal closes that gap with sealed sender: the envelope carries a sender
 certificate that the recipient verifies, and the server accepts the submission
 through `MessagesAnonymousGrpcService` / `MessageController` without resolving the
@@ -1158,13 +1164,13 @@ account. NYX has the raw material for an equivalent: membership is already
 token-first. `UserHiddenConversation` stores `tokenHash` = SHA-256 of a 256-bit
 client token, keeps `userId` as a sealed routing identity with no FK to `User`, and
 that token already authorizes the unauthenticated `POST /api/groups/sync` and the
-group mailbox. The send path simply never uses it for authorization.
+group mailbox. Neither the send path nor the history route uses it for authorization.
 
 ### 44.16.1 Options
 
-| # | Option | What the server learns at submit time | Cost and risk |
+| # | Option | What the server learns per request | Cost and risk |
 |---|---|---|---|
-| H1 | Token-first send | that *a* valid conversation token submitted a message, not which account | medium: authorization rewrite on the send path; rate limits keyed on the token epoch |
+| H1 | Token-first send and read | that a valid conversation token submitted or fetched, not which account | medium: authorization rewrite on send, history, receipts and view-once; rate limits keyed on the token epoch |
 | H2 | OHTTP + scoped Privacy Pass token | neither the account nor the client IP; only that an anonymous client used the relay | high: needs message upload through the OHTTP gateway, one 8 KB ciphertext body per message, and a relay that is separated from the API host |
 | H3 | Signal-style sender certificate + unidentified access key | an anonymous credential; the recipient verifies the sender | high: depends on account identifiers and key distribution NYX deliberately does not store |
 
@@ -1172,39 +1178,109 @@ H1 first, then H2. H3 is not copied: it presumes a phone-number account model an
 per-account access key that the server can hand out, both of which contradict the
 current identity design (`docs/43` §43.3.3).
 
-### 44.16.2 H1 shape (token-first send)
+### 44.16.2 Frozen contract
 
-1. The client proves membership with the conversation token it already holds:
-   `X-Nyx-Conversation-Token` plus an HMAC over `(conversationId, clientMessageId)`
-   so a captured header cannot be replayed against a different message.
-2. The server looks the row up by `tokenHash`, checks `tokenEpoch` and `expiresAt`,
-   and writes memberships from the token exactly as it does today.
-3. `senderIdForStorage()` receives no account id. 1:1 stays `null`; groups keep the
-   pseudonym the client sends, which is already the only sender value stored.
-4. Rate limits and PoW counters move from `userId` to `tokenHash + tokenEpoch`.
-   Per-account limits still apply to account-scoped routes (settings, keys).
-5. Rotation and kick revoke sends immediately, because the old token hash no longer
-   resolves. A stolen token is membership until the next epoch rotation — the same
-   window the mailbox and sync already accept.
+The wire and the authorization rules are fixed here so implementation does not
+redesign them later. Every request that acts inside a conversation carries:
 
-### 44.16.3 Risks and mitigations
+| Header | Value |
+|---|---|
+| `X-Nyx-Conversation-Token` | the 256-bit token the client already holds (base64url) |
+| `X-Nyx-Token-Epoch` | the `tokenEpoch` the client believes is current |
+| `X-Nyx-Token-Time` | unix seconds; rejected outside a 60 s window |
+| `X-Nyx-Token-Proof` | `base64url(HMAC-SHA256(token, method ‖ path ‖ sha256(body) ‖ timestamp))` |
+
+Rules:
+
+1. Lookup is `UserHiddenConversation.tokenHash = sha256(token)`; then the path's
+   `conversationId` must match the row, `tokenEpoch` must equal `X-Nyx-Token-Epoch`,
+   and `expiresAt` must be in the future. The server never resolves `userId`.
+2. Errors are distinct so the client can react instead of guessing:
+   `TOKEN_AUTH_REQUIRED` (401), `TOKEN_PROOF_INVALID` (400), `TOKEN_EPOCH_STALE`
+   (403 — refetch metadata and retry once), `TOKEN_EXPIRED` (403),
+   `TOKEN_CONVERSATION_MISMATCH` (403).
+3. Routes that move onto the token: `POST /api/messages`,
+   `GET /api/messages/:conversationId`, `POST /:conversationId/receipts`,
+   `GET /:conversationId/receipts`, and the `message:view_once_opened` handler.
+   Group sync and the mailbox are already token-based.
+4. `senderIdForStorage()` receives no account id: 1:1 stays `null`, groups keep the
+   pseudonym the client sends.
+5. Rate limits and PoW counters key on `tokenHash + tokenEpoch`. Account-scoped routes
+   (settings, keys, KT, profile) keep their account limits.
+6. Access logs redact the three `X-Nyx-*` headers by name, and a test asserts the
+   sanitizer drops them — the token is a bearer secret for the whole conversation.
+7. Rotation and kick revoke both halves at once, because the row stops resolving.
+
+### 44.16.3 Opaque reader tag
+
+View-once masking and receipt batches derive a reader label from the account today:
+`conversationScopedTag(conversationId, userId)`, computed server-side from the JWT
+(`server/src/utils/atRestSecrets.ts:444`, used in `viewOnceState.ts`,
+`sessionKeyRelayGuard.ts`, `conversationParticipants.ts`, `routes/messages.ts:709`).
+Anonymous fetch removes the account that derivation needs, so membership carries its
+own random label:
+
+```prisma
+model UserHiddenConversation {
+  // ...
+  readerTag String @unique // base64url(32 random bytes), opaque, per membership
+}
+```
+
+- Generated server-side when a membership is created (invite accept, group join, 1:1
+  bootstrap). The client never sees or sends it: the token is the only handle, the tag
+  is what the server stores beside content.
+- One row per `(userId, conversationId)`, so the tag is already conversation-scoped
+  and unlinkable across conversations without a pepper.
+- Replaces the derive step in three places: the `viewonce:{messageId}:recipients` /
+  `:opened` sets, `ReceiptBatch.readerTag`, and the participant proof in
+  `utils/sessionKeyRelayGuard.ts` / `utils/conversationParticipants.ts`.
+- No backfill: pre-launch, `prisma db push` adds a unique column to an empty table.
+  If rows ever exist, fill the column from the token row before adding the index.
+
+### 44.16.4 Conversation list becomes client state
+
+`GET /api/conversations` reads `UserHiddenConversation` by the sealed `userId`; that
+is the last place where the server assembles "this account's conversations". Once
+fetch is token-based the list has no server consumer:
+
+- The client's SQLite store is the source of truth for the list, its order and its
+  metadata; `encryptedMetadata` arrives with the conversation payload, not from a
+  list route.
+- A new device bootstraps from the encrypted link history / `.nyxbak`, which already
+  carries the conversation set. Nothing about memberships is fetched by account.
+- This makes J2 (drop `lastMessageAt`, §44.18.2) a prerequisite rather than a cleanup,
+  because ordering becomes purely local.
+- Residual, stated plainly: at link time the server still sees device↔account, and the
+  relay still routes by the sealed `userId`. Anonymous read hides *which account read
+  which conversation when*, not that the device exists.
+
+### 44.16.5 Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
-| Stolen token = ability to send as a member | short token TTL, epoch rotation (24 h / 500 messages), kick revokes the row; same exposure as anonymous sync today |
+| Stolen token = send and read as a member | per-conversation scope, short TTL, epoch rotation (24 h / 500 messages), kick deletes the row; the same exposure anonymous sync already accepts |
 | No account to ban on abuse | ban the token hash and its epoch; invites and PoW still gate new memberships; report flow stays sealed |
-| Token becomes a read credential | keep read authorization on `canReadConversation` until the token proof is extended deliberately; do not widen scope silently |
-| Replay of a captured send | HMAC binds `(conversationId, clientMessageId)`; idempotency key (C9) already rejects duplicates |
+| Token is now a read credential by design | it only opens one conversation and at most 14 days of content; never reuse a token across conversations; revocation is the only control, so rotation stays cheap and automatic |
+| Replay of a captured request | proof binds method, path, body hash and a 60 s window; C9 idempotency dedupes a repeated POST |
+| Listing and bootstrap | link history carries the set; losing every device means rejoining by invite, the same as losing an account today |
 | KT and profile flows | unaffected — they run on their own account-scoped endpoints |
 
-### 44.16.4 Gates
+### 44.16.6 Gates
 
-- Authorization tests: valid token accepted, rotated/expired/kicked token rejected,
-  HMAC mismatch rejected, cross-conversation token rejected.
-- A dump audit that fails if any row attributes a message to an account.
-- E2E: send after rotation (must use the new token), send after kick (must fail).
+- Authorization tests: valid token accepted for send and fetch, rotated/expired/kicked
+  token rejected, cross-conversation token rejected, proof mismatch rejected, stale
+  epoch returns the documented code.
+- Privacy tests: a dump audit that fails if a message, receipt or view-once row
+  attributes content to an account; `readerTag` appears in no client payload, URL or
+  log line.
+- E2E: send and fetch after rotation, fetch after kick fails, a second device reads
+  with the shared token.
 - Load: token-only auth at 1x/5x with the existing k6 profile.
-- Document the residual: the relay still sees IP and timing unless H2 is on.
+- OHTTP: once I lands, fetch goes through the gateway too — the request is sessionless,
+  so it qualifies.
+- Document the residual: the relay still sees IP and timing unless the request rides
+  OHTTP (I).
 
 ## 44.17 I — OHTTP by default for sessionless REST (planned)
 
@@ -1218,9 +1294,10 @@ report the state; they must not report "protected" for a build where the flag is
 
 The change is to make the covered set the default: pin the gateway config, keep the
 fail-closed behaviour (no silent direct fallback), and measure the added latency
-before enabling it in the sim profile. Authenticated REST (send, history, keys,
-profile) stays out of scope until H lands, because OHTTP cannot hide an
-already-identifying session cookie or JWT.
+before enabling it in the sim profile. Send and history join the covered set once H
+lands: those requests carry a conversation token instead of a session cookie, so OHTTP
+can hide the network source as well. Account-scoped REST (keys, profile, KT, settings)
+stays on the normal path, because OHTTP cannot hide an identifying JWT.
 
 Open decisions:
 
@@ -1344,7 +1421,7 @@ worth adopting. Verdicts, not a backlog:
 | `deletedAccounts` + 30-day TTL | adopted (E) | username tombstone |
 | `VersionedProfileV1` / `Profiles` | adopted (F) | monotonic `profileVersion` |
 | `VerificationController` push challenge | adopted (G) | one-time challenge per endpoint |
-| `MessagesAnonymousGrpcService`, sealed sender | planned (H) | largest remaining anonymity gap |
+| `MessagesAnonymousGrpcService`, sealed sender | planned (H) | largest remaining anonymity gap, now covering send and read |
 | `deletedAccountsLock` | candidate | serialize delete-vs-register so a tombstone cannot race a re-registration; small, adopt with the next E touch |
 | `changeNumberWaitingPeriods` | candidate | NYX analog is a username-change cooldown; only useful if username changes become self-service |
 | `appleDeviceChecks` / DeviceCheck | candidate, needs privacy review | adds a vendor attestation signal; acceptable only as an abuse input, never as identity, and it must not become a stable device id |
@@ -1358,3 +1435,14 @@ worth adopting. Verdicts, not a backlog:
 
 Nothing here is scheduled. H, I, J, and K each need their own design review, and L is
 a decision record so the same candidates are not re-litigated.
+
+### 44.20.1 Decisions fixed without schema
+
+Two of the candidates above are cheap enough to settle now, and both avoid a
+migration; the third is deliberately left open.
+
+| Decision | Shape | Why no column |
+|---|---|---|
+| Delete-vs-register lock (`deletedAccountsLock`) | `pg_advisory_xact_lock(hashtext(usernameHash))` held around the registration transaction and the account-deletion transaction | serializes the two writers on the existing `DeletedAccount.usernameHash` key; a lock table would duplicate it |
+| Username-change cooldown (`changeNumberWaitingPeriods`) | `username:cooldown:<hash>` in Redis with a TTL, checked before a rename | the cooldown is transient; a column would also become a timestamp that needs bucketing |
+| Device attestation (`appleDeviceChecks`) | deferred, no design | it adds a vendor signal; decide only after a privacy review, and never as a stable device id |
