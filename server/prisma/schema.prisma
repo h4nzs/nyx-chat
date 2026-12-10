@@ -360,25 +360,30 @@ model ReceiptBatch {
 
 model UserHiddenConversation {
   id             String       @id @default(uuid())
-  // [T3b TOKEN-FIRST — doc 26.2/26.8.1] Membership/discovery bar = POSES
-  // TOKEN, bukan join userId. `userId` nullable & HANYA untuk routing internal
-  // (relay pesan, push, sweeper) — tidak pernah dipakai untuk discovery.
-  // Trigger #1 upgrade 26.8.1 (token-only endpoints) kini tertutup.
-  // [docs/28 Tier 1.2 — D2] Nilai kolom = routing identity TER-SEAL
-  // (sealAtRest, kunci dari NYX_AT_REST_PEPPER), bukan userId asli. Server tetap
-  // membukanya untuk routing internal (utils/routingIdentity.ts), tetapi dump DB
-  // sendirian tidak memuat daftar keanggotaan.
-  // PENTING: TANPA relasi/FK ke `User` — nilainya ter-seal (bukan id asli),
-  // jadi FK pasti dilanggar (P2003). Pembersihan saat akun dihapus lewat
-  // `purgeSealedUserRows` (lihat utils/routingIdentity.ts).
+  // [T3b TOKEN-FIRST — docs 26.2/26.8.1] Membership and discovery are proven
+  // by the member TOKEN, never by joining `userId`. `userId` is nullable and is
+  // used ONLY for internal routing (relay, push, sweeper) — never for
+  // discovery. Trigger #1 of 26.8.1 (token-only endpoints) is closed.
+  // [docs/28 Tier 1.2 — D2] The column holds the SEALED routing identity
+  // (sealAtRest, key from NYX_AT_REST_PEPPER), not the raw userId. The server
+  // still opens it for internal routing (utils/routingIdentity.ts), but a dump
+  // on its own does not contain a membership list.
+  // IMPORTANT: no relation/FK to `User` — the value is sealed (not a real id),
+  // so an FK would always be violated (P2003). Cleanup on account deletion goes
+  // through `purgeSealedUserRows` (see utils/routingIdentity.ts).
   userId         String?
   conversationId String
-  // [docs/37 §37.3.1] SHA-256 hex token anggota (256-bit, dipegang klien).
-  // Token mentah TIDAK pernah persist — dump DB tidak bisa dipakai untuk ikut
-  // sync/menerima pesan. Epoch + expiry membuat pencabutan tidak bergantung
-  // pada penghapusan baris semata.
+  // [docs/37 §37.3.1] SHA-256 hex of the member token (256-bit, held by the
+  // client). The raw token is never persisted — a dump cannot be replayed to
+  // sync or receive messages. Epoch + expiry make revocation independent of
+  // deleting the row.
   tokenHash      String       @unique
   tokenEpoch     Int          @default(0)
+  // [docs/44 §44.16.3] Opaque per-membership pseudonym: 32 random bytes,
+  // base64url, generated once at creation and never sent to a client. It
+  // replaces `conversationScopedTag(conversationId, userId)` for receipt
+  // batches and view-once sets, so those paths stop needing the account.
+  readerTag      String       @unique
   expiresAt      DateTime
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)

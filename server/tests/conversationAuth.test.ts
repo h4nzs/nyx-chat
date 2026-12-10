@@ -65,6 +65,7 @@ const row: ConversationTokenRow = {
   id: 'membership-1',
   conversationId: 'c1',
   tokenEpoch: EPOCH,
+  readerTag: 'tag-1',
   expiresAt: new Date((NOW + 3600) * 1000),
 };
 
@@ -86,6 +87,7 @@ test('accepts a correctly signed request and returns the membership, not an acco
     membershipId: 'membership-1',
     conversationId: 'c1',
     tokenEpoch: EPOCH,
+    readerTag: 'tag-1',
   });
   assert.deepEqual(calls, [hashGroupToken(TOKEN)]);
 });

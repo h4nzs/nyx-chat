@@ -44,12 +44,19 @@ export interface ConversationAuthContext {
   membershipId: string;
   conversationId: string;
   tokenEpoch: number;
+  /**
+   * Opaque per-membership pseudonym. Routes use it where they used to derive
+   * `conversationScopedTag(conversationId, userId)`, so the request can be
+   * authorised without ever resolving the account.
+   */
+  readerTag: string;
 }
 
 export interface ConversationTokenRow {
   id: string;
   conversationId: string;
   tokenEpoch: number;
+  readerTag: string;
   expiresAt: Date | null;
 }
 
@@ -61,6 +68,7 @@ export interface ConversationTokenDb {
         id: true;
         conversationId: true;
         tokenEpoch: true;
+        readerTag: true;
         expiresAt: true;
       };
     }): Promise<ConversationTokenRow | null>;
@@ -145,7 +153,7 @@ export async function authenticateConversationRequest(
 
   const row = await db.userHiddenConversation.findUnique({
     where: { tokenHash: hashGroupToken(token) },
-    select: { id: true, conversationId: true, tokenEpoch: true, expiresAt: true },
+    select: { id: true, conversationId: true, tokenEpoch: true, readerTag: true, expiresAt: true },
   });
   if (!row) {
     throw new ApiError(401, 'TOKEN_AUTH_REQUIRED: unknown conversation token.');
@@ -157,7 +165,12 @@ export async function authenticateConversationRequest(
     throw new ApiError(403, 'TOKEN_EPOCH_STALE: the token was rotated; refresh membership metadata.');
   }
 
-  return { membershipId: row.id, conversationId: row.conversationId, tokenEpoch: row.tokenEpoch };
+  return {
+    membershipId: row.id,
+    conversationId: row.conversationId,
+    tokenEpoch: row.tokenEpoch,
+    readerTag: row.readerTag,
+  };
 }
 
 /** Reject a token that belongs to a different conversation than the route. */

@@ -53,6 +53,13 @@ export async function resolveRoutingUser(stored: string | null | undefined): Pro
  * Bentuk minimal klien Prisma (metode bergaya `method()`, jadi bivarian →
  * PrismaClient asli tetap assignable lewat cast di call site).
  */
+import { randomBytes } from 'node:crypto';
+
+/** Opaque per-membership pseudonym (docs/44 §44.16.3). Never sent to a client. */
+function newReaderTag(): string {
+  return randomBytes(32).toString('base64url');
+}
+
 export interface MembershipPrisma extends MembershipLookup {
   userHiddenConversation: MembershipLookup['userHiddenConversation'] & {
     update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>;
@@ -62,6 +69,7 @@ export interface MembershipPrisma extends MembershipLookup {
         conversationId: string
         tokenHash: string
         tokenEpoch: number
+        readerTag: string
         expiresAt: Date
       };
     }): Promise<unknown>;
@@ -97,6 +105,7 @@ export interface MembershipBatchPrisma extends MembershipPrisma {
         conversationId: string;
         tokenHash: string;
         tokenEpoch: number;
+        readerTag: string;
         expiresAt: Date;
       }>;
       skipDuplicates?: boolean;
@@ -172,6 +181,7 @@ export async function upsertMembership(
       conversationId: input.conversationId,
       tokenHash,
       tokenEpoch,
+      readerTag: newReaderTag(),
       expiresAt,
     },
   })
@@ -214,7 +224,8 @@ export async function upsertMemberships(
   }
 
   const toCreate: Array<{
-    userId: string; conversationId: string; tokenHash: string; tokenEpoch: number; expiresAt: Date;
+    userId: string; conversationId: string; tokenHash: string; tokenEpoch: number;
+    readerTag: string; expiresAt: Date;
   }> = []
   const extendIds: string[] = []
   const toRotate: Array<{ id: string; tokenHash: string; tokenEpoch: number }> = []
@@ -228,6 +239,7 @@ export async function upsertMemberships(
         conversationId,
         tokenHash: item.tokenHash,
         tokenEpoch: item.tokenEpoch ?? 0,
+        readerTag: newReaderTag(),
         expiresAt,
       })
       continue
