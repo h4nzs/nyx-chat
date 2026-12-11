@@ -6,7 +6,7 @@ import { useConversationStore } from '@store/conversation';
 import { toAbsoluteUrl } from '@utils/url';
 import { Spinner } from './Spinner';
 import { FiAlertTriangle, FiImage, FiRefreshCw, FiDownload } from 'react-icons/fi';
-import { transportClient, } from '@lib/transportClient'; 
+ 
 import { readImageDimensions, type ImageDimensions } from '@lib/imageDimensions';
 import { useTranslation } from 'react-i18next';
 
@@ -24,7 +24,7 @@ export default function LazyImage({
 }: LazyImageProps) {
   const { t } = useTranslation('chat');
   const [decryptionStatus, setDecryptionStatus] = useState<DecryptionStatus>('pending');
-  const [error, setError] = useState<string | null>(null);
+  const [, setError] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   // Ukuran intrinsik dipakai untuk mengunci rasio kotak SEBELUM gambar tampil
   // (atribut width/height + aspect-ratio) → tidak ada CLS saat dekripsi selesai.
@@ -124,7 +124,7 @@ export default function LazyImage({
         const rawFileKey = encryptedFileKey;
         
         // 0. CHECK GLOBAL RAM CACHE (INSTANT)
-        const { getCachedBlobUrl, setCachedBlobUrl } = await import('@utils/blobCache');
+        const { getCachedBlobUrl } = await import('@utils/blobCache');
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
             if (isMounted) {
@@ -200,7 +200,7 @@ export default function LazyImage({
       // JANGAN REVOKE di sini jika sudah masuk cache global!
       // Kita hanya revoke jika proses gagal di tengah jalan dan URL belum dibagikan ke cache.
       if (objectUrl && !hasDecryptedSuccessfully.current) {
-          try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+          try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
   // ✅ OPTIMASI 3: Bersihkan dependency array

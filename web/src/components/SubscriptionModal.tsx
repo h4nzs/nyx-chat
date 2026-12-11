@@ -4,7 +4,7 @@ import { api } from '@lib/api';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@store/auth';
 import { FiStar, FiShield, FiZap, FiUsers, FiFile, FiLock } from 'react-icons/fi';
-import { useTranslation, Trans } from 'react-i18next';
+import {useTranslation} from 'react-i18next';
 // [2026-10-27] Kegagalan ini 4xx (401/403/429) — tampilkan kalimat yang bisa
 // ditindaklanjuti, bukan kode mesin atau teks Inggris hardcoded.
 import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText';

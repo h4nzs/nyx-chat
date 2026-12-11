@@ -56,10 +56,6 @@ const UserProfile = memo(function UserProfile() {
     );
   }, [logout, confirmLogout, t]);
 
-  const handleLockVault = useCallback(() => {
-    window.location.reload();
-  }, []);
-
   if (!user) return null;
 
   return (
@@ -444,8 +440,7 @@ export default function ChatList() {
     unblockUser: state.unblockUser
   })));
 
-  const { showConfirm, openProfileModal } = useModalStore(useShallow(state => ({
-    showConfirm: state.showConfirm,
+  const { openProfileModal } = useModalStore(useShallow(state => ({
     openProfileModal: state.openProfileModal,
   })));
 

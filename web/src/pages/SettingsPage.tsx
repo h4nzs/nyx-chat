@@ -12,11 +12,11 @@ import { usePushNotifications } from '@hooks/usePushNotifications';
 import { useThemeStore, ACCENT_COLORS, AccentColor } from '@store/theme';
 import { 
   FiChevronRight, FiEdit2, FiHeart, FiCoffee, FiFlag, FiLogOut, 
-  FiShield, FiSmartphone, FiKey, FiActivity, FiMoon, FiSun, FiBell, FiHelpCircle, FiArrowLeft, FiLock,
+  FiShield, FiSmartphone, FiKey, FiActivity, FiMoon, FiSun, FiHelpCircle, FiArrowLeft, FiLock,
   FiDatabase, FiCpu, FiZap, FiAlertTriangle, FiInfo, FiChevronDown, FiStar,
   FiPackage
 } from 'react-icons/fi';
-import { startRegistration } from '@simplewebauthn/browser';
+
 import { IoFingerPrint } from 'react-icons/io5';
 import ReportBugModal from '../components/ReportBugModal';
 import BackupRestoreModal from '../components/BackupRestoreModal';
@@ -128,8 +128,8 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   // Menambahkan namespace 'auth' agar bisa mengakses label untuk keamanan
   const { t, i18n } = useTranslation(['settings', 'common', 'auth']);
-  const { user, updateProfile, updateAvatar, sendReadReceipts, setReadReceipts, logout, emergencyLogout, setUser } = useAuthStore(useShallow(s => ({
-    user: s.user, updateProfile: s.updateProfile, updateAvatar: s.updateAvatar, sendReadReceipts: s.sendReadReceipts, setReadReceipts: s.setReadReceipts, logout: s.logout, emergencyLogout: s.emergencyLogout, setUser: s.setUser
+  const { user, updateProfile, updateAvatar, sendReadReceipts, setReadReceipts, setUser } = useAuthStore(useShallow(s => ({
+    user: s.user, updateProfile: s.updateProfile, updateAvatar: s.updateAvatar, sendReadReceipts: s.sendReadReceipts, setReadReceipts: s.setReadReceipts, setUser: s.setUser
   })));
   const profile = useUserProfile(user);
   const { theme, toggleTheme, accent, setAccent } = useThemeStore(useShallow(s => ({
@@ -436,7 +436,7 @@ export default function SettingsPage() {
           const { api } = await import('@lib/api');
           try {
             await api('/api/sessions', { method: 'DELETE' }); 
-          } catch (e) {
+          } catch {
             console.warn("Failed to clear secondary sessions, proceeding to current session logout.");
           }
           await api('/api/auth/logout', { method: 'POST' }); 
@@ -900,7 +900,7 @@ export default function SettingsPage() {
                         await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ autoDestructDays: days }) });
                         useAuthStore.getState().bootstrap(true);
                         toast.success(t('common:actions.saved'));
-                     } catch (err) { toast.error(t('common:errors.network')); }
+                     } catch { toast.error(t('common:errors.network')); }
                    }}
                    className="bg-bg-main border border-text-secondary/10 rounded-lg px-4 py-2 text-sm text-text-primary focus:ring-accent flex-1 outline-none"
                  >

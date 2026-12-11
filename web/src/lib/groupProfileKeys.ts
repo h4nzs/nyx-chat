@@ -58,8 +58,7 @@ function getDecryptedRoster(conversationId: string): ReturnType<typeof parseGrou
  * lewat metadata, tanpa kanal tambahan.
  */
 export async function mergeMyProfileKeyIntoRoster(
-  members: Array<{ userId: string; role: string; joinedAtGeneration: number; profileKey?: string }> ,
-  conversationId: string,
+  members: Array<{ userId: string; role: string; joinedAtGeneration: number; profileKey?: string }>,
 ): Promise<void> {
   try {
     const myId = await require_auth_id();

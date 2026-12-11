@@ -143,7 +143,7 @@ On PR and push to `main`:
 | `build` | fast gate `scripts/check-wasm-artifacts.sh` + `scripts/check-vendor.sh` → Go build/vet/test `server/kt-query` **from vendor** → frozen-lockfile install → prism generate → `pnpm run build` |
 | `wasm` | [R1] REBUILD `packages/spqr-wasm` and `packages/keytrans-wasm-v2` (local fork) then compare hash with `packages/wasm-artifacts.json` (`scripts/wasm-repro-build.sh --verify`) — binary sent to browser must be able to prove its origin |
 | `unit` | `pnpm run test` + `test:coverage` — all test servers (`node:test` + `tsx`) and web (vitest), with per-glob coverage floor (`docs/11` §11.1d); on the PR, `scripts/check-changed-lines.mjs` reports a new untested line (non-blocking). Deliberately without numbers in this document: the calculations change with each additional test, and the stale numbers here are misleading |
-| `lint` | **BLOCKING** — `pnpm run lint` = `oxlint src` per package (ESLint removed 2026-10-15). Zero findings for rule level `error` + category `correctness`; `no-unused-vars` accidentally `warn` |
+| `lint` | **BLOCKING** — `pnpm run lint` = `oxlint src` per package, plus `e2e`/`scripts` in web and `tests`/`scripts` in server (ESLint removed 2026-10-15). Zero findings for rule level `error` + category `correctness`; since 2026-12-11 `no-unused-vars` is `error` too, so the run must end with 0 warnings |
 | `alerts` | `SKIP_LIVE=1 scripts/drill-alerts.sh` — 4-layer Prometheus rules drill (§10.12); rules referencing undeclared metrics are rejected here |
 | `dr-oracle` | [WS-G(6)] `tools/dr-oracle` (Go, second implementation without libsodium): vet/test + gate drift vector committed + test NYX↔oracle & two-way interop |
 | `audit` | `pnpm audit --prod` |

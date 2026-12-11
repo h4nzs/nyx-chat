@@ -1,5 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
-import type { Message, Conversation, Participant } from "@store/conversation";
+import {memo, useEffect, useRef} from "react";
+import type {Message, Participant} from "@store/conversation";
 import { useAuthStore } from "@store/auth";
 import { useMessageInputStore } from "@store/messageInput";
 import { transportClient, } from '@lib/transportClient';
@@ -90,11 +90,10 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
   const setReplyingTo = useMessageInputStore(state => state.setReplyingTo);
   const setEditingMessage = useMessageInputStore(state => state.setEditingMessage);
   const showConfirm = useModalStore(state => state.showConfirm);
-  const { selectedMessageIds, toggleMessageSelection, removeMessage, addOptimisticMessage, sendReaction, removeLocalReaction } = useMessageStore(useShallow(s => ({
+  const { selectedMessageIds, toggleMessageSelection, removeMessage, sendReaction, removeLocalReaction } = useMessageStore(useShallow(s => ({
       selectedMessageIds: s.selectedMessageIds,
       toggleMessageSelection: s.toggleMessageSelection,
       removeMessage: s.removeMessage,
-      addOptimisticMessage: s.addOptimisticMessage,
       sendReaction: s.sendReaction,
       removeLocalReaction: s.removeLocalReaction
   })));

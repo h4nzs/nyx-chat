@@ -109,7 +109,7 @@ test('purgeUserObjects menghapus objek dalam batch ≤1000 lalu baris ledger', a
     folder: 'attachments',
   }));
   rows.push({ ownerTag: await routingIdentity('u-other'), objectKey: 'attachments/foreign', folder: 'attachments' });
-  const { db, order } = makeDb(rows);
+  const { db } = makeDb(rows);
   const batches: string[][] = [];
   const callOrder: string[] = [];
 

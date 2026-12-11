@@ -1,13 +1,13 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-import type { UserId, ConversationId, MessageId, MessageSendPayload, SystemMessagePayload, GroupKeyDistributionPayload, SystemKeyRequestPayload } from '@nyx/shared';
+import type {UserId, ConversationId, MessageSendPayload, SystemMessagePayload} from '@nyx/shared';
 import { asUserId, asConversationId, asMessageId, getParticipantUserId } from '@nyx/shared';
 import { createWithEqualityFn } from "zustand/traditional";
 const uuidv4 = () => crypto.randomUUID();
-import { api, authFetch, ApiError } from "@lib/api"; 
+import {api, ApiError} from "@lib/api"; 
 import { conversationFetch, fetchConversationMetadata } from "@lib/conversationAuth";
-import { transportClient, emitSessionKeyRequest, emitGroupKeyDistribution } from '@lib/transportClient';
+import {transportClient, emitGroupKeyDistribution} from '@lib/transportClient';
 // [docs/35 Fase 3] Jitter/batching kirim pada mode Maximum (client-local).
 import { applyMaximumSendDelay } from '@lib/sendTiming';
 // [docs/44 A] Receipts are encrypted batches; arrival = DELIVERED, never READ.
@@ -18,21 +18,13 @@ import { apiErrorTranslator, formatApiErrorCode, formatApiErrorOr } from '@lib/a
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice';
 import { 
   encryptMessage, 
-  decryptMessage, 
   encryptFile, 
   ensureGroupSession,
-  establishSessionFromPreKeyBundle, 
-  getMyPqIdentityKeyB64, 
-  deriveSessionKeyAsRecipient,
-  storeRatchetStateSecurely,
-  retrieveRatchetStateSecurely,
   getPseudonymMap,
-  getMyPseudonym,
   resolvePseudonymToUserId,
   // [docs/28 Tier 4] hydrate pseudonym agar senderPseudonym tidak kosong
   // (dulu kosong → server menyimpan userId asli di Message.senderId).
   ensureMyPseudonym,
-  PreKeyBundle 
 } from "@utils/crypto";
 import toast from "react-hot-toast";
 import { useAuthStore } from "./auth";
@@ -41,9 +33,9 @@ import type { User, Message, MessageReceipt, Participant } from '@nyx/shared';
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland';
 import { useConversationStore } from "./conversation";
 import { addToQueue, getQueueItems, removeFromQueue, updateQueueAttempt } from "@lib/offlineQueueDb";
-import { useConnectionStore } from "./connection";
+
 import { useKeychainStore } from "./keychain";
-import { getSodium } from "@lib/sodiumInitializer";
+
 import { shadowVault, saveStoryKey } from "../lib/shadowVaultDb";
 
 import { useProfileStore, type DecryptedProfile } from './profile';
@@ -52,7 +44,7 @@ import { useProfileStore, type DecryptedProfile } from './profile';
 import { decryptMessageObject, evaluateControlMessage, createRepliedToForStoryReply } from '../lib/messagePipeline';
 export { decryptMessageObject } from '../lib/messagePipeline';
 
-import { isReactionPayload, isEditPayload, isSilentPayload, isStoryReplyPayload, isSystemMessagePayload, isFileMetadata, isPlainObject } from '@utils/typeGuards';
+import {isReactionPayload, isEditPayload, isSilentPayload, isStoryReplyPayload, isPlainObject} from '@utils/typeGuards';
 import { generateTempId as generateTempIdSafe } from '@utils/tempId';
 import { compareMessagesByOrder, olderPageCursor } from '@utils/messageOrder';
 import { coverTargetAllowed } from '@lib/coverTraffic';
@@ -835,7 +827,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         const ciphertextB64 = sodium.to_base64(ciphertext, sodium.base64_variants.URLSAFE_NO_PADDING);
         const payload = { header, ciphertext: ciphertextB64 };
         
-        const socket = (await import('../lib/transportClient')).transportClient;
         transportClient.sendEvent('burner:reply', { roomId: conversationId, ciphertext: JSON.stringify(payload) });
         
         // Update local status to SENT
@@ -1075,7 +1066,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const profileKey = await import('@lib/keychainDb').then(m => m.getProfileKey(user.id));
             let parsedObj: Record<string, unknown> | null = null;
             if (contentToEncrypt.trim().startsWith('{')) {
-                try { const _parsedObj = JSON.parse(contentToEncrypt); parsedObj = isPlainObject(_parsedObj) ? _parsedObj : null; } catch (e) {}
+                try { const _parsedObj = JSON.parse(contentToEncrypt); parsedObj = isPlainObject(_parsedObj) ? _parsedObj : null; } catch {}
             }
 
             const myUser = useAuthStore.getState().user;
@@ -1179,7 +1170,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                     } else {
                         pushBody = '📖 Replied to your story';
                     }
-                } catch (e) {
+                } catch {
                     pushBody = '📖 Replied to your story';
                 }
             } else if (data.fileUrl || data.fileName) {
@@ -1407,7 +1398,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                         realFileKey = meta.key;
                     }
                 }
-            } catch (e) {}
+            } catch {}
 
             let finalContent = existingMsg !== undefined ? existingMsg.content : res.msg!.content;
             
@@ -1664,7 +1655,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                         realFileKey = meta.key;
                     }
                 }
-            } catch (e) {}
+            } catch {}
 
             let finalContent = existingMsg !== undefined ? existingMsg.content : res.msg!.content;
             
@@ -2022,7 +2013,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                                   });
                                   success = true;
                                   break; // Kunci valid untuk device ini
-                              } catch (e) {
+                              } catch {
                                   // Abaikan jika device salah
                               }
                           }
@@ -2288,9 +2279,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
 
         // 5. UPDATE UI
-      const visibleMessages = enrichedMessages.filter(
-        m => m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST'
-      );
         // [PAGINATION] Backfill bisa jauh melebihi window RAM (4×250). Simpan
         // SEMUA ke vault lokal, tampilkan hanya window terbaru di RAM — pesan
         // lebih lama tetap bisa di-scroll dari IndexedDB oleh loadPreviousMessages.

@@ -4,12 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import { toAbsoluteUrl } from '@utils/url';
 import { authFetch } from '@lib/api';
 import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText';
-import type { User } from '@store/auth';
 import { Spinner } from './Spinner';
 import SafetyNumberModal from './SafetyNumberModal';
 import { useConversationStore } from '@store/conversation';
 import { useAuthStore } from '@store/auth';
-import { useVerificationStore, computeFingerprint } from '@store/verification';
+import {useVerificationStore} from '@store/verification';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AnimatedTabs } from './ui/AnimatedTabs';
 import { useUserProfile } from '@hooks/useUserProfile';
@@ -115,7 +114,6 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
   const [activeTab, setActiveTab] = useState('details');
 
   const activeConversation = conversations.find(c => c.id === activeId);
-  const isPqDr = activeConversation?.encryptionMode === 'SPQR';
 
   const tabs = [
     { id: 'details', label: t('modals:user_info.tabs.details') },

@@ -57,7 +57,7 @@ test.describe('Group sync anonim (Privacy Pass)', () => {
     try {
       await registerUser(admin, 'PP Admin', `pp_admin_${run}`);
       await registerUser(member, 'PP Member', `pp_member_${run}`);
-      const [adminId, memberId] = await Promise.all([currentUserId(admin), currentUserId(member)]);
+      const [_adminId, memberId] = await Promise.all([currentUserId(admin), currentUserId(member)]);
 
       const adminToken = randomBytes(32).toString('base64url');
       const adminSecretHash = createHash('sha256').update(adminToken).digest('hex');

@@ -65,49 +65,6 @@ async function waitForCapabilities(page: Page, timeoutMs = 30000): Promise<strin
   return [];
 }
 
-/**
- * Amplop pesan percakapan pertama dari server, urut lama → baru (endpoint
- * mengembalikan `items` menaik), jadi elemen terakhir = pesan terbaru.
- * Pesan SYSTEM / tanpa `dr` dilewati.
- */
-async function readEnvelope(page: Page): Promise<WireHeader[]> {
-  return (await page.evaluate(async () => {
-    // @ts-ignore — path absolut Vite dev server (runtime-only)
-    const { useConversationStore } = await import('/src/store/conversation.ts');
-    const conversations = useConversationStore.getState().conversations as { id: string }[];
-    const conversation = conversations[0];
-    if (!conversation) return [];
-
-    // @ts-ignore — path absolut Vite dev server (runtime-only)
-    const { conversationFetch } = await import('/src/lib/conversationAuth.ts');
-    const payload = await conversationFetch(
-      conversation.id,
-      `/api/messages/${conversation.id}?limit=100`,
-    ).catch(() => null);
-    if (!payload) return [];
-    const list = Array.isArray(payload) ? payload : ((payload as { items?: unknown[] }).items ?? []);
-
-    return list.flatMap((message) => {
-      const content = (message as { content?: unknown }).content;
-      if (typeof content !== 'string') return [];
-      try {
-        const parsed = JSON.parse(content) as { dr?: { v?: unknown; kemPk?: unknown; b?: unknown } };
-        const dr = parsed.dr;
-        if (!dr) return [];
-        return [
-          {
-            v: dr.v ?? null,
-            hasKemPk: typeof dr.kemPk === 'string',
-            hasBraidFrames: Array.isArray(dr.b),
-          },
-        ];
-      } catch {
-        return [];
-      }
-    });
-  })) as WireHeader[];
-}
-
 test.describe('Ratchet v2 (braid SPQR)', () => {
   test.setTimeout(300000);
 

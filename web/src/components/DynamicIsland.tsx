@@ -2,17 +2,15 @@ import DefaultAvatar from "@/components/ui/DefaultAvatar";
 import { useState } from 'react';
 import { toAbsoluteUrl } from '@utils/url';
 import { useNavigate } from 'react-router-dom';
-import { useConversationStore } from '@store/conversation';
 import { motion, AnimatePresence } from 'framer-motion';
 import useDynamicIslandStore, { Activity, NotificationActivity, UploadActivity, UpsellActivity } from '@store/dynamicIsland';
-import { FiFile, FiX, FiMessageSquare, FiUploadCloud, FiStar } from 'react-icons/fi';
+import {FiX, FiMessageSquare, FiUploadCloud, FiStar} from 'react-icons/fi';
 import { useUserProfile } from '@hooks/useUserProfile';
 import { useTranslation } from 'react-i18next';
 import SubscriptionModal from './SubscriptionModal';
 
 const NotificationView = ({ activity }: { activity: NotificationActivity }) => {
   const { t } = useTranslation(['common']);
-  const openConversation = useConversationStore(state => state.openConversation);
   const removeActivity = useDynamicIslandStore(state => state.removeActivity);
   const navigate = useNavigate();
   const profile = useUserProfile(activity.sender as { id: string; encryptedProfile?: string | null });

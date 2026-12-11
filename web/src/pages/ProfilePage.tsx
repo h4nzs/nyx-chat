@@ -1,16 +1,16 @@
-import { useState, useRef, ChangeEvent, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useAuthStore, type User } from '@store/auth';
+import {useAuthStore} from '@store/auth';
 import { useShallow } from 'zustand/react/shallow';
 import { authFetch } from '@lib/api';
 import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText';
 import { toAbsoluteUrl } from '@utils/url';
-import { FiEdit2, FiShield, FiCpu, FiGlobe, FiActivity, FiKey, FiCheck, FiArrowLeft } from 'react-icons/fi';
+import {FiEdit2, FiShield, FiCpu, FiGlobe, FiActivity, FiKey, FiArrowLeft} from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 
 import { useUserProfile } from '@hooks/useUserProfile';
-import type { UserId, ProfileUser } from '@nyx/shared';
+import type {ProfileUser} from '@nyx/shared';
 import { asUserId } from '@nyx/shared';
 import DefaultAvatar from '@/components/ui/DefaultAvatar';
 
@@ -20,18 +20,16 @@ export default function ProfilePage() {
   const userId = rawUserId ? asUserId(rawUserId) : undefined;
   
   const navigate = useNavigate();
-  const { user: me, updateProfile, updateAvatar } = useAuthStore(useShallow(s => ({
-    user: s.user, updateProfile: s.updateProfile, updateAvatar: s.updateAvatar
+  const { user: me } = useAuthStore(useShallow(s => ({
+    user: s.user
   })));
   
   const [profileUser, setProfileUser] = useState<ProfileUser | null>(null);
   const profile = useUserProfile(profileUser);
   const [name, setName] = useState('');
   const [bio, setBio] = useState('');
-  const [isEditing, setIsEditing] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isEditing] = useState(false);
   const [isFetching, setIsFetching] = useState(true);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isMe = me?.id === userId;
 
@@ -88,15 +86,6 @@ export default function ProfilePage() {
       icon: FiActivity 
     },
   ];
-
-  const handleSave = async () => {
-    setIsEditing(false);
-    toast(t('common:profile.editing_notice'), { icon: 'ℹ️' });
-  };
-
-  const handleAvatarUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    // Editing moved to Settings
-  };
 
   if (isFetching) return <div className="h-full flex items-center justify-center bg-bg-main"><div className="animate-spin rounded-full h-8 w-8 border-t-2 border-accent"></div></div>;
   if (!profileUser) return <div className="h-full flex items-center justify-center bg-bg-main text-text-secondary">{t('common:profile.user_not_found')}</div>;

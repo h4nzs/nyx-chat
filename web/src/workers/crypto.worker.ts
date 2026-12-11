@@ -114,13 +114,6 @@ async function ensureSodiumReady() {
   isReady = true;
 }
 
-// --- BINARY HANDSHAKE HELPERS ---
-
-const HANDSHAKE_MAGIC = 0x4E; // 'N'
-const HANDSHAKE_VERSION = 0x01;
-const X_WING_CT_SIZE = 1120;
-const X25519_PK_SIZE = 32;
-
 // --- TRAFFIC COVER PADDING ---
 // Fixed size for encrypted blobs to prevent size analysis.
 // Standard size: 8KB. Larger messages will be padded to the next 8KB block.
@@ -134,93 +127,11 @@ function padBuffer(buf: Uint8Array, blockSize: number): Uint8Array {
     return padded;
 }
 
-function unpadBuffer(buf: Uint8Array, blockSize: number): Uint8Array {
+function unpadBuffer(buf: Uint8Array, _blockSize: number): Uint8Array {
     let i = buf.length - 1;
     while (i >= 0 && buf[i] === 0) i--;
     if (i < 0 || buf[i] !== 0x80) return buf;
     return buf.slice(0, i);
-}
-
-function serializeHandshake(
-    ephemeralPublicKey: Uint8Array,
-    ctId: Uint8Array,
-    ctSpk: Uint8Array,
-    ctOtpk?: Uint8Array
-): Uint8Array {
-    const hasOtpk = !!ctOtpk;
-    const flags = hasOtpk ? 0x01 : 0x00;
-    
-    const size = 4 + X25519_PK_SIZE + (X_WING_CT_SIZE * 2) + (hasOtpk ? X_WING_CT_SIZE : 0);
-    const buffer = new Uint8Array(size);
-    const view = new DataView(buffer.buffer);
-    
-    // Header (4 bytes)
-    view.setUint8(0, HANDSHAKE_MAGIC);
-    view.setUint8(1, HANDSHAKE_VERSION);
-    view.setUint8(2, flags);
-    view.setUint8(3, 0x00); // Reserved
-    
-    let offset = 4;
-    
-    // Ephemeral Key (32 bytes)
-    buffer.set(ephemeralPublicKey, offset);
-    offset += X25519_PK_SIZE;
-    
-    // CT_ID (1120 bytes)
-    buffer.set(ctId, offset);
-    offset += X_WING_CT_SIZE;
-    
-    // CT_SPK (1120 bytes)
-    buffer.set(ctSpk, offset);
-    offset += X_WING_CT_SIZE;
-    
-    // CT_OTPK (1120 bytes - optional)
-    if (ctOtpk) {
-        buffer.set(ctOtpk, offset);
-    }
-    
-    return buffer;
-}
-
-function deserializeHandshake(buffer: Uint8Array): {
-    ephemeralPublicKey: Uint8Array,
-    ctId: Uint8Array,
-    ctSpk: Uint8Array,
-    ctOtpk?: Uint8Array
-} {
-    if (buffer.length < 4 + X25519_PK_SIZE + (X_WING_CT_SIZE * 2)) {
-        throw new Error("Invalid handshake buffer: too short");
-    }
-    
-    const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-    const magic = view.getUint8(0);
-    const version = view.getUint8(1);
-    const flags = view.getUint8(2);
-    
-    if (magic !== HANDSHAKE_MAGIC) throw new Error("Invalid handshake magic byte");
-    if (version !== HANDSHAKE_VERSION) throw new Error("Unsupported handshake version");
-    
-    const hasOtpk = (flags & 0x01) !== 0;
-    
-    let offset = 4;
-    const ephemeralPublicKey = buffer.slice(offset, offset + X25519_PK_SIZE);
-    offset += X25519_PK_SIZE;
-    
-    const ctId = buffer.slice(offset, offset + X_WING_CT_SIZE);
-    offset += X_WING_CT_SIZE;
-    
-    const ctSpk = buffer.slice(offset, offset + X_WING_CT_SIZE);
-    offset += X_WING_CT_SIZE;
-    
-    let ctOtpk: Uint8Array | undefined = undefined;
-    if (hasOtpk) {
-        if (buffer.length < offset + X_WING_CT_SIZE) {
-            throw new Error("Invalid handshake buffer: missing OTPK ciphertext");
-        }
-        ctOtpk = buffer.slice(offset, offset + X_WING_CT_SIZE);
-    }
-    
-    return { ephemeralPublicKey, ctId, ctSpk, ctOtpk };
 }
 
 // --- INTERNAL HELPER FUNCTIONS FOR CORE CRYPTO LOGIC ---
@@ -417,13 +328,13 @@ async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: s
       let salt: Uint8Array;
       try {
         salt = sodium.from_base64(saltStr, sodium.base64_variants[B64_VARIANT]);
-      } catch (e) {
+      } catch {
         try {
           salt = sodium.from_base64(saltStr, sodium.base64_variants.ORIGINAL);
-        } catch (e2) {
+        } catch {
           try {
             salt = sodium.from_base64(saltStr, sodium.base64_variants.URLSAFE);
-          } catch (e3) {
+          } catch {
             return { success: false, reason: 'decryption_failed' };
           }
         }
@@ -462,7 +373,7 @@ async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: s
           if (!str) return undefined;
           try {
               return sodium.from_base64(str, b64_v);
-          } catch (e) {
+          } catch {
               return sodium.from_base64(str, b64_fallback);
           }
       };

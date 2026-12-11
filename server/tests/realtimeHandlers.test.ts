@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TransportOpCode } from '@nyx/shared';
 import { handleKeySync, handleWebRtcRelay, type RealtimeContext } from '../src/network/realtimeHandlers.js';
-import { env } from '../src/config.js';
 import { broadcastToUsers, pubClient } from '../src/network/redisBridge.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

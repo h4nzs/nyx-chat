@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { FiKey, FiShield, FiRefreshCw, FiChevronLeft, FiAlertTriangle } from 'react-icons/fi';
+import {FiKey, FiShield, FiChevronLeft, FiAlertTriangle} from 'react-icons/fi';
 import { useState } from 'react';
 import { useAuthStore, setupAndUploadPreKeyBundle } from '@store/auth';
 import { useShallow } from 'zustand/react/shallow';
@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import { Spinner } from '@components/Spinner';
 import { useModalStore } from '@store/modal';
 import RecoveryPhraseModal from '@components/RecoveryPhraseModal';
-import { api } from '@lib/api';
+
 import { getRecoveryPhrase, generateNewKeys } from '@lib/crypto-worker-proxy';
 import { getEncryptedKeys, saveEncryptedKeys } from '@lib/keyStorage';
 import { useTranslation, Trans } from 'react-i18next';
@@ -17,9 +17,6 @@ import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 export default function KeyManagementPage() {
   // Tambahkan 'auth' untuk meminjam pesan error kriptografi
   const { t } = useTranslation(['settings', 'common', 'auth']);
-  const { logout } = useAuthStore(useShallow(state => ({ 
-    logout: state.logout,
-  })));
   const [isProcessing, setIsProcessing] = useState(false);
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
   const [recoveryPhrase, setRecoveryPhrase] = useState('');
@@ -82,11 +79,7 @@ export default function KeyManagementPage() {
             }
 
             // 2. Generate New Keys
-            const {
-              encryptedPrivateKeys,
-              pqEncryptionPublicKeyB64,
-              signingPublicKeyV2B64,
-            } = await generateNewKeys(password);
+            const { encryptedPrivateKeys } = await generateNewKeys(password);
             
             // 3. Save the new keys locally
             await saveEncryptedKeys(encryptedPrivateKeys);

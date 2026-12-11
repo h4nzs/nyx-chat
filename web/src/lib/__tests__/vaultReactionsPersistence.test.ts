@@ -79,7 +79,7 @@ function makeMessagesTable() {
     },
     where: (selector: string) => ({
       equals: (arg: unknown) => queried(selected(selector, arg)),
-      between: (lower: unknown, upper: unknown) => queried(selected(selector, lower)),
+      between: (lower: unknown, _upper: unknown) => queried(selected(selector, lower)),
     }),
   };
 }

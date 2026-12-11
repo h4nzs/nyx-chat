@@ -1,10 +1,8 @@
 import { createClient, type RedisClientType } from 'redis';
 import { prisma } from '../lib/prisma.js';
 import { redisClient } from '../lib/redis.js';
-import { getSodium } from '../lib/sodium.js';
-import { toRawServerMessage } from '../utils/mappers.js';
 import { sanitizeForLog } from '../utils/logger.js';
-import { safeEqualStrings } from '../utils/validate.js';
+
 import { TransportOpCode } from '@nyx/shared';
 import { createCheckRateLimit, DEVICE_CACHE_INVALIDATE_CHANNEL } from '../utils/redisResilience.js';
 import { deviceInstallationTag, pepperedIdentifier } from '../utils/atRestSecrets.js';
@@ -14,7 +12,6 @@ import { identityKey, identityTag, sealIdentity } from '../utils/redisIdentity.j
 // [AUDIT 2026-12-06] Klaim frame per perangkat: semua worker menerima salinan
 // channel `nyx:upstream:*` yang sama, jadi tanpa klaim satu frame dikerjakan N kali.
 import { claimUpstreamFrame, releaseUpstreamOwner, startUpstreamLiveness } from './upstreamOwnership.js';
-import type { ServerToClientEvents, ClientToServerEvents, RawServerMessage, KeyRequestPayload, KeyFulfillmentPayload, GroupKeyRequestPayload, DistributeKeysPayload, PushSubscribePayload } from '@nyx/shared';
 import { handleKeySync, handleWebRtcRelay, type RealtimeContext } from './realtimeHandlers.js';
 // [docs/30 WS-G] Metrik event-only: label hanya enum pendek (opcode/reason),
 // tidak pernah userId/deviceId — penjaganya ada di utils/metrics.ts.
@@ -243,7 +240,7 @@ export async function isActiveDeviceAllowedWith(
   let active: string | null;
   try {
     active = await readActiveDevice(identityKey('active_device', userId));
-  } catch (e) {
+  } catch {
     console.warn(
       '[Security] Active-device lookup gagal — menolak perangkat (fail-closed, tanpa cache):',
       identityTag(userId)
@@ -268,7 +265,7 @@ async function handleUpstreamMessage(userId: string, deviceId: string, opCode: n
 
   try {
     payload = JSON.parse(payloadStr) as Record<string, unknown>;
-  } catch (e) {
+  } catch {
     payload = { raw: payloadStr };
   }
 

@@ -78,7 +78,7 @@ function buildSlots(): Uint8Array {
 }
 
 test('vektor XOR-PIR menghasilkan jawaban dan record yang sama dengan fixture', () => {
-  const { slotCount, recordBytes, shareHex, q2Hex, candidates } = fixture;
+  const { slotCount, recordBytes, shareHex, q2Hex } = fixture;
   const slots = buildSlots();
 
   const a1 = answer(slots, slotCount, recordBytes, hexToBytes(shareHex));

@@ -23,7 +23,7 @@ import type { RetrievedKeys } from "@lib/crypto-worker-proxy";
 import { workerMlDsaSign } from "@lib/crypto-worker-proxy";
 import { getBrowserFingerprint } from "@utils/fingerprint";
 import { checkAndRefillOneTimePreKeys, resetOneTimePreKeys } from "@utils/crypto";
-import type { UserId, User, SubscriptionTier } from '@nyx/shared';
+import type {User, SubscriptionTier} from '@nyx/shared';
 import { executeLocalWipe } from "@lib/nukeProtocol";
 import i18n from '../i18n';
 // [2026-10-27] Error 4xx dari server berbentuk kode mesin (`RATE_LIMITED`,
@@ -335,7 +335,7 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
               privateKeysCache = result.keys;
               return result.keys;
             }
-          } catch (e) {}
+          } catch {}
         }
 
         // Fallback: Prompt user for password manually

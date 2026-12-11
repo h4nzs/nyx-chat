@@ -5,7 +5,6 @@ import { useNavigate } from 'react-router-dom';
 import { toAbsoluteUrl } from '@utils/url';
 import { authFetch } from '@lib/api';
 import { apiErrorTranslator, formatApiError, formatApiErrorOr } from '@lib/apiErrorText';
-import type { User } from '@store/auth';
 import { Spinner } from './Spinner';
 import toast from 'react-hot-toast';
 
@@ -29,13 +28,7 @@ export default function UserInfoModal() {
   const { isProfileModalOpen, profileUserId, closeProfileModal } = useModalStore(useShallow(s => ({
     isProfileModalOpen: s.isProfileModalOpen, profileUserId: s.profileUserId, closeProfileModal: s.closeProfileModal
   })));
-  const { activeId, conversations } = useConversationStore(useShallow(s => ({ 
-    activeId: s.activeId, 
-    conversations: s.conversations
-  })));
-  
-  const activeConversation = conversations.find(c => c.id === activeId);
-  const isPqDr = activeConversation?.encryptionMode === 'SPQR';
+  const activeId = useConversationStore(s => s.activeId);
 
   const { verifiedStatus, setVerified } = useVerificationStore(useShallow(s => ({ verifiedStatus: s.verifiedStatus, setVerified: s.setVerified })));
   const onlineUsers = usePresenceStore(s => s.onlineUsers);

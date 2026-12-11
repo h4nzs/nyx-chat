@@ -38,7 +38,6 @@
  * dedupe server — urutan id tidak dipakai untuk sorting di mana pun.
  */
 
-const TEMP_ID_EPOCH_BITS = 32; // detik sejak Unix epoch
 const TEMP_ID_COUNTER_BITS = 12; // 4096 pesan per detik per tab
 const TEMP_ID_RANDOM_BITS = 9; // 512 slot per detik antar-tab
 

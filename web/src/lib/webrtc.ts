@@ -88,7 +88,7 @@ export const getNetworkQuality = async (): Promise<'Good' | 'Fair' | 'Poor'> => 
         });
         if (rtt > 0.5) return 'Poor';
         if (rtt > 0.2) return 'Fair';
-      } catch (e) {}
+      } catch {}
   }
   return 'Good';
 };
@@ -324,7 +324,7 @@ export const initWebRTCListeners = () => {
     try {
         const decoded = new TextDecoder().decode(rawPayload);
         rawJson = JSON.parse(decoded);
-    } catch (e) {
+    } catch {
         console.error("Failed to decode and parse webrtc signal payload");
         return;
     }

@@ -85,10 +85,7 @@ vi.mock('react-hot-toast', () => ({
   default: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
 }))
 
-// keyStorage harus TERLIHAT di-import oleh komponen agar mock tervalidasi —
-// namun kontraknya adalah fungsi-fungsi tsb TIDAK PERNAH dipanggil.
 import PasswordPromptModal from '../PasswordPromptModal'
-import * as keyStorage from '@lib/keyStorage'
 
 describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
   beforeEach(() => {

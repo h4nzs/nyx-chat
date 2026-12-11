@@ -18,12 +18,8 @@ import { resolveChaffProfile } from './chaff';
 import { useAuthStore } from '../store/auth';
 
 import type { 
-  RawServerMessage, 
-  Message, 
   User, 
   Conversation,
-  ConversationId,
-  UserId,
   SubscriptionTier
 } from '@nyx/shared';
 
@@ -618,7 +614,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
            if (json && json.event) {
               this.emit(json.event, json.data);
            }
-        } catch (e) {}
+        } catch {}
         break;
     }
   }
@@ -729,7 +725,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
           p.resolve(json.data);
           this.pendingAcks.delete(json.msgId);
        }
-     } catch (e) {}
+     } catch {}
   }
 
   // --- WebSocket fallback helpers ---
@@ -977,7 +973,7 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
         const msgId = crypto.randomUUID();
         this.pendingAcks.set(msgId, {
           resolve: (val) => callback(null, val),
-          reject: (err) => callback(new Error('timeout'), null),
+          reject: () => callback(new Error('timeout'), null),
           startedAt: performance.now(),
           timeoutId: setTimeout(() => {
              this.pendingAcks.delete(msgId);

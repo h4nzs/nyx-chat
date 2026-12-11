@@ -494,7 +494,6 @@ const intermediateDer = readFixture('intermediate-ca.der');
 const rootCaDer = readFixture('root-ca.der');
 const aikKey = crypto.createPrivateKey(readFileSync(new URL('leaf-aik.key.pem', FIXTURE_DIR)));
 const chainedKey = crypto.createPrivateKey(readFileSync(new URL('leaf-chained.key.pem', FIXTURE_DIR)));
-const plainLeafKey = crypto.createPrivateKey(readFileSync(new URL('leaf-plain.key.pem', FIXTURE_DIR)));
 const ROOT_FINGERPRINT = new crypto.X509Certificate(Buffer.from(rootCaDer)).fingerprint256;
 
 /** Attestation `packed` sungguhan: tanda tangan ECDSA oleh kunci leaf. */

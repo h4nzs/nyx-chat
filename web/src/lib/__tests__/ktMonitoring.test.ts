@@ -75,7 +75,7 @@ const {
   saveKtState,
   startKtMonitorLoop,
 } = await import('../ktMonitoring');
-const { KT_MODE_CONTACT_MONITORING, instantiateKeyTransparencyVerifier } = await import('../keyTransparencyV2');
+const { instantiateKeyTransparencyVerifier } = await import('../keyTransparencyV2');
 type KtConfig = import('../keyTransparencyV2').KtConfig;
 
 // Sejak log KT v1 dipensiunkan (`docs/38`), fixture jalur produksi memakai

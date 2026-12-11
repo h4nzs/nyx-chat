@@ -33,8 +33,6 @@ import { dirname, join } from 'node:path';
 import { KT_VALUE_V2_BYTES, parseKtValueBytes } from '@nyx/shared';
 
 import {
-  KT_KEY_VERSION_RECOVERY,
-  KT_KEY_VERSION_REGISTRATION,
   KT_USERNAME_HASH_PREFIX,
   buildKtLogEntry,
   clearKtDedupeForTests,

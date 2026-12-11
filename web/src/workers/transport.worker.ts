@@ -11,7 +11,6 @@ let transport: WebTransport | null = null;
 // DISCONNECTED global, sehingga main thread menganggap koneksi AKTIF putus lalu
 // retry instan dan akhirnya memaksa WSS padahal jaringan sehat.
 let connectionGeneration = 0;
-let controlStream: WebTransportBidirectionalStream | null = null;
 let controlWriter: WritableStreamDefaultWriter<Uint8Array> | null = null;
 let datagramWriter: WritableStreamDefaultWriter<Uint8Array> | null = null;
 
@@ -206,7 +205,6 @@ async function initWebTransport(url: string, token: string, certificateHash?: st
     // Auth stream
     const stream = await wt.createBidirectionalStream();
     if (!isCurrent()) { abandon(); return; }
-    controlStream = stream;
     controlWriter = stream.writable.getWriter();
     datagramWriter = wt.datagrams.writable.getWriter();
     
@@ -379,7 +377,7 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
       // disconnect koneksi baru.
       if (transport) {
         connectionGeneration++;
-        try { transport.close(); } catch (e) {}
+        try { transport.close(); } catch {}
         transport = null;
       }
       await initWebTransport(data.url, data.token, data.certificateHash, data.deviceIdentity);
@@ -395,7 +393,7 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
         if (transport) {
           stopChaffing();
           if (datagramWriter) {
-            try { datagramWriter.releaseLock(); } catch (e) {}
+            try { datagramWriter.releaseLock(); } catch {}
             datagramWriter = null;
           }
           transport.close();

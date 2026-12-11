@@ -84,7 +84,6 @@ import {
 const ID_HASH_A = 'A'.repeat(43)
 const ID_HASH_B = 'B'.repeat(43)
 const SLOT_A = 'nyx_kt_identifier:user-A'
-const SLOT_B = 'nyx_kt_identifier:user-B'
 
 const asUser = (id: string) => { fakeAuthState.user = { id } }
 

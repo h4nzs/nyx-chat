@@ -6,10 +6,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { useModalStore } from "../store/modal";
 import AuthForm from "../components/AuthForm";
 import { IoFingerPrint } from "react-icons/io5";
-import { startAuthentication, platformAuthenticatorIsAvailable } from '@simplewebauthn/browser';
+import {platformAuthenticatorIsAvailable} from '@simplewebauthn/browser';
 import { api } from "@lib/api";
 import { retrievePrivateKeys, restoreFromPhrase, hashUsername } from "@lib/crypto-worker-proxy";
-import { getEncryptedKeys, saveEncryptedKeys, saveDeviceAutoUnlockKey, setDeviceAutoUnlockReady, checkPanicPassword } from "@lib/keyStorage";
+import {getEncryptedKeys, checkPanicPassword} from "@lib/keyStorage";
 import { unlockWithBiometric, removeBioVaultEntry } from "@lib/biometricUnlock";
 import { executeLocalWipe } from "@lib/nukeProtocol";
 import { loginNoticeFromSearch } from "@lib/loginNotice";
@@ -18,8 +18,6 @@ import { FiLock, FiKey, FiShield, FiSmartphone, FiUpload, FiCpu } from "react-ic
 import SEO from '../components/SEO';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import ModalBase from '../components/ui/ModalBase';
-
-import i18n from '../i18n';
 
 // [docs/31 §31.6c] Jalur restore berkas `.nyxbak` untuk perangkat pengganti.
 // Modal ini dulu hanya ada di Settings (butuh sesi + kunci terpulihkan), jadi
@@ -248,7 +246,7 @@ export default function Login() {
                             } else {
                             toast.error(t('auth:messages.decrypt_failed'));
                             }
-                            } catch (e) {
+                            } catch {
                                 toast.error(t('auth:errors.decrypt_failed_unknown'));
                             }
                             });
@@ -330,7 +328,7 @@ export default function Login() {
                 } else {
                     toast.error(t('auth:messages.decrypt_failed'));
                 }
-            } catch (e) {
+            } catch {
                 toast.error(t('auth:messages.decrypt_failed'));
             }
          });

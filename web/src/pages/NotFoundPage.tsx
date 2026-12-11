@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { FiHome, FiAlertCircle } from 'react-icons/fi';
+import {FiHome} from 'react-icons/fi';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 

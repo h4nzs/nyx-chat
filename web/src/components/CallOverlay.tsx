@@ -83,7 +83,7 @@ export default function CallOverlay() {
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [networkQuality, setNetworkQuality] = useState<'Good' | 'Fair' | 'Poor'>('Good');
-  const [isSpeakerphone, setIsSpeakerphone] = useState(true);
+  const [isSpeakerphone] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const originalVideoTrackRef = useRef<MediaStreamTrack | null>(null);

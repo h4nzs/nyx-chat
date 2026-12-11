@@ -2,10 +2,9 @@ import { z } from 'zod';
 import { 
   MinimalUserSchema, 
   IncomingMessageSchema, 
-  MinimalConversationSchema,
-  RawServerMessageSchema
+  MinimalConversationSchema
 } from './schemas.js';
-import type { UserId, ConversationId, MessageId, StoryId, Pseudonym } from './brands.js';
+import type { UserId, ConversationId, MessageId, StoryId } from './brands.js';
 
 // 1. Ekspor Branded Types
 export type { UserId, ConversationId, MessageId, StoryId };

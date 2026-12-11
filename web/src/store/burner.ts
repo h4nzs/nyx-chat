@@ -361,8 +361,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           ciphertext: ciphertextB64
         };
 
-        const socket = transportClient;
-        
         const currentUser = useAuthStore.getState().user;
         const storedHostId = get().hostUserId;
         let isHost = false;
@@ -415,7 +413,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
                   fileData = extractBurnerFileData(data);
                 }
               }
-            } catch (e) {}
+            } catch {}
 
             const msg: BurnerMessage = {
               id: Date.now().toString(),

@@ -65,7 +65,6 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
         return res.status(409).json({ error: 'ACCOUNT_DELETION_IN_PROGRESS' });
     }
 
-    const allowedFolders = ['avatars', 'attachments', 'groups'] as const
     const targetFolder: UploadFolder =
       folder === 'avatars' || folder === 'attachments' || folder === 'groups' ? folder : 'misc'
 

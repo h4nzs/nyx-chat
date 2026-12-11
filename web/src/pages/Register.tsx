@@ -13,7 +13,7 @@ import { captureAndLog } from '@utils/feedback';
 // [2026-10-27] Verifikasi WebAuthn bisa ditolak server dengan 4xx berkode.
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 import { FiShield, FiSkipForward, FiCpu, FiZap } from "react-icons/fi";
-import { IoFingerPrint } from "react-icons/io5";
+
 import SEO from '../components/SEO';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import { Spinner } from "@components/Spinner";

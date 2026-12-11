@@ -21,7 +21,7 @@ import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { ApiError } from '../utils/errors.js'
 import { sanitizeForLog } from '../utils/logger.js'
-import { asUserId, SEARCH_OPRF_SUITE, type UserId } from '@nyx/shared'
+import {SEARCH_OPRF_SUITE, type UserId} from '@nyx/shared'
 import { AuthJwtPayload } from '../types/auth.js';
 import {
   identifierLookupCandidates,
@@ -522,7 +522,7 @@ router.post('/me/logout', async (req, res, next) => {
         if (payload.jti) {
           await prisma.refreshToken.deleteMany({ where: { jti: payload.jti } });
         }
-      } catch (e) {
+      } catch {
         // Token invalid or expired, just proceed
       }
     }

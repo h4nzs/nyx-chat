@@ -49,9 +49,6 @@ interface Props {
 // ✅ OPTIMASI: Hapus 'participants' dari props jika tidak digunakan
 function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }: Props) {
   const { t } = useTranslation('chat');
-  // Ambil ID saja secara statis untuk menghindari re-render berlebih
-  const myId = useAuthStore.getState().user?.id; 
-  
   const privacyCloak = useSettingsStore(s => s.privacyCloak);
   const [timeLeft, setTimeLeft] = useState<string | null>(null);
   const [isTextExpanded, setIsTextExpanded] = useState(false);

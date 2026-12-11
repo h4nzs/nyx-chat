@@ -37,8 +37,8 @@ const MarkdownMessage: React.FC<MarkdownMessageProps> = ({ content, isOwn = fals
         remarkPlugins={[remarkGfm, remarkHtmlToText]}
         rehypePlugins={[rehypeSanitize]}
         components={{
-          code({ className, children, ...props }: React.HTMLProps<HTMLElement> & {inline?: boolean}) {
-            const { inline, ...rest } = props;
+          code({ className: _className, children, ...props }: React.HTMLProps<HTMLElement> & {inline?: boolean}) {
+            const { inline: _inline, ...rest } = props;
             return (
               <code className="bg-secondary/50 px-1 py-0.5 rounded text-sm font-mono" {...rest}>
                 {children}
@@ -52,7 +52,7 @@ const MarkdownMessage: React.FC<MarkdownMessageProps> = ({ content, isOwn = fals
               </pre>
             );
           },
-          a({ node, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
+          a({ node: _node, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
             const safeHref = href?.startsWith('http://') || href?.startsWith('https://') || href?.startsWith('mailto:') 
               ? href 
               : '#';

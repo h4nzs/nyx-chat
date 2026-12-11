@@ -7,7 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { getParticipantUserId } from '@nyx/shared';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useOrientation } from '@hooks/useOrientation';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import ConnectionStatusBanner from '@components/ConnectionStatusBanner';
 import { FiMessageSquare } from 'react-icons/fi';
 import { asConversationId } from '@nyx/shared';
@@ -22,7 +22,6 @@ export default function Chat() {
   const { t } = useTranslation('chat');
   const { conversationId: rawConversationId } = useParams<{ conversationId: string }>();
   const conversationId = rawConversationId ? asConversationId(rawConversationId) : undefined;
-  const navigate = useNavigate();
 
   // ✅ OPTIMASI ZUSTAND: Kita HAPUS pengambilan `conversations` utuh dari sini
   const {

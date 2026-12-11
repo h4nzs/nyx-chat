@@ -123,20 +123,20 @@ function main(): void {
     };
 
     // Leaf ber-EKU AIK TPM: bentuk yang dipakai attestation `tpm` (dan `packed` TPM).
-    const aik = makeCert(
+    makeCert(
       work,
       { name: 'leaf-aik', cn: 'NYX Test AIK', ou: 'Authenticator Attestation', eku: TPM_AIK_EKU_OID },
       issuer
     );
 
     // Leaf yang ditandatangani intermediate — dipakai test jalur 3 tingkat.
-    const chained = makeCert(
+    makeCert(
       work,
       { name: 'leaf-chained', cn: 'NYX Test Chained Leaf', ou: 'Authenticator Attestation', eku: TPM_AIK_EKU_OID },
       intermediateIssuer
     );
     // Leaf tanpa EKU: dipakai test negatif "fmt tpm tanpa EKU AIK".
-    const plain = makeCert(
+    makeCert(
       work,
       { name: 'leaf-plain', cn: 'NYX Test Plain', ou: 'Authenticator Attestation' },
       issuer

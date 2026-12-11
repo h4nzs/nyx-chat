@@ -19,7 +19,7 @@
 // Bila environment memang punya WT sehat (stack simulasi, project `chrome`),
 // fallback tidak bisa dipicu dari dalam tes; tes ini skip dengan alasan
 // tertulis, dan `transport.spec.ts` yang mengambil alih di sana.
-import { test, expect } from '@playwright/test';
+import {test} from '@playwright/test';
 import {
   registerUser,
   openDirectChatWith,

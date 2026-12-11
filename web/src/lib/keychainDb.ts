@@ -1,4 +1,3 @@
-import { isPlainObject } from '@utils/typeGuards';
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
@@ -17,7 +16,6 @@ import { pickChainState } from './groupEra';
 import { asConversationId, asUserId } from '@nyx/shared';
 import type { ConversationId, UserId } from '@nyx/shared';
 import type { KeyStore } from './storage/types';
-import { createKeyStore } from './storage/keyStore';
 
 // ============================================================
 // [docs/43 §43.11.6 B2/B3] Keychain bertipe di KeyStore SQLite/OPFS.
@@ -869,7 +867,7 @@ export async function getSkippedKey(headerKey: string): Promise<Uint8Array | nul
   return (await keys.get(`${KEY_PREFIX.skipped}${headerKey}`)) ?? null;
 }
 
-export async function deleteSkippedKey(headerKey: string): Promise<void> {
+export async function deleteSkippedKey(_headerKey: string): Promise<void> {
   // [INVARIANT 2:1 — 2026-10-02] NO-OP dijadwalkan: kunci skipped TIDAK lagi
   // dihapus setelah dipakai (sekali pakai = bug "reload kedua gagal").
   // Fungsi dipertahankan agar pemanggil lama tidak rusak; pembersihan oleh

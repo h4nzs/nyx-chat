@@ -1,6 +1,5 @@
-import type { DoubleRatchetState, ConversationId, UserId, Pseudonym, GroupMemberEntry } from '@nyx/shared';
+import type {DoubleRatchetState, ConversationId, UserId, GroupMemberEntry} from '@nyx/shared';
 import {
-  asPseudonym,
   getParticipantUserId,
   parseGroupEnvelope,
   packGroupEnvelope,
@@ -12,17 +11,14 @@ import { buildRotatedGroupMetadata, type RotationSourceMetadata } from '@lib/gro
 // [T1] Helper pseudonym ada di module ringan (testable tanpa graph worker);
 // di-import + di-re-export agar pemakaian lama tetap jalan.
 import {
-  generateGroupPseudonym,
   generatePseudonymMap,
   getPseudonymMap,
-  getMyPseudonym,
   // [docs/28 Tier 4] hydrate pseudonym dulu supaya jalur kirim tidak jatuh ke userId.
   ensureMyPseudonym,
   resolveSenderIdentityForGroup,
   requireGroupSenderIdentity,
   resolvePseudonymToUserId,
   getDeliveryTokenMap,
-  getMyDeliveryToken,
   getMyAdminToken,
 } from '@lib/groupPseudonyms';
 export {
@@ -87,14 +83,12 @@ import {
   storeGroupKey,
   getGroupKey,
   storeOneTimePreKey,
-  getOneTimePreKey,
   deleteOneTimePreKey,
   getLastOtpkId,
   storeRatchetSession,
   getRatchetSession,
   storeSkippedKey,
   getSkippedKey,
-  deleteSkippedKey,
   storeMessageKey,
   getMessageKey,
   getGroupSenderState,
@@ -129,9 +123,7 @@ export async function deleteConversationKeychain(conversationId: string): Promis
 import { 
   emitSessionKeyFulfillment, 
   emitSessionKeyRequest, 
-  emitGroupKeyDistribution, 
   emitGroupKeyRequest, 
-  emitGroupKeyFulfillment 
 } from '@lib/transportClient';
 import type { Participant } from '@store/conversation';
 import { openSealedForDevice, sealForDevice } from '@lib/pqBoxSeal';
@@ -188,7 +180,7 @@ export async function encryptGroupMetadata(
   if ((metadata.v === 3) && Array.isArray(metadata.members) && metadata.members.length > 0) {
     // merge mutasi in-place — inject SEBELUM JSON.stringify payload metadata.
     const { mergeMyProfileKeyIntoRoster } = await import('@lib/groupProfileKeys');
-    await mergeMyProfileKeyIntoRoster(metadata.members, conversationId).catch(() => {});
+    await mergeMyProfileKeyIntoRoster(metadata.members).catch(() => {});
   }
   // Ensure we have a valid session before encrypting metadata
   const conversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);
@@ -1179,8 +1171,7 @@ export async function ensureGroupSession(
           const myPqKeys = await useAuthStore.getState().getPqEncryptionKeyPair();
           const testPt = sodium.from_string('roundtrip_test_payload');
           const testCt = await sealForDevice(testPt, myPqKeys.publicKey);
-          const testDec = await openSealedForDevice(testCt, myPqKeys.privateKey);
-          const testDecStr = sodium.to_string(testDec);
+          await openSealedForDevice(testCt, myPqKeys.privateKey);
       } catch (rtErr) {
           console.error("Self round-trip FAILED with exception:", rtErr);
       }
@@ -1600,10 +1591,10 @@ export async function handleGroupKeyDistribution(
       let encryptedKeyBytes: Uint8Array;
       try {
           encryptedKeyBytes = sodium.from_base64(encryptedKey, sodium.base64_variants.URLSAFE_NO_PADDING);
-      } catch (err1) {
+      } catch {
           try {
               encryptedKeyBytes = sodium.from_base64(encryptedKey, sodium.base64_variants.ORIGINAL);
-          } catch (err2) {
+          } catch {
               encryptedKeyBytes = sodium.from_base64(encryptedKey, sodium.base64_variants.URLSAFE);
           }
       }
@@ -2388,7 +2379,7 @@ async function doDecryptMessage(
   isGroup: boolean,
   sessionId: string | null | undefined,
   messageId?: string,
-  options: { persistState?: boolean } = {}
+  _options: { persistState?: boolean } = {}
 ): Promise<DecryptResult> {
   if (!cipher) return { status: 'success', value: '' };
 

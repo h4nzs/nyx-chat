@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useCommandPaletteStore, Command } from '@store/commandPalette';
 import { useShallow } from 'zustand/react/shallow';
-import { FiSearch, FiTerminal, FiChevronRight } from 'react-icons/fi';
+import {FiTerminal, FiChevronRight} from 'react-icons/fi';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import FullScreenDialog from './ui/FullScreenDialog';

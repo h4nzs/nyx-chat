@@ -17,7 +17,6 @@ import { getSodium } from '../sodiumInitializer';
 
 async function pqOnlyGuestRootKey(hostPqPk: Uint8Array) {
   const sodium = await getSodium();
-  const pqKeypair = sodium.crypto_kem_xwing_keypair();
   const pqResult = sodium.crypto_kem_xwing_enc(hostPqPk);
   // pqOnly: combinedSecret = pqResult.sharedSecret (tanpa classicalShared).
   const combined = new Uint8Array(pqResult.sharedSecret.length);

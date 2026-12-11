@@ -30,7 +30,7 @@
     "test:e2e:snapshot": "node e2e/write-required-snapshot.mjs",
     "test:a11y": "playwright test --config playwright.a11y.config.ts --project=chromium",
     "test:quarantine": "node e2e/verify-required-tests.mjs --self-test",
-    "lint": "oxlint src",
+    "lint": "oxlint src e2e scripts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "bench:backup": "NYX_BENCH=1 vitest run src/lib/__tests__/backupBench.test.ts",

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest'
+import {describe, it, expect, vi, beforeEach} from 'vitest'
 
 // silentRefresh lives inside the auth zustand store, which statically imports a
 // large graph (transportClient, message, keyStorage, crypto, nukeProtocol, i18n,

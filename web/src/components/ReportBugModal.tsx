@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '@lib/api';
 import toast from 'react-hot-toast';
-import { FiAlertCircle, FiX, FiCheck } from 'react-icons/fi';
+import {FiAlertCircle, FiCheck} from 'react-icons/fi';
 import ModalBase from './ui/ModalBase';
 import { useTranslation } from 'react-i18next';
 // [2026-10-27] Laporan ditolak 400/429 — tampilkan sebabnya, bukan toast generik.

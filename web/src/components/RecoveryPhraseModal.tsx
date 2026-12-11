@@ -42,7 +42,7 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
     try {
       await navigator.clipboard.writeText(phrase);
       toast.success(t('modals:recovery.copy_success'));
-    } catch (err) {
+    } catch {
       toast.error(t('modals:recovery.copy_fail'));
     }
   };
@@ -193,7 +193,7 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
       </div>
 
       <div className="flex flex-wrap gap-2 justify-center mb-8">
-        {verificationWords.map((item, index) => (
+        {verificationWords.map((item) => (
           <button
             key={item.originalIndex}
             onClick={() => handleWordClick(item)}

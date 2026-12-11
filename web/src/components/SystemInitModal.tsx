@@ -64,7 +64,7 @@ export default function SystemInitModal() {
     try {
       const nPerm = await Notification.requestPermission();
       setNotifStatus(nPerm === 'granted' ? 'granted' : 'denied');
-    } catch (e) {
+    } catch {
       setNotifStatus('denied');
     }
 
@@ -75,7 +75,7 @@ export default function SystemInitModal() {
       // IMPORTANT: Stop tracks immediately. We only want the permission.
       stream.getTracks().forEach(track => track.stop());
       setMediaStatus('granted');
-    } catch (e) {
+    } catch {
       setMediaStatus('denied');
     }
 

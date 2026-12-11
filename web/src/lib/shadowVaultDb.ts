@@ -52,10 +52,6 @@ import {
   ensureOrderFields,
   hasIndexableOrder,
   openOrderInstant,
-  orderBucketOf,
-  pickOlderPage,
-  previousOrderBucket,
-  resolveOrderInstants,
 } from './localOrderKey';
 
 // Satu backend pesan: SQLite. Kegagalan dibiarkan naik ke pemanggil; tidak ada
@@ -826,7 +822,6 @@ class NyxShadowVaultProxy {
    */
   async getMessagesForExport(): Promise<Message[]> {
     try {
-      const sqliteRows = await readAllSqliteMessages();
       const rows = await readAllSqliteMessages();
       const now = Date.now();
       const messages: Message[] = [];

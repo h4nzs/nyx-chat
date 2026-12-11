@@ -316,7 +316,7 @@ router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySche
 // OPAQUE MAILBOX: Member management is handled P2P by clients via encrypted messages.
 // These endpoints now just broadcast the intent to the room.
 
-router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }), async (req, res, next) => {
+router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }), async (req, res) => {
   const { id: conversationId } = req.params as { id: string };
   const { userIds, deliveryTokens } = req.body as {
     userIds: string[];
@@ -382,7 +382,7 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
   res.status(201).json([]);
 });
 
-router.delete('/:id/participants/:userId', zodValidate({ body: removeParticipantBodySchema }), async (req, res, next) => {
+router.delete('/:id/participants/:userId', zodValidate({ body: removeParticipantBodySchema }), async (req, res) => {
   const { id: conversationId, userId } = req.params as { id: string; userId: string };
 
   // [docs/30 WS-G(4)] Kick = pencabutan akses, bukan sekadar mutasi anggota:
@@ -423,7 +423,7 @@ router.delete('/:id/participants/:userId', zodValidate({ body: removeParticipant
   res.json({ authSecret: rotated.token, epoch: rotated.epoch, expiresAt: rotated.expiresAt.toISOString() });
 });
 
-router.delete('/:id/leave', async (req, res, next) => {
+router.delete('/:id/leave', async (req, res) => {
   const { id: conversationId } = req.params;
   const userId = req.user!.id;
 
@@ -500,7 +500,7 @@ router.delete('/:id', async (req, res, next) => {
 })
 
 // PIN conversation (Handled locally in Opaque Mailbox)
-router.post('/:id/pin', async (req, res, next) => {
+router.post('/:id/pin', async (req, res) => {
     res.json({ isPinned: true }); 
 })
 

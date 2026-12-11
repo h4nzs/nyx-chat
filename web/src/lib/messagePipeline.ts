@@ -34,7 +34,6 @@ export async function resolveCanonicalProfileIdentity(conversationId: string, ra
 }
 import {
   decryptMessage,
-  getMyPqIdentityKeyB64,
   deriveSessionKeyAsRecipient,
   storeRatchetStateSecurely,
   retrieveRatchetStateSecurely

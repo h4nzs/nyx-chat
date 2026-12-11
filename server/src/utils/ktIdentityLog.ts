@@ -38,7 +38,6 @@ import { incCounter, KT_WRITES } from './metrics.js';
 import { dayBucket } from './temporalBucket.js';
 import { identifierLookupCandidates } from './atRestSecrets.js';
 import {
-  KT_KEY_VERSION_REGISTRATION,
   KT_KEY_VERSION_ROTATION,
   publishKeyTransparencyEntry,
   type KtCommitResult,

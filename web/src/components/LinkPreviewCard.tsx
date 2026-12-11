@@ -67,7 +67,7 @@ const LinkPreviewCard = ({ preview }: LinkPreviewProps) => {
         } else {
           if (isMounted) setHasError(true);
         }
-      } catch (e) {
+      } catch {
         console.error('Failed to proxy image request.');
         if (isMounted) setHasError(true);
       } finally {

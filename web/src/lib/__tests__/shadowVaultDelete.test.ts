@@ -17,30 +17,6 @@ const fakeConversations = new Map<string, { id: string }>()
 
 // Fake in-memory tables cukup untuk memverifikasi perilaku deleteConversation:
 // pesan, state kripto, dan — yang menjadi regresi — baris `conversations`.
-const db = {
-  messages: {
-    where: () => ({
-      equals: (value: string) => ({
-        delete: async () => {
-          for (const [id, row] of fakeMessages) {
-            if (row.conversationId === value) fakeMessages.delete(id)
-          }
-        },
-      }),
-    }),
-  },
-  conversations: {
-    get: async (id: string) => fakeConversations.get(id),
-    put: async (row: { id: string }) => { fakeConversations.set(row.id, row) },
-    delete: async (id: string) => { fakeConversations.delete(id) },
-    toArray: async () => [...fakeConversations.values()],
-    bulkPut: async (rows: Array<{ id: string }>) => {
-      for (const row of rows) fakeConversations.set(row.id, row)
-    },
-    clear: async () => { fakeConversations.clear() },
-  },
-}
-
 vi.mock('@lib/storage/sqliteMessages', async () => {
   const { memoryMessageModule } = await import('./helpers/memoryMessageModule');
   return {

@@ -2,20 +2,20 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 import { createWithEqualityFn } from "zustand/traditional";
-import { api, authFetch } from "@lib/api";
-import { transportClient, emitSessionKeyRequest, fireGhostSync, emitGroupKeyDistribution, emitMetadataUpdated } from '@lib/transportClient';
+import {authFetch} from "@lib/api";
+import {transportClient, emitSessionKeyRequest, fireGhostSync, emitMetadataUpdated} from '@lib/transportClient';
 // NOTE: useMessageStore & decryptMessageObject di-import DINAMIS di dalam aksi
 // untuk memutus circular dependency (message.ts ⇄ conversation.ts).
 import { useVerificationStore } from './verification';
 import { useAuthStore, User } from './auth';
-import { asConversationId, asMessageId } from '@nyx/shared';
-import type { ConversationId, UserId, MessageId, MessageReceipt, RawServerMessage, Message, Participant, ConversationUi as Conversation, GroupMemberEntry } from '@nyx/shared';
+
+import type {ConversationId, MessageReceipt, RawServerMessage, Message, Participant, ConversationUi as Conversation, GroupMemberEntry} from '@nyx/shared';
 import { asUserId, parseGroupMembers, getParticipantUserId } from '@nyx/shared';
 // Removed all crypto imports
 import toast from 'react-hot-toast';
 import { captureAndLog } from '@utils/feedback';
 
-import { encryptGroupMetadata, decryptGroupMetadata, forceRotateGroupSenderKey, generatePseudonymMap, getPseudonymMap } from "@utils/crypto";
+import {encryptGroupMetadata, decryptGroupMetadata, generatePseudonymMap, getPseudonymMap} from "@utils/crypto";
 import { generateDeliveryToken, findPseudonymInMap } from '@lib/groupPseudonyms';
 // [docs/28 Tier 2 — B1/B3] perbandingan "pesan mana yang terbaru" harus
 // sejalan dengan urutan tampilan (seq; pending = paling baru) — createdAt server
@@ -501,8 +501,6 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       // at-rest) ke store — agar guard UI & header X-Admin-Token hidup setelah
       // reload. Fire-and-forget: gagal = token di-receive ulang via distribusi.
       import('@lib/groupPseudonyms').then(({ hydrateMyAdminTokens }) => hydrateMyAdminTokens()).catch(() => {});
-
-      const socket = transportClient;
 
     } catch (error) {
       console.error("Failed to load conversations", error);

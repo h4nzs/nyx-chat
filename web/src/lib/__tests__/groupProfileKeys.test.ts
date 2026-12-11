@@ -94,7 +94,7 @@ describe('mergeMyProfileKeyIntoRoster (penulis metadata)', () => {
     it('menyuntik kunci MILIK SENDIRI ke entri roster-nya (bukan orang lain)', async () => {
         profileKeys.set('me-user', 'k-me');
         const members = ROSTER.map(m => ({ ...m }));
-        await mergeMyProfileKeyIntoRoster(members, 'conv1');
+        await mergeMyProfileKeyIntoRoster(members);
         expect(members.find(m => m.userId === 'me-user')!.profileKey).toBe('k-me');
         expect(members.find(m => m.userId === 'peer-a')!.profileKey).toBeUndefined();
         expect(members.find(m => m.userId === 'peer-b')!.profileKey).toBeUndefined();
@@ -102,7 +102,7 @@ describe('mergeMyProfileKeyIntoRoster (penulis metadata)', () => {
 
     it('tanpa kunci di keychain → roster tetap polos (tanpa error)', async () => {
         const members = ROSTER.map(m => ({ ...m }));
-        await mergeMyProfileKeyIntoRoster(members, 'conv1');
+        await mergeMyProfileKeyIntoRoster(members);
         expect(members.every(m => m.profileKey === undefined)).toBe(true);
     });
 });

@@ -32,7 +32,7 @@ class WorkerMock {
     this.url = stringUrl;
     this.onmessage = null;
   }
-  postMessage(msg: unknown) {
+  postMessage(_msg: unknown) {
     // Mock worker behavior or just ignore
   }
   terminate() {}

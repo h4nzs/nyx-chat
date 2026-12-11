@@ -1,7 +1,7 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-import { transportClient, emitSessionKeyRequest } from './transportClient';
+import {transportClient} from './transportClient';
 import { useMessageStore } from '../store/message';
 import { useConversationStore } from '../store/conversation';
 import { useAuthStore } from '../store/auth';
@@ -22,7 +22,6 @@ let syncInProgress = false;
 // Berbeda dengan syncRetryTimer (polling conversations kosong), timer ini
 // menangani kasus conversations SUDAH ada tapi loadMessagesForConversation gagal.
 let syncFailureRetryTimer: ReturnType<typeof setTimeout> | null = null;
-let unsubConversation: (() => void) | null = null;
 
 // ONE-shot delayed retry for the offline sync poll. If the conversations list
 // hasn't loaded after the normal 8×500ms polling window (e.g. during a reconnect
@@ -144,7 +143,7 @@ export function initSocketListeners() {
   isInitialized = true;
 
   // Register Zustand subscription ONCE (no leak on reconnect)
-  unsubConversation = useConversationStore.subscribe((state, prevState) => {
+  useConversationStore.subscribe((state, prevState) => {
     if (!syncCompleted && state.conversations.length > 0 && prevState.conversations.length === 0) {
       doSyncMessages();
     }

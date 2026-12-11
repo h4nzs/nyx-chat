@@ -261,13 +261,14 @@ jobs:
         run: cargo test --locked --manifest-path tools/hpke-xwing-vector/Cargo.toml
 
   lint:
-    # [2026-10-11, diperbarui 2026-10-14] Lint BLOCKING lewat oxlint (Rust; tidak
-    # terikat versi TS). Rule level error = kelas bug/keamanan (no-eval,
-    # no-new-func, no-async-promise-executor, no-unsafe-negation, dll) dan harus 0.
-    # Kategori `correctness` **sudah `error`** (gate M7 `docs/30` §30.15 terpenuhi:
-    # `correctness` bersih, 0 error). Sisa temuan adalah `no-unused-vars` yang
-    # sengaja tetap `warn` (193) dan dibersihkan bertahap; jangan naikkan rule itu
-    # ke error sebelum angkanya 0, atau CI jadi merah terus dan diabaikan.
+    # [2026-10-11, updated 2026-10-14 and 2026-12-11] Lint is BLOCKING through
+    # oxlint (Rust; not tied to the TS version). `error`-level rules are the
+    # bug/security class (no-eval, no-new-func, no-async-promise-executor,
+    # no-unsafe-negation, ...) and must stay at 0. The `correctness` category is
+    # `error` as well (gate M7 `docs/30` §30.15 met: clean, 0 errors). Since
+    # 2026-12-11 `no-unused-vars` is `error` too and its count is 0 in every
+    # package (tests and e2e included); this job requires 0 warnings AND 0
+    # errors — never lower a rule level to make it pass.
     name: Lint (oxlint — rule error blocking)
     runs-on: ubuntu-latest
     timeout-minutes: 5

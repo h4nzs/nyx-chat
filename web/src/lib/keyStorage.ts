@@ -358,7 +358,7 @@ export const saveDeviceAutoUnlockKey = async (key: string) => {
       .then(m => m.shadowVault.migrateAtRestSealing())
       .then(() => migrateLegacyPanicRecord())
       .catch(e => console.warn('[KeyStorage] At-rest migration failed:', e));
-  } catch (error) {
+  } catch {
     console.error('Failed to save device auto unlock key');
     throw new Error('Storage failure');
   }
@@ -379,7 +379,7 @@ export const getDeviceAutoUnlockKey = async (): Promise<string | undefined> => {
     }
 
     return resolveStoredAutoUnlockKey(stored);
-  } catch (error) {
+  } catch {
     console.error('Failed to retrieve device auto unlock key');
     return undefined;
   }

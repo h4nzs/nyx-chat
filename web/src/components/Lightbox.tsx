@@ -167,7 +167,7 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
       isMounted = false;
       // JANGAN REVOKE di sini jika sudah masuk cache global!
       if (objectUrl && !hasDecryptedSuccessfully.current) {
-          try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+          try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
   }, [message, lastKeychainUpdate, t]);

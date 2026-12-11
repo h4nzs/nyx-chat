@@ -3,10 +3,10 @@ import { useLocation } from 'react-router-dom';
 import { useBurnerStore, ensureBurnerTransport } from '../store/burner';
 import { useAuthStore } from '../store/auth';
 import { useTranslation } from 'react-i18next';
-import { transportClient, connectSocket } from '../lib/transportClient';
+import {transportClient} from '../lib/transportClient';
 import { FiPaperclip, FiSend } from 'react-icons/fi';
 import MessageBubble from '../components/MessageBubble';
-import type { Message, User } from '@nyx/shared';
+import type {Message} from '@nyx/shared';
 import { api } from '../lib/api';
 import { prepareMediaForUpload } from '@lib/mediaUpload';
 import { scrollBehavior } from '@lib/motion';
@@ -16,7 +16,7 @@ import clsx from 'clsx';
 export default function BurnerChat() {
   const { t } = useTranslation(['chat', 'errors']);
   const location = useLocation();
-  const { error, messages, isInitialized, initializeFromHash, sendMessage, activeSessions, hostUserId } = useBurnerStore();
+  const { error, messages, isInitialized, initializeFromHash, sendMessage, hostUserId } = useBurnerStore();
   const currentUser = useAuthStore(state => state.user);
   
   const [inputText, setInputText] = useState('');

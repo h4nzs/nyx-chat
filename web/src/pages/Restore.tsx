@@ -120,7 +120,7 @@ export default function RestorePage() {
               setAccessToken(res.accessToken);
               try {
                 await bootstrap(true); // Force fetch user profile
-              } catch (err) {
+              } catch {
                 toast.error(t('auth:restore.error_generic'));
                 return;
               }

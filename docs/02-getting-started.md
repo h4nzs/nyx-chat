@@ -68,7 +68,7 @@ pnpm --filter nyx-web exec playwright test --project=chromium   # E2E (needs sta
 
 ## 2.5 Toolchain quirks
 
-- **Lint = oxlint** (Rust; not tied to TypeScript version), the only linter in the repo. ESLint completely removed 2026-10-15 (config + devDependency + directive) because `typescript-eslint` rejected TS 7.0 — do not revive. Run `pnpm run lint`; rule level `error` and category `correctness` **blocking** (must be 0 findings), the remaining `no-unused-vars` is deliberately `warn`. Suppress directive: `// oxlint-disable-next-line <rule>` directly above the targeted line of code.
+- **Lint = oxlint** (Rust; not tied to TypeScript version), the only linter in the repo. ESLint completely removed 2026-10-15 (config + devDependency + directive) because `typescript-eslint` rejected TS 7.0 — do not revive. Run `pnpm run lint`; rule level `error` and category `correctness` **blocking** (must be 0 findings, and since 2026-12-11 `no-unused-vars` is `error` too — tests and e2e included, so the output is 0 warnings). Suppress directive: `// oxlint-disable-next-line <rule>` directly above the targeted line of code.
 - **TypeScript is strict** in every package, including `noUncheckedIndexedAccess` (web, server, shared) — array/record indexing yields `T | undefined`.
 - **Jest is dead** — server tests use `node:test` via `tsx` (files are listed explicitly in `server/package.json` `test` script).
 - **Zod 4 must run jitless** (no `eval`) because prod CSP has no `unsafe-eval`. The flag is set by direct mutation of `globalThis.__zod_globalConfig.jitless` in `packages/shared/src/schemas.ts` and `web/src/zodSetup.ts` — never via `zod.config()` (it gets tree-shaken in production builds).

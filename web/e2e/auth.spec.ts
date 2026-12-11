@@ -212,7 +212,7 @@ test.describe('Authentication & Onboarding', () => {
       try {
         await skipSystemInitBtn.waitFor({ state: 'visible', timeout: 5000 });
         await skipSystemInitBtn.click();
-      } catch (e) {
+      } catch {
         console.log('[auth.spec] modal System Init tidak muncul (boleh dilewati)');
       }
 
@@ -220,7 +220,7 @@ test.describe('Authentication & Onboarding', () => {
       try {
         await closeTourBtn.waitFor({ state: 'visible', timeout: 5000 });
         await closeTourBtn.click();
-      } catch (e) {
+      } catch {
         console.log('[auth.spec] modal Quick Tour tidak muncul (boleh dilewati)');
       }
     });

@@ -10,7 +10,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   USERNAME_HASH_BASE64URL_LENGTH,
-  USERNAME_HASH_HEX_LENGTH,
   SHARE_ID_PREFIX,
   buildUsernameLink,
   isValidShareHandle,

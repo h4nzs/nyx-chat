@@ -20,7 +20,7 @@ router.get('/status', async (req, res) => {
 
     const status = statusData ? JSON.parse(statusData) : defaultStatus;
     res.json(status);
-  } catch (error) {
+  } catch {
     // Jika Redis down, biarkan aplikasi tetap jalan (jangan block user)
     res.json({ maintenance: false, banner: { active: false } });
   }

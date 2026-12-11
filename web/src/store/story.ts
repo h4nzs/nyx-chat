@@ -8,7 +8,7 @@ import { encryptFile } from '@utils/crypto';
 import { prepareMediaForUpload } from '@lib/mediaUpload';
 import toast from 'react-hot-toast';
 import { useAuthStore } from './auth';
-import type { StoryId, UserId, ConversationId } from '@nyx/shared';import { asStoryId, asUserId, asConversationId, getParticipantUserId } from '@nyx/shared';
+import type {UserId, ConversationId} from '@nyx/shared';import { asUserId, getParticipantUserId } from '@nyx/shared';
 import type { Story, Participant } from '@nyx/shared';
 import i18n from '../i18n';
 // [2026-10-27] Posting story bisa ditolak 4xx (`STORY_BLOCKED`, `RATE_LIMITED`).

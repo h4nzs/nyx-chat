@@ -1,17 +1,17 @@
 /**
- * [2026-10-15] Kontrak "oxlint satu-satunya linter".
+ * [2026-10-15] The "oxlint is the only linter" contract.
  *
- * ESLint dihapus karena tidak pernah bisa dijalankan di repo ini
- * (`typescript-eslint` menolak TypeScript 7), sehingga selama ini ada **dua
- * sumber kebenaran**: aturan di `eslint.config.js` yang tidak pernah dieksekusi
- * dan `oxlint` yang benar-benar menahan regresi. Setelah pembersihan, ESLint
- * tidak boleh kembali tanpa keputusan eksplisit — dan tanpa uji ini "kembali"
- * bisa terjadi dalam bentuk yang paling mudah lolos: satu devDependency
- * ditambahkan, atau direktif `eslint-disable` baru yang tidak menahan apa pun
- * (persis jebakan yang pernah terjadi di `server/src/utils/logger.ts`).
+ * ESLint was removed because it could never run in this repo
+ * (`typescript-eslint` rejects TypeScript 7), so there were **two sources of
+ * truth** for a while: rules in `eslint.config.js` that never executed and
+ * `oxlint`, which is what actually stopped regressions. After the cleanup,
+ * ESLint must not come back without an explicit decision — and without this
+ * test, "coming back" could happen in the easiest form to miss: one
+ * devDependency added, or a new `eslint-disable` directive that suppresses
+ * nothing (exactly the trap that once existed in `server/src/utils/logger.ts`).
  *
- * Uji ini membaca manifest + sumber (tanpa menjalankan lint), jadi ia gagal
- * cepat dan dengan pesan yang menunjuk berkasnya.
+ * This test reads manifests + sources (it never runs lint), so it fails fast
+ * and names the offending file.
  */
 
 import test from 'node:test';
@@ -23,7 +23,7 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..', '..');
 
-/** Manifest yang harus bebas dari paket ESLint (root + semua paket workspace). */
+/** Manifests that must stay free of ESLint packages (root + every workspace package). */
 const MANIFESTS = [
   'package.json',
   'web/package.json',
@@ -32,7 +32,7 @@ const MANIFESTS = [
   'marketing/package.json',
 ];
 
-/** Direktori sumber yang tidak boleh lagi memuat direktif `eslint-` apa pun. */
+/** Source directories that must not contain any `eslint-` directive. */
 const SOURCE_DIRS = [
   'web/src',
   'server/src',
@@ -40,13 +40,25 @@ const SOURCE_DIRS = [
   'marketing/src',
 ];
 
+/**
+ * Exact `lint` script per package. The extra directories are deliberate: the
+ * claim "0 warnings and 0 errors everywhere" only holds if tests, e2e specs and
+ * scripts are linted too.
+ */
+const LINT_SCRIPTS: Record<string, string> = {
+  web: 'oxlint src e2e scripts',
+  server: 'oxlint src tests scripts',
+  marketing: 'oxlint src',
+  'packages/shared': 'oxlint src',
+};
+
 const ESLINT_PACKAGE = /^(@eslint\/|eslint$|eslint-|typescript-eslint$|astro-eslint-parser$|globals$)/;
 
 function readJson(relativePath: string): Record<string, unknown> {
   return JSON.parse(readFileSync(path.join(repo, relativePath), 'utf8')) as Record<string, unknown>;
 }
 
-test('oxlint satu-satunya linter: tidak ada manifest yang memuat paket ESLint', () => {
+test('oxlint is the only linter: no manifest carries an ESLint package', () => {
   const offenders: string[] = [];
   for (const manifest of MANIFESTS) {
     const pkg = readJson(manifest);
@@ -57,37 +69,37 @@ test('oxlint satu-satunya linter: tidak ada manifest yang memuat paket ESLint', 
       }
     }
   }
-  assert.deepEqual(offenders, [], 'paket ESLint tidak boleh kembali; linter repo ini oxlint (`.oxlintrc.json`)');
+  assert.deepEqual(offenders, [], 'ESLint packages must not return; the repo linter is oxlint (`.oxlintrc.json`)');
 });
 
-test('oxlint satu-satunya linter: config ESLint terhapus, script `lint` memakai oxlint', () => {
+test('oxlint is the only linter: ESLint configs stay deleted, every `lint` script uses oxlint', () => {
   for (const dir of ['web', 'server', 'marketing', 'packages/shared']) {
     for (const legacy of ['eslint.config.js', 'eslint.config.mjs', 'eslint.config.cjs', '.eslintrc', '.eslintrc.json', '.eslintrc.js', '.eslintrc.cjs', '.eslintignore']) {
       assert.equal(
         existsSync(path.join(repo, dir, legacy)),
         false,
-        `${dir}/${legacy} harus tetap terhapus (ESLint tidak pernah jalan di TS 7; lihat AGENTS.md)`
+        `${dir}/${legacy} must stay deleted (ESLint never ran on TS 7; see AGENTS.md)`
       );
     }
   }
 
-  // `lint` per paket harus oxlint — bukan eslint/tsc yang menyamar sebagai lint.
-  for (const dir of ['web', 'server', 'marketing', 'packages/shared']) {
+  // Each package's `lint` must be oxlint — not eslint, and not tsc disguised as lint.
+  for (const [dir, expected] of Object.entries(LINT_SCRIPTS)) {
     const pkg = readJson(`${dir}/package.json`);
     const scripts = (pkg.scripts ?? {}) as Record<string, string>;
-    assert.equal(scripts.lint, 'oxlint src', `${dir}/package.json → scripts.lint harus "oxlint src"`);
+    assert.equal(scripts.lint, expected, `${dir}/package.json → scripts.lint must be "${expected}"`);
   }
 
-  // Root hanya meneruskan ke paket (`pnpm -r … run lint`); yang penting ia tidak
-  // memanggil linter lain.
+  // The root only forwards to the packages (`pnpm -r … run lint`); what matters
+  // is that it does not call another linter.
   const rootScripts = (readJson('package.json').scripts ?? {}) as Record<string, string>;
-  assert.match(rootScripts.lint ?? '', /run lint/, 'root `lint` harus meneruskan ke paket');
-  assert.doesNotMatch(rootScripts.lint ?? '', /eslint/, 'root `lint` tidak boleh memanggil ESLint');
+  assert.match(rootScripts.lint ?? '', /run lint/, 'root `lint` must forward to the packages');
+  assert.doesNotMatch(rootScripts.lint ?? '', /eslint/, 'root `lint` must not call ESLint');
 });
 
-test('oxlint satu-satunya linter: tidak ada direktif `eslint-disable` yang menggantung', () => {
-  // Hanya `eslint-disable` yang dicari (bukan `oxlint-disable`): sintaks oxlint
-  // tetap sah dan memang dipakai di `server/src/utils/logger.ts`.
+test('oxlint is the only linter: no dangling `eslint-disable` directives', () => {
+  // Only `eslint-disable` is searched for (not `oxlint-disable`): oxlint syntax
+  // is still valid and is in use in `server/src/utils/logger.ts`.
   const offenders: string[] = [];
 
   const walk = (absolute: string, relative: string) => {
@@ -116,15 +128,15 @@ test('oxlint satu-satunya linter: tidak ada direktif `eslint-disable` yang mengg
   assert.deepEqual(
     offenders,
     [],
-    'direktif `eslint-disable` tidak lagi diproses sebagai konfigurasi yang sah; ' +
-    'pakai `// oxlint-disable-next-line <rule>` tepat di atas baris kode'
+    '`eslint-disable` directives are no longer processed as valid configuration; ' +
+    'use `// oxlint-disable-next-line <rule>` on the exact line above the code'
   );
 });
 
-test('oxlint satu-satunya linter: .gitignore tidak lagi menyebut cache ESLint', () => {
+test('oxlint is the only linter: .gitignore no longer mentions the ESLint cache', () => {
   for (const ignore of ['web/.gitignore', 'marketing/.gitignore', '.gitignore']) {
     if (!existsSync(path.join(repo, ignore))) continue;
     const content = readFileSync(path.join(repo, ignore), 'utf8');
-    assert.doesNotMatch(content, /eslintcache/, `${ignore} masih menyebut .eslintcache (oxlint tidak menulis cache itu)`);
+    assert.doesNotMatch(content, /eslintcache/, `${ignore} still mentions .eslintcache (oxlint does not write that cache)`);
   }
 });

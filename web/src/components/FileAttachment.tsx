@@ -66,7 +66,6 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
 
     let objectUrl: string | null = null;
     let isMounted = true;
-    let retryTimeout: NodeJS.Timeout;
 
     // Ukuran intrinsik diukur sebelum URL dipasang supaya ruang gambar sudah
     // benar pada render pertama (atribut width/height) — tanpa CLS.
@@ -158,7 +157,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
                     if (socket?.connected && targetSessionId && requestTargetId) {
                         emitSessionKeyRequest(message.conversationId, targetSessionId, requestTargetId);
                     }
-                    retryTimeout = setTimeout(() => {
+                    setTimeout(() => {
                         if (isMounted) setRetryCount(c => c + 1);
                     }, 3000);
                 }
@@ -238,7 +237,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       isMounted = false;
       // JANGAN REVOKE di sini jika sudah masuk cache global!
       if (objectUrl && !hasDecryptedSuccessfully.current) {
-         try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+         try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
   // `getFileType` sengaja tidak masuk daftar dependensi: ia fungsi murni atas

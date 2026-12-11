@@ -362,9 +362,9 @@ telephone number based. The philosophy is different; NYX cannot use numbers
   phone without throwing away the principle.
 - **Static analysis.** **oxlint only linter** since 2026-10-15: ESLint
 totally removed (3 config + 20 devDependency), `pnpm run lint` = `oxlint src`
-per package, job CI `lint` **blocking** for rule `error` and category
-`correctness`; remainder `no-unused-vars` accidentally `warn` (web 190, server
-45 when this document was updated). Details: §7.4.
+(plus `e2e`/`scripts` in web, `tests`/`scripts` in server) per package, job CI `lint` **blocking** for rule `error` and category
+`correctness`; since 2026-12-11 `no-unused-vars` is `error` too and the run
+ends with 0 warnings (web and server). Details: §7.4.
 - **Source-text based test.** `groupCredentials.test.ts` is gone along with it
   its features. The "assert regex over source" pattern still exists in some places
   (`usernameBlindIndex.test.ts`, `deployWorkflow.test.ts`, `lintGate.test.ts`),
@@ -444,9 +444,11 @@ following. Rest of the plaintext: primary key, index bucket column, `offlineQueu
 **Status: COMPLETE — oxlint becomes the only linter.** ESLint never could
 run in this repo (`typescript-eslint` rejects TypeScript 7), so it goes
 not "fix ESLint" but rather replace it: `pnpm run lint` running
-`oxlint src` in each package with a single configuration `.oxlintrc.json`, job CI
-`lint` **blocking** for rule `error` and category `correctness` (0 findings),
-sisa `no-unused-vars` sengaja `warn`.
+`oxlint src` (plus `e2e`/`scripts` in web, `tests`/`scripts` in server) in each
+package with a single configuration `.oxlintrc.json`, job CI
+`lint` **blocking** for rule `error` and category `correctness` (0 findings);
+since 2026-12-11 `no-unused-vars` is `error` too (0 findings, tests and e2e
+included).
 
 On 2026-10-15 the remaining ESLints were completely removed: third `eslint.config.js`, 20
 devDependency, and all the old `eslint-disable` directives. One directive

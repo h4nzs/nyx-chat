@@ -20,7 +20,7 @@ import DefaultAvatar from '@/components/ui/DefaultAvatar';
 const DEFAULT_STORY_DURATION_MS = 5000;
 const TICK_RATE_MS = 50;
 
-export default function StoryViewer({ userId, onClose, onReply }: { userId: UserId; onClose: () => void, onReply?: (text: string) => void }) {
+export default function StoryViewer({ userId, onClose }: { userId: UserId; onClose: () => void }) {
   const { t } = useTranslation(['chat', 'common']);
   const stories = useStoryStore(state => state.stories[userId] || []);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -85,7 +85,7 @@ export default function StoryViewer({ userId, onClose, onReply }: { userId: User
           const rawFileKey = `story:${currentStory.id}`;
           
           // 0. CHECK GLOBAL RAM CACHE (INSTANT)
-          const { getCachedBlobUrl, setCachedBlobUrl } = await import('@utils/blobCache');
+          const { getCachedBlobUrl } = await import('@utils/blobCache');
           const cachedUrl = getCachedBlobUrl(rawFileKey);
           if (cachedUrl) {
               if (isActive) {

@@ -12,7 +12,6 @@ import { rateLimit } from "express-rate-limit";
 import { doubleCsrf } from "csrf-csrf";
 import { env } from "./config.js";
 import path from "path";
-import crypto from "crypto";
 import { prisma } from "./lib/prisma.js";
 import { redisClient } from "./lib/redis.js";
 import { checkReadiness } from "./utils/readiness.js";
@@ -105,7 +104,7 @@ if (env.appUrl) {
   try {
     const url = new URL(env.appUrl);
     wsOrigin = `${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}`;
-  } catch (e) {
+  } catch {
     console.error("Invalid APP_URL provided for CSP:", env.appUrl);
   }
 }

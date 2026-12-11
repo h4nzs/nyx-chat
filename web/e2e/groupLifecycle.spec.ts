@@ -25,7 +25,6 @@ import { randomBytes, createHash } from 'node:crypto';
 import { registerUser } from './helpers/registration';
 import { apiFor, csrfFor } from './helpers/api';
 
-const PASSWORD = 'StrongPass123!';
 const RUN = Date.now();
 
 async function currentUserId(page: Page): Promise<string> {
@@ -52,7 +51,7 @@ test.describe('Group lifecycle (API contract)', () => {
         await registerUser(pageC, 'Group Member C', `groupmemberc_${RUN}`);
       });
 
-      const [idA, idB, idC] = await Promise.all([
+      const [_idA, idB, idC] = await Promise.all([
         currentUserId(pageA),
         currentUserId(pageB),
         currentUserId(pageC),

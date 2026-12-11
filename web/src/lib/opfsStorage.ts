@@ -45,7 +45,7 @@ export async function getEncryptedFromOPFS(fileId: string): Promise<Blob | null>
     const fileHandle = await dir.getFileHandle(safeId);
     const file = await fileHandle.getFile();
     return file;
-  } catch (err) {
+  } catch {
     // Expected behavior if the file is not cached yet
     return null;
   }

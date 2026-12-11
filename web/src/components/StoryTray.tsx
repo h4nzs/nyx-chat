@@ -189,7 +189,6 @@ export default function StoryTray() {
         <StoryViewer 
           userId={viewingUserId} 
           onClose={() => setViewingUserId(null)} 
-          onReply={(text) => { /* Optional: hook this up directly or handled inside Viewer */ }}
         />
       )}
     </>

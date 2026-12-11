@@ -4,8 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../utils/errors.js';
 import { redisClient } from '../lib/redis.js';
 import crypto from 'crypto';
-import { sendJsonToUser, emitEventToUser } from '../network/redisBridge.js';
-import { TransportOpCode } from '@nyx/shared';
+import {emitEventToUser} from '../network/redisBridge.js';
+
 import { SubscriptionTier } from '@nyx/shared';
 import { safeEqualStrings } from '../utils/validate.js';
 // [docs/43 T5] log tidak memuat userId mentah.

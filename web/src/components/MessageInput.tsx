@@ -150,7 +150,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
     stagedFiles, addStagedFiles, removeStagedFile, clearStagedFiles, updateStagedFile,
     isHD, setIsHD,
     isVoiceAnonymized, setIsVoiceAnonymized,
-    editingMessage, setEditingMessage, sendEdit
+    editingMessage, sendEdit
   } = useMessageInputStore(useShallow(s => ({
     expiresIn: s.expiresIn, setExpiresIn: s.setExpiresIn, isViewOnce: s.isViewOnce, setIsViewOnce: s.setIsViewOnce,
     stagedFiles: s.stagedFiles, addStagedFiles: s.addStagedFiles, removeStagedFile: s.removeStagedFile, clearStagedFiles: s.clearStagedFiles, updateStagedFile: s.updateStagedFile,
@@ -336,7 +336,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
 
       for (const file of selectedFiles) {
         if (file.size > MAX_FILE_SIZE) {
-           const maxSizeMB = MAX_FILE_SIZE / (1024 * 1024);
            useDynamicIslandStore.getState().addActivity({
              type: 'upsell',
              message: `File too large (${Math.round(file.size / (1024 * 1024))}MB). Upgrade to send up to 500MB.`

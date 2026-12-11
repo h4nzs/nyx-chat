@@ -9,7 +9,7 @@ import { TransportOpCode } from '@nyx/shared';
 import { ApiError } from '../utils/errors.js'
 import { verifyJwt } from '../utils/jwt.js'
 import { redisClient } from '../lib/redis.js'
-import { revokeFamily } from '../utils/sessionUtils.js'
+
 // [docs/28 Tier 1.5] label perangkat tersimpan ter-seal.
 import { openAtRest } from '../utils/atRestSecrets.js'
 // [docs/30 WS-G(4)] Logika revokasi sesi dipindah ke util teruji (fake Prisma).

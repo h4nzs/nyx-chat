@@ -82,7 +82,7 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
 
       try {
         // 0. CHECK GLOBAL RAM CACHE (INSTANT)
-        const { getCachedBlobUrl, setCachedBlobUrl } = await import('@utils/blobCache');
+        const { getCachedBlobUrl } = await import('@utils/blobCache');
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
             if (isMounted) {
@@ -142,7 +142,7 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
       // JANGAN REVOKE di sini jika sudah masuk cache global!
       // Kita hanya revoke jika proses gagal di tengah jalan.
       if (objectUrl && !hasDecryptedSuccessfully.current) {
-          try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+          try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
   // ✅ OPTIMASI: Bersihkan dependency array, hapus message.content karena tidak relevan dengan dekripsi URL
