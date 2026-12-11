@@ -35,7 +35,8 @@ erDiagram
 | `RefreshToken` | rotating refresh tokens with `familyId` reuse detection |
 | `SessionKey` | blind-relayed session keys (initiator ciphertexts) |
 | `PushSubscription` | Web Push endpoints per device; `verifiedAt` is set only after the one-time challenge push is echoed back over the transport, and unverified rows expire in 24 h (docs/44 G) |
-| `Conversation` | isGroup, encryptedMetadata blob, `authSecret` (blind auth for group ops), `adminSecretHash` (SHA-256 hex of the admin capability token; nullable in schema, but group creation rejects a missing hash and a NULL value is fail-closed — no admin op possible) |
+| `Conversation` | `id`, `messageSeq`, coarse `createdAt`/`updatedAt`, and an optional `GroupState` row. A 1:1 conversation has no group row (docs/44 J1) |
+| `GroupState` | `encryptedMetadata` blob, `authSecret` (blind auth for group ops), `groupEpoch`, `groupTokenExpiresAt`, `epochRotatedAt`, `adminSecretHash` (SHA-256 hex of the admin capability token; nullable in schema, but group creation rejects a missing hash and a NULL value is fail-closed — no admin op possible) |
 | `Message` | store-and-forward ciphertext (≤14 days), `deleteSecret`, view-once flags |
 | `ReceiptBatch` | one encrypted acknowledgement batch per reader (`readerTag` = HMAC per conversation, ciphertext sealed with the group key or 1:1 session key, 14-day TTL; docs/44 A) |
 | `UserHiddenConversation` | per-user conversation visibility (Opaque Mailbox discovery) |

@@ -80,7 +80,7 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
     },
   }
 
-  conversation.findUnique = async () => ({ id: CONVERSATION_ID, isGroup: false, groupEpoch: 0 })
+  conversation.findUnique = async () => ({ id: CONVERSATION_ID, groupState: null })
   hidden.findMany = async () => []
   // [docs/44 H] Token lookup is the only auth on this route.
   hidden.findUnique = async ({ where }: { where: { tokenHash: string } }) =>

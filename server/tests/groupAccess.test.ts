@@ -63,7 +63,7 @@ interface FakeOptions {
 function fakeDb(options: FakeOptions = {}): {
   db: GroupAccessDb;
   calls: {
-    conversationSelects: Array<Record<string, boolean>>;
+    conversationSelects: Array<Record<string, unknown>>;
     memberCounts: string[];
     membershipQueries: Array<Record<string, unknown>>;
   };
@@ -78,7 +78,7 @@ function fakeDb(options: FakeOptions = {}): {
   } = options;
 
   const calls = {
-    conversationSelects: [] as Array<Record<string, boolean>>,
+    conversationSelects: [] as Array<Record<string, unknown>>,
     memberCounts: [] as string[],
     membershipQueries: [] as Array<Record<string, unknown>>,
   };
@@ -88,13 +88,17 @@ function fakeDb(options: FakeOptions = {}): {
       async findUnique({ where, select }) {
         calls.conversationSelects.push(select);
         if (!exists || where.id === GHOST_CONVERSATION_ID || where.id !== CONVERSATION_ID) return null;
+        // [docs/44 J1] Group columns live on `groupState`; the row is the flag.
         return {
-          authSecret: hashCredentialToken(GROUP_TOKEN),
-          adminSecretHash,
-          isGroup,
-          groupTokenExpiresAt: groupTokenExpired
-            ? new Date(Date.now() - 60_000)
-            : new Date(Date.now() + 60_000),
+          groupState: isGroup
+            ? {
+                authSecret: hashCredentialToken(GROUP_TOKEN),
+                adminSecretHash,
+                groupTokenExpiresAt: groupTokenExpired
+                  ? new Date(Date.now() - 60_000)
+                  : new Date(Date.now() + 60_000),
+              }
+            : null,
         };
       },
     },
@@ -111,6 +115,15 @@ function fakeDb(options: FakeOptions = {}): {
   };
 
   return { db, calls };
+}
+
+/**
+ * [docs/44 J1] `adminSecretHash` sits under `groupState.select`. A select that
+ * omits the whole `groupState` relation reads no group column at all.
+ */
+function readsAdminHash(select: Record<string, unknown>): boolean {
+  const group = select.groupState as { select?: Record<string, unknown> } | undefined;
+  return group?.select?.adminSecretHash === true;
 }
 
 /** Jalankan dengan pepper agar `sealAtRest` (nilai routing) bisa dipakai. */
@@ -164,7 +177,7 @@ test('tambah/kick anggota: X-Group-Token benar → ok', async () => {
   const { db, calls } = fakeDb();
   assert.deepEqual(await authorizeMemberMutation(db, CONVERSATION_ID, headers()), { ok: true });
   // Jalur anggota tidak boleh menyentuh capability admin / hitungan anggota.
-  assert.ok(calls.conversationSelects.every((s) => s.adminSecretHash !== true), 'tidak membaca hash admin');
+  assert.ok(calls.conversationSelects.every((s) => !readsAdminHash(s)), 'tidak membaca hash admin');
   assert.equal(calls.memberCounts.length, 0, 'tidak menghitung anggota');
 });
 
@@ -261,7 +274,7 @@ test('details: token grup salah TIDAK memeriksa admin (urutannya token dulu)', a
   const { db, calls } = fakeDb();
   await authorizeDetailsWrite(db, CONVERSATION_ID, { 'x-group-token': 'salah', 'x-admin-token': ADMIN_TOKEN });
   assert.ok(
-    calls.conversationSelects.every((s) => s.adminSecretHash !== true),
+    calls.conversationSelects.every((s) => !readsAdminHash(s)),
     'token salah → hash admin tidak boleh dibaca'
   );
 });

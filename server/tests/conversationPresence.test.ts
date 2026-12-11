@@ -24,7 +24,7 @@ test('presence members: sealed userIds resolve to conversation-scoped tags', asy
   await withPepper(async () => {
     const sealedA = await sealAtRest('u-a');
     const db = {
-      conversation: { findUnique: async () => ({ isGroup: false }) },
+      conversation: { findUnique: async () => ({ groupState: null }) },
       userHiddenConversation: {
         findMany: async () => [
           { userId: sealedA, readerTag: 'tag-a' },
@@ -47,7 +47,7 @@ test('presence members: sealed userIds resolve to conversation-scoped tags', asy
 test('presence members: a stored readerTag wins over a recomputed tag', async () => {
   await withPepper(async () => {
     const db = {
-      conversation: { findUnique: async () => ({ isGroup: false }) },
+      conversation: { findUnique: async () => ({ groupState: null }) },
       userHiddenConversation: {
         findMany: async () => [{ userId: await sealAtRest('u-a'), readerTag: 'stored-tag' }],
       },
@@ -63,7 +63,7 @@ test('presence members: a group does not resurrect kicked members from old sessi
   await withPepper(async () => {
     let sessionsQueried = false;
     const db = {
-      conversation: { findUnique: async () => ({ isGroup: true }) },
+      conversation: { findUnique: async () => ({ groupState: { conversationId: 'c1' } }) },
       userHiddenConversation: {
         findMany: async () => [{ userId: await sealAtRest('u-a'), readerTag: 'tag-a' }],
       },

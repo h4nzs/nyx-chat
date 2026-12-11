@@ -107,7 +107,7 @@ test('D3: secret otoritas disimpan sebagai hash (token)', () => {
   assert.match(conversations, /authSecret: hashCredentialToken\(authSecret\)/, 'authSecret grup = hash SHA-256');
   assert.match(messages, /deleteSecret: deleteSecret \? hashCredentialToken\(deleteSecret\) : null/, 'deleteSecret pesan = hash SHA-256');
   assert.doesNotMatch(conversations, /safeEqualStrings\(conversation\.authSecret/, 'perbandingan token lewat helper dual-mode timing-safe');
-  assert.match(groupAccess, /credentialTokenMatches\(conversation\.authSecret/, 'authSecret dibandingkan via credentialTokenMatches');
+  assert.match(groupAccess, /credentialTokenMatches\(conversation\.groupState\?\.authSecret/, 'authSecret dibandingkan via credentialTokenMatches');
   assert.doesNotMatch(read('../src/routes/messages.ts'), /safeEqualStrings\(message\.deleteSecret/, 'deleteSecret lewat helper dual-mode');
 });
 

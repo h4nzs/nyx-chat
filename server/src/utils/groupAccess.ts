@@ -56,16 +56,20 @@ export interface GroupAccessDb {
     findUnique(args: {
       where: { id: string };
       select: {
-        authSecret?: boolean;
-        adminSecretHash?: boolean;
-        isGroup?: boolean;
-        groupTokenExpiresAt?: boolean;
+        groupState?: boolean | {
+          select: {
+            authSecret?: boolean;
+            adminSecretHash?: boolean;
+            groupTokenExpiresAt?: boolean;
+          };
+        };
       };
     }): Promise<{
-      authSecret?: string | null;
-      adminSecretHash?: string | null;
-      isGroup?: boolean;
-      groupTokenExpiresAt?: Date | null;
+      groupState?: {
+        authSecret?: string | null;
+        adminSecretHash?: string | null;
+        groupTokenExpiresAt?: Date | null;
+      } | null;
     } | null>;
   };
   userHiddenConversation: {
@@ -97,17 +101,17 @@ async function checkGroupToken(
 ): Promise<GroupGate> {
   const conversation = await db.conversation.findUnique({
     where: { id: conversationId },
-    select: { authSecret: true, groupTokenExpiresAt: true },
+    select: { groupState: { select: { authSecret: true, groupTokenExpiresAt: true } } },
   });
   if (!conversation) return { ok: false, status: 404, error: 'Not found' };
   // TTL group token berlaku juga untuk mutasi anggota/metadata, bukan hanya
   // mailbox: token bocor tidak boleh tetap bisa menambah anggota selamanya.
   // `null` = grup lama tanpa TTL (kompatibilitas), bukan fail-open untuk grup baru.
-  const expiresAt = conversation.groupTokenExpiresAt
-    ? new Date(conversation.groupTokenExpiresAt).getTime()
+  const expiresAt = conversation.groupState?.groupTokenExpiresAt
+    ? new Date(conversation.groupState.groupTokenExpiresAt).getTime()
     : null;
   if (
-    !credentialTokenMatches(conversation.authSecret ?? null, groupToken(headers)) ||
+    !credentialTokenMatches(conversation.groupState?.authSecret ?? null, groupToken(headers)) ||
     (expiresAt !== null && expiresAt <= Date.now())
   ) {
     return { ok: false, status: 403, error: BLIND_AUTH_REQUIRED };
@@ -214,11 +218,12 @@ export async function authorizeGroupPurge(
 ): Promise<GroupGate> {
   const conversation = await db.conversation.findUnique({
     where: { id: conversationId },
-    select: { authSecret: true, isGroup: true },
+    select: { groupState: { select: { authSecret: true } } },
   });
   if (!conversation) return { ok: false, status: 404, error: 'Not found' };
-  if (!conversation.isGroup) return { ok: false, status: 400, error: 'Not a group' };
-  if (!credentialTokenMatches(conversation.authSecret ?? null, groupToken(headers))) {
+  // The row itself is the group flag (docs/44 J1).
+  if (!conversation.groupState) return { ok: false, status: 400, error: 'Not a group' };
+  if (!credentialTokenMatches(conversation.groupState.authSecret ?? null, groupToken(headers))) {
     return { ok: false, status: 403, error: BLIND_AUTH_REQUIRED };
   }
 

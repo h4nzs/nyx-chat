@@ -17,7 +17,7 @@
  *
  *  - **Anggota**: baris `UserHiddenConversation` (userId ter-seal) untuk
  *    conversation itu. Ini yang dimiliki anggota biasa.
- *  - **Admin capability**: `Conversation.adminSecretHash` (SHA-256) versus token
+ *  - **Admin capability**: `GroupState.adminSecretHash` (SHA-256) versus token
  *    yang dikirim di payload. Ini yang dimiliki PEMBUAT grup — ia belum punya
  *    baris keanggotaan saat distribusi kunci pertama (baris hanya dibuat untuk
  *    anggota yang mengirim delivery token), jadi tanpa cabang ini createGroup
@@ -44,12 +44,16 @@ export interface GroupRealtimeAuthDb {
   conversation: {
     findUnique(args: {
       where: { id: string };
-      select: { id?: boolean; isGroup?: boolean; adminSecretHash?: boolean; groupEpoch?: boolean };
+      select: {
+        id?: boolean;
+        groupState?: boolean | { select: { adminSecretHash?: boolean; groupEpoch?: boolean } };
+      };
     }): Promise<{
       id?: string;
-      isGroup?: boolean;
-      adminSecretHash?: string | null;
-      groupEpoch?: number;
+      groupState?: {
+        adminSecretHash?: string | null;
+        groupEpoch?: number | null;
+      } | null;
     } | null>;
   };
   // Dua metode dari dua helper berbeda; dideklarasikan eksplisit karena
@@ -82,12 +86,12 @@ export async function authorizeGroupSystemWrite(
 ): Promise<GroupSystemWriteDecision> {
   const conversation = await db.conversation.findUnique({
     where: { id: input.conversationId },
-    select: { id: true, isGroup: true, adminSecretHash: true, groupEpoch: true },
+    select: { id: true, groupState: { select: { adminSecretHash: true, groupEpoch: true } } },
   });
   if (!conversation) return { ok: false, reason: 'not_found' };
   // Event-event ini hanya bermakna untuk grup; menolak 1:1 menutup penyalahgunaan
   // termudah (percakapan 1:1 tidak menyimpan roster sehingga tidak ada gate lain).
-  if (conversation.isGroup !== true) return { ok: false, reason: 'not_group' };
+  if (!conversation.groupState) return { ok: false, reason: 'not_group' };
 
   // [AUDIT PASS 2 — N-03] Baris keanggotaan yang tokennya basi (epoch tidak
   // cocok / kedaluwarsa melewati grace) diperlakukan sebagai bukan anggota:
@@ -96,10 +100,10 @@ export async function authorizeGroupSystemWrite(
   const isMember = await findMembership(
     db,
     { userId: input.userId, conversationId: input.conversationId },
-    { requireFresh: true, groupEpoch: conversation.groupEpoch ?? 0 }
+    { requireFresh: true, groupEpoch: conversation.groupState.groupEpoch ?? 0 }
   );
   const token = typeof input.adminCapabilityToken === 'string' ? input.adminCapabilityToken : '';
-  const isAdmin = isAdminTokenValid(conversation.adminSecretHash ?? null, token);
+  const isAdmin = isAdminTokenValid(conversation.groupState.adminSecretHash ?? null, token);
 
   if (!isMember && !isAdmin) return { ok: false, reason: 'unauthorized' };
 

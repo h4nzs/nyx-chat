@@ -118,11 +118,11 @@ const membershipBodySchema = z.object({ token: tokenSchema })
  * sedangkan TTL bisa habis tanpa rotasi (klien offline lama).
  */
 function credentialGroupTokenValid (
-  conversation: { authSecret?: string | null; groupTokenExpiresAt?: Date | null },
+  groupState: { authSecret?: string | null; groupTokenExpiresAt?: Date | null } | null | undefined,
   presented: string
 ): boolean {
-  if (!groupTokenMatches(conversation.authSecret ?? null, presented)) return false
-  const expiresAt = conversation.groupTokenExpiresAt ? new Date(conversation.groupTokenExpiresAt).getTime() : null
+  if (!groupTokenMatches(groupState?.authSecret ?? null, presented)) return false
+  const expiresAt = groupState?.groupTokenExpiresAt ? new Date(groupState.groupTokenExpiresAt).getTime() : null
   if (expiresAt !== null && expiresAt <= Date.now()) return false
   return true
 }
@@ -211,16 +211,16 @@ router.post('/token/refresh', zodValidate({ body: refreshBodySchema }), async (r
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: row.conversationId },
-      select: { id: true, groupEpoch: true },
+      select: { id: true, groupState: { select: { groupEpoch: true } } },
     })
     if (!conversation) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
 
-    const status = evaluateMemberToken(row, conversation.groupEpoch ?? 0)
+    const status = evaluateMemberToken(row, conversation.groupState?.groupEpoch ?? 0)
     if (status === 'stale') return res.status(410).json({ error: 'TOKEN_STALE' })
 
     const { expiresAt } = await refreshMemberToken(groupDb, row.id)
     incCounter(GROUP_SYNC, { result: 'refreshed' })
-    res.json({ expiresAt: expiresAt.toISOString(), epoch: conversation.groupEpoch ?? 0 })
+    res.json({ expiresAt: expiresAt.toISOString(), epoch: conversation.groupState?.groupEpoch ?? 0 })
   } catch (error) {
     next(error)
   }
@@ -248,13 +248,13 @@ router.post('/pp/issue', zodValidate({ body: ppIssueBodySchema }), async (req, r
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: row.conversationId },
-      select: { id: true, authSecret: true, groupEpoch: true, groupTokenExpiresAt: true },
+      select: { id: true, groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } } },
     })
     if (!conversation) return res.status(404).json({ error: 'TOKEN_UNKNOWN' })
-    if (evaluateMemberToken(row, conversation.groupEpoch ?? 0) === 'stale') {
+    if (evaluateMemberToken(row, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
       return res.status(410).json({ error: 'TOKEN_STALE' })
     }
-    if (!credentialGroupTokenValid(conversation, groupToken)) {
+    if (!credentialGroupTokenValid(conversation.groupState, groupToken)) {
       incCounter(PRIVACY_PASS, { route: 'issue', result: 'denied' })
       return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
     }
@@ -317,10 +317,10 @@ router.post('/:id/mailbox', zodValidate({ body: mailboxPostBodySchema }), async 
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: conversationId },
-      select: { id: true, authSecret: true, groupEpoch: true, groupTokenExpiresAt: true },
+      select: { id: true, groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } } },
     })
     if (!conversation) return res.status(404).json({ error: 'Not found' })
-    if (!credentialGroupTokenValid(conversation, token)) {
+    if (!credentialGroupTokenValid(conversation.groupState, token)) {
       return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
     }
 
@@ -329,11 +329,11 @@ router.post('/:id/mailbox', zodValidate({ body: mailboxPostBodySchema }), async 
 
     const written = await postMailboxItems(prisma as unknown as MailboxDb, {
       conversationId,
-      epoch: conversation.groupEpoch ?? 0,
+      epoch: conversation.groupState?.groupEpoch ?? 0,
       items: validated.items,
     })
     incCounter(GROUP_SYNC, { result: 'mailbox_post' })
-    res.status(201).json({ written, epoch: conversation.groupEpoch ?? 0 })
+    res.status(201).json({ written, epoch: conversation.groupState?.groupEpoch ?? 0 })
   } catch (error) {
     next(error)
   }
@@ -353,14 +353,14 @@ router.post('/:id/mailbox/pull', zodValidate({ body: mailboxPullBodySchema }), a
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: conversationId },
-      select: { id: true, authSecret: true, groupEpoch: true, groupTokenExpiresAt: true },
+      select: { id: true, groupState: { select: { authSecret: true, groupEpoch: true, groupTokenExpiresAt: true } } },
     })
     if (!conversation) return res.status(404).json({ error: 'Not found' })
     // [docs/37 §37.3.2] Pull menerima token grup era berjalan ATAU member token
     // era berjalan. Tanpa fallback ini, anggota offline yang tertinggal rotasi
     // tidak bisa mengambil KEY_ENVELOPE (token grup lama sudah mati) — deadlock.
     // Post tetap wajib token grup: member token hanya untuk membaca.
-    if (!credentialGroupTokenValid(conversation, token)) {
+    if (!credentialGroupTokenValid(conversation.groupState, token)) {
       const member = await groupDb.userHiddenConversation.findUnique({
         where: { tokenHash: hashGroupToken(token) },
         select: { conversationId: true, tokenEpoch: true, expiresAt: true },
@@ -368,20 +368,20 @@ router.post('/:id/mailbox/pull', zodValidate({ body: mailboxPullBodySchema }), a
       if (!member || member.conversationId !== conversationId) {
         return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
       }
-      if (evaluateMemberToken(member, conversation.groupEpoch ?? 0) === 'stale') {
+      if (evaluateMemberToken(member, conversation.groupState?.groupEpoch ?? 0) === 'stale') {
         return res.status(403).json({ error: 'GROUP_AUTH_REQUIRED' })
       }
     }
 
     const page = await pullMailboxItems(prisma as unknown as MailboxDb, {
       conversationId,
-      epoch: conversation.groupEpoch ?? 0,
+      epoch: conversation.groupState?.groupEpoch ?? 0,
       cursor,
       limit,
     })
     incCounter(GROUP_SYNC, { result: 'mailbox_pull' })
     res.json({
-      epoch: conversation.groupEpoch ?? 0,
+      epoch: conversation.groupState?.groupEpoch ?? 0,
       items: page.items.map((item) => ({
         id: item.id,
         kind: item.kind,
@@ -413,13 +413,13 @@ router.get('/:id/epoch', async (req, res, next) => {
 
     const conversation = await groupDb.conversation.findUnique({
       where: { id: conversationId },
-      select: { id: true, groupEpoch: true, epochRotatedAt: true, createdAt: true, messageSeq: true },
+      select: { id: true, groupState: { select: { groupEpoch: true, epochRotatedAt: true } }, createdAt: true, messageSeq: true },
     })
     if (!conversation) return res.status(404).json({ error: 'Not found' })
 
     res.json({
-      epoch: conversation.groupEpoch ?? 0,
-      rotatedAt: conversation.epochRotatedAt ? conversation.epochRotatedAt.toISOString() : null,
+      epoch: conversation.groupState?.groupEpoch ?? 0,
+      rotatedAt: conversation.groupState?.epochRotatedAt ? conversation.groupState.epochRotatedAt.toISOString() : null,
       createdAt: conversation.createdAt ? conversation.createdAt.toISOString() : null,
       messageSeq: conversation.messageSeq ?? 0,
     })

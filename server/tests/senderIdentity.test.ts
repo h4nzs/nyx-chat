@@ -223,8 +223,8 @@ test('wiring: routes/messages menyegel sessionId dan membukanya saat read', () =
 
 test('wiring: routes/conversations menyimpan metadata tersanitasi & createdAt kasar', () => {
   const src = read('../src/routes/conversations.ts');
-  assert.match(src, /encryptedMetadata: isGroup \? sanitizeGroupMetadataBlob\(encryptedMetadata\) : null/);
-  assert.match(src, /data: \{ encryptedMetadata: sanitizedMetadata \}/);
+  assert.match(src, /encryptedMetadata: sanitizeGroupMetadataBlob\(encryptedMetadata\)/);
+  assert.match(src, /data: \{ groupState: \{ update: \{ encryptedMetadata: sanitizedMetadata \} \} \}/);
   assert.match(src, /createdAt: messageTimeBucket\(\)/);
   assert.ok(!/sandbox:newchat:\$\{creatorId\}/.test(src), 'key Redis sandbox tidak menyematkan userId');
   assert.match(src, /sandbox:newchat:\$\{identityTag\(creatorId\)\}/);

@@ -63,8 +63,8 @@ export interface ReadableConversationDb extends ConversationParticipantDb {
   conversation: {
     findUnique(args: {
       where: { id: string }
-      select: { isGroup?: boolean }
-    }): Promise<{ isGroup?: boolean } | null>
+      select: { groupState?: { select: { conversationId: true } } }
+    }): Promise<{ groupState?: { conversationId: string } | null } | null>
   }
 }
 
@@ -195,10 +195,10 @@ export async function canReadConversation(
   let isGroup = hints.isGroup
   if (isGroup === undefined) {
     const conversation = await db.conversation
-      .findUnique({ where: { id: conversationId }, select: { isGroup: true } })
+      .findUnique({ where: { id: conversationId }, select: { groupState: { select: { conversationId: true } } } })
       .catch(() => null)
     if (!conversation) return false
-    isGroup = conversation.isGroup === true
+    isGroup = conversation.groupState != null
   }
   if (isGroup === true) {
     if (hints.members) return hints.members.has(userId)

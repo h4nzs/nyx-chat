@@ -22,8 +22,8 @@ export interface ConversationPresenceDb {
   conversation: {
     findUnique(args: {
       where: { id: string };
-      select: { isGroup: true };
-    }): Promise<{ isGroup: boolean } | null>;
+      select: { groupState: { select: { conversationId: true } } };
+    }): Promise<{ groupState: { conversationId: string } | null } | null>;
   };
   userHiddenConversation: {
     findMany(args: {
@@ -53,7 +53,7 @@ export async function collectPresenceMembers(
 ): Promise<PresenceMember[]> {
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
-    select: { isGroup: true },
+    select: { groupState: { select: { conversationId: true } } },
   });
   const [rows, sessions] = await Promise.all([
     prisma.userHiddenConversation.findMany({
@@ -63,7 +63,7 @@ export async function collectPresenceMembers(
     // A group roster is the membership table; falling back to old session keys
     // there could resurrect a kicked member. Only 1:1 needs the session-key
     // fallback before the peer has enrolled a token.
-    conversation?.isGroup === false
+    conversation?.groupState == null
       ? prisma.sessionKey.findMany({
           where: { conversationId },
           select: { device: { select: { userId: true } } },

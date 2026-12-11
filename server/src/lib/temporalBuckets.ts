@@ -83,6 +83,11 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
   Conversation: [
     { field: 'createdAt', ...ACTIVITY },
     { field: 'updatedAt', ...TOUCHED },
+  ],
+  GroupState: [
+    // [docs/44 J1] Group TTL and rotation are group activity, not individual
+    // behaviour; the same 15-minute bucket keeps them comparable to messages.
+    { field: 'groupTokenExpiresAt', ...EVENT },
     { field: 'epochRotatedAt', ...EVENT },
   ],
   UserHiddenConversation: [

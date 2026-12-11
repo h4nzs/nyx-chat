@@ -1417,6 +1417,17 @@ Cost: one join (or one extra query per group operation) on the group paths only;
 `@nyx/shared` conversation types, `toConversation`, epoch rotation, the
 `409 MEMBERS_REMAIN` gate, and admin capability checks all move with the columns.
 
+**Shipped (2026-12-11).** `GroupState` now holds `encryptedMetadata`, `authSecret`,
+`groupEpoch`, `groupTokenExpiresAt`, `epochRotatedAt` and `adminSecretHash`, keyed by
+`conversationId` with a cascading relation. The row's existence is the group flag, so
+`Conversation.isGroup` is gone and a 1:1 row keeps only `id`, `messageSeq` and coarse
+timestamps. Every group read selects `groupState`; rotation updates it inside the same
+transaction; the purge gate answers `400 Not a group` when the row is absent. The wire
+shape is unchanged (`isGroup` and `encryptedMetadata` are still in the sync payload and
+the client contract). `groupTokenExpiresAt` and `epochRotatedAt` are bucketed with the
+same 15-minute clock as the other timestamps. Schema change only: `prisma db push`
+creates the table and drops the old columns, and pre-launch needs no data backfill.
+
 ### 44.18.2 J2 — drop `lastMessageAt`
 
 `lastMessageAt` is a 15-minute bucket of the last activity. Its only server-side

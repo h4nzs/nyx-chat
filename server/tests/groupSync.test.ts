@@ -47,12 +47,13 @@ function makeDb (opts: {
         queries.push('conversation.findMany');
         return where.id.in.map((id) => ({
           id,
-          isGroup: true,
-          encryptedMetadata: 'opaque',
           createdAt: new Date('2026-10-01T00:00:00Z'),
           updatedAt: new Date('2026-10-24T00:00:00Z'),
-          groupEpoch: epochs[id] ?? 0,
-          groupTokenExpiresAt: null,
+          groupState: {
+            encryptedMetadata: 'opaque',
+            groupEpoch: epochs[id] ?? 0,
+            groupTokenExpiresAt: null,
+          },
         }));
       },
     },

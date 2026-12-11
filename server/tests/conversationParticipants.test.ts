@@ -66,7 +66,9 @@ async function makeDb (opts: FakeOptions = {}) {
   const db: ReadableConversationDb = {
     conversation: {
       async findUnique (args) {
-        return args.where.id === conversationId ? { isGroup: opts.isGroup === true } : null;
+        return args.where.id === conversationId
+          ? { groupState: opts.isGroup === true ? { conversationId } : null }
+          : null;
       },
     },
     userHiddenConversation: {

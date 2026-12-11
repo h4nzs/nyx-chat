@@ -399,9 +399,9 @@ router.post('/', zodValidate({
     // "server broken" and retried. The realtime path has been 404-style all along.
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      // [docs/37 §37.4 P8] `isGroup` is needed for the group release jitter.
-      // `groupEpoch` keeps new membership rows from going stale immediately.
-      select: { id: true, isGroup: true, groupEpoch: true }
+      // [docs/37 §37.4 P8] The group state row is needed for the release jitter
+      // and for the epoch that keeps new membership rows fresh.
+      select: { id: true, groupState: { select: { groupEpoch: true } } }
     })
     if (!conversation) {
       throw new ApiError(404, 'Conversation not found')
@@ -439,7 +439,7 @@ router.post('/', zodValidate({
         membershipInputs.push({
           userId: targetId,
           token: targetToken,
-          tokenEpoch: conversation.groupEpoch ?? 0,
+          tokenEpoch: conversation.groupState?.groupEpoch ?? 0,
         })
       }
       if (membershipInputs.length > 0) {
@@ -489,7 +489,7 @@ router.post('/', zodValidate({
           // [AUDIT F-03] WT-path parity: groups use the client pseudonym /
           // sealed userId, 1:1 keeps the sealed sender (null).
           senderId: await senderIdForStorage({
-            isGroup: conversation.isGroup === true,
+            isGroup: conversation.groupState != null,
             // Token-only path: never resolve the account behind the membership.
             senderPseudonym,
           }),
@@ -556,7 +556,7 @@ router.post('/', zodValidate({
     if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
         // [docs/37 §37.4 P8] Group release jitter — after the response has reached
         // the sender, only the relay to recipients is delayed. Off by default.
-        await applyGroupReleaseJitter(conversation.isGroup === true)
+        await applyGroupReleaseJitter(conversation.groupState != null)
         // PARALLEL: relay to every recipient at once (was sequential)
         await Promise.all(targetRecipients.map(async (targetIdRaw) => {
             const targetId = String(targetIdRaw);
@@ -635,7 +635,7 @@ router.post('/:conversationId/view-once-opened', zodValidate({
         conversationId: true,
         isViewOnce: true,
         expiresAt: true,
-        conversation: { select: { isGroup: true } },
+        conversation: { select: { groupState: { select: { conversationId: true } } } },
       },
     })
     if (!msg || msg.conversationId !== conversationId || msg.isViewOnce !== true) {
@@ -652,7 +652,7 @@ router.post('/:conversationId/view-once-opened', zodValidate({
       conversationId,
       readerTag: reader.readerTag,
     }).catch(() => null)
-    const isGroup = msg.conversation?.isGroup === true
+    const isGroup = msg.conversation?.groupState != null
     if (addressed === false || (addressed === null && isGroup)) {
       return res.status(403).json({ error: 'NOT_ADDRESSED' })
     }

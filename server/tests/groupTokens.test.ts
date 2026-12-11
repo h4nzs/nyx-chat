@@ -89,13 +89,15 @@ function makeDb (initialEpoch = 0): {
   const members = [{ id: 'row-1', conversationId: 'conv-1', tokenEpoch: initialEpoch }];
   const db: GroupTokenDb = {
     conversation: {
-      findUnique: async () => ({ id: 'conv-1', authSecret: state.authSecret, groupEpoch: state.epoch }),
+      findUnique: async () => ({ id: 'conv-1', groupState: { authSecret: state.authSecret, groupEpoch: state.epoch } }),
+    },
+    groupState: {
       update: async ({ data }) => {
         if (typeof data.authSecret === 'string') state.authSecret = data.authSecret;
         const increment = (data.groupEpoch as { increment?: number } | undefined)?.increment ?? 0;
         state.epoch += increment;
         if (data.groupTokenExpiresAt instanceof Date) state.expiresAt = data.groupTokenExpiresAt;
-        return { id: 'conv-1', groupEpoch: state.epoch };
+        return { groupEpoch: state.epoch };
       },
     },
     userHiddenConversation: {
@@ -142,7 +144,9 @@ test('refreshMemberToken: sliding TTL, tidak mengubah epoch/hash', async () => {
   const db = {
     conversation: {
       findUnique: async () => null,
-      update: async () => ({ id: 'conv-1' }),
+    },
+    groupState: {
+      update: async () => ({ groupEpoch: 0 }),
     },
     userHiddenConversation: {
       findUnique: async () => null,

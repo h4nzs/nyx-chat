@@ -112,7 +112,7 @@ test('hash dipresentasikan sebagai token (salah arah) → false', () => {
 function fakeDb(hash: string | null): AdminCapabilityDb {
   return {
     conversation: {
-      findUnique: async () => ({ adminSecretHash: hash }),
+      findUnique: async () => ({ groupState: { adminSecretHash: hash } }),
     },
   };
 }

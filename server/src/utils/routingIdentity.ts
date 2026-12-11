@@ -141,12 +141,12 @@ export interface MembershipTokenEnrollDb {
       select: {
         id: true
         tokenEpoch: true
-        conversation?: { select: { isGroup: true } }
+        conversation?: { select: { groupState: { select: { conversationId: true } } } }
       }
     }): Promise<{
       id: string
       tokenEpoch: number
-      conversation?: { isGroup: boolean } | null
+      conversation?: { groupState: { conversationId: string } | null } | null
     } | null>
     update(args: {
       where: { id: string }
@@ -175,10 +175,10 @@ export async function enrollMembershipToken(
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
     where: { conversationId: input.conversationId, userId: { in: candidates } },
-    select: { id: true, tokenEpoch: true, conversation: { select: { isGroup: true } } },
+    select: { id: true, tokenEpoch: true, conversation: { select: { groupState: { select: { conversationId: true } } } } },
   })
   if (!existing?.id) return null
-  const isGroup = existing.conversation?.isGroup === true
+  const isGroup = existing.conversation?.groupState != null
 
   // A group token is creator-issued inside the encrypted metadata. Replacing
   // the row hash with a self-minted token would make the member's own metadata

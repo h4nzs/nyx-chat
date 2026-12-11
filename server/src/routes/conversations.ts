@@ -148,22 +148,30 @@ return current
     try {
       newConversation = await prisma.$transaction(async (tx) => {
         const convo = await tx.conversation.create({
+          // [docs/44 J1] Only a group gets a group-state row. Its existence is
+          // the group flag, so a 1:1 conversation stores no group columns.
           data: {
-            isGroup: isGroup === true,
-            // [docs/28 Tier 4] buang `senderId` (userId penulis) dari wrapper
-            // metadata v2 — reader tidak memakainya.
-            encryptedMetadata: isGroup ? sanitizeGroupMetadataBlob(encryptedMetadata) : null,
-            authSecret: hashCredentialToken(authSecret),
-            // [docs/37 §37.3.1] Era awal + TTL token grup. Grup lama tidak ada
-            // (hard cut 2026-10-24) — tidak ada backfill yang perlu ditebak.
-            groupEpoch: 0,
-            groupTokenExpiresAt: isGroup === true ? groupTokenExpiry() : null,
-            epochRotatedAt: isGroup === true ? new Date() : null,
-            adminSecretHash,
-            // [docs/28 Tier 4 / B3] createdAt grup dipotong 15 menit: presisi
-            // penuh memberi urutan/tebakan kapan grup dibuat.
+            ...(isGroup === true
+              ? {
+                  groupState: {
+                    create: {
+                      // [docs/28 Tier 4] Drop the author `senderId` from the v2
+                      // metadata wrapper; readers do not use it.
+                      encryptedMetadata: sanitizeGroupMetadataBlob(encryptedMetadata),
+                      authSecret: hashCredentialToken(authSecret),
+                      // [docs/37 §37.3.1] Initial era + group token TTL.
+                      groupTokenExpiresAt: groupTokenExpiry(),
+                      epochRotatedAt: new Date(),
+                      adminSecretHash
+                    }
+                  }
+                }
+              : {}),
+            // [docs/28 Tier 4 / B3] Coarse `createdAt`: full precision would leak
+            // when the conversation was created.
             createdAt: messageTimeBucket()
-          }
+          },
+          include: { groupState: true }
         });
 
         if (initialSession) {
@@ -215,7 +223,7 @@ return current
           allUserIds.map((uid) => ({
             userId: uid,
             token: deliveryTokenMap[uid]!,
-            tokenEpoch: convo.groupEpoch ?? 0,
+            tokenEpoch: convo.groupState?.groupEpoch ?? 0,
           })),
         )
         return convo;
@@ -299,17 +307,20 @@ router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySche
 
     // [docs/28 Tier 4] sanitasi SEBELUM simpan supaya blob (dan event relay) bebas userId penulis.
     const sanitizedMetadata = sanitizeGroupMetadataBlob(encryptedMetadata)
-    const updatedConversation = await prisma.conversation.update({ where: { id }, data: { encryptedMetadata: sanitizedMetadata } })
+    const updatedConversation = await prisma.conversation.update({
+      where: { id },
+      data: { groupState: { update: { encryptedMetadata: sanitizedMetadata } } },
+      include: { groupState: true },
+    })
     // Opaque Mailbox: notify explicit targetRecipients passed from client
     const targetRecipients = req.body?.targetRecipients as string[] | undefined;
     if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      await emitEventToUsers(targetRecipients, 'conversation:updated', { id: asConversationId(id), encryptedMetadata: updatedConversation.encryptedMetadata ?? undefined });
+      await emitEventToUsers(targetRecipients, 'conversation:updated', { id: asConversationId(id), encryptedMetadata: updatedConversation.groupState?.encryptedMetadata ?? undefined });
     }
     // [AUDIT 2026-12-08] Reply with the client shape, not the raw row: the
-    // Prisma record also carries `authSecret` and `adminSecretHash` (the group
-    // token / admin capability hashes the server promises to only ever store)
-    // plus internal rotation columns. Same mapper as the other conversation
-    // routes; no participant roster is exposed here.
+    // record also carries the group token / admin capability hashes and the
+    // internal rotation columns. Same mapper as the other conversation routes;
+    // no participant roster is exposed here.
     const safeConversation = toConversation(hoistConvoKeys(updatedConversation as RawConversationData));
     safeConversation.participants = [];
     res.json(safeConversation)
@@ -345,8 +356,11 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
   // Mailbox: klien mengisi roster dari metadata terenkripsi) + sertakan
   // encryptedMetadata TERKINI agar anggota baru langsung bisa decrypt tanpa
   // fetch ulang (dulu kosong → "Unknown Group" sampai offline sync).
-  const currentConv = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { encryptedMetadata: true, groupEpoch: true } });
-  const safeConv = toConversation({ id: conversationId, isGroup: true, encryptedMetadata: currentConv?.encryptedMetadata ?? undefined, createdAt: new Date(), updatedAt: new Date() } as unknown as HoistedConversation);
+  const currentConv = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { groupState: { select: { encryptedMetadata: true, groupEpoch: true } } },
+  });
+  const safeConv = toConversation({ id: conversationId, groupState: { encryptedMetadata: currentConv?.groupState?.encryptedMetadata }, createdAt: new Date(), updatedAt: new Date() } as unknown as HoistedConversation);
   safeConv.participants = [];
 
   // [T3b TOKEN-FIRST] Membership rows for the NEW members: token-keyed
@@ -365,7 +379,7 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
         requestedUserIds.map((uid) => ({
           userId: uid,
           token: deliveryTokenMap[uid]!,
-          tokenEpoch: currentConv?.groupEpoch ?? 0,
+          tokenEpoch: currentConv?.groupState?.groupEpoch ?? 0,
         })),
         { createOnly: true },
       );

@@ -164,9 +164,12 @@ async function runLive(): Promise<number> {
     await prisma.conversation.create({
       data: {
         id: convId,
-        isGroup: true,
-        encryptedMetadata: 'opaque-client-blob',
-        authSecret: 'a'.repeat(64),
+        groupState: {
+          create: {
+            encryptedMetadata: 'opaque-client-blob',
+            authSecret: 'a'.repeat(64),
+          },
+        },
       },
     });
     for (const uid of [aliceId, bobId]) {

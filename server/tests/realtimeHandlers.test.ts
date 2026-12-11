@@ -37,9 +37,8 @@ function makeCtx() {
           if (method === 'findUnique') {
             return async () => ({
               id: 'x',
-              isGroup: false,
               senderId: 'u1',
-              conversation: { isGroup: false },
+              conversation: { groupState: null },
               devices: [{ publicKey: Buffer.from('k'), pqPublicKey: Buffer.from('k') }],
             });
           }
@@ -138,7 +137,7 @@ test('T2 OFFLINE-KEY: fulfilled_key dipersist sebagai SYSTEM message (penerima o
       // [AUDIT F-02] gate tulis SYSTEM: pengirim adalah anggota grup ini.
       if (prop === 'conversation') {
         return {
-          findUnique: async () => ({ id: 'c1', isGroup: true, adminSecretHash: null, groupEpoch: 0 }),
+          findUnique: async () => ({ id: 'c1', groupState: { adminSecretHash: null, groupEpoch: 0 } }),
           update: async () => ({ messageSeq: 1 }),
         };
       }
@@ -317,7 +316,7 @@ test('T3a singular: pengirim tidak me-receipt pesannya sendiri (senderId === pse
   const upsertCalls: Array<{ userId: string; status: string }> = [];
   base.ctx.prisma = {
     message: {
-      findUnique: async () => ({ id: 'm1', conversationId: 'c1', senderId: pseudo, conversation: { isGroup: true } }),
+      findUnique: async () => ({ id: 'm1', conversationId: 'c1', senderId: pseudo, conversation: { groupState: { conversationId: 'c1' } } }),
       updateMany: async () => ({ count: 0 }),
     },
     receiptBatch: {

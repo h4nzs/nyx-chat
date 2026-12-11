@@ -36,7 +36,7 @@ async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<
 function makeDb(row: {
   id: string;
   tokenEpoch: number;
-  conversation: { isGroup: boolean } | null;
+  conversation: { groupState: { conversationId: string } | null } | null;
 } | null) {
   const updates: Array<{ id: string; data: { tokenHash: string; expiresAt: Date } }> = [];
   const lookups: Array<{ conversationId: string; userId: { in: string[] } }> = [];
@@ -60,7 +60,7 @@ test('enrolls the hash of a member-minted token and keeps the epoch', async () =
     const { db, updates, lookups } = makeDb({
       id: 'membership-1',
       tokenEpoch: 4,
-      conversation: { isGroup: false },
+      conversation: { groupState: null },
     });
 
     const result = await enrollMembershipToken(db, {
@@ -86,7 +86,7 @@ test('refuses to replace a creator-issued group token', async () => {
     const { db, updates } = makeDb({
       id: 'membership-1',
       tokenEpoch: 4,
-      conversation: { isGroup: true },
+      conversation: { groupState: { conversationId: 'c1' } },
     });
 
     const result = await enrollMembershipToken(db, {

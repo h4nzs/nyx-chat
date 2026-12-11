@@ -58,9 +58,9 @@ function makeGroupWriteCtx (opts: { member: boolean; adminToken?: string; isGrou
     conversation: {
       findUnique: async () => ({
         id: 'c1',
-        isGroup: opts.isGroup ?? true,
-        adminSecretHash,
-        groupEpoch: 0,
+        groupState: (opts.isGroup ?? true)
+          ? { adminSecretHash, groupEpoch: 0 }
+          : null,
       }),
       update: async () => ({ messageSeq: 1 }),
     },

@@ -5,7 +5,7 @@
 /**
  * [docs/37 §37.3.1] Token keanggotaan grup: dua jenis, satu sumbu epoch.
  *
- *  - **Group token** (`Conversation.authSecret` = SHA-256 hex): 256-bit opaque,
+ *  - **Group token** (`GroupState.authSecret` = SHA-256 hex): 256-bit opaque,
  *    dipegang semua anggota era itu, dipakai untuk mutasi/metadata (header
  *    `X-Group-Token`) dan (nanti) posting mailbox. Rotasi = epoch naik; token
  *    era lama otomatis mati tanpa harus menghapus baris siapa pun.
@@ -87,12 +87,13 @@ export function evaluateMemberToken (
 
 export interface GroupTokenConversationRow {
   id: string
-  isGroup?: boolean
-  authSecret?: string | null
-  groupEpoch?: number
-  groupTokenExpiresAt?: Date | null
-  // [docs/37 §37.3.6] Dipakai `GET /api/groups/:id/epoch` untuk keputusan PCS.
-  epochRotatedAt?: Date | null
+  groupState?: {
+    authSecret?: string | null
+    groupEpoch?: number | null
+    groupTokenExpiresAt?: Date | null
+    // [docs/37 §37.3.6] Read by `GET /api/groups/:id/epoch` for PCS decisions.
+    epochRotatedAt?: Date | null
+  } | null
   createdAt?: Date | null
   messageSeq?: number | null
 }
@@ -101,13 +102,15 @@ export interface GroupTokenDb {
   conversation: {
     findUnique (args: {
       where: { id: string }
-      select?: Record<string, boolean>
+      select?: Record<string, unknown>
     }): Promise<GroupTokenConversationRow | null>
+  }
+  groupState: {
     update (args: {
-      where: { id: string }
+      where: { conversationId: string }
       data: Record<string, unknown>
       select?: Record<string, boolean>
-    }): Promise<GroupTokenConversationRow>
+    }): Promise<{ groupEpoch?: number | null }>
   }
   userHiddenConversation: {
     findUnique (args: {
@@ -146,15 +149,15 @@ export async function rotateGroupToken (
 ): Promise<{ token: string; epoch: number; expiresAt: Date }> {
   const token = newOpaqueToken()
   const expiresAt = groupTokenExpiry(now)
-  const updated = await db.conversation.update({
-    where: { id: conversationId },
+  const updated = await db.groupState.update({
+    where: { conversationId },
     data: {
       authSecret: hashGroupToken(token),
       groupEpoch: { increment: 1 },
       groupTokenExpiresAt: expiresAt,
       epochRotatedAt: now,
     },
-    select: { id: true, groupEpoch: true },
+    select: { groupEpoch: true },
   })
   const epoch = updated.groupEpoch ?? 0
   // Member token era baru tetap dipegang anggota yang sama; tanpa update ini

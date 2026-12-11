@@ -184,7 +184,7 @@ export async function generateAdminCapabilityToken(): Promise<string> {
   return sodium.to_base64(sodium.randombytes_buf(32), sodium.base64_variants.URLSAFE_NO_PADDING);
 }
 
-/** SHA-256 hex dari admin capability token — kontrak kolom Conversation.adminSecretHash. */
+/** SHA-256 hex of the admin capability token, stored in `GroupState.adminSecretHash`. */
 export async function hashAdminCapabilityToken(token: string): Promise<string> {
   const subtle = crypto.subtle;
   const digest = await subtle.digest('SHA-256', new TextEncoder().encode(token));

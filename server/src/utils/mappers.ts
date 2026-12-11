@@ -80,9 +80,10 @@ export interface PrismaMessageInput {
 
 export interface PrismaConversationInput {
   id: string;
-  isGroup?: boolean | null;
   type?: string | null;
-  encryptedMetadata?: string | null;
+  // [docs/44 J1] Group columns live on `GroupState`; the relation doubles as the
+  // group flag. `isGroup`/`encryptedMetadata` are no longer columns.
+  groupState?: { encryptedMetadata?: string | null } | null;
   creatorId?: string | null;
   createdAt: Date | string; // Bisa Date atau ISO String
   updatedAt: Date | string; // Bisa Date atau ISO String
@@ -171,8 +172,8 @@ const safeDate = (d: unknown): string => {
 
 export const toConversation = (conv: HoistedConversation): Conversation => ({
   id: asConversationId(conv.id),
-  isGroup: conv.isGroup ?? (conv.type === 'GROUP'), 
-  encryptedMetadata: conv.encryptedMetadata ?? undefined,
+  isGroup: conv.groupState != null || conv.type === 'GROUP',
+  encryptedMetadata: conv.groupState?.encryptedMetadata ?? undefined,
   creatorId: conv.creatorId ? asUserId(conv.creatorId) : undefined,
   // FIX: Aman memanggil toISOString meski input aslinya sudah berupa string.
   createdAt: safeDate(conv.createdAt),

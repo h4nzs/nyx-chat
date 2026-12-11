@@ -109,9 +109,9 @@ test('wiring: jitter runs on the REST send path, groups only, after the response
 
   const rest = read('../src/routes/messages.ts');
   const responseIndex = rest.indexOf('res.status(201).json(safeMessage)');
-  const restJitter = rest.indexOf('await applyGroupReleaseJitter(conversation.isGroup === true)');
+  const restJitter = rest.indexOf('await applyGroupReleaseJitter(conversation.groupState != null)');
   assert.ok(responseIndex > 0 && restJitter > responseIndex, 'REST: jitter setelah respons 201');
-  assert.match(rest, /select: \{ id: true, isGroup: true, groupEpoch: true \}/, 'REST: isGroup dibaca (bukan ditebak)');
+  assert.match(rest, /select: \{ id: true, groupState: \{ select: \{ groupEpoch: true \} \} \}/, 'REST: status grup dibaca dari groupState (bukan ditebak)');
 
   // Helper hanya menerima `isGroup` (bukan pesan), jadi ia secara struktural
   // tidak bisa mengubah isi/padding — dijaga oleh signature-nya, bukan regex.

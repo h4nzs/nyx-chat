@@ -70,7 +70,7 @@ async function withRoute(
           conversationId: CONVERSATION_ID,
           isViewOnce: true,
           expiresAt: new Date(Date.now() + 60_000),
-          conversation: { isGroup: options.isGroup },
+          conversation: { groupState: options.isGroup ? { conversationId: 'c1' } : null },
         }
       : null;
   message.delete = async () => {

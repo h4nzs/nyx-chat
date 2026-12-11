@@ -112,8 +112,6 @@ async function main(): Promise<void> {
   await prisma.conversation.create({
     data: {
       id: CONVERSATION_ID,
-      isGroup: false,
-      encryptedMetadata: sealed('conversation-metadata'),
       messageSeq: 2,
     },
   });

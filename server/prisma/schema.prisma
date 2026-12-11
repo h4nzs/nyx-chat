@@ -227,36 +227,43 @@ model PushSubscription {
 }
 
 model Conversation {
-  id                String  @id @default(uuid())
-  isGroup           Boolean @default(false)
-  encryptedMetadata String?
-  authSecret        String? // SHA-256 hex token grup era ini (blind auth, Opaque Mailbox)
-  // [docs/37 §37.3.1] Epoch membership. Kick/revoke menaikkan nilai ini dan
-  // merotasi `authSecret`; token era lama langsung ditolak (tanpa perlu hapus
-  // baris per anggota). Rotasi terjadwal juga menaikkannya (PCS kasar).
-  groupEpoch        Int       @default(0)
-  groupTokenExpiresAt DateTime?
-  epochRotatedAt    DateTime?
-  // [26.9 RBAC] SHA-256 hex dari admin capability token. Server TIDAK menyimpan
-  // token-nya (hanya hash) — kepemilikan token = bukti role ADMIN/OWNER tanpa
-  // server tahu roster/role. Hash boleh plaintext-kolom (input 256-bit random).
-  adminSecretHash   String?
+  id String @id @default(uuid())
 
-  // [docs/28 Tier 2 — B1] Counter monotonik per-conversation untuk `Message.seq`.
-  // Di-increment atomik (Prisma `increment`) setiap pesan dibuat; urutan pesan
-  // TIDAK lagi bergantung pada jam dinding (`Message.createdAt`), sehingga
-  // createdAt boleh dikasar (B3) tanpa merusak urutan/scroll-history.
-  messageSeq        Int     @default(0)
+  // [docs/28 Tier 2 — B1] Monotonic per-conversation counter for `Message.seq`.
+  // Incremented atomically (Prisma `increment`) on every create, so message
+  // order no longer depends on the wall clock and `createdAt` can stay coarse.
+  messageSeq Int @default(0)
 
-  createdAt     DateTime                 @default(now())
-  // [docs/43 §43.16.3] `@updatedAt` dihapus; diisi lib/temporalBuckets.ts.
-  updatedAt     DateTime                 @default(now())
-  messages      Message[]
-  sessionKeys   SessionKey[]
-  hiddenBy      UserHiddenConversation[]
+  createdAt DateTime @default(now())
+  // [docs/43 §43.16.3] `@updatedAt` is gone; lib/temporalBuckets.ts fills it.
+  updatedAt DateTime @default(now())
+  messages  Message[]
+  sessionKeys SessionKey[]
+  hiddenBy  UserHiddenConversation[]
+
+  // [docs/44 J1] Group-only state lives in its own row. A 1:1 conversation has
+  // no row here, so "is this a group?" is a row existence check and a dump
+  // carries no group columns for the majority of conversations.
+  groupState GroupState?
 
   @@index([createdAt])
-  @@index([isGroup])
+}
+
+/// [docs/44 J1] Group state for one conversation. Deleted with the parent row.
+model GroupState {
+  conversationId    String   @id
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  encryptedMetadata String?
+  // SHA-256 hex of the current group token (blind auth, Opaque Mailbox).
+  authSecret        String?
+  // [docs/37 §37.3.1] Membership epoch. Kick/revoke increments this and rotates
+  // `authSecret`; an old-era token is rejected without deleting member rows.
+  groupEpoch        Int      @default(0)
+  groupTokenExpiresAt DateTime?
+  epochRotatedAt    DateTime?
+  // [26.9 RBAC] SHA-256 hex of the admin capability token. The server never
+  // stores the token itself.
+  adminSecretHash   String?
 }
 
 enum MessageType {

@@ -7,7 +7,7 @@ import { safeEqualStrings } from './validate.js'
 // [26.9 RBAC] Admin capability guard ======================================
 // Server tidak tahu roster/role (Opaque Mailbox) — role diverifikasi via
 // POSSESSION of admin capability token: creator menaruh SHA-256(token) di
-// kolom Conversation.adminSecretHash, token asli hanya dimiliki OWNER/ADMIN
+// The column is GroupState.adminSecretHash; only the OWNER/ADMIN holds the token.
 // (pairwise-sealed ke device mereka; server hanya relay amplop opaque).
 // Header `X-Admin-Token` dibandingkan timing-safe terhadap hash.
 
@@ -48,8 +48,8 @@ export interface AdminCapabilityDb {
   conversation: {
     findUnique(args: {
       where: { id: string };
-      select: { adminSecretHash?: boolean };
-    }): Promise<{ adminSecretHash?: string | null } | null>;
+      select: { groupState?: { select: { adminSecretHash?: boolean } } };
+    }): Promise<{ groupState?: { adminSecretHash?: string | null } | null } | null>;
   };
 }
 
@@ -64,10 +64,10 @@ export async function requireAdminCapability(
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const conversation = await db.conversation.findUnique({
     where: { id: conversationId },
-    select: { adminSecretHash: true },
+    select: { groupState: { select: { adminSecretHash: true } } },
   });
   if (!conversation) return { ok: false, status: 404, error: 'Not found' };
-  if (!isAdminTokenValid(conversation.adminSecretHash, extractHeader(headers['x-admin-token']))) {
+  if (!isAdminTokenValid(conversation.groupState?.adminSecretHash, extractHeader(headers['x-admin-token']))) {
     return { ok: false, status: 403, error: 'ADMIN_AUTH_REQUIRED: Invalid or missing X-Admin-Token' };
   }
   return { ok: true };

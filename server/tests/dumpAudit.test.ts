@@ -57,7 +57,12 @@ COPY public."Device" (id, "userId", name, "nameSealed", "installationTag") FROM 
 dev-1\t${ALICE}\tChrome on macOS\t${SEAL_ALICE}\tdeadbeef
 \\.
 
-COPY public."Conversation" (id, "authSecret") FROM stdin;
+COPY public."Conversation" (id) FROM stdin;
+conv-1
+\\.
+
+
+COPY public."GroupState" ("conversationId", "authSecret") FROM stdin;
 conv-1\t${HASH}
 \\.
 
@@ -107,6 +112,7 @@ test('parseCopySections: baca tabel, kolom (tanpa kutip), baris & NULL', () => {
     'BlockedUser',
     'Conversation',
     'Device',
+    'GroupState',
     'Message',
     'PushSubscription',
     'ReceiptBatch',
@@ -138,7 +144,7 @@ test('columnValues: lewati NULL, ambil nilai kolom yang ada', () => {
 test('audit dump BERSIH → LULUS (tidak ada false positive)', () => {
   const findings = auditDumpForIdentityLeaks(CLEAN_DUMP, CTX);
   assert.equal(auditPassed(findings), true, formatAuditReport(findings));
-  // 10 kolom identitas + 2 rahasia otoritas.
+  // 10 identity columns + 2 authority secrets.
   assert.equal(findings.length, 12);
 });
 
@@ -148,7 +154,7 @@ test('audit dump BOCOR → GAGAL, tepat pada kolom yang bocor', () => {
 
   const failed = findings.filter((f) => !f.ok).map((f) => f.rule).sort();
   assert.deepEqual(failed, [
-    'Conversation.authSecret-hashed', // plaintext-auth-secret
+    'GroupState.authSecret-hashed', // plaintext-auth-secret
     'Message.senderId',               // BOB apa adanya
     'ReceiptBatch.readerTag',         // ALICE apa adanya
     'UserHiddenConversation.userId',  // ALICE apa adanya

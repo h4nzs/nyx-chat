@@ -21,12 +21,14 @@ import {
 /** Kolom percakapan yang dibutuhkan output sync (subset `Conversation`). */
 export interface SyncConversationRow {
   id: string
-  isGroup?: boolean
-  encryptedMetadata?: string | null
   createdAt?: Date
   updatedAt?: Date
-  groupEpoch?: number
-  groupTokenExpiresAt?: Date | null
+  // [docs/44 J1] Group state is a row; its existence is the group flag.
+  groupState?: {
+    encryptedMetadata?: string | null
+    groupEpoch?: number | null
+    groupTokenExpiresAt?: Date | null
+  } | null
 }
 
 export interface SyncDb {
@@ -45,7 +47,7 @@ export interface SyncDb {
   conversation: {
     findMany (args: {
       where: { id: { in: string[] } }
-      select?: Record<string, boolean>
+      select?: Record<string, unknown>
     }): Promise<SyncConversationRow[]>
   }
 }
@@ -125,12 +127,15 @@ export async function resolveSyncMemberships (
       where: { id: { in: conversationIds } },
       select: {
         id: true,
-        isGroup: true,
-        encryptedMetadata: true,
         createdAt: true,
         updatedAt: true,
-        groupEpoch: true,
-        groupTokenExpiresAt: true,
+        groupState: {
+          select: {
+            encryptedMetadata: true,
+            groupEpoch: true,
+            groupTokenExpiresAt: true,
+          },
+        },
       },
     })
 
@@ -143,14 +148,14 @@ export async function resolveSyncMemberships (
     const conversation = byId.get(row.conversationId)
     if (!conversation) continue
     knownHashes.add(row.tokenHash)
-    const status = evaluateMemberToken(row, conversation.groupEpoch ?? 0, now)
+    const status = evaluateMemberToken(row, conversation.groupState?.groupEpoch ?? 0, now)
     if (status === 'stale') stale += 1
     for (const index of hashToIndexes.get(row.tokenHash) ?? []) {
       memberships.push({
         index,
         status,
         conversationId: row.conversationId,
-        epoch: conversation.groupEpoch ?? 0,
+        epoch: conversation.groupState?.groupEpoch ?? 0,
         expiresAt: new Date(row.expiresAt),
       })
     }

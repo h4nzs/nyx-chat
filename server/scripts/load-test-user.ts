@@ -150,7 +150,7 @@ async function main() {
   const conversation = await prisma.conversation.upsert({
     where: { id: LOAD_CONVERSATION_ID },
     update: {},
-    create: { id: LOAD_CONVERSATION_ID, isGroup: false },
+    create: { id: LOAD_CONVERSATION_ID },
     select: { id: true },
   });
 

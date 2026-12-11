@@ -74,9 +74,9 @@ async function makeDb (opts: FakeOptions): Promise<GroupRealtimeAuthDb> {
         if (opts.missing) return null;
         return {
           id: 'c1',
-          isGroup: opts.isGroup ?? true,
-          adminSecretHash,
-          groupEpoch: opts.groupEpoch ?? 0,
+          groupState: (opts.isGroup ?? true)
+            ? { adminSecretHash, groupEpoch: opts.groupEpoch ?? 0 }
+            : null,
         };
       },
     },

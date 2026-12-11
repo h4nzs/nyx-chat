@@ -7,7 +7,7 @@
  *
  * Wrapper metadata grup v2 (`{v:2, kind:'group_metadata', chainId, ct, signature,
  * senderId, senderDeviceKey}`) menyertakan `senderId` = **userId penulis**. Nilai
- * itu tersimpan apa adanya di `Conversation.encryptedMetadata` (dan di content
+ * itu tersimpan apa adanya di `GroupState.encryptedMetadata` (dan di content
  * pesan SYSTEM `METADATA_UPDATED`) sehingga dump DB memuat identitas pembuat
  * grup — ditemukan pada audit dump 2026-10-09.
  *

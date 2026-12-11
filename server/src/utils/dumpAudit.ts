@@ -199,7 +199,7 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
   // [2026-10 legacy purge] Dulu nilai plaintext (baris pra-hash) diloloskan
   // supaya migrasi tidak merah; sekarang tidak ada baris seperti itu.
   for (const [table, column] of [
-    ['Conversation', 'authSecret'],
+    ['GroupState', 'authSecret'],
     ['Message', 'deleteSecret'],
   ] as const) {
     if (!hasColumn(sections, table, column)) {

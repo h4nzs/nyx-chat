@@ -83,7 +83,8 @@ reader acknowledged.
 | `RefreshToken` | `jti`, `familyId`, `ipAddress`, `userAgent`, `deviceId`, rotation chain | Yes — session metadata |
 | `SessionKey` | `encryptedKey`, `initiatorCiphertexts` (masterSeed encrypted) | No (opaque) — but the session graph is visible |
 | `PushSubscription` | `endpoint`, `p256dh`, `auth`, `deviceId` | Yes — push device identifier |
-| `Conversation` | `isGroup`, `encryptedMetadata`, `authSecret` (SHA-256 token), `groupTokenExpiresAt`, `adminSecretHash`, `metadata` (JSON tenant) | Hash/timestamp only; native token does not |
+| `Conversation` | `id`, `messageSeq`, coarse timestamps; group state is a separate `GroupState` row | 1:1 rows carry no group columns (docs/44 J1) |
+| `GroupState` | `encryptedMetadata`, `authSecret` (SHA-256 token), `groupEpoch`, `groupTokenExpiresAt`, `epochRotatedAt`, `adminSecretHash` | Hash/timestamp only; native token does not |
 | `Message` | `content` (ciphertext E2EE), `deleteSecret` (plaintext), `senderId` (pseudonym/NULL), `sessionId`, `repliedToId`, `isViewOnce`, `createdAt`, `expiresAt` | Ciphertext does not; secret & metadata yes |
 | `ReceiptBatch` | `readerTag` (HMAC per conversation), `ciphertext` (sealed message IDs, status, read time), `createdAt`, `expiresAt` | No — the dump sees only opaque bytes and an unlinkable tag; no per-message reader graph |
 | `MessageViewOnceOpen` / `MessageViewOnceRecipient` (removed 2026-12-09) | no Postgres rows any more; Redis holds `viewonce:{id}:recipients` / `:opened` sets of **per-conversation HMAC tags** with a TTL (docs/44 §44.7) | No — without the pepper the tags are unlinkable, and a dump has no reader graph at all |
@@ -115,7 +116,7 @@ What **can** — here are the dangers, ranked from worst:
    `Authenticator.counter`.
 → who is active when, who replies to whom, reply speed, when the group is busy.
 4. **Secret authority (can be used immediately if A2):** `CredentialIssuerKey.privateKeyPkcs8`,
-   `Conversation.authSecret`, `Message.deleteSecret`, `Tenant.apiKey`.
+   `GroupState.authSecret`, `Message.deleteSecret`, `Tenant.apiKey`.
 5. **Deanonymisasi identifier:** `usernameHash`, IP-hash, `Device.fingerprint`
 (all **keyless** hashes over low-entropy input → reversible).
 
@@ -186,7 +187,7 @@ demands explicit cleanup. **Migration note:** `prisma db push` is mandatory
 run once on any DB that still uses the old schema.
 
 ### D3 — HIGH: plaintext authority secret (authSecret & deleteSecret)
-- `Conversation.authSecret` = `crypto.randomBytes(32).toString('hex')`, plaintext
+- `GroupState.authSecret` = `crypto.randomBytes(32).toString('hex')`, plaintext
 (`server/src/routes/conversations.ts:299`), used as a bearer token for
   group operations (`:145`, `:403`, `:431`, `:477`, `:503`).
 - `Message.deleteSecret` plaintext (`server/src/network/realtimeHandlers.ts:254`),
@@ -380,7 +381,7 @@ does not expose 'online/last seen' presence at all).
   `userId` **TER-SEAL** for legacy fallback (Tier 4, 2026-10-09).
 - Token-first membership (unique `UserHiddenConversation.tokenHash`, required
   client-issued, epoch + TTL) — discovery = token ownership.
-- `Conversation.adminSecretHash` = hash of the 256-bit token (correct pattern).
+- `GroupState.adminSecretHash` = hash of the 256-bit token (correct pattern).
 - Message/story/profile/contact content = opaque (E2EE); `passwordHash` Argon2id
   per-user salt; `SessionKey` encrypted with masterSeed.
 - TTL: default messages 14 days, stories 24 hours, sweepers running.
@@ -610,7 +611,7 @@ presence becomes **per-contact/subscription**.
 | 0.3 | D5 | `RefreshToken.ipAddress` & `userAgent` **removed** from schema + all write paths (auth issueTokens, refresh, iframe engine). `GET /api/sessions` uses `Device.name` + `isCurrent`; Session UI also adjusted (dedupe per `deviceId`, not UA) |
 | 0.4 | D7 | `Device.fingerprint` is stored indexed (`HMAC(pepper, fingerprint)`): auth register/login/recovery, `PUT /api/users/keys`, and check hardware-binding in `redisBridge` |
 | 0.5 | D4 | `Tenant.apiKey` saved **sealed** (deterministic AEAD) → lookup still running; admin still sees original key (unsealed on admin-only endpoint, original key returned once on create) |
-| 0.6 | D3 | `Conversation.authSecret` & `Message.deleteSecret` are now **SHA-256 hashes** (pattern `adminSecretHash`). `credentialTokenMatches` only accepts hashed stored values ​​— plaintext branch (legacy line) has been removed 2026-10 |
+| 0.6 | D3 | `GroupState.authSecret` & `Message.deleteSecret` are now **SHA-256 hashes** (pattern `adminSecretHash`). `credentialTokenMatches` only accepts hashed stored values ​​— plaintext branch (legacy line) has been removed 2026-10 |
 
 Helper tunggal: `server/src/utils/atRestSecrets.ts` (pepper, `pepperedIdentifier`,
 `hashCredentialToken`, `credentialTokenMatches`, `sealAtRest`/`openAtRest`).

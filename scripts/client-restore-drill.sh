@@ -123,7 +123,10 @@ psql "$DRILL_URL" -Atq -o "$WORK/fixture.json" <<'SQL'
 SELECT json_build_object(
   'conversations', (
     SELECT coalesce(json_agg(row_to_json(c)), '[]'::json) FROM (
-      SELECT id, "isGroup", "encryptedMetadata", "createdAt" FROM "Conversation"
+      SELECT c.id, (g."conversationId" IS NOT NULL) AS "isGroup",
+             g."encryptedMetadata", c."createdAt"
+        FROM "Conversation" c
+        LEFT JOIN "GroupState" g ON g."conversationId" = c.id
     ) c),
   'messages', (
     SELECT coalesce(json_agg(row_to_json(m)), '[]'::json) FROM (

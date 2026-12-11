@@ -416,7 +416,7 @@ test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversati
 
   assert.match(
     messages,
-    /tokenEpoch: conversation\.groupEpoch \?\? 0/,
+    /tokenEpoch: conversation\.groupState\?\.groupEpoch \?\? 0/,
     'messages: baris keanggotaan baru memakai epoch grup saat ini'
   );
 

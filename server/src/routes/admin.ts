@@ -29,7 +29,7 @@ router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
       totalUsers: await prisma.user.count(),
       totalMessages: await prisma.message.count(),
       bannedUsers: await prisma.user.count({ where: { bannedAt: { not: null } } }),
-      activeGroups: await prisma.conversation.count({ where: { isGroup: true } }),
+      activeGroups: await prisma.conversation.count({ where: { groupState: { isNot: null } } }),
     };
 
     // STORAGE METRICS (R2)

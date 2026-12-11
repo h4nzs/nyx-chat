@@ -42,9 +42,9 @@ test('schema: hanya hash token yang disimpan, plus epoch & expiry', () => {
   assert.doesNotMatch(model, /deliveryToken/, 'token mentah tidak boleh punya kolom');
 });
 
-test('schema Conversation: epoch + expiry token grup', () => {
+test('schema GroupState: epoch + expiry token grup', () => {
   const schema = read('../prisma/schema.prisma');
-  const modelStart = schema.indexOf('model Conversation');
+  const modelStart = schema.indexOf('model GroupState');
   const model = schema.slice(modelStart, schema.indexOf('model Message ', modelStart));
   assert.match(model, /groupEpoch\s+Int\s+@default\(0\)/);
   assert.match(model, /groupTokenExpiresAt\s+DateTime\?/);
@@ -143,7 +143,7 @@ test('mailbox pull menerima member token era berjalan (anti-deadlock rotasi)', (
   const start = src.indexOf("router.post('/:id/mailbox/pull'");
   const route = src.slice(start, src.indexOf("router.get('/:id/epoch'", start));
   assert.ok(start >= 0 && route.length > 0, 'route mailbox pull harus ada');
-  assert.match(route, /evaluateMemberToken\(member, conversation\.groupEpoch/, 'fallback memakai status epoch member token');
+  assert.match(route, /evaluateMemberToken\(member, conversation\.groupState\?\.groupEpoch/, 'fallback memakai status epoch member token');
   assert.match(route, /member\.conversationId !== conversationId/, 'member token grup lain tidak boleh membaca mailbox');
   assert.match(route, /GROUP_AUTH_REQUIRED/, 'tetap 403 bila keduanya tidak sah');
 
