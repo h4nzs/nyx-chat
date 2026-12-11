@@ -72,7 +72,6 @@ vi.mock('../shadowVaultDb', () => ({
         id: 'conv-a',
         isGroup: false,
         participants: [{ id: 'peer-a' }],
-        lastMessageAt: null,
         unreadCount: 0,
         encryptionMode: 'SENDER_KEY',
         lastMessage: null,

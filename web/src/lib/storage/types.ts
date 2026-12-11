@@ -157,7 +157,6 @@ export interface ConversationRecord {
   isGroup: boolean | string;
   encryptedMetadata: string | null;
   decryptedMetadata: string | null;
-  lastMessageAt: string | Date | null;
   participants: string;
   isPinned?: boolean;
   isArchived?: boolean;

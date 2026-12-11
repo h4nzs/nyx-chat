@@ -83,7 +83,7 @@ reader acknowledged.
 | `RefreshToken` | `jti`, `familyId`, `ipAddress`, `userAgent`, `deviceId`, rotation chain | Yes — session metadata |
 | `SessionKey` | `encryptedKey`, `initiatorCiphertexts` (masterSeed encrypted) | No (opaque) — but the session graph is visible |
 | `PushSubscription` | `endpoint`, `p256dh`, `auth`, `deviceId` | Yes — push device identifier |
-| `Conversation` | `isGroup`, `encryptedMetadata`, `authSecret` (SHA-256 token), `groupTokenExpiresAt`, `adminSecretHash`, `lastMessageAt`, `metadata` (JSON tenant) | Hash/timestamp only; native token does not |
+| `Conversation` | `isGroup`, `encryptedMetadata`, `authSecret` (SHA-256 token), `groupTokenExpiresAt`, `adminSecretHash`, `metadata` (JSON tenant) | Hash/timestamp only; native token does not |
 | `Message` | `content` (ciphertext E2EE), `deleteSecret` (plaintext), `senderId` (pseudonym/NULL), `sessionId`, `repliedToId`, `isViewOnce`, `createdAt`, `expiresAt` | Ciphertext does not; secret & metadata yes |
 | `ReceiptBatch` | `readerTag` (HMAC per conversation), `ciphertext` (sealed message IDs, status, read time), `createdAt`, `expiresAt` | No — the dump sees only opaque bytes and an unlinkable tag; no per-message reader graph |
 | `MessageViewOnceOpen` / `MessageViewOnceRecipient` (removed 2026-12-09) | no Postgres rows any more; Redis holds `viewonce:{id}:recipients` / `:opened` sets of **per-conversation HMAC tags** with a TTL (docs/44 §44.7) | No — without the pepper the tags are unlinkable, and a dump has no reader graph at all |
@@ -111,8 +111,8 @@ What **can** — here are the dangers, ranked from worst:
 (`endpoint` FCM/APNs), `Authenticator`. → one human = N devices, with
    clear-cookie-resistant identifier.
 3. **Time pattern/traffic analysis.** `Message.createdAt` (+ `expiresAt`,
-   `isViewOnce`, `repliedToId`, `sessionId`), `Conversation.lastMessageAt`,
-   `Device/User.lastActiveAt`, `Authenticator.counter`.
+   `isViewOnce`, `repliedToId`, `sessionId`), `Device/User.lastActiveAt`,
+   `Authenticator.counter`.
 → who is active when, who replies to whom, reply speed, when the group is busy.
 4. **Secret authority (can be used immediately if A2):** `CredentialIssuerKey.privateKeyPkcs8`,
    `Conversation.authSecret`, `Message.deleteSecret`, `Tenant.apiKey`.
@@ -307,7 +307,7 @@ docs/44 G a row is used only after it answers a one-time challenge push
 
 ### D11 — MEDIUM: temporal/quantitative metadata
 `Message.createdAt/expiresAt/isViewOnce/sessionId/repliedToId`,
-`Conversation.lastMessageAt/createdAt/isGroup`, `Device/User.lastActiveAt`,
+`Conversation.createdAt/isGroup`, `Device/User.lastActiveAt`,
 `Authenticator.counter`, `cuid()` time-ordered ids. **Danger:**
 high class traffic analysis (who is active, who replies quickly, which groups are busy, when
 they stop), plus `isGroup` classifies conversations without opening the contents. 8KB
@@ -512,7 +512,7 @@ Remaining residuals that are **intentionally not covered** (recorded honestly):
 `PushSubscription.p256dh`/`auth` (per-device public key material),
 conversation graph itself (`Conversation` + `Message.conversationId` + time
 rough, including `Conversation.isGroup` as group classification and
-`Conversation.createdAt` remains precise — only `lastMessageAt` is roughened),
+`Conversation.createdAt` is bucketed),
 `Message.sessionId` (device↔conversation relationship), and `GroupCredential.serial`
 (proof of membership, no ID).
 
@@ -715,9 +715,9 @@ rough → bubble & chat list displays bucket time. Bubble optimism now
 saves `sentAt` (4 constructors: text, upload, file, voice), that value is used
 when constructing the plaintext ciphertext, and is maintained on both ACK lines.
 
-3. **Non-deterministic chat list order.** `lastMessageAt` is now coarse → if
-multiple active conversations in the same bucket, the order depends on the planner
-(server) and unstable sort (client). Server: `orderBy [{lastMessageAt desc}, {id desc}]`; client: `sentAt` precision + id tie-break.
+3. **Chat list order is client-side.** The server no longer stores an activity
+clock (`lastMessageAt` removed, docs/44 J2), so it cannot return a sorted list.
+The client orders by `sentAt` precision plus an id tie-break.
 
 **Remainder that has not been closed (recorded):** `expiresAt`/sweeper shift ≤1 bucket
 (15 minutes). `User.lastActiveDay` & `Device.lastActiveAt` change dead behavior

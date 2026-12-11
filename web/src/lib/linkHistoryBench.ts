@@ -67,7 +67,6 @@ export function generateHistoryFixture(opts: {
       participants: Array.from({ length: isGroup ? 5 : 2 }, (_, p) => ({
         id: `user_${(i + p) % 50}`,
       })),
-      lastMessageAt: new Date(baseTime + messageCount * 1000).toISOString(),
       unreadCount: 0,
       encryptionMode: 'SENDER_KEY',
       lastMessage: null,

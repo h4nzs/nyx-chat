@@ -17,7 +17,6 @@ import { asMessageId, asConversationId, asUserId } from '@nyx/shared';
 import type { StoryId } from '@nyx/shared';
 // [docs/29 §5.5/§7.3] bucket waktu + seal metadata lokal (vault).
 import {
-  bucketLocalTimestamp,
   isExpiredMessageRow,
   openLocalFlag,
   openLocalNumber,
@@ -919,9 +918,6 @@ class NyxShadowVaultProxy {
         isGroup: (await sealLocalFlag(conv.isGroup)) ?? conv.isGroup,
         encryptedMetadata: conv.encryptedMetadata || null,
         decryptedMetadata: encryptedDecryptedMetadata,
-        // [docs/29 §5.5] lastMessageAt tidak dipakai untuk pengurutan lokal →
-        // dipotong ke bucket 15 menit (paritas dengan server, docs/28 B3).
-        lastMessageAt: bucketLocalTimestamp((conv as { lastMessageAt?: string | Date | null }).lastMessageAt),
         participants: encryptedParticipants
       });
     } catch (e) {
@@ -950,7 +946,6 @@ class NyxShadowVaultProxy {
           isGroup: (await openLocalFlag(r.isGroup)) === true,
           encryptedMetadata: r.encryptedMetadata,
           decryptedMetadata,
-          lastMessageAt: r.lastMessageAt ? new Date(r.lastMessageAt).toISOString() : null,
           participants,
           unreadCount: 0,
           encryptionMode: 'SENDER_KEY' as const,

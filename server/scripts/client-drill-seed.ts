@@ -115,7 +115,6 @@ async function main(): Promise<void> {
       isGroup: false,
       encryptedMetadata: sealed('conversation-metadata'),
       messageSeq: 2,
-      lastMessageAt: new Date(SEED_NOW - 1000),
     },
   });
 

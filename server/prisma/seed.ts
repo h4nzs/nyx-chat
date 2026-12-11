@@ -50,11 +50,6 @@ async function main() {
       ]
     })
 
-    await prisma.conversation.update({
-      where: { id: conv.id },
-      data: { lastMessageAt: new Date() }
-    })
-
     console.log('Seed completed:', { alice: alice.email, bob: bob.email })
   } catch (e) {
     console.error(e)

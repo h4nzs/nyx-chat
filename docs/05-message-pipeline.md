@@ -27,7 +27,7 @@ sequenceDiagram
     SC->>RD: publish nyx:upstream:1 (base64url+JSON wrapper)
     RD-->>RB: pSubscribe callback
     RB->>RB: zod parse, device check, ≤500 recipients
-    RB->>DB: Message.create + lastMessageAt (transaction)
+    RB->>DB: Message.create (transaction)
     RB-->>TW: sendAck (nyx:downstream → sidecar → ACK frame)
     TW-->>MS: ack { ok, msg }
     MS->>MS: replace optimistic (temp_id → server id), migrate mk

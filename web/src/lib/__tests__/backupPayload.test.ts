@@ -72,7 +72,7 @@ function normalize(value: unknown): unknown {
 const sampleRecords = () => ({
   identityKeys: [{ userId: 'u2', key: 'b' }, { userId: 'u1', key: 'a' }],
   sessionKeys: [{ storageKey: 'c1_s1', conversationId: 'c1', sessionId: 's1', key: new Uint8Array([1, 2, 3, 250]) }],
-  conversations: [{ id: 'c1', isGroup: false, lastMessageAt: new Date('2026-10-11T00:00:00.000Z'), participants: 'ENC1:xxx' }],
+  conversations: [{ id: 'c1', isGroup: false, participants: 'ENC1:xxx' }],
   messages: [{ id: 'm1', conversationId: 'c1', content: 'ENC1:abc', createdAt: '2026-10-11T00:00:00.000Z', seq: 7 }],
   kvStore: [{ key: 'locale', value: 'id' }],
 });

@@ -49,7 +49,6 @@ function makeDb (opts: {
           id,
           isGroup: true,
           encryptedMetadata: 'opaque',
-          lastMessageAt: new Date('2026-10-24T00:00:00Z'),
           createdAt: new Date('2026-10-01T00:00:00Z'),
           updatedAt: new Date('2026-10-24T00:00:00Z'),
           groupEpoch: epochs[id] ?? 0,

@@ -1307,8 +1307,9 @@ mandatory, not optional.
 `uuid()` (not time-ordered `cuid()`).
 - **Times already roughed in hot lane:** `Message.createdAt` + `expiresAt`
   (15 minutes, `routes/messages.ts:235-240`), `ReceiptBatch.createdAt`,
-  `Conversation.lastMessageAt`,
   `Device.lastActiveAt` (15 minutes), `User.lastActiveDay` (daily).
+- **No per-conversation activity clock:** `Conversation.lastMessageAt` is gone
+  (docs/44 J2); chat-list order is client state.
 - **Group without graph:** membership only `tokenHash`, mailbox without a
   sender/recipient column, `kind` + `tag` HMAC, `COVER` available.
 - **Upload only `application/octet-stream`** (encrypted blob), size locked

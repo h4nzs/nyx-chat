@@ -64,7 +64,7 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `atRestSecrets.ts` | `sealAtRest`/`openAtRest`/`credentialTokenMatches`/`hashCredentialToken` — deterministic sealing of `NYX_AT_REST_PEPPER` (docs/28 Tier 0) |
 | `routingIdentity.ts` | `routingIdentity`/`routingCandidates`/`upsertMembership`/`findMembership`/`deleteMembership`/`purgeSealedUserRows` — sealed routing & membership columns |
 | `senderIdentity.ts` | sender identity at rest (docs/28 Tier 4) |
-| `temporalBucket.ts` | `messageTimeBucket` (15 minutes) for `createdAt`/`expiresAt`/`lastMessageAt`/`MessageStatus.updatedAt` |
+| `temporalBucket.ts` | `messageTimeBucket` (15 minutes) for `createdAt`/`expiresAt`/`MessageStatus.updatedAt` |
 | `messageSequence.ts` | `seq` per-conversation (ordering & pagination cursor) |
 | `authGate.ts` | One JTI blacklist rule + ban (used REST `requireAuth` **and** realtime gateway) |
 | `ohttpToken.ts` | OHTTP carriage token (scope/aud `ohttp`, 120 sec) + `isOhttpScopeRequestAllowed` (same allowlist as gateway) |

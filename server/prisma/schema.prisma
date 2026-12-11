@@ -248,7 +248,6 @@ model Conversation {
   // createdAt boleh dikasar (B3) tanpa merusak urutan/scroll-history.
   messageSeq        Int     @default(0)
 
-  lastMessageAt DateTime?                @db.Timestamptz(6)
   createdAt     DateTime                 @default(now())
   // [docs/43 §43.16.3] `@updatedAt` dihapus; diisi lib/temporalBuckets.ts.
   updatedAt     DateTime                 @default(now())
@@ -256,7 +255,6 @@ model Conversation {
   sessionKeys   SessionKey[]
   hiddenBy      UserHiddenConversation[]
 
-  @@index([lastMessageAt(sort: Desc)])
   @@index([createdAt])
   @@index([isGroup])
 }

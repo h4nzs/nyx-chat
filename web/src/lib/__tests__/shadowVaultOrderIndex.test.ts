@@ -106,9 +106,6 @@ vi.mock('@lib/crypto-worker-proxy', () => ({
 // Lapis at-rest di-stub: envelope `ENC1:` + angka (mirror bentuk nyata).
 vi.mock('../localAtRest', () => ({
   AT_REST_PREFIX: 'ENC1:',
-  LOCAL_TIME_BUCKET_MS: 15 * 60 * 1000,
-  bucketLocalTimestamp: (value: string | Date | null | undefined) =>
-    value === null || value === undefined || value === '' ? null : new Date(value).toISOString(),
   sealLocalNumber: vi.fn(async (value: number | null | undefined) =>
     typeof value === 'number' && Number.isFinite(value)
       ? 'ENC1:' + Buffer.from(String(value), 'utf8').toString('base64')

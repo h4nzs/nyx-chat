@@ -17,7 +17,7 @@
  *     bucket 15 menit (`LOCAL_TIME_BUCKET_MS`, konstanta yang SAMA dengan
  *     `localAtRest.LOCAL_TIME_BUCKET_MS` dan bucket server `MESSAGE_TIME_BUCKET_MS`).
  *     Kolom ini hanya membocorkan granularitas yang **sudah** bocor di server
- *     (docs/28 Tier 2 — B3/B4 membucket `createdAt`/`lastMessageAt`), jadi tidak
+ *     (docs/28 Tier 2 — B3/B4 membucket `createdAt`), jadi tidak
  *     menambah kebocoran baru — dan tetap bisa diindeks untuk range-scan.
  *
  *  2. **Lapis presisi — di-seal:** waktu presisi disimpan sebagai envelope

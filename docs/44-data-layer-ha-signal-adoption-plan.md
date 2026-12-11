@@ -1446,6 +1446,15 @@ client must not rely on server order. `createdAt` stays (bucketed, no functional
 consumer found in `server/src/jobs/cleanup.ts` today) unless a later change proves it
 unused.
 
+**Shipped (2026-12-11).** The column and its index are gone from `schema.prisma`. The
+send transaction no longer writes it, `groupSync` no longer selects it, and
+`temporalBuckets` no longer declares it. The client already ordered locally, so the
+vault stops storing it too and `bucketLocalTimestamp()` is removed with its tests.
+Backups, the restore fixtures and `client-restore-drill.sh` drop the field; a dump
+restored from an older database still loads because the drill selects named columns.
+Consequence, stated in docs/28: a fresh device receives conversations in no
+particular order until it loads each first page.
+
 ### 44.18.3 J3 and J4
 
 - **J3:** never add derived counters (message count, member count, unread count) to

@@ -11,18 +11,12 @@
  * Siapa pun yang memegang profil browser (atau backup profil, atau device
  * tercuri) bisa membaca **pola aktivitas**: kapan percakapan aktif, seberapa
  * jauh urutan pesan, dst. Ini kontras dengan sisi server yang justru membucket
- * `lastMessageAt`/`createdAt` (docs/28 Tier 2 — B3/B4) — aneh kalau klien
+ * `createdAt` (docs/28 Tier 2 — B3/B4) — aneh kalau klien
  * membiarkannya presisi.
  *
  * Dua perlakuan, sesuai kebutuhan konsumen:
  *
- *  1. `bucketLocalTimestamp()` — `Conversation.lastMessageAt` tidak dibaca
- *     siapa pun untuk pengurutan (daftar chat diurutkan dari pesan terakhir di
- *     memori), jadi presisinya murni kebocoran. Dipotong ke bucket 15 menit
- *     yang SAMA dengan server (`MESSAGE_TIME_BUCKET_MS`) supaya nilai lokal dan
- *     server tetap sebanding.
- *
- *  2. `sealLocalNumber()` / `openLocalNumber()` — `Message.seq` dipakai untuk
+ *  1. `sealLocalNumber()` / `openLocalNumber()` — `Message.seq` dipakai untuk
  *     kursor paginasi, bukan indeks/query, jadi bisa disimpan sebagai envelope
  *     `ENC1:` (masterSeed, pola yang sama dengan keychain) tanpa mengubah alur
  *     baca: dibuka saat record di-parse. Baris lama berbentuk angka plaintext
@@ -45,23 +39,6 @@
  */
 
 import { decryptValueAtRest, encryptValueAtRest, AT_REST_PREFIX } from './keychainDb';
-// Modul daun (tanpa import) → `db.ts` bisa memakai bucket tanpa siklus impor
-// lewat `keychainDb`. Diekspor ulang agar pemanggil lama tidak berubah.
-export { LOCAL_TIME_BUCKET_MS } from './localOrderBucket';
-import { LOCAL_TIME_BUCKET_MS } from './localOrderBucket';
-
-/**
- * Potong waktu ke bucket 15 menit (floor), dalam ISO string. `null`/kosong →
- * `null`. Format keluaran sama seperti masukan supaya kolom tetap bisa dibaca
- * konsumen lama.
- */
-export function bucketLocalTimestamp(value: string | Date | null | undefined): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  const ms = value instanceof Date ? value.getTime() : Date.parse(value);
-  if (!Number.isFinite(ms)) return null;
-  return new Date(Math.floor(ms / LOCAL_TIME_BUCKET_MS) * LOCAL_TIME_BUCKET_MS).toISOString();
-}
-
 /**
  * Simpan angka sebagai envelope `ENC1:`. `null`/tak valid → null.
  * Vault terkunci / worker gagal → melempar `AtRestSealUnavailableError`

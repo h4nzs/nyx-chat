@@ -90,7 +90,6 @@ test.describe('Tautan perangkat (QR)', () => {
         id: conversationId,
         isGroup: false,
         participants: [{ id: peerId }],
-        lastMessageAt: null,
         unreadCount: 0,
         encryptionMode: 'SENDER_KEY',
         lastMessage: null,

@@ -101,7 +101,6 @@ test('B3: messageTimeBucket — kelipatan 15 menit & expiresAt turunan konsisten
 test('B3 wiring: jalur pesan memakai messageTimeBucket, bukan new Date() untuk createdAt', () => {
   const rest = readFileSync(path.join(here, '../src/routes/messages.ts'), 'utf8');
   assert.match(rest, /createdAt: messageAt/, 'REST memakai createdAt kasar');
-  assert.match(rest, /lastMessageAt: messageAt/, 'lastMessageAt diturunkan dari waktu kasar');
 });
 
 test('B5 skema: SEMUA id NON-time-ordered (uuid, tak ada cuid tersisa)', () => {

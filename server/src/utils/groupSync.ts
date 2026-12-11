@@ -23,7 +23,6 @@ export interface SyncConversationRow {
   id: string
   isGroup?: boolean
   encryptedMetadata?: string | null
-  lastMessageAt?: Date | null
   createdAt?: Date
   updatedAt?: Date
   groupEpoch?: number
@@ -128,7 +127,6 @@ export async function resolveSyncMemberships (
         id: true,
         isGroup: true,
         encryptedMetadata: true,
-        lastMessageAt: true,
         createdAt: true,
         updatedAt: true,
         groupEpoch: true,

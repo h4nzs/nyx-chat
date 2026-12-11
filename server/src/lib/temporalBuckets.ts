@@ -83,7 +83,6 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
   Conversation: [
     { field: 'createdAt', ...ACTIVITY },
     { field: 'updatedAt', ...TOUCHED },
-    { field: 'lastMessageAt', ...EVENT },
     { field: 'epochRotatedAt', ...EVENT },
   ],
   UserHiddenConversation: [

@@ -282,6 +282,9 @@ parallel version path as above.
 
 **NYX.** SQLite on OPFS; sensitive columns **and** sealed structural columns.
 
+> **[2026-12-11 — docs/44 J2]** `lastMessageAt` is removed from the server schema
+> and from the local vault, so there is no activity clock left to bucket.
+>
 > **[2026-10-12 — WS-F]** `lastMessageAt` bucketed 15 minutes (bucket equals
 > server), `seq`/`senderId`/`repliedToId`/`isViewOnce`/`isDeletedLocal`/`expiresAt`/
 > `Conversation.isGroup`/`Message.reactions` sealed `ENC1:` in place, sequence

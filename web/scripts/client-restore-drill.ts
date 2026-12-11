@@ -54,7 +54,6 @@ interface FixtureConversation {
   id: string;
   isGroup: boolean;
   encryptedMetadata: string | null;
-  lastMessageAt: string | null;
   createdAt: string;
 }
 
@@ -163,7 +162,6 @@ async function seedDevice(device: DrillDevice, fixture: Fixture): Promise<void> 
         isGroup: sealed(String(conversation.isGroup)),
         participants: sealed('[]'),
         encryptedMetadata: conversation.encryptedMetadata,
-        lastMessageAt: conversation.lastMessageAt ? sealed(conversation.lastMessageAt) : null,
         createdAt: sealed(conversation.createdAt),
       },
     });

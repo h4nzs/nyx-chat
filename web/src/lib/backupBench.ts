@@ -74,7 +74,6 @@ export function generateBackupFixture(opts: BackupFixtureOptions): Record<string
       isGroup: i % 3 === 0,
       encryptedMetadata: `ENC1:${syntheticCiphertext(1000 + i, 120)}`,
       participants: `ENC1:${syntheticCiphertext(2000 + i, 256)}`,
-      lastMessageAt: new Date(baseTime + messageCount * 1000).toISOString(),
     });
   }
 

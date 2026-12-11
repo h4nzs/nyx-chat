@@ -130,9 +130,6 @@ vi.mock('@lib/crypto-worker-proxy', () => ({
 
 vi.mock('../localAtRest', () => ({
   AT_REST_PREFIX: 'ENC1:',
-  LOCAL_TIME_BUCKET_MS: 15 * 60 * 1000,
-  bucketLocalTimestamp: (value: string | Date | null | undefined) =>
-    value === null || value === undefined || value === '' ? null : new Date(value).toISOString(),
   sealLocalNumber: vi.fn(async (value: number | null | undefined) =>
     typeof value === 'number' && Number.isFinite(value) ? B64(String(value)) : null
   ),

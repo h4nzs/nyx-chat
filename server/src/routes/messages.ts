@@ -506,11 +506,6 @@ router.post('/', zodValidate({
           deleteSecret: deleteSecret ? hashCredentialToken(deleteSecret) : null
         },
       });
-      await tx.conversation.update({
-        where: { id: conversationId },
-        // [docs/28 Tier 2 — B3] lastMessageAt from the same coarse clock.
-        data: { lastMessageAt: messageAt }
-      });
       return created;
     })
 

@@ -167,7 +167,6 @@ async function runLive(): Promise<number> {
         isGroup: true,
         encryptedMetadata: 'opaque-client-blob',
         authSecret: 'a'.repeat(64),
-        lastMessageAt: messageTimeBucket(new Date()),
       },
     });
     for (const uid of [aliceId, bobId]) {
