@@ -41,7 +41,7 @@
 | `OHTTP_ENABLED` | off | The OHTTP relay/gateway is not installed; the OHTTP client fails without its usual HTTP fallback |
 | `KT_QUERY_URL` | empty | `/api/keys/kt/*` answers 503; every KT verdict is `unavailable` (TOFU) and the banner appears |
 | `KT_V2_SERVER_URL` | empty | No KT v2 log writes; key rotation stays unaudited |
-| `VITE_OHTTP_ENABLED` | off | User searches plus presence/typing go straight to the API (the API/edge sees the IP) |
+| `VITE_OHTTP_ENABLED` | on | `0` makes search, group sync, KT search, PIR and token-scoped send/read/presence go straight to the API (the API/edge sees the IP). The compiled default is on; a failed envelope is an error, never a direct retry |
 | `VITE_PIR_ENABLED` | off | Search uses the direct OPRF + database path, not PIR |
 | `VITE_PIR_OPRF_ENABLED` | off | The raw identifier is used as the query instead of the OPRF index |
 

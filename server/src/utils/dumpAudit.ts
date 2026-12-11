@@ -159,6 +159,81 @@ export function leakedSecrets(
   return columnValues(sections, table, column).filter((value) => secretSet.has(value));
 }
 
+/**
+ * Tag columns that are scoped to ONE conversation by design. The same value in
+ * two conversations would link a member (or a sender) across them, which is the
+ * exact property H and the group pseudonyms promise.
+ */
+const CONVERSATION_SCOPED_TAGS: ReadonlyArray<{ table: string; column: string }> = [
+  { table: 'UserHiddenConversation', column: 'readerTag' },
+  { table: 'ReceiptBatch', column: 'readerTag' },
+  { table: 'GroupMailboxItem', column: 'tag' },
+  // 1:1 rows store NULL here; a group stores a conversation-scoped pseudonym.
+  { table: 'Message', column: 'senderId' },
+];
+
+/**
+ * Cross-conversation link check: every tag value must appear under a single
+ * `conversationId` in the dump. A value that shows up under two conversations
+ * is a link an attacker with the dump can follow.
+ *
+ * Columns that are absent are reported as unverifiable, not as a pass: a dump
+ * with an empty `GroupMailboxItem` table is normal, but a missing COLUMN means
+ * the audit is looking at the wrong shape.
+ */
+export function auditCrossConversationTags(dump: string): AuditFinding[] {
+  const sections = parseCopySections(dump);
+  const findings: AuditFinding[] = [];
+
+  for (const { table, column } of CONVERSATION_SCOPED_TAGS) {
+    if (!hasColumn(sections, table, column)) {
+      findings.push({
+        rule: `${table}.${column}-scoped`,
+        ok: false,
+        detail: `${table}.${column}: column missing from the dump - cannot verify conversation scoping`,
+      });
+      continue;
+    }
+    if (!hasColumn(sections, table, 'conversationId')) {
+      findings.push({
+        rule: `${table}.${column}-scoped`,
+        ok: false,
+        detail: `${table}.conversationId: column missing from the dump - cannot verify conversation scoping`,
+      });
+      continue;
+    }
+
+    const conversationsByTag = new Map<string, Set<string>>();
+    for (const section of sections) {
+      if (section.table !== table) continue;
+      const tagIndex = section.columns.indexOf(column);
+      const conversationIndex = section.columns.indexOf('conversationId');
+      for (const row of section.rows) {
+        const tag = row[tagIndex];
+        const conversationId = row[conversationIndex];
+        if (typeof tag !== 'string' || tag === '\0NULL\0') continue;
+        if (typeof conversationId !== 'string' || conversationId === '\0NULL\0') continue;
+        const conversations = conversationsByTag.get(tag) ?? new Set<string>();
+        conversations.add(conversationId);
+        conversationsByTag.set(tag, conversations);
+      }
+    }
+
+    // Report a count, not the values: this output lands in CI logs.
+    const linked = [...conversationsByTag.values()].filter((conversations) => conversations.size > 1).length;
+    findings.push({
+      rule: `${table}.${column}-scoped`,
+      ok: linked === 0,
+      detail:
+        linked === 0
+          ? `${table}.${column}: ${conversationsByTag.size} tag values, each scoped to one conversation`
+          : `${table}.${column}: ${linked} tag value(s) appear in more than one conversation`,
+    });
+  }
+
+  return findings;
+}
+
 /** Periksa seluruh kolom identitas terhadap dump + daftar rahasia. */
 export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): AuditFinding[] {
   const sections = parseCopySections(dump);
@@ -387,6 +462,7 @@ export function auditDumpComprehensive(dump: string, ctx: DumpAuditContext): Aud
     ...auditDumpForIdentityLeaks(dump, ctx),
     ...auditTemporalBuckets(sections),
     ...auditResidualPlaintextEdges(sections, ctx.userIds ?? []),
+    ...auditCrossConversationTags(dump),
   ];
 }
 

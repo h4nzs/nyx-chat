@@ -3,9 +3,11 @@
 // For commercial licensing, contact [admin@nyx.app.my.id].
 
 /**
- * [docs/35 Fase 3] Klien OHTTP.
+ * [docs/35 Fase 3] OHTTP client.
  *
- * Default MATI (`VITE_OHTTP_ENABLED=1` untuk menyalakan). Saat hidup:
+ * ON by default since docs/44 §44.17. `VITE_OHTTP_ENABLED=0` turns it off (local
+ * dev and tests without a relay). There is no silent direct fallback while it
+ * is on: a failed envelope is an error the caller must show. When on:
  *   1. ambil `application/ohttp-keys` dari `/api/ohttp/config`,
  *   2. pin digest per key id (lihat `ohttpPin.ts`) — berubah tanpa rotasi
  *      eksplisit = fail-closed,
@@ -63,7 +65,8 @@ interface OhttpTokenResponse {
 const TOKEN_REFRESH_SKEW_MS = 20_000;
 
 export function ohttpEnabled(): boolean {
-  return import.meta.env.VITE_OHTTP_ENABLED === '1';
+  // [docs/44 §44.17] The compiled default is on; only an explicit `0` opts out.
+  return import.meta.env.VITE_OHTTP_ENABLED !== '0';
 }
 
 function relayUrl(): string {

@@ -38,6 +38,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 import {
+  auditCrossConversationTags,
   auditDumpComprehensive,
   auditDumpForIdentityLeaks,
   auditPassed,
@@ -273,6 +274,8 @@ async function runLive(): Promise<number> {
       pushEndpoints: [pushEndpoint],
     };
     const findings = auditDumpForIdentityLeaks(stdout, ctx);
+    // [docs/44 §44.19 K] Same tag under two conversations would be a link.
+    findings.push(...auditCrossConversationTags(stdout));
 
     // Kontrol positif: pastikan audit tidak lulus hanya karena tabel kosong.
     const sections = parseCopySections(stdout);

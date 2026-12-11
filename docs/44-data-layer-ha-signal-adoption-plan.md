@@ -1397,6 +1397,17 @@ Open decisions:
 Gates: E2E with the gateway down (request fails, no fallback), a counter for OHTTP
 success/failure without identifiers, and the sim stack with the separate relay.
 
+**Shipped (2026-12-11).** `ohttpEnabled()` now returns true unless
+`VITE_OHTTP_ENABLED=0`, so the covered set is the compiled default: user search,
+`POST /api/groups/sync`, KT search, PIR query/manifest, and the token-scoped
+send/read/receipt/presence calls (`conversationAuth` marks them `viaOhttp`).
+`groupSync` and `ktBundleProof` no longer retry on the direct path when the
+envelope fails: a transport error or a non-2xx answer is reported to the caller,
+and KT shows `unavailable`. `collectPrivacyStatus` asks the same function, so the
+privacy page reports the compiled default rather than an env value on one machine.
+Not measured: latency of the extra round trip (the doc's gate). The sim stack and
+per-request counters must show it before this is called proven.
+
 ## 44.18 J — Conversation metadata minimization (planned)
 
 `Conversation` is an opaque technical anchor, not a social graph: membership lives in

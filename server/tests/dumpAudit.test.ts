@@ -21,6 +21,7 @@ import {
   TEMPORAL_BUCKETS,
 } from '../src/lib/temporalBuckets.js';
 import {
+  auditCrossConversationTags,
   auditDumpComprehensive,
   auditDumpForIdentityLeaks,
   auditPassed,
@@ -74,8 +75,12 @@ COPY public."ReceiptBatch" (id, "conversationId", "readerTag", ciphertext) FROM 
 st-1\tconv-1\t${HASH}\topaque-receipt
 \\.
 
-COPY public."UserHiddenConversation" (id, "userId", "conversationId", "tokenHash", "tokenEpoch", "expiresAt") FROM stdin;
-m-1\t${SEAL_ALICE}\tconv-1\t${HASH}\t0\t2026-01-01T00:00:00Z
+COPY public."UserHiddenConversation" (id, "userId", "conversationId", "tokenHash", "tokenEpoch", "expiresAt", "readerTag") FROM stdin;
+m-1\t${SEAL_ALICE}\tconv-1\t${HASH}\t0\t2026-01-01T00:00:00Z\ttag-a1
+\\.
+
+COPY public."GroupMailboxItem" (id, "conversationId", tag) FROM stdin;
+box-1\tconv-1\ttag-a1
 \\.
 
 COPY public."Story" (id, "authorTag") FROM stdin;
@@ -112,6 +117,7 @@ test('parseCopySections: baca tabel, kolom (tanpa kutip), baris & NULL', () => {
     'BlockedUser',
     'Conversation',
     'Device',
+    'GroupMailboxItem',
     'GroupState',
     'Message',
     'PushSubscription',
@@ -327,6 +333,44 @@ test('auditResidualPlaintextEdges: userId hanya boleh muncul di edge residual', 
   const bad = auditResidualPlaintextEdges(parseCopySections(leaky), [ALICE, BOB]);
   assert.equal(bad[0]!.ok, false);
   assert.match(bad[0]!.detail, /SessionKey\.userId/);
+});
+
+/** Dump kecil: satu tag per conversation (kontrol) atau tag yang dipakai ulang. */
+function scopedTagDump(rows: Array<[string, string, string]>): string {
+  const body = rows.map(([id, conversationId, readerTag]) => `${id}\t${SEAL_ALICE}\t${conversationId}\t${HASH}\t0\t2026-01-01T00:00:00Z\t${readerTag}`).join('\n');
+  return `
+COPY public."UserHiddenConversation" (id, "userId", "conversationId", "tokenHash", "tokenEpoch", "expiresAt", "readerTag") FROM stdin;
+${body}
+\\.
+`;
+}
+
+test('cross-conversation tags: one tag value per conversation passes', () => {
+  const dump = scopedTagDump([
+    ['m-1', 'conv-1', 'tag-a1'],
+    ['m-2', 'conv-2', 'tag-b2'],
+  ]);
+  const finding = auditCrossConversationTags(dump).find((f) => f.rule === 'UserHiddenConversation.readerTag-scoped');
+  assert.ok(finding);
+  assert.equal(finding.ok, true, finding.detail);
+});
+
+test('cross-conversation tags: the same tag in two conversations FAILS (link)', () => {
+  const dump = scopedTagDump([
+    ['m-1', 'conv-1', 'same-tag'],
+    ['m-2', 'conv-2', 'same-tag'],
+  ]);
+  const finding = auditCrossConversationTags(dump).find((f) => f.rule === 'UserHiddenConversation.readerTag-scoped');
+  assert.ok(finding);
+  assert.equal(finding.ok, false, 'nilai yang sama di dua percakapan adalah tautan');
+  assert.match(finding.detail, /more than one conversation/);
+});
+
+test('cross-conversation tags: missing column is UNVERIFIABLE, never a pass', () => {
+  const findings = auditCrossConversationTags('COPY public."Story" (id) FROM stdin;\nstory-1\n\\.\n');
+  const scoped = findings.find((f) => f.rule === 'UserHiddenConversation.readerTag-scoped');
+  assert.ok(scoped);
+  assert.equal(scoped.ok, false);
 });
 
 test('auditDumpComprehensive: menjalankan identitas + bucket waktu + edge residual', () => {

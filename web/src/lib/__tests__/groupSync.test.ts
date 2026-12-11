@@ -7,7 +7,7 @@
  * tidak/gagal. Yang dikunci:
  *   1. Bukti Privacy Pass ikut di body dan dibuang setelah sukses.
  *   2. OHTTP dipakai tanpa token carriage (sync tidak punya sesi).
- *   3. Kegagalan di dalam amplop jatuh ke jalur langsung, bukan error.
+ *   3. Kegagalan di dalam amplop adalah error (fail-closed), bukan jalur langsung.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -87,15 +87,14 @@ describe('syncGroupMemberships', () => {
     expect(consumed).toEqual(['PROOF-1']);
   });
 
-  it('kegagalan di amplop jatuh ke jalur langsung', async () => {
+  it('kegagalan di amplop adalah error, bukan jalur langsung (fail-closed)', async () => {
     ohttpState.enabled = true;
     ohttpMock.mockRejectedValue(new Error('relay down'));
-    fetchMock.mockResolvedValueOnce(jsonResponse({ conversations: [], memberships: [] }));
 
-    await syncGroupMemberships(['TOK-1'], { conversationId: 'conv-1' });
+    await expect(syncGroupMemberships(['TOK-1'], { conversationId: 'conv-1' })).rejects.toThrow('relay down');
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(consumed).toEqual(['PROOF-1']);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(consumed).toEqual([]);
   });
 
   it('tanpa bukti tetap mengirim sync (server yang memutuskan wajib/tidak)', async () => {

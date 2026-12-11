@@ -384,22 +384,23 @@ async function defaultFetchProof(query: KtProofQuery): Promise<KtProof> {
         withToken: false,
       });
     } catch (error) {
-      // [audit N8-04] Kegagalan transport (relay mati, koneksi putus) memang
-      // alasan sah untuk jatuh ke jalur langsung — tetapi harus terlihat, bukan
-      // `console.warn` yang hilang di produksi.
+      // [docs/44 §44.17] Fail-closed: a dead relay is an error, not a retry that
+      // sends the search hash to the API outside OHTTP.
       defaultLog('kt.ohttp-degraded', {
         reason: error instanceof Error ? error.message : String(error),
-        action: 'direct-fallback',
+        action: 'no-fallback',
       });
+      throw error;
     }
 
     if (result) {
       if (result.status >= 200 && result.status < 300) {
         response = JSON.parse(new TextDecoder().decode(result.body)) as ProofResponse;
       } else if (result.status >= 500) {
-        // Kegagalan layanan: request ulang lewat cookie tidak menambah kebocoran
-        // baru dibanding yang sudah terjadi, dan KT tetap harus bisa dipakai.
-        defaultLog('kt.ohttp-degraded', { status: result.status, action: 'direct-fallback' });
+        // Service failure inside the envelope is still a failure: report it and
+        // let the caller show KT as unavailable.
+        defaultLog('kt.ohttp-degraded', { status: result.status, action: 'no-fallback' });
+        throw new Error(`kt: search answered HTTP ${result.status} over OHTTP`);
       } else {
         // 4xx adalah jawaban SAH dari layanan (404 KT_NOT_FOUND, 400 argumen,
         // 401/403 token/misconfig). Dulu semuanya dikirim ULANG lewat cookie,

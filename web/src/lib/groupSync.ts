@@ -6,7 +6,8 @@
  * [docs/37 §37.3.3 + §37.4 P3] Sync grup anonim.
  *
  * Satu jalur, dua transport:
- *  - **OHTTP POST** (bila `VITE_OHTTP_ENABLED=1`): request masuk amplop, jadi
+ *  - **OHTTP POST** (default on; `VITE_OHTTP_ENABLED=0` turns it off): the request
+ *    enters the envelope, so
  *    relay melihat IP tanpa isi dan gateway melihat isi tanpa IP. Sync tidak
  *    memakai cookie/JWT, jadi tidak butuh token carriage (`withToken: false`).
  *  - **Langsung** ke API sebagai fallback (OHTTP mati / gagal) — perilaku lama,
@@ -133,36 +134,40 @@ async function syncOnce (
   const body = JSON.stringify({ tokens, ...(proof ? { proofs: [proof] } : {}) });
 
   if (ohttpEnabled()) {
+    // [docs/44 §44.17] Fail-closed: a failed envelope is an error, never a
+    // retry that sends the same tokens outside OHTTP.
+    let result: Awaited<ReturnType<typeof ohttpFetch>>;
     try {
-      const result = await ohttpFetch('/api/groups/sync', {
+      result = await ohttpFetch('/api/groups/sync', {
         method: 'POST',
         headers: [['content-type', 'application/json']],
         body: new TextEncoder().encode(body),
-        // Sync tidak memakai identitas akun; jangan minta token OHTTP (itu butuh sesi).
+        // Sync does not carry an account, so no OHTTP bearer token is requested.
         withToken: false,
       });
-      if (result.status >= 200 && result.status < 300) {
-        if (conversationId) await consumePrivacyPassProof(conversationId, proof);
-        const parsed = parseSyncBody(result.body);
-        warnIfTruncated(parsed);
-        await refreshDueMemberships(tokens, parsed.memberships ?? []);
-        return parsed;
-      }
-      if (result.status === 403 && conversationId) {
-        const text = new TextDecoder().decode(result.body);
-        if (text.includes('PP_PROOF_REQUIRED')) {
-          // Bukti tidak sah/kedaluwarsa. Buang stok lalu lempar supaya pemanggil
-          // menerbitkan bukti baru dan mengulang SEKALI (jalur langsung tidak
-          // akan menjawab berbeda selama gate `PP_SYNC_REQUIRED=1` menyala).
-          await dropPrivacyPassTokens(conversationId);
-          throw new Error('PP_PROOF_REQUIRED');
-        }
-      }
-      console.warn(`[OHTTP] Sync dijawab HTTP ${result.status}, memakai jalur langsung`);
     } catch (error) {
-      if (isProofRequired(error)) throw error;
-      console.warn('[OHTTP] Sync gagal di dalam amplop, memakai jalur langsung:', error);
+      console.warn('[OHTTP] Sync failed inside the envelope:', error);
+      throw error;
     }
+    if (result.status >= 200 && result.status < 300) {
+      if (conversationId) await consumePrivacyPassProof(conversationId, proof);
+      const parsed = parseSyncBody(result.body);
+      warnIfTruncated(parsed);
+      await refreshDueMemberships(tokens, parsed.memberships ?? []);
+      return parsed;
+    }
+    if (result.status === 403 && conversationId) {
+      const text = new TextDecoder().decode(result.body);
+      if (text.includes('PP_PROOF_REQUIRED')) {
+        // Stale/empty proof stock: drop it so the caller issues a fresh proof
+        // and retries once (the direct path would answer the same while
+        // `PP_SYNC_REQUIRED=1` is on).
+        await dropPrivacyPassTokens(conversationId);
+        throw new Error('PP_PROOF_REQUIRED');
+      }
+    }
+    console.warn(`[OHTTP] Sync answered HTTP ${result.status}`);
+    throw new Error(`GROUP_SYNC_OHTTP_${result.status}`);
   }
 
   const response = await anonymousPost<GroupSyncResponse>('/api/groups/sync', body);
