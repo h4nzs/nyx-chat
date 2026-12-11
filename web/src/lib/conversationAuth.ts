@@ -18,7 +18,7 @@
 
 import { api, ApiError, authFetch, type ApiRequestOptions } from './api';
 import { ohttpEnabled, ohttpFetch } from './ohttpClient';
-import { getMyDeliveryToken, generateDeliveryToken } from './groupPseudonyms';
+import { deriveConversationToken, getMyDeliveryToken } from './groupPseudonyms';
 import { useConversationStore } from '@store/conversation';
 
 export const CONVERSATION_TOKEN_HEADERS = {
@@ -165,14 +165,24 @@ async function resolveCredential(conversationId: string): Promise<CredentialStat
     return { token, epoch };
   }
 
-  if (stored?.token) {
-    const epoch = epochHint ?? await fetchEpoch(conversationId);
-    return { token: stored.token, epoch };
+  // 1:1: the token is derived from the account master seed, so every device of
+  // this account derives the same value and enrollment is idempotent. A stored
+  // token that differs (random token from an older build) is replaced.
+  let token: string;
+  try {
+    token = await deriveConversationToken(conversationId);
+  } catch (error) {
+    // The vault is still locked (first paint after a reload). Keep using the
+    // sealed token until unlock; a token the server no longer knows is fixed by
+    // the 401 re-enroll path below.
+    if (!stored?.token) throw error;
+    return { token: stored.token, epoch: epochHint ?? await fetchEpoch(conversationId) };
   }
-
-  // First use of a 1:1 conversation: mint once, enroll the hash, then forget
-  // that this request was account-authenticated.
-  const token = await generateDeliveryToken();
+  if (stored?.token === token) {
+    return { token, epoch: epochHint ?? await fetchEpoch(conversationId) };
+  }
+  // First enrollment: one account-authenticated request, then the token is
+  // sealed and every later request is anonymous.
   const epoch = await enrollOwnToken(conversationId, token);
   const state: CredentialState = { token, epoch };
   await writeState(conversationId, state);
@@ -252,8 +262,9 @@ async function ohttpJson<T>(path: string, method: string, headers: Record<string
 
 /**
  * Send one token-authenticated request. Cookies, installation id and CSRF are
- * omitted. A stale epoch is refreshed once; a kicked/expired token is not
- * retried, so the caller can surface the real failure.
+ * omitted. A stale epoch is refreshed once (and a 1:1 token is re-enrolled once
+ * when the server no longer knows it); a group token the account cannot
+ * re-enroll is not retried, so the caller can surface the real failure.
  */
 export async function conversationFetch<T = unknown>(
   conversationId: string,
@@ -277,17 +288,30 @@ export async function conversationFetch<T = unknown>(
       anonymous: true,
     });
   } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 403 || !String(error.message).includes('TOKEN_EPOCH_STALE')) {
-      throw error;
-    }
-    // Rotation raced this request. Refresh the epoch (and group token, if the
-    // metadata update already arrived), then retry exactly once.
+    if (!(error instanceof ApiError)) throw error;
+    const staleEpoch = error.status === 403 && String(error.message).includes('TOKEN_EPOCH_STALE');
+    const unknownToken = error.status === 401;
+    if (!staleEpoch && !unknownToken) throw error;
+
     memoryCache.delete(conversationId);
-    const stored = await readState(conversationId);
     const isGroup = conversationIsGroup(conversationId) === true;
-    const token = isGroup ? getMyDeliveryToken(conversationId) : stored?.token;
-    if (!token) throw error;
-    const epoch = await fetchEpoch(conversationId);
+    // A group token is creator-issued inside the metadata; the account can only
+    // fix its epoch, never re-mint the token.
+    if (isGroup && !staleEpoch) throw error;
+
+    let token: string;
+    let epoch: number;
+    if (isGroup) {
+      const groupToken = getMyDeliveryToken(conversationId);
+      if (!groupToken) throw error;
+      token = groupToken;
+      epoch = await fetchEpoch(conversationId);
+    } else {
+      token = await deriveConversationToken(conversationId);
+      // 401 = the row no longer knows this (derived) token; enrollment is
+      // idempotent because every device derives the same value.
+      epoch = unknownToken ? await enrollOwnToken(conversationId, token) : await fetchEpoch(conversationId);
+    }
     credential = { token, epoch };
     // Groups re-read the token from metadata, so do not persist a second copy.
     await writeState(conversationId, isGroup ? { epoch } : credential);

@@ -26,6 +26,7 @@ import {
   purgeSealedUserRows,
   removeMembershipAndNotify,
   resolveRoutingUser,
+  revokeConversationTokens,
   routingCandidates,
   routingIdentity,
   upsertMembership,
@@ -423,4 +424,24 @@ test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversati
   assert.match(users, /await resolveRoutingUser\(p\.userId\)/, 'broadcast profil membuka routing identity peer');
   assert.match(presence, /openAtRest\(row\.userId\)/, 'presence membuka routing identity peer');
   assert.match(presence, /conversationScopedTag\(/, 'presence memakai tag per-conversation');
+});
+
+test('revokeConversationTokens: bumps every membership epoch of the account', async () => {
+  const updates: Array<Record<string, unknown>> = [];
+  const prisma = {
+    userHiddenConversation: {
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        updates.push({ where, data });
+        return { count: 3 };
+      },
+    },
+  };
+
+  const count = await revokeConversationTokens(prisma, 'u-han');
+
+  assert.equal(count, 3);
+  const [update] = updates;
+  const candidates = (update!.where as { userId: { in: string[] } }).userId.in;
+  assert.deepEqual(candidates, await routingCandidates('u-han'), 'sealed routing value, not the raw userId');
+  assert.deepEqual(update!.data, { tokenEpoch: { increment: 1 } }, 'epoch bump keeps the token hash usable after re-sync');
 });

@@ -63,6 +63,7 @@ import { enforceRegistrationBurst, mayWaiveAttestation } from '../utils/registra
 import { isUsernameTombstoned } from '../utils/deletedAccount.js'
 // [AUDIT PASS 6 — N6-01] Rencana KICK device-scoped untuk `/logout`.
 import { planDeviceLogoutKick } from '../utils/logoutKick.js'
+import { revokeConversationTokens } from '../utils/routingIdentity.js'
 // [docs/30 §30.12 WS-H] Attestation yang DITOLAK harus terlihat tanpa membaca log:
 // `root_not_trusted` = bundle root operator ketinggalan, `rejected`/`accepted` =
 // laju penolakan (ops/prometheus/alerts.yml grup `nyx-attestation`).
@@ -1383,6 +1384,17 @@ router.post('/logout-all', requireAuth, async (req, res, next) => {
     const updated = await prisma.refreshToken.updateMany({
       where: { deviceId: { in: deviceIds }, revokedAt: null },
       data: { revokedAt: new Date() }
+    });
+
+    // [review 2026-12-11] Message access is token-based and never sees the
+    // revoked JWT, so refresh-token revocation alone leaves every sealed member
+    // token valid. Bump the epoch so a retired device answers TOKEN_EPOCH_STALE
+    // and cannot recover (the epoch lookup itself needs a JWT). The tokens are
+    // already revoked at this point, so a failure here is logged, not fatal: a
+    // 500 would tell the caller the logout did not happen when it did.
+    await revokeConversationTokens(prisma, req.user.id).catch((e: unknown) => {
+      console.error('[logout-all] failed to bump conversation token epochs:', e)
+      return 0
     });
 
     // Blacklist all revoked tokens in Redis

@@ -137,15 +137,16 @@ async function main() {
     select: { id: true },
   });
 
-  // Percakapan milik akun load test, dengan id TETAP supaya skrip idempoten
-  // (dijalankan berkali-kali tidak menumpuk percakapan).
+  // The load-test account conversation uses a FIXED id so the script is
+  // idempotent (running it repeatedly does not pile up conversations).
   //
-  // `Conversation` tidak punya relasi `participants` lagi dan baris
-  // `UserHiddenConversation` mensyaratkan `tokenHash` (unik, diterbitkan
-  // klien) + `userId` TER-SEAL — jadi roster sengaja TIDAK dibuat di sini: jalur
-  // relay yang diukur tidak membacanya (`POST/GET /api/messages` = opaque
-  // mailbox). Kalau kelak load test menyentuh discovery/membership, roster harus
-  // dibuat lewat jalur klien yang menyegel identitas (`utils/routingIdentity.ts`).
+  // `Conversation` no longer has a `participants` relation and a
+  // `UserHiddenConversation` row requires a unique `tokenHash` (client-issued)
+  // plus a SEALED `userId` — so the roster is deliberately NOT created here:
+  // the relay path under test does not read it (`POST/GET /api/messages` is an
+  // opaque mailbox). If a load test ever touches discovery/membership, the
+  // roster must be created through the client path that seals identity
+  // (`utils/routingIdentity.ts`).
   const conversation = await prisma.conversation.upsert({
     where: { id: LOAD_CONVERSATION_ID },
     update: {},

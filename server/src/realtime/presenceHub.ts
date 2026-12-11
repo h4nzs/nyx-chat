@@ -17,11 +17,16 @@ import type { RedisClientType } from 'redis';
 import { redisClient } from '../lib/redis.js';
 
 export const PRESENCE_ONLINE_TTL_MS = 45_000;
-export const PRESENCE_POLL_HOLD_MS = 8_000;
+export const PRESENCE_POLL_HOLD_MS = 4_000;
 export const PRESENCE_EVENT_PAD = '0'.repeat(96);
+/** Parallel long polls one membership may keep open. */
+export const PRESENCE_MAX_WAITERS_PER_TAG = 2;
+/** Hard cap on parked polls for one conversation, across all members. */
+export const PRESENCE_MAX_WAITERS_PER_CONVERSATION = 512;
 
 const CHANNEL_PREFIX = 'nyx:presence:';
 const ONLINE_KEY_PREFIX = 'nyx:presence:online:';
+const REV_KEY_PREFIX = 'nyx:presence:rev:';
 
 export interface PresenceEvent {
   type: 'join' | 'leave' | 'typing';
@@ -44,6 +49,21 @@ let ready: Promise<void> | null = null;
 
 function onlineKey(conversationId: string): string {
   return `${ONLINE_KEY_PREFIX}${conversationId}`;
+}
+
+/**
+ * Monotonic revision of the online set. Long polls send the revision they
+ * already hold; the full roster is only repeated when it changed. A lost
+ * pub/sub event or a restart that drops the counter therefore costs one
+ * snapshot, never a permanently stale UI.
+ */
+function revKey(conversationId: string): string {
+  return `${REV_KEY_PREFIX}${conversationId}`;
+}
+
+export interface PresenceState {
+  online: string[];
+  rev: number;
 }
 
 function channel(conversationId: string): string {
@@ -102,6 +122,9 @@ export interface PresenceRedis {
   zRange(key: string, start: number, stop: number): Promise<string[]>;
   zRangeByScore(key: string, min: string | number, max: string | number): Promise<string[]>;
   zRem(key: string, member: string): Promise<number>;
+  zRemRangeByScore(key: string, min: string | number, max: string | number): Promise<number>;
+  incr(key: string): Promise<number>;
+  get(key: string): Promise<string | null>;
   publish(channel: string, message: string): Promise<number>;
 }
 
@@ -115,15 +138,28 @@ export async function touchPresenceWith(
   conversationId: string,
   tag: string,
   now: number,
-): Promise<string[]> {
+): Promise<PresenceState> {
   const key = onlineKey(conversationId);
+  let changed = false;
+
   const stale = await redis.zRangeByScore(key, '-inf', now);
+  let gone: string[] = [];
   if (stale.length > 0) {
-    await redis.zRem(key, stale[0]!);
-    if (stale.length > 1) {
-      for (const staleTag of stale.slice(1)) await redis.zRem(key, staleTag);
+    // One range removal instead of one ZREM per member: cleanup cost no longer
+    // grows with the number of stale members. A concurrent replica may remove
+    // the same window first; duplicate `leave` edges are harmless in the store.
+    const removed = await redis.zRemRangeByScore(key, '-inf', now);
+    if (removed > 0) {
+      // A member that refreshed between the read and the removal keeps a future
+      // score, so it is still online. Publish `leave` only for the tags that are
+      // really gone, or its dot flickers for one poll.
+      const stillOnline = new Set(await redis.zRange(key, 0, -1));
+      gone = stale.filter((staleTag) => !stillOnline.has(staleTag));
     }
-    for (const staleTag of stale) {
+  }
+  if (gone.length > 0) {
+    changed = true;
+    for (const staleTag of gone) {
       await redis.publish(channel(conversationId), JSON.stringify({
         type: 'leave',
         tag: staleTag,
@@ -134,6 +170,7 @@ export async function touchPresenceWith(
 
   const added = await redis.zAdd(key, { score: now + PRESENCE_ONLINE_TTL_MS, value: tag });
   if (added > 0) {
+    changed = true;
     await redis.publish(channel(conversationId), JSON.stringify({
       type: 'join',
       tag,
@@ -141,13 +178,17 @@ export async function touchPresenceWith(
     } satisfies PresenceEvent));
   }
 
-  return redis.zRange(key, 0, -1);
+  const online = await redis.zRange(key, 0, -1);
+  const rev = changed
+    ? await redis.incr(revKey(conversationId))
+    : Number(await redis.get(revKey(conversationId)) ?? 0);
+  return { online, rev };
 }
 
 export async function touchPresence(
   conversationId: string,
   tag: string,
-): Promise<string[]> {
+): Promise<PresenceState> {
   await ensureHub();
   return touchPresenceWith(publisher!, conversationId, tag, Date.now());
 }
@@ -159,6 +200,7 @@ export async function markPresenceOffline(
   await ensureHub();
   const removed = await publisher!.zRem(onlineKey(conversationId), tag);
   if (removed > 0) {
+    await publisher!.incr(revKey(conversationId));
     await publishPresenceEvent(conversationId, {
       type: 'leave',
       tag,
@@ -170,18 +212,26 @@ export async function markPresenceOffline(
 /**
  * Wait for one event addressed to this membership. A long poll resolves as soon
  * as an event arrives; otherwise it resolves empty after the hold window.
+ * Returns `null` when this membership (or the conversation) already parks the
+ * maximum number of polls, so the route can answer 429 instead of buffering
+ * unbounded responses.
  */
 export async function waitForPresenceEvent(
   conversationId: string,
   tag: string,
   holdMs: number = PRESENCE_POLL_HOLD_MS,
-): Promise<PresenceEvent[]> {
+): Promise<PresenceEvent[] | null> {
   await ensureHub();
   return new Promise((resolve) => {
     let set = waiters.get(conversationId);
     if (!set) {
       set = new Set();
       waiters.set(conversationId, set);
+    }
+    const parked = Array.from(set).filter((waiter) => waiter.tag === tag).length;
+    if (parked >= PRESENCE_MAX_WAITERS_PER_TAG || set.size >= PRESENCE_MAX_WAITERS_PER_CONVERSATION) {
+      resolve(null);
+      return;
     }
     const waiter: PresenceWaiter = {
       tag,

@@ -96,13 +96,18 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       deliveryTokens?: Record<string, string>;
     }
 
-    // Setiap peserta (termasuk pembuat) harus punya token; tanpa baris token,
-    // penerima melihat grup tetapi tidak bisa membaca/sync (phantom member).
+    // Groups still need a creator-issued token for every member (it travels in
+    // the encrypted metadata). A 1:1 member derives its own token and enrolls on
+    // first use, so creation only writes a placeholder row that enrollment can
+    // replace; the placeholder value is never handed out.
     const allUserIds = Array.from(new Set([...userIds, creatorId]))
-    if (missingDeliveryTokens(allUserIds, deliveryTokens).length > 0) {
+    if (isGroup === true && missingDeliveryTokens(allUserIds, deliveryTokens).length > 0) {
       return res.status(400).json({ error: 'DELIVERY_TOKEN_REQUIRED' });
     }
-    const deliveryTokenMap = deliveryTokens ?? {};
+    const deliveryTokenMap: Record<string, string> = { ...deliveryTokens };
+    for (const uid of allUserIds) {
+      if (typeof deliveryTokenMap[uid] !== 'string') deliveryTokenMap[uid] = newOpaqueToken();
+    }
 
     // [AUDIT group quota] Validasi murah HARUS mendahului INCR: percobaan grup
     // yang cacat (mis. klien lupa adminSecretHash) tidak boleh memakan jatah

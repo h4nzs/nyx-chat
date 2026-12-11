@@ -28,6 +28,11 @@ const skipRules = (req: Request) => {
   return env.nodeEnv === 'development' || req.method === 'OPTIONS';
 };
 
+// Presence has its own bucket: one open conversation long-polls every few
+// seconds, which would otherwise drain the shared API budget and make send and
+// history return 429 (docs/44 review 2026-12-11).
+const skipGeneralRules = (req: Request) => skipRules(req) || req.path.startsWith('/presence');
+
 // 1. General Limiter: Untuk semua route API umum
 // Batas: 300 request per 15 menit per IP (default produksi).
 //
@@ -44,7 +49,7 @@ export const generalLimiter = rateLimit({
   max: Number.isFinite(generalMax) && generalMax > 0 ? generalMax : 300,
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-  skip: skipRules,
+  skip: skipGeneralRules,
   keyGenerator: secureKeyGenerator,
   validate: { trustProxy: false },
   message: {
@@ -56,6 +61,28 @@ export const generalLimiter = rateLimit({
   })
 })
 
+// 1b. Presence limiter: a long poll is a held connection, not a bursty read.
+//
+// Each open conversation sends one request per 4 s (~15/min); 2400 per 15 min
+// per client tag leaves room for a NAT with several concurrent chats while
+// still bounding connection pressure. The per-membership bucket in
+// `routes/presence.ts` is the tighter cap; this one protects the process.
+const presenceMax = Number(process.env.PRESENCE_RATE_LIMIT_MAX || 2400);
+
+export const presenceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number.isFinite(presenceMax) && presenceMax > 0 ? presenceMax : 2400,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: skipRules,
+  keyGenerator: secureKeyGenerator,
+  validate: { trustProxy: false },
+  message: { error: 'PRESENCE_RATE_LIMIT: Too many presence requests. Please wait.' },
+  store: new RedisStore({
+    prefix: 'rl:presence:',
+    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
+  })
+})
 // 2. Auth Limiter: Sangat Ketat untuk Login/Register/Restore
 // Batas: 20 request per jam per IP (Dinaikkan agar tidak mudah terblokir)
 export const authLimiter = rateLimit({

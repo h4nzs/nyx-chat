@@ -396,6 +396,23 @@ export const VIEW_ONCE_FINALIZE = defineCounter(
   ['result']
 );
 
+/**
+ * [docs/44 M] Message ciphertext removed by ack-cursor deletion (`ack`) or by
+ * the 14-day sweeper (`ttl`). The gauge beside it is the age of the oldest
+ * ciphertext the server still stores, so a floor that stops moving is visible
+ * without a dump. Labels never carry a conversation or user id.
+ */
+export const PAYLOAD_DELETED = defineCounter(
+  'nyx_payload_deleted_total',
+  'Message ciphertext removed, per reason',
+  ['reason']
+);
+
+export const PAYLOAD_OLDEST_CIPHERTEXT_SECONDS = defineGauge(
+  'nyx_payload_oldest_ciphertext_seconds',
+  'Age of the oldest message ciphertext still stored'
+);
+
 /** [docs/31 §31.6 fase 3] Operasi backup (presign/unduh/hapus), per hasil. Tanpa identitas. */
 export const BACKUP_OPS = defineCounter(
   'nyx_backup_ops_total',

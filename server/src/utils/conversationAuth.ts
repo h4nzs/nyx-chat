@@ -86,8 +86,9 @@ export interface ConversationRequestProof {
 
 /**
  * Only the token-authenticated POST endpoints are exempt from cookie CSRF: the
- * message submit, a receipt batch, the view-once open, and presence poll/typing/
- * away. A token header on any other route must not disable CSRF for that route.
+ * message submit, a receipt batch, the view-once open, a payload ack, and
+ * presence poll/typing/away. A token header on any other route must not disable
+ * CSRF for that route.
  */
 export function isConversationTokenHttpRequest (request: {
   headers: Record<string, unknown>
@@ -96,7 +97,7 @@ export function isConversationTokenHttpRequest (request: {
 }): boolean {
   return headerValue(request.headers, CONVERSATION_TOKEN_HEADERS.token) !== undefined &&
     request.method === 'POST' &&
-    /^\/api\/(?:messages(?:\/[^/]+\/(?:receipts|view-once-opened))?|presence\/[^/]+\/(?:poll|typing|away))\/?$/.test(request.path)
+    /^\/api\/(?:messages(?:\/[^/]+\/(?:receipts|view-once-opened|ack))?|presence\/[^/]+\/(?:poll|typing|away))\/?$/.test(request.path)
 }
 
 export function bodyDigestOf(body: Buffer | Uint8Array | string | null | undefined): string {

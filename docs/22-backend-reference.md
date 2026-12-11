@@ -43,7 +43,7 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 | File | Middleware |
 |---|---|
 | `auth.ts` | `requireAuth` (cookie `at` / Bearer; JTI blacklist; ban cache; sets `req.user`/`req.deviceId`). Tokens with `scope=ohttp` (120 sec) are only accepted for OHTTP allowlist targets (`utils/ohttpToken.ts`), so tokens from the envelope cannot be used to mutate/send anything. `requireAdmin`, `verifyAuth` |
-| `rateLimiter.ts` | `generalLimiter` (300/15m), `authLimiter` (20/d), `uploadLimiter` (20/d) — RedisStore, key = `clientIpTag(req)` (HMAC pepper over client address, **not** raw IP — `docs/30` §30.12 WS-H) |
+| `rateLimiter.ts` | `generalLimiter` (300/15m), `authLimiter` (20/d), `uploadLimiter` (20/d), `presenceLimiter` (2400/15m, owns `/api/presence` which `generalLimiter` skips) — RedisStore, key = `clientIpTag(req)` (HMAC pepper over client address, **not** raw IP — `docs/30` §30.12 WS-H) |
 | `clientVersion.ts` | `clientVersionGate` — read header `x-nyx-client-version`, reject with 426 `CLIENT_TOO_OLD`/`CLIENT_VERSION_REQUIRED` |
 
 ## 22.4 Network bridge (`network/redisBridge.ts`, 400 L)

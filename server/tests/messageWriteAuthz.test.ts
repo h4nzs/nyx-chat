@@ -3,16 +3,16 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [AUDIT message authz] Gerbang tulis pesan.
+ * [AUDIT message authz] Message write gate.
  *
- * Sebelumnya REST maupun realtime hanya memeriksa keberadaan conversation.
- * Siapa pun yang tahu conversationId bisa menulis, dan anggota grup yang sudah
- * di-kick tetap bisa mengirim. Test ini mengunci:
- *   1. REST memakai conversation token (tanpa akun), dan tidak ada jalur chat
- *      lewat socket akun;
- *   2. penyaringan `targetRecipients` ke peserta server;
- *   3. bucket rate-limit REST per tokenHash + epoch;
- *   4. `session:request_key` hanya ke peserta percakapan.
+ * REST and realtime used to check only that the conversation existed. Anyone
+ * who knew a conversationId could write, and a kicked group member could still
+ * send. This test locks:
+ *   1. REST uses a conversation token (no account) and no chat path goes
+ *      through the account socket;
+ *   2. `targetRecipients` are filtered to server-proven participants;
+ *   3. the REST rate-limit bucket is per tokenHash + epoch;
+ *   4. `session:request_key` is delivered only to conversation participants.
  */
 
 import test from 'node:test';
@@ -24,7 +24,7 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
-test('REST POST /messages: token + filter penerima + bucket per token', () => {
+test('REST POST /messages: token + recipient filter + per-token bucket', () => {
   const src = read('../src/routes/messages.ts');
 
   const sendStart = src.indexOf("router.post('/',");
@@ -34,32 +34,33 @@ test('REST POST /messages: token + filter penerima + bucket per token', () => {
 
   const gate = send.indexOf('await requireConversationToken(req)');
   const insert = send.indexOf('prisma.$transaction(');
-  assert.ok(gate > 0, 'token conversation harus diverifikasi');
-  assert.ok(insert > gate, 'token harus diverifikasi SEBELUM insert pesan');
-  assert.doesNotMatch(send, /canReadConversation\(/, 'jalur REST tidak boleh kembali ke gate akun');
-  assert.doesNotMatch(send, /req\.user\.id/, 'jalur token tidak boleh memakai account id');
+  assert.ok(gate > 0, 'the conversation token must be verified');
+  assert.ok(insert > gate, 'the token must be verified BEFORE inserting the message');
+  assert.doesNotMatch(send, /canReadConversation\(/, 'the REST path must not fall back to the account gate');
+  assert.doesNotMatch(send, /req\.user\.id/, 'the token path must not use an account id');
 
-  assert.match(src, /filterConversationParticipants\(/, 'penerima dari klien harus disaring');
+  assert.match(src, /filterConversationParticipants\(/, 'client recipients must be filtered');
   assert.match(
     send,
     /conversationScopedTag\(conversationId, targetId\) !== reader\.readerTag/,
-    'pengirim tidak boleh masuk daftar relay/view-once',
+    'the sender must not enter the relay/view-once list',
   );
-  assert.match(send, /senderTag: reader\.readerTag/, 'view-once memakai tag pengirim yang sama');
+  assert.match(send, /senderTag: reader\.readerTag/, 'view-once uses the same sender tag');
   assert.match(send, /consumeRestChatRateLimit\(redisClient, `\$\{reader\.tokenHash\}:\$\{reader\.tokenEpoch\}`\)/, 'bucket per tokenHash + epoch');
+  assert.match(send, /targetRecipients: z\.array\(.+\.max\(500\)/, 'the schema caps one send');
 });
 
-test('socket chat send tidak kembali: hanya REST token yang menulis pesan', () => {
+test('socket chat send is gone: only the REST token writes messages', () => {
   const handlers = read('../src/network/realtimeHandlers.ts');
   const gateway = read('../src/realtime/gateway.ts');
   const socketContract = read('../../packages/shared/src/socket.ts');
 
-  assert.doesNotMatch(handlers, /handleChatMessage/, 'handler chat akun sudah dihapus');
-  assert.doesNotMatch(gateway, /message:send/, 'gateway WSS tidak menerima message:send');
-  assert.doesNotMatch(socketContract, /['"]message:send['"]/, 'kontrak socket tidak mengekspos message:send');
+  assert.doesNotMatch(handlers, /handleChatMessage/, 'the account chat handler is deleted');
+  assert.doesNotMatch(gateway, /message:send/, 'the WSS gateway does not accept message:send');
+  assert.doesNotMatch(socketContract, /['"]message:send['"]/, 'the socket contract does not expose message:send');
 });
 
-test('session:request_key hanya dilayani untuk peserta percakapan', () => {
+test('session:request_key is served only to conversation participants', () => {
   const src = read('../src/network/realtimeHandlers.ts');
   const start = src.indexOf("case 'session:request_key'");
   const end = src.indexOf("case 'session:fulfill_response'", start);
@@ -67,25 +68,25 @@ test('session:request_key hanya dilayani untuk peserta percakapan', () => {
   const body = src.slice(start, end);
 
   assert.match(body, /isConversationParticipant\(participantDb, conversationId, targetId\)/,
-    'targetId dari klien harus peserta percakapan');
+    'a client targetId must be a conversation participant');
   assert.match(body, /isConversationParticipant\(participantDb, conversationId, userId\)/,
-    'requester juga harus peserta');
+    'the requester must be a participant too');
 });
 
-test('unsend memakai jalur yang ada (bukan /api/uploads/file) dan menghapus blob', () => {
+test('unsend uses the existing route (not /api/uploads/file) and deletes the blob', () => {
   const item = read('../../web/src/components/MessageItem.tsx');
   const store = read('../../web/src/store/message.ts');
   const handlers = read('../src/network/realtimeHandlers.ts');
 
-  assert.doesNotMatch(item, /api\(`\/api\/uploads\/file/, 'endpoint yang tidak ada tidak boleh dipanggil');
-  // Protokol hapus hidup di SATU tempat (helper store), dipakai hapus tunggal
-  // dan hapus massal — dulu dua salinan yang bisa melenceng.
-  assert.match(store, /api\(`\/api\/messages\/\$\{message\.id\}\$\{query\}`/, 'hapus memakai DELETE /api/messages/:id');
-  assert.match(item, /deleteMessageOnServer\(message, \{ attachmentOnly: true \}\)/, 'hapus tunggal memakai helper yang sama');
-  assert.match(store, /deleteMessageOnServer\(message\)\.catch/, 'hapus massal memakai helper yang sama');
-  assert.match(handlers, /uploadedObject\.findFirst\(/, 'unsend realtime memverifikasi kepemilikan objek');
-  assert.match(handlers, /message\.deleteMany\(/, 'hapus baris idempoten (REST bisa lebih dulu)');
-  // Baris yang sudah hilang tidak boleh menjadi izin: tanpa baris tidak ada
-  // deleteSecret untuk diperiksa.
-  assert.match(handlers, /if \(!msg\) return;/, 'unsend tanpa baris pesan ditolak');
+  assert.doesNotMatch(item, /api\(`\/api\/uploads\/file/, 'a nonexistent endpoint must not be called');
+  // The delete protocol lives in ONE place (the store helper), used by single
+  // and bulk delete — it used to be two copies that could drift.
+  assert.match(store, /api\(`\/api\/messages\/\$\{message\.id\}\$\{query\}`/, 'delete uses DELETE /api/messages/:id');
+  assert.match(item, /deleteMessageOnServer\(message, \{ attachmentOnly: true \}\)/, 'single delete uses the same helper');
+  assert.match(store, /deleteMessageOnServer\(message\)\.catch/, 'bulk delete uses the same helper');
+  assert.match(handlers, /uploadedObject\.findFirst\(/, 'realtime unsend verifies object ownership');
+  assert.match(handlers, /message\.deleteMany\(/, 'the row delete is idempotent (REST may run first)');
+  // A missing row must not become permission: without a row there is no
+  // deleteSecret to check.
+  assert.match(handlers, /if \(!msg\) return;/, 'unsend without a message row is rejected');
 });

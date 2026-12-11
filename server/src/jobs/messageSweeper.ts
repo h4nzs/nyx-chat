@@ -7,6 +7,12 @@ import { prisma } from '../lib/prisma.js';
 import { emitEventToUsers } from '../network/redisBridge.js';
 import { resolveRoutingUser } from '../utils/routingIdentity.js';
 import { runWithJobLock } from '../utils/jobLock.js';
+import {
+  incCounter,
+  setGauge,
+  PAYLOAD_DELETED,
+  PAYLOAD_OLDEST_CIPHERTEXT_SECONDS,
+} from '../utils/metrics.js';
 
 /** One query page. Small enough that inserts/notifications between pages stay responsive. */
 export const SWEEP_BATCH_SIZE = 500;
@@ -26,8 +32,10 @@ export const MAX_SWEEP_BATCHES_PER_RUN = 20;
  */
 export interface SweeperDb {
   message: {
-    findMany(args: unknown): Promise<Array<{ id: string; conversationId: string }>>;
+    findMany(args: unknown): Promise<Array<{ id: string; conversationId: string; content?: Uint8Array | null }>>;
     deleteMany(args: unknown): Promise<{ count: number }>;
+    /** [docs/44 M] Oldest ciphertext still stored, for the age gauge. */
+    findFirst(args: unknown): Promise<{ createdAt: Date } | null>;
   };
   userHiddenConversation: {
     findMany(args: unknown): Promise<Array<{ userId: string | null; conversationId: string }>>;
@@ -78,7 +86,7 @@ export async function sweepExpiredBatch (
         { createdAt: { lte: fourteenDaysAgo } }
       ]
     },
-    select: { id: true, conversationId: true },
+    select: { id: true, conversationId: true, content: true },
     orderBy: { expiresAt: { sort: 'asc', nulls: 'first' } },
     take: SWEEP_BATCH_SIZE
   });
@@ -136,9 +144,33 @@ export async function sweepExpiredBatch (
 
   const messageIds = expiredMessages.map((m) => m.id);
   await deps.db.message.deleteMany({ where: { id: { in: messageIds } } });
+  // [docs/44 M] A sweep removes whole rows rather than blanking `content`. Count
+  // only rows that still had ciphertext: rows the ack path already erased must
+  // not be counted twice, or the counter says nothing about the ack floor.
+  const withCiphertext = expiredMessages.filter((m) => m.content != null).length;
+  incCounter(PAYLOAD_DELETED, { reason: 'ttl' }, withCiphertext);
 
   log(`✅ Permanently deleted ${messageIds.length} messages.`);
   return expiredMessages.length;
+}
+
+/**
+ * [docs/44 M] Age of the oldest ciphertext the server still stores. One indexed
+ * query per sweep; a floor that stops moving shows up here long before a dump.
+ */
+export async function recordOldestCiphertextAge(
+  db: SweeperDb,
+  now: Date,
+): Promise<number | null> {
+  const oldest = await db.message.findFirst({
+    where: { content: { not: null } },
+    orderBy: { createdAt: 'asc' },
+    select: { createdAt: true },
+  }).catch(() => null);
+  if (!oldest?.createdAt) return null;
+  const age = Math.max(0, Math.round((now.getTime() - new Date(oldest.createdAt).getTime()) / 1000));
+  setGauge(PAYLOAD_OLDEST_CIPHERTEXT_SECONDS, age);
+  return age;
 }
 
 // Job: MESSAGE SWEEPER (every minute)
@@ -158,6 +190,9 @@ export const startMessageSweeper = () => {
     try {
       const now = new Date();
       const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+      // [docs/44 M] One sample per run, before the drain so it reports on the
+      // same fixed clock as the deletion cutoff.
+      await recordOldestCiphertextAge(deps.db, now);
 
       // Drain sequentially until a page is empty/short. `now` is fixed once per
       // run so the cutoff does not drift while working through a backlog.

@@ -43,7 +43,7 @@ function tokenRow() {
 }
 
 async function withRoute(
-  options: { isGroup: boolean; addressed?: boolean; recipients?: number },
+  options: { isGroup: boolean; addressed?: boolean; recipients?: number; recipientsPresent?: boolean },
   run: (request: (body: unknown) => Promise<Response>, deletes: () => number) => Promise<void>,
 ) {
   const hidden = prisma.userHiddenConversation as unknown as Record<string, unknown>;
@@ -79,7 +79,8 @@ async function withRoute(
   };
 
   redis.eval = async () => 1;
-  redis.exists = async (key: string) => (key === recipientsKey ? 1 : 0);
+  redis.exists = async (key: string) =>
+    key === recipientsKey && options.recipientsPresent !== false ? 1 : 0;
   redis.sIsMember = async (key: string, member: string) =>
     key === recipientsKey && options.addressed !== false && member === tokenRow().readerTag ? 1 : 0;
   redis.ttl = async () => -1;
@@ -174,6 +175,16 @@ test('token open: group keeps the row until every recorded recipient opened', as
 
 test('token open: a member who was not a relay target gets 403 and no delete', async () => {
   await withRoute({ isGroup: true, addressed: false }, async (request, deletes) => {
+    const response = await request({ messageId: MESSAGE_ID });
+    assert.equal(response.status, 403);
+    assert.equal(deletes(), 0);
+  });
+});
+
+test('token open: a group message fails closed when the recipient set is gone', async () => {
+  // A Redis flush or TTL loss must not turn "addressed to someone else" into
+  // "any member may open it".
+  await withRoute({ isGroup: true, recipientsPresent: false }, async (request, deletes) => {
     const response = await request({ messageId: MESSAGE_ID });
     assert.equal(response.status, 403);
     assert.equal(deletes(), 0);

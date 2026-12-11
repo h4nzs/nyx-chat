@@ -75,10 +75,9 @@ const AddParticipantModal = ({ conversationId, onClose }: {
       const addRecipients = conversation?.participants
         ?.filter(participant => String(participant.id) !== String(me?.id))
         .map(participant => participant.id) ?? [];
-      // [T3b] Undangan mengeluarkan satu delivery token per anggota baru.
-      const { generateDeliveryToken } = await import('@lib/groupPseudonyms');
-      const deliveryTokens: Record<string, string> = {};
-      for (const uid of selectedUserIds) deliveryTokens[uid] = await generateDeliveryToken();
+      // [T3b] The invite carries one delivery token per new member.
+      const { generateDeliveryTokenMap } = await import('@lib/groupPseudonyms');
+      const deliveryTokens = await generateDeliveryTokenMap(selectedUserIds);
       // [26.8.1] Blind auth: add = mutasi grup, wajib X-Group-Token.
       const groupToken = (conversation?.decryptedMetadata as { authSecret?: string } | undefined)?.authSecret;
       if (!groupToken) throw new Error('Group token unavailable (metadata not decrypted)');

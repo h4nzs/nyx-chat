@@ -13,6 +13,7 @@ import {
 
 function fakeRedis(initial: Array<{ tag: string; score: number }> = []) {
   const members = new Map(initial.map((item) => [item.tag, item.score]));
+  const revisions = new Map<string, number>();
   const published: Array<{ channel: string; event: Record<string, unknown> }> = [];
   const redis: PresenceRedis = {
     zAdd: async (_key, member) => {
@@ -24,11 +25,36 @@ function fakeRedis(initial: Array<{ tag: string; score: number }> = []) {
       return 1;
     },
     zRange: async () => [...members.keys()],
-    zRangeByScore: async (_key, _min, max) => {
-      const limit = Number(max);
-      return [...members.entries()].filter(([, score]) => score <= limit).map(([tag]) => tag);
+    zRangeByScore: async (_key, min, max) => {
+      const low = min === '-inf' ? -Infinity : Number(min);
+      const high = max === '+inf' ? Infinity : Number(max);
+      return [...members.entries()]
+        .filter(([, score]) => score >= low && score <= high)
+        .map(([tag]) => tag);
     },
     zRem: async (_key, tag) => (members.delete(tag) ? 1 : 0),
+    // Range removal mirrors Redis: one call drops the whole expired window.
+    zRemRangeByScore: async (_key, min, max) => {
+      const low = min === '-inf' ? -Infinity : Number(min);
+      const high = max === '+inf' ? Infinity : Number(max);
+      let removed = 0;
+      for (const [tag, score] of members) {
+        if (score >= low && score <= high) {
+          members.delete(tag);
+          removed += 1;
+        }
+      }
+      return removed;
+    },
+    incr: async (key) => {
+      const next = (revisions.get(key) ?? 0) + 1;
+      revisions.set(key, next);
+      return next;
+    },
+    get: async (key) => {
+      const value = revisions.get(key);
+      return value === undefined ? null : String(value);
+    },
     publish: async (channel, message) => {
       published.push({ channel, event: JSON.parse(message) as Record<string, unknown> });
       return 1;
@@ -39,9 +65,10 @@ function fakeRedis(initial: Array<{ tag: string; score: number }> = []) {
 
 test('presence lease: stale tag leaves, new tag joins, event carries only the opaque tag', async () => {
   const { redis, members, published } = fakeRedis([{ tag: 'stale-tag', score: 10 }]);
-  const online = await touchPresenceWith(redis, 'c1', 'self-tag', 100);
+  const state = await touchPresenceWith(redis, 'c1', 'self-tag', 100);
 
-  assert.deepEqual(online, ['self-tag']);
+  assert.deepEqual(state.online, ['self-tag']);
+  assert.equal(state.rev, 1, 'one edge change advances the revision');
   assert.equal(members.has('stale-tag'), false);
   assert.equal(members.get('self-tag'), 100 + PRESENCE_ONLINE_TTL_MS);
   assert.deepEqual(published.map((entry) => entry.event), [
@@ -59,6 +86,7 @@ test('presence lease: refreshing an online tag does not publish a duplicate join
   const { redis, published } = fakeRedis();
   await touchPresenceWith(redis, 'c1', 'self-tag', 100);
   published.length = 0;
-  await touchPresenceWith(redis, 'c1', 'self-tag', 110);
+  const refreshed = await touchPresenceWith(redis, 'c1', 'self-tag', 110);
   assert.deepEqual(published, []);
+  assert.equal(refreshed.rev, 1, 'a lease refresh does not advance the revision');
 });

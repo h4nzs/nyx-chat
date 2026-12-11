@@ -13,7 +13,7 @@
 |---|---|---|
 | `requireAuth` | `middleware/auth.ts` | Cookie/Bearer JWT, Redis JTI blacklist, ban check (Redis cache 15m, invalidated on ban/unban) |
 | `requireAdmin` | `middleware/auth.ts` | Role gate |
-| `generalLimiter`/`authLimiter`/`uploadLimiter` | `middleware/rateLimiter.ts` | RedisStore; key = `clientIpTag(req)` — **HMAC pepper** of client address (CF-Connecting-IP first, then `ipKeyGenerator`), not raw address → key Redis does not store IP (`docs/30` §30.12 WS-H) |
+| `generalLimiter`/`authLimiter`/`uploadLimiter`/`presenceLimiter` | `middleware/rateLimiter.ts` | RedisStore; key = `clientIpTag(req)` — **HMAC pepper** of client address (CF-Connecting-IP first, then `ipKeyGenerator`), not raw address → key Redis does not store IP (`docs/30` §30.12 WS-H). `presenceLimiter` owns `/api/presence` (long polls), which `generalLimiter` skips so the inbox poll no longer consumes the send/read budget |
 | CSRF | `app.ts` | `csrf-csrf`, state keyed per `x-nyx-installation-id`. `/api/pir/query` is skipped **only** if the request does not carry a session cookie (`at`/`rt`) — OHTTP lines carry scoped tokens in the envelope, not cookies |
 
 ## 7.3 Route modules

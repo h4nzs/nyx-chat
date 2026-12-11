@@ -103,7 +103,7 @@ test('jitter: delay 0 tetap diobservasi (fitur hidup, kebetulan tanpa tunggu)', 
   assert.deepEqual(observed, [0], 'fitur yang hidup harus terlihat di histogram');
 });
 
-test('wiring: jitter dipanggil di jalur kirim REST, hanya untuk grup, setelah respons', () => {
+test('wiring: jitter runs on the REST send path, groups only, after the response', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 

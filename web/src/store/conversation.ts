@@ -16,7 +16,7 @@ import toast from 'react-hot-toast';
 import { captureAndLog } from '@utils/feedback';
 
 import {encryptGroupMetadata, decryptGroupMetadata, generatePseudonymMap, getPseudonymMap} from "@utils/crypto";
-import { generateDeliveryToken, findPseudonymInMap } from '@lib/groupPseudonyms';
+import { generateDeliveryTokenMap, findPseudonymInMap } from '@lib/groupPseudonyms';
 // [docs/28 Tier 2 — B1/B3] perbandingan "pesan mana yang terbaru" harus
 // sejalan dengan urutan tampilan (seq; pending = paling baru) — createdAt server
 // kini kasar sehingga perbandingan waktu bisa salah nilai.
@@ -182,19 +182,6 @@ const initialState: State = {
   initialLoadCompleted: false,
 };
 
-/**
- * [T3b] Bangun peta userId → delivery token untuk invite. Satu token acak
- * per anggota, di-issue creator dan didistribusikan via encrypted metadata
- * (anggota menemukan token miliknya setelah metadata ter-decrypt).
- */
-const buildDeliveryTokensPayload = async (userIds: string[]): Promise<Record<string, string>> => {
-  const map: Record<string, string> = {};
-  for (const uid of userIds) {
-    map[uid] = await generateDeliveryToken();
-  }
-  return map;
-};
-
 export const useConversationStore = createWithEqualityFn<State & Actions>((set, get) => ({
   ...initialState,
 
@@ -256,11 +243,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       const localConversations = await shadowVault.getAllConversations();
       const localIds = localConversations.map(c => c.id);
 
-      // 2. Discovery ANONIM lewat token (docs/37 §37.3.3).
-      //    `POST /api/groups/sync` tidak memakai cookie/JWT: server hanya melihat
-      //    hash token, tidak tahu akun mana yang memanggil. Daftar percakapan
-      //    hanya berasal dari store lokal + sync ini; route JWT `/sync?ids=` sudah
-      //    dihapus (docs/44 §44.16.4).
+      // 2. ANONYMOUS discovery through the token (docs/37 §37.3.3).
+      //    `POST /api/groups/sync` uses no cookie/JWT: the server sees only the
+      //    token hash, never which account is calling. The conversation list comes
+      //    from the local store plus this sync; the JWT `/sync?ids=` route was
+      //    deleted (docs/44 §44.16.4).
       let rawConversations: Conversation[] = [];
       const { collectMyDeliveryTokens, getMyGroupToken } = await import('@lib/groupPseudonyms');
       const myTokens = collectMyDeliveryTokens();
@@ -607,10 +594,8 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
           userIds: [peerId],
           isGroup: false,
           initialSession,
-          // [AUDIT P18-03] Bukti baca harus ada walau `initialSession` gagal
-          // (best-effort: bundle peer bisa belum tersedia). Baris keanggotaan
-          // tidak menyimpan token mentah, jadi token ini tetap opaque.
-          deliveryTokens: await buildDeliveryTokensPayload([user.id, peerId]),
+          // [docs/44] A 1:1 member token is derived from the account seed and
+          // enrolled on first use; creation only needs membership rows.
         }),
       });
 
@@ -655,7 +640,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         // metadata di bawah (single source, full roster termasuk creator).
         // [AUDIT P18-03] Termasuk pembuat: baris keanggotaan kreator adalah
         // bukti baca untuk `GET /messages`/`GET /conversations/:id`.
-        const deliveryTokens = await buildDeliveryTokensPayload(Array.from(new Set([...userIds, user.id])));
+        const deliveryTokens = await generateDeliveryTokenMap(Array.from(new Set([...userIds, user.id])));
         // [26.9 RBAC] Admin capability token: dibuat creator (OWNER), hash-nya
         // saja dikirim ke server; token asli di-cache lokal + di-seal pairwise
         // ke admin lain saat promosi (di bawah).

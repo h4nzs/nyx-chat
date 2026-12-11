@@ -1315,7 +1315,7 @@ uses the account. Consequences:
 | `UserHiddenConversation.readerTag` (peppered per-membership tag, same value the receipt/view-once readers derive) | `server/prisma/schema.prisma`, `server/src/utils/routingIdentity.ts` | done; existing rows are not backfilled (pre-launch) |
 | `readerTag` returned by the token lookup instead of an account | `server/src/utils/conversationAuth.ts` | done |
 | JWT conversation list deleted, together with the `Device` → `SessionKey` backfill | `server/src/routes/conversations.ts`, `web/src/store/conversation.ts`, `web/src/main.tsx` | done |
-| 1:1 token enrollment (`POST`, groups rejected) + epoch discovery (`GET`) at `/api/conversations/:id/membership-token` | `server/src/routes/conversations.ts`, `server/src/utils/routingIdentity.ts` | done, 3 tests |
+| 1:1 token, derived deterministically from the account master seed and the conversation id, then enrolled (`POST`, groups rejected) with epoch discovery (`GET`) at `/api/conversations/:id/membership-token`; `POST /api/auth/logout-all` bumps every membership epoch so a retired device loses REST access and only a live JWT can recover it | `server/src/routes/conversations.ts`, `server/src/routes/auth.ts`, `server/src/utils/routingIdentity.ts`, `web/src/lib/groupPseudonyms.ts` | done, 5 tests |
 | Raw body kept for the proof; token headers in CORS and exempt from cookie CSRF | `server/src/app.ts` | done |
 | Token auth on send, history and both receipt routes; `canReadConversation` removed there; rate limit/dedupe keyed on `tokenHash + epoch`; `readerTag` used for receipts and view-once | `server/src/routes/messages.ts`, `server/src/utils/viewOnceState.ts` | done |
 | Client proof (`METHOD ‖ path ‖ sha256hex(body) ‖ timestamp`), 1:1 enrollment, sealed SQLite credential, epoch cached from anonymous group sync, stale-epoch retry | `web/src/lib/conversationAuth.ts`, `web/src/store/conversation.ts` | done, 7 tests |
@@ -1346,13 +1346,18 @@ unless OHTTP is enabled (§44.16.8).
 
 | Artifact | Purpose |
 |---|---|
-| `server/src/routes/presence.ts` | `GET /api/presence/:id` (member tag map + online snapshot), `POST /:id/poll` (8 s token-authenticated long poll and heartbeat), `POST /:id/typing`, `POST /:id/away`; no `requireAuth`, no `req.user` |
-| `server/src/realtime/presenceHub.ts` | online lease per **readerTag** in a Redis sorted set (`45 s` TTL), `join`/`leave`/`typing` events with no userId or conversationId in the payload, Redis pub/sub fan-out so any API replica can serve any poller |
+| `server/src/routes/presence.ts` | `GET /api/presence/:id` (member tag map + online snapshot + roster revision), `POST /:id/poll` (4 s token-authenticated long poll and heartbeat, body `{since}` so the roster is only resent when the revision moved), `POST /:id/typing`, `POST /:id/away`; per-token 30/min limiter keyed `tokenHash:tokenEpoch`, `presenceLimiter` owns the prefix so `/api/presence` no longer spends the general budget; no `requireAuth`, no `req.user` |
+| `server/src/realtime/presenceHub.ts` | online lease per **readerTag** in a Redis sorted set (`45 s` TTL), one range removal per expired window, `join`/`leave`/`typing` events with no userId or conversationId in the payload, Redis pub/sub fan-out so any API replica can serve any poller; at most 2 parked polls per tag and 512 per conversation (429 `PRESENCE_BUSY` beyond) |
 | `server/src/utils/conversationPresence.ts` | resolves the token-first roster and session-key fallback to `{userId, tag}` locally; the map never enters Redis or a relay envelope |
-| `web/src/lib/presenceChannel.ts`, `web/src/hooks/usePresenceChannel.ts` | one channel per conversation (no multiplexing tokens), long poll + heartbeats, typing POST, `pagehide` away; optional OHTTP with `withToken:false` |
+| `web/src/lib/presenceChannel.ts`, `web/src/hooks/usePresenceChannel.ts` | one channel per **open** conversation only (an inbox-wide subscription would exceed the API budget; no multiplexing tokens), revision-based long poll + heartbeats, typing POST, `pagehide` away, exponential backoff and a 30 s pause on 429; optional OHTTP with `withToken:false` |
 | `web/src/store/presence.ts` | maps opaque tags to local userIds for the existing online/typing UI |
 | `packages/shared` | `TransportOpCode.PRESENCE`, `presence:*`/`typing:*` socket events and `PresenceSyncPayload` removed; presence never traverses the sidecar or `nyx:downstream` |
 | Tests | `conversationPresence`, `presenceHub`, `conversationAuth` CSRF exemption, OHTTP allowlist, web presence store |
+
+Review pass 2026-12-11 closed four gaps in this section: inbox-wide polling spent the
+shared API budget, long polls had no waiter cap, view-once opened when the Redis
+recipient set was missing (groups now fail closed), and `logout-all` left 1:1
+membership tokens valid for their full 7-day TTL.
 
 Threat-model effect: the relay no longer learns which account is typing to which
 conversation. The API still sees the conversation/token pair that authorises the
@@ -1560,20 +1565,24 @@ keep payloads until the existing 14-day sweeper removes them.
 
 ### 44.22.3 Decided design
 
-Redis only; no new Postgres column.
+One Redis key and no new Postgres column. The member set is NOT copied into
+Redis: it is read from `UserHiddenConversation.readerTag` (H §44.16.3), which is
+the table that already changes when someone joins, is kicked, or is removed. A
+second key would drift on the first membership change.
 
 ```
-conv:{conversationId}:readers   SET of readerTag (H §44.16.3), one per membership
 conv:{conversationId}:ack       HASH readerTag -> highest acknowledged seq
 ```
 
 - **Ack.** `POST /api/messages/:conversationId/ack` with `{ ackedSeq }`, authorized
   by the conversation token like every other H route. The value is monotonic: a
   lower value is ignored, never written.
-- **Floor.** `floor = min(ackedSeq)` over the reader set, and only when every
-  reader tag in `conv:{id}:readers` has an entry. A missing reader (a member who
-  joined, an evicted key) means no deletion. Fail-closed: never erase content
-  someone has not confirmed.
+- **Floor.** `floor = min(ackedSeq)` over the membership rows of the
+  conversation, and only when every one of them has an entry in the hash. A
+  missing ack (a member who joined, an evicted key, a Redis flush) means no
+  deletion. Fail-closed: never erase content someone has not confirmed. The ack
+  write is one Lua compare-and-set, so a late, lower value never replaces a
+  higher one and the key is armed with a 14-day TTL in the same round trip.
 - **Deletion.** `UPDATE "Message" SET content = NULL WHERE "conversationId" = $1
   AND seq <= $2 AND content IS NOT NULL`, batched by 500 rows and guarded by
   `pg_try_advisory_xact_lock(hashtext(conversationId))` so concurrent acks do not
@@ -1619,5 +1628,36 @@ conv:{conversationId}:ack       HASH readerTag -> highest acknowledged seq
 - Load: the ack path at the same k6 profile as sends, because ack becomes the
   per-fetch write.
 
-Nothing here is implemented. M depends on H (`readerTag`, token auth) and is
-independent of J.
+### 44.22.6 Shipped (2026-12-11)
+
+M depends on H (`readerTag`, token auth) and is independent of J; H landed, so M
+followed as its own change.
+
+| Piece | Where |
+|---|---|
+| Ack hash, monotonic Lua write, floor policy, guarded delete | `server/src/utils/payloadAck.ts` |
+| `POST /api/messages/:conversationId/ack` (token + `rl:chat-rest:ack` scope), CSRF exemption pattern | `server/src/routes/messages.ts`, `server/src/utils/conversationAuth.ts` |
+| History skips erased rows (`content: { not: null }`), SYSTEM rows included | `server/src/routes/messages.ts` |
+| Metrics `nyx_payload_deleted_total{reason}` and `nyx_payload_oldest_ciphertext_seconds` | `server/src/utils/metrics.ts`, `server/src/jobs/messageSweeper.ts` |
+| Client: history-complete gate, monotonic max, 2 s batch, one POST per burst | `web/src/lib/payloadAck.ts`, `web/src/store/message.ts` |
+| Tests | `server/tests/payloadAck.test.ts` (floor + batch + lock + CSRF), `server/tests/payloadAckRoute.test.ts` (token, clamp, blocked floor), `web/src/lib/__tests__/payloadAck.test.ts` |
+
+Deviations from the text above, on purpose:
+
+- The reader set comes from membership rows, not from `conv:{id}:readers`. One
+  source cannot drift, and the floor is still fail-closed.
+- The client acknowledges only after the history sync reaches the end of the
+  server window (`markPayloadHistoryComplete`). A capped backfill declares
+  nothing, so a member who has not fetched the older pages cannot erase them.
+- Erased rows are filtered in the SQL WHERE clause rather than after the query,
+  so pagination and `hasMore` stay correct.
+- The client withholds the ack when any message in the sync failed to decrypt
+  (`markPayloadHistoryIncomplete`), so the ciphertext stays until the key repair
+  of `docs/15` §15.7.1 can read it. The realtime path uses the same guard.
+- The reader set skips membership rows whose token expired (`expiresAt > now`):
+  such a member cannot fetch the conversation, and a member who stopped using
+  the app must not hold the floor down forever.
+
+Not covered by this change: the E2E cases in §44.22.5 (they need Postgres and
+Redis) and the dump-replay drill of §44.19 K, which is still the only proof that
+the rows really lost their ciphertext.

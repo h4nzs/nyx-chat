@@ -12,6 +12,8 @@ import {transportClient, emitGroupKeyDistribution} from '@lib/transportClient';
 import { applyMaximumSendDelay } from '@lib/sendTiming';
 // [docs/44 A] Receipts are encrypted batches; arrival = DELIVERED, never READ.
 import { sendDeliveryReceipts } from '@lib/deliveryReceipts';
+// [docs/44 M] The client declares persistence so the server can drop ciphertext.
+import { markPayloadHistoryComplete, markPayloadHistoryIncomplete, notePayloadAcked } from '@lib/payloadAck';
 import { captureAndLog } from '@utils/feedback';
 // [2026-10-27] Kode error 4xx dari server tidak boleh tampil mentah.
 import { apiErrorTranslator, formatApiErrorCode, formatApiErrorOr } from '@lib/apiErrorText';
@@ -1298,8 +1300,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         pushPayloads: payload.pushPayloads ?? undefined,
         repliedToId: payload.repliedToId ?? undefined,
         isViewOnce: payload.isViewOnce ?? false,
-        // [P2 NORMALISASI] (dulu p.userId||p.id). Jangan kirim ke diri sendiri:
-        // server token tidak punya senderId untuk membuangnya lagi.
+        // [P2 NORMALIZATION] (was p.userId||p.id). Never send to yourself: the
+        // token server has no senderId to drop you from the list.
         targetRecipients: conversation.participants
           .map(getParticipantUserId)
           .filter((id) => id !== myUserId),
@@ -1554,7 +1556,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       const myUserId = useAuthStore.getState().user?.id;
       const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
       if (conv?.participants && conv.participants.length > 0) {
-          // [P2 NORMALISASI] (dulu p.userId||p.id). Self tidak ikut relay.
+          // [P2 NORMALIZATION] (was p.userId||p.id). Self is not relayed.
           targetRecipients = conv.participants
             .map(getParticipantUserId)
             .filter((id) => id !== myUserId);
@@ -2191,6 +2193,23 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         const hasFailedDecryption = processedMessages.some(m =>      m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST' && 
             (m.error || m.content === 'waiting_for_key' || m.content?.startsWith('['))
         );
+
+        // [docs/44 M] Declare "I persisted up to N" only when the sync reached
+        // the end of the server window AND every message decrypted. A capped
+        // backfill leaves the deletion floor where it is; a failed decryption
+        // holds it below that message, so the ciphertext survives until the key
+        // repair of §15.7.1 can read it.
+        if (hasFailedDecryption) {
+            markPayloadHistoryIncomplete(id);
+        } else if (!serverHasMore) {
+            markPayloadHistoryComplete(id);
+            const highestFetchedSeq = fetchedMessages.reduce((max, m) => {
+                const seq = typeof m.seq === 'string' ? Number(m.seq) : m.seq;
+                return typeof seq === 'number' && seq > max ? seq : max;
+            }, 0);
+            if (highestFetchedSeq > 0) notePayloadAcked(id, highestFetchedSeq);
+        }
+
         if (hasFailedDecryption) {
             const now = Date.now();
             const repairKey = `last_repair_history_${id}` as const;
@@ -3000,7 +3019,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               if (!currentMessagesBeforeSave.some(m => m.id === message.id)) {
                   await shadowVault.upsertMessages([finalDecrypted]);
               }
-
               // ✅ 2. TEMBAK KILL SWITCH SETELAH AMAN DI LOKAL
               // [FIX OFFLINE-LOSS] Jangan receipt pesan yang gagal didekripsi —
               // server hanya menyingkat TTL 1:1 setelah READ, dan pendingDecryptions
@@ -3010,6 +3028,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               const isLiveReadSafe = !finalDecrypted.error && !!finalDecrypted.content
                   && finalDecrypted.content !== 'waiting_for_key'
                   && !(typeof finalDecrypted.content === 'string' && finalDecrypted.content.startsWith('['));
+              // [docs/44 M] Only a row this device actually read may be declared.
+              // A failed decryption leaves the server copy alone, so the key
+              // repair can still fetch it.
+              if (isLiveReadSafe) notePayloadAcked(conversationId, finalDecrypted.seq);
               if (socket?.connected && currentUser && finalDecrypted.senderId !== currentUser.id && !finalDecrypted.isSilent && isLiveReadSafe) {
                   // [BUGFIX 2026-10-18] Pesan yang baru TIBA = `DELIVERED`, bukan
                   // READ. Menandai READ di sini membuat centang biru muncul di

@@ -193,6 +193,37 @@ export async function enrollMembershipToken(
 }
 
 /**
+ * [review 2026-12-11] Revoke every conversation token of an account.
+ *
+ * `logout-all` cannot reach a REST request that carries no account credential,
+ * so it bumps the epoch of every membership row instead. A device that still
+ * holds a sealed token now answers `TOKEN_EPOCH_STALE` and can only recover
+ * through the account-authenticated epoch lookup; a revoked device has no JWT
+ * and stays locked out. Devices that are still signed in re-sync on their next
+ * request.
+ */
+export interface MembershipRevokeDb {
+  userHiddenConversation: {
+    updateMany(args: {
+      where: { userId: { in: string[] } };
+      data: { tokenEpoch: { increment: number } };
+    }): Promise<{ count: number }>;
+  };
+}
+
+export async function revokeConversationTokens(
+  prisma: MembershipRevokeDb,
+  userId: string,
+): Promise<number> {
+  const candidates = await routingCandidates(userId)
+  const result = await prisma.userHiddenConversation.updateMany({
+    where: { userId: { in: candidates } },
+    data: { tokenEpoch: { increment: 1 } },
+  })
+  return result.count
+}
+
+/**
  * Upsert baris keanggotaan (conversation + member token) untuk seorang user.
  *
  * [docs/37 §37.3.1] Token mentah TIDAK disimpan: yang ditulis hanya

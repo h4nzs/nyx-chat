@@ -12,16 +12,19 @@
  */
 
 import { conversationFetch } from './conversationAuth';
+import { ApiError } from './api';
 import { usePresenceStore, type PresenceEvent, type PresenceMember } from '@store/presence';
 
 interface SnapshotResponse {
   participants: PresenceMember[];
   online: string[];
+  rev?: number;
 }
 
 interface PollResponse {
   events: PresenceEvent[];
-  online: string[];
+  online?: string[];
+  rev?: number;
 }
 
 interface ChannelEntry {
@@ -33,6 +36,8 @@ interface ChannelEntry {
 
 const POLL_TIMEOUT_MS = 15_000;
 const RETRY_DELAY_MS = 2_000;
+const RATE_LIMITED_DELAY_MS = 30_000;
+const MAX_RETRY_DELAY_MS = 60_000;
 const entries = new Map<string, ChannelEntry>();
 
 function sleep(ms: number): Promise<void> {
@@ -44,40 +49,48 @@ function pathFor(conversationId: string, suffix = ''): string {
 }
 
 async function runLoop(conversationId: string, entry: ChannelEntry): Promise<void> {
-  while (!entry.stopped) {
-    try {
-      const snapshot = await conversationFetch<SnapshotResponse>(conversationId, pathFor(conversationId), {
-        method: 'GET',
-        timeoutMs: POLL_TIMEOUT_MS,
-        viaOhttp: true,
-        signal: entry.abort.signal,
-      });
-      if (entry.stopped) return;
-      usePresenceStore.getState().applySnapshot(conversationId, snapshot.participants, snapshot.online);
-      break;
-    } catch {
-      if (entry.stopped) return;
-      await sleep(RETRY_DELAY_MS);
-    }
-  }
+  // Revision of the roster this channel already applied. `null` requests a full
+  // snapshot (first run, or after a failure where an event may have been lost).
+  let lastRev: number | null = null;
+  let failures = 0;
 
   while (!entry.stopped) {
     try {
-      const result = await conversationFetch<PollResponse>(conversationId, pathFor(conversationId, '/poll'), {
-        method: 'POST',
-        body: '{}',
-        timeoutMs: POLL_TIMEOUT_MS,
-        viaOhttp: true,
-        signal: entry.abort.signal,
-      });
-      if (entry.stopped) return;
-      if (result.online) usePresenceStore.getState().applyOnline(conversationId, result.online);
-      if (Array.isArray(result.events) && result.events.length > 0) {
-        usePresenceStore.getState().applyEvents(conversationId, result.events);
+      if (lastRev === null) {
+        const snapshot = await conversationFetch<SnapshotResponse>(conversationId, pathFor(conversationId), {
+          method: 'GET',
+          timeoutMs: POLL_TIMEOUT_MS,
+          viaOhttp: true,
+          signal: entry.abort.signal,
+        });
+        if (entry.stopped) return;
+        usePresenceStore.getState().applySnapshot(conversationId, snapshot.participants, snapshot.online);
+        lastRev = typeof snapshot.rev === 'number' ? snapshot.rev : 0;
+      } else {
+        const result: PollResponse = await conversationFetch<PollResponse>(conversationId, pathFor(conversationId, '/poll'), {
+          method: 'POST',
+          body: JSON.stringify({ since: lastRev }),
+          timeoutMs: POLL_TIMEOUT_MS,
+          viaOhttp: true,
+          signal: entry.abort.signal,
+        });
+        if (entry.stopped) return;
+        if (Array.isArray(result.online)) usePresenceStore.getState().applyOnline(conversationId, result.online);
+        if (Array.isArray(result.events) && result.events.length > 0) {
+          usePresenceStore.getState().applyEvents(conversationId, result.events);
+        }
+        if (typeof result.rev === 'number') lastRev = result.rev;
       }
-    } catch {
+      failures = 0;
+    } catch (error) {
       if (entry.stopped) return;
-      await sleep(RETRY_DELAY_MS);
+      failures += 1;
+      lastRev = null;
+      const limited = error instanceof ApiError && error.status === 429;
+      const delay = limited
+        ? RATE_LIMITED_DELAY_MS
+        : Math.min(RETRY_DELAY_MS * 2 ** Math.min(failures - 1, 5), MAX_RETRY_DELAY_MS);
+      await sleep(delay);
     }
   }
 }

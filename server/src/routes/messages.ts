@@ -48,6 +48,13 @@ import {
   openedViewOnceIds,
   recordViewOnceRecipients,
 } from '../utils/viewOnceState.js'
+// [docs/44 M] Ack-cursor deletion: ciphertext every member already holds is
+// erased; the row and its `seq` stay.
+import {
+  ackPayloads,
+  prismaPayloadAckDb,
+  type PayloadAckRedisClient,
+} from '../utils/payloadAck.js'
 // [AUDIT P18-03] Baca pesan wajib bukti peserta server (UHC/receipt/SessionKey).
 import {
   filterConversationParticipants,
@@ -121,6 +128,9 @@ router.get('/:conversationId', async (req, res, next) => {
 
     const messageWhere = {
       conversationId,
+      // [docs/44 M] A payload erased after every member acknowledged it is not
+      // returned; the row (and its `seq`) still exists for ordering.
+      content: { not: null },
       createdAt: retentionWindow,
       ...(seqWindow ? { seq: seqWindow } : {}),
       OR: [
@@ -149,6 +159,8 @@ router.get('/:conversationId', async (req, res, next) => {
       where: {
         conversationId,
         type: 'SYSTEM',
+        // [docs/44 M] Erased control messages are skipped like any other row.
+        content: { not: null },
         createdAt: retentionWindow,
         ...(seqWindow ? { seq: seqWindow } : {}),
         OR: [
@@ -191,12 +203,12 @@ router.get('/:conversationId', async (req, res, next) => {
     // FIX 1: Suntikkan null untuk repliedToId agar TS tidak error
     // [docs/28 Tier 2 — 2.2] kolom repliedToId TER-SEAL → buka per-pesan sebelum
     // dikirim (mapper sengaja mengosongkannya agar nilai ter-seal tak bocor).
-    // [AUDIT PASS 2 residual — view-once grup] Pesan view-once yang SUDAH dibuka
-    // oleh pemanggil tidak boleh dikirim lagi isinya. Sebelumnya barisnya dihapus
-    // oleh penerima pertama, sehingga anggota lain kehilangan pesan; sekarang
-    // baris bertahan (lihat `POST /:conversationId/view-once-opened`) dan
-    // kontennya dikosongkan HANYA untuk yang sudah membuka. Tag pembaca = HMAC
-    // per percakapan, jadi server tidak menyimpan userId di tabel ini.
+    // [AUDIT PASS 2 residual — group view-once] A view-once message the caller
+    // already opened must not be sent again. The row used to be deleted by the
+    // first recipient, so the other members lost the message; the row now
+    // survives (see `POST /:conversationId/view-once-opened`) and its content is
+    // blanked ONLY for readers that already opened it. The reader tag is a
+    // per-conversation HMAC, so the server stores no userId in this table.
     const viewOnceIds = mergedMessages
       .filter((msg) => msg.isViewOnce === true)
       .map((msg) => msg.id);
@@ -248,14 +260,14 @@ router.get('/:conversationId', async (req, res, next) => {
 // ==========================================
 // 2. POST MESSAGE (Opaque Mailbox Store-and-Forward)
 // ==========================================
-// [C9] Idempotensi REST untuk retry saat failover. Klien mengirim
-// `idempotencyKey` acak dan MENGULANG nilai yang sama saat retry; kunci disimpan
-// sebagai hash (bukan nilai mentah) dan hanya mengikat satu percakapan. Jalur
-// realtime sudah punya dedupe (deviceId+tempId) di `realtimeHandlers.ts`.
+// [C9] REST idempotency for failover retries. The client sends a random
+// `idempotencyKey` and REPEATS the same value on retry; the key is stored as a
+// hash (never raw) and binds exactly one conversation. The realtime path has
+// its own dedupe (deviceId+tempId) in `realtimeHandlers.ts`.
 const REST_SEND_DEDUPE_TTL_SECONDS = 24 * 60 * 60
-// Slot `pending` hanya boleh menahan retry selama request aslinya mungkin masih
-// hidup. TTL 24 jam membuat API yang mati setelah reservasi menolak retry
-// pengganti selama sehari — justru skenario failover yang ingin ditutup C9.
+// The `pending` slot may only hold a retry while the original request can still
+// be alive. A 24 h TTL would make an API that died after reserving reject a
+// replacement retry for a day — exactly the failover case C9 closes.
 const REST_SEND_DEDUPE_PENDING_TTL_SECONDS = 60
 
 function restSendDedupeKey (conversationId: string, senderId: string, key: string): string {
@@ -263,9 +275,9 @@ function restSendDedupeKey (conversationId: string, senderId: string, key: strin
 }
 
 /**
- * Klaim slot dedupe. `SET NX` mengembalikan null saat key SUDAH ADA, bukan
- * hanya saat Redis gagal — dua kondisi itu tidak boleh disamakan, atau retry
- * selalu dianggap kegagalan Redis dan membuat pesan kedua.
+ * Claim the dedupe slot. `SET NX` returns null when the key ALREADY EXISTS,
+ * not only when Redis failed — the two must not be conflated, or every retry
+ * would read as a Redis failure and create a second message.
  */
 async function claimRestSendSlot (key: string): Promise<'reserved' | 'exists' | 'unavailable'> {
   try {
@@ -285,34 +297,34 @@ router.post('/', zodValidate({
     content: z.string().max(20000).optional().nullable(),
     sessionId: z.string().optional().nullable(),
     tempId: z.union([z.string(), z.number()]).optional(),
-    // [AUDIT TTL] Maksimum 14 hari — sama dengan default store-and-forward.
-    // Nilai ekstrem/NaN ditolak di sini (400), bukan menjadi Invalid Date/500.
+    // [AUDIT TTL] 14 days at most — the store-and-forward default.
+    // Extreme/NaN values are rejected here (400), not turned into Invalid Date/500.
     expiresIn: z.number().int().positive().max(MAX_MESSAGE_TTL_SECONDS).optional().nullable(),
     isViewOnce: z.boolean().optional(),
-    // [AUDIT F-03] Blind-delete token WAJIB ikut jalur REST supaya pesan yang
-    // dikirim lewat sini tetap bisa di-unsend/dihapus (paritas dengan jalur WT,
-    // `realtimeHandlers.ts` menyimpan hash-nya).
+    // [AUDIT F-03] The blind-delete token MUST ride the REST path too so a
+    // message sent here can still be unsent/deleted (parity with the WT path,
+    // where `realtimeHandlers.ts` stores its hash).
     deleteSecret: z.string().min(32).max(128).optional(),
-    // [AUDIT F-03] Paritas bidang dengan jalur WT: edge balasan (disimpan
-    // ter-seal) dan pseudonym pengirim grup (opaque, tanpa userId).
+    // [AUDIT F-03] Field parity with the WT path: the reply edge (stored
+    // sealed) and the group sender pseudonym (opaque, no userId).
     repliedToId: z.string().min(1).max(128).optional(),
     senderPseudonym: z.string().min(1).max(128).optional(),
-    // Cap + bentuk ID sama dengan jalur WebTransport: mencegah amplifikasi
-    // relay dan string sampah yang lolos ke query.
+    // Same cap and ID shape as the WebTransport path: prevents relay
+    // amplification and junk strings from reaching the query.
     targetRecipients: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(500).optional(),
-    // [T3b] Delivery tokens (dual-write saat invite relay) — jalur REST fallback
-    // [T3b] Key = userId, value = token (Zod 4: argumen pertama z.record = schema KEY).
+    // [T3b] Delivery tokens (dual-write on invite relay) — REST fallback path.
+    // [T3b] Key = userId, value = token (Zod 4: the first z.record argument is the KEY schema).
     targetDeliveryTokens: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional(),
     // [docs/44 H] Push stays end-to-end encrypted: the client seals one payload
     // per recipient device, the server only routes it to that device's row.
     pushPayloads: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().max(8192)).optional(),
-    // [C9] Opsional: retry dengan kunci yang sama mengembalikan pesan yang SUDAH
-    // tersimpan, bukan duplikat. 128 bit cukup untuk mencegah tabrakan acak.
+    // [C9] Optional: a retry with the same key returns the message that is
+    // ALREADY stored, not a duplicate. 128 bits is enough to avoid a random collision.
     idempotencyKey: z.string().min(16).max(128).optional()
   }).refine(data => data.content, { message: "Message must contain content" })
 }), async (req, res, next) => {
-  // [C9] Deklarasi di luar `try` supaya kegagalan setelah reservasi bisa
-  // melepas slot dedupe (retry berikutnya tidak tertahan 24 jam).
+  // [C9] Declared outside `try` so a failure after reservation can release the
+  // dedupe slot (the next retry is not stuck for 24 h).
   let dedupeKey: string | null = null
   let dedupeReserved = false
   try {
@@ -354,15 +366,15 @@ router.post('/', zodValidate({
             }
             return res.status(201).json(safe)
           }
-          // Pesan sudah dihapus sweeper: slot basi. Klaim ulang dengan NX —
-          // dua retry yang balapan tidak boleh sama-sama lolos.
+          // The sweeper deleted the message: the slot is stale. Reclaim it with
+          // NX — two racing retries must not both pass.
           const reclaimed = await claimRestSendSlot(dedupeKey)
           if (reclaimed === 'reserved') {
             dedupeReserved = true
           } else if (reclaimed === 'unavailable') {
-            dedupeKey = null // Redis gagal: fail-open, tanpa dedupe.
+            dedupeKey = null // Redis failed: fail-open, no dedupe.
           }
-          // `exists`: retry lain memegang slot — biarkan 503 di bawah.
+          // `exists`: another retry holds the slot — leave it to the 503 below.
           break
         }
         if (!dedupeReserved && dedupeKey) {
@@ -371,8 +383,8 @@ router.post('/', zodValidate({
       }
     }
 
-    // HITUNG TTL (Umur Pesan di Server)
-    // Jika tidak ada expiresIn, set otomatis dihancurkan dalam 14 Hari (Store-and-Forward rules).
+    // COMPUTE THE TTL (message lifetime on the server)
+    // Without expiresIn, destroy it automatically after 14 days (store-and-forward).
     // [docs/28 Tier 2 — B3] createdAt dikasar (15 mnt); expiresAt diturunkan dari
     // waktu kasar yang SAMA supaya presisi tidak bocor lewat expiresAt − TTL.
     const messageAt = messageTimeBucket();
@@ -381,23 +393,23 @@ router.post('/', zodValidate({
         : 14 * 24 * 60 * 60 * 1000;
     const finalExpiresAt = new Date(messageAt.getTime() + ttlMs);
 
-    // [AUDIT 2026-10-24] Tolak lebih awal dengan 404 bila room tidak ada.
-    // Sebelumnya `reserveMessageSeq` (UPDATE Conversation) melempar P2025 untuk
-    // id tak dikenal dan error generik menjawab 500 — klien membacanya sebagai
-    // "server rusak" lalu me-retry. Jalur realtime sudah 404-style sejak awal.
+    // [AUDIT 2026-10-24] Reject early with 404 when the room does not exist.
+    // Previously `reserveMessageSeq` (UPDATE Conversation) threw P2025 for an
+    // unknown id and the generic error answered 500 — clients read that as
+    // "server broken" and retried. The realtime path has been 404-style all along.
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      // [docs/37 §37.4 P8] `isGroup` dibutuhkan untuk jitter rilis grup.
-      // `groupEpoch` menjaga baris keanggotaan baru tidak langsung basi.
+      // [docs/37 §37.4 P8] `isGroup` is needed for the group release jitter.
+      // `groupEpoch` keeps new membership rows from going stale immediately.
       select: { id: true, isGroup: true, groupEpoch: true }
     })
     if (!conversation) {
       throw new ApiError(404, 'Conversation not found')
     }
 
-    // [docs/44 H] No account to derive a guest cap from. The schema-bound
-    // recipient cap (500) and the token rate limit are the only limits; the
-    // target filter below still proves each recipient.
+    // [docs/44 H] A token holder has no account to derive a guest cap from. The
+    // schema caps `targetRecipients` at MAX_RECIPIENTS and the target filter
+    // below proves every recipient, so a sender cannot fan out past the roster.
     const requestedRecipients = req.body.targetRecipients as string[] | undefined
     const targetDeliveryTokens = req.body.targetDeliveryTokens as Record<string, string> | undefined
 
@@ -411,14 +423,14 @@ router.post('/', zodValidate({
         ))
       : undefined
 
-    // [AUDIT membership-first] Token delivery dari klien adalah undangan, jadi
-    // baris keanggotaan ditulis SEBELUM saringan penerima. Dulu filter berjalan
-    // lebih dulu sehingga penerima undangan token-first — yang barisnya baru
-    // dibuat di loop relay — dibuang filter: pesan dijawab 201 tanpa relay dan
-    // tanpa baris keanggotaan.
-    // [C3] Satu `upsertMemberships` untuk seluruh target (maks 500), bukan dua
-    // query per target. Semantik token-first tetap: `createOnly` tidak menimpa
-    // token anggota yang sudah ada.
+    // [AUDIT membership-first] Token delivery from the client is an invitation,
+    // so membership rows are written BEFORE the recipient filter. The filter
+    // used to run first, so token-first invitees — whose rows were created in
+    // the relay loop — were dropped by it: the message answered 201 without a
+    // relay or a membership row.
+    // [C3] One `upsertMemberships` for all targets (max 500), not two queries
+    // per target. Token-first semantics stay: `createOnly` never overwrites an
+    // existing member token.
     if (Array.isArray(requestedRecipients)) {
       const membershipInputs: Array<{ userId: string; token: string; tokenEpoch: number }> = []
       for (const targetId of requestedRecipients) {
@@ -439,17 +451,17 @@ router.post('/', zodValidate({
             { createOnly: true },
           )
         } catch (e) {
-          // Tanpa baris ini penerima tidak akan pernah bisa membaca pesannya;
-          // jawab gagal (503) daripada 201 tanpa delivery.
-          console.error('[OpaqueMailbox] gagal menulis keanggotaan penerima:', e)
+          // Without this row the recipient could never read the message;
+          // answer a failure (503) instead of a 201 without delivery.
+          console.error('[OpaqueMailbox] failed to write recipient membership:', e)
           throw new ApiError(503, 'CONVERSATION_MEMBERSHIP_UNAVAILABLE')
         }
         for (const input of membershipInputs) roster?.add(input.userId)
       }
     }
 
-    // [AUDIT message authz] Hanya relay ke peserta yang bisa dibuktikan server.
-    // Daftar dari klien tidak boleh dipakai untuk menyemprot id sembarang.
+    // [AUDIT message authz] Relay only to participants the server can prove.
+    // A client-supplied list must not be usable to spray arbitrary ids.
     const targetRecipients = Array.isArray(requestedRecipients)
       ? (await filterConversationParticipants(
           prisma as unknown as ConversationParticipantDb,
@@ -466,7 +478,7 @@ router.post('/', zodValidate({
         )
       : undefined
 
-    // SIMPAN KE "KANTOR POS" SEMENTARA
+    // STORE IN THE MAILBOX TEMPORARILY
     // [docs/28 Tier 2 — B1] seq atomik per-conversation (urutan tak lagi dari
     // createdAt). Ambil seq + create dalam satu transaksi.
     const newMessageRaw = await prisma.$transaction(async (tx) => {
@@ -474,46 +486,46 @@ router.post('/', zodValidate({
       const created = await tx.message.create({
         data: {
           conversationId,
-          // [AUDIT F-03] Paritas jalur WT: grup memakai pseudonym klien / userId
-          // ter-seal, 1:1 tetap sealed-sender (null).
+          // [AUDIT F-03] WT-path parity: groups use the client pseudonym /
+          // sealed userId, 1:1 keeps the sealed sender (null).
           senderId: await senderIdForStorage({
             isGroup: conversation.isGroup === true,
             // Token-only path: never resolve the account behind the membership.
             senderPseudonym,
           }),
           content: encodeMessageContent(content, 'USER'),
-          // [docs/28 Tier 4] sessionId (relasi device↔percakapan) disimpan TER-SEAL.
+          // [docs/28 Tier 4] sessionId (device↔conversation relation) is stored SEALED.
           sessionId: sessionId ? await sealAtRest(sessionId) : null,
-          // [docs/28 Tier 2 — 2.2] edge balasan disimpan TER-SEAL.
+          // [docs/28 Tier 2 — 2.2] the reply edge is stored SEALED.
           repliedToId: repliedToId ? await sealAtRest(repliedToId) : null,
           seq,
           createdAt: messageAt,
           expiresAt: finalExpiresAt,
           isViewOnce: isViewOnce === true,
-          // [AUDIT F-03] tanpanya `DELETE /:id` selalu 403 BLIND_AUTH_REQUIRED.
+          // [AUDIT F-03] without it `DELETE /:id` always answers 403 BLIND_AUTH_REQUIRED.
           deleteSecret: deleteSecret ? hashCredentialToken(deleteSecret) : null
         },
       });
       await tx.conversation.update({
         where: { id: conversationId },
-        // [docs/28 Tier 2 — B3] lastMessageAt dari waktu kasar yang sama.
+        // [docs/28 Tier 2 — B3] lastMessageAt from the same coarse clock.
         data: { lastMessageAt: messageAt }
       });
       return created;
     })
 
-    // [C9] Simpan id pesan di slot dedupe SEBELUM respons; retry setelah
-    // failover membaca id ini dan mengembalikan pesan yang sama.
+    // [C9] Store the message id in the dedupe slot BEFORE the response; a retry
+    // after failover reads this id and returns the same message.
     if (dedupeKey) {
       await redisClient.set(dedupeKey, newMessageRaw.id, { EX: REST_SEND_DEDUPE_TTL_SECONDS })
-        .catch((e: unknown) => console.warn('[Dedupe] gagal menyimpan slot REST:', e))
-      // Pesan sudah tersimpan: kegagalan SETELAH titik ini tidak boleh
-      // menghapus slot (retry akan membuat duplikat).
+        .catch((e: unknown) => console.warn('[Dedupe] failed to store the REST slot:', e))
+      // The message is stored: a failure AFTER this point must not release the
+      // slot (a retry would create a duplicate).
       dedupeReserved = false
     }
 
     const safeMessage = toRawServerMessage(await openMessageForClient(newMessageRaw));
-    // [docs/28 Tier 2 — 2.2] kirim id balasan ASLI, bukan nilai ter-seal.
+    // [docs/28 Tier 2 — 2.2] send the REAL reply id, not the sealed value.
     if (repliedToId) safeMessage.repliedToId = repliedToId;
 
     // Inject tempId (Optimistic UI)
@@ -550,22 +562,23 @@ router.post('/', zodValidate({
         // [docs/37 §37.4 P8] Group release jitter — after the response has reached
         // the sender, only the relay to recipients is delayed. Off by default.
         await applyGroupReleaseJitter(conversation.isGroup === true)
-        // PARALEL: relay ke semua penerima sekaligus (sebelumnya sequential)
+        // PARALLEL: relay to every recipient at once (was sequential)
         await Promise.all(targetRecipients.map(async (targetIdRaw) => {
             const targetId = String(targetIdRaw);
-            // [AUDIT P18-03] Tulis bukti baca LEBIH DULU, baru relay: gate
-            // baca grup memakai baris keanggotaan, dan klien penerima bisa
-            // langsung fetch setelah event tiba. Dulu upsert fire-and-forget
-            // sehingga fetch pertama bisa 404.
-            // [T3b TOKEN-FIRST] Membership row kunci token; userId routing-only.
-            // Baris sudah ditulis SEBELUM saringan penerima (lihat blok upsert
-            // di atas) supaya undangan token-first tidak dibuang filter.
-            // [AUDIT 2026-12-06] 201 sudah terkirim sebelum blok ini; publish
-            // yang gagal dulu dilempar ke `catch` luar → `next(error)` setelah
-            // header terkirim ("Cannot set headers after they are sent") dan
-            // pengirim tidak pernah tahu relay gagal. Relay kini best-effort.
+            // [AUDIT P18-03] Write the read proof FIRST, then relay: the group
+            // read gate uses the membership row, and a recipient client can
+            // fetch immediately after the event arrives. The upsert used to be
+            // fire-and-forget, so the first fetch could answer 404.
+            // [T3b TOKEN-FIRST] The membership row keys the token; userId is
+            // routing-only. The row is written BEFORE the recipient filter (see
+            // the upsert block above) so token-first invites are not dropped.
+            // [AUDIT 2026-12-06] The 201 was already sent before this block; a
+            // failed publish used to reach the outer `catch` -> `next(error)`
+            // after the headers went out ("Cannot set headers after they are
+            // sent") and the sender never learned the relay failed. Relay is
+            // best-effort now.
             await sendJsonToUser(targetId, TransportOpCode.CHAT_MESSAGE, safeMessage)
-                .catch((e: unknown) => console.warn('[OpaqueMailbox] relay penerima gagal:', e));
+                .catch((e: unknown) => console.warn('[OpaqueMailbox] recipient relay failed:', e));
         }));
     }
 
@@ -635,17 +648,20 @@ router.post('/:conversationId/view-once-opened', zodValidate({
     }
 
     // A member that was never a recorded relay target cannot consume somebody
-    // else's view-once message, even with a valid conversation token.
+    // else's view-once message, even with a valid conversation token. A missing
+    // recipients key (Redis flush or TTL) fails closed for groups: any member
+    // could otherwise open it after a cache incident. A 1:1 has exactly one
+    // non-sender member, so that member is the addressee by construction.
     const addressed = await isAddressedViewOnceRecipient(redisClient, {
       messageId,
       conversationId,
       readerTag: reader.readerTag,
     }).catch(() => null)
-    if (addressed === false) {
+    const isGroup = msg.conversation?.isGroup === true
+    if (addressed === false || (addressed === null && isGroup)) {
       return res.status(403).json({ error: 'NOT_ADDRESSED' })
     }
 
-    const isGroup = msg.conversation?.isGroup === true
     const viewOnceState = isGroup
       ? await markViewOnceOpened(redisClient, {
           messageId,
@@ -675,7 +691,7 @@ router.post('/:conversationId/view-once-opened', zodValidate({
       )
       if (target) {
         await emitEventToUser(target, 'message:viewed', { messageId, conversationId })
-          .catch((e: unknown) => console.warn('[ViewOnce] viewed relay gagal:', e))
+          .catch((e: unknown) => console.warn('[ViewOnce] viewed relay failed:', e))
       }
     }
 
@@ -886,5 +902,48 @@ router.get('/:conversationId/receipts', async (req, res, next) => {
     next(error)
   }
 })
+
+// ==========================================
+// 6. PAYLOAD ACK (docs/44 M)
+//
+// The reader declares "I persisted every message up to `ackedSeq`". Once every
+// member has declared the same, the server erases the ciphertext below the
+// floor; the row and its `seq` stay, so history ordering, receipts and
+// catch-up keep working. The conversation token is the whole authorization,
+// and a Redis failure records nothing, so nothing is erased on a guess.
+// ==========================================
+router.post(
+  '/:conversationId/ack',
+  zodValidate({ body: z.object({ ackedSeq: z.number().int().nonnegative() }) }),
+  async (req, res, next) => {
+    try {
+      const conversationId = req.params.conversationId as string
+      const reader = await requireConversationToken(req)
+      assertConversationMatches(reader, conversationId)
+      if (!await consumeRestChatRateLimit(
+        redisClient,
+        `${reader.tokenHash}:${reader.tokenEpoch}`,
+        REST_RECEIPT_RATE_LIMIT.limit,
+        REST_RECEIPT_RATE_LIMIT.windowSeconds,
+        'ack',
+      )) {
+        throw new ApiError(429, 'Too many acks, slow down.')
+      }
+
+      const result = await ackPayloads(
+        redisClient as unknown as PayloadAckRedisClient,
+        prismaPayloadAckDb(prisma),
+        {
+          conversationId,
+          readerTag: reader.readerTag,
+          ackedSeq: (req.body as { ackedSeq: number }).ackedSeq,
+        },
+      )
+      res.json({ ackedSeq: result.clamped, floor: result.floor, deleted: result.deleted })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 export default router

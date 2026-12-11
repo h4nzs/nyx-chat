@@ -51,6 +51,9 @@ function fakeDb (
         deleted.push(...ids);
         return { count: ids.length };
       },
+      async findFirst () {
+        return null;
+      },
     },
     userHiddenConversation: {
       async findMany () {

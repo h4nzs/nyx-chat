@@ -40,6 +40,25 @@ export async function generateDeliveryToken(): Promise<DeliveryToken> {
 }
 
 /**
+ * Deterministic 1:1 membership token: keyed BLAKE2b of the conversation id with
+ * the account master seed. Every device of the same account derives the same
+ * value, so enrolling from a second device no longer invalidates the first
+ * (review 2026-12-11, finding 3).
+ */
+export async function deriveConversationToken(conversationId: string): Promise<DeliveryToken> {
+  const { getSodium } = await import('./sodiumInitializer');
+  const sodium = await getSodium();
+  const masterSeed = await useAuthStore.getState().getMasterSeedIfUnlocked();
+  if (!masterSeed) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE');
+  const digest = sodium.crypto_generichash(
+    MEMBER_TOKEN_BYTES,
+    new TextEncoder().encode(`nyx-1to1-token-v1:${conversationId}`),
+    masterSeed,
+  );
+  return asDeliveryToken(sodium.to_base64(digest, sodium.base64_variants.URLSAFE_NO_PADDING));
+}
+
+/**
  * Bangun peta token lengkap untuk seluruh anggota (creator-issued, full-rewrite
  * per rotasi — pola sama dengan pseudonymMap, keputusan 26.7.1).
  * ORIENTASI KANONIS: { userId -> token } — sama dengan kontrak server

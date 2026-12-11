@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useConversationStore } from '@store/conversation';
 import { usePresenceStore } from '@store/presence';
@@ -9,9 +9,6 @@ import { hashUsername } from '@lib/crypto-worker-proxy';
 import i18n from '../i18n';
 import { getParticipantUserId } from '@nyx/shared';
 import { useTranslation } from 'react-i18next';
-// [docs/28 Tier 1.5 / D14] presence lazy: daftar chat yang meminta status kontak
-// yang sedang ditampilkan.
-import { usePresenceChannels } from './usePresenceChannel';
 
 // Debounce minimal (pengganti lodash-es): panggilan terakhir yang menang
 function debounce<A extends unknown[]>(fn: (...args: A) => void, wait: number) {
@@ -123,15 +120,9 @@ export function useChatList() {
     });  
     const showSearchResults = searchQuery.trim().length > 0;
 
-    // Presence is conversation-token scoped; one channel per visible chat.
-    // Burner rooms have no membership token and are intentionally excluded.
-    const presenceConversationIds = useMemo(
-      // One long poll per conversation; cap the visible window so a huge inbox
-      // cannot open thousands of connections. The open chat always has its own.
-      () => conversations.filter((c) => !c.id.startsWith('burner_')).slice(0, 50).map((c) => c.id),
-      [conversations]
-    );
-    usePresenceChannels(presenceConversationIds);
+    // Presence is conversation-token scoped. Only the open chat long-polls
+    // (`ChatWindow`/`UserInfoModal`); drawing a dot for every inbox row would
+    // open one held request per chat and drain the shared API budget.
   
     return {
       // State
