@@ -68,7 +68,6 @@ let flushingRetries = false;
 const RETRYABLE_OPCODES = new Set<number>([
     TransportOpCode.CHAT_MESSAGE,
     TransportOpCode.KEY_SYNC,
-    TransportOpCode.PRESENCE,
 ]);
 
 function flushRetryQueue() {

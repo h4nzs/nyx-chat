@@ -33,7 +33,11 @@ async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<
   }
 }
 
-function makeDb(row: { id: string; tokenEpoch: number } | null) {
+function makeDb(row: {
+  id: string;
+  tokenEpoch: number;
+  conversation: { isGroup: boolean } | null;
+} | null) {
   const updates: Array<{ id: string; data: { tokenHash: string; expiresAt: Date } }> = [];
   const lookups: Array<{ conversationId: string; userId: { in: string[] } }> = [];
   const db = {
@@ -53,7 +57,11 @@ function makeDb(row: { id: string; tokenEpoch: number } | null) {
 
 test('enrolls the hash of a member-minted token and keeps the epoch', async () => {
   await withPepper('p-membership-token', async () => {
-    const { db, updates, lookups } = makeDb({ id: 'membership-1', tokenEpoch: 4 });
+    const { db, updates, lookups } = makeDb({
+      id: 'membership-1',
+      tokenEpoch: 4,
+      conversation: { isGroup: false },
+    });
 
     const result = await enrollMembershipToken(db, {
       userId: 'u-a',
@@ -61,7 +69,7 @@ test('enrolls the hash of a member-minted token and keeps the epoch', async () =
       token: TOKEN,
     });
 
-    assert.deepEqual(result, { tokenEpoch: 4 });
+    assert.deepEqual(result, { tokenEpoch: 4, isGroup: false });
     assert.equal(updates.length, 1);
     assert.equal(updates[0]!.id, 'membership-1');
     assert.equal(updates[0]!.data.tokenHash, hashGroupToken(TOKEN));
@@ -70,6 +78,25 @@ test('enrolls the hash of a member-minted token and keeps the epoch', async () =
 
     const expectedCandidates = await routingCandidates('u-a');
     assert.deepEqual(lookups, [{ conversationId: 'c1', userId: { in: expectedCandidates } }]);
+  });
+});
+
+test('refuses to replace a creator-issued group token', async () => {
+  await withPepper('p-membership-token', async () => {
+    const { db, updates } = makeDb({
+      id: 'membership-1',
+      tokenEpoch: 4,
+      conversation: { isGroup: true },
+    });
+
+    const result = await enrollMembershipToken(db, {
+      userId: 'u-a',
+      conversationId: 'group-1',
+      token: TOKEN,
+    });
+
+    assert.deepEqual(result, { tokenEpoch: 4, isGroup: true });
+    assert.equal(updates.length, 0, 'group token must stay creator-issued');
   });
 });
 

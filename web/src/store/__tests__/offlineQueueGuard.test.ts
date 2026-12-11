@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useMessageStore } from '../message';
 
 // [ROBUSTNESS] Guard re-entrancy processOfflineQueue: dua pemanggil yang
-// overlap tidak boleh memproses item queue yang sama (pesan dobel). Harness
-// mengikuti pola sendMessageWatchdog.test.ts; sendEvent TIDAK langsung ACK —
-// callback ditahan agar drain bisa digantung di tengah dan pemanggil kedua
-// benar-benar overlap.
+// overlap tidak boleh memproses item queue yang sama (pesan dobel). [docs/44 H]
+// the queue now submits over token REST, so the held promise is the
+// `conversationFetch` response — it is never resolved immediately, which lets
+// the second caller overlap the first drain.
 
 const convId = 'conv1';
 
@@ -84,16 +84,21 @@ vi.mock('@lib/keychainDb', () => ({
   getCachedGroupParticipants: vi.fn().mockResolvedValue(undefined),
 }));
 
-// sendEvent: callback ACK ditahan (tidak dipanggil) sampai test melepasnya,
-// sehingga drain menggantung di tengah dan pemanggil kedua bisa overlap.
-const ackCallbacks: Array<(err: unknown, res: unknown) => void> = [];
-const sendEventMock = vi.fn((_e: string, _d: unknown, cb: (err: unknown, res: unknown) => void) => {
-  ackCallbacks.push(cb);
-});
+// conversationFetch: promise ditahan sampai test melepasnya, sehingga drain
+// menggantung di tengah dan pemanggil kedua bisa overlap.
+const ackCallbacks: Array<{ resolve: (msg: unknown) => void; reject: (err: unknown) => void; body: Record<string, unknown> }> = [];
+const conversationFetchMock = vi.fn((_id: string, _path: string, init: { body: string }) =>
+  new Promise((resolve, reject) => {
+    ackCallbacks.push({ resolve, reject, body: JSON.parse(init.body) as Record<string, unknown> });
+  }));
+vi.mock('@lib/conversationAuth', () => ({
+  conversationFetch: (...args: unknown[]) => conversationFetchMock(...(args as [string, string, { body: string }])),
+  fetchConversationMetadata: vi.fn(),
+}));
 vi.mock('@lib/transportClient', () => ({
   transportClient: {
     connected: true,
-    sendEvent: (...a: unknown[]) => sendEventMock(...(a as [string, unknown, (err: unknown, res: unknown) => void])),
+    sendEvent: vi.fn(),
     timeout: vi.fn(() => ({ emit: vi.fn() })),
     emitSessionKeyRequest: vi.fn(),
     emitGroupKeyDistribution: vi.fn().mockResolvedValue(undefined),
@@ -123,7 +128,11 @@ vi.mock('@lib/messagePipeline', () => ({
   evaluateControlMessage: vi.fn(),
   createRepliedToForStoryReply: vi.fn(),
 }));
-vi.mock('@lib/api', () => ({ api: vi.fn(), authFetch: vi.fn() }));
+vi.mock('@lib/api', () => ({
+  api: vi.fn(),
+  authFetch: vi.fn(),
+  ApiError: class ApiError extends Error {},
+}));
 vi.mock('@lib/shadowVaultDb', () => ({
   shadowVault: {
     upsertMessages: vi.fn().mockResolvedValue(undefined),
@@ -173,7 +182,7 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     getQueueItems.mockClear();
     removeFromQueue.mockClear();
     updateQueueAttempt.mockClear();
-    sendEventMock.mockClear();
+    conversationFetchMock.mockClear();
     useMessageStore.setState({ messages: { [convId]: [mkOptimistic(1), mkOptimistic(2)] } } as never);
   });
 
@@ -187,32 +196,33 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     // Drain pertama berjalan dan menggantung menunggu ACK item 1.
     const p1 = useMessageStore.getState().processOfflineQueue();
     await vi.advanceTimersByTimeAsync(0);
-    expect(sendEventMock).toHaveBeenCalledTimes(1);
+    expect(conversationFetchMock).toHaveBeenCalledTimes(1);
     expect(ackCallbacks.length).toBe(1);
+    expect(ackCallbacks[0]!.body.tempId).toBe(1);
 
     // Pemanggil kedua (overlap) → hanya menandai rerun, TIDAK mengirim ulang.
     await useMessageStore.getState().processOfflineQueue();
-    expect(sendEventMock).toHaveBeenCalledTimes(1);
+    expect(conversationFetchMock).toHaveBeenCalledTimes(1);
 
     // Item baru masuk ke queue SELAMA drain masih berjalan.
     queue.push(mkItem(2));
 
-    // ACK item 1 → drain selesai → rerun fire-and-forget mengambil item 2.
-    ackCallbacks[0]!(null, okAck(1));
+    // Respons item 1 → drain selesai → rerun fire-and-forget mengambil item 2.
+    ackCallbacks[0]!.resolve(okAck(1).msg);
     await vi.advanceTimersByTimeAsync(150);
     await p1;
 
     expect(removeFromQueue).toHaveBeenCalledWith(1);
-    expect(sendEventMock).toHaveBeenCalledTimes(2);
+    expect(conversationFetchMock).toHaveBeenCalledTimes(2);
     expect(ackCallbacks.length).toBe(2);
 
     // Selesaikan item 2 agar rerun tidak menggantung.
-    ackCallbacks[1]!(null, okAck(2));
+    ackCallbacks[1]!.resolve(okAck(2).msg);
     await vi.advanceTimersByTimeAsync(150);
     expect(removeFromQueue).toHaveBeenCalledWith(2);
 
     // Tidak ada pemrosesan ganda: item 1 dan 2 masing-masing dikirim SEKALI.
-    const sentTempIds = sendEventMock.mock.calls.map((c) => (c[1] as { tempId: number }).tempId);
+    const sentTempIds = ackCallbacks.map((ack) => ack.body.tempId);
     expect(sentTempIds).toEqual([1, 2]);
     // Queue dikosongkan; tidak ada sisa item yang tak terproses.
     expect(queue).toHaveLength(0);
@@ -225,11 +235,11 @@ describe('processOfflineQueue re-entrancy guard (ROBUSTNESS)', () => {
     await vi.advanceTimersByTimeAsync(0);
     await useMessageStore.getState().processOfflineQueue(); // overlap, tanpa item baru
 
-    ackCallbacks[0]!(null, okAck(1));
+    ackCallbacks[0]!.resolve(okAck(1).msg);
     await vi.advanceTimersByTimeAsync(300);
     await p1;
 
-    expect(sendEventMock).toHaveBeenCalledTimes(1);
+    expect(conversationFetchMock).toHaveBeenCalledTimes(1);
     expect(removeFromQueue).toHaveBeenCalledTimes(1);
     expect(removeFromQueue).toHaveBeenCalledWith(1);
   });

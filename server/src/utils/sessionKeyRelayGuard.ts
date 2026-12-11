@@ -8,10 +8,10 @@
  * `POST /api/session-keys/:conversationId/ratchet` dulu hanya memeriksa bahwa
  * percakapannya ADA, lalu menulis baris `SessionKey` untuk `deviceId` apa pun.
  * Itu berbahaya justru karena pass 2 memakai `SessionKey` sebagai **bukti
- * peserta** (`utils/conversationParticipants.ts`, `presencePeers.ts`): siapa pun
- * yang terautentikasi bisa mencetak keanggotaan untuk dirinya sendiri, lalu
- * memakai bukti palsu itu untuk menghapus view-once 1:1 orang lain, mengirim
- * `typing` ke id sembarang, dan menyubscribe presence korban.
+ * peserta** (`utils/conversationParticipants.ts`, `conversationPresence.ts`):
+ * siapa pun yang terautentikasi bisa mencetak keanggotaan untuk dirinya sendiri,
+ * lalu memakai bukti palsu itu untuk menghapus view-once 1:1 orang lain atau
+ * membuka kanal presence percakapan yang bukan miliknya.
  *
  * Aturan yang ditegakkan di sini (urutan: bentuk → pembaca → perangkat):
  *

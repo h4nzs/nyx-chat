@@ -1,4 +1,4 @@
-import { transportClient } from '@lib/transportClient';
+import { sendConversationTyping } from '@lib/presenceChannel';
 import { useState, useRef, useEffect, useCallback, ChangeEvent, Suspense, lazy } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiSmile, FiMic, FiAlertTriangle, FiPaperclip, FiSend, FiX, FiClock, FiPlus, FiEye, FiTrash2, FiEdit2, FiCpu, FiVolumeX, FiCrop } from 'react-icons/fi';
@@ -12,7 +12,6 @@ import { useThemeStore } from '@store/theme';
 import { useBurnerStore } from '@store/burner';
 import { useVerificationStore } from '@store/verification';
 import useDynamicIslandStore from '@store/dynamicIsland';
-import { useMessageStore } from '@store/message';
 import { triggerSendFeedback } from '@utils/feedback';
 import { useUserProfile } from '@hooks/useUserProfile';
 import AttachmentCropperModal from './AttachmentCropperModal';
@@ -162,8 +161,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
   
   const { status: connectionStatus } = useConnectionStore(useShallow(s => ({ status: s.status })));
   const blockedUserIds = useAuthStore(state => state.blockedUserIds);
-  const user = useAuthStore(state => state.user);
-  const messages = useMessageStore(state => state.messages[conversation.id] || []);
   const theme = useThemeStore(state => state.theme);
 
   const [cropTarget, setCropTarget] = useState<{ id: string, url: string, file: File } | null>(null);
@@ -193,7 +190,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
   // Teks boleh diketik saat transport putus: `sendMessage` menulis ke
   // `offlineQueue` dan antrean dikuras saat reconnect. Lampiran/voice (upload
   // HTTP), edit pesan (`sendEdit` tidak punya antrean), dan burner (kanal DR
-  // sendiri, bukan `message:send`) tetap butuh koneksi.
+  // sendiri) tetap butuh koneksi.
   const isOffline = !isConnected;
   const isTextDisabled =
     isOtherParticipantBlocked || isWaitingForGuest || hasIdentityAlert ||
@@ -221,19 +218,17 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
 
   // ✅ SUPER OPTIMIZATION: Throttle untuk emit Socket (Mencegah jaringan tersedak & responsif instan)
   // Leading-edge throttle: emits promptly on the first keystroke, then at most
-  // once per 3s while typing. A final 'typing:stop' is emitted on send/clear.
+  // once per 3s while typing. A final `isTyping:false` is emitted on send/clear.
   const throttledTypingSignal = useCallback(
     throttle(() => { if (isConnected) onTyping(); }, 3000),
     [isConnected, onTyping]
   );
 
-  // Emit a 'typing:stop' so the recipient's indicator clears immediately when we
+  // Send `isTyping:false` so the recipient's indicator clears immediately when we
   // stop typing (on send) rather than waiting for the remote-side timeout.
   const sendTypingStop = useCallback(() => {
-    const meId = useAuthStore.getState().user?.id;
-    const targetRecipients = conversation.participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
-    transportClient.sendEvent("typing:stop", { conversationId: conversation.id, targetRecipients });
-  }, [conversation.id, conversation.participants]);
+    sendConversationTyping(conversation.id, false);
+  }, [conversation.id]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -310,9 +305,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
         throttledTypingSignal();
       } else {
         // Jika teks dihapus sampai kosong, hentikan indikator mengetik segera
-        const meId = useAuthStore.getState().user?.id;
-        const targetRecipients = conversation.participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
-        transportClient.sendEvent("typing:stop", { conversationId: conversation.id, targetRecipients });
+        sendConversationTyping(conversation.id, false);
       }
     }
   };

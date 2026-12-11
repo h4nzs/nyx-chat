@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 import { ApiError } from '../utils/errors.js'
@@ -17,6 +17,12 @@ import {
 // [docs/28 Tier 4] identitas at-rest: key Redis ber-tag + metadata grup tanpa userId penulis.
 import { identityTag } from '../utils/redisIdentity.js'
 import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js'
+import {
+  assertConversationMatches,
+  authenticateConversationRequest,
+  bodyDigestOf,
+  type ConversationTokenDb,
+} from '../utils/conversationAuth.js'
 import { messageTimeBucket } from '../utils/temporalBucket.js'
 import {
   upsertMemberships, deleteMembership, removeMembershipAndNotify,
@@ -42,13 +48,36 @@ import {
   authorizeInitialSessionKeys,
   type SessionKeyRelayGuardDb,
 } from '../utils/sessionKeyRelayGuard.js'
-// [AUDIT P18-03] Baca metadata/pesan memakai bukti peserta server, bukan UUID.
-import {
-  canReadConversation,
-  type ReadableConversationDb,
-} from '../utils/conversationParticipants.js'
-
 const router: Router = Router()
+
+/**
+ * [docs/44 H] Metadata read by conversation token. Defined before the JWT
+ * middleware so a reload can refresh encrypted metadata without telling the
+ * server which account asked. The client's local store remains the list source;
+ * this route only returns one conversation blob.
+ */
+router.get('/:id/metadata', async (req: Request, res, next) => {
+  try {
+    const rawBody = (req as Request & { rawBody?: Buffer }).rawBody
+    const reader = await authenticateConversationRequest(prisma as unknown as ConversationTokenDb, {
+      headers: req.headers as Record<string, unknown>,
+      method: req.method,
+      path: req.baseUrl + req.path,
+      bodyDigest: bodyDigestOf(rawBody),
+    })
+    const id = req.params.id as string
+    assertConversationMatches(reader, id)
+
+    const conversation = await prisma.conversation.findUnique({ where: { id } })
+    if (!conversation) return res.status(404).json({ error: 'Conversation not found' })
+    const safeConversation = toConversation(hoistConvoKeys(conversation as RawConversationData))
+    safeConversation.participants = []
+    res.json(safeConversation)
+  } catch (error) {
+    next(error)
+  }
+})
+
 router.use(requireAuth)
 
 // [docs/30 WS-G(4) sisa] Jalur grup (anggota/leave/details/rotasi/purge) juga
@@ -206,32 +235,7 @@ return current
   }
 })
 
-// GET a single conversation by ID
-router.get('/:id', async (req, res, next) => {
-  try {
-    if (!req.user) throw new ApiError(401, 'Authentication required.')
 
-    // [AUDIT P18-03] Bukti peserta sebelum metadata dikirim; 404 agar
-    // non-peserta tidak mendapat oracle keberadaan.
-    const canRead = await canReadConversation(
-      prisma as unknown as ReadableConversationDb,
-      req.params.id,
-      req.user.id,
-    )
-    if (!canRead) return res.status(404).json({ error: 'Conversation not found' })
-
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: req.params.id }
-    })
-
-    if (!conversation) return res.status(404).json({ error: 'Conversation not found' })
-    const safeConversation = toConversation(hoistConvoKeys(conversation as RawConversationData));
-    safeConversation.participants = [];
-    res.json(safeConversation)
-  } catch (error) {
-    next(error)
-  }
-})
 
 // [docs/44 §44.16] Self-enrollment for a member-minted conversation token.
 // Groups still receive creator-issued tokens inside the encrypted metadata; a
@@ -266,6 +270,9 @@ router.post('/:id/membership-token', async (req, res, next) => {
       { userId: req.user.id, conversationId: req.params.id as string, token },
     )
     if (!enrolled) return res.status(404).json({ error: 'Conversation not found' })
+    if (enrolled.isGroup) {
+      return res.status(409).json({ error: 'GROUP_TOKEN_MANAGED_BY_METADATA' })
+    }
 
     res.json({ tokenEpoch: enrolled.tokenEpoch })
   } catch (error) {

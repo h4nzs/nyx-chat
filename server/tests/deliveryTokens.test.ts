@@ -83,17 +83,15 @@ test('sync dipasang SEBELUM CSRF (tidak ada cookie di jalur ini)', () => {
   assert.ok(csrfIdx > groupsIdx, 'router grup harus di atas lapisan CSRF');
 });
 
-test('token-keyed rows di semua titik invite (create, invite REST, chat relay WT & REST)', () => {
+test('token-keyed rows di semua titik invite (create, invite REST, send REST)', () => {
   const conversationsRoute = read('../src/routes/conversations.ts');
   const messagesRoute = read('../src/routes/messages.ts');
-  const handlers = read('../src/network/realtimeHandlers.ts');
 
   assert.match(conversationsRoute, /missingDeliveryTokens\(/, 'create/invite: anggota tanpa token ditolak');
   assert.match(conversationsRoute, /upsertMemberships\(/, 'create/invite: baris ditulis batch');
-  assert.match(handlers, /if \(!targetToken \|\| targetId === userId\) continue;/, 'WT relay: row hanya saat token ada');
   assert.match(messagesRoute, /if \(!targetToken\) continue;/, 'REST relay: row hanya saat token ada (token auth tidak punya senderId)');
-  assert.match(handlers, /createOnly: true/, 'WT relay: token pesan hanya membuat baris baru');
   assert.match(messagesRoute, /createOnly: true/, 'REST relay: token pesan hanya membuat baris baru');
+  assert.doesNotMatch(read('../src/network/realtimeHandlers.ts'), /targetToken/, 'socket chat send sudah tidak ada');
 });
 
 test('invite hanya membuat baris baru; token anggota lama tidak bisa ditimpa', () => {

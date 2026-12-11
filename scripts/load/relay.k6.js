@@ -15,11 +15,12 @@
  *
  *   BASE_URL=http://127.0.0.1:4000 \
  *   NYX_CONVERSATION_ID=<uuid> \
- *   NYX_CONVERSATION_TOKEN=<43-char base64url> NYX_TOKEN_EPOCH=0 \
+ *   NYX_CONVERSATION_TOKENS='["<43-char base64url>", ...]' NYX_TOKEN_EPOCH=0 \
  *   k6 run scripts/load/relay.k6.js
  *
  * [docs/44 H] Send/fetch are token-only: no login, cookie, CSRF or account is
- * used. `scripts/load-test-user.ts --exports` prints the token and epoch.
+ * used. `scripts/load-test-user.ts --exports` prints a token pool; VUs spread
+ * over it so the 120/min per-token limiter does not become the measured gate.
  *
  * Catatan penting:
  *   - Jalur WebTransport/WSS (opcode biner) TIDAK diuji di sini: k6 tidak
@@ -100,36 +101,52 @@ export const options = {
 const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:4000';
 const CONVERSATION_ID = __ENV.NYX_CONVERSATION_ID || '';
 const CONVERSATION_TOKEN = __ENV.NYX_CONVERSATION_TOKEN || '';
+const CONVERSATION_TOKENS_RAW = __ENV.NYX_CONVERSATION_TOKENS || '';
 const TOKEN_EPOCH = __ENV.NYX_TOKEN_EPOCH || '0';
 
 export function setup() {
-  if (!CONVERSATION_ID || !CONVERSATION_TOKEN) {
-    fail('Set NYX_CONVERSATION_ID and NYX_CONVERSATION_TOKEN (load-test-user.ts --exports).');
+  if (!CONVERSATION_ID) {
+    fail('Set NYX_CONVERSATION_ID (load-test-user.ts --exports).');
   }
-  if (!/^[A-Za-z0-9_-]{43}$/.test(CONVERSATION_TOKEN)) {
-    fail('NYX_CONVERSATION_TOKEN must be a 43-char base64url token.');
+  let tokens = [];
+  if (CONVERSATION_TOKENS_RAW) {
+    try {
+      const parsed = JSON.parse(CONVERSATION_TOKENS_RAW);
+      if (!Array.isArray(parsed)) throw new Error('not an array');
+      tokens = parsed.filter((token) => typeof token === 'string');
+    } catch {
+      fail('NYX_CONVERSATION_TOKENS must be a JSON array of tokens.');
+    }
+  } else if (CONVERSATION_TOKEN) {
+    tokens = [CONVERSATION_TOKEN];
+  }
+  if (tokens.length === 0) {
+    fail('Set NYX_CONVERSATION_TOKENS (load-test-user.ts --exports).');
+  }
+  if (tokens.some((token) => !/^[A-Za-z0-9_-]{43}$/.test(token))) {
+    fail('Every conversation token must be a 43-char base64url value.');
   }
   return {
     conversationId: CONVERSATION_ID,
-    token: CONVERSATION_TOKEN,
+    tokens,
     epoch: TOKEN_EPOCH,
   };
 }
 
 /** [docs/44 H] METHOD ‖ path ‖ sha256hex(body) ‖ timestamp. */
-function conversationHeaders(data, method, path, body) {
+function conversationHeaders(token, epoch, method, path, body) {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const digest = crypto.sha256(body || '', 'hex');
   const proof = crypto.hmac(
     'sha256',
-    data.token,
+    token,
     [method, path, digest, timestamp].join('\n'),
     'base64rawurl',
   );
   return {
     'Content-Type': 'application/json',
-    'X-Nyx-Conversation-Token': data.token,
-    'X-Nyx-Token-Epoch': data.epoch,
+    'X-Nyx-Conversation-Token': token,
+    'X-Nyx-Token-Epoch': epoch,
     'X-Nyx-Token-Time': timestamp,
     'X-Nyx-Token-Proof': proof,
   };
@@ -138,12 +155,13 @@ function conversationHeaders(data, method, path, body) {
 const ITER_SLEEP_SECONDS = Number(__ENV.NYX_ITER_SLEEP_SECONDS || 25);
 
 export function relayOps(data) {
+  const token = data.tokens[(__VU - 1) % data.tokens.length];
   const sendBody = JSON.stringify({
     conversationId: data.conversationId,
     content: `k6-${__VU}-${__ITER}`, // placeholder ciphertext (server opaque)
     tempId: `k6-${__VU}-${__ITER}`,
   });
-  const headers = conversationHeaders(data, 'POST', '/api/messages', sendBody);
+  const headers = conversationHeaders(token, data.epoch, 'POST', '/api/messages', sendBody);
 
   // 1. Relay kirim (payload adalah ciphertext; server tidak bisa membacanya).
   const sendRes = http.post(
@@ -160,7 +178,7 @@ export function relayOps(data) {
   // 2. Relay ambil halaman pesan (kursor seq).
   const fetchPath = `/api/messages/${data.conversationId}`;
   const fetchRes = http.get(`${BASE_URL}${fetchPath}?limit=50`, {
-    headers: conversationHeaders(data, 'GET', fetchPath, ''),
+    headers: conversationHeaders(token, data.epoch, 'GET', fetchPath, ''),
     tags: { kind: 'relay' },
   });
   relayFetch.add(fetchRes.timings.duration);

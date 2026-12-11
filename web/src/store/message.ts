@@ -6,7 +6,7 @@ import { asUserId, asConversationId, asMessageId, getParticipantUserId } from '@
 import { createWithEqualityFn } from "zustand/traditional";
 const uuidv4 = () => crypto.randomUUID();
 import { api, authFetch, ApiError } from "@lib/api"; 
-import { conversationFetch } from "@lib/conversationAuth";
+import { conversationFetch, fetchConversationMetadata } from "@lib/conversationAuth";
 import { transportClient, emitSessionKeyRequest, emitGroupKeyDistribution } from '@lib/transportClient';
 // [docs/35 Fase 3] Jitter/batching kirim pada mode Maximum (client-local).
 import { applyMaximumSendDelay } from '@lib/sendTiming';
@@ -65,6 +65,34 @@ import type { SilentPayload } from '@utils/typeGuards';import i18n from '../i18n
  * keanggotaan (token-keyed, userId routing-only) untuk target yang belum
  * punya. undefined (metadata v1) → server tidak membuat row baru.
  */
+/**
+ * [docs/44 H] Normal UI sends go through the conversation token, never the
+ * account-authenticated socket. The callback shape stays the same so the
+ * optimistic-message handling below does not fork into a second pipeline.
+ */
+function sendConversationMessage(
+  conversationId: string,
+  payload: MessageSendPayload,
+  callback: (err: unknown, res: { ok: boolean; msg?: RawServerMessage; error?: string }) => void,
+): void {
+  const body = JSON.stringify({
+    ...payload,
+    // Stable across retries: the REST route returns the already-stored row
+    // instead of creating a second message.
+    idempotencyKey: `${conversationId}:${payload.tempId}`,
+  });
+  void conversationFetch<RawServerMessage>(conversationId, '/api/messages', {
+    method: 'POST',
+    body,
+  }).then((msg) => callback(null, { ok: true, msg })).catch((error: unknown) => {
+    if (error instanceof ApiError) {
+      callback(null, { ok: false, error: error.message });
+      return;
+    }
+    callback(error, { ok: false, error: 'NETWORK_ERROR' });
+  });
+}
+
 function buildTargetDeliveryTokens(conv: { isGroup?: boolean }): Record<string, string> | undefined {
   if (!conv.isGroup) return undefined;
   return getDeliveryTokenMap(String((conv as { id?: string }).id ?? ''));
@@ -847,8 +875,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         } else {
             // Fallback: try to fetch encryptedMetadata from server and decrypt to get participants
             try {
-                const { authFetch } = await import('@lib/api');
-                const serverConv: any = await authFetch(`/api/conversations/${conversationId}`);
+                const serverConv: any = await fetchConversationMetadata(conversationId);
                 if (serverConv?.encryptedMetadata) {
                     await useConversationStore.getState().updateConversation(conversationId, {
                         encryptedMetadata: serverConv.encryptedMetadata
@@ -1270,6 +1297,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         return;
       }
 
+      const myUserId = useAuthStore.getState().user?.id;
       const sendPayload: MessageSendPayload = {
         conversationId: asConversationId(conversationId),
         content: payload.content || "", 
@@ -1279,8 +1307,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         pushPayloads: payload.pushPayloads ?? undefined,
         repliedToId: payload.repliedToId ?? undefined,
         isViewOnce: payload.isViewOnce ?? false,
-        // [P2 NORMALISASI] (dulu p.userId||p.id).
-        targetRecipients: conversation.participants.map(getParticipantUserId),
+        // [P2 NORMALISASI] (dulu p.userId||p.id). Jangan kirim ke diri sendiri:
+        // server token tidak punya senderId untuk membuangnya lagi.
+        targetRecipients: conversation.participants
+          .map(getParticipantUserId)
+          .filter((id) => id !== myUserId),
         deleteSecret,
         // [T1] Grup metadata v2: pseudonym pengirim (server simpan verbatim).
         // [docs/28 Tier 4] `ensureMyPseudonym` menghidrasi peta dari metadata
@@ -1309,10 +1340,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         sendWatchdog = undefined;
       }, 20000);
 
-      socket?.timeout(15000).emit(
-        "message:send",
-        sendPayload, 
-        async (err: Error | null, res: { ok: boolean, msg?: RawServerMessage, error?: string }) => {
+      sendConversationMessage(
+        conversationId,
+        sendPayload,
+        async (err: unknown, res: { ok: boolean, msg?: RawServerMessage, error?: string }) => {
           clearSendWatchdog();
           if (err) {
               console.error("Socket timeout or error:", err);
@@ -1529,10 +1560,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       // [OPAQUE MAILBOX FIX] Populate targetRecipients for ALL conversations
       // so offline-queued messages get forwarded to the right participants.
       let targetRecipients: string[] | undefined;
+      const myUserId = useAuthStore.getState().user?.id;
       const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
       if (conv?.participants && conv.participants.length > 0) {
-          // [P2 NORMALISASI] (dulu p.userId||p.id).
-          targetRecipients = conv.participants.map(getParticipantUserId);
+          // [P2 NORMALISASI] (dulu p.userId||p.id). Self tidak ikut relay.
+          targetRecipients = conv.participants
+            .map(getParticipantUserId)
+            .filter((id) => id !== myUserId);
       } else if (conv?.isGroup) {
           // Group with empty participants: fallback to cache (Opaque Mailbox)
           const { getCachedGroupParticipants } = await import('@lib/keychainDb');
@@ -1567,7 +1601,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           updateQueueAttempt(tempId, attempt + 1).then(() => resolve());
         }, 5000);
 
-        transportClient.sendEvent("message:send", sendPayload, async (err: unknown, res: { ok: boolean, msg?: RawServerMessage, error?: string }) => {
+        sendConversationMessage(conversationId, sendPayload, async (err: unknown, res: { ok: boolean, msg?: RawServerMessage, error?: string }) => {
           clearTimeout(timeoutId);
           if (!err && res && res.ok && res.msg) {
             await removeFromQueue(tempId);

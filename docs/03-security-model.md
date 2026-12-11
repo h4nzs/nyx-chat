@@ -69,7 +69,7 @@ Every device row stores `fingerprint` (browser signals, SHA-256) and `installati
 |---|---|
 | Biometric unlock stores the recovery phrase in localStorage under a WebAuthn-PRF-derived key | Convenience vs blast radius — accepted by maintainer |
 | `'wasm-unsafe-eval'` remains in `script-src`; `'unsafe-inline'` remains only in `style-src` | Required for libsodium WASM and the inline loader `<style>` block. `'unsafe-inline'` was **removed from `script-src`** on 2026-11-01 (audit F-10 residual): the built `index.html` has zero inline `<script>` and the PWA registers through the external `registerSW.js`. `'unsafe-eval'` stays removed. |
-| Read routes require **participant proof**, not just a UUID | `GET /api/messages/:conversationId`, `GET /api/conversations/:id`, and `/conversations/sync?ids=` accept only conversations where the server holds evidence: group → membership row only (revocation-safe); 1:1 → membership row, SessionKey, or receipt. Proof is membership, not "this message was addressed to you" (§3.7.1 D2) |
+| Read routes require **participant proof**, not just a UUID | `GET /api/messages/:conversationId` and `GET /api/conversations/:id/metadata` require a conversation-token proof; `/conversations/sync?ids=` accepts only conversations where the server holds evidence: group → membership row only (revocation-safe); 1:1 → membership row, SessionKey, or `ReceiptBatch.readerTag`. Proof is membership, not "this message was addressed to you" (§3.7.1 D2) |
 | Mailbox `tag` is visible to the server | Needed so a fulfiller can find its own envelope; server can match a presented token to an item, but not to an account (§3.7.1 D3) |
 | Sidecar caches JWT/device checks at session start | Per-message device validation happens in Node (redisBridge) instead |
 
@@ -80,17 +80,18 @@ deliberately weaker than the headline claim. They are **accepted trade-offs,
 not bugs** — treat any change here as a protocol decision, not a refactor.
 
 **D2 — reading a conversation requires participant proof, not only its UUID.**
-`GET /api/messages/:conversationId`, `GET /api/conversations/:id`, and
-`GET /api/conversations/sync?ids=` now fail closed (404) unless the server holds
-**participant evidence** for that user and conversation. For **groups** the only
-accepted evidence is a `UserHiddenConversation` membership row (sealed user id):
-kick/leave deletes that row, while old `SessionKey` and `MessageStatus` rows
+`GET /api/messages/:conversationId` and `GET /api/conversations/:id/metadata`
+require a conversation-token proof (`docs/44` H), so a UUID alone is not a
+capability. `/api/conversations/sync?ids=` still fails closed (404) unless the
+server holds **participant evidence** for that user and conversation. For
+**groups** the only accepted evidence is a `UserHiddenConversation` membership
+row (sealed user id): kick/leave deletes that row, while old `SessionKey` rows
 survive, so accepting those would re-open access to a group the user was
 removed from. For **1:1** (no roster) the gate accepts, in cost order, a
 membership row, a `SessionKey` for one of the user's devices, or a
-`MessageStatus` receipt whose `conversationScopedTag` matches. `/sync` uses a
-fixed-query batch filter (`filterReadableConversations`) that applies the same
-group/direct split, so a list of ids cannot become an N+1 oracle.
+`ReceiptBatch` whose `readerTag` matches. `/sync` uses a fixed-query batch filter
+(`filterReadableConversations`) that applies the same group/direct split, so a
+list of ids cannot become an N+1 oracle.
 
 What this does **not** claim:
 

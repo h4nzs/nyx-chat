@@ -64,7 +64,7 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 | `sandbox:newchat:<userId>:<date>` | Sandbox chat creation limit | 1d |
 | `linking_token:<token>` | QR device-linking | 5m |
 | `burner:room:<roomId>` / `burner:terminated:<roomId>` | Burner rooms | — |
-| `online_users` | Presence set | refreshed on join |
+| `nyx:presence:online:<conversationId>` | conversation-scoped presence leases (readerTag, no userId) | 45 s TTL |
 | `rl:<limiter>:` | express-rate-limit counters | per limiter |
 
 All increment-based limits use the atomic Lua pattern (`RATE_LIMIT_LUA`) — never INCR-then-EXPIRE.

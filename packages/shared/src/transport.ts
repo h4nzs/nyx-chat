@@ -4,7 +4,6 @@ export enum TransportOpCode {
   KEY_SYNC = 0x02,
   WEBRTC_SIGNAL = 0x03,
   WEBRTC_ICE = 0x04,
-  PRESENCE = 0x05,
   ACK = 0x06,
   KICK = 0x07,
   HANDSHAKE = 0x0A,

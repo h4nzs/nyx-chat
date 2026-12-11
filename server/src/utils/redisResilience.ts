@@ -79,9 +79,8 @@ export interface PublishLikeClient {
 
 /**
  * Channel pub/sub khusus invalidasi cache active-device. Sengaja BUKAN opcode
- * 99 (DISCONNECT): jalur itu memicu handleDisconnect → broadcast presence
- * 'leave' palsu ke kontak. Channel ini hanya menghapus cache lokal di tiap
- * instance — tanpa efek samping presence.
+ * 99 (DISCONNECT): channel ini hanya menghapus cache lokal di tiap instance.
+ * Presence leases are token-scoped and expire on their own.
  */
 export const DEVICE_CACHE_INVALIDATE_CHANNEL = 'nyx:device-cache-invalidate';
 

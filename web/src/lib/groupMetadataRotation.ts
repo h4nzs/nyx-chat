@@ -15,7 +15,7 @@
  *   - `getMyPseudonym()` → `findPseudonymInMap(map, myId)` → undefined;
  *   - `ensureMyPseudonym()` mendekripsi blob, tetap tidak menemukan dirinya;
  *   - jalur kirim memanggil `requireGroupSenderIdentity(undefined)` yang
- *     melempar → pesan gagal sebelum `message:send`.
+ *     melempar → pesan gagal sebelum submit REST token.
  *
  * Helper ini membuang peta lama (supaya penulis metadata meregenerasi peta
  * untuk roster saat ini), mempertahankan role anggota lama, memberi anggota baru

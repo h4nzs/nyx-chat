@@ -3152,8 +3152,8 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
             if (conv?.isGroup) {
                 if (!conv.encryptedMetadata) {
                     try {
-                        const { authFetch } = await import('@lib/api');
-                        const serverConv: any = await authFetch(`/api/conversations/${conversationId}`);
+                        const { fetchConversationMetadata } = await import('@lib/conversationAuth');
+                        const serverConv: any = await fetchConversationMetadata(conversationId);
                         if (serverConv?.encryptedMetadata) {
                             await useConversationStore.getState().updateConversation(conversationId, {
                                 encryptedMetadata: serverConv.encryptedMetadata
@@ -3175,8 +3175,8 @@ export async function storeReceivedSessionKey(payload: ReceiveKeyPayload): Promi
                         try {
                             const localChainId = JSON.parse(conv.encryptedMetadata)?.chainId;
                             if (localChainId !== incomingChainId) {
-                                const { authFetch } = await import('@lib/api');
-                                const serverConv: any = await authFetch(`/api/conversations/${conversationId}`);
+                                const { fetchConversationMetadata } = await import('@lib/conversationAuth');
+                                const serverConv: any = await fetchConversationMetadata(conversationId);
                                 if (serverConv?.encryptedMetadata) {
                                     await useConversationStore.getState().updateConversation(conversationId, {
                                         encryptedMetadata: serverConv.encryptedMetadata

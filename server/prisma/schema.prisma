@@ -379,10 +379,10 @@ model UserHiddenConversation {
   // deleting the row.
   tokenHash      String       @unique
   tokenEpoch     Int          @default(0)
-  // [docs/44 §44.16.3] Opaque per-membership pseudonym: 32 random bytes,
-  // base64url, generated once at creation and never sent to a client. It
-  // replaces `conversationScopedTag(conversationId, userId)` for receipt
-  // batches and view-once sets, so those paths stop needing the account.
+  // [docs/44 §44.16.3] Opaque per-membership tag, generated at creation and
+  // never sent to a client. It is deliberately the same
+  // `conversationScopedTag(conversationId, userId)` used by receipt batches and
+  // view-once sets, so token requests and socket requests name one value.
   readerTag      String       @unique
   expiresAt      DateTime
   createdAt      DateTime     @default(now())

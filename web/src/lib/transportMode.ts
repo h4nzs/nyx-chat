@@ -63,15 +63,13 @@ export type OutgoingMapping =
 /**
  * TABEL MAPPING Otoritatif opCode keluar -> event socket.io.
  *
- *  CHAT_MESSAGE (0x01) -> 'message:send'           (fixed)
+ *  CHAT_MESSAGE (0x01) -> noop                     (inbound-only; sends are REST + token)
  *  KEY_SYNC      (0x02) -> derived dari payload.event
  *                         (session:request_key, session:fulfill_response,
  *                          group:request_key, group:fulfilled_key,
  *                          messages:distribute_keys, burner:*, ...)
  *  WEBRTC_SIGNAL (0x03) -> 'webrtc:secure_signal'  (fixed; { to: relayToken,
  *  WEBRTC_ICE    (0x04) ->  type, payload })
- *  PRESENCE      (0x05) -> 'presence:update'        (fixed; payload.event adalah
- *                         typing:start|typing:stop|active|away)
  *  ACK           (0x06) -> 'message:ack_delivered' (fixed; konfirmasi terkirim)
  *
  *  [PARITY 2026-10-18] WEBRTC_SIGNAL/ICE dulu `noop` di sini — sinyal panggilan
@@ -91,11 +89,10 @@ export type OutgoingMapping =
  */
 export const OUTGOING_OPCODE_MAP: Record<TransportOpCode, OutgoingMapping> = {
   [TransportOpCode.CHAFF]: { kind: 'noop' },
-  [TransportOpCode.CHAT_MESSAGE]: { kind: 'fixed', event: 'message:send' },
+  [TransportOpCode.CHAT_MESSAGE]: { kind: 'noop' },
   [TransportOpCode.KEY_SYNC]: { kind: 'derived' },
   [TransportOpCode.WEBRTC_SIGNAL]: { kind: 'fixed', event: 'webrtc:secure_signal' },
   [TransportOpCode.WEBRTC_ICE]: { kind: 'fixed', event: 'webrtc:secure_signal' },
-  [TransportOpCode.PRESENCE]: { kind: 'fixed', event: 'presence:update' },
   [TransportOpCode.ACK]: { kind: 'fixed', event: 'message:ack_delivered' },
   [TransportOpCode.KICK]: { kind: 'noop' },
   [TransportOpCode.HANDSHAKE]: { kind: 'noop' },
@@ -104,9 +101,7 @@ export const OUTGOING_OPCODE_MAP: Record<TransportOpCode, OutgoingMapping> = {
 
 /** OpCode yang WAJIB punya mapping keluar yang bisa dipakai (bukan noop) di MVP. */
 export const MVP_OUTGOING_OPCODES: TransportOpCode[] = [
-  TransportOpCode.CHAT_MESSAGE,
   TransportOpCode.KEY_SYNC,
-  TransportOpCode.PRESENCE,
   TransportOpCode.ACK,
   TransportOpCode.WEBRTC_SIGNAL,
   TransportOpCode.WEBRTC_ICE,

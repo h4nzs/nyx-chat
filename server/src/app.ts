@@ -34,6 +34,9 @@ import conversationsRouter from "./routes/conversations.js";
 // [docs/37 §37.3.3] Sync/token grup anonim — sengaja TANPA cookie/JWT.
 import groupsRouter from "./routes/groups.js";
 import messagesRouter from "./routes/messages.js";
+// [docs/44 H follow-up] Presence/typing use a conversation token, not the
+// account socket. Mounted without `requireAuth`; the route verifies token proof.
+import presenceRouter from "./routes/presence.js";
 import uploadsRouter from "./routes/uploads.js";
 import backupRouter from "./routes/backup.js";
 import keysRouter from "./routes/keys.js";
@@ -542,6 +545,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/users", usersRouter);
 app.use("/api/conversations", conversationsRouter);
 app.use("/api/messages", messagesRouter);
+app.use("/api/presence", presenceRouter);
 app.use("/api/uploads", uploadsRouter);
 app.use("/api/backup", backupRouter);
 app.use("/api/previews", previewsRouter);

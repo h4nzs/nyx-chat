@@ -93,8 +93,6 @@ test('tabel inbound = jalur tetap + seluruh KEY_SYNC, tanpa duplikat', () => {
 
   // Jenis dispatch menempel pada event yang benar — bukan hanya nama yang ada.
   const kindOf = (event: string) => table.find((entry) => entry.event === event)?.kind;
-  assert.equal(kindOf('message:send'), 'chat');
-  assert.equal(kindOf('presence:update'), 'presence');
   assert.equal(kindOf('webrtc:secure_signal'), 'webrtc');
   for (const event of WSS_KEYS_SYNC_EVENTS) {
     assert.equal(kindOf(event), 'keysync', `${event} harus diteruskan ke handleKeySync`);
@@ -141,10 +139,6 @@ test('routing downstream: setiap opcode dipetakan ke event yang benar', () => {
 
   assert.deepEqual(wssDownstreamRoute(TransportOpCode.CHAT_MESSAGE, json), {
     event: 'message:new',
-    payload: json,
-  });
-  assert.deepEqual(wssDownstreamRoute(TransportOpCode.PRESENCE, json), {
-    event: 'presence:update',
     payload: json,
   });
   assert.deepEqual(wssDownstreamRoute(TransportOpCode.KICK, json), {
@@ -211,8 +205,8 @@ test('guard: handler yang melempar tidak lolos sebagai unhandledRejection, konek
   );
 
   const replies: unknown[] = [];
-  guardedOn('message:send', async () => { throw new Error('boom'); });
-  const listener = listeners.get('message:send');
+  guardedOn('webrtc:secure_signal', async () => { throw new Error('boom'); });
+  const listener = listeners.get('webrtc:secure_signal');
   assert.ok(listener, 'handler harus terdaftar');
   listener({ payload: 1 }, (reply: unknown) => replies.push(reply));
 
@@ -233,11 +227,11 @@ test('guard: handler yang berhasil tidak memutus koneksi dan tidak membalas apa 
   );
 
   const seen: unknown[][] = [];
-  guardedOn('presence:update', async (...args) => { seen.push(args); });
-  listeners.get('presence:update')!({ event: 'typing:start' });
+  guardedOn('webrtc:secure_signal', async (...args) => { seen.push(args); });
+  listeners.get('webrtc:secure_signal')!({ to: 'opaque', type: 'offer' });
   await new Promise((resolve) => setTimeout(resolve, 0));
 
-  assert.deepEqual(seen, [[{ event: 'typing:start' }]], 'argumen diteruskan apa adanya');
+  assert.deepEqual(seen, [[{ to: 'opaque', type: 'offer' }]], 'argumen diteruskan apa adanya');
   assert.equal(disconnects, 0);
 });
 
@@ -323,7 +317,7 @@ test('rate limit jalur data hidup di HANDLER, bukan di gateway (satu hitungan un
   // untuk klien WSS; tidak adanya panggilan hanya bisa dibuktikan dari sumber
   // (mengujinya perilaku butuh dua koneksi socket.io + Redis). Angka efektif
   // tiap bucket diuji perilaku di realtimeHandlers.test.ts ("PARITY: …").
-  for (const bucket of ['chat_message', 'message_ack_delivered', 'presence_update']) {
+  for (const bucket of ['chat_message', 'message_ack_delivered']) {
     assert.doesNotMatch(
       gatewaySource,
       new RegExp(`checkRateLimit\\(userId, '${bucket}'`),
@@ -342,5 +336,4 @@ test('gateway meneruskan msgId ke handler (paritas ACK dengan jalur WT)', () => 
     /msgId: typeof msgId === 'string' \? msgId : ''/,
     'gateway harus meneruskan msgId (arg ke-2) ke handleKeySync'
   );
-  assert.match(gatewaySource, /typeof msgId === 'string' \? msgId : undefined/);
 });

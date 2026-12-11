@@ -78,7 +78,7 @@ test('relay: memakai gateway bersama, bukan daftar event sendiri', () => {
   assert.match(relaySource, /closeWssGateway\(\)/, 'shutdown harus menguras socket');
   // Nama event tidak boleh muncul di relay: satu sumber kebenaran ada di
   // gateway.ts, dan daftar kedua adalah cara paling mudah kehilangan paritas.
-  for (const event of ['message:send', 'presence:update', 'message:new', 'webrtc:secure_signal']) {
+  for (const event of ['message:send', 'message:new', 'webrtc:secure_signal']) {
     assert.ok(
       !relaySource.includes(`'${event}'`),
       `relay memuat nama event ${event} — paritas harus lewat gateway.ts`

@@ -8,7 +8,8 @@
  * Sebelumnya REST maupun realtime hanya memeriksa keberadaan conversation.
  * Siapa pun yang tahu conversationId bisa menulis, dan anggota grup yang sudah
  * di-kick tetap bisa mengirim. Test ini mengunci:
- *   1. REST memakai conversation token (tanpa akun), realtime tetap gate peserta;
+ *   1. REST memakai conversation token (tanpa akun), dan tidak ada jalur chat
+ *      lewat socket akun;
  *   2. penyaringan `targetRecipients` ke peserta server;
  *   3. bucket rate-limit REST per tokenHash + epoch;
  *   4. `session:request_key` hanya ke peserta percakapan.
@@ -39,21 +40,23 @@ test('REST POST /messages: token + filter penerima + bucket per token', () => {
   assert.doesNotMatch(send, /req\.user\.id/, 'jalur token tidak boleh memakai account id');
 
   assert.match(src, /filterConversationParticipants\(/, 'penerima dari klien harus disaring');
+  assert.match(
+    send,
+    /conversationScopedTag\(conversationId, targetId\) !== reader\.readerTag/,
+    'pengirim tidak boleh masuk daftar relay/view-once',
+  );
+  assert.match(send, /senderTag: reader\.readerTag/, 'view-once memakai tag pengirim yang sama');
   assert.match(send, /consumeRestChatRateLimit\(redisClient, `\$\{reader\.tokenHash\}:\$\{reader\.tokenEpoch\}`\)/, 'bucket per tokenHash + epoch');
 });
 
-test('realtime CHAT_MESSAGE: gate peserta + filter penerima sebelum insert', () => {
-  const src = read('../src/network/realtimeHandlers.ts');
-  const start = src.indexOf('export async function handleChatMessage');
-  const end = src.indexOf('// ===========================================================================\n// PRESENCE', start);
-  assert.ok(start > 0 && end > start, 'handler harus ditemukan');
-  const body = src.slice(start, end);
+test('socket chat send tidak kembali: hanya REST token yang menulis pesan', () => {
+  const handlers = read('../src/network/realtimeHandlers.ts');
+  const gateway = read('../src/realtime/gateway.ts');
+  const socketContract = read('../../packages/shared/src/socket.ts');
 
-  const gate = body.indexOf('canReadConversation(');
-  const insert = body.indexOf('prisma.$transaction(');
-  assert.ok(gate > 0, 'gate peserta harus dipanggil di jalur WT/WSS');
-  assert.ok(insert > gate, 'gate harus SEBELUM insert');
-  assert.match(body, /filterConversationParticipants\(/, 'relay hanya ke peserta server');
+  assert.doesNotMatch(handlers, /handleChatMessage/, 'handler chat akun sudah dihapus');
+  assert.doesNotMatch(gateway, /message:send/, 'gateway WSS tidak menerima message:send');
+  assert.doesNotMatch(socketContract, /['"]message:send['"]/, 'kontrak socket tidak mengekspos message:send');
 });
 
 test('session:request_key hanya dilayani untuk peserta percakapan', () => {

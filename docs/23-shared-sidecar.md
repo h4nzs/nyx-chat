@@ -18,11 +18,11 @@ Branded nominal types (`UserId`, `ConversationId`, `MessageId`, `StoryId`) + cas
 
 ### `socket.ts` (191 L)
 - `ServerToClientEvents` (~40): message/conversation/user/session/group events, `force_logout`, `auth:banned`, `webrtc:secure_signal`, `burner:receive/terminated`, `subscription_updated`, …
-- `ClientToServerEvents` (~25): presence, `message:send`, session/group keys, push, webrtc, `message:unsend`, `message:view_once_opened`, `burner:*`, …
+- `ClientToServerEvents`: session/group keys, push, webrtc, `message:unsend`, `burner:*`, … (`message:send`, `message:view_once_opened`, and presence/typing are gone: sends/open and presence use token REST; `CHAT_MESSAGE` is inbound-only)
 - Payload interfaces (`TypingPayload`, `MessageSendPayload`, `MarkAsReadPayload`, …).
 
 ### `transport.ts` (33 L)
-- `enum TransportOpCode`: `CHAFF=0x00, CHAT_MESSAGE=0x01, KEY_SYNC=0x02, WEBRTC_SIGNAL=0x03, WEBRTC_ICE=0x04, PRESENCE=0x05, ACK=0x06, KICK=0x07, HANDSHAKE=0x0A`.
+- `enum TransportOpCode`: `CHAFF=0x00, CHAT_MESSAGE=0x01, KEY_SYNC=0x02, WEBRTC_SIGNAL=0x03, WEBRTC_ICE=0x04, ACK=0x06, KICK=0x07, HANDSHAKE=0x0A` (0x05 is retired; presence/typing never traverse the sidecar).
 - `BinaryPayload`, `WebRtcSignalPayload`, `TransportWorkerToMain`/`MainToTransportWorker` worker messages.
 
 ### `types.ts` (232 L)

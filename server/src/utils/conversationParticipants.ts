@@ -111,7 +111,7 @@ async function proveParticipant(
 /**
  * Bukti keanggotaan untuk SATU user pada SATU percakapan.
  * Dipakai langsung oleh gate yang hanya punya satu kandidat
- * (`session:fulfill_response`, penerima `message:view_once_opened`).
+ * (`session:fulfill_response`, target notifikasi view-once).
  * Fail-closed: galat DB berarti "bukan peserta".
  */
 export async function isConversationParticipant(

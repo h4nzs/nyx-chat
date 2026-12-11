@@ -1,12 +1,8 @@
-import type { Conversation, Message, User } from './types.js';
+import type { Conversation, User } from './types.js';
 import type { RawServerMessage } from './schemas.js';
 import { SubscriptionTier } from './constants.js';
 
 // --- Type Definitions for Socket Payloads (Zero-Knowledge) ---
-export interface TypingPayload {
-  conversationId: string;
-}
-
 export interface DistributeKeysPayload {
   conversationId: string;
   keys: { userId: string; targetDeviceId?: string; targetDeviceKey?: string; key: string; senderDeviceKey?: string; drHeader?: any }[];
@@ -74,14 +70,6 @@ export interface KeyFulfillmentPayload {
   drHeader?: any;
 }
 
-/**
- * [docs/28 Tier 1.5 / D14] Status presence balasan langganan (`type: 'sync'`
- * pada wire opcode PRESENCE). Hanya memuat peer yang benar-benar disubscribe.
- */
-export interface PresenceSyncPayload {
-    statuses: Array<{ userId: string; online: boolean }>;
-}
-
 export interface ServerToClientEvents {
     connect: () => void;
     disconnect: (reason: string) => void;
@@ -113,14 +101,8 @@ export interface ServerToClientEvents {
         ciphertext: string;
         createdAt: string;
     }) => void;
-    // [CLEANUP 2026-10-18] `presence:init` / `presence:user_joined` /
-    // `presence:user_left` DIHAPUS: sisa kontrak socket.io lama, tidak pernah
-    // di-emit lagi (presence kini payload opcode PRESENCE `{type:'sync'|'join'|
-    // 'leave'}` — lihat `PresenceSyncPayload` di bawah).
-    // [CLEANUP 2026-10-18] `presence:sync` dan `typing:update` TIDAK PERNAH
-    // di-emit: keduanya tiba sebagai payload opcode PRESENCE (`{type:'sync'}` /
-    // `{type:'typing'}`) dan sudah ditangani klien di jalur itu. Bentuk wire-nya
-    // tetap terlihat di `PresenceSyncPayload` di bawah.
+    // Presence/typing are not socket events anymore; they ride the
+    // conversation-token REST long-poll (web/src/lib/presenceChannel.ts).
     "session:new_key": (payload: {
         conversationId: string;
         sessionId?: string;
@@ -198,23 +180,10 @@ export interface ServerToClientEvents {
 }
 
 export interface ClientToServerEvents {
-    "presence:update": (payload: { userId: string; online: boolean }) => void;
-    /**
-     * [docs/28 Tier 1.5 / D14] Presence lazy/opt-in: klien meminta status untuk
-     * kontak yang sedang ia tampilkan. Server hanya menerima id yang benar-benar
-     * peer (diturunkan dari membership), jadi endpoint ini tidak bisa dipakai
-     * untuk memetakan pengguna lain.
-     */
-    "presence:subscribe": (payload: { userIds: string[] }) => void;
-    "user:active": () => void;
-    "user:away": () => void;
-    "message:send": (message: MessageSendPayload, callback: (res: { ok: boolean, msg?: RawServerMessage, error?: string }) => void) => void;
     // [docs/44 A] `message:ack_delivered` / `message:mark_as_read` as INBOUND
     // events are gone: a receipt is a sealed batch posted to
     // `POST /api/messages/:conversationId/receipts`. The ACK opcode still maps
     // to the outbound `message:ack_delivered` event for send correlation.
-    "typing:start": (payload: TypingPayload) => void;
-    "typing:stop": (payload: TypingPayload) => void;
     // [CLEANUP 2026-10-18] `conversation:join` DIHAPUS: tidak ada handler di
     // server dan tidak ada pemanggil di klien (routing memakai keanggotaan di DB).
     "session:request_key": (payload: KeyRequestPayload) => void;
@@ -246,7 +215,6 @@ export interface ClientToServerEvents {
     "migration:chunk": (payload: { roomId: string; chunkIndex: number; chunk: string }) => void;
     "migration:ack": (payload: { roomId: string; success: boolean }) => void;
     'message:unsend': (payload: { messageId: string; conversationId: string }) => void;
-    'message:view_once_opened': (payload: { messageId: string; conversationId: string }) => void;
     "burner:send": (payload: { roomId: string; targetDeviceId: string; ciphertext: string; hostUserId: string }, callback: (res: { ok: boolean; error?: string }) => void) => void;
     // [BURNER 2026-10-18] ACK wajib: join mengembalikan status room (guest bisa
     // tahu room sudah dihancurkan tanpa menunggu event realtime), reply/destroy

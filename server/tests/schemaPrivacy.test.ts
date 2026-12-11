@@ -21,7 +21,8 @@
  *
  * D14 (Redis tanpa userId asli + presence tanpa broadcast roster global) TIDAK
  * diuji di sini — ia dikunci oleh `tests/redisIdentity.test.ts` &
- * `tests/presencePeers.test.ts` (perilaku runtime, bukan bentuk schema).
+ * `tests/conversationPresence.test.ts` / `tests/presenceHub.test.ts`
+ * (perilaku runtime, bukan bentuk schema).
  *
  * Kalau test ini gagal: BUKAN "test-nya usang" — periksa dulu apakah perubahan
  * itu benar-benar diinginkan, karena artinya janji privasi di docs/28 dibatalkan.
@@ -78,6 +79,14 @@ test('D2: receipts and membership never persist a raw identity', () => {
   );
   const routing = read('../src/utils/routingIdentity.ts');
   assert.match(routing, /sealAtRest\(userId\)/, 'nilai kolom = seal deterministik');
+  // [docs/44 H] One tag namespace: token reads and socket opens must agree.
+  assert.match(routing, /function readerTagFor[\s\S]*conversationScopedTag\(/, 'readerTag = conversation-scoped tag');
+  assert.doesNotMatch(routing, /randomBytes/, 'readerTag tidak boleh punya namespace acak kedua');
+  assert.match(
+    read('../scripts/privacy-dump-audit.ts'),
+    /readerTag: conversationScopedTag\(convId, uid\)/,
+    'dump audit seed must fill the required unique readerTag',
+  );
   assert.match(
     routing,
     /userHiddenConversation\.deleteMany/,
@@ -93,10 +102,10 @@ test('D3: secret otoritas disimpan sebagai hash (token)', () => {
   // [PQ-only 2026-10-23] Perbandingan token grup pindah ke `groupAccess.ts`
   // setelah endpoint credential dihapus.
   const groupAccess = read('../src/utils/groupAccess.ts');
-  const handlers = read('../src/network/realtimeHandlers.ts');
+  const messages = read('../src/routes/messages.ts');
 
   assert.match(conversations, /authSecret: hashCredentialToken\(authSecret\)/, 'authSecret grup = hash SHA-256');
-  assert.match(handlers, /deleteSecret: deleteSecret \? hashCredentialToken\(deleteSecret\) : null/, 'deleteSecret pesan = hash SHA-256');
+  assert.match(messages, /deleteSecret: deleteSecret \? hashCredentialToken\(deleteSecret\) : null/, 'deleteSecret pesan = hash SHA-256');
   assert.doesNotMatch(conversations, /safeEqualStrings\(conversation\.authSecret/, 'perbandingan token lewat helper dual-mode timing-safe');
   assert.match(groupAccess, /credentialTokenMatches\(conversation\.authSecret/, 'authSecret dibandingkan via credentialTokenMatches');
   assert.doesNotMatch(read('../src/routes/messages.ts'), /safeEqualStrings\(message\.deleteSecret/, 'deleteSecret lewat helper dual-mode');

@@ -99,10 +99,6 @@ test('B3: messageTimeBucket — kelipatan 15 menit & expiresAt turunan konsisten
 });
 
 test('B3 wiring: jalur pesan memakai messageTimeBucket, bukan new Date() untuk createdAt', () => {
-  const wt = readFileSync(path.join(here, '../src/network/realtimeHandlers.ts'), 'utf8');
-  assert.match(wt, /createdAt: messageAt/, 'WT memakai createdAt kasar');
-  assert.match(wt, /messageTimeBucket\(\)/, 'memakai util bucket');
-
   const rest = readFileSync(path.join(here, '../src/routes/messages.ts'), 'utf8');
   assert.match(rest, /createdAt: messageAt/, 'REST memakai createdAt kasar');
   assert.match(rest, /lastMessageAt: messageAt/, 'lastMessageAt diturunkan dari waktu kasar');

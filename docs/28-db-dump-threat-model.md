@@ -348,14 +348,15 @@ just graph "device X has a session in conversation C" — worth noting, not a pr
    sealed only (plaintext tolerance removed 2026-10). `is_migrating:*`,
    `migration_owner:*`, and `migration:room:*` also disappeared along with the transfer flow
    Device QR (2026-10-29).
-2. **Presence becomes lazy/opt-in** (`server/src/utils/presenceSubscriptions.ts`):
-   no more automatic `type:'bulk'` snapshots or fan-out join/leave to
-   all peers are online. The client requests `presence:subscribe` for a MEDIUM contact
-   he displays; The server validates the requester is truly the target peer (peer list
-   derived server from `UserHiddenConversation`, not client declaration) then
-   only sends `join`/`leave` to subscribed clients. Live registry
-   **in-memory only** (no artifacts to dump).
-Guard: `tests/redisIdentity.test.ts` (7) + `tests/presencePeers.test.ts` (6).
+2. **Presence is no longer account-scoped** (2026-12 follow-up, docs/44 §44.16.8):
+   no `online_users` set and no presence socket event. A conversation-token long
+   poll stores a 45 s lease under `nyx:presence:online:<conversationId>` whose
+   members are opaque `readerTag`s; `join`/`leave`/`typing` carry only that tag and
+   are fanned out through Redis pub/sub. The local tag→userId map is returned
+   once by the authenticated GET and never enters Redis. `presenceSubscriptions.ts`
+   and `presencePeers.ts` were removed.
+Guard: `tests/redisIdentity.test.ts` + `tests/conversationPresence.test.ts` +
+`tests/presenceHub.test.ts`.
 
 **[2026-10-16, verify `docs/30` §30.12 WS-H] Redis also doesn't load
 **client address** again.** The audit found two places that escaped this rule:
@@ -410,7 +411,7 @@ Tier 0 risk: low — all changes **server-side**, client unchanged
 | 1.2 | `UserHiddenConversation.userId` → `routeTag` opaque (e.g. `HMAC(pepper, conversationId‖userId)`) or removed; first audit all readers of this column (push, sweeper, listing) | Mandatory usage audit; "my conversation" listing is already token based |
 | 1.3 ✅ | `Story.authorTag` (sealed) | **Landing.** FK `senderId`/`sender` removed; the author saved `authorTag` (deterministic seal). Fixed endpoints: create & list using tags (deterministic lookup), `GET /:id` opens tag → check blocklist, delete verifies ownership via tag (legacy rows can still be deleted). Client response **unchanged**: mapper whitelist `toClientStory` sends original `senderId` server resolve results — and **never** sends `authorTag` (the same sealed value is also used in other fields; leak = dump can be mapped to user). Test: `tests/storyBlockPrivacy.test.ts` |
 | 1.4 ✅ | `BlockedUser(blockerTag, blockedTag)` | **Land.** Columns `blockerId`/`blockedId` + both FK relations are deleted; pairs are stored as sealed tags with `@@unique([blockerTag, blockedTag])` (idempotent) and indexes per side. Block/unblock & gating stories using tag pairs; `GET /me/blocked` opens tag → still returns `{id, encryptedProfile, isVerified}[]` (client contract intact). Since the FK cascade is missing, account deletion (`users.ts`) and dead man's switch (`systemSweeper`) call `purgeSealedUserRows` |
-| 1.5 ✅ | **Landing.** Two parts: (a) the identity in Redis is no longer the original userId (`utils/redisIdentity.ts` — tag for SET/key, seal for routed member); (b) presence **lazy/opt-in** (`utils/presenceSubscriptions.ts`): `presence:subscribe` for currently displayed contact, server validates via peer list (`collectPresencePeers`), join/leave only to watcher, in-memory registry. Tier 1.5 residuals that are also closed: `Device.name` → `nameSealed`, `Device.installationId` → `installationTag` (HMAC), `User.externalId` → `externalIdSealed`, `PushSubscription.endpoint` → `endpointSealed`, `Conversation.metadata` are removed. Guard: `tests/redisIdentity.test.ts` (7), `tests/presencePeers.test.ts` (6, updated), `tests/schemaPrivacy.test.ts` (D4/D9/D10 + D11 residual) | **Deliberate product changes** (lazy presence). New client event: `presence:subscribe` / `presence:sync` (`packages/shared/src/socket.ts`) |
+| 1.5 (superseded 2026-12 by token-scoped REST presence) | **Landing.** Two parts: (a) the identity in Redis is no longer the original userId (`utils/redisIdentity.ts` — tag for SET/key, seal for routed member); (b) presence **lazy/opt-in** (`utils/presenceSubscriptions.ts`): `presence:subscribe` for currently displayed contact, server validates via peer list (`collectPresencePeers`), join/leave only to watcher, in-memory registry. Tier 1.5 residuals that are also closed: `Device.name` → `nameSealed`, `Device.installationId` → `installationTag` (HMAC), `User.externalId` → `externalIdSealed`, `PushSubscription.endpoint` → `endpointSealed`, `Conversation.metadata` are removed. Guard: `tests/redisIdentity.test.ts` (7), `tests/presencePeers.test.ts` (6, updated), `tests/schemaPrivacy.test.ts` (D4/D9/D10 + D11 residual) | **Deliberate product changes** (lazy presence). New client event: `presence:subscribe` / `presence:sync` (`packages/shared/src/socket.ts`) |
 
 ### Tier 2 — metadata/temporal
 - 2.1 ✅ Bucketing time: `Message.createdAt`/`expiresAt` (15 min), `MessageStatus.updatedAt`,
@@ -434,8 +435,9 @@ for authenticator clone detection (counter should increase monotonically & be st
 **3.1 ✅ Land:** `server/tests/schemaPrivacy.test.ts` — one suite that
 lock findings D1/D2/D3/D4/D5/D6/D7/D10/D11 (plus residuals D4/D9/D10 & D11) in
 level schema + format penyimpanan + dokumentasi env (**7 test**). D14
-(Redis/presence) is locked by a separate suite: `tests/redisIdentity.test.ts` (7)
-and `tests/presencePeers.test.ts` (6). Verified with **negative
+(Redis/presence) is locked by a separate suite: `tests/redisIdentity.test.ts` (7),
+`tests/conversationPresence.test.ts` (3), and `tests/presenceHub.test.ts` (2).
+Verified with **negative
 control**: adds column `ipAddress` back to `RefreshToken` creating a suite
 FAILED (exit 1), and after returning it PASSed (exit 0) — so the guardrail
 actually captures regression, not just green.

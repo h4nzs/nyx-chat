@@ -57,9 +57,7 @@ import {
   pubClient,
 } from '../network/redisBridge.js';
 import {
-  handleChatMessage,
   handleKeySync,
-  handlePresence,
   handleWebRtcRelay,
   type RealtimeContext,
 } from '../network/realtimeHandlers.js';
@@ -206,7 +204,6 @@ export const WSS_KEYS_SYNC_EVENTS = [
   // tetapi WT juga menerima `message:deleted` lewat KEY_SYNC; tanpa entri ini
   // klien mana pun yang mengirim nama itu di mode WSS jatuh ke pintu kosong.
   'message:deleted',
-  'message:view_once_opened',
   'metadata:updated',
   'push:subscribe',
   'push:unsubscribe',
@@ -229,12 +226,10 @@ export const WSS_KEYS_SYNC_EVENTS = [
 // outbound ACK opcode still maps to that event for message-send correlation,
 // but a client cannot write a receipt status through it anymore.
 export const WSS_FIXED_EVENTS = [
-  'message:send',
-  'presence:update',
   'webrtc:secure_signal',
 ] as const;
 
-export type WssInboundKind = 'chat' | 'presence' | 'webrtc' | 'keysync';
+export type WssInboundKind = 'webrtc' | 'keysync';
 
 export interface WssInboundEntry {
   event: string;
@@ -249,8 +244,6 @@ export interface WssInboundEntry {
  */
 export function wssInboundTable(): WssInboundEntry[] {
   return [
-    { event: 'message:send', kind: 'chat' },
-    { event: 'presence:update', kind: 'presence' },
     { event: 'webrtc:secure_signal', kind: 'webrtc' },
     ...WSS_KEYS_SYNC_EVENTS.map((event): WssInboundEntry => ({ event, kind: 'keysync' })),
   ];
@@ -271,8 +264,6 @@ export function wssDownstreamRoute(
   switch (opCode) {
     case TransportOpCode.CHAT_MESSAGE:
       return { event: 'message:new', payload: json };
-    case TransportOpCode.PRESENCE:
-      return { event: 'presence:update', payload: json };
     case TransportOpCode.KICK:
       return { event: 'force_logout', payload: json };
     case TransportOpCode.ACK:
@@ -445,37 +436,6 @@ export function attachWssGateway(httpServer: HttpServer): void {
     // apakah jalur cepat masih lebih cepat daripada jalur cadangannya?
     const guardedOn = makeGuardedOn(socket, createHandlerFailureReporter(socket, userId));
 
-    // --- Inbound: CHAT_MESSAGE ---
-    // [PARITY 2026-10-18] Rate limit TIDAK lagi di sini: bucket `chat_message`
-    // (dan `message_ack_delivered` / `presence_update`) hidup di
-    // `realtimeHandlers` supaya klien WebTransport — yang tidak pernah lewat
-    // gateway ini — mendapat batas yang sama. Memasangnya di dua tempat akan
-    // menghitung ganda bucket yang sama (limit efektif jadi separuh).
-    const chatHandler = async (payload: unknown) => {
-      if (!await isActiveDeviceAllowed(userId, deviceId)) return;
-      // Paritas dengan jalur WT: client menempelkan msgId (UUID) pada payload
-      // message:send untuk korelasi ACK. Tanpa ini, callback pendingAcks di
-      // transportClient hanya bisa resolve lewat timeout 15s — pesan tetap
-      // terkirim, tapi watchdog 20s/UX "FAILED palsu" bisa terpicu.
-      const msgId =
-        typeof payload === 'object' && payload !== null && 'msgId' in payload
-          ? (payload as { msgId?: unknown }).msgId
-          : undefined;
-      await handleChatMessage(
-        wsCtx,
-        userId,
-        deviceId,
-        payload,
-        typeof msgId === 'string' ? msgId : undefined
-      );
-    };
-
-    // --- Inbound: PRESENCE --- (limit ada di handlePresence)
-    const presenceHandler = async (payload: unknown) => {
-      if (!await isActiveDeviceAllowed(userId, deviceId)) return;
-      await handlePresence(wsCtx, userId, payload as { event: string; conversationId?: string });
-    };
-
     // --- Inbound: WEBRTC signaling (paritas dengan opcode 0x03/0x04 jalur WT) ---
     // [PARITY 2026-10-18] Sebelumnya event ini tidak terdaftar sama sekali di
     // gateway, sedangkan klien WT mengirimnya sebagai opcode WEBRTC_SIGNAL/ICE —
@@ -498,7 +458,7 @@ export function attachWssGateway(httpServer: HttpServer): void {
     // [PARITY FIX] Semua event KEY_SYNC diteruskan ke handleKeySync agar fallback
     // WSS setara dengan jalur WebTransport (redisBridge.ts mengirim SEMUA payload
     // KEY_SYNC ke handleKeySync). Sebelumnya hanya 5 event yang didaftarkan —
-    // mark_as_read, unsend, view_once_opened, metadata:updated, push:*, burner:*,
+    // mark_as_read, unsend, metadata:updated, push:*, burner:*,
     // dan session:request_missing jatuh ke pintu kosong di mode WSS.
     //
     // msgId (arg ke-2, opsional) dipakai untuk korelasi ACK pendingAcks di client
@@ -517,12 +477,6 @@ export function attachWssGateway(httpServer: HttpServer): void {
     // Tabel diuji sebagai perilaku (gatewayParity.test.ts), bukan sebagai teks.
     for (const entry of wssInboundTable()) {
       switch (entry.kind) {
-        case 'chat':
-          guardedOn(entry.event, chatHandler);
-          break;
-        case 'presence':
-          guardedOn(entry.event, presenceHandler);
-          break;
         case 'webrtc':
           guardedOn(entry.event, webRtcHandler);
           break;

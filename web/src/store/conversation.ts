@@ -256,11 +256,11 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
       const localConversations = await shadowVault.getAllConversations();
       const localIds = localConversations.map(c => c.id);
 
-      // 2. Discovery ANONIM lewat token (docs/37 §37.3.3) + metadata by id.
+      // 2. Discovery ANONIM lewat token (docs/37 §37.3.3).
       //    `POST /api/groups/sync` tidak memakai cookie/JWT: server hanya melihat
-      //    hash token, tidak tahu akun mana yang memanggil. Jalur JWT
-      //    (`/api/conversations/sync?ids=`) tetap dipakai untuk percakapan yang
-      //    id-nya sudah kita miliki (1:1/metadata).
+      //    hash token, tidak tahu akun mana yang memanggil. Daftar percakapan
+      //    hanya berasal dari store lokal + sync ini; route JWT `/sync?ids=` sudah
+      //    dihapus (docs/44 §44.16.4).
       let rawConversations: Conversation[] = [];
       const { collectMyDeliveryTokens, getMyGroupToken } = await import('@lib/groupPseudonyms');
       const myTokens = collectMyDeliveryTokens();
@@ -679,16 +679,6 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         });
         conv = createRes;
         const authSecret = createRes.authSecret;
-
-        // [docs/28 Tier 0.7 — D14] Presence di server kini peer-scoped (snapshot
-        // hanya berisi lawan bicara yang berbagi conversation, bukan roster
-        // online global). Anggota yang baru diundang belum ada di snapshot
-        // sebelumnya → minta refresh supaya badge online langsung terisi tanpa
-        // menunggu reconnect. Best-effort: presence bukan jalur kritis.
-        try {
-          const { transportClient } = await import('@lib/transportClient');
-          transportClient.sendEvent('user:active');
-        } catch { /* abaikan */ }
 
         // Opaque Mailbox: server returns empty participants, reconstruct from userIds
         const constructedParticipants = userIds.map(id => ({ id, name: '', role: 'MEMBER' as const })) as Participant[];

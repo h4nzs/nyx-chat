@@ -200,8 +200,8 @@ test('sanitize: idempoten (blob yang sudah bersih tetap sama)', () => {
 test('wiring: realtimeHandlers tidak menyimpan userId mentah ke kolom senderId', () => {
   const src = read('../src/network/realtimeHandlers.ts');
   assert.match(src, /senderIdForStorage\(/, 'penyimpanan wajib lewat helper');
-  // 3 jalur tulis (pesan, GROUP_KEY, METADATA_UPDATED) — semuanya lewat helper.
-  assert.equal((src.match(/senderIdForStorage\(/g) || []).length, 3);
+  // 2 jalur tulis realtime (GROUP_KEY, METADATA_UPDATED) — pesan now REST.
+  assert.equal((src.match(/senderIdForStorage\(/g) || []).length, 2);
   // Tidak ada lagi objek `data:` (yang di-persist) yang menulis fallback userId
   // mentah; satu-satunya sisa adalah payload in-flight distribusi kunci.
   const storedFallbacks = src.match(/senderId: senderPseudonym \?\? userId/g) || [];

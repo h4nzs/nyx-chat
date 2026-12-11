@@ -103,19 +103,9 @@ test('jitter: delay 0 tetap diobservasi (fitur hidup, kebetulan tanpa tunggu)', 
   assert.deepEqual(observed, [0], 'fitur yang hidup harus terlihat di histogram');
 });
 
-test('wiring: jitter dipanggil di kedua jalur kirim, hanya untuk grup, setelah ACK/respons', () => {
+test('wiring: jitter dipanggil di jalur kirim REST, hanya untuk grup, setelah respons', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
-
-  const wt = read('../src/network/realtimeHandlers.ts');
-  const ackIndex = wt.indexOf('if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true, msg: safeMessage });');
-  const jitterIndex = wt.indexOf('await applyGroupReleaseJitter(true);');
-  assert.ok(ackIndex > 0 && jitterIndex > ackIndex, 'WT: jitter setelah ACK sukses (pengirim tidak menunggu)');
-  assert.match(
-    wt,
-    /conversation\.isGroup === true && Array\.isArray\(targetRecipients\)/,
-    'WT: hanya grup yang dijitter'
-  );
 
   const rest = read('../src/routes/messages.ts');
   const responseIndex = rest.indexOf('res.status(201).json(safeMessage)');

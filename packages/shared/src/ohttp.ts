@@ -437,6 +437,13 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
   // [audit N7-01] Bukti KT untuk satu kontak. Hash username pindah ke body dan
   // lewat amplop OHTTP supaya server/edge tidak melihat "akun X mencari kontak Y".
   { method: 'POST', path: /^\/api\/keys\/kt\/search$/ },
+  // [docs/44 H follow-up] Presence/typing are token-scoped and carry no account
+  // credential. A poll may be held for a few seconds; the relay timeout is
+  // above the server's 8 s hold. GET returns the local tag→userId map once.
+  { method: 'GET', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}$/ },
+  { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/poll$/ },
+  { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/typing$/ },
+  { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/away$/ },
 ];
 
 /**
@@ -446,12 +453,16 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
  */
 export const OHTTP_SYNC_MAX_BODY_BYTES = 64 * 1024;
 export const OHTTP_KT_SEARCH_MAX_BODY_BYTES = 4 * 1024;
+export const OHTTP_PRESENCE_MAX_BODY_BYTES = 8 * 1024;
 
 /** Path target yang punya batas body khusus. */
 export function ohttpBodyLimitFor(path: string): number | null {
   const pathname = path.split('?')[0] ?? '';
   if (pathname === '/api/groups/sync') return OHTTP_SYNC_MAX_BODY_BYTES;
   if (pathname === '/api/keys/kt/search') return OHTTP_KT_SEARCH_MAX_BODY_BYTES;
+  if (/^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/(?:poll|typing|away)$/.test(pathname)) {
+    return OHTTP_PRESENCE_MAX_BODY_BYTES;
+  }
   return null;
 }
 

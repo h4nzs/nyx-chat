@@ -48,14 +48,15 @@ flowchart LR
 
 ## 18.4 Redis bridge (`server/src/network/redisBridge.ts`)
 
-- Maps `TransportOpCode` → handlers: `CHAT_MESSAGE` (persist + relay), `KEY_SYNC` (huge event switch), `WEBRTC_SIGNAL`/`WEBRTC_ICE` (`handleWebRtcRelay` in `realtimeHandlers.ts` — shared with the WSS gateway), `PRESENCE`, `ACK`, `AUTH` (single-device + hardware binding), `99` disconnect.
+- Maps `TransportOpCode` → handlers: `CHAT_MESSAGE` (inbound-only), `KEY_SYNC` (huge event switch), `WEBRTC_SIGNAL`/`WEBRTC_ICE` (`handleWebRtcRelay` in `realtimeHandlers.ts` — shared with the WSS gateway), `ACK`, `AUTH` (single-device + hardware binding), `99` disconnect. Presence/typing have no opcode; they are token-scoped REST long polls.
 - `emitEventToUser(userId, event, data)` wraps named events as a `KEY_SYNC` frame `{event, data}` for legacy compatibility — the client re-maps to the event table in `packages/shared/src/socket.ts`.
-- Per-event rate limiting uses the atomic Lua `RATE_LIMIT_LUA` — **enforced inside the handlers**, not per relay, so the WT and WSS paths share one counter per `(user, bucket)`. Data buckets: `chat_message` 120/min, `message_ack_delivered` 240/min, `presence_update` 30/min (non-subscribe presence), `presence_subscribe` 60/min.
+- Per-event rate limiting uses the atomic Lua `RATE_LIMIT_LUA` — **enforced inside the handlers**, not per relay, so the WT and WSS paths share one counter per `(user, bucket)`. Data buckets: `chat_message` 120/min and `message_ack_delivered` 240/min. Presence/typing use a token-keyed 30/min bucket in `routes/presence.ts`.
 
 ## 18.5 Presence & typing
 
-- `online_users` Redis set; join/leave broadcast on connect/disconnect; bulk list sent on `user:active`.
-- Typing: `typing:start`/`typing:stop` relayed to explicit `targetRecipients`; rendered via `presence.ts` → `TypingIndicator`.
+- Token-scoped REST long poll: `GET /api/presence/:id` returns the member tag map, `POST /:id/poll` holds for 8 s and renews a 45 s lease, `POST /:id/typing` and `POST /:id/away` are explicit signals. No account JWT, no socket opcode.
+- Events carry only `readerTag`; `presenceHub.ts` stores leases in `nyx:presence:online:<conversationId>` and fans out through Redis pub/sub, so every API replica can serve a poller. `web/src/store/presence.ts` maps tags to local userIds for `TypingIndicator`.
+- OHTTP is used when enabled (`withToken:false`); the conversation token is the only credential inside the envelope.
 
 ## 18.6 Calls (WebRTC, P2P)
 

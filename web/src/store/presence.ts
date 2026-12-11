@@ -1,99 +1,158 @@
 import { create } from 'zustand';
+import { asConversationId } from '@nyx/shared';
+import { useConversationStore } from './conversation';
+
+export interface PresenceMember {
+  userId: string;
+  tag: string;
+}
+
+export interface PresenceEvent {
+  type: 'join' | 'leave' | 'typing';
+  tag: string;
+  isTyping?: boolean;
+}
 
 type TypingIndicator = {
-  id: string; // userId
+  id: string;
   conversationId: string;
   isTyping: boolean;
 };
 
+interface ChannelPresence {
+  members: PresenceMember[];
+  onlineTags: Set<string>;
+  typingTags: Set<string>;
+}
+
 type State = {
+  channels: Record<string, ChannelPresence>;
   onlineUsers: Set<string>;
   typingIndicators: TypingIndicator[];
-  setOnlineUsers: (userIds: string[]) => void;
-  // [docs/28 Tier 1.5 / D14] balasan `sync` untuk langganan presence per-kontak.
-  applyStatuses: (statuses: Array<{ userId: string; online: boolean }>) => void;
-  userJoined: (userId: string) => void;
-  userLeft: (userId: string) => void;
-  addOrUpdate: (indicator: TypingIndicator) => void;
+  applySnapshot: (conversationId: string, members: PresenceMember[], onlineTags: string[]) => void;
+  applyEvents: (conversationId: string, events: PresenceEvent[]) => void;
+  applyOnline: (conversationId: string, onlineTags: string[]) => void;
+  removeChannel: (conversationId: string) => void;
   clear: () => void;
 };
 
-export const usePresenceStore = create<State>((set) => ({
+function channelFor(state: State, conversationId: string): ChannelPresence {
+  return state.channels[conversationId] ?? {
+    members: [],
+    onlineTags: new Set<string>(),
+    typingTags: new Set<string>(),
+  };
+}
+
+/** Derive the legacy UI shapes (union online users, per-conversation typing). */
+function derived(channels: Record<string, ChannelPresence>): {
+  onlineUsers: Set<string>;
+  typingIndicators: TypingIndicator[];
+} {
+  const onlineUsers = new Set<string>();
+  const typingIndicators: TypingIndicator[] = [];
+  for (const [conversationId, channel] of Object.entries(channels)) {
+    const byTag = new Map(channel.members.map((member) => [member.tag, member.userId]));
+    for (const tag of channel.onlineTags) {
+      const userId = byTag.get(tag);
+      if (userId) onlineUsers.add(userId);
+    }
+    for (const tag of channel.typingTags) {
+      const userId = byTag.get(tag);
+      if (userId) typingIndicators.push({ id: userId, conversationId, isTyping: true });
+    }
+  }
+  return { onlineUsers, typingIndicators };
+}
+
+function notifyPeerOnline(userId: string): void {
+  // Existing behavior: a peer coming online may let a waiting_for_key message
+  // decrypt without a manual refresh.
+  void import('./message').then(({ useMessageStore }) => {
+    const messageStore = useMessageStore.getState();
+    const convIdsToRetry = new Set<string>(
+      messageStore.pendingDecryptions
+        .filter((message) => message.senderId === userId)
+        .map((message) => String(message.conversationId)),
+    );
+    Object.entries(messageStore.messages).forEach(([conversationId, messages]) => {
+      if (messages.some((message) => message.senderId === userId &&
+        (message.content === 'waiting_for_key' || message.content === '[Requesting key to decrypt...]'))) {
+        convIdsToRetry.add(conversationId);
+      }
+    });
+    for (const conversationId of convIdsToRetry) {
+      const conversation = useConversationStore.getState().conversations.find((item) => item.id === conversationId);
+      if (conversation?.isGroup && !conversation.decryptedMetadata) continue;
+      messageStore.reDecryptPendingMessages(asConversationId(conversationId));
+      void messageStore.loadMessagesForConversation(conversationId).catch(() => {});
+    }
+  });
+}
+
+export const usePresenceStore = create<State>((set, get) => ({
+  channels: {},
   onlineUsers: new Set(),
   typingIndicators: [],
 
-  setOnlineUsers: (userIds) => set({ onlineUsers: new Set(userIds) }),
-
-  applyStatuses: (statuses) => set(state => {
-    const next = new Set(state.onlineUsers);
-    for (const s of statuses) {
-      if (!s || typeof s.userId !== 'string') continue;
-      if (s.online) next.add(s.userId);
-      else next.delete(s.userId);
-    }
-    return { onlineUsers: next };
-  }),
-
-  userJoined: (userId) => {
-    // FIX: Offline Sync Trigger
-    import('./message').then(({ useMessageStore }) => {
-       const messageStore = useMessageStore.getState();
-       // Check in-memory pending decryptions
-       const pendingFromUser = messageStore.pendingDecryptions.filter(m => m.senderId === userId);
-       const convIdsToRetry = new Set(pendingFromUser.map(m => m.conversationId));
-       
-       // Also check active conversations in memory for any waiting_for_key messages from this user
-       Object.entries(messageStore.messages).forEach(([cid, msgs]) => {
-           if (msgs.some(m => m.senderId === userId && (m.content === 'waiting_for_key' || m.content === '[Requesting key to decrypt...]'))) {
-               import('@nyx/shared').then(({ asConversationId }) => {
-                   convIdsToRetry.add(asConversationId(cid));
-               });
-           }
-       });
-
-       convIdsToRetry.forEach(cid => {
-            // Don't advance group sender key ratchet if metadata hasn't been decrypted yet.
-            // The metadata decrypt needs CK at N=0, and reDecryptPendingMessages would
-            // ratchet it to N=1 first, causing permanent decrypt failure.
-            import('./conversation').then(({ useConversationStore }) => {
-                const conv = useConversationStore.getState().conversations.find(c => c.id === cid);
-                if (conv?.isGroup && !conv.decryptedMetadata) {
-                    return;
-                }
-                messageStore.reDecryptPendingMessages(cid);
-                
-                // Also try to fetch fresh messages from server for this conversation
-                messageStore.loadMessagesForConversation(cid).catch(e => 
-                    console.warn(`[Offline Sync] Failed to fetch messages for ${cid}`, e)
-                );
-            });
-        });
-    });
-
-    return set(state => ({ onlineUsers: new Set(state.onlineUsers).add(userId) }));
+  applySnapshot: (conversationId, members, onlineTags) => {
+    const channels = {
+      ...get().channels,
+      [conversationId]: {
+        members,
+        onlineTags: new Set(onlineTags),
+        typingTags: new Set(get().channels[conversationId]?.typingTags ?? []),
+      },
+    };
+    set({ channels, ...derived(channels) });
   },
 
-  userLeft: (userId) => set(state => {
-    const newOnlineUsers = new Set(state.onlineUsers);
-    newOnlineUsers.delete(userId);
-    const newTypingIndicators = state.typingIndicators.filter(i => i.id !== userId);
-    return { onlineUsers: newOnlineUsers, typingIndicators: newTypingIndicators };
-  }),
-
-  addOrUpdate: (indicator) => set(state => {
-    const existing = state.typingIndicators.find(
-      i => i.id === indicator.id && i.conversationId === indicator.conversationId
-    );
-    if (existing) {
-      if (!indicator.isTyping) {
-        return { typingIndicators: state.typingIndicators.filter(i => i.id !== indicator.id || i.conversationId !== indicator.conversationId) };
+  applyOnline: (conversationId, onlineTags) => {
+    const channel = channelFor(get(), conversationId);
+    const next = new Set(onlineTags);
+    const byTag = new Map(channel.members.map((member) => [member.tag, member.userId]));
+    for (const tag of next) {
+      if (!channel.onlineTags.has(tag)) {
+        const userId = byTag.get(tag);
+        if (userId) notifyPeerOnline(userId);
       }
-      return state;
-    } else if (indicator.isTyping) {
-      return { typingIndicators: [...state.typingIndicators, indicator] };
     }
-    return state;
-  }),
-  
-  clear: () => set({ onlineUsers: new Set(), typingIndicators: [] }),
+    const channels = { ...get().channels, [conversationId]: { ...channel, onlineTags: next } };
+    set({ channels, ...derived(channels) });
+  },
+
+  applyEvents: (conversationId, events) => {
+    const channel = channelFor(get(), conversationId);
+    const onlineTags = new Set(channel.onlineTags);
+    const typingTags = new Set(channel.typingTags);
+    const byTag = new Map(channel.members.map((member) => [member.tag, member.userId]));
+
+    for (const event of events) {
+      if (typeof event.tag !== 'string' || event.tag.length === 0) continue;
+      if (event.type === 'join') {
+        if (!onlineTags.has(event.tag)) {
+          onlineTags.add(event.tag);
+          const userId = byTag.get(event.tag);
+          if (userId) notifyPeerOnline(userId);
+        }
+      } else if (event.type === 'leave') {
+        onlineTags.delete(event.tag);
+        typingTags.delete(event.tag);
+      } else if (event.type === 'typing') {
+        if (event.isTyping === false) typingTags.delete(event.tag);
+        else typingTags.add(event.tag);
+      }
+    }
+
+    const channels = { ...get().channels, [conversationId]: { ...channel, onlineTags, typingTags } };
+    set({ channels, ...derived(channels) });
+  },
+
+  removeChannel: (conversationId) => {
+    const channels = { ...get().channels };
+    delete channels[conversationId];
+    set({ channels, ...derived(channels) });
+  },
+
+  clear: () => set({ channels: {}, onlineUsers: new Set(), typingIndicators: [] }),
 }));

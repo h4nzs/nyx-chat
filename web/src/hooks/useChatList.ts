@@ -11,7 +11,7 @@ import { getParticipantUserId } from '@nyx/shared';
 import { useTranslation } from 'react-i18next';
 // [docs/28 Tier 1.5 / D14] presence lazy: daftar chat yang meminta status kontak
 // yang sedang ditampilkan.
-import { usePresenceSubscription } from './usePresenceSubscription';
+import { usePresenceChannels } from './usePresenceChannel';
 
 // Debounce minimal (pengganti lodash-es): panggilan terakhir yang menang
 function debounce<A extends unknown[]>(fn: (...args: A) => void, wait: number) {
@@ -123,17 +123,15 @@ export function useChatList() {
     });  
     const showSearchResults = searchQuery.trim().length > 0;
 
-    // [docs/28 Tier 1.5 / D14] Langganan presence untuk semua lawan bicara yang
-    // terlihat di daftar chat (burner tidak punya presence).
-    const presenceTargets = useMemo(
-      () =>
-        conversations
-          .filter((c) => !c.id.startsWith('burner_'))
-          .flatMap((c) => c.participants.map((p) => getParticipantUserId(p)))
-          .filter((id): id is string => typeof id === 'string' && id.length > 0 && id !== meId),
-      [conversations, meId]
+    // Presence is conversation-token scoped; one channel per visible chat.
+    // Burner rooms have no membership token and are intentionally excluded.
+    const presenceConversationIds = useMemo(
+      // One long poll per conversation; cap the visible window so a huge inbox
+      // cannot open thousands of connections. The open chat always has its own.
+      () => conversations.filter((c) => !c.id.startsWith('burner_')).slice(0, 50).map((c) => c.id),
+      [conversations]
     );
-    usePresenceSubscription(presenceTargets);
+    usePresenceChannels(presenceConversationIds);
   
     return {
       // State

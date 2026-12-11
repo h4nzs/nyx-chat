@@ -21,7 +21,7 @@
  * supaya sealing konsisten.
  */
 
-import { openAtRest, sealAtRest } from './atRestSecrets.js'
+import { conversationScopedTag, openAtRest, sealAtRest } from './atRestSecrets.js'
 import { evaluateMemberToken, hashGroupToken, memberTokenExpiry } from './groupTokens.js'
 
 /** Nilai kanonik untuk kolom routing (deterministik, kunci seal aktif). */
@@ -53,11 +53,14 @@ export async function resolveRoutingUser(stored: string | null | undefined): Pro
  * Bentuk minimal klien Prisma (metode bergaya `method()`, jadi bivarian →
  * PrismaClient asli tetap assignable lewat cast di call site).
  */
-import { randomBytes } from 'node:crypto';
-
-/** Opaque per-membership pseudonym (docs/44 §44.16.3). Never sent to a client. */
-function newReaderTag(): string {
-  return randomBytes(32).toString('base64url');
+/**
+ * Opaque per-membership tag (docs/44 §44.16.3). It is the same peppered
+ * conversation-scoped tag the receipt/view-once readers already derive, so a
+ * token request and an account request for the same member name one value.
+ * Never sent to a client.
+ */
+function readerTagFor(conversationId: string, userId: string): string {
+  return conversationScopedTag(conversationId, userId);
 }
 
 export interface MembershipPrisma extends MembershipLookup {
@@ -135,8 +138,16 @@ export interface MembershipTokenEnrollDb {
   userHiddenConversation: {
     findFirst(args: {
       where: { conversationId: string; userId: { in: string[] } }
-      select: { id: true; tokenEpoch: true }
-    }): Promise<{ id: string; tokenEpoch: number } | null>
+      select: {
+        id: true
+        tokenEpoch: true
+        conversation?: { select: { isGroup: true } }
+      }
+    }): Promise<{
+      id: string
+      tokenEpoch: number
+      conversation?: { isGroup: boolean } | null
+    } | null>
     update(args: {
       where: { id: string }
       data: { tokenHash: string; expiresAt: Date }
@@ -160,19 +171,25 @@ export async function membershipTokenEpoch(
 export async function enrollMembershipToken(
   prisma: MembershipTokenEnrollDb,
   input: { userId: string; conversationId: string; token: string },
-): Promise<{ tokenEpoch: number } | null> {
+): Promise<{ tokenEpoch: number; isGroup: boolean } | null> {
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
     where: { conversationId: input.conversationId, userId: { in: candidates } },
-    select: { id: true, tokenEpoch: true },
+    select: { id: true, tokenEpoch: true, conversation: { select: { isGroup: true } } },
   })
   if (!existing?.id) return null
+  const isGroup = existing.conversation?.isGroup === true
+
+  // A group token is creator-issued inside the encrypted metadata. Replacing
+  // the row hash with a self-minted token would make the member's own metadata
+  // token stop resolving, so the route must reject it (the caller returns 409).
+  if (isGroup) return { tokenEpoch: existing.tokenEpoch, isGroup: true }
 
   await prisma.userHiddenConversation.update({
     where: { id: existing.id },
     data: { tokenHash: hashGroupToken(input.token), expiresAt: memberTokenExpiry() },
   })
-  return { tokenEpoch: existing.tokenEpoch }
+  return { tokenEpoch: existing.tokenEpoch, isGroup: false }
 }
 
 /**
@@ -221,14 +238,19 @@ export async function upsertMembership(
       if (existing.tokenHash === tokenHash) {
         await prisma.userHiddenConversation.update({
           where: { id: existing.id },
-          data: { expiresAt },
+          data: { expiresAt, readerTag: readerTagFor(input.conversationId, input.userId) },
         })
       }
       return
     }
     await prisma.userHiddenConversation.update({
       where: { id: existing.id },
-      data: { tokenHash, tokenEpoch, expiresAt },
+      data: {
+        tokenHash,
+        tokenEpoch,
+        expiresAt,
+        readerTag: readerTagFor(input.conversationId, input.userId),
+      },
     })
     return
   }
@@ -239,7 +261,7 @@ export async function upsertMembership(
       conversationId: input.conversationId,
       tokenHash,
       tokenEpoch,
-      readerTag: newReaderTag(),
+      readerTag: readerTagFor(input.conversationId, input.userId),
       expiresAt,
     },
   })
@@ -286,7 +308,7 @@ export async function upsertMemberships(
     readerTag: string; expiresAt: Date;
   }> = []
   const extendIds: string[] = []
-  const toRotate: Array<{ id: string; tokenHash: string; tokenEpoch: number }> = []
+  const toRotate: Array<{ id: string; tokenHash: string; tokenEpoch: number; readerTag: string }> = []
   let skipped = 0
 
   for (const item of prepared) {
@@ -297,7 +319,7 @@ export async function upsertMemberships(
         conversationId,
         tokenHash: item.tokenHash,
         tokenEpoch: item.tokenEpoch ?? 0,
-        readerTag: newReaderTag(),
+        readerTag: readerTagFor(conversationId, item.userId),
         expiresAt,
       })
       continue
@@ -307,7 +329,12 @@ export async function upsertMemberships(
       else skipped += 1
       continue
     }
-    toRotate.push({ id: row.id, tokenHash: item.tokenHash, tokenEpoch: item.tokenEpoch ?? 0 })
+    toRotate.push({
+      id: row.id,
+      tokenHash: item.tokenHash,
+      tokenEpoch: item.tokenEpoch ?? 0,
+      readerTag: readerTagFor(conversationId, item.userId),
+    })
   }
 
   if (toCreate.length > 0) {
@@ -326,7 +353,12 @@ export async function upsertMemberships(
   for (const row of toRotate) {
     await prisma.userHiddenConversation.update({
       where: { id: row.id },
-      data: { tokenHash: row.tokenHash, tokenEpoch: row.tokenEpoch, expiresAt },
+      data: {
+        tokenHash: row.tokenHash,
+        tokenEpoch: row.tokenEpoch,
+        expiresAt,
+        readerTag: row.readerTag,
+      },
     })
   }
 

@@ -50,9 +50,9 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 
 - Subscribes `nyx:upstream:*`, publishes `nyx:downstream`.
 - Senders: `sendToUser`, `sendJsonToUser`, `emitEventToUser` (wraps named events as `KEY_SYNC {event,data}`), `emitEventToUsers`, `broadcastToUsers`.
-- Opcode handlers: `CHAT_MESSAGE` (`handleChatMessage`), `KEY_SYNC` (`handleKeySync` — big event switch), `WEBRTC_SIGNAL`/`WEBRTC_ICE` (`handleWebRtcRelay`), `PRESENCE`, `AUTH` (single-device + hardware binding), `99` disconnect.
-- `handleKeySync` events: `session:request_key`, `session:fulfill_response`, `messages:distribute_keys` (explicit ACK error — legacy path removed), `group:request_key`, `group:fulfilled_key`, `metadata:updated`, `auth:request_linking_qr` (used `LinkDeviceModal` → `auth:linking_qr_ready`; approval via REST `/api/auth/link/*`, see docs/14 §14.10), `message:unsend`, `message:view_once_opened`, `push:subscribe`/`unsubscribe`/`verify` (docs/44 G, one-time challenge), `burner:*`, `message:*` status events. (`migration:*` was removed 2026-10-29 with the QR vault transfer.) (`session:request_missing` was removed: no sender, no listener.)
-- `checkRateLimit` (atomic Lua), `isActiveDeviceAllowed` (60 s cache), `sendAck`. Data buckets live in the handlers (`CHAT_RATE_LIMIT`/`ACK_RATE_LIMIT`/`PRESENCE_RATE_LIMIT`), so the WSS gateway and the WT path share one counter each — see `realtime/gateway.ts` (no local buckets) and `tests/gatewayParity.test.ts`.
+- Opcode handlers: `CHAT_MESSAGE` (inbound-only), `KEY_SYNC` (`handleKeySync` — big event switch), `WEBRTC_SIGNAL`/`WEBRTC_ICE` (`handleWebRtcRelay`), `AUTH` (single-device + hardware binding), `99` disconnect. Presence/typing no longer have an opcode: they use the token-scoped REST long poll (`routes/presence.ts`).
+- `handleKeySync` events: `session:request_key`, `session:fulfill_response`, `messages:distribute_keys` (explicit ACK error — legacy path removed), `group:request_key`, `group:fulfilled_key`, `metadata:updated`, `auth:request_linking_qr` (used `LinkDeviceModal` → `auth:linking_qr_ready`; approval via REST `/api/auth/link/*`, see docs/14 §14.10), `message:unsend`, `push:subscribe`/`unsubscribe`/`verify` (docs/44 G, one-time challenge), `burner:*`, `message:*` status events. (`migration:*` was removed 2026-10-29 with the QR vault transfer.) (`session:request_missing` was removed: no sender, no listener.)
+- `checkRateLimit` (atomic Lua), `isActiveDeviceAllowed` (60 s cache), `sendAck`. Data buckets live in the handlers (`CHAT_RATE_LIMIT`/`ACK_RATE_LIMIT`); presence/typing use the token-keyed `presence` bucket in `routes/presence.ts`. The WSS gateway and WT path share the remaining handler counters — see `realtime/gateway.ts` (no local buckets) and `tests/gatewayParity.test.ts`.
 
 ## 22.5 Utilities (`utils/`, 80) & lib (`lib/`, 3)
 
@@ -80,7 +80,7 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `powIdentity.ts` | Rate-state PoW (VIP gate) |
 | `redisIdentity.ts` | `identityKey`/`identityTag` — tagged Redis key, no raw userId |
 | `redisResilience.ts` | `checkRateLimit` on top of the given Redis client |
-| `presencePeers.ts` / `presenceSubscriptions.ts` | Presence per-kontak (peer-scoped, lazy/opt-in) |
+| `conversationPresence.ts` / `realtime/presenceHub.ts` | Conversation-token presence/typing; opaque readerTags only, Redis pub/sub for multi-replica long polls |
 | `metrics.ts` / `metricsEndpoint.ts` | Event-only metric declarations + exporter `/metrics` loopback |
 | `dumpAudit.ts` | DB dump analysis (pure, without DB) is used `scripts/privacy-dump-audit.ts` |
 | `groupMetadataBlob.ts` | Sanitize group metadata blobs without author identity |
@@ -123,7 +123,7 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `sandbox:newchat:<userId>:<date>` | sandbox chat limit | 1d |
 | `linking_token:<token>` | QR linking | 5m |
 | `burner:room:<roomId>` / `burner:terminated:<roomId>` | burner rooms | — |
-| `online_users` | presence | refreshed |
+| `nyx:presence:online:<conversationId>` | conversation-scoped readerTag leases | 45 s TTL |
 | `rl:<limiter>:` | express-rate-limit | per limiter |
 
 ## 22.8 Security invariants

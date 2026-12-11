@@ -186,7 +186,7 @@ test('rejects an expired membership', async () => {
   );
 });
 
-test('CSRF exemption is limited to the two token-only POST routes', () => {
+test('CSRF exemption is limited to the token-only POST routes', () => {
   const headers = { [CONVERSATION_TOKEN_HEADERS.token]: TOKEN };
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages' }),
@@ -195,6 +195,23 @@ test('CSRF exemption is limited to the two token-only POST routes', () => {
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages/c1/receipts' }),
     true,
+  );
+  assert.equal(
+    isConversationTokenHttpRequest({ headers, method: 'POST', path: '/api/messages/c1/view-once-opened' }),
+    true,
+    'view-once open is token-authenticated and must not require a cookie CSRF token',
+  );
+  for (const path of ['/api/presence/c1/poll', '/api/presence/c1/typing', '/api/presence/c1/away']) {
+    assert.equal(
+      isConversationTokenHttpRequest({ headers, method: 'POST', path }),
+      true,
+      `${path} is bearer-authorised and must not require a cookie CSRF token`,
+    );
+  }
+  assert.equal(
+    isConversationTokenHttpRequest({ headers, method: 'GET', path: '/api/presence/c1' }),
+    false,
+    'GET is not a CSRF-relevant mutation',
   );
   assert.equal(
     isConversationTokenHttpRequest({ headers, method: 'DELETE', path: '/api/messages/m1' }),

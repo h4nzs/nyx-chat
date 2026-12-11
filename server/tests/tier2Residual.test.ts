@@ -70,10 +70,8 @@ test('2.2: mapper TIDAK pernah mengirim nilai repliedToId tersimpan ke klien', (
 });
 
 test('2.2 wiring: write menyegel, read membuka', () => {
-  const wt = read('../src/network/realtimeHandlers.ts');
-  assert.match(wt, /repliedToId: repliedToId \? await sealAtRest\(repliedToId\) : null/, 'write WS menyegel');
-
   const rest = read('../src/routes/messages.ts');
+  assert.match(rest, /repliedToId: repliedToId \? await sealAtRest\(repliedToId\) : null/, 'write REST menyegel');
   assert.match(rest, /resolveRepliedToId\(msg\.repliedToId\)/, 'read REST membuka');
 
   const mappers = read('../src/utils/mappers.ts');

@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-import { openAtRest } from '../src/utils/atRestSecrets.js';
+import { conversationScopedTag, openAtRest } from '../src/utils/atRestSecrets.js';
 import {
   deleteMembership,
   findMembership,
@@ -42,7 +42,15 @@ const TOKEN_2 = 'B'.repeat(43);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
-type UhcRow = { id: string; userId: string | null; conversationId: string; tokenHash: string; tokenEpoch: number; expiresAt: Date };
+type UhcRow = {
+  id: string;
+  userId: string | null;
+  conversationId: string;
+  tokenHash: string;
+  tokenEpoch: number;
+  readerTag?: string;
+  expiresAt: Date;
+};
 
 /** Fake minimal: menyimpan baris in-memory supaya alur upsert/delete bisa diuji. */
 function makeFake(rows: UhcRow[] = []): {
@@ -155,6 +163,11 @@ test('upsertMembership: baris baru disimpan ter-seal (bukan userId asli)', async
   assert.equal(await openAtRest(rows[0]!.userId), 'u-han', 'routing tetap bisa menemukan user');
   assert.match(rows[0]!.tokenHash, /^[a-f0-9]{64}$/, 'token disimpan sebagai SHA-256 hex');
   assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'hash cocok dengan token mentah');
+  assert.equal(
+    rows[0]!.readerTag,
+    conversationScopedTag('c1', 'u-han'),
+    'readerTag is the same value the receipt/view-once readers derive',
+  );
 });
 
 test('upsertMembership: baris plaintext lama tidak dikenali → baris baru ber-seal', async () => {
@@ -383,7 +396,7 @@ test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversati
   const conversations = read('../src/routes/conversations.ts');
   const sweeper = read('../src/jobs/messageSweeper.ts');
   const users = read('../src/routes/users.ts');
-  const presence = read('../src/utils/presencePeers.ts');
+  const presence = read('../src/utils/conversationPresence.ts');
 
   for (const [name, src] of [['realtimeHandlers', handlers], ['messages', messages], ['conversations', conversations]] as const) {
     assert.doesNotMatch(src, /userHiddenConversation\.upsert\(/, `${name}: penulisan wajib lewat upsertMembership (sealing)`);
@@ -396,20 +409,18 @@ test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversati
 
   assert.equal(
     (handlers.match(/upsertMemberships?\(/g) || []).length + (messages.match(/upsertMemberships?\(/g) || []).length + (conversations.match(/upsertMemberships?\(/g) || []).length,
-    4,
-    'empat jalur penulisan keanggotaan memakai helper'
+    3,
+    'tiga jalur penulisan keanggotaan memakai helper (chat send pindah ke REST)'
   );
 
-  for (const [name, src] of [['realtimeHandlers', handlers], ['messages', messages]] as const) {
-    assert.match(
-      src,
-      /tokenEpoch: conversation\.groupEpoch \?\? 0/,
-      `${name}: baris keanggotaan baru memakai epoch grup saat ini`
-    );
-  }
+  assert.match(
+    messages,
+    /tokenEpoch: conversation\.groupEpoch \?\? 0/,
+    'messages: baris keanggotaan baru memakai epoch grup saat ini'
+  );
 
   assert.match(sweeper, /resolveUser: \(stored\) => resolveRoutingUser\(stored\)/, 'sweeper membuka routing identity sebelum notifikasi');
   assert.match(users, /await resolveRoutingUser\(p\.userId\)/, 'broadcast profil membuka routing identity peer');
-  assert.match(presence, /await routingCandidates\(userId\)/, 'presence memakai kandidat lookup');
-  assert.match(presence, /peers\.map\(\(p\) => resolveRoutingUser\(p\.userId\)\)/, 'presence membuka routing identity peer');
+  assert.match(presence, /openAtRest\(row\.userId\)/, 'presence membuka routing identity peer');
+  assert.match(presence, /conversationScopedTag\(/, 'presence memakai tag per-conversation');
 });

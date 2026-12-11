@@ -12,7 +12,7 @@ import {
   type ConversationAuthContext,
   type ConversationTokenDb,
 } from '../utils/conversationAuth.js'
-import { sendJsonToUser } from '../network/redisBridge.js';
+import { emitEventToUser, sendJsonToUser } from '../network/redisBridge.js';
 import { TransportOpCode, MAX_MESSAGE_TTL_SECONDS } from '@nyx/shared';
 import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js'
 import { encodeMessageContent } from '../utils/messageContent.js'
@@ -21,7 +21,7 @@ import { deleteR2File } from '../utils/r2.js'
 import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { sanitizeForLog } from '../utils/logger.js'
-import { credentialTokenMatches, hashCredentialToken, sealAtRest } from '../utils/atRestSecrets.js'
+import { conversationScopedTag, credentialTokenMatches, hashCredentialToken, sealAtRest } from '../utils/atRestSecrets.js'
 // [C9] Key idempotensi di Redis tidak boleh memuat userId mentah.
 import { identityTag } from '../utils/redisIdentity.js'
 // [docs/28 Tier 4] identitas at-rest: senderId/sessionId/device-key ter-seal.
@@ -42,7 +42,12 @@ import { messageTimeBucket } from '../utils/temporalBucket.js'
 import { applyGroupReleaseJitter } from '../utils/releaseJitter.js'
 // [docs/44 C] View-once recipient/open state lives in Redis; Postgres keeps
 // only the `isViewOnce` flag on the message row.
-import { openedViewOnceIds, recordViewOnceRecipients } from '../utils/viewOnceState.js'
+import {
+  isAddressedViewOnceRecipient,
+  markViewOnceOpened,
+  openedViewOnceIds,
+  recordViewOnceRecipients,
+} from '../utils/viewOnceState.js'
 // [AUDIT P18-03] Baca pesan wajib bukti peserta server (UHC/receipt/SessionKey).
 import {
   filterConversationParticipants,
@@ -56,7 +61,9 @@ import {
 } from '../utils/receiptBatches.js'
 // [AUDIT message authz] Bucket per akun untuk jalur REST (paritas realtime).
 import { consumeRestChatRateLimit, REST_RECEIPT_RATE_LIMIT } from '../utils/chatRateLimit.js'
+import { incCounter, VIEW_ONCE_FINALIZE } from '../utils/metrics.js'
 import { redisClient } from '../lib/redis.js'
+import { sendPushNotifications } from '../utils/sendPushNotification.js'
 
 const router: Router = Router()
 
@@ -187,7 +194,7 @@ router.get('/:conversationId', async (req, res, next) => {
     // [AUDIT PASS 2 residual — view-once grup] Pesan view-once yang SUDAH dibuka
     // oleh pemanggil tidak boleh dikirim lagi isinya. Sebelumnya barisnya dihapus
     // oleh penerima pertama, sehingga anggota lain kehilangan pesan; sekarang
-    // baris bertahan (lihat realtimeHandlers `message:view_once_opened`) dan
+    // baris bertahan (lihat `POST /:conversationId/view-once-opened`) dan
     // kontennya dikosongkan HANYA untuk yang sudah membuka. Tag pembaca = HMAC
     // per percakapan, jadi server tidak menyimpan userId di tabel ini.
     const viewOnceIds = mergedMessages
@@ -296,6 +303,9 @@ router.post('/', zodValidate({
     // [T3b] Delivery tokens (dual-write saat invite relay) — jalur REST fallback
     // [T3b] Key = userId, value = token (Zod 4: argumen pertama z.record = schema KEY).
     targetDeliveryTokens: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional(),
+    // [docs/44 H] Push stays end-to-end encrypted: the client seals one payload
+    // per recipient device, the server only routes it to that device's row.
+    pushPayloads: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), z.string().max(8192)).optional(),
     // [C9] Opsional: retry dengan kunci yang sama mengembalikan pesan yang SUDAH
     // tersimpan, bukan duplikat. 128 bit cukup untuk mencegah tabrakan acak.
     idempotencyKey: z.string().min(16).max(128).optional()
@@ -310,7 +320,7 @@ router.post('/', zodValidate({
     // account. The body carries the conversation, so the route checks it against
     // the token after the signature has already covered the exact body bytes.
     const reader = await requireConversationToken(req)
-    const { conversationId, content, sessionId, tempId, expiresIn, isViewOnce, deleteSecret, repliedToId, senderPseudonym } = req.body
+    const { conversationId, content, sessionId, tempId, expiresIn, isViewOnce, deleteSecret, repliedToId, senderPseudonym, pushPayloads } = req.body
     assertConversationMatches(reader, conversationId)
 
     // [docs/44 §44.16.2 rule 5] Rate-limit bucket is tokenHash + epoch, not an
@@ -441,11 +451,18 @@ router.post('/', zodValidate({
     // [AUDIT message authz] Hanya relay ke peserta yang bisa dibuktikan server.
     // Daftar dari klien tidak boleh dipakai untuk menyemprot id sembarang.
     const targetRecipients = Array.isArray(requestedRecipients)
-      ? await filterConversationParticipants(
+      ? (await filterConversationParticipants(
           prisma as unknown as ConversationParticipantDb,
           conversationId,
           requestedRecipients,
           roster,
+        )).filter((targetId) =>
+          // [docs/44 H] Exclude the sender without an account lookup: the token
+          // row carries the same conversation-scoped tag the recipient list
+          // would derive. Without this a normal client's full participant list
+          // relays the message back to its sender and counts them as a
+          // view-once recipient.
+          conversationScopedTag(conversationId, targetId) !== reader.readerTag,
         )
       : undefined
 
@@ -552,13 +569,118 @@ router.post('/', zodValidate({
         }));
     }
 
-    // PUSH NOTIFICATIONS DEFERRED FOR OPAQUE MAILBOX
-    // Push payloads are now handled completely separately by the client directly calling a new push endpoint,
-    // or we omit it here since the server doesn't know the participants.
+    // [docs/44 H] Push parity with the retired account socket: the recipients
+    // are already proven, and the push map is client-sealed per device, so the
+    // server routes it without learning the sender.
+    if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
+      await sendPushNotifications(targetRecipients, {
+        type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
+        conversationId,
+        data: { pushPayloadMap: pushPayloads },
+      }).catch((e: unknown) => {
+        console.error('[OpaqueMailbox] failed to send push notifications:', e)
+      })
+    }
   } catch (error) {
     if (dedupeKey && dedupeReserved) {
       await redisClient.del(dedupeKey).catch(() => {})
     }
+    next(error)
+  }
+})
+
+// ==========================================
+// 3b. VIEW-ONCE OPENED (token-only)
+//
+// The opener is the token membership, never an account. The route does the same
+// finalize the retired account socket event did: verify the message/view-once
+// shape, require the opener to be one of the recorded recipients, notify the
+// sender, and delete a 1:1 row on first open / a group row only after every
+// recorded recipient opened. Old clients that still emit the socket event are
+// harmless: the gateway/WebTransport dispatch no longer routes it.
+// ==========================================
+router.post('/:conversationId/view-once-opened', zodValidate({
+  body: z.object({
+    messageId: z.string().min(1).max(128),
+    targetRecipient: z.string().min(1).max(64).optional(),
+  }).strict(),
+}), async (req, res, next) => {
+  try {
+    const { conversationId } = req.params as { conversationId: string }
+    const reader = await requireConversationToken(req)
+    assertConversationMatches(reader, conversationId)
+    const { messageId, targetRecipient } = req.body as { messageId: string; targetRecipient?: string }
+
+    if (!await consumeRestChatRateLimit(
+      redisClient,
+      `${reader.tokenHash}:${reader.tokenEpoch}`,
+      120,
+      60,
+      'view_once',
+    )) {
+      throw new ApiError(429, 'CHAT_RATE_LIMIT')
+    }
+
+    const msg = await prisma.message.findUnique({
+      where: { id: messageId },
+      select: {
+        conversationId: true,
+        isViewOnce: true,
+        expiresAt: true,
+        conversation: { select: { isGroup: true } },
+      },
+    })
+    if (!msg || msg.conversationId !== conversationId || msg.isViewOnce !== true) {
+      return res.status(404).json({ error: 'VIEW_ONCE_NOT_FOUND' })
+    }
+
+    // A member that was never a recorded relay target cannot consume somebody
+    // else's view-once message, even with a valid conversation token.
+    const addressed = await isAddressedViewOnceRecipient(redisClient, {
+      messageId,
+      conversationId,
+      readerTag: reader.readerTag,
+    }).catch(() => null)
+    if (addressed === false) {
+      return res.status(403).json({ error: 'NOT_ADDRESSED' })
+    }
+
+    const isGroup = msg.conversation?.isGroup === true
+    const viewOnceState = isGroup
+      ? await markViewOnceOpened(redisClient, {
+          messageId,
+          conversationId,
+          readerTag: reader.readerTag,
+          expiresAt: msg.expiresAt,
+        }).catch(() => null)
+      : null
+
+    if (!isGroup) {
+      await prisma.message.delete({ where: { id: messageId } }).catch(() => {})
+    } else if (viewOnceState?.allOpened) {
+      await prisma.message.delete({ where: { id: messageId } }).catch(() => {})
+    }
+    incCounter(VIEW_ONCE_FINALIZE, {
+      result: !isGroup ? 'direct' : viewOnceState?.allOpened ? 'completed' : 'pending',
+    })
+
+    // The sender is still identified by the sealed sender column when present;
+    // 1:1 stores it null, so the client-supplied peer id is accepted only after
+    // the server proves that peer is a participant of this conversation.
+    if (targetRecipient) {
+      const [target] = await filterConversationParticipants(
+        prisma as unknown as ConversationParticipantDb,
+        conversationId,
+        [targetRecipient],
+      )
+      if (target) {
+        await emitEventToUser(target, 'message:viewed', { messageId, conversationId })
+          .catch((e: unknown) => console.warn('[ViewOnce] viewed relay gagal:', e))
+      }
+    }
+
+    res.status(204).end()
+  } catch (error) {
     next(error)
   }
 })

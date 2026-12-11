@@ -110,8 +110,7 @@ type TransportEvents = {
   // Users
   'user:updated': [user: Partial<User>];
   
-  // Presence & RTC
-  'presence:update': [payload: BinaryPayload];
+  // RTC
   'webrtc:signal': [payload: BinaryPayload];
   
   // Auth & Security
@@ -560,9 +559,6 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
       case TransportOpCode.WEBRTC_ICE:
         this.emit('webrtc:signal', payload);
         break;
-      case TransportOpCode.PRESENCE:
-        this.emit('presence:update', payload);
-        break;
       case TransportOpCode.ACK:
         this.handleAck(payload);
         break;
@@ -823,7 +819,6 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
    *
    * Gateway server meng-emit:
    *   'message:new'     -> CHAT_MESSAGE  (di-re-encode ke Uint8Array, sama spt WT)
-   *   'presence:update' -> PRESENCE      (di-re-encode ke Uint8Array, sama spt WT)
    *   'message:ack_delivered' -> ACK     (konfirmasi terkirim, resolve pendingAcks)
    *   'webrtc:secure_signal' -> webrtc:signal (paritas opcode 0x03/0x04 jalur WT)
    *   'force_logout'    -> force_logout  (passthrough json.data)
@@ -834,8 +829,6 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
   private handleIncomingWss(eventName: string, data: unknown): void {
     if (eventName === 'message:new') {
       this.routeOpCode(TransportOpCode.CHAT_MESSAGE, this.encodeJson(data));
-    } else if (eventName === 'presence:update') {
-      this.routeOpCode(TransportOpCode.PRESENCE, this.encodeJson(data));
     } else if (eventName === 'webrtc:secure_signal') {
       // [PARITY 2026-10-18] Sinyal panggilan (envelope `{ from, type, payload }`).
       // Di-re-encode ke byte lalu lewat `routeOpCode` yang SAMA dengan jalur WT,
@@ -955,15 +948,9 @@ export class NyxWebTransportClient extends EventEmitter<TransportEvents> {
   }
   
   private routeAndSend(event: string, data: unknown, msgId?: string): void {
-    if (event === 'message:send') {
-        this.sendJsonStream(TransportOpCode.CHAT_MESSAGE, { ...(data as Record<string, unknown>), msgId });
-        } else if (event.startsWith('user:') || event.startsWith('typing:') || event === 'presence:subscribe') {
-        // [docs/28 Tier 1.5 / D14] `presence:subscribe` ikut opcode PRESENCE
-        // (langganan per-kontak menggantikan snapshot otomatis).
-        this.sendJsonStream(TransportOpCode.PRESENCE, { event, ...(data as Record<string, unknown>) });
-    } else {
-        this.sendJsonStream(TransportOpCode.KEY_SYNC, { event, msgId, data });
-    }
+    // [docs/44 H] Chat sends are REST + conversation token; CHAT_MESSAGE stays
+    // inbound-only (server -> recipient).
+    this.sendJsonStream(TransportOpCode.KEY_SYNC, { event, msgId, data });
   }
 
   public sendEvent(event: string, data?: unknown, callback?: Function): void {

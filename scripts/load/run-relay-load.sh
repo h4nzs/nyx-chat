@@ -40,13 +40,14 @@ echo
 echo "── 2/4 siapkan akun + device + percakapan uji ──"
 # `--exports` mencetak baris `export …` (tanpa PII runtime selain hash username).
 eval "$(cd "$ROOT" && pnpm --filter nyx-server exec tsx scripts/load-test-user.ts --exports 2>/dev/null | grep '^export')"
-[[ -n "${NYX_CONVERSATION_ID:-}" && -n "${NYX_CONVERSATION_TOKEN:-}" ]] || fail "penyiapan akun gagal (env tidak lengkap)."
+[[ -n "${NYX_CONVERSATION_ID:-}" && -n "${NYX_CONVERSATION_TOKENS:-}" ]] || fail "penyiapan akun gagal (env tidak lengkap)."
 ok "akun siap (conversation=$NYX_CONVERSATION_ID)"
 
 common_env=(
   --env "BASE_URL=$BASE_URL"
   --env "NYX_CONVERSATION_ID=$NYX_CONVERSATION_ID"
   --env "NYX_CONVERSATION_TOKEN=$NYX_CONVERSATION_TOKEN"
+  --env "NYX_CONVERSATION_TOKENS=$NYX_CONVERSATION_TOKENS"
   --env "NYX_TOKEN_EPOCH=$NYX_TOKEN_EPOCH"
 )
 

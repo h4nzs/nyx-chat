@@ -177,6 +177,8 @@ async function runLive(): Promise<number> {
           conversationId: convId,
           tokenHash: hashGroupToken(`token-${uid}-${runId}`),
           tokenEpoch: 0,
+          // [docs/44 H] Same deterministic tag the receipt/view-once readers use.
+          readerTag: conversationScopedTag(convId, uid),
           expiresAt: new Date(Date.now() + 7 * 86400_000),
         },
       });

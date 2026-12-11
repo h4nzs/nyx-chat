@@ -33,19 +33,21 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
   const handleClose = useCallback(() => {
     if (message.isViewOnce && !message.isViewed) {
       useMessageStore.getState().updateMessage(message.conversationId, message.id, { isViewed: true });
-      import('@lib/transportClient').then(({ transportClient, }) => {
-          const socket = transportClient;
-          const emitViewedAck = () => {
-              if (isMountedRef.current) {
-                  transportClient.sendEvent('message:view_once_opened', { messageId: message.id, conversationId: message.conversationId, targetRecipient: message.senderId });
-              }
-          };
-          if (socket?.connected) {
-              emitViewedAck();
-          } else {
-              // Queue: emit once socket reconnects if still mounted
-              socket?.once('connect', emitViewedAck);
-          }
+      // [docs/44 H] Opening a view-once message is token-authenticated too; the
+      // account socket is no longer told who opened it.
+      void import('@lib/conversationAuth').then(({ conversationFetch }) =>
+        conversationFetch(
+          message.conversationId,
+          `/api/messages/${encodeURIComponent(message.conversationId)}/view-once-opened`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ messageId: message.id, targetRecipient: message.senderId }),
+          },
+        ),
+      ).catch((error: unknown) => {
+        // The local copy is already consumed; a failed open report must not
+        // reopen it. The server row falls back to its expiry.
+        console.warn('[ViewOnce] failed to report open:', error);
       });
       // Optionally clean up the file object locally so it can't be re-opened:
       useMessageStore.getState().updateMessage(message.conversationId, message.id, { fileUrl: undefined, content: null });

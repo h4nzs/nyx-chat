@@ -5,18 +5,17 @@ import { getSodium } from '../lib/sodium.js';
 import { toRawServerMessage } from '../utils/mappers.js';
 import { sanitizeForLog } from '../utils/logger.js';
 import { safeEqualStrings } from '../utils/validate.js';
-import { TransportOpCode, MessageSendPayloadSchema } from '@nyx/shared';
+import { TransportOpCode } from '@nyx/shared';
 import { createCheckRateLimit, DEVICE_CACHE_INVALIDATE_CHANNEL } from '../utils/redisResilience.js';
 import { deviceInstallationTag, pepperedIdentifier } from '../utils/atRestSecrets.js';
 // [docs/28 Tier 1.5 / D14] Redis tidak lagi memuat userId asli: key memakai tag,
 // member SET yang perlu di-routing memakai nilai ter-seal.
 import { identityKey, identityTag, sealIdentity } from '../utils/redisIdentity.js';
-import { notifyPresenceWatchers, clearPresenceSubscriptions } from '../utils/presenceSubscriptions.js';
 // [AUDIT 2026-12-06] Klaim frame per perangkat: semua worker menerima salinan
 // channel `nyx:upstream:*` yang sama, jadi tanpa klaim satu frame dikerjakan N kali.
 import { claimUpstreamFrame, releaseUpstreamOwner, startUpstreamLiveness } from './upstreamOwnership.js';
-import type { MessageSendPayload, ServerToClientEvents, ClientToServerEvents, RawServerMessage, KeyRequestPayload, KeyFulfillmentPayload, GroupKeyRequestPayload, DistributeKeysPayload, PushSubscribePayload } from '@nyx/shared';
-import { handleChatMessage, handleKeySync, handlePresence, handleWebRtcRelay, type RealtimeContext } from './realtimeHandlers.js';
+import type { ServerToClientEvents, ClientToServerEvents, RawServerMessage, KeyRequestPayload, KeyFulfillmentPayload, GroupKeyRequestPayload, DistributeKeysPayload, PushSubscribePayload } from '@nyx/shared';
+import { handleKeySync, handleWebRtcRelay, type RealtimeContext } from './realtimeHandlers.js';
 // [docs/30 WS-G] Metrik event-only: label hanya enum pendek (opcode/reason),
 // tidak pernah userId/deviceId — penjaganya ada di utils/metrics.ts.
 import { incCounter, RELAY_OPS, SECURITY_BLOCKS } from '../utils/metrics.js';
@@ -304,17 +303,11 @@ async function handleUpstreamMessage(userId: string, deviceId: string, opCode: n
   }
 
   switch (opCode) {
-    case TransportOpCode.CHAT_MESSAGE:
-      await handleChatMessage(realtimeCtx, userId, deviceId, payload as unknown as MessageSendPayload, msgId);
-      break;
     case TransportOpCode.WEBRTC_SIGNAL:
       await handleWebRtcRelay(realtimeCtx, userId, deviceId, payload as { to?: string, type?: string, payload?: string }, TransportOpCode.WEBRTC_SIGNAL);
       break;
     case TransportOpCode.WEBRTC_ICE:
       await handleWebRtcRelay(realtimeCtx, userId, deviceId, payload as { to?: string, type?: string, payload?: string }, TransportOpCode.WEBRTC_ICE);
-      break;
-    case TransportOpCode.PRESENCE:
-      await handlePresence(realtimeCtx, userId, payload as { event: 'active' | 'away' | 'typing:start' | 'typing:stop', conversationId?: string });
       break;
     case TransportOpCode.KEY_SYNC:
       await handleKeySync(realtimeCtx, userId, deviceId, payload as { event: string, msgId: string, data: Record<string, unknown> }, msgId);
@@ -418,21 +411,8 @@ async function handleUpstreamMessage(userId: string, deviceId: string, opCode: n
   }
 
   async function handleDisconnect(userId: string, deviceId?: string) {
-  // [docs/28 Tier 1.5 / D14] `online_users` menyimpan TAG (bukan userId asli).
-  const wasOnline = await pubClient.sRem('online_users', identityTag(userId));
-
-  // [docs/28 Tier 1.5] Presence lazy: sinyal 'leave' hanya dikirim ke klien yang
-  // BENAR-BENAR berlangganan user ini (in-memory registry, tidak persist).
-  try {
-    if (wasOnline === 1) {
-      await notifyPresenceWatchers(userId, (target) =>
-        sendJsonToUser(target, TransportOpCode.PRESENCE, { type: 'leave', userId })
-      );
-    }
-    clearPresenceSubscriptions(userId);
-  } catch (e) {
-    console.warn('[Presence] Gagal mengirim sinyal leave ke watcher:', e);
-  }
+  // Presence/typing have no socket state to clear: their online lease is a
+  // token-scoped Redis key and expires on its own (routes/presence.ts).
 
   // Best-effort cleanup for burner rooms
   try {

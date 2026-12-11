@@ -223,6 +223,15 @@ test('allowlist: hanya target sempit yang boleh lewat gateway', () => {
   assert.equal(isOhttpTargetAllowed('POST', '/api/keys/kt/search'), true);
   assert.equal(isOhttpTargetAllowed('GET', '/api/keys/kt/search'), false);
   assert.equal(isOhttpTargetAllowed('POST', '/api/keys/kt/search/anything'), false);
+
+  // Presence/typing are token-scoped too; they must not need an account bearer.
+  assert.equal(isOhttpTargetAllowed('GET', '/api/presence/c1'), true);
+  assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/poll'), true);
+  assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/typing'), true);
+  assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/away'), true);
+  assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1'), false);
+  assert.equal(isOhttpTargetAllowed('GET', '/api/presence/c1/poll'), false);
+  assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/typing/extra'), false);
 });
 
 test('gateway: body sync di atas 64 KB ditolak 413 terenkripsi', async () => {

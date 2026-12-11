@@ -167,6 +167,24 @@ test('records only verified participants, without the sender, as opaque tags', a
   );
 });
 
+test('token send drops the sender using the same tag namespace', async () => {
+  const { redis, sets } = makeRedis();
+  const db = await makeDb({ members: ['u1', 'u2'] });
+
+  const count = await recordViewOnceRecipients(redis, db, {
+    conversationId: CONV,
+    messageId: MESSAGE,
+    senderTag: conversationScopedTag(CONV, 'u1'),
+    recipients: ['u1', 'u2'],
+  });
+
+  assert.equal(count, 1);
+  assert.deepEqual(
+    [...(sets.get(viewOnceRecipientsKey(MESSAGE)) ?? [])],
+    [conversationScopedTag(CONV, 'u2')],
+  );
+});
+
 test('no verified participant means no state is written', async () => {
   const { redis, sets } = makeRedis();
   const db = await makeDb({});
@@ -256,6 +274,15 @@ test('opened ids are scoped to the reader', async () => {
 
   const mine = await openedViewOnceIds(redis, { conversationId: CONV, userId: 'u2', messageIds: [MESSAGE, 'm2'] });
   assert.deepEqual([...mine], [MESSAGE]);
+
+  // [docs/44 H] The token history route has no userId; it must see the same
+  // opened record using the membership readerTag.
+  const viaToken = await openedViewOnceIds(redis, {
+    conversationId: CONV,
+    readerTag: conversationScopedTag(CONV, 'u2'),
+    messageIds: [MESSAGE],
+  });
+  assert.deepEqual([...viaToken], [MESSAGE], 'token read sees the socket open');
 
   const other = await openedViewOnceIds(redis, { conversationId: CONV, userId: 'u3', messageIds: [MESSAGE] });
   assert.equal(other.size, 0, 'another reader sees no opened state');

@@ -44,8 +44,12 @@ vi.mock('@lib/keychainDb', () => ({
 }));
 
 const { ApiError } = await import('../api');
-const { conversationFetch, rememberConversationEpochs, resetConversationAuthForTests } =
-  await import('../conversationAuth');
+const {
+  conversationFetch,
+  fetchConversationMetadata,
+  rememberConversationEpochs,
+  resetConversationAuthForTests,
+} = await import('../conversationAuth');
 
 beforeEach(() => {
   mocks.kv.clear();
@@ -112,6 +116,19 @@ describe('conversation credential', () => {
     const options = mocks.api.mock.calls[0]![1] as { headers?: Record<string, string> };
     expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('G'.repeat(43));
     expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('7');
+    const sealed = String(mocks.kv.get('nyx_conversation_token_v1:group-1'));
+    expect(sealed).toContain('"epoch":7');
+    expect(sealed).not.toContain('G'.repeat(43));
+  });
+
+  it('metadata refresh fails closed without a group token and never falls back to JWT', async () => {
+    mocks.conversations = [{ id: 'group-1', isGroup: true }];
+
+    await expect(fetchConversationMetadata('group-1')).rejects.toThrow(
+      /CONVERSATION_TOKEN_UNAVAILABLE/,
+    );
+    expect(mocks.authFetch).not.toHaveBeenCalled();
+    expect(mocks.api).not.toHaveBeenCalled();
   });
 
   it('does not retry a proof failure', async () => {

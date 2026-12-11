@@ -75,7 +75,6 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
 
       let conversationId = '';
       let groupToken = '';
-      let groupEpoch = 0;
 
       await test.step('A creates a group with B', async () => {
         const created = await apiA.post('/api/conversations', {
@@ -167,6 +166,31 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
         expect(((await response.json()) as { batches: unknown[] }).batches).toHaveLength(2);
       });
 
+      // Shape validation runs before rotation/kick: both later steps change the
+      // membership epoch, and a 403 TOKEN_EPOCH_STALE would mask the 400 the
+      // route is supposed to return.
+      await test.step('shape checks reject bad ciphertext', async () => {
+        const notBase64 = await postReceipt(pageB, tokenB, {
+          ciphertext: 'not base64url!!',
+          targetRecipient: idA,
+        });
+        expect(notBase64.status(), 'non-base64url must be 400').toBe(400);
+
+        const tooLarge = await postReceipt(pageB, tokenB, {
+          ciphertext: 'A'.repeat(17 * 1024),
+          targetRecipient: idA,
+        });
+        expect(tooLarge.status(), 'oversized ciphertext must be 400').toBe(400);
+      });
+
+      await test.step('a batch for a non-participant target is rejected', async () => {
+        const denied = await postReceipt(pageB, tokenB, {
+          ciphertext: batchB,
+          targetRecipient: randomBytes(16).toString('hex'),
+        });
+        expect(denied.status(), 'unknown target must be 403').toBe(403);
+      });
+
       await test.step('rotation rejects the old epoch and accepts the new one', async () => {
         const rotated = await pageA.request.post(`/api/groups/${conversationId}/epoch`, {
           headers: {
@@ -178,7 +202,6 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
         expect(rotated.status(), 'admin rotation should be 200').toBe(200);
         const { epoch } = (await rotated.json()) as { epoch: number };
         expect(epoch).toBeGreaterThan(0);
-        groupEpoch = epoch;
 
         const stale = await getReceipts(pageB, tokenB, 0);
         expect(stale.status(), 'old epoch must be rejected').toBe(403);
@@ -200,28 +223,6 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
 
         const denied = await getReceipts(pageC, tokenC, 0);
         expect(denied.status(), 'kick deletes the row; the token no longer resolves').toBe(401);
-      });
-
-      await test.step('shape checks reject bad ciphertext', async () => {
-        const notBase64 = await postReceipt(pageB, tokenB, {
-          ciphertext: 'not base64url!!',
-          targetRecipient: idA,
-        }, groupEpoch);
-        expect(notBase64.status(), 'non-base64url must be 400').toBe(400);
-
-        const tooLarge = await postReceipt(pageB, tokenB, {
-          ciphertext: 'A'.repeat(17 * 1024),
-          targetRecipient: idA,
-        }, groupEpoch);
-        expect(tooLarge.status(), 'oversized ciphertext must be 400').toBe(400);
-      });
-
-      await test.step('a batch for a non-participant target is rejected', async () => {
-        const denied = await postReceipt(pageB, tokenB, {
-          ciphertext: batchB,
-          targetRecipient: randomBytes(16).toString('hex'),
-        }, groupEpoch);
-        expect(denied.status(), 'unknown target must be 403').toBe(403);
       });
     } finally {
       await Promise.all(contexts.map((context) => context.close()));

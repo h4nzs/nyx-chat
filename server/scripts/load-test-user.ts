@@ -36,7 +36,7 @@ import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { hashPassword } from '../src/utils/password.js';
-import { pepperedIdentifier } from '../src/utils/atRestSecrets.js';
+import { conversationScopedTag, pepperedIdentifier } from '../src/utils/atRestSecrets.js';
 import { hashGroupToken } from '../src/utils/groupTokens.js';
 import { routingIdentity } from '../src/utils/routingIdentity.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -153,21 +153,38 @@ async function main() {
     select: { id: true },
   });
 
-  // [docs/44 H] The load harness authenticates with a conversation token, not
-  // a session. Fixed value makes the script idempotent; only its hash is stored.
-  const LOAD_TOKEN = createHash('sha256').update('nyx-load-test-v1').digest('base64url');
-  await prisma.userHiddenConversation.upsert({
-    where: { tokenHash: hashGroupToken(LOAD_TOKEN) },
-    update: { expiresAt: new Date(Date.now() + 30 * 86400_000), tokenEpoch: 0 },
-    create: {
-      userId: await routingIdentity(user.id),
-      conversationId: conversation.id,
-      tokenHash: hashGroupToken(LOAD_TOKEN),
-      tokenEpoch: 0,
-      readerTag: randomBytes(32).toString('base64url'),
-      expiresAt: new Date(Date.now() + 30 * 86400_000),
-    },
-  });
+  // [docs/44 H] The load harness authenticates with conversation tokens, not a
+  // session. One token would hit the 120/min per-token REST budget at 500 VUs;
+  // a small pool keeps the load on the relay instead of the limiter. Extra rows
+  // use sealed synthetic routing ids (only token auth is exercised locally).
+  const LOAD_TOKEN_COUNT = Math.max(1, Math.min(100, Number(process.env.NYX_LOAD_TOKEN_COUNT || 20)));
+  const loadTokens: string[] = [];
+  for (let index = 0; index < LOAD_TOKEN_COUNT; index += 1) {
+    // Conversation id is part of the seed: tokenHash is globally unique, so a
+    // per-index seed would make a second load conversation reuse the first
+    // conversation's membership rows (and every request would be a mismatch).
+    const token = createHash('sha256')
+      .update(`nyx-load-test-v1:${conversation.id}:${index}`)
+      .digest('base64url');
+    const memberId = index === 0 ? user.id : `k6-load-member-${index}`;
+    await prisma.userHiddenConversation.upsert({
+      where: { tokenHash: hashGroupToken(token) },
+      update: {
+        expiresAt: new Date(Date.now() + 30 * 86400_000),
+        tokenEpoch: 0,
+        readerTag: conversationScopedTag(conversation.id, memberId),
+      },
+      create: {
+        userId: await routingIdentity(memberId),
+        conversationId: conversation.id,
+        tokenHash: hashGroupToken(token),
+        tokenEpoch: 0,
+        readerTag: conversationScopedTag(conversation.id, memberId),
+        expiresAt: new Date(Date.now() + 30 * 86400_000),
+      },
+    });
+    loadTokens.push(token);
+  }
 
   const summary = {
     userId: user.id,
@@ -175,6 +192,7 @@ async function main() {
     deviceId: loadDevice.id,
     conversationId: conversation.id,
     usernameHash,
+    tokenCount: loadTokens.length,
   };
 
   if (process.argv.includes('--exports')) {
@@ -185,7 +203,8 @@ async function main() {
         `export NYX_USERNAME_HASH='${usernameHash}'`,
         `export NYX_CONVERSATION_ID='${conversation.id}'`,
         `export NYX_DEVICE_ID='${loadDevice.id}'`,
-        `export NYX_CONVERSATION_TOKEN='${LOAD_TOKEN}'`,
+        `export NYX_CONVERSATION_TOKEN='${loadTokens[0]}'`,
+        `export NYX_CONVERSATION_TOKENS='${JSON.stringify(loadTokens)}'`,
         `export NYX_TOKEN_EPOCH='0'`,
         '',
       ].join('\n')
@@ -197,9 +216,8 @@ async function main() {
     console.log('  eval "$(pnpm --filter nyx-server exec tsx scripts/load-test-user.ts --exports)"');
     console.log('  k6 run scripts/load/relay.k6.js');
     console.log('atau tanpa eval:');
-    console.log(`  NYX_USER='${USERNAME}' NYX_PASS='${PASSWORD}' \\`);
-    console.log(`  NYX_USERNAME_HASH='${usernameHash}' NYX_CONVERSATION_ID='${conversation.id}' \\`);
-    console.log(`  NYX_DEVICE_ID='${loadDevice.id}' \\`);
+    console.log(`  NYX_CONVERSATION_ID='${conversation.id}' \\`);
+    console.log(`  NYX_CONVERSATION_TOKENS='${JSON.stringify(loadTokens)}' \\`);
     console.log('  k6 run scripts/load/relay.k6.js');
   }
 }

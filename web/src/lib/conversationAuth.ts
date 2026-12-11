@@ -17,6 +17,7 @@
  */
 
 import { api, ApiError, authFetch, type ApiRequestOptions } from './api';
+import { ohttpEnabled, ohttpFetch } from './ohttpClient';
 import { getMyDeliveryToken, generateDeliveryToken } from './groupPseudonyms';
 import { useConversationStore } from '@store/conversation';
 
@@ -158,9 +159,10 @@ async function resolveCredential(conversationId: string): Promise<CredentialStat
     const token = getMyDeliveryToken(conversationId);
     if (!token) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE');
     const epoch = epochHint ?? await fetchEpoch(conversationId);
-    const state: CredentialState = { token, epoch };
-    await writeState(conversationId, state);
-    return state;
+    // The token belongs to encrypted metadata. Persist only the epoch; keeping
+    // a second copy of the bearer secret here would also go stale on rotation.
+    await writeState(conversationId, { epoch });
+    return { token, epoch };
   }
 
   if (stored?.token) {
@@ -212,6 +214,43 @@ async function buildHeaders(
 }
 
 /**
+ * [docs/44 H] Fetch one conversation's encrypted metadata without the account
+ * JWT. The route returns no participant roster; the client already owns it.
+ *
+ * There is no JWT fallback. A device obtains the group token from the encrypted
+ * metadata it already holds (conversation event, link history or `.nyxbak`); if
+ * that blob is missing, the refresh fails closed instead of teaching the server
+ * which account is opening which conversation.
+ */
+export async function fetchConversationMetadata<T = unknown>(conversationId: string): Promise<T> {
+  return conversationFetch<T>(
+    conversationId,
+    `/api/conversations/${encodeURIComponent(conversationId)}/metadata`,
+  );
+}
+
+export interface ConversationFetchOptions extends ApiRequestOptions {
+  /**
+   * Route this request through OHTTP when the build enables it. The
+   * conversation token is already inside the envelope; no account OHTTP bearer
+   * is added (`withToken: false`).
+   */
+  viaOhttp?: boolean;
+}
+
+async function ohttpJson<T>(path: string, method: string, headers: Record<string, string>, body: string | null): Promise<T> {
+  const result = await ohttpFetch(path, {
+    method,
+    headers: Object.entries(headers),
+    body: body ? new TextEncoder().encode(body) : undefined,
+    withToken: false,
+  });
+  const text = new TextDecoder().decode(result.body);
+  if (result.status >= 400) throw new ApiError(result.status, text || `HTTP ${result.status}`);
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+/**
  * Send one token-authenticated request. Cookies, installation id and CSRF are
  * omitted. A stale epoch is refreshed once; a kicked/expired token is not
  * retried, so the caller can surface the real failure.
@@ -219,18 +258,22 @@ async function buildHeaders(
 export async function conversationFetch<T = unknown>(
   conversationId: string,
   path: string,
-  options: ApiRequestOptions = {},
+  options: ConversationFetchOptions = {},
 ): Promise<T> {
-  const method = (options.method ?? 'GET').toUpperCase();
-  const body = typeof options.body === 'string' ? options.body : null;
+  const { viaOhttp, ...requestOptions } = options;
+  const method = (requestOptions.method ?? 'GET').toUpperCase();
+  const body = typeof requestOptions.body === 'string' ? requestOptions.body : null;
   let credential = await credentialOnce(conversationId);
   let headers = await buildHeaders(credential, method, path, body);
 
   try {
+    if (viaOhttp === true && ohttpEnabled()) {
+      return await ohttpJson<T>(path, method, headers, body);
+    }
     return await api<T>(path, {
-      ...options,
+      ...requestOptions,
       method,
-      headers: { ...(options.headers as Record<string, string> | undefined), ...headers },
+      headers: { ...(requestOptions.headers as Record<string, string> | undefined), ...headers },
       anonymous: true,
     });
   } catch (error) {
@@ -241,18 +284,21 @@ export async function conversationFetch<T = unknown>(
     // metadata update already arrived), then retry exactly once.
     memoryCache.delete(conversationId);
     const stored = await readState(conversationId);
-    const token = conversationIsGroup(conversationId)
-      ? getMyDeliveryToken(conversationId)
-      : stored?.token;
+    const isGroup = conversationIsGroup(conversationId) === true;
+    const token = isGroup ? getMyDeliveryToken(conversationId) : stored?.token;
     if (!token) throw error;
     const epoch = await fetchEpoch(conversationId);
     credential = { token, epoch };
-    await writeState(conversationId, credential);
+    // Groups re-read the token from metadata, so do not persist a second copy.
+    await writeState(conversationId, isGroup ? { epoch } : credential);
     headers = await buildHeaders(credential, method, path, body);
+    if (viaOhttp === true && ohttpEnabled()) {
+      return await ohttpJson<T>(path, method, headers, body);
+    }
     return api<T>(path, {
-      ...options,
+      ...requestOptions,
       method,
-      headers: { ...(options.headers as Record<string, string> | undefined), ...headers },
+      headers: { ...(requestOptions.headers as Record<string, string> | undefined), ...headers },
       anonymous: true,
     });
   }
@@ -267,11 +313,9 @@ export async function rememberConversationEpochs(
 ): Promise<void> {
   await Promise.all(entries.map(async ({ conversationId, epoch }) => {
     if (!Number.isSafeInteger(epoch) || epoch < 0) return;
-    const current = memoryCache.get(conversationId) ?? await readState(conversationId);
-    memoryCache.set(conversationId, {
-      epoch,
-      ...(current?.token ? { token: current.token } : {}),
-    });
+    // These entries come from anonymous group sync; the token lives in the
+    // encrypted metadata, not in this store.
+    memoryCache.set(conversationId, { epoch });
     try {
       const [{ getKvStore }, { encryptValueAtRest }] = await Promise.all([
         import('@lib/storage/appKv'),
@@ -279,10 +323,7 @@ export async function rememberConversationEpochs(
       ]);
       await (await getKvStore()).put({
         key: stateKey(conversationId),
-        value: await encryptValueAtRest(JSON.stringify({
-          epoch,
-          ...(current?.token ? { token: current.token } : {}),
-        })),
+        value: await encryptValueAtRest(JSON.stringify({ epoch })),
       });
     } catch {
       // Memory cache still helps this session.

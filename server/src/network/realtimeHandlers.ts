@@ -1,7 +1,8 @@
 // server/src/network/realtimeHandlers.ts
 //
-// Extracted MVP realtime handlers (CHAT_MESSAGE, KEY_SYNC, PRESENCE, ACK) that
-// were previously inlined as switch cases inside redisBridge.ts.
+// Extracted realtime handlers (KEY_SYNC, ACK) that were previously
+// inlined as switch cases inside redisBridge.ts. Message submission is REST-only
+// through the conversation token (docs/44 H); CHAT_MESSAGE is inbound-only.
 //
 // They are intentionally dependency-injected via `RealtimeContext` so that BOTH
 // the Rust-WebTransport upstream path (redisBridge.ts) and the new socket.io
@@ -17,26 +18,22 @@ import type { RedisClientType } from 'redis';
 import type { PrismaClient } from '@prisma/client';
 import {
   TransportOpCode,
-  MessageSendPayloadSchema,
   PushSubscribePayloadSchema,
   PushVerifyPayloadSchema,
 } from '@nyx/shared';
 import type {
-  MessageSendPayload,
-  RawServerMessage,
   KeyRequestPayload,
   KeyFulfillmentPayload,
   GroupKeyRequestPayload,
-  DistributeKeysPayload,
 } from '@nyx/shared';
 import crypto from 'crypto';
-import { toRawServerMessage, resolveRepliedToId } from '../utils/mappers.js';
+
 import { encodeMessageContent } from '../utils/messageContent.js';
 // [docs/28 Tier 2 — B1] seq atomik per-conversation.
 import { reserveMessageSeq, type SeqPrismaClient } from '../utils/messageSequence.js';
 // [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
 import { messageTimeBucket } from '../utils/temporalBucket.js';
-import { sendPushNotifications, sendPushVerificationChallenge } from '../utils/sendPushNotification.js';
+import { sendPushVerificationChallenge } from '../utils/sendPushNotification.js';
 // [docs/44 G] One-time challenge binding an endpoint to a device that can receive.
 import {
   consumePushChallenge,
@@ -48,17 +45,8 @@ import {
   PUSH_MAX_SUBSCRIPTIONS_PER_DEVICE,
 } from '../utils/pushEndpoint.js';
 import { sanitizeForLog } from '../utils/logger.js';
-import { safeEqualStrings } from '../utils/validate.js';
 import { getSodium } from '../lib/sodium.js';
-import { credentialTokenMatches, hashCredentialToken, sealAtRest } from '../utils/atRestSecrets.js';
-import { collectPresencePeers, type PresenceMembershipClient } from '../utils/presencePeers.js';
-// [docs/28 Tier 1.5 / D14] presence lazy (langganan in-memory) + identitas Redis
-// yang tidak lagi memuat userId asli.
-import {
-  MAX_PRESENCE_SUBSCRIPTIONS,
-  notifyPresenceWatchers,
-  subscribePresence,
-} from '../utils/presenceSubscriptions.js';
+import { credentialTokenMatches, sealAtRest } from '../utils/atRestSecrets.js';
 import {
   identityTag,
   openIdentityMembers,
@@ -68,36 +56,21 @@ import {
 // viewOnceState.ts, so this module needs no direct tag import.
 // [docs/44 C] View-once recipient/open state lives in Redis; the only thing
 // Postgres keeps is the `isViewOnce` flag on the message row.
-import {
-  isAddressedViewOnceRecipient,
-  markViewOnceOpened,
-  recordViewOnceRecipients,
-} from '../utils/viewOnceState.js';
-import {
-  filterConversationMembers,
-  tagCandidates,
-  upsertMemberships,
-  type ConversationMembershipLookup,
-  type MembershipBatchPrisma,
-} from '../utils/routingIdentity.js';
+import { tagCandidates } from '../utils/routingIdentity.js';
 // [AUDIT 2026-10-31 — F-02/F-11] Otorisasi tulis baris SYSTEM lewat realtime.
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js';
 // [AUDIT PASS 2 — REG-2/N-02] Bukti peserta di-scope PER percakapan (bukan
 // union peer global, yang kosong untuk 1:1 dan untuk pembuat grup).
 import {
-  canReadConversation,
   filterConversationParticipants,
   isConversationParticipant,
   type ConversationParticipantDb,
-  type ReadableConversationDb,
 } from '../utils/conversationParticipants.js';
 // [AUDIT media purge] Unsend juga memusnahkan blob R2, bukan hanya baris DB.
 import { deleteR2File } from '../utils/r2.js';
-import { applyGroupReleaseJitter } from '../utils/releaseJitter.js';
 // [docs/28 Tier 4] identitas pengirim at-rest: pseudonym klien dipakai apa
 // adanya, selain itu userId disimpan TER-SEAL dan dibuka lagi di jalur baca.
 import {
-  openMessageForClient,
   openSenderId,
   sealSystemContentDeviceKeys,
   senderIdForStorage,
@@ -106,16 +79,11 @@ import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js';
 // [docs/30 §30.9 WS-E(2)] Relay panggilan dialamatkan lewat token relay buram.
 import { relayCallSignal } from '../utils/callRelayTokens.js';
 // [docs/30 WS-G] Metrik event-only: label = opcode pendek, tidak pernah userId.
-import { incCounter, SECURITY_BLOCKS, VIEW_ONCE_FINALIZE } from '../utils/metrics.js';
+import { incCounter, SECURITY_BLOCKS } from '../utils/metrics.js';
 // [AUDIT 2026-10-24] Batas khusus GUEST (identitas burner bisa dibuat berulang)
 // dan index room per-user supaya pembersihan disconnect tidak memindai keyspace.
-import { isEphemeralGuestSubject } from '../utils/sessionUtils.js';
 import { burnerHostKey, BURNER_TERMINATED_TTL_SECONDS, decodeBurnerHost } from '../utils/burnerRooms.js';
-import {
-  BURNER_EVENT_RATE_LIMIT,
-  GUEST_CHAT_RATE_LIMIT,
-  maxRecipientsFor,
-} from '../utils/guestPolicy.js';
+import { BURNER_EVENT_RATE_LIMIT } from '../utils/guestPolicy.js';
 import { joinRoom, type RoomRedisClient } from '../utils/roomMembership.js';
 
 /**
@@ -186,482 +154,9 @@ async function emitEventToUser(
   await ctx.sendJsonToUser(userId, TransportOpCode.KEY_SYNC, { event, data }, false, deviceId);
 }
 
-// ===========================================================================
-// [PARITY 2026-10-18] Rate limit jalur DATA — satu sumber untuk DUA transport.
-// ===========================================================================
-//
-// Sebelum ini ketiga bucket ini hanya dipasang di gateway WSS
-// (`realtime/gateway.ts`), sehingga klien yang memakai WebTransport — transport
-// UTAMA — bisa mengirim chat/ACK/presence tanpa batas apa pun (sidecar Rust tidak
-// punya limiter, dan `handleUpstreamMessage` hanya memeriksa active-device).
-// Dampaknya bukan teoretis: satu klien cacat/malicious bisa membanjiri insert DB
-// + fan-out `sendJsonToUser` lewat jalur cepat.
-//
-// Limit kini hidup di HANDLER (dipanggil identik oleh kedua relay), bukan di
-// gateway: satu bucket per (user, event), jadi tidak ada penghitungan ganda
-// untuk klien WSS (bucket yang sama akan ter-INCR dua kali per pesan kalau
-// keduanya memasang limit). Angka dipertahankan sama dengan yang dulu berlaku di
-// WSS supaya tidak ada klien WSS yang berubah perilakunya.
-//
-// Ini BUKAN regression source saat Redis mati: `createCheckRateLimit` fail-open
-// (docs → utils/redisResilience.ts), jadi outage Redis tetap meloloskan trafik.
-export const CHAT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const;
-/** Presence non-subscribe (user:active/away, typing:*). Subscribe punya bucket sendiri. */
-export const PRESENCE_RATE_LIMIT = { limit: 30, windowSeconds: 60 } as const;
-/**
- * [AUDIT F-05] Batas target fan-out `typing`. Sebelumnya `targetRecipients`
- * dari klien dipakai apa adanya: 30 event/menit × N target sembarang. Cap ini
- * konservatif (grup NYX jauh di bawahnya) dan target tetap disaring ke peer.
- */
-export const MAX_TYPING_TARGETS = 50;
-
 /** Label opcode yang aman untuk metrik (`0x3`) — nilai terbatas, tanpa identitas. */
 function opcodeLabel(opCode: number): string {
   return `0x${opCode.toString(16)}`;
-}
-
-// ===========================================================================
-// CHAT_MESSAGE (0x01)
-// ===========================================================================
-// --- Idempotensi message:send (FIX duplicate-on-retry) ---
-// Client re-send pesan yang ACK-nya hilang (timeout 5s/15s). Tanpa dedupe,
-// retry tersimpan sebagai pesan baru → penerima melihat duplikat. Kunci dedupe
-// per (deviceId, tempId) dengan TTL 24 jam, reserve atomik via Redis SET NX.
-//
-// Kondisi tempId dari schema: number (z.number().int()) ATAU string numerik
-// (payload lama yang lolos coercion). String non-numerik tidak mungkin lolos
-// schema — z.number() menolaknya.
-const SEND_DEDUPE_TTL_SECONDS = 24 * 60 * 60;
-
-function buildSendDedupeKey(deviceId: string, tempId: string | number): string {
-  return `nyx:send_dedupe:${deviceId}:${tempId}`;
-}
-
-// Hasil reserve: 'reserved' = boleh insert; { existingMsgId } = sudah pernah
-// tersimpan (duplicate) — nilainya disimpan SETELAH insert sukses.
-// "pending" = insert lain masih berjalan untuk kunci yang sama.
-async function reserveMessageSlot(
-  ctx: RealtimeContext,
-  userId: string,
-  deviceId: string,
-  tempId: string | number,
-  msgId?: string
-): Promise<'reserved' | 'pending' | { existingMsgId: string }> {
-  const key = buildSendDedupeKey(deviceId, tempId);
-  // SET NX: atomik — hanya satu request yang berhasil meng-claim kunci.
-  const set = await ctx.redisClient.set(key, 'pending', { NX: true, EX: SEND_DEDUPE_TTL_SECONDS });
-  if (set === 'OK') return 'reserved';
-
-  // Kunci sudah ada. Tunggu singkat insert paralel selesai, lalu baca msgId
-  // hasilnya (duplikat tersimpan memakai id pesan asli sebagai value).
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 150));
-    const val = await ctx.redisClient.get(key);
-    if (typeof val === 'string' && val !== 'pending') {
-      return { existingMsgId: val };
-    }
-  }
-  // Insert paralel belum selesai juga setelah ~1.5s: anggap gagal/stuck dan
-  // biarkan request ini jalan (dedupe bukan hard-gate; race bawah 1.5s pada
-  // pengiriman ganda nyata praktis mustahil — retry memakai tempId sama).
-  console.warn('[Dedupe] Slot pending terlalu lama, meneruskan tanpa dedupe:', sanitizeForLog(userId));
-  if (msgId) {
-    await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'Duplicate send in progress, retry' });
-  }
-  return 'pending';
-}
-
-async function completeMessageSlot(
-  ctx: RealtimeContext,
-  deviceId: string,
-  tempId: string | number,
-  createdMessageId: string
-): Promise<void> {
-  // Simpan id pesan hasil insert sebagai value — request duplicate berikutnya
-  // menerima ACK ok:true dengan pesan yang SAMA, bukan error.
-  await ctx.redisClient.set(
-    buildSendDedupeKey(deviceId, tempId),
-    createdMessageId,
-    { EX: SEND_DEDUPE_TTL_SECONDS }
-  ).catch((e: unknown) => console.warn('[Dedupe] Failed to finalize dedupe slot:', e));
-}
-
-async function releaseMessageSlot(
-  ctx: RealtimeContext,
-  deviceId: string,
-  tempId: string | number
-): Promise<void> {
-  // Insert gagal → bebaskan slot agar retry nyata (mis. setelah perbaikan
-  // server) bisa tersimpan. Delete race-aman: paling buruk duplikat, paling
-  // baik retry sukses.
-  await ctx.redisClient.del(buildSendDedupeKey(deviceId, tempId))
-    .catch((e: unknown) => console.warn('[Dedupe] Failed to release dedupe slot:', e));
-}
-
-export async function handleChatMessage(
-  ctx: RealtimeContext,
-  userId: string,
-  deviceId: string,
-  payload: unknown,
-  msgId?: string
-): Promise<void> {
-  // [PARITY] Rate limit sebelum menyentuh DB — berlaku di jalur WT & WSS.
-  // Ditolak = hening (tanpa ACK) supaya perilakunya sama dengan WSS sebelumnya;
-  // pesan yang tertahan di klien akan diretry oleh watchdog yang sudah ada.
-  // [AUDIT 2026-10-24] Guest dapat jatah lebih kecil: identitasnya bisa dibuat
-  // berulang tanpa biaya, jadi bucket per-user saja tidak membatasi siapa pun.
-  const chatLimit = isEphemeralGuestSubject(userId) ? GUEST_CHAT_RATE_LIMIT : CHAT_RATE_LIMIT;
-  if (!await ctx.checkRateLimit(userId, 'chat_message', chatLimit.limit, chatLimit.windowSeconds)) {
-    console.warn('[RateLimit] chat_message ditolak untuk', sanitizeForLog(userId));
-    return;
-  }
-
-  let validatedPayload;
-  try {
-    validatedPayload = MessageSendPayloadSchema.parse(payload);
-  } catch (e) {
-    console.error("Invalid chat message payload:", e);
-    if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: "Invalid payload format" });
-    return;
-  }
-
-  const { conversationId, content, sessionId, tempId, expiresAt, isViewOnce, pushPayloads, repliedToId, deleteSecret, senderPseudonym, targetDeliveryTokens } = validatedPayload;
-  // `targetRecipients` asli dari payload dipakai sebagai kandidat; daftar yang
-  // benar-benar direlay diturunkan di bawah dari bukti peserta server.
-  const rawTargetRecipients = validatedPayload.targetRecipients;
-
-  // [AUDIT 2026-10-24] Cap penerima diperiksa SEBELUM insert: pesan yang tidak
-  // boleh direlay tidak perlu disimpan (dulu >500 tersimpan lalu hanya dapat
-  // ACK error). Guest dibatasi lebih ketat — burner = satu lawan bicara.
-  const recipientCap = maxRecipientsFor(userId);
-  if (Array.isArray(rawTargetRecipients) && rawTargetRecipients.length > recipientCap) {
-    console.warn('[Security] User', sanitizeForLog(userId), 'attempted to send message to', rawTargetRecipients.length, 'recipients (max', recipientCap, ')');
-    if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: `Too many recipients (max ${recipientCap})` });
-    return;
-  }
-
-  try {
-    // --- IDEMPOTENSI: reserve slot dedupe sebelum menyentuh DB ---
-    // Hanya bila tempId tersedia (selalu ada dari kedua jalur client).
-    if (tempId !== undefined && deviceId) {
-      const reservation = await reserveMessageSlot(ctx, userId, deviceId, tempId, msgId);
-      if (reservation === 'pending') return; // ACK error sudah dikirim
-      if (typeof reservation === 'object') {
-        // Duplicate: kirim ulang ACK sukses dengan pesan yang SUDAH ADA di DB
-        // (bukan insert baru), supaya removeFromQueue/update optimistic tetap
-        // berjalan seperti ACK asli.
-        const existing = await ctx.prisma.message.findUnique({
-          where: { id: reservation.existingMsgId },
-          include: {}
-        });
-        if (existing) {
-          const safeMessage = toRawServerMessage(await openMessageForClient(existing)) as RawServerMessage;
-          // [docs/28 Tier 2 — 2.2] buka reply edge ter-seal sebelum dikirim.
-          safeMessage.repliedToId = (await resolveRepliedToId(existing.repliedToId)) ?? undefined;
-          safeMessage.tempId = typeof tempId === 'string' ? parseInt(tempId, 10) : tempId;
-          if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true, msg: safeMessage });
-          return;
-        }
-        // Pesan sudah terhapus (mis. read + sweeper) → slot basi, lanjut insert
-        // ulang sebagai jalur biasa (jarang; bukan error state).
-        await releaseMessageSlot(ctx, deviceId, tempId);
-      }
-    }
-
-    const conversation = await ctx.prisma.conversation.findUnique({
-      where: { id: conversationId }
-    });
-
-    if (!conversation) {
-      if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: "Conversation not found" });
-      return;
-    }
-
-    // [AUDIT hot path] Satu query roster untuk pengirim + penerima yang diminta;
-    // gate dan saringan penerima memakai set yang sama (dulu gate membaca
-    // Conversation lagi + membership, lalu filter mengulang membership).
-    const roster = Array.isArray(rawTargetRecipients) && rawTargetRecipients.length > 0
-      ? new Set(await filterConversationMembers(
-          ctx.prisma as unknown as ConversationMembershipLookup,
-          conversationId,
-          [userId, ...rawTargetRecipients],
-        ))
-      : undefined;
-
-    // [AUDIT message authz] Bukti peserta SEBELUM insert. Sebelumnya hanya
-    // keberadaan conversation yang diperiksa, sehingga siapa pun yang tahu id
-    // percakapan bisa menulis, dan anggota grup yang sudah di-kick tetap bisa
-    // mengirim. ACK error (bukan hening) supaya klien berhenti retry.
-    // Galat DB tidak lagi ditelan menjadi "Conversation not found": jalur luar
-    // mengirim ACK error generik sehingga klien retry, bukan menyerah.
-    const canWrite = await canReadConversation(
-      ctx.prisma as unknown as ReadableConversationDb,
-      conversationId,
-      userId,
-      { isGroup: conversation.isGroup === true, members: roster },
-    );
-    if (!canWrite) {
-      if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: "Conversation not found" });
-      return;
-    }
-
-    // [AUDIT membership-first] Baris keanggotaan ditulis SEBELUM saringan
-    // penerima: token delivery = undangan, dan filter yang berjalan lebih dulu
-    // membuang penerima baru sebelum barisnya sempat ada (pesan ter-ACK tanpa
-    // relay). Gagal menulis = throw ke catch luar → ACK error, bukan sukses
-    // tanpa delivery.
-    if (Array.isArray(rawTargetRecipients)) {
-      const membershipInputs: Array<{ userId: string; token: string; tokenEpoch: number }> = [];
-      for (const targetId of rawTargetRecipients) {
-        const targetToken = targetDeliveryTokens?.[targetId];
-        if (!targetToken || targetId === userId) continue;
-        membershipInputs.push({
-          userId: targetId,
-          token: targetToken,
-          tokenEpoch: conversation.groupEpoch ?? 0,
-        });
-      }
-      if (membershipInputs.length > 0) {
-        // [C3] Satu batch untuk seluruh target; token dari pesan = undangan,
-        // bukan otoritas rotasi (`createOnly` menjaga baris lama).
-        await upsertMemberships(
-          ctx.prisma as unknown as MembershipBatchPrisma,
-          conversationId,
-          membershipInputs,
-          { createOnly: true },
-        );
-        for (const input of membershipInputs) roster?.add(input.userId);
-      }
-    }
-
-    // [AUDIT message authz] Saring target relay ke peserta percakapan yang bisa
-    // dibuktikan server. Tanpa ini satu payload bisa menyemprot event ke 500 id
-    // sembarang (amplifikasi relay + spam).
-    const targetRecipients = Array.isArray(rawTargetRecipients)
-      ? await filterConversationParticipants(
-          ctx.prisma as unknown as ConversationParticipantDb,
-          conversationId,
-          rawTargetRecipients,
-          roster,
-        )
-      : undefined;
-
-    // [docs/28 Tier 2 — B1] Urutan pesan ditetapkan server lewat seq atomik
-    // per-conversation. `reserveMessageSeq` + `create` berada dalam SATU
-    // transaksi supaya pesan tidak pernah tersimpan tanpa seq yang benar.
-    const newMessageRaw = await ctx.prisma.$transaction(async (tx) => {
-      const seq = await reserveMessageSeq(tx as unknown as SeqPrismaClient, conversationId);
-      // [docs/28 Tier 2 — B3] createdAt dikasar (15 mnt); expiresAt diturunkan dari
-      // waktu kasar yang SAMA supaya presisi tidak bocor lewat expiresAt − TTL.
-      const messageAt = messageTimeBucket();
-      const ttlMs = expiresAt
-        ? Math.max(0, new Date(expiresAt).getTime() - Date.now())
-        : 14 * 24 * 60 * 60 * 1000;
-      const created = await tx.message.create({
-        data: {
-            conversationId,
-            // [T1 GROUP PSEUDONYMS — doc 26.2] Group messages: store the client-
-            // supplied `senderPseudonym` (opaque, unlinkable to accounts) instead
-            // of the authenticated userId. 1:1 stays sealed (senderId: null).
-            // [docs/28 Tier 4] pseudonym apa adanya; TANPA pseudonym → userId
-            // TER-SEAL (jaring pengaman; klien sekarang selalu mengirim pseudonym).
-            senderId: await senderIdForStorage({
-              isGroup: conversation.isGroup === true,
-              userId,
-              senderPseudonym,
-            }),
-            content: encodeMessageContent(content, 'USER'),
-            // [docs/28 Tier 4] sessionId (relasi device↔percakapan) ter-seal.
-            sessionId: sessionId ? await sealAtRest(sessionId) : null,
-            // [docs/28 Tier 2 — 2.2] edge balasan disimpan TER-SEAL (dump tidak
-            // memuat "siapa membalas siapa"); dibuka lagi saat read.
-            repliedToId: repliedToId ? await sealAtRest(repliedToId) : null,
-            seq,
-            createdAt: messageAt,
-            // [PARITY TTL] Jalur REST (routes/messages.ts) memakai default 14 hari
-            // (store-and-forward). Tanpa default yang sama di sini, payload WT
-            // tanpa `expiresAt` tersimpan TANPA TTL — pesan jadi persisten
-            // selamanya (ditemukan saat inspeksi DB lokal: 1 dari 10 pesan).
-            expiresAt: new Date(messageAt.getTime() + ttlMs),
-            isViewOnce: isViewOnce === true,
-            // [docs/28 Tier 0 — D3] blind-delete token disimpan sebagai HASH
-            // (SHA-256 hex): dump DB tidak memberi kemampuan unsend pesan orang
-            // lain. Verifikasi dual-mode via credentialTokenMatches.
-            deleteSecret: deleteSecret ? hashCredentialToken(deleteSecret) : null
-        },
-        include: {}
-      });
-      await tx.conversation.update({
-        where: { id: conversationId },
-        // [docs/28 Tier 2 — B3] lastMessageAt diturunkan dari waktu kasar yang sama.
-        data: { lastMessageAt: messageAt }
-      });
-      return created;
-    });
-
-    // Finalisasi slot dedupe dengan id pesan hasil insert.
-    if (tempId !== undefined && deviceId) {
-      await completeMessageSlot(ctx, deviceId, tempId, newMessageRaw.id);
-    }
-
-    const safeMessage = toRawServerMessage(await openMessageForClient(newMessageRaw)) as RawServerMessage;
-    // [docs/28 Tier 2 — 2.2] kirim id balasan ASLI (bukan nilai ter-seal).
-    if (repliedToId) safeMessage.repliedToId = repliedToId;
-    if (tempId !== undefined) safeMessage.tempId = typeof tempId === 'string' ? parseInt(tempId, 10) : tempId;
-
-    // Acknowledge the sender
-    if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true, msg: safeMessage });
-
-    // [docs/44 C] Record WHO this view-once message was relayed to (Redis set of
-    // per-conversation HMAC tags, never raw user ids) so the server can delete
-    // the row on the LAST open instead of waiting for `expiresAt`. Runs after
-    // the ACK: the sender does not wait for the extra round trip, and a failure
-    // is only logged — the message is already stored and acknowledged.
-    if (isViewOnce === true && Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      await recordViewOnceRecipients(
-        ctx.redisClient,
-        ctx.prisma as unknown as ConversationParticipantDb,
-        {
-          conversationId,
-          messageId: newMessageRaw.id,
-          senderId: userId,
-          recipients: targetRecipients,
-          expiresAt: newMessageRaw.expiresAt,
-        }
-      ).catch((e: unknown) => console.warn('[ViewOnce] failed to record recipients:', e));
-    }
-
-    // [docs/37 §37.4 P8] Jitter rilis grup. Dijalankan SETELAH ACK supaya
-    // pengirim tidak menunggu, dan hanya menyentuh waktu relay (isi/padding
-    // tidak berubah). Default mati; opt-in lewat GROUP_RELEASE_JITTER_MS.
-    if (conversation.isGroup === true && Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      await applyGroupReleaseJitter(true);
-    }
-
-    // Relay to target recipients explicitly passed by the sender (Opaque Mailbox routing)
-    // Cap penerima sudah diperiksa SEBELUM insert (lihat atas).
-    if (Array.isArray(targetRecipients)) {
-        const recipients = [...new Set(targetRecipients.map((targetId) => String(targetId)))];
-        // [AUDIT group fan-out] Satu publish downstream. Relay WT/WSS memecah
-        // daftar ini ke sesi lokal; Redis tidak lagi menerima N frame identik.
-        await ctx.broadcastToUsers(recipients, TransportOpCode.CHAT_MESSAGE, safeMessage);
-
-        // Push tetap per subscription (provider push tidak punya multicast),
-        // tetapi semua subscription penerima dibaca dengan SATU query.
-        const pushTargets = recipients.filter((targetId) => targetId !== userId);
-        if (pushTargets.length > 0) {
-            await sendPushNotifications(pushTargets, {
-                type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
-                // Server-only: menjadi token opaque di payload, tidak ikut dikirim.
-                conversationId,
-                data: { pushPayloadMap: pushPayloads || undefined }
-            }).catch((e: unknown) => { console.error("[RedisBridge] Failed to send push notifications:", e); });
-        }
-    }
-  } catch (error) {
-    console.error('Failed to handle chat message:', error);
-    // Insert gagal → bebaskan slot dedupe agar retry berikutnya bisa tersimpan.
-    if (tempId !== undefined && deviceId) {
-      await releaseMessageSlot(ctx, deviceId, tempId);
-    }
-    if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: "Internal server error" });
-  }
-}
-
-// ===========================================================================
-// PRESENCE (0x05) — includes handlePresence + typing fan-out
-// ===========================================================================
-export async function handlePresence(
-  ctx: RealtimeContext,
-  userId: string,
-  payload: { event: string, conversationId?: string, userIds?: string[] }
-): Promise<void> {
-  // [docs/28 Tier 1.5 / D14] Presence lazy/opt-in: klien MEMINTA status untuk
-  // kontak yang sedang ia tampilkan (`subscribe`), tidak ada snapshot otomatis,
-  // dan join/leave hanya dikirim ke klien yang berlangganan user tersebut.
-  // Daftar peer tetap diturunkan server (`UserHiddenConversation`) — klien tidak
-  // bisa memakai endpoint ini untuk memetakan pengguna yang tidak ia kenal.
-  if (payload.event === 'subscribe' || payload.event === 'presence:subscribe') {
-    if (!await ctx.checkRateLimit(userId, 'presence_subscribe', 60, 60)) return;
-
-    const requested = Array.isArray(payload.userIds)
-      ? payload.userIds.filter((id): id is string => typeof id === 'string').slice(0, MAX_PRESENCE_SUBSCRIPTIONS)
-      : [];
-
-    const peers = await collectPresencePeers(ctx.prisma as unknown as PresenceMembershipClient, userId);
-    const peerSet = new Set(peers);
-    const allowed = requested.filter((id) => peerSet.has(id));
-    const stored = subscribePresence(userId, allowed);
-
-    // Balas status terkini HANYA untuk peer yang benar-benar disimpan.
-    const onlineTags = new Set(await ctx.pubClient.sMembers('online_users'));
-    const statuses = stored.map((id) => ({ userId: id, online: onlineTags.has(identityTag(id)) }));
-    await ctx.sendJsonToUser(userId, TransportOpCode.PRESENCE, { type: 'sync', statuses });
-    return;
-  }
-
-  // [PARITY] Presence non-subscribe (active/away/typing) — satu bucket, angka
-  // sama dengan yang dulu hanya dipasang di gateway WSS. `subscribe` sengaja
-  // TIDAK terkena limit ini (ia punya bucket `presence_subscribe` 60/60 di atas,
-  // dan menimpanya akan menurunkan jatah langganan presence).
-  if (!await ctx.checkRateLimit(userId, 'presence_update', PRESENCE_RATE_LIMIT.limit, PRESENCE_RATE_LIMIT.windowSeconds)) {
-    return;
-  }
-
-  if (payload.event === 'active' || payload.event === 'user:active') {
-    // [docs/28 Tier 1.5 / D14] `online_users` menyimpan TAG (bukan userId asli).
-    const added = await ctx.pubClient.sAdd('online_users', identityTag(userId));
-    if (added === 1) {
-      await notifyPresenceWatchers(userId, (target) =>
-        ctx.sendJsonToUser(target, TransportOpCode.PRESENCE, { type: 'join', userId })
-      );
-    }
-    return;
-  }
-
-  if (payload.event === 'away' || payload.event === 'user:away') {
-    const removed = await ctx.pubClient.sRem('online_users', identityTag(userId));
-    if (removed === 1) {
-      await notifyPresenceWatchers(userId, (target) =>
-        ctx.sendJsonToUser(target, TransportOpCode.PRESENCE, { type: 'leave', userId })
-      );
-    }
-    return;
-  }
-
-  if (payload.conversationId && (payload.event === 'typing:start' || payload.event === 'typing:stop' || payload.event === 'typing')) {
-     const conversationId = payload.conversationId;
-     const isTyping = payload.event === 'typing:start' || payload.event === 'typing';
-     const typingData = { type: 'typing', userId, conversationId, isTyping };
-
-     // Opaque Mailbox: sender explicitly provides targetRecipients
-     const targetRecipients = (payload as { targetRecipients?: string[] }).targetRecipients;
-     if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-         // [AUDIT F-05] Cap jumlah target + saring ke PEER yang diturunkan server
-         // (`collectPresencePeers`, baris keanggotaan — bukan deklarasi klien).
-         // Tanpa ini satu klien bisa memunculkan indikator "typing" ke orang
-         // yang tidak mengenalnya, 30×N target per menit.
-         if (targetRecipients.length > MAX_TYPING_TARGETS) {
-           console.warn('[Security] typing fan-out ditolak (target >', MAX_TYPING_TARGETS, ') oleh', sanitizeForLog(userId));
-           return;
-         }
-         // [PASS-2 REG-2/N-02] Bukti peserta untuk PERCAKAPAN yang disebut
-         // payload, bukan union peer global. Filter lama selalu kosong di 1:1
-         // (tidak ada baris keanggotaan) sehingga indikator typing mati.
-         const allowedTypingTargets = new Set(
-           await filterConversationParticipants(
-             ctx.prisma as unknown as ConversationParticipantDb,
-             conversationId,
-             targetRecipients
-           ).catch(() => [] as string[])
-         );
-         for (const pId of targetRecipients) {
-             if (typeof pId === 'string' && pId !== userId && allowedTypingTargets.has(pId)) {
-               await ctx.sendJsonToUser(pId, TransportOpCode.PRESENCE, typingData);
-             }
-         }
-     }
-  }
 }
 
 // ===========================================================================
@@ -672,7 +167,7 @@ export async function handleKeySync(
   userId: string,
   deviceId: string,
   payload: { event: string, msgId: string, data: unknown },
-  msgIdFromRust?: string
+  _msgIdFromRust?: string
 ): Promise<void> {
    const { event, msgId, data } = payload;
 
@@ -1045,114 +540,6 @@ export async function handleKeySync(
              await emitEventToUser(ctx, targetId, 'message:deleted_remotely', { messageId, conversationId, deletedBy });
            }
          }
-         break;
-       }
-
-       case 'message:view_once_opened': {
-         const { messageId, conversationId, targetRecipient, deleteSecret } = data as { messageId: string, conversationId: string, targetRecipient?: string, deleteSecret?: string };
-         if (!messageId || !conversationId) return;
-         // [PASS-2 residual] `conversation.isGroup` menentukan apakah baris boleh
-         // dihapus: di grup baris harus bertahan untuk penerima lain.
-         const msg = await ctx.prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true, senderId: true, deleteSecret: true, isViewOnce: true, expiresAt: true, conversation: { select: { isGroup: true } } } });
-         if (!msg || msg.conversationId !== conversationId) return;
-         // [PASS-2 REG-1] Event ini HANYA untuk pesan view-once. Tanpa cek ini,
-         // "bukti peserta" di bawah akan mengizinkan peserta mana pun menghapus
-         // pesan biasa di percakapan yang sama.
-         if (msg.isViewOnce !== true) return;
-
-         // [AUDIT F-01] Otorisasi SEBELUM menghapus. Dulu `msg.conversationId
-         // !== conversationId` dianggap cukup padahal kedua nilai datang dari
-         // klien: siapa pun yang tahu id pesan/percakapan bisa menghapus pesan
-         // orang lain dari antrean store-and-forward dan memalsukan receipt.
-         //
-         // Bukti yang diterima (pola `message:unsend` di atas):
-         //  - pengirim: id pengirim ter-seal == userId, ATAU deleteSecret sah.
-         //  - penerima: peserta percakapan menurut bukti SERVER (keanggotaan /
-         //    receipt di percakapan ini / session key perangkatnya).
-         //
-         // [PASS-2 REG-1] Dulu syaratnya `targetRecipient` harus sama dengan
-         // userId pengirim event, padahal `web/src/components/Lightbox.tsx`
-         // mengirim `targetRecipient = message.senderId` — id lawan bicara —
-         // sehingga gate tidak pernah lolos: pesan view-once tidak dihapus dan
-         // `message:viewed` tidak terkirim.
-         const openedSenderId = await openSenderId(msg.senderId);
-         const isSender = openedSenderId === userId
-           || (typeof deleteSecret === 'string' && !!msg.deleteSecret && credentialTokenMatches(msg.deleteSecret, deleteSecret));
-
-         const participantDb = ctx.prisma as unknown as ConversationParticipantDb;
-         const isRecipient = !isSender
-           && await isConversationParticipant(participantDb, conversationId, userId).catch(() => false);
-
-         if (!isSender && !isRecipient) {
-           console.warn('[Security] Unauthorized view_once_opened oleh', sanitizeForLog(userId), 'untuk pesan', sanitizeForLog(messageId));
-           return;
-         }
-
-         // [AUDIT PASS 3 — N3-01 lanjutan] Bila pesan ini punya daftar penerima
-         // (baris baru), pembuka HARUS ada di daftar itu. Daftar ditulis saat
-         // kirim dari bukti peserta server, jadi keanggotaan yang dipalsukan
-         // (mis. baris `SessionKey` karangan sebelum gerbang N3-01 ada) tetap
-         // tidak bisa menghapus view-once orang lain. Pesan lama tanpa daftar →
-         // `null` → kembali ke bukti peserta seperti sebelumnya.
-         if (isRecipient) {
-           const addressed = await isAddressedViewOnceRecipient(
-             ctx.redisClient,
-             { messageId, conversationId, userId },
-           ).catch(() => null);
-           if (addressed === false) {
-             console.warn('[Security] view_once_opened oleh bukan penerima pesan', sanitizeForLog(messageId));
-             return;
-           }
-         }
-
-         // Notifikasi "viewed" hanya ke pengirim hasil bukti. Pesan 1:1 menyimpan
-         // `senderId: null` (sealed sender), jadi `targetRecipient` dari klien
-         // dipakai sebagai kandidat — tetapi hanya bila orang itu benar-benar
-         // peserta percakapan ini (bukan id sembarang).
-         if (isRecipient) {
-           const notifyCandidate = openedSenderId
-             ?? (typeof targetRecipient === 'string' ? targetRecipient : null);
-           if (notifyCandidate && notifyCandidate !== userId
-               && await isConversationParticipant(participantDb, conversationId, notifyCandidate).catch(() => false)) {
-             await emitEventToUser(ctx, notifyCandidate, 'message:viewed', { messageId, conversationId });
-           }
-         }
-         // [docs/44 C] Record the open in Redis, tagged with the per-conversation
-         // HMAC rather than a raw user id. This is also what lets the read path
-         // blank the content for this reader only (GET /api/messages/:conversationId).
-         //
-         // Only a group recipient is recorded: the sender is not in the recipient
-         // set, so a sender-triggered event (own message, or `deleteSecret`) would
-         // otherwise inflate the opened count and delete the row before every
-         // member read it. A 1:1 message deletes on this open anyway, so it needs
-         // no opened key at all.
-         const viewOnceState = isRecipient && msg.conversation?.isGroup === true
-           ? await markViewOnceOpened(ctx.redisClient, {
-             messageId,
-             conversationId,
-             userId,
-             expiresAt: msg.expiresAt,
-           }).catch(() => null)
-           : null;
-
-         // 1:1: exactly one recipient, so deleting the row on the first open is
-         // still correct and keeps "open once" true across reloads. Group: never
-         // delete on the first open — other members have not read it yet. Delete
-         // only when every recorded recipient has opened.
-         //
-         // A Redis failure is degradation, not data loss: the row stays until
-         // `expiresAt` and a reader may open it twice. Never delete on null.
-         if (msg.conversation?.isGroup !== true) {
-           await ctx.prisma.message.delete({ where: { id: messageId } }).catch(() => {});
-         } else if (viewOnceState?.allOpened) {
-           await ctx.prisma.message.delete({ where: { id: messageId } }).catch(() => {});
-           console.log('[ViewOnce] every recipient has opened; message row deleted:', sanitizeForLog(messageId));
-         }
-         incCounter(VIEW_ONCE_FINALIZE, {
-           result: msg.conversation?.isGroup !== true
-             ? 'direct'
-             : viewOnceState?.allOpened ? 'completed' : 'pending',
-         });
          break;
        }
 

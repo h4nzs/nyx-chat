@@ -70,12 +70,12 @@ describe('OUTGOING_OPCODE_MAP parity', () => {
     }
   });
 
-  it('CHAT_MESSAGE -> message:send', () => {
-    expect(OUTGOING_OPCODE_MAP[TransportOpCode.CHAT_MESSAGE]).toEqual({ kind: 'fixed', event: 'message:send' });
+  it('CHAT_MESSAGE is inbound-only after H (sends use REST + token)', () => {
+    expect(OUTGOING_OPCODE_MAP[TransportOpCode.CHAT_MESSAGE]).toEqual({ kind: 'noop' });
   });
 
-  it('PRESENCE -> presence:update', () => {
-    expect(OUTGOING_OPCODE_MAP[TransportOpCode.PRESENCE]).toEqual({ kind: 'fixed', event: 'presence:update' });
+  it('presence/typing are no longer transport opcodes', () => {
+    expect('PRESENCE' in TransportOpCode).toBe(false);
   });
 
   it('ACK -> message:ack_delivered', () => {
@@ -97,6 +97,7 @@ describe('OUTGOING_OPCODE_MAP parity', () => {
 
   it('opCode yang memang tidak punya padanan WSS tetap noop', () => {
     const noopOpcodes = [
+      TransportOpCode.CHAT_MESSAGE,
       TransportOpCode.CHAFF,
       TransportOpCode.KICK,
       TransportOpCode.HANDSHAKE,

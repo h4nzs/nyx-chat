@@ -29,7 +29,8 @@ import { useUserProfile } from '@hooks/useUserProfile';
 import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar';
 import { useEdgeSwipe } from '@hooks/useEdgeSwipe';
 // [docs/28 Tier 1.5 / D14] presence lazy (langganan per-kontak).
-import { usePresenceSubscription } from '@hooks/usePresenceSubscription';
+import { usePresenceChannel } from '@hooks/usePresenceChannel';
+import { sendConversationTyping } from '@lib/presenceChannel';
 import { useSettingsStore } from '@store/settings';
 import { getParticipantUserId } from '@nyx/shared';
 import type { MinimalProfile } from '@store/callStore';
@@ -160,9 +161,8 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
     conversation.isGroup ? conversation.decryptedMetadata?.avatarType : undefined,
   );
   const avatarUrl = conversation.isGroup ? groupAvatarUrl : peerProfile.avatarUrl;
-  // [docs/28 Tier 1.5 / D14] presence lazy: header chat meminta status peer-nya
-  // sendiri (1:1) alih-alih mengandalkan snapshot saat connect.
-  usePresenceSubscription(peerUser ? [peerUser.id] : []);
+  // Presence/typing are scoped to this conversation's membership token.
+  usePresenceChannel(conversation.id);
 
   const isOnline = peerUser ? onlineUsers.has(peerUser.id) : false;
   const isConvVerified = verifiedStatus[conversation.id] || false;
@@ -503,21 +503,17 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const handleTyping = useCallback(() => {
-    const conv = useConversationStore.getState().conversations.find(c => c.id === id);
-    const targetRecipients = conv?.participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
-    transportClient.sendEvent("typing:start", { conversationId: id, targetRecipients });
+    sendConversationTyping(id, true);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
-      transportClient.sendEvent("typing:stop", { conversationId: id, targetRecipients });
-    }, 3500); // 3.5s untuk memberi ruang bagi throttle 2s
-  }, [id, meId]);
+      sendConversationTyping(id, false);
+    }, 3500);
+  }, [id]);
 
   const handleSendMessage = (data: { content: string }) => {
     actions.sendMessage(data);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    const conv = useConversationStore.getState().conversations.find(c => c.id === id);
-    const targetRecipients = conv?.participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
-    transportClient.sendEvent("typing:stop", { conversationId: id, targetRecipients });
+    sendConversationTyping(id, false);
     setTimeout(scrollToBottom, 100);
   };
 

@@ -748,9 +748,6 @@ const AppContent = () => {
           if (user && useAuthStore.getState().hasRestoredKeys) {
             connectSocket();
           }
-        } else {
-          // Kalo socket-nya ternyata ga diputus sama OS, kita tembak event active manual
-          transportClient.sendEvent("user:active");
         }
 
         if (user) {
@@ -760,11 +757,6 @@ const AppContent = () => {
         }
       }
       else if (document.visibilityState === 'hidden') {
-        if (socket?.connected) {
-          // Kasih tau server kalau user lagi minimize app/pindah tab/kunci layar
-          transportClient.sendEvent("user:away");
-        }
-
         // --- AUTH LOCK (Cryptographic Wipe) ---
         // If the user has Privacy Cloak enabled, we also wipe the keys from RAM and sessionStorage.
         const { privacyCloak } = await import('./store/settings').then(m => m.useSettingsStore.getState());
