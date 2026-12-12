@@ -5,11 +5,11 @@ import { Router, Response, CookieOptions, Request } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { hashPassword, verifyPassword } from '../utils/password.js'
 import { ApiError } from '../utils/errors.js'
-import { newJti, refreshExpiryDate, signAccessToken, verifyJwt, signTransportTicket } from '../utils/jwt.js'
+import { newJti, refreshExpiryDate, signAccessToken, signRefreshToken, verifyTypedToken, signTransportTicket } from '../utils/jwt.js'
 import { z } from 'zod'
 import { zodValidate } from '../utils/validate.js'
 import { authCookieOptions, clearAuthCookies, isEphemeralGuestSubject, revokeFamily } from '../utils/sessionUtils.js'
-// [BUGFIX 2026-10-18] Klasifikasi replay rotasi refresh token (lihat util-nya).
+// [BUGFIX 2026-10-18] Refresh-token rotation replay classification (see the util).
 import {
   classifyRefreshReplay,
   loadLiveRefreshTip,
@@ -22,9 +22,9 @@ import { cfAwareClientIp } from '../utils/clientIp.js'
 import { env } from '../config.js'
 import { requireAuth } from '../middleware/auth.js'
 import { authLimiter, burnerLimiter } from '../middleware/rateLimiter.js'
-// [docs/35 Fase 4d] Baris user/device yang berubah membuat snapshot PIR basi;
-// tandai generasinya supaya job interval (3 menit) membangun ulang, bukan
-// menunggu cron harian 04:15.
+// [docs/35 Phase 4d] A changed user/device row makes the PIR snapshot stale;
+// mark its generation so the interval job (3 minutes) rebuilds it instead of
+// waiting for the daily 04:15 cron.
 import { markPirSnapshotDirty } from '../pir/dirty.js'
 import { getSodium } from '../lib/sodium.js'
 import { invalidateActiveDeviceCache } from '../utils/redisResilience.js'
@@ -38,8 +38,8 @@ import {
 } from '../utils/atRestSecrets.js'
 import { consumeRecoveryNonce } from '../utils/recoveryNonce.js'
 import { ensureUserShareId } from '../utils/userShareId.js'
-// [LINK 2026-10-18] State machine pairing perangkat lewat QR (token → pending →
-// approved → complete). Logikanya murni + bisa diuji tanpa Prisma/Redis.
+// [LINK 2026-10-18] Device pairing state machine over QR (token → pending →
+// approved → complete). The logic is pure and testable without Prisma/Redis.
 import {
   LINK_TOKEN_PATTERN,
   approvePendingLink,
@@ -53,25 +53,26 @@ import {
   type LinkingSealer,
   type LinkingStore,
 } from '../utils/deviceLinking.js'
-// [docs/40] Arsip riwayat: intent → preparing → ready (state ter-seal di Redis).
+// [docs/40] History archive: intent → preparing → ready (state sealed in Redis).
 import { hasHistoryIntent, markHistoryIntent, readHistoryState } from '../utils/linkHistory.js'
-// [docs/28 Tier 1.5 / D14] key Redis memakai tag, bukan userId asli (Redis = artefak setara dump).
-// [docs/28 Tier 4] identitas at-rest: key Redis tidak menyematkan userId asli.
+// [docs/28 Tier 1.5 / D14] Redis keys use a tag, not the raw userId (Redis = an artifact equivalent to a dump).
+// [docs/28 Tier 4] at-rest identity: Redis keys do not embed the raw userId.
 import { identityKey, identityTag } from '../utils/redisIdentity.js'
-// [docs/30 §30.12 WS-H] Guard burst registrasi (per sumber IP-hash & instalasi).
+// [docs/30 §30.12 WS-H] Registration burst guard (per IP-hash source & installation).
 import { enforceRegistrationBurst, mayWaiveAttestation } from '../utils/registrationGuard.js'
 import { isUsernameTombstoned, lockUsername } from '../utils/deletedAccount.js'
-// [AUDIT PASS 6 — N6-01] Rencana KICK device-scoped untuk `/logout`.
+// [AUDIT PASS 6 — N6-01] Device-scoped KICK plan for `/logout`.
 import { planDeviceLogoutKick } from '../utils/logoutKick.js'
 import { revokeConversationTokens } from '../utils/routingIdentity.js'
-// [docs/30 §30.12 WS-H] Attestation yang DITOLAK harus terlihat tanpa membaca log:
-// `root_not_trusted` = bundle root operator ketinggalan, `rejected`/`accepted` =
-// laju penolakan (ops/prometheus/alerts.yml grup `nyx-attestation`).
+// [docs/30 §30.12 WS-H] A REJECTED attestation must be visible without reading
+// logs: `root_not_trusted` = the operator root bundle is behind,
+// `rejected`/`accepted` = the rejection rate (ops/prometheus/alerts.yml,
+// `nyx-attestation` group).
 import { ATTESTATION_REGISTRATION, OHTTP_OPS, incCounter } from '../utils/metrics.js'
-// [docs/35 Fase 3] Token carriage OHTTP (umur 120 detik, scope allowlist).
+// [docs/35 Phase 3] OHTTP token carriage (120-second lifetime, allowlist scope).
 import { OHTTP_TOKEN_TTL_SEC, signOhttpToken } from '../utils/ohttpToken.js'
 import { isOhttpEnabled } from '../ohttp/config.js'
-// [docs/28 Tier 2 — B4] bucket metadata temporal (hari/15 menit).
+// [docs/28 Tier 2 — B4] temporal metadata buckets (day/15 minutes).
 import { dayBucket, deviceActivityBucket } from '../utils/temporalBucket.js'
 import { nanoid } from 'nanoid'
 import argon2 from 'argon2'
@@ -83,19 +84,19 @@ import {
   verifyAuthenticationResponse
 } from '@simplewebauthn/server'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
-// [docs/30 §30.5 WS-A] Jejak kunci identitas di log Key Transparency.
+// [docs/30 §30.5 WS-A] Identity key trail in the Key Transparency log.
 import {
   KT_KEY_VERSION_RECOVERY,
   KT_KEY_VERSION_REGISTRATION,
   publishKeyTransparencyEntry
 } from '../utils/keyTransparency.js'
-// [docs/30 §30.5 WS-A] Rotasi kunci identitas di jalur login → entri log KT.
+// [docs/30 §30.5 WS-A] Identity key rotation on the login path → KT log entries.
 import {
   identityKeysChanged,
   publishIdentityKeyChange
 } from '../utils/ktIdentityLog.js'
 import { searchOprfIndexForIdentifier } from '../utils/searchOprf.js'
-// [docs/30 §30.12 WS-H] Attestation perangkat untuk akun baru (gerbang sybil).
+// [docs/30 §30.12 WS-H] Device attestation for new accounts (sybil gate).
 import {
   attestationPolicyFromEnv,
   attestationReasonCode,
@@ -103,24 +104,24 @@ import {
   storeAttestationChallenge,
   verifyNewAccountAttestation
 } from '../utils/webauthnAttestation.js'
-// [2026-10-18] Normalisasi credential ID WebAuthn (Buffer → Base64URLString).
+// [2026-10-18] Normalize WebAuthn credential IDs (Buffer → Base64URLString).
 import { parseCredentialTransports, toBase64UrlCredentialId } from '../utils/webauthnCredentials.js'
 import { Buffer } from 'buffer'
 import { redisClient } from '../lib/redis.js'
-// ✅ FIX: Import tipe JWT Payload dari shared
+// ✅ FIX: import the JWT Payload type from shared
 import { TransportOpCode, ML_DSA_65_PUBLIC_KEY_BYTES, PQ_V2_DOMAINS } from '@nyx/shared'
 import { verifyMlDsaSignature } from '../utils/mlDsa.js'
-// [LINK] Notifikasi permintaan tautan ke perangkat lama (relay yang sama dengan
-// semua event KEY_SYNC lain — WSS maupun WebTransport).
+// [LINK] Link-request notification to the old device (the same relay as every
+// other KEY_SYNC event — WSS and WebTransport alike).
 import { sendJsonToUser } from '../network/redisBridge.js'
 
 /**
- * [docs/28 Tier 0 — D7] Fingerprint perangkat = identifier ber-entropi rendah
- * (UA + language + timezone + screen + hardware), jadi hash mentahnya bisa
- * dienumerasi dari dump. Index dengan HMAC(pepper): nilai tetap deterministik
- * untuk binding percobaan login, tapi dump DB tidak memuat sidik jari mentah.
- * Catatan: baris lama (raw) tidak akan cocok lagi sekali — user cukup login
- * sekali untuk me-rebind nilai ter-index.
+ * [docs/28 Tier 0 — D7] A device fingerprint is a low-entropy identifier
+ * (UA + language + timezone + screen + hardware), so its raw hash can be
+ * enumerated from a dump. Index it with HMAC(pepper): the value stays
+ * deterministic for binding login attempts, but the DB dump does not carry the
+ * raw fingerprint. Note: old (raw) rows will not match once — a user just has
+ * to log in once to rebind the indexed value.
  */
 function indexDeviceFingerprint(raw?: string | string[]): string | undefined {
   const value = typeof raw === 'string' ? raw.trim() : '';
@@ -154,16 +155,16 @@ router.get('/transport-ticket', requireAuth, (req, res) => {
 });
 
 const rpName = 'NYX'
-// [AUDIT self-host passkeys] RP ID/origin berasal dari konfigurasi deployment,
-// bukan domain resmi yang di-hardcode. Self-host di domain lain tetap bisa
-// memakai passkey; validasi boot ada di `utils/webauthnConfig.ts`.
+// [AUDIT self-host passkeys] RP ID/origin come from deployment configuration,
+// not a hardcoded official domain. A self-host on another domain can still use
+// passkeys; boot validation lives in `utils/webauthnConfig.ts`.
 const rpID = env.webauthnRpID
 const expectedOrigin = env.webauthnOrigins
 
 function setAuthCookies (res: Response, { access, refresh }: { access: string; refresh: string }) {
-  // [OPS 2026-10-25] Opsi (termasuk `domain` dari COOKIE_DOMAIN) dipakai bersama
-  // `clearAuthCookies` supaya cookie tidak “set di satu domain, hapus di domain
-  // lain”. Lihat utils/sessionUtils.ts.
+  // [OPS 2026-10-25] Options (including `domain` from COOKIE_DOMAIN) are shared
+  // with `clearAuthCookies` so a cookie is not “set on one domain, cleared on
+  // another”. See utils/sessionUtils.ts.
   const cookieOptions: CookieOptions = authCookieOptions()
   res.cookie('at', access, { ...cookieOptions, maxAge: 1000 * 60 * 15 })
   res.cookie('rt', refresh, { ...cookieOptions, maxAge: 1000 * 60 * 60 * 24 * 30 })
@@ -173,21 +174,23 @@ async function issueTokens (user: { id: string, role?: string }, deviceId: strin
   const accessJti = newJti()
   const access = signAccessToken({ id: user.id, role: user.role, deviceId, jti: accessJti })
   const refreshJti = newJti()
-  const refresh = signAccessToken({ sub: user.id, jti: refreshJti, deviceId }, { expiresIn: '30d' })
+  const refresh = signRefreshToken({ sub: user.id, jti: refreshJti, deviceId })
 
-  // [docs/28 Tier 0 — D5] ipAddress & userAgent TIDAK lagi dipersist: hash IP
-  // tanpa kunci (8 byte) = enumerable (IPv4 2^32) dan userAgent plaintext = sidik
-  // jari perangkat/browser. Daftar sesi memakai Device.name + flag isCurrent.
+  // [docs/28 Tier 0 — D5] ipAddress & userAgent are NO LONGER persisted: an
+  // unkeyed IP hash (8 bytes) is enumerable (IPv4 2^32) and a plaintext
+  // userAgent is a device/browser fingerprint. The session list uses
+  // Device.name + the isCurrent flag.
 
   // GUEST users (Burner Chat) are ephemeral and don't exist in the User/Device tables.
   // We skip DB persistence for their refresh tokens to avoid FK constraint violations.
-  // Sama untuk deviceId kosong (recovery flow: login tanpa kunci lokal) — refresh token
-  // tidak dipersist karena tidak ada device yang valid (FK RefreshToken_deviceId_fkey).
+  // Same for an empty deviceId (recovery flow: login without local keys) —
+  // the refresh token is not persisted because there is no valid device
+  // (FK RefreshToken_deviceId_fkey).
   if (user.role !== 'GUEST' && deviceId) {
     // Enforce "One User, One Active Device": Revoke all existing sessions for this user.
-    // [2026-10-29] Dulu ada bypass 15 menit (`is_migrating`) untuk transfer vault
-    // lewat QR; alur itu dihapus, jadi tidak boleh ada lagi jalur yang membuat
-    // dua device sah bersamaan.
+    // [2026-10-29] There used to be a 15-minute bypass (`is_migrating`) for
+    // transferring a vault over QR; that flow is deleted, so no path may create
+    // two legitimate devices at once anymore.
     await prisma.refreshToken.deleteMany({
         where: {
             device: { userId: user.id }
@@ -202,13 +205,16 @@ async function issueTokens (user: { id: string, role?: string }, deviceId: strin
     })
 
     // Store active device in Redis for instant WebTransport validation (Lapis 1 Security)
-    // [ROBUSTNESS] Bila deviceId BERUBAH (login di perangkat baru / setelah
-    // logout), kirim sinyal invalidasi agar cache lokal 60s di SEMUA instance
-    // dibuang — tanpa itu device baru yang sah diblokir ≤60s oleh cache yang
-    // masih menyimpan deviceId lama. Device sama (refresh) tidak perlu sinyal.
+    // [ROBUSTNESS] When deviceId CHANGES (login on a new device / after
+    // logout), send an invalidation signal so the 60s local cache on EVERY
+    // instance is dropped — without it a legitimate new device is blocked for
+    // up to 60s by a cache that still holds the old deviceId. The same device
+    // (refresh) needs no signal.
+    let deviceChanged = true;
     try {
       const activeDeviceKey = identityKey('active_device', user.id);
       const prevDevice = await redisClient.get(activeDeviceKey);
+      deviceChanged = prevDevice !== deviceId;
       if (prevDevice !== deviceId) {
         await redisClient.setEx(activeDeviceKey, 86400 * 30, deviceId); // 30 days
         await invalidateActiveDeviceCache(user.id, redisClient);
@@ -219,9 +225,22 @@ async function issueTokens (user: { id: string, role?: string }, deviceId: strin
       console.error('[Redis] Failed to set active device cache:', redisErr);
     }
 
-    // [docs/28 Tier 2 — B4] Aktivitas user dipotong ke HARI; tulis hanya saat
-    // hari berganti (updateMany = no-op bila sudah hari ini) supaya tidak ada
-    // write tiap refresh. `lastActiveDay` menggantikan presisi `lastActiveAt`.
+    // [audit] A new device REPLACES the old one. Deleting the old refresh tokens
+    // is not enough: message routes authorize with per-conversation tokens that
+    // carry no JWT, so the replaced device would keep reading and sending. Bump
+    // the epochs here too (`DELETE /api/sessions/:jti` does the same); the new
+    // device re-syncs its own tokens after login.
+    if (deviceChanged) {
+      await revokeConversationTokens(prisma, user.id).catch((e: unknown) => {
+        console.error('[Auth] failed to bump conversation token epochs on new device:', e);
+        return 0;
+      });
+    }
+
+    // [docs/28 Tier 2 — B4] User activity is truncated to a DAY; write only when
+    // the day changes (updateMany = no-op if it is already today) so there is no
+    // write on every refresh. `lastActiveDay` replaces the precision of
+    // `lastActiveAt`.
     try {
       await prisma.user.updateMany({
         where: { id: user.id, lastActiveDay: { lt: dayBucket() } },
@@ -284,19 +303,33 @@ const isValidBase64Url = (str: string, expectedBytes?: number) => {
 const validateKey = (expectedBytes?: number) => z.string().refine(val => isValidBase64Url(val, expectedBytes), { message: `Invalid key format or length (expected ${expectedBytes || 'valid base64url'})` });
 
 /**
- * [docs/30 §30.12 WS-H] Opsi attestation untuk pendaftaran akun baru.
+ * [audit F-05] Fixed Argon2 hash for the "no such account" path.
  *
- * Publik (belum ada akun) dan dibatasi `authLimiter`. Attestation diminta
- * `direct` supaya statement attestation benar-benar dikirim, dan challenge-nya
- * disimpan sekali-pakai di Redis (`attestation:chal:*`, TTL 10 menit) — bukti
- * tidak bisa diputar ulang untuk membuat akun kedua.
+ * Without it `/login` answers before hashing when the username is unknown, so
+ * response time separates "no such account" from "wrong password" and confirms
+ * a guessed identifier. The dummy is generated once per process with the same
+ * parameters as a real hash.
+ */
+let dummyPasswordHash: Promise<string> | null = null;
+function getDummyPasswordHash (): Promise<string> {
+  dummyPasswordHash ??= hashPassword(crypto.randomBytes(32).toString('hex'));
+  return dummyPasswordHash;
+}
+
+/**
+ * [docs/30 §30.12 WS-H] Attestation options for new-account registration.
+ *
+ * Public (no account yet) and bounded by `authLimiter`. Attestation is requested
+ * as `direct` so the attestation statement is actually sent, and the challenge
+ * is stored one-time in Redis (`attestation:chal:*`, 10-minute TTL) — the proof
+ * cannot be replayed to create a second account.
  */
 router.post('/register/attestation-options', authLimiter, async (_req, res, next) => {
   try {
     const options = await generateRegistrationOptions({
       rpName,
       rpID,
-      // Belum ada akun: user id acak (tidak menautkan ke usernameHash apa pun).
+      // No account yet: a random user id (not linked to any usernameHash).
       userID: crypto.randomBytes(32),
       userName: `nyx-new-account-${crypto.randomBytes(4).toString('hex')}`,
       attestationType: 'direct',
@@ -323,15 +356,16 @@ router.post('/register', authLimiter, zodValidate({
     encryptedPrivateKeys: z.string().optional(),
     deviceName: z.string().optional(),
     turnstileToken: z.string().optional(),
-    // [docs/30 §30.12 WS-H] Bukti attestation (diminta hanya bila gerbang menyala).
+    // [docs/30 §30.12 WS-H] Attestation proof (requested only when the gate is on).
     attestation: z.object({
       challenge: z.string().min(1).max(256),
       response: z.unknown()
     }).optional(),
-    // Perangkat tanpa authenticator sama sekali (desktop Linux tanpa security
-    // key) tidak bisa *membuktikan* ketiadaan itu; klien hanya menyatakannya,
-    // dan server menerimanya HANYA bila operator menyalakan
-    // ABUSE_ATTESTATION_ALLOW_UNATTESTED. Akun yang lahir begini isVerified=false.
+    // A device with no authenticator at all (Linux desktop without a security
+    // key) cannot *prove* that absence; the client only declares it, and the
+    // server accepts it ONLY when the operator enables
+    // ABUSE_ATTESTATION_ALLOW_UNATTESTED. Accounts born this way are
+    // isVerified=false.
     attestationUnavailable: z.boolean().optional()
   })
 }),
@@ -342,20 +376,22 @@ async (req, res, next) => {
     const isHuman = await verifyTurnstileToken(turnstileToken || '')
     if (!isHuman) throw new ApiError(400, 'Bot detected. Please try again or reload page.')
 
-    // [docs/28 Tier 0 — D6] Blind index disimpan TER-PEPPER (HMAC dari nilai
-    // Argon2id klien): parameternya publik & salt-nya statis, jadi hash mentah
-    // bisa dibangunkan rainbow table global. Dalam dump, tanpa pepper tidak ada
-    // yang bisa dibalik. Kandidat kedua (nilai kiriman apa adanya) melayani
-    // echo: klien bisa mengirim `usernameHash` ter-pepper yang dikembalikan
-    // server (link berbagi profil) — lihat identifierLookupCandidates().
+    // [docs/28 Tier 0 — D6] The blind index is stored PEPPERED (HMAC of the
+    // client's Argon2id value): its parameters are public and the salt is static,
+    // so the raw hash can be attacked with a global rainbow table. In a dump,
+    // without the pepper nothing can be reversed. The second candidate (the
+    // submitted value as-is) serves echo: the client can send back the peppered
+    // `usernameHash` the server returned (profile share link) — see
+    // identifierLookupCandidates().
     const existingUser = await prisma.user.findFirst({
       where: { usernameHash: { in: identifierLookupCandidates(usernameHash) } },
       select: { id: true }
     })
     if (existingUser) throw new ApiError(409, 'Username already taken (Hash Collision).')
 
-    // [docs/44 E] Username yang baru dihapus masih direservasi. Hanya blind
-    // index ter-pepper yang disimpan; respons tidak menyebut siapa pemilik lama.
+    // [docs/44 E] A recently deleted username is still reserved. Only the
+    // peppered blind index is stored; the response does not say who the previous
+    // owner was.
     if (await isUsernameTombstoned(prisma, pepperedIdentifier(usernameHash))) {
       throw new ApiError(409, 'USERNAME_RECENTLY_DELETED')
     }
@@ -366,15 +402,15 @@ async (req, res, next) => {
     const _iid = req.headers['x-nyx-installation-id'];
     const installationId = typeof _iid === 'string' ? _iid : undefined;
 
-    // [docs/30 §30.12 WS-H] Batasi pendaftaran massal per sumber (IP ter-HMAC,
-    // bukan IP mentah), per instalasi, dan per jaringan (ASN dari tabel lokal).
-    // No-op kecuali ABUSE_REGISTRATION_GUARD=on, sehingga jalan keluar/rollback
-    // tidak butuh deploy logika baru.
+    // [docs/30 §30.12 WS-H] Cap bulk registration per source (HMAC'd IP, not a
+    // raw IP), per installation, and per network (ASN from the local table).
+    // No-op unless ABUSE_REGISTRATION_GUARD=on, so the escape hatch/rollback
+    // needs no new logic deploy.
     const burst = await enforceRegistrationBurst({ ip: cfAwareClientIp(req), installationId });
 
-    // [docs/30 §30.12 WS-H langkah 2] Gerbang attestation perangkat: diwajibkan
-    // oleh env (semua akun baru) ATAU oleh heuristik burst sybil per-ASN.
-    // Diverifikasi SEBELUM akun dibuat — kegagalan tidak meninggalkan baris User.
+    // [docs/30 §30.12 WS-H step 2] Device attestation gate: required by env (all
+    // new accounts) OR by the per-ASN sybil burst heuristic. Verified BEFORE the
+    // account is created — a failure leaves no User row.
     const attestationRequired = process.env.ABUSE_REQUIRE_ATTESTATION === 'on' || burst.requireAttestation;
     const attestationWaivable = mayWaiveAttestation(process.env, {
       requestedByBurst: burst.requireAttestation
@@ -392,20 +428,20 @@ async (req, res, next) => {
       const proof = req.body.attestation as { challenge: string; response: unknown } | undefined;
       if (!proof) {
         if (attestationWaivable && req.body.attestationUnavailable === true) {
-          // Perangkat tanpa authenticator sama sekali (desktop Linux tanpa
-          // platform authenticator maupun security key). Tidak ada bukti yang
-          // bisa dikirim — klien menyatakannya, server menerima HANYA karena
-          // operator menyalakan ABUSE_ATTESTATION_ALLOW_UNATTESTED. Akun lahir
-          // dengan isVerified=false, jadi sandbox (upload, pencarian luas)
-          // tetap tertutup; metrik membuat populasi ini terlihat.
+          // A device with no authenticator at all (Linux desktop without a
+          // platform authenticator or security key). There is no proof to send —
+          // the client declares it, and the server accepts it ONLY because the
+          // operator enabled ABUSE_ATTESTATION_ALLOW_UNATTESTED. The account is
+          // born with isVerified=false, so the sandbox (upload, broad search)
+          // stays closed; metrics make this population visible.
           incCounter(ATTESTATION_REGISTRATION, { result: 'unattested', reason: 'no_authenticator' });
           console.warn(
-            '[WS-H] Akun baru dibuat TANPA attestation: perangkat tanpa authenticator (ABUSE_ATTESTATION_ALLOW_UNATTESTED=on). isVerified=false.'
+            '[WS-H] New account created WITHOUT attestation: device has no authenticator (ABUSE_ATTESTATION_ALLOW_UNATTESTED=on). isVerified=false.'
           );
         } else {
-          // Bukan kegagalan keamanan: perangkat/klien belum menjalankan upacara
-          // WebAuthn (mis. tanpa authenticator platform). Tetap dihitung — lonjakan
-          // di sini berarti kebijakan tidak terpenuhi di sisi klien.
+          // Not a security failure: the device/client has not run the WebAuthn
+          // ceremony yet (e.g. no platform authenticator). Still counted — a
+          // spike here means the policy is unmet on the client side.
           incCounter(ATTESTATION_REGISTRATION, { result: 'missing', reason: 'none' });
           throw new ApiError(428, 'ATTESTATION_REQUIRED');
         }
@@ -426,25 +462,26 @@ async (req, res, next) => {
             policy: attestationPolicyFromEnv()
           });
         } catch (verifyErr) {
-          // Respons tidak sah menurut pustaka (struktur/tanda tangan) → tolak, jangan 500.
-          console.warn('[WS-H] Attestation akun baru tidak sah:', verifyErr);
+          // Response invalid per the library (structure/signature) → reject, do not 500.
+          console.warn('[WS-H] New-account attestation is invalid:', verifyErr);
           incCounter(ATTESTATION_REGISTRATION, { result: 'malformed', reason: 'none' });
           throw new ApiError(403, 'ATTESTATION_INVALID');
         }
 
         if (!verification.verified || !verification.credentialId || !verification.credentialPublicKey) {
-          // Penolakan KEBIJAKAN: kripto sah, tapi buktinya tidak memenuhi kriteria
-          // perangkat. Alasannya dipetakan ke kode pendek (`root_not_trusted`, …)
-          // supaya kedua aturan alert attestation bisa membedakannya.
+          // POLICY rejection: cryptography is valid, but the proof does not meet
+          // the device criteria. The reason is mapped to a short code
+          // (`root_not_trusted`, …) so both attestation alert rules can tell them
+          // apart.
           //
-          // Metadata ini ikut dicatat karena `NOT_HARDWARE_ATTESTATION` punya dua
-          // penyebab yang butuh tindakan BERBEDA: browser yang tidak meneruskan
-          // attestation sama sekali (Firefox Android) vs passkey tersinkron milik
-          // Google/Apple Password Manager, yang memang tidak membawa bukti
-          // perangkat dan ditandai `multiDevice`. Tanpa AAGUID + jenis kredensial,
-          // operator hanya melihat "perangkat tidak bisa" tanpa tahu apakah yang
-          // perlu diganti browser atau memang kebijakannya tidak cocok.
-          console.warn('[WS-H] Attestation akun baru ditolak:', {
+          // This metadata is recorded because `NOT_HARDWARE_ATTESTATION` has two
+          // causes that need DIFFERENT action: a browser that does not forward
+          // attestation at all (Firefox Android) vs a synced passkey owned by
+          // Google/Apple Password Manager, which carries no device proof and is
+          // marked `multiDevice`. Without the AAGUID + credential type the
+          // operator only sees "device cannot" without knowing whether to change
+          // the browser or whether the policy does not fit.
+          console.warn('[WS-H] New-account attestation rejected:', {
             reason: verification.reason ?? 'UNKNOWN',
             tier: verification.tier,
             aaguid: verification.aaguid ?? 'none',
@@ -482,20 +519,20 @@ async (req, res, next) => {
       return tx.user.create({
         data: {
           usernameHash: pepperedIdentifier(usernameHash),
-          // [docs/35 Fase 4a] Index OPRF untuk pencarian; NULL bila gate mati.
+          // [docs/35 Phase 4a] OPRF index for search; NULL when the gate is off.
           oprfIndex: searchOprfIndexForIdentifier(usernameHash),
-          // [docs/28 §R5] ID publik terpisah dari blind index.
+          // [docs/28 §R5] Public ID separate from the blind index.
           shareId: generateShareId(),
           passwordHash,
-          // [docs/28 Tier 2 — B4] hari pendaftaran (bucket harian), bukan detik.
+          // [docs/28 Tier 2 — B4] registration day (daily bucket), not a second.
           lastActiveDay: dayBucket(),
           encryptedProfile,
-          // [WS-H] Hanya attestation ber-tier `hardware` yang menandai akun
-          // terverifikasi. Bila operator menyalakan `ABUSE_ATTESTATION_ALLOW_NONE`
-          // (passkey tersinkron Google/Apple — `fmt: none`, `multiDevice`) akun
-          // tetap dibuat, tapi `isVerified` dibiarkan false: tidak ada bukti
-          // perangkat yang bisa diklaim, dan upload/aksi yang butuh verifikasi
-          // tidak boleh terbuka hanya karena upacara WebAuthn selesai.
+          // [WS-H] Only `hardware`-tier attestation marks the account verified.
+          // When the operator enables `ABUSE_ATTESTATION_ALLOW_NONE` (a synced
+          // Google/Apple passkey — `fmt: none`, `multiDevice`) the account is
+          // still created, but `isVerified` stays false: no device proof can be
+          // claimed, and uploads/actions that need verification must not open
+          // just because the WebAuthn ceremony completed.
           isVerified: attestedCredential?.tier === 'hardware',
           authenticators: attestedCredential
             ? {
@@ -516,7 +553,7 @@ async (req, res, next) => {
               pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
               signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
               encryptedPrivateKey: encryptedPrivateKeys ? Buffer.from(encryptedPrivateKeys, 'utf8') : null,
-              // [docs/28 Tier 1.5] label & anchor perangkat tidak pernah plaintext.
+              // [docs/28 Tier 1.5] device label & anchor are never plaintext.
               nameSealed: await sealAtRest(deviceName || 'Primary Device'),
               fingerprint: fingerprint || null,
               installationTag: installationId ? deviceInstallationTag(installationId) : null
@@ -533,13 +570,13 @@ async (req, res, next) => {
     if (!device) throw new ApiError(500, 'Registration succeeded but device was not created.')
     const deviceId = device.id
 
-    // User baru harus bisa dicari setelah snapshot berikutnya (≤ 3 menit).
+    // A new user must be searchable after the next snapshot (≤ 3 minutes).
     void markPirSnapshotDirty('register')
 
-    // [docs/30 §30.5 WS-A] Catat kunci publik di log KT (no-op tanpa KT_V2_SERVER_URL).
-    // Fire-and-forget: latensi registrasi tidak bergantung pada log; kegagalan
-    // terlihat sebagai metrik `nyx_kt_writes_total{result="error"}` + log
-    // (search key ter-hash, tanpa identitas).
+    // [docs/30 §30.5 WS-A] Record the public keys in the KT log (no-op without
+    // KT_V2_SERVER_URL). Fire-and-forget: registration latency does not depend on
+    // the log; a failure shows as the `nyx_kt_writes_total{result="error"}` metric
+    // + log (hashed search key, no identity).
     void publishKeyTransparencyEntry({
       usernameHash,
       pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
@@ -556,7 +593,7 @@ async (req, res, next) => {
       accessToken: tokens.access,
       deviceId,
       needVerification: false,
-      // Tier attestation yang diterima (`hardware`/`self`), null bila gerbang mati.
+      // The accepted attestation tier (`hardware`/`self`), null when the gate is off.
       attestationTier: attestedCredential?.tier ?? null
     })
   } catch (e: unknown) {
@@ -592,25 +629,29 @@ router.post('/login', authLimiter, zodValidate({
       }
     })
 
-    if (!user) throw new ApiError(401, 'Invalid credentials')
+    if (!user) {
+      // Spend the same Argon2 work as a real verification before answering.
+      await verifyPassword(password, await getDummyPasswordHash()).catch(() => false);
+      throw new ApiError(401, 'Invalid credentials')
+    }
     if (user.bannedAt) return res.status(403).json({ error: 'ACCESS DENIED: Your account has been suspended.', reason: user.banReason })
 
     const ok = await verifyPassword(password, user.passwordHash)
     if (!ok) throw new ApiError(401, 'Invalid credentials')
 
-    // [docs/35 Fase 4a] Segarkan index OPRF saat login. Login adalah satu-satunya
-    // tempat server menerima hash Argon2 mentah, jadi bila seed OPRF/pepper
-    // berubah, ini kesempatan memperbaiki baris lama (bukan hanya NULL).
-    // Kegagalan tidak boleh menggagalkan login.
+    // [docs/35 Phase 4a] Refresh the OPRF index on login. Login is the only
+    // place the server receives the raw Argon2 hash, so if the OPRF seed/pepper
+    // changed, this is the chance to repair old rows (not just NULL). A failure
+    // must not fail the login.
     const oprfIndex = searchOprfIndexForIdentifier(usernameHash);
     if (oprfIndex && oprfIndex !== user.oprfIndex) {
       try {
         await prisma.user.update({ where: { id: user.id }, data: { oprfIndex } });
-        console.info('[OPRF] oprfIndex disegarkan saat login');
-        // Index berubah = record PIR lama tidak lagi cocok dengan query klien.
+        console.info('[OPRF] oprfIndex refreshed on login');
+        // The index changed = old PIR records no longer match the client query.
         void markPirSnapshotDirty('login-oprf-index')
       } catch (error) {
-        console.warn('[OPRF] gagal menyegarkan oprfIndex saat login:', error);
+        console.warn('[OPRF] failed to refresh oprfIndex on login:', error);
       }
     }
 
@@ -636,9 +677,9 @@ router.post('/login', authLimiter, zodValidate({
         });
       }
       
-      // [docs/30 §30.5 WS-A] Material identitas SEBELUM update — dasar keputusan
-      // "kunci benar-benar berubah": login normal mengirim kunci yang SAMA, jadi
-      // hanya regenerasi kunci lokal yang menghasilkan entri log.
+      // [docs/30 §30.5 WS-A] Identity material BEFORE the update — the basis for
+      // the "the key really changed" decision: a normal login sends the SAME
+      // key, so only a local key regeneration produces a log entry.
       const previousIdentity = device
         ? { pqPublicKey: device.pqPublicKey, signingKeyV2: device.signingKeyV2 }
         : null;
@@ -674,16 +715,17 @@ router.post('/login', authLimiter, zodValidate({
       activeDeviceId = device.id;
       activeEncryptedPrivateKey = device.encryptedPrivateKey ? Buffer.from(device.encryptedPrivateKey).toString('utf8') : '';
 
-      // [docs/30 §30.5 WS-A] Kunci identitas yang berubah di jalur login WAJIB
-      // terlihat di log. Kepemilikan identifier di sini terbukti oleh login itu
-      // sendiri: `usernameHash` dari body dipakai `identifierLookupCandidates`
-      // untuk menemukan akun ini, dan password sudah diverifikasi di atas.
+      // [docs/30 §30.5 WS-A] Identity keys that change on the login path MUST be
+      // visible in the log. Ownership of the identifier is proven here by the
+      // login itself: `usernameHash` from the body is used by
+      // `identifierLookupCandidates` to find this account, and the password was
+      // verified above.
       identityChanged = identityKeysChanged(previousIdentity, {
         pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
         signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
       });
-      // Perangkat baru (belum ada barisnya) atau kunci identitas yang berubah
-      // mengubah record PIR (snapshot memakai device terakhir).
+      // A new device (no row yet) or changed identity keys change the PIR record
+      // (the snapshot uses the last device).
       if (!previousIdentity || identityChanged) {
         void markPirSnapshotDirty('login-device')
       }
@@ -704,8 +746,9 @@ router.post('/login', authLimiter, zodValidate({
           // SECURITY CHECK: If device exists but fingerprint MISMATCHES, 
           // it means the browser data (LocalStorage) was cloned to a different hardware.
           if (device && device.fingerprint && fingerprint && device.fingerprint !== fingerprint) {
-              // Toleransi: Jika anchor instalasi masih cocok, kita izinkan update fingerprint
-              // [docs/28 Tier 1.5] kolom menyimpan TAG → bandingkan nilai ter-tag.
+              // Tolerance: when the installation anchor still matches, allow a
+              // fingerprint update. [docs/28 Tier 1.5] the column stores a TAG →
+              // compare the tagged value.
               if (device.installationTag && installationId && device.installationTag === deviceInstallationTag(installationId)) {
                   await prisma.device.update({
                       where: { id: device.id },
@@ -762,25 +805,26 @@ router.post('/login', authLimiter, zodValidate({
 })
 
 /**
- * Endpoint khusus untuk memberikan JWT sementara kepada Guest (Burner Chat).
- * Tanpa password, tanpa registrasi permanen.
+ * Endpoint that issues a temporary JWT to a Guest (Burner Chat).
+ * No password, no permanent registration.
  */
-// [AUDIT 2026-10-24] Guest = identitas baru + bucket rate limit baru, jadi
-// pembuatannya harus dibatasi per IP (lihat `burnerLimiter`).
+// [AUDIT 2026-10-24] A guest = a new identity + a new rate-limit bucket, so
+// creation must be capped per IP (see `burnerLimiter`).
 router.post('/burner', burnerLimiter, async (req, res, next) => {
   try {
-    // [AUDIT PASS 6 — N6-02] Id guest = `sub` JWT sekaligus kunci routing relay,
-    // dan guest sengaja tidak punya baris User/Device (tidak ada uniqueness check
-    // di DB). Dulu hanya 8 karakter hex (32 bit): pada ~10.000 guest peluang
-    // tabrakan sudah ~1,2% (50% di ~77.000), dan dua guest ber-id sama berbagi
-    // kanal relay (isi tetap E2EE, tetapi metadata/alamat bocor). Pakai UUID
-    // penuh — `burnerLimiter` sudah membatasi pembuatan, jadi panjang bukan biaya.
+    // [AUDIT PASS 6 — N6-02] The guest id is the JWT `sub` and the relay routing
+    // key, and a guest deliberately has no User/Device row (no DB uniqueness
+    // check). It used to be only 8 hex chars (32 bits): at ~10,000 guests the
+    // collision chance was already ~1.2% (50% at ~77,000), and two guests with
+    // the same id shared a relay channel (content stays E2EE, but
+    // metadata/addressing leaks). Use a full UUID — `burnerLimiter` already caps
+    // creation, so length is not the cost.
     const guestId = `guest_${crypto.randomUUID()}`;
-    // [AUDIT PASS 6 — N6-02] id perangkat guest: UUID penuh, alasan sama dengan
-    // `guestId` di atas (id ini juga dipakai sebagai `device_id` relay).
+    // [AUDIT PASS 6 — N6-02] guest device id: full UUID, same reason as
+    // `guestId` above (this id is also used as the relay `device_id`).
     const guestDeviceId = `burner_${crypto.randomUUID()}`;
     
-    // Kita berikan token dengan role GUEST
+    // Issue the token with role GUEST
     const tokens = await issueTokens({ id: guestId, role: 'GUEST' }, guestDeviceId, req);
     setAuthCookies(res, tokens);
     
@@ -800,7 +844,7 @@ router.post('/refresh', async (req, res, next) => {
   try {
     const token = req.cookies?.rt
     if (!token) throw new ApiError(401, 'No refresh token')
-    const payload = verifyJwt(token) as { jti?: string; sub?: string; deviceId?: string } | string | null;
+    const payload = verifyTypedToken(token, ['refresh'])
     if (typeof payload === 'string' || !payload?.jti || !payload?.sub || !payload?.deviceId) {
       clearAuthCookies(res)
       throw new ApiError(401, 'Invalid refresh token')
@@ -808,10 +852,11 @@ router.post('/refresh', async (req, res, next) => {
 
     let basis = await prisma.refreshToken.findUnique({ where: { jti: payload.jti } })
     if (!basis) {
-      // [BURNER GUEST] Refresh token guest memang TIDAK pernah dipersist (lihat
-      // issueTokens) → "tidak ditemukan" di sini normal untuk halaman /drop.
-      // JANGAN clear cookie: `at` masih sah dan `GET /api/auth/transport-ticket`
-      // butuh cookie itu, kalau dibersihkan uplink burner tidak pernah naik.
+      // [BURNER GUEST] A guest refresh token is indeed NEVER persisted (see
+      // issueTokens) → "not found" here is normal for the /drop page.
+      // Do NOT clear the cookie: `at` is still valid and
+      // `GET /api/auth/transport-ticket` needs that cookie; clearing it means the
+      // burner uplink never comes up.
       if (isEphemeralGuestSubject(payload.sub)) {
         throw new ApiError(401, 'Guest sessions are ephemeral and cannot be refreshed.');
       }
@@ -829,19 +874,21 @@ router.post('/refresh', async (req, res, next) => {
     // SAME httpOnly `rt` cookie at the same instant. We must NOT brick the whole
     // session family for the benign case.
     if (basis.revokedAt || basis.replacedById) {
-      // [BUGFIX 2026-10-18] Dulu: toleransi 5 detik berbasis `now - newest.createdAt`.
-      // Retry klien yang wajar (timeout request 30 s + backoff, tab di-freeze)
-      // melewati jendela itu → family di-revoke → `force_logout` ke SEMUA device
-      // → user ter-logout sendiri dengan `/login?reason=revoked`.
-      // Sekarang keputusan diambil helper murni (utils/refreshReplay.ts):
-      //   session_ended → family sudah mati, 401 biasa tanpa alarm/broadcast;
-      //   benign        → penerus langsung & dalam jendela toleransi;
-      //   reuse         → benar-benar token lama di luar rantai → revoke.
-      // [AUDIT P17-01] Tip = token yang masih hidup (`revokedAt: null`).
-      // Filter `replacedById: null` yang dulu ada di sini salah: token hasil
-      // rotasi selalu menyimpan pendahulunya di kolom itu, jadi query itu hanya
-      // menemukan token pertama (sudah revoked) atau tidak sama sekali —
-      // klasifikasi `benign` tidak pernah tercapai dan retry normal dianggap
+      // [BUGFIX 2026-10-18] Previously: a 5-second tolerance based on
+      // `now - newest.createdAt`. A reasonable client retry (30 s request
+      // timeout + backoff, a frozen tab) missed that window → the family was
+      // revoked → `force_logout` to EVERY device → the user logged themselves out
+      // with `/login?reason=revoked`.
+      // Now the decision comes from a pure helper (utils/refreshReplay.ts):
+      //   session_ended → the family is already dead, a plain 401 without
+      //                   alarm/broadcast;
+      //   benign        → a direct successor inside the tolerance window;
+      //   reuse         → a genuinely old token outside the chain → revoke.
+      // [AUDIT P17-01] Tip = a token that is still alive (`revokedAt: null`).
+      // The `replacedById: null` filter that used to be here was wrong: a rotated
+      // token always stores its predecessor in that column, so the query only
+      // found the first token (already revoked) or nothing at all — the `benign`
+      // classification was never reached and a normal retry was treated as
       // `session_ended`/`reuse`.
       const tip = await loadLiveRefreshTip(
         prisma as unknown as RefreshReplayDb,
@@ -858,9 +905,9 @@ router.post('/refresh', async (req, res, next) => {
       });
 
       if (decision === 'benign' && tip) {
-        // Benign: tab/jendela lain (atau retry setelah respons hilang) sudah
-        // merotasi token ini. Muat ulang baris penuh tip (loader klasifikasi
-        // sengaja hanya membaca id/pendahulu/waktu) lalu lanjutkan rantai.
+        // Benign: another tab/window (or a retry after a lost response) already
+        // rotated this token. Reload the full tip row (the classification loader
+        // deliberately reads only id/predecessor/time) and continue the chain.
         const successor = await prisma.refreshToken.findUnique({ where: { id: tip.id } });
         if (!successor) {
           clearAuthCookies(res);
@@ -869,10 +916,10 @@ router.post('/refresh', async (req, res, next) => {
         console.info(`[Auth] Concurrent refresh detected (token superseded within ${graceMs}ms) — continuing session.`);
         basis = successor;
       } else if (decision === 'session_ended') {
-        // Tidak ada token hidup: sesi ini memang sudah berakhir (logout di tab
-        // lain, revokasi sesi, cleanup). Jangan alarm & jangan broadcast
-        // `force_logout` — tidak ada sesi hidup yang perlu dilindungi, dan
-        // broadcast itulah yang dulu me-logout device lain yang masih sah.
+        // No live token: this session really ended (logout in another tab,
+        // session revocation, cleanup). Do not alarm and do not broadcast
+        // `force_logout` — there is no live session to protect, and that
+        // broadcast is what used to log out other still-valid devices.
         console.info(`[Auth] Refresh with token from an ended session (family already revoked) — 401 without alarm.`);
         clearAuthCookies(res);
         throw sessionEndedError();
@@ -885,9 +932,9 @@ router.post('/refresh', async (req, res, next) => {
         // Clear cookies
         clearAuthCookies(res)
 
-        // [BUGFIX 2026-10-18] Scope ke device asal replay. Dulu event tanpa
-        // deviceId → setiap socket milik user (termasuk perangkat lain yang
-        // sesinya masih sah) ikut logout.
+        // [BUGFIX 2026-10-18] Scope to the replaying device. Previously the event
+        // had no deviceId → every socket of the user (including other devices
+        // whose sessions were still valid) logged out too.
         try {
           const { emitEventToUser } = await import('../network/redisBridge.js');
           await emitEventToUser(
@@ -909,18 +956,18 @@ router.post('/refresh', async (req, res, next) => {
 
     const user = await prisma.user.findUnique({ where: { id: payload.sub } })
     if (!user) throw new ApiError(401, 'User not found')
-    // [docs/43 §43.16.4 R3] Pesan tetap generik; kode alasan dikirim terpisah.
+    // [docs/43 §43.16.4 R3] The message stays generic; the reason code is sent separately.
     if (user.bannedAt) throw new ApiError(403, 'ACCESS DENIED: Your account has been suspended.')
 
     // --- PROPER ROTATION WITH FAMILY CHAIN ---
-    // [AUDIT P18-01] Revoke token lama + create token baru dalam SATU transaksi.
-    // Dulu dua tulisan terpisah: proses yang mati di antaranya meninggalkan
-    // family tanpa token hidup, sehingga user yang sah selalu mendapat
-    // `session_ended` dan harus login ulang. update tetap dijalankan lebih dulu
-    // di dalam transaksi yang sama.
+    // [AUDIT P18-01] Revoke the old token + create the new one in ONE
+    // transaction. Previously two separate writes: a process that died between
+    // them left the family with no live token, so a legitimate user always got
+    // `session_ended` and had to log in again. The update still runs first inside
+    // the same transaction.
     const newJtiValue = newJti();
     const access = signAccessToken({ id: user.id, role: user.role, deviceId: basis.deviceId, jti: newJti() });
-    const refresh = signAccessToken({ sub: user.id, jti: newJtiValue, deviceId: basis.deviceId }, { expiresIn: '30d' });
+    const refresh = signRefreshToken({ sub: user.id, jti: newJtiValue, deviceId: basis.deviceId })
 
     await prisma.$transaction([
       prisma.refreshToken.update({
@@ -939,7 +986,7 @@ router.post('/refresh', async (req, res, next) => {
     ]);
 
     // Update Redis active device
-    // [ROBUSTNESS] Paritas dengan issueTokens: invalidate bila device berubah.
+    // [ROBUSTNESS] Parity with issueTokens: invalidate when the device changes.
     try {
       const activeDeviceKey = identityKey('active_device', user.id);
       const prevDevice = await redisClient.get(activeDeviceKey);
@@ -964,8 +1011,9 @@ router.get('/recover/challenge', authLimiter, async (req, res, next) => {
     if (!identifier || typeof identifier !== 'string') throw new ApiError(400, "Identifier is required.");
     const sodium = await getSodium();
     const nonce = sodium.to_hex(sodium.randombytes_buf(32));
-    // [docs/28 Tier 0 — D6/D14] Nonce di-key oleh identifier TER-PEPPER — Redis
-    // juga termasuk artefak yang harus tahan dump (tidak memuat identifier mentah).
+    // [docs/28 Tier 0 — D6/D14] The nonce is keyed by the PEPPERED identifier —
+    // Redis is also an artifact that must survive a dump (it must not carry the
+    // raw identifier).
     await redisClient.setEx(`recover_nonce:${pepperedIdentifier(identifier)}`, 300, nonce);
     res.json({ nonce });
   } catch (e) { next(e); }
@@ -978,8 +1026,8 @@ router.post('/recover', authLimiter, zodValidate({
     newEncryptedKeys: z.string(),
     pqPublicKey: validateKey(1216),
     signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES),
-    // [PQ-only 2026-10-23] `signature` (Ed25519) masih diterima bentuknya agar
-    // klien lama tidak kena 400 schema, tetapi TIDAK diverifikasi.
+    // [PQ-only 2026-10-23] `signature` (Ed25519) is still accepted shape-wise so
+    // an old client does not hit a 400 schema error, but it is NOT verified.
     signature: z.string().optional(),
     signatureV2: z.string().optional(),
     timestamp: z.number(),
@@ -992,11 +1040,11 @@ router.post('/recover', authLimiter, zodValidate({
     const now = Date.now();
     if (Math.abs(now - timestamp) > 5 * 60 * 1000) throw new ApiError(400, "Recovery request expired.");
 
-    // Kandidat kunci: [ter-pepper, nilai kiriman] — tahan terhadap klien yang
-    // mengirim bentuk berbeda antara /recover/challenge dan /recover/verify
-    // (bisa Argon2id mentah atau hash ter-pepper yang di-echo server).
-    // [AUDIT recovery replay] GETDEL: baca + hapus atomik. Dua request paralel
-    // dengan nonce yang sama tidak boleh sama-sama lolos.
+    // Key candidates: [peppered, submitted value] — resilient to a client
+    // sending a different form between /recover/challenge and /recover/verify
+    // (raw Argon2id or the peppered hash echoed back by the server).
+    // [AUDIT recovery replay] GETDEL: atomic read + delete. Two parallel requests
+    // with the same nonce must not both pass.
     const cachedNonce = await consumeRecoveryNonce(
       { getDel: (key) => redisClient.getDel(key) },
       identifierLookupCandidates(usernameHash),
@@ -1013,7 +1061,7 @@ router.post('/recover', authLimiter, zodValidate({
     const sodium = await getSodium();
     const messageString = `${usernameHash}:${timestamp}:${nonce}:${newPassword}:${newEncryptedKeys}:${pqPublicKey}:${signingKeyV2}`;
     const messageBytes = Buffer.from(messageString, 'utf-8');
-    // [PQ v2 Fase 1.5 langkah 9] Pemulihan bisa ditandatangani ML-DSA (v1 tetap diterima).
+    // [PQ v2 Phase 1.5 step 9] Recovery can be signed with ML-DSA (v1 is still accepted).
     let signatureV2Bytes: Uint8Array | null = null;
     if (signatureV2) {
         try {
@@ -1023,11 +1071,11 @@ router.post('/recover', authLimiter, zodValidate({
         }
     }
 
-    // [PQ-only 2026-10-23] Pemulihan WAJIB ditandatangani ML-DSA (v2). Tanda
-    // tangan Ed25519 v1 tidak lagi diverifikasi — `signature` tetap diterima di
-    // body hanya agar klien lama mendapat 401 yang jelas, bukan 400 schema.
+    // [PQ-only 2026-10-23] Recovery MUST be signed with ML-DSA (v2). Ed25519 v1
+    // signatures are no longer verified — `signature` is still accepted in the
+    // body only so an old client gets a clear 401, not a 400 schema error.
     if (!signatureV2Bytes) {
-        throw new ApiError(401, "Recovery signatureV2 (ML-DSA) wajib.");
+        throw new ApiError(401, "Recovery signatureV2 (ML-DSA) is required.");
     }
     let isValid = false;
     for (const device of user.devices) {
@@ -1057,7 +1105,7 @@ router.post('/recover', authLimiter, zodValidate({
     const _iid = req.headers['x-nyx-installation-id'];
     const installationId = typeof _iid === 'string' ? _iid : undefined;
 
-    // [docs/28 Tier 1.5] seal/tag dihitung SEBELUM transaksi array (nilainya statis).
+    // [docs/28 Tier 1.5] seal/tag are computed BEFORE the array transaction (the value is static).
     const recoveredDeviceNameSealed = await sealAtRest('Recovered Device');
     const recoveredInstallationTag = installationId ? deviceInstallationTag(installationId) : null;
 
@@ -1078,9 +1126,9 @@ router.post('/recover', authLimiter, zodValidate({
         })
     ]);
 
-    // [AUDIT recovery stale] Device lama sudah dihapus, tetapi peer masih bisa
-    // membaca bundle lama dari cache Redis hingga 1 jam dan PIR masih memuat
-    // record lama. Keduanya harus dibuang SEBELUM respons recovery.
+    // [AUDIT recovery stale] The old device is deleted, but peers can still read
+    // the old bundle from the Redis cache for up to an hour and PIR still holds
+    // the old record. Both must be dropped BEFORE the recovery response.
     try {
       await Promise.all([
         redisClient.del(identityKey('cache:keys:bundle', user.id)),
@@ -1091,10 +1139,11 @@ router.post('/recover', authLimiter, zodValidate({
     }
     void markPirSnapshotDirty('recovery');
 
-    // [docs/30 §30.5 WS-A] Pemulihan akun = kunci identitas baru → wajib terlihat
-    // di log KT. `usernameHash` di sini adalah `identifier` dari klien; bila klien
-    // mengirim bentuk ter-pepper (bukan Argon2id mentah 32 byte), entri dilewati
-    // dengan peringatan — server tidak bisa menurunkan search key dari pepper.
+    // [docs/30 §30.5 WS-A] Account recovery = new identity keys → must be visible
+    // in the KT log. `usernameHash` here is the client's `identifier`; when the
+    // client sends a peppered form (not the raw 32-byte Argon2id), the entry is
+    // skipped with a warning — the server cannot derive the search key from the
+    // pepper.
     void publishKeyTransparencyEntry({
       usernameHash,
       pqIdentityKey: Buffer.from(pqPublicKey, 'base64url'),
@@ -1103,10 +1152,10 @@ router.post('/recover', authLimiter, zodValidate({
       updatedAtDay: Math.floor(dayBucket().getTime() / 86_400_000),
     });
 
-    // [AUDIT recovery] Putuskan sesi lama secara eksplisit. Device/refresh token
-    // sudah dihapus, tetapi access token lama masih ditandatangani dan socket
-    // lama masih hidup sampai perangkat baru connect. Watermark ini membunuh
-    // access token dengan `iat` sebelum recovery; KICK menutup socket lama.
+    // [AUDIT recovery] Terminate the old sessions explicitly. Devices/refresh
+    // tokens are deleted, but old access tokens are still signed and old sockets
+    // stay alive until the new device connects. This watermark kills access
+    // tokens with an `iat` before recovery; KICK closes the old sockets.
     try {
       await redisClient.setEx(
         identityKey('tokens_revoked_after', user.id),
@@ -1116,6 +1165,15 @@ router.post('/recover', authLimiter, zodValidate({
     } catch (revokeErr) {
       console.warn('[Auth] Failed to set recovery revocation watermark:', revokeErr);
     }
+
+    // Recovery is the moment a lost or stolen device must stop working. The
+    // watermark only covers JWTs; message access uses membership tokens, so
+    // their epoch has to move as well or the old device keeps reading and
+    // sending for up to 7 days.
+    await revokeConversationTokens(prisma, user.id).catch((e: unknown) => {
+      console.error('[recover] failed to bump conversation token epochs:', e)
+      return 0
+    })
 
     const tokens = await issueTokens(updatedUser, newDevice.id, req);    
     try {
@@ -1131,22 +1189,22 @@ router.post('/recover', authLimiter, zodValidate({
 });
 
 // ===========================================================================
-// [LINK 2026-10-18] Pairing perangkat baru lewat QR — sisi server.
+// [LINK 2026-10-18] Pairing a new device over QR — server side.
 // ===========================================================================
 //
-// Sebelum ini hanya ada separuh fitur (`auth:request_linking_qr` membuat token
-// lalu meng-emit QR yang tidak bisa dipakai siapa pun). Sekarang:
-//   POST /api/auth/link/claim     (publik)  → bakar token, buat pending
-//   GET  /api/auth/link/status/:id (publik) → pending | approved | expired
-//   POST /api/auth/link/approve   (auth)    → buat Device row untuk perangkat baru
-//   POST /api/auth/link/deny      (auth)    → batalkan
-//   POST /api/auth/link/complete  (publik)  → { deviceId, usernameHash }
+// Before this only half the feature existed (`auth:request_linking_qr` created a
+// token and emitted a QR nobody could use). Now:
+//   POST /api/auth/link/claim     (public) → burn the token, create pending
+//   GET  /api/auth/link/status/:id (public) → pending | approved | expired
+//   POST /api/auth/link/approve   (auth)   → create a Device row for the new device
+//   POST /api/auth/link/deny      (auth)   → cancel
+//   POST /api/auth/link/complete  (public) → { deviceId, usernameHash }
 //
-// `complete` SENGAJA tidak menerbitkan token sesi: klien lalu memakai alur
-// `/login` yang sudah ada (verifikasi password + dekripsi kunci lokal), jadi
-// hanya ada SATU jalur pembuatan sesi — tidak ada jalur token kedua yang harus
-// diaudit. Kunci privat perangkat baru dibuat & dienkripsi di klien; server
-// hanya menyimpan bundel terenkripsi (sama seperti /register).
+// `complete` deliberately does NOT issue a session token: the client then uses
+// the existing `/login` flow (password verification + local key decryption), so
+// there is only ONE session-creation path — no second token path to audit. The
+// new device's private keys are created & encrypted on the client; the server
+// only stores the encrypted bundle (same as /register).
 
 const linkStore: LinkingStore = {
   get: (key) => redisClient.get(key),
@@ -1155,7 +1213,7 @@ const linkStore: LinkingStore = {
     if (keys.length === 0) return 0;
     return redisClient.del(keys);
   },
-  // [audit F-11] Baca-bakar atomik untuk token QR (cek+lalu dihapus bisa balapan).
+  // [audit F-11] Atomic read-and-burn for the QR token (check-then-delete can race).
   getDel: (key) => redisClient.getDel(key),
 };
 
@@ -1168,23 +1226,23 @@ router.post('/link/claim', authLimiter, zodValidate({
     signingKeyV2: validateKey(ML_DSA_65_PUBLIC_KEY_BYTES),
     encryptedPrivateKey: z.string().min(1),
     deviceName: z.string().max(64).optional(),
-    // [SEC 2026-12-03] MAC rahasia QR atas kunci publik di atas. Server tidak
-    // bisa membuat/memverifikasinya (`s` tidak pernah dikirim ke server); nilainya
-    // hanya diteruskan ke perangkat lama, yang menolak bila tidak cocok.
+    // [SEC 2026-12-03] Secret QR MAC over the public keys above. The server
+    // cannot create/verify it (`s` is never sent to the server); the value is
+    // only forwarded to the old device, which rejects a mismatch.
     linkTag: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   })
 }), async (req, res, next) => {
   try {
     const { token, pqPublicKey, signingKeyV2, encryptedPrivateKey, deviceName, linkTag } = req.body;
 
-    // Token sekali pakai: dibakar walaupun langkah berikutnya gagal. Tanpa ini,
-    // token yang sempat terlihat (mis. screenshot QR) bisa dipakai ulang.
+    // One-time token: burned even if the next step fails. Without this, a token
+    // that was once visible (e.g. a QR screenshot) could be reused.
     const owner = await consumeLinkToken(linkStore, linkSealer, token);
     if (!owner) throw new ApiError(401, 'Invalid or expired linking token.');
 
-    // Binding hardware diambil dari PERANGKAT BARU (request claim ini), bukan
-    // dari perangkat yang menyetujui — kalau tertukar, login berikutnya di
-    // perangkat baru akan dianggap "hardware mismatch" dan dipaksa recovery.
+    // The hardware binding comes from the NEW device (this claim request), not
+    // from the approving device — if swapped, the next login on the new device
+    // would be treated as a "hardware mismatch" and forced into recovery.
     const newDeviceInstallationId = typeof req.headers['x-nyx-installation-id'] === 'string'
       ? req.headers['x-nyx-installation-id']
       : undefined;
@@ -1201,38 +1259,37 @@ router.post('/link/claim', authLimiter, zodValidate({
       linkTag,
     });
 
-    // Beri tahu perangkat yang menampilkan QR (scoped deviceId-nya). Kegagalan
-    // relay bukan alasan menggagalkan klaim — perangkat baru tetap polling.
+    // Notify the device showing the QR (scoped to its deviceId). A relay failure
+    // is no reason to fail the claim — the new device keeps polling.
     try {
       await sendJsonToUser(owner.userId, TransportOpCode.KEY_SYNC, {
         event: 'auth:linking_request',
         data: {
           pendingId,
-          deviceName: deviceName || 'Perangkat baru',
-          // [docs/40] Kunci X-Wing perangkat baru WAJIB sampai ke perangkat lama:
-          // arsip riwayat diseal ke kunci ini (`pq_box_seal_v2`). Tanpa field
-          // ini, perangkat lama tidak punya tujuan untuk kunci arsip dan fitur
-          // riwayat tidak mungkin jalan. Kunci publik, bukan rahasia.
+          deviceName: deviceName || 'New Device',
+          // [docs/40] The new device's X-Wing key MUST reach the old device:
+          // the history archive is sealed to this key (`pq_box_seal_v2`). Without
+          // this field the old device has no target for the archive key and the
+          // history feature cannot work. Public key, not a secret.
           pqPublicKey,
           signingKeyV2,
-          // Token dibutuhkan perangkat lama untuk mencari rahasia `s` milik QR
-          // yang dipakai (token hanya diketahui perangkat lama + server).
+          // The old device needs the token to find the QR's secret `s` (the token
+          // is known only to the old device + server).
           linkToken: token,
           linkTag,
         },
       }, false, owner.deviceId || undefined);
     } catch (notifyError) {
-      console.warn('[Link] Gagal mengirim auth:linking_request:', notifyError);
+      console.warn('[Link] Failed to send auth:linking_request:', notifyError);
     }
 
     res.json({ pendingId });
   } catch (e) { next(e) }
 });
 
-// [docs/40 §40.4] Status juga membawa kesiapan arsip riwayat. Perangkat baru
-// WAJIB menunggu `history !== 'preparing'` sebelum `complete`: login-nya
-// mencabut sesi perangkat lama, dan unggahan yang masih berjalan akan terpotong
-// di tengah jalan.
+// [docs/40 §40.4] The status also carries history archive readiness. A new device
+// MUST wait for `history !== 'preparing'` before `complete`: its login revokes the
+// old device's sessions, and an upload still in flight would be cut off midway.
 router.get('/link/status/:pendingId', authLimiter, async (req, res, next) => {
   try {
     const pendingId = req.params.pendingId;
@@ -1246,7 +1303,7 @@ router.get('/link/status/:pendingId', authLimiter, async (req, res, next) => {
       if (await readHistoryState(linkStore, linkSealer, deviceId)) {
         history = 'ready';
       } else if (await hasHistoryIntent(linkStore, deviceId)) {
-        // Perangkat lama sudah berkomitmen mengunggah tetapi belum `ready`.
+        // The old device committed to the upload but is not `ready` yet.
         history = 'preparing';
       }
     }
@@ -1257,8 +1314,9 @@ router.get('/link/status/:pendingId', authLimiter, async (req, res, next) => {
 router.post('/link/approve', requireAuth, zodValidate({
   body: z.object({
     pendingId: z.string().min(8),
-    // [docs/40] Perangkat lama berkomitmen mengirim arsip riwayat sesudah
-    // approve. Tanpa flag ini perangkat baru langsung `complete` (perilaku lama).
+    // [docs/40] The old device commits to sending the history archive after
+    // approve. Without this flag the new device goes straight to `complete` (the
+    // old behavior).
     expectHistory: z.boolean().optional(),
   })
 }), async (req, res, next) => {
@@ -1268,8 +1326,8 @@ router.post('/link/approve', requireAuth, zodValidate({
 
     const pending = await readPendingLink(linkStore, linkSealer, pendingId);
     if (!pending) throw new ApiError(404, 'Link request not found or expired.');
-    // Persetujuan hanya sah dari akun pemilik pending — perangkat lama mana pun
-    // milik user itu boleh menyetujui (token sudah membuktikan kepemilikan).
+    // Approval is only valid from the account that owns the pending request — any
+    // old device of that user may approve (the token already proved ownership).
     if (pending.userId !== req.user.id) throw new ApiError(403, 'This link request belongs to another account.');
     if (await getLinkState(linkStore, pendingId) !== 'pending') {
       throw new ApiError(409, 'Link request has already been handled.');
@@ -1282,7 +1340,7 @@ router.post('/link/approve', requireAuth, zodValidate({
         signingKeyV2: Buffer.from(pending.signingKeyV2, 'base64url'),
         encryptedPrivateKey: Buffer.from(pending.encryptedPrivateKey, 'utf8'),
         nameSealed: await sealAtRest(pending.deviceName || 'Linked Device'),
-        // Binding milik PERANGKAT BARU (dikumpulkan saat claim).
+        // Binding belongs to the NEW DEVICE (collected at claim time).
         fingerprint: pending.fingerprint || null,
         installationTag: pending.installationTag || null,
       }
@@ -1290,23 +1348,23 @@ router.post('/link/approve', requireAuth, zodValidate({
 
     const approved = await approvePendingLink(linkStore, linkSealer, pendingId, req.user.id, device.id);
     if (!approved) {
-      // Race: approve lain menang lebih dulu → jangan tinggalkan device yatim.
+      // Race: another approve won first → do not leave an orphan device.
       await prisma.device.delete({ where: { id: device.id } }).catch(() => {});
       throw new ApiError(409, 'Link request has already been handled.');
     }
 
     if (expectHistory) {
-      // [docs/40 §40.4] Sinyal ke perangkat baru: `status.history` menjadi
-      // `preparing` sampai `ready`. Perangkat baru menunggu (maks 60 dtk) supaya
-      // unggahan tidak terpotong oleh login yang mencabut sesi perangkat ini.
+      // [docs/40 §40.4] Signal to the new device: `status.history` becomes
+      // `preparing` until `ready`. The new device waits (max 60 s) so the upload
+      // is not cut off by the login that revokes this device's session.
       await markHistoryIntent(linkStore, device.id);
     }
 
-    // Perangkat tertaut bisa menjadi device terakhir di record PIR user ini.
+    // The linked device may become the last device in this user's PIR record.
     void markPirSnapshotDirty('device-link')
 
-    // [docs/30 §30.5 WS-A] Kunci identitas perangkat baru = perubahan yang harus
-    // terlihat di log KT (paritas dengan login yang meregenerasi kunci).
+    // [docs/30 §30.5 WS-A] New device identity keys = a change that must be
+    // visible in the KT log (parity with a login that regenerates keys).
     try {
       const owner = await prisma.user.findUnique({
         where: { id: pending.userId },
@@ -1321,7 +1379,7 @@ router.post('/link/approve', requireAuth, zodValidate({
         });
       }
     } catch (ktError) {
-      console.warn('[Link] Gagal menerbitkan entri KT untuk perangkat baru:', ktError);
+      console.warn('[Link] Failed to publish a KT entry for the new device:', ktError);
     }
 
     res.json({ ok: true, deviceId: device.id });
@@ -1343,10 +1401,10 @@ router.post('/link/deny', requireAuth, zodValidate({
 });
 
 router.post('/link/complete', authLimiter, zodValidate({
-  // Password ikut diverifikasi DI SINI (bukan hanya di /login sesudahnya):
-  // `takeApprovedLink` membakar state, jadi tanpa cek ini salah ketik password
-  // akan menghabiskan tautan sekaligus meninggalkan Device row yang tidak pernah
-  // dipakai. Verifikasi dulu → baru state dibakar.
+  // The password is verified HERE too (not only in the following /login):
+  // `takeApprovedLink` burns the state, so without this check a password typo
+  // would consume the link and leave a Device row that is never used.
+  // Verify first → then burn the state.
   body: z.object({ pendingId: z.string().min(8), password: z.string().min(1) })
 }), async (req, res, next) => {
   try {
@@ -1371,8 +1429,8 @@ router.post('/link/complete', authLimiter, zodValidate({
     const taken = await takeApprovedLink(linkStore, linkSealer, pendingId);
     if (!taken) throw new ApiError(409, 'Link request is not approved or has expired.');
 
-    // Tidak ada token sesi di sini — klien melanjutkan dengan POST /login
-    // memakai password akun + kunci lokal yang baru dibuatnya.
+    // No session token here — the client continues with POST /login using the
+    // account password + the local keys it just created.
     res.json({ deviceId: taken.deviceId, usernameHash: user.usernameHash });
   } catch (e) { next(e) }
 });
@@ -1417,17 +1475,17 @@ router.post('/logout-all', requireAuth, async (req, res, next) => {
     clearAuthCookies(res)
 
     // Clear active device cache from Redis
-    // [ROBUSTNESS] Buang juga cache lokal 60s di semua instance.
+    // [ROBUSTNESS] Also drop the 60s local cache on every instance.
     try {
       await redisClient.del(identityKey('active_device', req.user.id));
       await invalidateActiveDeviceCache(req.user.id, redisClient);
     } catch (_re) {}
 
-    // [AUDIT 2026-10-24] Revokasi token saja TIDAK memutus sesi yang sedang
-    // hidup: relay realtime tidak membaca daftar blacklist per frame, jadi
-    // socket yang sudah terbuka terus mengirim & menerima pesan setelah
-    // "All N sessions terminated". Mirror `DELETE /api/sessions/:jti`
-    // (routes/sessions.ts): beri tahu klien lalu tutup socket-nya.
+    // [AUDIT 2026-10-24] Revoking tokens alone does NOT close live sessions: the
+    // realtime relay does not read the blacklist per frame, so an already open
+    // socket keeps sending & receiving after "All N sessions terminated". Mirror
+    // `DELETE /api/sessions/:jti` (routes/sessions.ts): notify the client, then
+    // close its socket.
     try {
       const { emitEventToUser, sendJsonToUser } = await import('../network/redisBridge.js');
       await emitEventToUser(req.user.id, 'force_logout', { reason: 'logout_all' });
@@ -1441,15 +1499,15 @@ router.post('/logout-all', requireAuth, async (req, res, next) => {
 });
 
 /**
- * [docs/35 Fase 3] Terbitkan token OHTTP untuk carriage di dalam amplop.
+ * [docs/35 Phase 3] Issue an OHTTP token for carriage inside the envelope.
  *
- * Endpoint ini tetap di belakang cookie + CSRF (bukan jalur OHTTP), karena
- * tujuannya justru MENGAMBIL token memakai sesi yang sah. Setelah itu token
- * yang dikirim lewat relay tidak membawa identitas jaringan klien.
+ * This endpoint stays behind the cookie + CSRF (not the OHTTP path), because its
+ * purpose is precisely to OBTAIN a token using a valid session. After that, the
+ * token sent through the relay carries no client network identity.
  */
 router.post('/ohttp-token', authLimiter, requireAuth, (req, res) => {
-  // Fitur mati = endpoint tidak ada, bukan 403: deployment biasa tidak boleh
-  // mengiklankan jalur ini sama sekali.
+  // Feature off = the endpoint does not exist, not 403: a normal deployment must
+  // not advertise this path at all.
   if (!isOhttpEnabled()) {
     incCounter(OHTTP_OPS, { route: 'token', result: 'denied' })
     res.status(404).json({ error: 'Not found' })
@@ -1474,14 +1532,14 @@ router.post('/logout', async (req, res) => {
   // logout must still clear the cookie in that case.
   const { endpoint } = req.body ?? {}
   if (endpoint) {
-    // [docs/28 Tier 1.5 / D10] endpoint tersimpan TER-SEAL → lookup dengan seal.
-    // [docs/43 §43.3.3] Satu format/kunci aktif: nilai deterministik tunggal.
+    // [docs/28 Tier 1.5 / D10] the endpoint is stored SEALED → look it up with the seal.
+    // [docs/43 §43.3.3] One format/active key: a single deterministic value.
     try { await prisma.pushSubscription.deleteMany({ where: { endpointSealed: await sealAtRest(endpoint) } }) } catch (_e) {}
   }
   try {
-    const payload = verifyJwt(String(req.cookies?.rt || '')) as { jti?: string; sub?: string };
-    // [AUDIT PASS 6 — N6-01] Diisi hanya bila token refresh ada di DB; dipakai
-    // untuk mengarahkan kick ke perangkat ini saja (lihat planner-nya).
+    const payload = verifyTypedToken(String(req.cookies?.rt || ''), ['refresh'])
+    // [AUDIT PASS 6 — N6-01] Filled only when the refresh token is in the DB;
+    // used to direct the kick at this device only (see the planner).
     let loggedOutDeviceId: string | null = null;
     if (payload && typeof payload === 'object' && 'jti' in payload && typeof payload.jti === 'string') {
       // Find the token to get its familyId
@@ -1496,21 +1554,29 @@ router.post('/logout', async (req, res) => {
         await prisma.refreshToken.updateMany({ where: { jti: payload.jti }, data: { revokedAt: new Date() } });
       }
       
-      // Clear active device cache if we have the user ID
-      // [ROBUSTNESS] Buang juga cache lokal 60s di semua instance.
+      // Clear the active-device cache if the user is known, including the local
+      // 60 s cache on every process.
       if (payload.sub) {
         try {
           await redisClient.del(identityKey('active_device', payload.sub));
           await invalidateActiveDeviceCache(payload.sub, redisClient);
         } catch (_re) {}
+
+        // Message access is token-based and never reads the JWT, so revoking the
+        // refresh family alone leaves this device's sealed membership tokens
+        // valid. Bump their epoch exactly like `logout-all` does; the device has
+        // no JWT left to re-sync them, so it is locked out.
+        await revokeConversationTokens(prisma, payload.sub).catch((e: unknown) => {
+          console.error('[logout] failed to bump conversation token epochs:', e)
+          return 0
+        })
       }
 
-      // [AUDIT PASS 6 — N6-01] Revokasi token saja TIDAK memutus socket yang
-      // sedang hidup: relay tidak memeriksa daftar blacklist per frame, jadi
-      // socket yang sudah terbuka terus mengirim & menerima pesan setelah
-      // "logged out". Samakan dengan `DELETE /api/sessions/:jti`, tetapi HANYA
-      // untuk perangkat ini — planner mengembalikan `null` bila `deviceId`
-      // tidak diketahui, sebab kick tanpa `deviceId` = logout semua perangkat.
+      // [AUDIT PASS 6 — N6-01] Revoking tokens alone does NOT close live sockets:
+      // the relay does not check the blacklist per frame, so an open socket keeps
+      // sending & receiving after "logged out". Match `DELETE /api/sessions/:jti`,
+      // but ONLY for this device — the planner returns `null` when the `deviceId`
+      // is unknown, because a kick without `deviceId` = log out every device.
       const kick = planDeviceLogoutKick({
         userId: payload.sub,
         deviceId: loggedOutDeviceId,
@@ -1540,21 +1606,21 @@ router.get('/pow/challenge', requireAuth, async (req, res, next) => {
     const fingerprint = req.headers['x-nyx-fingerprint'];
     const instId = req.headers['x-nyx-installation-id'];
 
-    // Identitas rate-state dikunci ke userId dulu (route ini requireAuth —
-    // selalu tersedia & tidak bisa dipalsukan). Sebelumnya instId (header
-    // klien) diprioritaskan → difficulty bisa dipatok minimum dengan
-    // rotasi `x-nyx-installation-id` per request.
+    // The rate-state identity is keyed to userId first (this route is
+    // requireAuth — always present & unspoofable). Previously instId (a client
+    // header) was prioritized → difficulty could be pinned to the minimum by
+    // rotating `x-nyx-installation-id` per request.
     const identity = resolvePowIdentity({ userId, instId, fingerprint, ip });
     if (!identity) {
       throw new ApiError(400, 'Cannot determine client identifier for PoW challenge.');
     }
-    // [docs/30 §30.12 WS-H] Key = HMAC pepper (`powRateKey`), bukan hash tanpa
-    // kunci dari identitas mentah: cabang `pow:ip`/`pow:fp` memakai nilai
-    // berentropi rendah, dan hash tanpa kunci bisa dienumerasi dari snapshot
-    // Redis. Bentuk key tetap deterministik, jadi counter tetap idempoten.
+    // [docs/30 §30.12 WS-H] Key = HMAC pepper (`powRateKey`), not an unkeyed hash
+    // of the raw identity: the `pow:ip`/`pow:fp` branches use low-entropy values,
+    // and an unkeyed hash can be enumerated from a Redis snapshot. The key shape
+    // stays deterministic, so the counter stays idempotent.
     const rateKey = powRateKey(identity);
 
-    // INCR+EXPIRE atomik (Lua)
+    // Atomic INCR+EXPIRE (Lua)
     let count = Number(await redisClient.eval(`
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -1590,8 +1656,8 @@ router.post('/pow/verify',
       const { nonce } = req.body;
       const userId = req.user!.id;
 
-      // Throttle verify per-user SEBELUM kerja Argon2 (16 MB per percobaan).
-      // INCR+EXPIRE atomik (Lua), jendela 1 jam.
+      // Throttle verify per user BEFORE the Argon2 work (16 MB per attempt).
+      // Atomic INCR+EXPIRE (Lua), one-hour window.
       const vCount = Number(await redisClient.eval(`
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -1636,10 +1702,10 @@ return current
 
       if (hash.startsWith(targetPrefix)) {
           await redisClient.del(`pow:challenge:${userId}`);
-          // [AUDIT PASS 6 — N6-03] PoW hanya menaikkan tier kepercayaan; JANGAN
-          // membaca `isVerified` sebagai "perangkat terverifikasi" (register/
-          // WebAuthn memakai arti itu untuk kolom yang sama). Bila keduanya
-          // perlu dibedakan, tambah kolom terpisah.
+          // [AUDIT PASS 6 — N6-03] PoW only raises the trust tier; do NOT read
+          // `isVerified` as "device verified" (register/WebAuthn use that meaning
+          // for the same column). If the two need to be distinguished, add a
+          // separate column.
           await prisma.user.update({
               where: { id: userId },
               data: { isVerified: true }
@@ -1670,11 +1736,11 @@ router.get('/webauthn/register/options', requireAuth, async (req, res, next) => 
     type GenOpts = Parameters<typeof generateRegistrationOptions>[0];
     type ExcludeCredential = NonNullable<GenOpts['excludeCredentials']>[number];
 
-    // [2026-10-18] `id` WAJIB `Base64URLString`, bukan Buffer. `simplewebauthn`
-    // v13 memvalidasi tiap id lewat `input.replace(...)`; Buffer tidak punya
-    // `.replace`, jadi `Buffer` di sini melempar TypeError → 500 di setiap akun
-    // yang sudah punya authenticator (mis. kredensial attestation saat daftar).
-    // Itulah "internal server error" saat pengguna menekan verify/biometric.
+    // [2026-10-18] `id` MUST be a `Base64URLString`, not a Buffer. `simplewebauthn`
+    // v13 validates each id via `input.replace(...)`; a Buffer has no `.replace`,
+    // so a Buffer here throws TypeError → 500 on every account that already has
+    // an authenticator (e.g. the attestation credential from registration). That
+    // was the "internal server error" when the user pressed verify/biometric.
     const excludeCredentials = forceNew ? [] : userAuthenticators.reduce((acc: ExcludeCredential[], auth) => {
         const id = toBase64UrlCredentialId(auth.credentialID);
         if (!id) {
@@ -1694,10 +1760,10 @@ router.get('/webauthn/register/options', requireAuth, async (req, res, next) => 
       excludeCredentials,
       authenticatorSelection: {
         residentKey: 'preferred',
-        // `required` juga di sini: credential yang dibuat harus bisa memenuhi
-        // UV, karena `/webauthn/login/options` kini menuntut `required`. Kalau
-        // create() mengizinkan `preferred`, lahir kredensial yang bisa dibuat
-        // tetapi tidak bisa dipakai login.
+        // `required` here too: a created credential must be able to satisfy UV,
+        // because `/webauthn/login/options` now demands `required`. If create()
+        // allowed `preferred`, it would mint credentials that can be created but
+        // not used to log in.
         userVerification: 'required',
         authenticatorAttachment: 'platform'
       }
@@ -1744,10 +1810,10 @@ router.post('/webauthn/register/verify', requireAuth, async (req, res, next) => 
         }
       })
 
-      // [2026-10-18] `isVerified` berarti "ada bukti perangkat", bukan "punya
-      // authenticator". Passkey tersinkron (`credentialBackedUp=true`) bisa
-      // dipakai di perangkat lain dan tidak membawa bukti perangkat — sama
-      // seperti jalur attestation, akun tidak boleh naik status karenanya.
+      // [2026-10-18] `isVerified` means "there is device proof", not "has an
+      // authenticator". A synced passkey (`credentialBackedUp=true`) can be used
+      // on another device and carries no device proof — as on the attestation
+      // path, the account must not be upgraded because of it.
       // Device-bound + user verification (Windows Hello/TPM, security key,
       // kredensial "this device only") tetap memenuhi kriteria.
       const deviceBound = credentialBackedUp === false && userVerified === true
@@ -1765,15 +1831,15 @@ router.post('/webauthn/register/verify', requireAuth, async (req, res, next) => 
 })
 
 /**
- * [2026-10-18] Daftar credential milik user yang sedang login.
+ * [2026-10-18] List the credentials of the currently signed-in user.
  *
- * Dipakai untuk **enroll PRF unlock pada credential yang sudah ada** (mis.
- * credential attestation saat pendaftaran) alih-alih membuat passkey kedua di
- * Google/Apple Password Manager. Tanpa endpoint ini, satu-satunya cara adalah
- * `register/options` yang selalu membuat kredensial baru.
+ * Used to **enroll PRF unlock on an existing credential** (e.g. the attestation
+ * credential from registration) instead of creating a second passkey in
+ * Google/Apple Password Manager. Without this endpoint the only option was
+ * `register/options`, which always creates a new credential.
  *
- * Yang dikembalikan hanya metadata publik: credential ID, transports, jenis
- * perangkat, dan status backup — tidak ada kunci publik/privat.
+ * Only public metadata is returned: credential ID, transports, device type, and
+ * backup status — no public/private keys.
  */
 router.get('/webauthn/credentials', requireAuth, async (req, res, next) => {
   try {
@@ -1796,11 +1862,11 @@ router.get('/webauthn/credentials', requireAuth, async (req, res, next) => {
 
 router.get('/webauthn/login/options', async (req, res, next) => {
   try {
-    // [2026-10-18] `required`: assertion ini mencetak sesi. Dengan `preferred`,
-    // authenticator yang hanya mengirim user presence (sentuhan) bisa login,
-    // sehingga klaim "login dengan biometric" hanya dijaga dekripsi PRF di
-    // klien — bukan oleh server. Klien memang butuh UV untuk PRF, tapi sesi
-    // tidak boleh bergantung pada langkah lokal yang bisa dilewati.
+    // [2026-10-18] `required`: this assertion mints a session. With `preferred`,
+    // an authenticator that only sends user presence (a touch) could log in, so
+    // the "log in with biometrics" claim would only be enforced by PRF decryption
+    // on the client — not by the server. The client does need UV for PRF, but a
+    // session must not depend on a local step that can be skipped.
     const options = await generateAuthenticationOptions({
       rpID,
       userVerification: 'required'
@@ -1837,14 +1903,14 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
         counter: Number(userAuthenticator.counter),
         transports: userAuthenticator.transports ? (userAuthenticator.transports.split(',') as NonNullable<VerifyOpts['credential']>['transports']) : undefined
       },
-      // [2026-10-18] Wajib UV: sesi tidak boleh lahir dari presence-only
-      // assertion (lihat komentar di /webauthn/login/options).
+      // [2026-10-18] UV required: a session must not be born from a presence-only
+      // assertion (see the comment in /webauthn/login/options).
       requireUserVerification: true
     } as VerifyOpts)
 
     if (verification.verified) {
       // Challenge sekali pakai: cookie dibersihkan setelah verifikasi sukses
-      // supaya assertion berikutnya tidak bisa memakai challenge yang sama.
+      // so the next assertion cannot reuse the same challenge.
       res.clearCookie('webauthn_challenge');
       const { authenticationInfo } = verification
 
@@ -1882,7 +1948,7 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
 
       if (latestDevice) {
          if (latestDevice.fingerprint && fingerprint && latestDevice.fingerprint !== fingerprint) {
-             // [docs/28 Tier 1.5] kolom menyimpan TAG → bandingkan nilai ter-tag.
+             // [docs/28 Tier 1.5] the column stores a TAG → compare the tagged value.
              if (latestDevice.installationTag && installationId && latestDevice.installationTag === deviceInstallationTag(installationId)) {
                  await prisma.device.update({
                      where: { id: latestDevice.id },

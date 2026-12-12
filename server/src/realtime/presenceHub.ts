@@ -23,6 +23,13 @@ export const PRESENCE_EVENT_PAD = '0'.repeat(96);
 export const PRESENCE_MAX_WAITERS_PER_TAG = 2;
 /** Hard cap on parked polls for one conversation, across all members. */
 export const PRESENCE_MAX_WAITERS_PER_CONVERSATION = 512;
+/**
+ * [audit] `leave` messages published per touch. After a network blip a whole
+ * group can expire at once; one publish per member would hold the poller for
+ * hundreds of round trips. The roster already travels with the new `rev`, so
+ * the rest of the edges can wait for the next poll.
+ */
+export const PRESENCE_MAX_LEAVE_PUBLISHES = 25;
 
 const CHANNEL_PREFIX = 'nyx:presence:';
 const ONLINE_KEY_PREFIX = 'nyx:presence:online:';
@@ -159,7 +166,7 @@ export async function touchPresenceWith(
   }
   if (gone.length > 0) {
     changed = true;
-    for (const staleTag of gone) {
+    for (const staleTag of gone.slice(0, PRESENCE_MAX_LEAVE_PUBLISHES)) {
       await redis.publish(channel(conversationId), JSON.stringify({
         type: 'leave',
         tag: staleTag,

@@ -15,10 +15,33 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { revokeSessionFamily, type RevocableToken } from '../src/utils/sessionRevocation.js';
 
+const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8');
+
 const NOW = 1_700_000_000_000; // ms
+
+// ============================================================================
+// [audit] Ending a session must also end MESSAGE access.
+//
+// Message routes authorize with per-conversation tokens, not a JWT, so revoking
+// refresh tokens and kicking the socket leaves the device able to read and send.
+// Every route that retires a device or a session must bump those epochs.
+// ============================================================================
+
+test('every session-revocation path also bumps conversation token epochs', () => {
+  for (const file of ['../src/routes/sessions.ts', '../src/routes/users.ts', '../src/routes/auth.ts']) {
+    assert.match(
+      read(file),
+      /revokeConversationTokens\(/,
+      `${file} must bump conversation token epochs`,
+    );
+  }
+  // The key caches list the removed device for an hour; drop them with the row.
+  assert.match(read('../src/routes/users.ts'), /cache:keys:bundle/, 'device removal drops the key cache');
+});
 
 function fakeDb(opts: { token: RevocableToken | null; family: Array<{ jti: string; expiresAt: number }> }) {
   const updateManyCalls: Array<{ where: unknown; data: unknown }> = [];

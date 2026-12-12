@@ -3,14 +3,14 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/28 Tier 1.2 — D2 lanjutan] Routing identity `UserHiddenConversation`.
+ * [docs/28 Tier 1.2 — D2 follow-up] Routing identity `UserHiddenConversation`.
  *
- * Kolom itu dulu menyimpan userId ASLI tiap anggota (routing-only, tapi di dump
- * ia = daftar keanggotaan: siapa di grup mana). Sekarang nilainya di-seal
- * (AEAD deterministik, kunci dari pepper) sehingga:
- *   - server tetap bisa membukanya untuk push/sweeper/broadcast,
- *   - dump saja tidak bisa membaca keanggotaan,
- *   - lookup/upsert tetap deterministik (nilai kanonik = seal tunggal).
+ * That column used to store each member's RAW userId (routing-only, but in a
+ * dump it was a membership list: who is in which group). Now the value is sealed
+ * (deterministic AEAD, key from the pepper), so:
+ *   - the server can still open it for push/sweeper/broadcast,
+ *   - a dump alone cannot read memberships,
+ *   - lookup/upsert stays deterministic (the canonical value is the single seal).
  */
 
 import { test } from 'node:test';
@@ -36,7 +36,7 @@ import {
 } from '../src/utils/routingIdentity.js';
 import { hashGroupToken } from '../src/utils/groupTokens.js';
 
-// Token uji 43-char (validasi bentuk tidak dilakukan di util, tapi ini bentuk nyata).
+// 43-char test token (the util does not validate shape, but this is the real shape).
 const TOKEN_1 = 'A'.repeat(43);
 const TOKEN_2 = 'B'.repeat(43);
 
@@ -53,7 +53,7 @@ type UhcRow = {
   expiresAt: Date;
 };
 
-/** Fake minimal: menyimpan baris in-memory supaya alur upsert/delete bisa diuji. */
+/** Minimal fake: keeps rows in memory so the upsert/delete flows can be tested. */
 function makeFake(rows: UhcRow[] = []): {
   prisma: MembershipBatchPrisma;
   rows: UhcRow[];
@@ -134,36 +134,36 @@ function makeFake(rows: UhcRow[] = []): {
   return { prisma, rows, log };
 }
 
-test('routingIdentity: sealed deterministik, bukan userId, bisa dibuka server', async () => {
+test('routingIdentity: deterministic seal, not the userId, openable by the server', async () => {
   const sealed = await routingIdentity('u-han');
-  assert.notEqual(sealed, 'u-han', 'nilai DB bukan userId asli (D2)');
-  assert.equal(await routingIdentity('u-han'), sealed, 'deterministik → indeks [userId, conversationId] tetap jalan');
-  assert.equal(await openAtRest(sealed), 'u-han', 'server masih bisa membuka untuk routing');
-  assert.notEqual(await routingIdentity('u-ken'), sealed, 'user berbeda → nilai berbeda');
+  assert.notEqual(sealed, 'u-han', 'the DB value is not the raw userId (D2)');
+  assert.equal(await routingIdentity('u-han'), sealed, 'deterministic → the [userId, conversationId] index still works');
+  assert.equal(await openAtRest(sealed), 'u-han', 'the server can still open it for routing');
+  assert.notEqual(await routingIdentity('u-ken'), sealed, 'different user → different value');
 });
 
-test('routingCandidates: satu nilai kanonik (sealed), tanpa kandidat plaintext', async () => {
+test('routingCandidates: one canonical (sealed) value, no plaintext candidate', async () => {
   const candidates = await routingCandidates('u-han');
   assert.deepEqual(candidates, [await routingIdentity('u-han')]);
-  assert.notEqual(candidates[0], 'u-han', 'userId asli tidak pernah jadi kandidat');
+  assert.notEqual(candidates[0], 'u-han', 'the raw userId is never a candidate');
 });
 
-test('resolveRoutingUser: sealed → userId, plaintext/kosong → null', async () => {
+test('resolveRoutingUser: sealed → userId, plaintext/empty → null', async () => {
   assert.equal(await resolveRoutingUser(await routingIdentity('u-han')), 'u-han');
-  assert.equal(await resolveRoutingUser('u-plaintext'), null, 'nilai plaintext tidak lagi dikenali');
+  assert.equal(await resolveRoutingUser('u-plaintext'), null, 'plaintext values are no longer recognized');
   assert.equal(await resolveRoutingUser(null), null);
   assert.equal(await resolveRoutingUser(''), null);
 });
 
-test('upsertMembership: baris baru disimpan ter-seal (bukan userId asli)', async () => {
+test('upsertMembership: a new row is stored sealed (not the raw userId)', async () => {
   const { prisma, rows } = makeFake();
   await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_1 });
 
   assert.equal(rows.length, 1);
   assert.notEqual(rows[0]!.userId, 'u-han');
-  assert.equal(await openAtRest(rows[0]!.userId), 'u-han', 'routing tetap bisa menemukan user');
-  assert.match(rows[0]!.tokenHash, /^[a-f0-9]{64}$/, 'token disimpan sebagai SHA-256 hex');
-  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'hash cocok dengan token mentah');
+  assert.equal(await openAtRest(rows[0]!.userId), 'u-han', 'routing can still resolve the user');
+  assert.match(rows[0]!.tokenHash, /^[a-f0-9]{64}$/, 'the token is stored as SHA-256 hex');
+  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'the hash matches the raw token');
   assert.equal(
     rows[0]!.readerTag,
     conversationScopedTag('c1', 'u-han'),
@@ -171,34 +171,34 @@ test('upsertMembership: baris baru disimpan ter-seal (bukan userId asli)', async
   );
 });
 
-test('upsertMembership: baris plaintext lama tidak dikenali → baris baru ber-seal', async () => {
-  // Tidak ada lagi baris plaintext di DB (reset + purge). Kalaupun ada, ia
-  // tidak bisa dicocokkan oleh nilai kanonik sealed dan akan dibiarkan sebagai
-  // sisa lama — bukan di-upgrade diam-diam (FK/NOT NULL sudah tidak menyisakan
-  // jalur itu). Yang penting: penulisan baru selalu ber-seal.
+test('upsertMembership: an old plaintext row is not recognized → a new sealed row', async () => {
+  // No plaintext rows are left in the DB (reset + purge). Even if one existed,
+  // the canonical sealed value cannot match it, so it stays as a legacy leftover
+  // — it is not silently upgraded (FK/NOT NULL leave no path for that). What
+  // matters: new writes are always sealed.
   const { prisma, rows, log } = makeFake([
     { id: 'row-1', userId: 'u-han', conversationId: 'c1', tokenHash: 'old', tokenEpoch: 0, expiresAt: new Date() },
   ]);
 
   await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_2 });
 
-  assert.deepEqual(log, ['findFirst', 'create'], 'tidak cocok → baris baru dibuat');
+  assert.deepEqual(log, ['findFirst', 'create'], 'no match → a new row is created');
   const created = rows[1]!;
   assert.notEqual(created.userId, 'u-han');
-  assert.equal(await openAtRest(created.userId), 'u-han', 'baris baru ter-seal');
+  assert.equal(await openAtRest(created.userId), 'u-han', 'the new row is sealed');
   assert.equal(created.tokenHash, hashGroupToken(TOKEN_2));
 });
 
-test('upsertMembership: pengulangan resmi mengganti token (rotasi)', async () => {
+test('upsertMembership: a legitimate repeat replaces the token (rotation)', async () => {
   const { prisma, rows } = makeFake();
   await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_1 });
   await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_2 });
 
-  assert.equal(rows.length, 1, 'sealed deterministik → findFirst menemukan baris yang sama');
+  assert.equal(rows.length, 1, 'deterministic seal → findFirst finds the same row');
   assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_2));
 });
 
-test('upsertMembership createOnly: token dari pesan tidak menimpa token anggota', async () => {
+test('upsertMembership createOnly: a message token does not overwrite a member token', async () => {
   const { prisma, rows, log } = makeFake();
   await upsertMembership(prisma, { userId: 'u-han', conversationId: 'c1', token: TOKEN_1 });
   await upsertMembership(prisma, {
@@ -206,11 +206,11 @@ test('upsertMembership createOnly: token dari pesan tidak menimpa token anggota'
   });
 
   assert.equal(rows.length, 1);
-  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'token lama harus bertahan');
-  assert.deepEqual(log, ['findFirst', 'create', 'findFirst'], 'token berbeda tidak di-update');
+  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'the old token must survive');
+  assert.deepEqual(log, ['findFirst', 'create', 'findFirst'], 'a different token is not updated');
 });
 
-test('upsertMembership createOnly: token yang sama memperpanjang expiry', async () => {
+test('upsertMembership createOnly: the same token extends expiry', async () => {
   const oldExpiry = new Date('2026-01-01T00:00:00.000Z');
   const newExpiry = new Date('2026-02-01T00:00:00.000Z');
   const { prisma, rows, log } = makeFake([
@@ -232,12 +232,12 @@ test('upsertMembership createOnly: token yang sama memperpanjang expiry', async 
     expiresAt: newExpiry,
   });
 
-  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'token tidak berubah');
-  assert.equal(rows[0]!.expiresAt.toISOString(), newExpiry.toISOString(), 'sliding refresh tetap jalan');
-  assert.deepEqual(log, ['findFirst', 'update'], 'hanya expiry yang ditulis');
+  assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1), 'the token does not change');
+  assert.equal(rows[0]!.expiresAt.toISOString(), newExpiry.toISOString(), 'sliding refresh still works');
+  assert.deepEqual(log, ['findFirst', 'update'], 'only expiry is written');
 });
 
-test('upsertMemberships: 500 anggota ditulis lewat satu findMany + satu createMany', async () => {
+test('upsertMemberships: 500 members are written with one findMany + one createMany', async () => {
   const { prisma, rows, log } = makeFake();
   const inputs = Array.from({ length: 500 }, (_, index) => ({
     userId: `user-${index}`,
@@ -249,12 +249,12 @@ test('upsertMemberships: 500 anggota ditulis lewat satu findMany + satu createMa
 
   assert.equal(result.created, 500);
   assert.equal(rows.length, 500);
-  assert.deepEqual(log, ['findMany', 'createMany'], 'bukan 2 query per anggota');
-  assert.ok(rows.every((row) => row.userId && row.userId !== 'user-0'), 'semua routing id ter-seal');
-  assert.ok(rows.every((row) => row.tokenEpoch === 7), 'epoch dari pemanggil tidak jatuh ke 0');
+  assert.deepEqual(log, ['findMany', 'createMany'], 'not 2 queries per member');
+  assert.ok(rows.every((row) => row.userId && row.userId !== 'user-0'), 'every routing id is sealed');
+  assert.ok(rows.every((row) => row.tokenEpoch === 7), 'the caller epoch does not fall back to 0');
 });
 
-test('upsertMemberships createOnly: token anggota lama tidak tertimpa', async () => {
+test('upsertMemberships createOnly: an existing member token is not overwritten', async () => {
   const { prisma, rows, log } = makeFake([
     {
       id: 'row-1',
@@ -275,10 +275,10 @@ test('upsertMemberships createOnly: token anggota lama tidak tertimpa', async ()
 
   assert.equal(result.skipped, 1);
   assert.equal(rows[0]!.tokenHash, hashGroupToken(TOKEN_1));
-  assert.deepEqual(log, ['findMany'], 'token berbeda tidak ditulis');
+  assert.deepEqual(log, ['findMany'], 'a different token is not written');
 });
 
-test('upsertMemberships createOnly: token sama memperpanjang expiry secara batch', async () => {
+test('upsertMemberships createOnly: the same token extends expiry in a batch', async () => {
   const oldExpiry = new Date('2026-01-01T00:00:00.000Z');
   const { prisma, rows, log } = makeFake([
     {
@@ -303,7 +303,7 @@ test('upsertMemberships createOnly: token sama memperpanjang expiry secara batch
   assert.deepEqual(log, ['findMany', 'updateMany']);
 });
 
-test('findMembership/deleteMembership: mengenali baris sealed saja', async () => {
+test('findMembership/deleteMembership: recognize sealed rows only', async () => {
   const sealedRow = makeFake([
     { id: 'row-1', userId: await routingIdentity('u-han'), conversationId: 'c1', tokenHash: 'h1', tokenEpoch: 0, expiresAt: new Date() },
   ]);
@@ -322,7 +322,7 @@ test('findMembership/deleteMembership: mengenali baris sealed saja', async () =>
   assert.equal(await deleteMembership(empty.prisma, { userId: 'u-x', conversationId: 'c9' }), 0);
 });
 
-test('removeMembershipAndNotify: delete gagal → event removal tidak dikirim', async () => {
+test('removeMembershipAndNotify: delete fails → no removal event is sent', async () => {
   const { prisma } = makeFake([
     { id: 'row-1', userId: await routingIdentity('u-han'), conversationId: 'c1', tokenHash: 'h1', tokenEpoch: 0, expiresAt: new Date() },
   ]);
@@ -333,12 +333,12 @@ test('removeMembershipAndNotify: delete gagal → event removal tidak dikirim', 
     removeMembershipAndNotify(prisma, { userId: 'u-han', conversationId: 'c1' }, async () => { notified += 1; }),
     /db down/,
   );
-  assert.equal(notified, 0, 'klien tidak boleh melihat removed sebelum baris terhapus');
+  assert.equal(notified, 0, 'the client must not see removed before the row is deleted');
 });
 
-test('purgeSealedUserRows: bersihkan keanggotaan ber-seal, story, dan block', async () => {
-  // [BUGFIX 2026-10-09] UserHiddenConversation tidak punya FK ke User lagi
-  // (nilai kolom ter-seal), jadi pembersihan saat akun dihapus harus eksplisit.
+test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', async () => {
+  // [BUGFIX 2026-10-09] UserHiddenConversation no longer has a FK to User
+  // (the column value is sealed), so cleanup on account deletion must be explicit.
   const tag = await routingIdentity('u-han');
   const rows: UhcRow[] = [
     { id: 'row-1', userId: tag, conversationId: 'c1', tokenHash: 'h1', tokenEpoch: 0, expiresAt: new Date() },
@@ -361,10 +361,11 @@ test('purgeSealedUserRows: bersihkan keanggotaan ber-seal, story, dan block', as
     },
     story: {
       deleteMany: async ({ where }) => {
-        // [docs/37 §37.4 P6] story dihapus dengan SELURUH kandidat kunci seal
-        // (aktif + legacy), jadi bentuk `in` yang benar — bukan nilai tunggal.
+        // [docs/37 §37.4 P6] stories are deleted with the WHOLE set of seal key
+        // candidates (active + legacy), so `in` is the correct shape — not a
+        // single value.
         const candidates = (where as { authorTag: { in: string[] } }).authorTag.in;
-        assert.ok(candidates.includes(tag), 'kandidat memuat tag kunci aktif');
+        assert.ok(candidates.includes(tag), 'candidates include the active key tag');
         calls.push('story');
         return { count: 1 };
       },
@@ -372,14 +373,14 @@ test('purgeSealedUserRows: bersihkan keanggotaan ber-seal, story, dan block', as
     blockedUser: {
       deleteMany: async ({ where }) => {
         calls.push('blockedUser');
-        assert.ok(Array.isArray((where as { OR?: unknown[] }).OR), 'block user/blokir dicari via OR');
+        assert.ok(Array.isArray((where as { OR?: unknown[] }).OR), 'blocked users are looked up via OR');
         return { count: 2 };
       },
     },
     report: {
       deleteMany: async ({ where }) => {
         calls.push('report');
-        assert.ok(Array.isArray((where as { OR?: unknown[] }).OR), 'laporan dicari via OR pelapor/terlapor');
+        assert.ok(Array.isArray((where as { OR?: unknown[] }).OR), 'reports are looked up via OR reporter/reported');
         return { count: 1 };
       },
     },
@@ -387,11 +388,11 @@ test('purgeSealedUserRows: bersihkan keanggotaan ber-seal, story, dan block', as
 
   await purgeSealedUserRows(prisma, 'u-han');
 
-  assert.deepEqual(rows.map((r) => r.id), ['row-2'], 'baris user lain tidak ikut terhapus');
+  assert.deepEqual(rows.map((r) => r.id), ['row-2'], "another user's rows are not deleted");
   assert.deepEqual(calls, ['membership', 'story', 'blockedUser', 'report']);
 });
 
-test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversation', () => {
+test('Tier 1.2 wiring: no raw userId write to UserHiddenConversation', () => {
   const handlers = read('../src/network/realtimeHandlers.ts');
   const messages = read('../src/routes/messages.ts');
   const conversations = read('../src/routes/conversations.ts');
@@ -400,33 +401,33 @@ test('Tier 1.2 wiring: tidak ada penulisan userId mentah ke UserHiddenConversati
   const presence = read('../src/utils/conversationPresence.ts');
 
   for (const [name, src] of [['realtimeHandlers', handlers], ['messages', messages], ['conversations', conversations]] as const) {
-    assert.doesNotMatch(src, /userHiddenConversation\.upsert\(/, `${name}: penulisan wajib lewat upsertMembership (sealing)`);
+    assert.doesNotMatch(src, /userHiddenConversation\.upsert\(/, `${name}: writes must go through upsertMembership (sealing)`);
     assert.doesNotMatch(
       src,
       /userHiddenConversation\.delete\(\{[\s\S]{0,80}userId_conversationId/,
-      `${name}: revocation wajib lewat deleteMembership (nilai kanonik sealed)`
+      `${name}: revocation must go through deleteMembership (canonical sealed value)`
     );
   }
 
   assert.equal(
     (handlers.match(/upsertMemberships?\(/g) || []).length + (messages.match(/upsertMemberships?\(/g) || []).length + (conversations.match(/upsertMemberships?\(/g) || []).length,
     3,
-    'tiga jalur penulisan keanggotaan memakai helper (chat send pindah ke REST)'
+    'three membership write paths use the helper (chat send moved to REST)'
   );
 
   assert.match(
     messages,
     /tokenEpoch: conversation\.groupState\?\.groupEpoch \?\? 0/,
-    'messages: baris keanggotaan baru memakai epoch grup saat ini'
+    'messages: a new membership row uses the current group epoch'
   );
 
-  assert.match(sweeper, /resolveUser: \(stored\) => resolveRoutingUser\(stored\)/, 'sweeper membuka routing identity sebelum notifikasi');
-  assert.match(users, /await resolveRoutingUser\(p\.userId\)/, 'broadcast profil membuka routing identity peer');
-  assert.match(presence, /openAtRest\(row\.userId\)/, 'presence membuka routing identity peer');
-  assert.match(presence, /conversationScopedTag\(/, 'presence memakai tag per-conversation');
+  assert.match(sweeper, /resolveUser: \(stored\) => resolveRoutingUser\(stored\)/, 'the sweeper opens routing identity before notifying');
+  assert.match(users, /await resolveRoutingUser\(p\.userId\)/, 'profile broadcast opens the peer routing identity');
+  assert.match(presence, /openAtRest\(row\.userId\)/, 'presence opens the peer routing identity');
+  assert.match(presence, /conversationScopedTag\(/, 'presence uses a per-conversation tag');
 });
 
-test('revokeConversationTokens: bumps every membership epoch of the account', async () => {
+test('revokeConversationTokens: bumps only 1:1 membership epochs of the account', async () => {
   const updates: Array<Record<string, unknown>> = [];
   const prisma = {
     userHiddenConversation: {
@@ -441,7 +442,15 @@ test('revokeConversationTokens: bumps every membership epoch of the account', as
 
   assert.equal(count, 3);
   const [update] = updates;
-  const candidates = (update!.where as { userId: { in: string[] } }).userId.in;
-  assert.deepEqual(candidates, await routingCandidates('u-han'), 'sealed routing value, not the raw userId');
+  const where = update!.where as {
+    userId: { in: string[] };
+    conversation: { groupState: { is: null } };
+  };
+  assert.deepEqual(where.userId.in, await routingCandidates('u-han'), 'sealed routing value, not the raw userId');
+  assert.deepEqual(
+    where.conversation,
+    { groupState: { is: null } },
+    'group rows must keep the group key epoch'
+  );
   assert.deepEqual(update!.data, { tokenEpoch: { increment: 1 } }, 'epoch bump keeps the token hash usable after re-sync');
 });

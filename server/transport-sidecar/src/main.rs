@@ -13,16 +13,16 @@ use wtransport::{Connection, Endpoint, Identity, ServerConfig};
 // [docs/29 §5.6 / docs/30 WS-G(5)] Negosiasi kapabilitas transport
 // ============================================================================
 //
-// Klien mengirim HELLO (opcode 0x0B) pada stream bidi kontrol setelah
-// terautentikasi; sidecar membalas dengan IRISAN kapabilitas yang dipahami
-// KEDUANYA, dan TIDAK meneruskan frame ini ke Redis/Node (murni kontrol
-// transport). Klien/sidecar lama tidak mengirim/menjawab → dianggap legacy
-// (daftar kosong) tanpa perubahan perilaku.
+// Clients send HELLO (opcode 0x0B) on the bidi control stream after
+// authenticating; the sidecar replies with the INTERSECTION of capabilities both
+// sides understand, and does NOT forward this frame to Redis/Node (pure
+// transport control). Old clients/sidecars neither send nor answer it → treated
+// as legacy (empty list) with no behavior change.
 //
-// Keputusan murni (HELLO + bingkai `[opcode][len:u32 BE][payload]`) hidup di
-// crate lib `protocol.rs` supaya bisa diuji/di-fuzz tanpa soket WebTransport
-// nyata (`cargo test`, `cargo run --release --bin fuzz-framing`). Kontrak
-// numeriknya tetap sinkron dengan `packages/shared/src/transport.ts`.
+// The pure decision (HELLO + `[opcode][len:u32 BE][payload]` frames) lives in
+// the lib crate `protocol.rs` so it can be tested/fuzzed without a real
+// WebTransport socket (`cargo test`, `cargo run --release --bin fuzz-framing`).
+// Its numeric contract stays in sync with `packages/shared/src/transport.ts`.
 use transport_sidecar::protocol::{
     classify_inbound, downstream_user_ids, hello_reply_frame, hello_reply_payload, kick_frame,
     parse_inbound_frame, parse_transport_hello, InboundFrame, InboundHeader, ACK_OPCODE,
@@ -30,29 +30,30 @@ use transport_sidecar::protocol::{
 };
 use transport_sidecar::sessions::SessionTable;
 
-// [docs/30 WS-G(6)] Metrik transport. Definisi + rendering hidup di crate lib
-// (`src/metrics.rs`, murni & teruji tanpa soket); di sini hanya jalur I/O.
+// [docs/30 WS-G(6)] Transport metrics. Definition + rendering live in the lib
+// crate (`src/metrics.rs`, pure & tested without a socket); this file only has
+// the I/O path.
 use transport_sidecar::metrics::{
     parse_metrics_addr, AuthFailure, AuthMethod, ConnectionOutcome, Direction, DownstreamOutcome,
     Path as MetricsPath, RejectReason, TransportMetrics,
 };
 
-/// Batas keras WebTransport untuk `serverCertificateHashes`: Chrome menolak
-/// sertifikat dengan rentang validitas > 14 hari (dan menolak yang sudah kedaluwarsa).
+/// Hard WebTransport limit for `serverCertificateHashes`: Chrome rejects a
+/// certificate whose validity span is > 14 days (and rejects one already expired).
 const WEBTRANSPORT_MAX_CERT_VALIDITY_DAYS: i64 = 14;
-/// Masa berlaku sertifikat lokal yang kita terbitkan (10 hari, sesuai spesifikasi).
+/// Validity of the local certificate we issue (10 days, per the specification).
 const LOCAL_CERT_VALIDITY_DAYS: i64 = 10;
-/// Rotasi lebih awal: sertifikat yang tersisa < 1 hari dianggap perlu diganti.
+/// Rotate early: a certificate with < 1 day left is considered due for replacement.
 const LOCAL_CERT_ROTATE_MARGIN_HOURS: i64 = 24;
 
 const CERT_PATH: &str = "transport_cert.der";
 const KEY_PATH: &str = "transport_key.der";
 
-/// Sertifikat tersimpan masih layak dipakai untuk WebTransport lokal?
-/// Mengembalikan `Err(alasan)` bila harus dirotasi — alasan dicatat di log.
+/// Is the stored certificate still usable for local WebTransport?
+/// Returns `Err(reason)` when it must be rotated — the reason is logged.
 fn local_cert_is_usable(cert_der: &[u8]) -> std::result::Result<(), String> {
     let (_, cert) = x509_parser::parse_x509_certificate(cert_der)
-        .map_err(|e| format!("DER tidak bisa di-parse: {e}"))?;
+        .map_err(|e| format!("cannot parse DER: {e}"))?;
     let validity = cert.validity();
     let not_before = validity.not_before.timestamp();
     let not_after = validity.not_after.timestamp();
@@ -61,22 +62,22 @@ fn local_cert_is_usable(cert_der: &[u8]) -> std::result::Result<(), String> {
 
     if span_days > WEBTRANSPORT_MAX_CERT_VALIDITY_DAYS {
         return Err(format!(
-            "rentang validitas {} hari > batas WebTransport {} hari",
+            "validity span {} days > WebTransport limit {} days",
             span_days, WEBTRANSPORT_MAX_CERT_VALIDITY_DAYS
         ));
     }
     if now < not_before {
-        return Err("notBefore di masa depan (clock skew?)".to_string());
+        return Err("notBefore is in the future (clock skew?)".to_string());
     }
     if now > not_after {
         return Err(format!(
-            "sudah kedaluwarsa {} jam lalu",
+            "expired {} hours ago",
             (now - not_after) / 3600
         ));
     }
     let remaining_hours = (not_after - now) / 3600;
     if remaining_hours < LOCAL_CERT_ROTATE_MARGIN_HOURS {
-        return Err(format!("tersisa {} jam (< margin rotasi)", remaining_hours));
+        return Err(format!("{} hours left (< rotation margin)", remaining_hours));
     }
     Ok(())
 }
@@ -87,13 +88,32 @@ struct Claims {
     sub: Option<String>,
     #[serde(rename = "deviceId")]
     device_id: Option<String>,
-    /// Waktu terbit JWT (detik), dipakai watermark recovery akun.
+    /// Token kind: `access`, `refresh`, `transport`, `ohttp`.
+    ///
+    /// Access and refresh tokens share `JWT_SECRET`, so a signature check alone
+    /// would let a 30-day refresh token open this data plane. The gate requires
+    /// the exact kind instead.
+    typ: Option<String>,
+    /// Token id, checked against the API's `revoked_jti:<jti>` blacklist.
+    jti: Option<String>,
+    /// JWT issue time (seconds), used by the account recovery watermark.
     iat: Option<i64>,
 }
 
-/// HMAC-SHA256(pepper, `redis:v1:<userId>`) — sama dengan `identityTag()` di
-/// `server/src/utils/redisIdentity.ts`. Key watermark harus identik di Node dan
-/// sidecar; pepper berbeda = watermark tidak terlihat (fail-open).
+/// Exact-kind check for a token that is about to open a stream. `None` (a
+/// token minted before `typ` existed) never matches, so an old credential has
+/// to be re-issued instead of being silently accepted.
+fn token_type_is(claims: &Claims, expected: &str) -> bool {
+    claims.typ.as_deref() == Some(expected)
+}
+
+/// Token kinds accepted by each entry path.
+const TICKET_TOKEN_TYPE: &str = "transport";
+const AUTH_STREAM_TOKEN_TYPE: &str = "access";
+
+/// HMAC-SHA256(pepper, `redis:v1:<userId>`) — same as `identityTag()` in
+/// `server/src/utils/redisIdentity.ts`. The watermark key must be identical in
+/// Node and the sidecar; a different pepper = the watermark is invisible (fail-open).
 fn identity_tag(pepper: &str, user_id: &str) -> String {
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, pepper.as_bytes());
     let tag = ring::hmac::sign(&key, format!("redis:v1:{user_id}").as_bytes());
@@ -104,8 +124,8 @@ fn tokens_revoked_after_key(pepper: &str, user_id: &str) -> String {
     format!("tokens_revoked_after:{}", identity_tag(pepper, user_id))
 }
 
-/// `true` hanya bila watermark ada dan token terbit sebelum watermark.
-/// Nilai watermark rusak dianggap tidak ada (perilaku sama dengan Node).
+/// `true` only when the watermark exists and the token was issued before it.
+/// A corrupt watermark value is treated as absent (same behavior as Node).
 fn token_revoked_by_watermark(iat: i64, watermark: Option<&str>) -> bool {
     let Some(raw) = watermark else {
         return false;
@@ -116,8 +136,8 @@ fn token_revoked_by_watermark(iat: i64, watermark: Option<&str>) -> bool {
     }
 }
 
-/// Pepper at-rest harus sama dengan proses Node. Dev memakai fallback yang sama
-/// (`dev-pepper:<JWT_SECRET>`) supaya sidecar lokal dan API tetap cocok.
+/// The at-rest pepper must match the Node process. Dev uses the same fallback
+/// (`dev-pepper:<JWT_SECRET>`) so the local sidecar and API still agree.
 fn at_rest_pepper(jwt_secret: &str) -> Result<String> {
     let explicit = std::env::var("NYX_AT_REST_PEPPER")
         .unwrap_or_default()
@@ -128,13 +148,35 @@ fn at_rest_pepper(jwt_secret: &str) -> Result<String> {
     }
     if std::env::var("NODE_ENV").unwrap_or_default() == "production" {
         return Err(anyhow::anyhow!(
-            "NYX_AT_REST_PEPPER wajib diset di production agar watermark recovery cocok dengan API"
+            "NYX_AT_REST_PEPPER must be set in production so the recovery watermark matches the API"
         ));
     }
     warn!(
-        "NYX_AT_REST_PEPPER tidak diset — sidecar memakai fallback dev turunan JWT_SECRET (sama seperti API)"
+        "NYX_AT_REST_PEPPER is not set — the sidecar uses the dev fallback derived from JWT_SECRET (same as the API)"
     );
     Ok(format!("dev-pepper:{jwt_secret}"))
+}
+
+/// `true` when the API has blacklisted this exact token id (logout, session
+/// revocation). Key shape matches `server/src/utils/sessionUtils.ts`.
+async fn is_jti_revoked(
+    redis: &mut redis::aio::MultiplexedConnection,
+    jti: Option<&str>,
+) -> bool {
+    let Some(jti) = jti else {
+        return false;
+    };
+    let key = format!("revoked_jti:{jti}");
+    match redis.get::<_, Option<String>>(key).await {
+        // A Redis error must not turn a revoked credential into a live one, but
+        // the existing contract is fail-open for infrastructure outages (the
+        // Node gate does the same); the access-token TTL bounds the exposure.
+        Ok(value) => value.is_some(),
+        Err(e) => {
+            warn!("cannot read the revoked_jti blacklist (fail-open): {e}");
+            false
+        }
+    }
 }
 
 async fn is_token_revoked(
@@ -148,8 +190,8 @@ async fn is_token_revoked(
     match watermark {
         Ok(value) => token_revoked_by_watermark(iat, value.as_deref()),
         Err(e) => {
-            // Paritas dengan authGate Node: Redis down tidak mematikan sesi.
-            warn!("Watermark recovery tidak bisa dibaca (fail-open): {e}");
+            // Parity with the Node authGate: Redis down does not kill sessions.
+            warn!("cannot read the recovery watermark (fail-open): {e}");
             false
         }
     }
@@ -160,6 +202,7 @@ struct TicketAuth {
     user_id: Option<String>,
     device_id: Option<String>,
     iat: Option<i64>,
+    jti: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -173,8 +216,8 @@ struct UpstreamMessage {
 #[derive(Serialize, Deserialize, Debug)]
 struct DownstreamMessage {
     user_id: String,
-    /// [AUDIT group fan-out] Daftar penerima untuk satu publish Redis. Absen =
-    /// frame lama/1:1; `user_id` tetap dipakai agar kompatibel saat rolling.
+    /// [AUDIT group fan-out] Recipient list for one Redis publish. Absent =
+    /// an old/1:1 frame; `user_id` is still used so rolling upgrades stay compatible.
     #[serde(default)]
     user_ids: Option<Vec<String>>,
     device_id: Option<String>,
@@ -183,8 +226,8 @@ struct DownstreamMessage {
     payload: String,
 }
 
-/// Kirim KICK: frame dulu, baru tutup koneksi. Bentuk frame hidup di
-/// `protocol::kick_frame` supaya sama untuk semua jalur downstream.
+/// Send KICK: frame first, then close the connection. The frame shape lives in
+/// `protocol::kick_frame` so it is identical on every downstream path.
 fn spawn_kick(conn: Arc<Connection>, payload: Vec<u8>) {
     tokio::spawn(async move {
         let frame = kick_frame(&payload);
@@ -198,7 +241,7 @@ fn spawn_kick(conn: Arc<Connection>, payload: Vec<u8>) {
     });
 }
 
-/// Bungkus payload dengan header opcode+panjang lalu kirim lewat uni/datagram.
+/// Wrap the payload with the opcode+length header and send it over uni/datagram.
 fn spawn_downstream(conn: Arc<Connection>, op_code: u8, payload: Vec<u8>, is_datagram: bool) {
     tokio::spawn(async move {
         let mut frame = BytesMut::with_capacity(5 + payload.len());
@@ -219,8 +262,8 @@ fn spawn_downstream(conn: Arc<Connection>, op_code: u8, payload: Vec<u8>, is_dat
     });
 }
 
-/// Key: `"user_id:device_id:session_uuid"`. Penggantian sesi per user
-/// dilakukan atomik di `SessionTable::replace_user` (`sessions.rs`).
+/// Key: `"user_id:device_id:session_uuid"`. Per-user session replacement is
+/// done atomically in `SessionTable::replace_user` (`sessions.rs`).
 type SessionMap = Arc<SessionTable<Arc<Connection>>>;
 
 #[tokio::main]
@@ -228,12 +271,12 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
     let _ = dotenv();
 
-    // [AUDIT 2026-10-24] Kegagalan-tertutup: JANGAN memakai default. Dulu nilai
-    // cadangan literal "secret" dipakai bila env hilang, sehingga sidecar tetap
-    // start (sedangkan server Node menolak boot) dan menerima HS256 yang
-    // ditandatangani dengan kunci publik di repo → impersonasi anyone.
+    // [AUDIT 2026-10-24] Fail-closed: do NOT use a default. A literal "secret"
+    // fallback used to be used when env was missing, so the sidecar still started
+    // (while the Node server refused to boot) and accepted HS256 signed with the
+    // public key in the repo → impersonation of anyone.
     let jwt_secret = std::env::var("JWT_SECRET")
-        .context("JWT_SECRET wajib diset (sidecar tidak punya nilai cadangan)")?;
+        .context("JWT_SECRET must be set (the sidecar has no fallback value)")?;
     let redis_url =
         std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".to_string());
     let at_rest_pepper = at_rest_pepper(&jwt_secret)?;
@@ -254,21 +297,22 @@ async fn main() -> Result<()> {
         let cert_path = CERT_PATH;
         let key_path = KEY_PATH;
 
-        // Cetak path ABSOLUT: sertifikat dibaca relatif terhadap cwd, sehingga
-        // menjalankan sidecar dari direktori lain menghasilkan sertifikat LAIN
-        // (hash berbeda dari yang di-pin di web/.env) — sumber kebingungan nyata.
+        // Print the ABSOLUTE path: the certificate is read relative to cwd, so
+        // running the sidecar from another directory produces a DIFFERENT
+        // certificate (hash differs from the one pinned in web/.env) — a real
+        // source of confusion.
         let cert_abs = std::env::current_dir()
             .map(|d| d.join(cert_path).display().to_string())
             .unwrap_or_else(|_| cert_path.to_string());
-        info!("Sertifikat lokal: {} (dibaca relatif ke cwd)", cert_abs);
+        info!("Local certificate: {} (read relative to cwd)", cert_abs);
 
-        // Sertifikat lama DIPAKAI ULANG hanya bila masih valid sekarang, rentangnya
-        // ≤ batas WebTransport, dan sisa masa berlakunya belum melewati margin.
-        // Tanpa cek ini, sertifikat 10-hari yang tersimpan akan terus dipakai
-        // sesudah kedaluwarsa → SETIAP koneksi WebTransport ditolak Chrome
-        // (QUIC_TLS_CERTIFICATE_UNKNOWN) dan klien diam-diam jatuh ke fallback
-        // WebSocket. Rotasi otomatis = pin `VITE_TRANSPORT_CERT_HASH` selalu
-        // merujuk sertifikat yang benar-benar disajikan server.
+        // Reuse the old certificate ONLY when it is still valid now, its span is
+        // ≤ the WebTransport limit, and its remaining lifetime is still past the
+        // margin. Without this check, a stored 10-day certificate would keep being
+        // used after expiry → EVERY WebTransport connection is rejected by Chrome
+        // (QUIC_TLS_CERTIFICATE_UNKNOWN) and clients silently fall back to
+        // WebSocket. Automatic rotation = the `VITE_TRANSPORT_CERT_HASH` pin always
+        // points at the certificate the server actually serves.
         let existing = match (std::fs::read(cert_path), std::fs::read(key_path)) {
             (Ok(cert_der), Ok(key_der)) => match local_cert_is_usable(&cert_der) {
                 Ok(()) => {
@@ -276,7 +320,7 @@ async fn main() -> Result<()> {
                     Some((cert_der, key_der))
                 }
                 Err(reason) => {
-                    warn!("Sertifikat tersimpan tidak layak dipakai ({}). Sertifikat baru akan dibuat.", reason);
+                    warn!("Stored certificate is not usable ({}). A new certificate will be created.", reason);
                     None
                 }
             },
@@ -328,19 +372,19 @@ async fn main() -> Result<()> {
     info!("║ VITE_TRANSPORT_CERT_HASH={} ║", cert_hash.to_string());
     info!("╚══════════════════════════════════════════════════════════════════════════════╝");
     info!(
-        "Pastikan web/.env → VITE_TRANSPORT_CERT_HASH sama dengan hash di atas, lalu restart `vite dev`."
+        "Make sure web/.env → VITE_TRANSPORT_CERT_HASH matches the hash above, then restart `vite dev`."
     );
 
     let port: u16 = std::env::var("TRANSPORT_PORT")
         .unwrap_or_else(|_| "33333".to_string())
         .parse()
-        .expect("TRANSPORT_PORT harus berupa angka port yang valid");
+        .expect("TRANSPORT_PORT must be a valid port number");
 
     let bind_addr: std::net::SocketAddr = format!("0.0.0.0:{}", port)
         .parse()
-        .expect("Gagal mem-parsing bind address");
+        .expect("Failed to parse the bind address");
 
-    info!("🚀 WebTransport Sidecar bersiap di {}", bind_addr);
+    info!("🚀 WebTransport sidecar starting on {}", bind_addr);
 
     let config = ServerConfig::builder()
         .with_bind_address(bind_addr)
@@ -351,12 +395,12 @@ async fn main() -> Result<()> {
 
     let sessions: SessionMap = Arc::new(SessionTable::new());
 
-    // [docs/30 WS-G(6) · docs/10 §10.12] Exporter `/metrics` sidecar.
+    // [docs/30 WS-G(6) · docs/10 §10.12] Sidecar `/metrics` exporter.
     //
-    // Sebelum ini sidecar satu-satunya proses NYX tanpa visibilitas metrik, dan
-    // kegagalannya SENYAP: klien yang tidak bisa handshake jatuh ke WSS
-    // (`web/src/lib/transportMode.ts`) tanpa error di mana pun. Loopback saja
-    // (`parse_metrics_addr` menolak alamat non-loopback).
+    // Before this the sidecar was the only NYX process with no metric visibility,
+    // and its failures were SILENT: clients that cannot handshake fall back to WSS
+    // (`web/src/lib/transportMode.ts`) with no error anywhere. Loopback only
+    // (`parse_metrics_addr` rejects non-loopback addresses).
     let metrics = Arc::new(TransportMetrics::new());
     let metrics_addr_raw =
         std::env::var("TRANSPORT_METRICS_ADDR").unwrap_or_else(|_| "127.0.0.1:9465".to_string());
@@ -365,17 +409,17 @@ async fn main() -> Result<()> {
             let metrics_task = metrics.clone();
             let sessions_task = sessions.clone();
             tokio::spawn(async move { serve_metrics(addr, metrics_task, sessions_task).await });
-            info!("📊 Metrik sidecar: http://{}/metrics (loopback)", addr);
+            info!("📊 Sidecar metrics: http://{}/metrics (loopback)", addr);
         }
         Ok(None) => info!(
-            "📊 Metrik sidecar dimatikan (TRANSPORT_METRICS_ADDR={:?})",
+            "📊 Sidecar metrics disabled (TRANSPORT_METRICS_ADDR={:?})",
             metrics_addr_raw
         ),
         Err(reason) => {
-            // Alamat salah BUKAN alasan mematikan transport: klien tetap dilayani.
-            // Tetapi visibilitas hilang, jadi ini error — dan alert
-            // `NyxTransportSidecarDown` (up == 0) yang menutupnya.
-            error!("📊 Metrik sidecar TIDAK aktif: {}", reason);
+            // A bad address is NOT a reason to kill the transport: clients are
+            // still served. But visibility is lost, so this is an error — and the
+            // `NyxTransportSidecarDown` alert (up == 0) surfaces it.
+            error!("📊 Sidecar metrics NOT active: {}", reason);
         }
     }
 
@@ -444,15 +488,15 @@ async fn main() -> Result<()> {
                         },
                     };
 
-                // `delivered` = jumlah sesi yang cocok untuk pesan ini; 0 berarti
-                // perangkat sudah lepas (bukan kegagalan) dan itu dibedakan di metrik.
+                // `delivered` = number of sessions matching this message; 0 means
+                // the device is already gone (not a failure) and the metric tells them apart.
                 let mut delivered = 0usize;
 
-                // [AUDIT group fan-out] Satu frame dapat membawa `user_ids`;
-                // helper murni menangani dedupe dan fallback frame lama.
+                // [AUDIT group fan-out] One frame can carry `user_ids`;
+                // the pure helper handles dedupe and old-frame fallback.
                 let user_ids = downstream_user_ids(&down_msg.user_id, down_msg.user_ids.as_deref());
-                // Satu iterasi registry untuk seluruh daftar penerima; bukan
-                // satu pemindaian penuh per anggota grup.
+                // One registry iteration for the whole recipient list; not
+                // a full scan per group member.
                 for (_, conn) in
                     sessions_clone.matching_users(&user_ids, down_msg.device_id.as_deref())
                 {
@@ -514,15 +558,29 @@ async fn main() -> Result<()> {
                                         &val,
                                     ) {
                                         Ok(token_data) => {
-                                            ticket.user_id =
-                                                token_data.claims.id.or(token_data.claims.sub);
-                                            ticket.device_id = token_data.claims.device_id;
-                                            ticket.iat = token_data.claims.iat;
+                                            // Only a ticket minted by
+                                            // `/api/auth/transport-ticket` may use this path;
+                                            // an access/refresh token in the URL is ignored and
+                                            // the client falls back to the auth stream.
+                                            if token_type_is(
+                                                &token_data.claims,
+                                                TICKET_TOKEN_TYPE,
+                                            ) {
+                                                ticket.user_id = token_data
+                                                    .claims
+                                                    .id
+                                                    .or(token_data.claims.sub);
+                                                ticket.device_id = token_data.claims.device_id;
+                                                ticket.iat = token_data.claims.iat;
+                                                ticket.jti = token_data.claims.jti;
+                                            } else {
+                                                metrics.auth_failed(AuthFailure::TicketInvalid);
+                                            }
                                         }
-                                        // Tiket di URL yang tidak sah tidak menggagalkan sesi
-                                        // (klien jatuh ke auth stream bidi), tetapi harus
-                                        // TERLIHAT: penerbitan tiket yang rusak setelah deploy
-                                        // membuat semua klien memakai jalur lambat tanpa error.
+                                        // An invalid URL ticket does not fail the session
+                                        // (the client falls back to the bidi auth stream), but it
+                                        // must be VISIBLE: broken ticket issuance after a deploy
+                                        // makes every client take the slow path with no error.
                                         Err(_) => metrics.auth_failed(AuthFailure::TicketInvalid),
                                     }
                                     break;
@@ -549,8 +607,8 @@ async fn main() -> Result<()> {
                             }
                         }
                         Err(e) => {
-                            // Handshake gagal setelah koneksi masuk (klien membatalkan,
-                            // sertifikat tidak cocok dengan pin, versi QUIC tidak sama).
+                            // Handshake failed after the connection arrived (client canceled,
+                            // certificate does not match the pin, QUIC version differs).
                             metrics.connection(ConnectionOutcome::Rejected);
                             warn!("Accept conn error: {:?}", e);
                         }
@@ -578,12 +636,13 @@ async fn handle_connection(
         user_id: ticket_user_id,
         device_id: ticket_device_id,
         iat: ticket_iat,
+        jti: ticket_jti,
     } = ticket;
-    let (user_id, device_id, auth_method, auth_iat) = if let (Some(uid), Some(did)) =
+    let (user_id, device_id, auth_method, auth_iat, auth_jti) = if let (Some(uid), Some(did)) =
         (ticket_user_id, ticket_device_id)
     {
         info!("User {} authenticated via URL Ticket", uid);
-        (uid, did, AuthMethod::Ticket, ticket_iat)
+        (uid, did, AuthMethod::Ticket, ticket_iat, ticket_jti)
     } else {
         // Fallback: First bidirectional stream is for Authentication
         let (mut _auth_send, mut auth_recv) = conn.accept_bi().await.context("auth_accept_bi")?;
@@ -645,7 +704,17 @@ async fn handle_connection(
             }
         };
 
+        // A refresh token is signed with the same secret but is not a session
+        // credential. Without this check a lost phone's 30-day refresh token
+        // could open the data plane even after its family was revoked.
+        if !token_type_is(&token_data.claims, AUTH_STREAM_TOKEN_TYPE) {
+            metrics.auth_failed(AuthFailure::BwhInvalid);
+            warn!("JWT typ is not 'access' — rejected before the data plane");
+            return Err(anyhow::anyhow!("Unauthorized: wrong token type"));
+        }
+
         let auth_iat = token_data.claims.iat;
+        let auth_jti = token_data.claims.jti;
         let uid = match token_data.claims.id.or(token_data.claims.sub) {
             Some(id) => id,
             None => {
@@ -659,36 +728,44 @@ async fn handle_connection(
             .device_id
             .unwrap_or_else(|| "unknown".to_string());
         info!("User {} authenticated via BWH-V1 Stream", uid);
-        (uid, did, AuthMethod::Bwh, auth_iat)
+        (uid, did, AuthMethod::Bwh, auth_iat, auth_jti)
     };
 
-    // [AUDIT recovery] Tolak access token yang terbit sebelum recovery. Node
-    // menegakkan watermark ini di REST/WSS; tanpa cek di sini token lama masih
-    // bisa membuka WebTransport dan mengusir sesi perangkat baru.
+    // [AUDIT recovery] Reject access tokens issued before account recovery.
+    // Node enforces this watermark in REST/WSS; without the check here an old
+    // token could still open WebTransport and evict the new device's session.
     if let Some(iat) = auth_iat {
         if is_token_revoked(&mut pub_conn, &at_rest_pepper, &user_id, iat).await {
             metrics.auth_failed(AuthFailure::Revoked);
             warn!(
-                "Token user {} terbit sebelum recovery akun — ditolak",
+                "Token for user {} was issued before account recovery — rejected",
                 user_id
             );
             return Err(anyhow::anyhow!("Unauthorized: session revoked"));
         }
     }
 
-    // Tepat satu hitungan per sesi: jalur tiket dan jalur cadangan saling eksklusif.
+    // Parity with `requireAuth`: an explicitly revoked token id is dead on
+    // every transport, including a still-unexpired access token.
+    if is_jti_revoked(&mut pub_conn, auth_jti.as_deref()).await {
+        metrics.auth_failed(AuthFailure::Revoked);
+        warn!("Token for user {} was revoked (JTI blacklist) — rejected", user_id);
+        return Err(anyhow::anyhow!("Unauthorized: token revoked"));
+    }
+
+    // Exactly one count per session: the ticket path and the fallback path are mutually exclusive.
     metrics.authenticated(auth_method);
     info!(
         "User {} (device {}) finalized authentication",
         user_id, device_id
     );
 
-    // [audit pass 4, ditutup 2026-11-03] Enforce "One User, One Active Device"
-    // secara ATOMIK. Dulu kick-lalu-insert adalah dua langkah terpisah: dua
-    // AUTH bersamaan untuk user yang sama bisa sama-sama tidak melihat sesi
-    // lawan (belum di-insert) dan keduanya lolos. `replace_user` memegang lock
-    // per user selama find+remove+insert, jadi pemenang terakhir adalah
-    // satu-satunya sesi hidup (uji konkuren di `sessions.rs`).
+    // [audit pass 4, closed 2026-11-03] Enforce "One User, One Active Device"
+    // ATOMICALLY. Kick-then-insert used to be two separate steps: two concurrent
+    // AUTHs for the same user could both miss the other session (not inserted
+    // yet) and both pass. `replace_user` holds a per-user lock during
+    // find+remove+insert, so the last winner is the only live session (concurrency
+    // test in `sessions.rs`).
     let session_uuid = uuid::Uuid::new_v4().to_string();
     let session_key = format!("{}:{}:{}", user_id, device_id, session_uuid);
 
@@ -726,14 +803,14 @@ async fn handle_connection(
                 let length =
                     u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
 
-                // [docs/30 WS-G(5)] Keputusan dipakai bersama jalur
-                // uni/datagram: CHAFF dibuang, > 32 KB ditolak, HELLO
-                // dikenali — semuanya lewat `protocol::classify_inbound`.
+                // [docs/30 WS-G(5)] Decision shared with the uni/datagram paths:
+                // CHAFF dropped, > 32 KB rejected, HELLO recognized — all through
+                // `protocol::classify_inbound`.
                 let header_kind = classify_inbound(op_code, length, MAX_BIDI_PAYLOAD_BYTES);
                 match header_kind {
-                    // CHAFF = padding penyamaran trafik (8 KB per ping).
-                    // Selalu dibuang; hitungannya sendiri berguna: turun ke 0
-                    // di tengah koneksi aktif berarti cover traffic klien mati.
+                    // CHAFF = traffic cover padding (8 KB per ping).
+                    // Always dropped; the count itself is useful: it falling to 0
+                    // mid-connection means the client's cover traffic died.
                     InboundHeader::Chaff => {
                         metrics_stream.rejected(RejectReason::Chaff);
                         return;
@@ -756,22 +833,21 @@ async fn handle_connection(
                 }
 
                 if read == length {
-                    // Mulai stopwatch ingress: frame utuh sudah diterima.
-                    // Yang diukur adalah pekerjaan sidecar (parse murni →
-                    // publish Redis), bukan waktu tunggu klien — jadi
-                    // timer dimulai SETELAH pembacaan selesai.
+                    // Start the ingress stopwatch: the full frame has been received.
+                    // What is measured is sidecar work (pure parse → Redis publish),
+                    // not client wait time — so the timer starts AFTER the read finishes.
                     let ingress_started = std::time::Instant::now();
 
-                    // [docs/29 §5.6] Negosiasi kapabilitas: transport-local,
-                    // TIDAK diteruskan ke Redis/Node. Balas dengan versi
-                    // server + irisan kapabilitas.
+                    // [docs/29 §5.6] Capability negotiation: transport-local,
+                    // NOT forwarded to Redis/Node. Reply with the server version +
+                    // capability intersection.
                     if header_kind == InboundHeader::Hello {
                         match parse_transport_hello(&payload) {
                             Some(hello) => {
                                 let reply = hello_reply_payload(&hello.caps);
                                 let _ = send.write_all(&hello_reply_frame(&reply)).await;
                                 info!(
-                                    "HELLO dari user {} (v{}, {} cap) → dijawab {} cap",
+                                    "HELLO from user {} (v{}, {} cap) → answered {} cap",
                                     uid,
                                     hello.v,
                                     hello.caps.len(),
@@ -781,7 +857,7 @@ async fn handle_connection(
                                 );
                             }
                             None => {
-                                warn!("HELLO tidak sah dari user {} — diabaikan (legacy)", uid);
+                                warn!("Invalid HELLO from user {} — ignored (legacy)", uid);
                             }
                         }
                         return;
@@ -798,9 +874,8 @@ async fn handle_connection(
                     if let Ok(json) = serde_json::to_string(&msg) {
                         let channel = format!("nyx:upstream:{}", op_code);
                         let published: Result<(), _> = p.publish(channel, json).await;
-                        // Dihitung hanya bila Redis BENAR-BENAR menerima: garis
-                        // datar di dashboard karena itu berarti Redis/bridge
-                        // bermasalah, bukan "tidak ada trafik".
+                        // Counted only when Redis REALLY accepted it: a flat
+                        // dashboard line means Redis/bridge trouble, not "no traffic".
                         if published.is_ok() {
                             metrics_stream.relay_published(MetricsPath::Bidi);
                             metrics_stream.add_bytes(Direction::In, payload.len() as u64);
@@ -831,20 +906,20 @@ async fn handle_connection(
             let did = device_id2.clone();
             let metrics_stream2 = metrics_uni.clone();
             tokio::spawn(async move {
-                // [AUDIT PASS 4 — N4-03] Batas 32 KB berlaku juga di jalur uni.
-                // Dulu seluruh stream dibaca ke `Vec` tanpa cap (klien
-                // terautentikasi bisa menahan memori sidecar dengan banyak
-                // stream) dan payload >32 KB tetap diteruskan ke
-                // `nyx:upstream:*` — padahal kontraknya batas keras 32 KB.
-                // Sekarang baca berhenti di header + payload maksimum + 1 byte,
-                // lalu parser dipanggil dengan batas payload yang sama, sehingga
-                // frame ber-`len` > 32 KB menjadi TooLarge.
+                // [AUDIT PASS 4 — N4-03] The 32 KB limit applies to the uni path too.
+                // It used to read the whole stream into a `Vec` with no cap (an
+                // authenticated client could pin sidecar memory with many
+                // streams) and forward a >32 KB payload to `nyx:upstream:*` anyway
+                // — although the contract is a hard 32 KB limit.
+                // Now the read stops at header + maximum payload + 1 byte, then
+                // the parser is called with the same payload limit, so a frame with
+                // `len` > 32 KB becomes TooLarge.
                 //
-                // [AUDIT PASS 5 — N5-04] Koreksi klaim komentar sebelumnya: parser
-                // hanya membaca FRAME PERTAMA. Frame yang `len`-nya ≤ batas tetapi
-                // diikuti byte tambahan tetap dianggap utuh dan byte sisanya
-                // diabaikan (bukan ditolak) — perilaku lama yang disengaja karena
-                // jalur uni memang satu frame per stream.
+                // [AUDIT PASS 5 — N5-04] Correction to the previous comment's claim:
+                // the parser reads only the FIRST FRAME. A frame whose `len` is ≤ the
+                // limit but is followed by extra bytes is still treated as complete
+                // and the remaining bytes are ignored (not rejected) — the old
+                // deliberate behavior, because the uni path is one frame per stream.
                 let uni_read_limit = FRAME_HEADER_BYTES + MAX_BIDI_PAYLOAD_BYTES + 1;
                 let mut buffer = Vec::new();
                 let mut chunk = [0u8; 4096];
@@ -855,22 +930,22 @@ async fn handle_connection(
                     }
                     let take = n.min(remaining);
                     buffer.extend_from_slice(&chunk[..take]);
-                    // Buffer penuh (atau stream masih mengirim setelah batas):
-                    // berhenti membaca, biarkan parser memutuskan TooLarge.
+                    // Buffer full (or the stream keeps sending past the limit):
+                    // stop reading, let the parser decide TooLarge.
                     if take < n || buffer.len() >= uni_read_limit {
                         break;
                     }
                 }
-                // Stopwatch ingress dimulai setelah stream selesai dibaca
-                // (lihat jalur bidi: waktu tunggu klien bukan bagian dari
-                // latensi yang diukur).
+                // The ingress stopwatch starts after the stream has been read
+                // (see the bidi path: client wait time is not part of the
+                // measured latency).
                 let ingress_started = std::time::Instant::now();
 
-                // [docs/30 WS-G(5)] Parser murni untuk buffer utuh: CHAFF,
-                // HELLO, dan frame terpotong TIDAK pernah diteruskan ke
-                // `nyx:upstream:*` (opcode transport-local bocor = regresi).
-                // [AUDIT PASS 4 — N4-03] Batas payload yang sama dengan jalur
-                // bidi (dulu `usize::MAX` = tanpa batas untuk jalur ini).
+                // [docs/30 WS-G(5)] Pure parser for the whole buffer: CHAFF,
+                // HELLO, and truncated frames are NEVER forwarded to
+                // `nyx:upstream:*` (a transport-local opcode leaking = regression).
+                // [AUDIT PASS 4 — N4-03] Same payload limit as the bidi path
+                // (it used to be `usize::MAX` = unlimited on this path).
                 match parse_inbound_frame(&buffer, MAX_BIDI_PAYLOAD_BYTES) {
                     InboundFrame::Forward { op_code, payload } => {
                         let b64_payload = data_encoding::BASE64URL_NOPAD.encode(payload);
@@ -893,20 +968,20 @@ async fn handle_connection(
                             }
                         }
                     }
-                    // [docs/29 §5.6] HELLO hanya sah di stream BIDI (butuh
-                    // balasan irisan kapabilitas).
+                    // [docs/29 §5.6] HELLO is only valid on the BIDI stream (it needs
+                    // a capability-intersection reply).
                     InboundFrame::Hello(_) => {
                         metrics_stream2.rejected(RejectReason::HelloWrongPath);
                         warn!(
-                            "HELLO di stream uni dari user {} — diabaikan (harus bidi)",
+                            "HELLO on the uni stream from user {} — ignored (must be bidi)",
                             uid
                         );
                     }
                     other => metrics_stream2.rejected(match other {
                         InboundFrame::Chaff => RejectReason::Chaff,
                         InboundFrame::TooLarge => RejectReason::TooLarge,
-                        // `Incomplete`/`Truncated`: frame terpotong — bukan
-                        // sesuatu yang "ditunggu", jadi terhitung sebagai rusak.
+                        // `Incomplete`/`Truncated`: a truncated frame — not
+                        // something "waited for", so it counts as malformed.
                         _ => RejectReason::Malformed,
                     }),
                 }
@@ -921,9 +996,9 @@ async fn handle_connection(
     let metrics_dgram = metrics.clone();
     tokio::spawn(async move {
         while let Ok(datagram) = c3.receive_datagram().await {
-            // Datagram tiba utuh: receipt-nya sendiri sudah awal stopwatch.
+            // A datagram arrives whole: its receipt is already the stopwatch start.
             let ingress_started = std::time::Instant::now();
-            // [docs/30 WS-G(5)] Parser murni yang sama dengan jalur uni.
+            // [docs/30 WS-G(5)] The same pure parser as the uni path.
             match parse_inbound_frame(&datagram, usize::MAX) {
                 InboundFrame::Forward { op_code, payload } => {
                     let b64_payload = data_encoding::BASE64URL_NOPAD.encode(payload);
@@ -945,12 +1020,12 @@ async fn handle_connection(
                         }
                     }
                 }
-                // [docs/29 §5.6] HELLO tidak pernah valid di datagram
-                // (tidak ada balasan di jalur ini) — jangan diteruskan.
+                // [docs/29 §5.6] HELLO is never valid in a datagram
+                // (there is no reply on this path) — do not forward it.
                 InboundFrame::Hello(_) => {
                     metrics_dgram.rejected(RejectReason::HelloWrongPath);
                     warn!(
-                        "HELLO di datagram dari user {} — diabaikan (harus bidi)",
+                        "HELLO in a datagram from user {} — ignored (must be bidi)",
                         user_id3
                     );
                 }
@@ -982,15 +1057,14 @@ async fn handle_connection(
 }
 
 // ============================================================================
-// [docs/30 WS-G(6)] Exporter metrik sidecar
+// [docs/30 WS-G(6)] Sidecar metrics exporter
 // ============================================================================
 //
-// HTTP/1.1 minimal tanpa dependensi baru: satu permintaan per koneksi,
-// `GET /metrics` saja. Sengaja tidak memakai crate web: permukaan yang kecil
-// berarti tidak ada parser/tempat sampah baru di proses yang menyentuh trafik
-// mentah klien.
+// Minimal HTTP/1.1 without new dependencies: one request per connection,
+// `GET /metrics` only. Deliberately no web crate: a small surface means no new
+// parser/garbage collector in the process that touches raw client traffic.
 //
-// Loopback HANYA (dijamin `parse_metrics_addr`); nginx tidak mem-proxy jalur ini.
+// Loopback ONLY (guaranteed by `parse_metrics_addr`); nginx does not proxy this path.
 async fn serve_metrics(
     addr: std::net::SocketAddr,
     metrics: Arc<TransportMetrics>,
@@ -999,7 +1073,7 @@ async fn serve_metrics(
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
         Err(e) => {
-            error!("📊 metrik tidak bisa listen di {}: {}", addr, e);
+            error!("📊 metrics cannot listen on {}: {}", addr, e);
             return;
         }
     };
@@ -1008,7 +1082,7 @@ async fn serve_metrics(
         let (mut stream, _peer) = match listener.accept().await {
             Ok(pair) => pair,
             Err(e) => {
-                warn!("📊 accept metrik gagal: {}", e);
+                warn!("📊 metrics accept failed: {}", e);
                 continue;
             }
         };
@@ -1027,8 +1101,8 @@ async fn serve_metrics(
             let request_line = request.lines().next().unwrap_or_default();
 
             let response = if request_line.starts_with("GET /metrics") {
-                // Gauge sesi dibaca dari map sesi pada saat scrape: itu satu-satunya
-                // angka yang tidak bisa melenceng (lihat `set_active_sessions`).
+                // The session gauge is read from the session map at scrape time: that
+                // is the only number that cannot drift (see `set_active_sessions`).
                 metrics.set_active_sessions(sessions.len());
                 let body = metrics.render();
                 format!(
@@ -1050,6 +1124,38 @@ async fn serve_metrics(
 }
 
 #[cfg(test)]
+mod auth_tests {
+    use super::{token_type_is, Claims, AUTH_STREAM_TOKEN_TYPE, TICKET_TOKEN_TYPE};
+
+    fn claims(typ: Option<&str>) -> Claims {
+        Claims {
+            id: None,
+            sub: None,
+            device_id: None,
+            typ: typ.map(str::to_string),
+            jti: None,
+            iat: None,
+        }
+    }
+
+    #[test]
+    fn refresh_token_cannot_open_the_data_plane() {
+        assert!(token_type_is(&claims(Some("access")), AUTH_STREAM_TOKEN_TYPE));
+        assert!(!token_type_is(&claims(Some("refresh")), AUTH_STREAM_TOKEN_TYPE));
+        assert!(!token_type_is(&claims(Some("transport")), AUTH_STREAM_TOKEN_TYPE));
+        // No `typ` claim = a token from before type separation: rejected.
+        assert!(!token_type_is(&claims(None), AUTH_STREAM_TOKEN_TYPE));
+    }
+
+    #[test]
+    fn only_a_transport_ticket_may_come_from_the_url() {
+        assert!(token_type_is(&claims(Some("transport")), TICKET_TOKEN_TYPE));
+        assert!(!token_type_is(&claims(Some("access")), TICKET_TOKEN_TYPE));
+        assert!(!token_type_is(&claims(Some("refresh")), TICKET_TOKEN_TYPE));
+    }
+}
+
+#[cfg(test)]
 mod cert_tests {
     use super::{
         identity_tag, local_cert_is_usable, token_revoked_by_watermark, tokens_revoked_after_key,
@@ -1058,7 +1164,7 @@ mod cert_tests {
 
     #[test]
     fn identity_tag_matches_node_hmac_key() {
-        // Dihitung dengan Node: createHmac('sha256', 'test-pepper')
+        // Computed with Node: createHmac('sha256', 'test-pepper')
         //   .update('redis:v1:u1').digest('hex')
         assert_eq!(
             identity_tag("test-pepper", "u1"),
@@ -1087,11 +1193,11 @@ mod cert_tests {
         assert!(!token_revoked_by_watermark(1_700_000_099, None));
         assert!(!token_revoked_by_watermark(
             1_700_000_099,
-            Some("bukan-angka")
+            Some("not-a-number")
         ));
     }
 
-    /// Bangun sertifikat self-signed dengan offset validitas relatif ke sekarang.
+    /// Build a self-signed certificate with validity offsets relative to now.
     fn cert_with_offsets(not_before: time::Duration, not_after: time::Duration) -> Vec<u8> {
         let mut params =
             rcgen::CertificateParams::new(vec!["localhost".to_string(), "127.0.0.1".to_string()])
@@ -1114,38 +1220,38 @@ mod cert_tests {
 
     #[test]
     fn expired_cert_is_rotated() {
-        // Sertifikat warisan dari disk: kedaluwarsa beberapa hari lalu.
+        // A legacy certificate from disk: expired several days ago.
         let cert = cert_with_offsets(-time::Duration::days(30), -time::Duration::days(20));
-        let err = local_cert_is_usable(&cert).expect_err("harus ditolak");
-        assert!(err.contains("kedaluwarsa"), "alasan: {err}");
+        let err = local_cert_is_usable(&cert).expect_err("must be rejected");
+        assert!(err.contains("expired"), "reason: {err}");
     }
 
     #[test]
     fn cert_near_expiry_is_rotated() {
-        // Masih valid, tetapi sisa < margin rotasi (1 hari).
+        // Still valid, but less than the rotation margin (1 day) left.
         let cert = cert_with_offsets(-time::Duration::days(10), time::Duration::hours(5));
-        let err = local_cert_is_usable(&cert).expect_err("harus ditolak");
-        assert!(err.contains("margin rotasi"), "alasan: {err}");
+        let err = local_cert_is_usable(&cert).expect_err("must be rejected");
+        assert!(err.contains("rotation margin"), "reason: {err}");
     }
 
     #[test]
     fn cert_with_span_over_webtransport_limit_is_rotated() {
-        // Rentang 30 hari > batas keras Chrome (14 hari).
+        // A 30-day span > Chrome's hard limit (14 days).
         let cert = cert_with_offsets(-time::Duration::days(1), time::Duration::days(29));
-        let err = local_cert_is_usable(&cert).expect_err("harus ditolak");
-        assert!(err.contains("batas WebTransport"), "alasan: {err}");
+        let err = local_cert_is_usable(&cert).expect_err("must be rejected");
+        assert!(err.contains("WebTransport limit"), "reason: {err}");
     }
 
     #[test]
     fn not_yet_valid_cert_is_rotated() {
         let cert = cert_with_offsets(time::Duration::days(2), time::Duration::days(9));
-        let err = local_cert_is_usable(&cert).expect_err("harus ditolak");
-        assert!(err.contains("notBefore"), "alasan: {err}");
+        let err = local_cert_is_usable(&cert).expect_err("must be rejected");
+        assert!(err.contains("notBefore"), "reason: {err}");
     }
 
     #[test]
     fn garbage_bytes_are_rotated_not_fatal() {
-        let err = local_cert_is_usable(b"not a certificate").expect_err("harus ditolak");
-        assert!(err.contains("tidak bisa di-parse"), "alasan: {err}");
+        let err = local_cert_is_usable(b"not a certificate").expect_err("must be rejected");
+        assert!(err.contains("cannot parse"), "reason: {err}");
     }
 }

@@ -7,16 +7,14 @@ import cookieParser from "cookie-parser";
 import logger from "morgan";
 import cors from "cors";
 import helmet from "helmet";
-import mime from "mime";
 import { rateLimit } from "express-rate-limit";
 import { doubleCsrf } from "csrf-csrf";
 import { env } from "./config.js";
-import path from "path";
 import { prisma } from "./lib/prisma.js";
 import { redisClient } from "./lib/redis.js";
 import { checkReadiness } from "./utils/readiness.js";
 import { purgeSealedUserRows } from "./utils/routingIdentity.js";
-// [AUDIT media purge] Cleanup manual memakai jalur objek R2 yang sama dengan cron.
+// [AUDIT media purge] Manual cleanup uses the same R2 object path as the cron.
 import { deleteObjectsAndForget, purgeUserCloudObjects, type UploadLedgerDb } from "./utils/uploadsLedger.js";
 import { authorizeAdminCleanup } from "./utils/adminCleanupAuth.js";
 import { runCleanup } from "./jobs/cleanup.js";
@@ -25,12 +23,12 @@ import { authCookieOptions } from "./utils/sessionUtils.js";
 import { CONVERSATION_TOKEN_HEADERS, isConversationTokenHttpRequest } from "./utils/conversationAuth.js";
 
 import authRouter from "./routes/auth.js";
-// [docs/40] Arsip riwayat perangkat hasil link — dimount SEBELUM `/api/auth`
-// supaya `/api/auth/link/history/*` tidak jatuh ke router auth yang umum.
+// [docs/40] Device link-history archive — mounted BEFORE `/api/auth` so
+// `/api/auth/link/history/*` does not fall into the generic auth router.
 import linkHistoryRouter from "./routes/linkHistory.js";
 import usersRouter from "./routes/users.js";
 import conversationsRouter from "./routes/conversations.js";
-// [docs/37 §37.3.3] Sync/token grup anonim — sengaja TANPA cookie/JWT.
+// [docs/37 §37.3.3] Anonymous group sync/token — deliberately WITHOUT a cookie/JWT.
 import groupsRouter from "./routes/groups.js";
 import messagesRouter from "./routes/messages.js";
 // [docs/44 H follow-up] Presence/typing use a conversation token, not the
@@ -41,18 +39,18 @@ import backupRouter from "./routes/backup.js";
 import keysRouter from "./routes/keys.js";
 import ktQueryRouter from "./routes/ktQuery.js";
 import previewsRouter from "./routes/previews.js";
-// [docs/43 T3] tukar token opaque notifikasi menjadi id percakapan.
+// [docs/43 T3] exchange an opaque notification token for a conversation id.
 import pushLinksRouter from "./routes/pushLinks.js";
 import sessionKeysRouter from "./routes/sessionKeys.js";
 import burnerRouter from "./routes/burner.js";
 import sessionsRouter from "./routes/sessions.js";
-// [docs/30 §30.9 WS-E(2)] Penerbit alamat relay panggilan (token, bukan userId).
+// [docs/30 §30.9 WS-E(2)] Call relay address issuer (a token, not a userId).
 import callTokensRouter from "./routes/callTokens.js";
-// [docs/35 Fase 3] OHTTP — router hanya dipasang bila OHTTP_ENABLED=1.
+// [docs/35 Phase 3] OHTTP — the router is mounted only when OHTTP_ENABLED=1.
 import createOhttpRouter from "./routes/ohttp.js";
 import { loadOhttpConfig } from "./ohttp/config.js";
 import { setOhttpInternalToken } from "./ohttp/clientTag.js";
-// [docs/42 WP5] PIR dua server — proxy ke sidecar role A/B, hanya bila PIR_ENABLED=1.
+// [docs/42 WP5] Two-server PIR — proxy to the A/B sidecar roles, only when PIR_ENABLED=1.
 import createPirRouter from "./routes/pir.js";
 import { loadPirConfig } from "./pir/config.js";
 import { requireAuth } from "./middleware/auth.js";
@@ -82,23 +80,23 @@ if (process.env.VAPID_SUBJECT && process.env.VAPID_PUBLIC_KEY && process.env.VAP
 
 const app: Express = express();
 
-// [docs/43 T6] Jangan kompres /api: token CSRF di JSON + input yang bisa
-// dipantulkan adalah kelas BREACH. Ciphertext sendiri high-entropy sehingga
-// kompresi tidak menghemat berarti; aset statis tetap dikompres.
+// [docs/43 T6] Do not compress /api: a CSRF token in JSON plus reflected input is
+// the BREACH class. Ciphertext is high-entropy anyway, so compression saves
+// nothing meaningful; static assets are still compressed.
 app.use(compression({
   filter: (req, res) => !req.path.startsWith('/api') && compression.filter(req, res),
 }));
 
-// Trust Proxy: tepat 2 hop — nginx (socket) + Cloudflare edge.
-// JANGAN `true`: XFF di-append di tiap hop sehingga entri paling kiri bisa
-// dipalsukan klien untuk bypass semua rate limit berbasis IP (temuan H1).
-// Dengan jumlah hop eksak, entri XFF palsu di kiri diabaikan Express.
+// Trust Proxy: exactly 2 hops — nginx (socket) + the Cloudflare edge.
+// NEVER `true`: XFF is appended at every hop, so the left-most entry can be
+// forged by a client to bypass every IP-based rate limit (finding H1).
+// With an exact hop count, Express ignores a forged left-most XFF entry.
 app.set('trust proxy', 2);
 
 // === SECURITY / CORS ===
 const isProd = env.nodeEnv === 'production';
 
-// Ambil origin untuk WebSocket secara dinamis
+// Derive the WebSocket origin dynamically
 let wsOrigin = 'ws://127.0.0.1:4000';
 if (env.appUrl) {
   try {
@@ -109,25 +107,25 @@ if (env.appUrl) {
   }
 }
 
-// Gunakan Helmet untuk header keamanan dasar
+// Use Helmet for the baseline security headers
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      // [AUDIT F-10 residual, ditutup] unsafe-inline DIHAPUS dari script-src.
-      // index.html tidak punya <script> inline sama sekali (satu-satunya skrip
-      // adalah modul eksternal `/assets/…` / `/src/main.tsx`), dan registerSW
-      // PWA memakai `registerSW.js` eksternal (`injectRegister: 'script-defer'`).
-      // style-src tetap memakai unsafe-inline untuk blok <style> loader.
+      // [AUDIT F-10 residual, closed] unsafe-inline is REMOVED from script-src.
+      // index.html has no inline <script> at all (the only scripts are external
+      // modules `/assets/…` / `/src/main.tsx`), and PWA registerSW uses an
+      // external `registerSW.js` (`injectRegister: 'script-defer'`).
+      // style-src still allows unsafe-inline for the loader's <style> block.
       scriptSrc: [
         "'self'",
-        "'wasm-unsafe-eval'", // Diperlukan untuk modul crypto WASM
-        // [AUDIT F-10] Wildcard Cloudflare dibuang: host yang benar-benar
-        // dipakai (Turnstile + Web Analytics) sudah disebut eksplisit.
+        "'wasm-unsafe-eval'", // Required by the WASM crypto module
+        // [AUDIT F-10] The Cloudflare wildcard is gone: the hosts actually used
+        // (Turnstile + Web Analytics) are listed explicitly.
         "https://challenges.cloudflare.com",
         "https://static.cloudflareinsights.com",
         "https://cloudflareinsights.com",
-        isProd ? "" : "'unsafe-eval'" // Dev mode kadang butuh eval
+        isProd ? "" : "'unsafe-eval'" // dev mode sometimes needs eval
       ].filter(Boolean),
       styleSrc: [
         "'self'",
@@ -178,23 +176,23 @@ app.use(helmet({
       objectSrc: ["'none'"],
       frameSrc: ["'self'", "https://challenges.cloudflare.com"],
       frameAncestors: ["'none'"],
-      // Matikan upgradeInsecureRequests jika di local/http agar tidak force HTTPS
+      // Disable upgradeInsecureRequests on local/http so HTTPS is not forced
       ...(isProd ? { upgradeInsecureRequests: [] } : {}),
     },
   },
-  // Izinkan resource diload cross-origin (misal gambar avatar)
+  // Allow resources to load cross-origin (e.g. avatar images)
   crossOriginResourcePolicy: { policy: "cross-origin" },
 }));
 
 app.disable('x-powered-by');
-// [docs/43 T4] Header fingerprint non-standar (X-Edge-Relay/X-Sec-Protocol/
-// X-Powered-By) dihapus dari Express DAN nginx: tidak ada nilainya untuk
-// klien, tetapi menamai stack internal dan mempermudah fingerprinting.
+// [docs/43 T4] Non-standard fingerprint headers (X-Edge-Relay/X-Sec-Protocol/
+// X-Powered-By) are removed from Express AND nginx: they add nothing for the
+// client, but name the internal stack and make fingerprinting easier.
 
-// [AUDIT 2026-10-24] Allowlist origin hidup di SATU tempat
-// (`utils/allowedOrigin.ts`). Dulu daftar ini disalin identik di gateway
-// socket.io; menambah origin di satu sisi membuat transport lain memblokir
-// tanpa error yang jelas (kasus `x-group-token` tercatat di riwayat file ini).
+// [AUDIT 2026-10-24] The origin allowlist lives in ONE place
+// (`utils/allowedOrigin.ts`). It used to be copied verbatim into the socket.io
+// gateway; adding an origin on one side made the other transport block without a
+// clear error (the `x-group-token` case is in this file's history).
 const originPolicy = { corsOrigin: env.corsOrigin, isProd };
 
 const corsMiddleware = cors({
@@ -219,33 +217,33 @@ const corsMiddleware = cors({
     "x-csrf-token",
     "x-nyx-fingerprint",
     "x-nyx-installation-id",
-    // [SELF-HOST FIX 2026-10-15] Klien web mengirim header versi build ini di
-    // SETIAP request REST (`web/src/lib/clientVersion.ts`, dikonsumsi
-    // `middleware/clientVersion.ts`). Karena app dan API beda origin
-    // (app.nyx-app.my.id → api.nyx-app.my.id), preflight OPTIONS memeriksa
-    // daftar ini: tanpa whitelist, browser memblokir SEMUA panggilan API dengan
+    // [SELF-HOST FIX 2026-10-15] The web client sends this build-version header
+    // on EVERY REST request (`web/src/lib/clientVersion.ts`, consumed by
+    // `middleware/clientVersion.ts`). Because app and API are different origins
+    // (app.nyx-app.my.id → api.nyx-app.my.id), the OPTIONS preflight checks this
+    // list: without the whitelist the browser blocks EVERY API call with
     // "Request header field x-nyx-client-version is not allowed by
-    // Access-Control-Allow-Headers" — halaman jadi kosong tanpa pesan jelas.
+    // Access-Control-Allow-Headers" — the page goes blank with no clear message.
     "x-nyx-client-version",
     "if-none-match",
     "x-group-token",
-    // [BUGFIX CORS 2026-10-02] Header capability/ blind-auth WAJIB di-whitelist
-    // — tanpa ini preflight OPTIONS gagal dan SEMUA request ber-header ini
-    // diblokir browser (terlihat di log: add-participant → key-rotation & PUT
-    // details NetworkError → metadata era baru tak pernah sampai ke server →
-    // anggota baru gagal decrypt metadata & gagal kirim).
+    // [BUGFIX CORS 2026-10-02] Capability/blind-auth headers MUST be whitelisted
+    // — without this the OPTIONS preflight fails and the browser blocks EVERY
+    // request carrying them (as seen in the logs: add-participant → key-rotation
+    // and PUT details NetworkError → new-era metadata never reached the server →
+    // the new member could not decrypt metadata or send).
     "x-admin-token",
-    // [audit F-14/04 · drift #18] `x-delivery-tokens` dihapus dari protokol
-    // (hard cut token grup per-anggota); menyisakannya hanya memperluas
-    // permukaan preflight tanpa ada klien yang mengirimnya.
+    // [audit F-14/04 · drift #18] `x-delivery-tokens` is gone from the protocol
+    // (hard cut of per-member group tokens); keeping it would only widen the
+    // preflight surface with no client sending it.
     "x-delete-token",
     // [docs/44 §44.16.2] Conversation-token auth. All four are read by
     // `utils/conversationAuth.ts`; without the preflight allowlist the browser
     // blocks send/fetch/receipts on a different API origin.
     ...Object.values(CONVERSATION_TOKEN_HEADERS),
   ],
-  // Tidak ada header respons non-sederhana yang perlu dibaca klien: manifest
-  // PIR kini `no-store` (docs/42 WP5), jadi ETag tidak diekspos lagi.
+  // No non-simple response header needs to be read by the client: the PIR
+  // manifest is `no-store` now (docs/42 WP5), so no ETag is exposed any more.
   exposedHeaders: [],
 });
 
@@ -255,29 +253,30 @@ app.use(corsMiddleware);
 // This prevents conflict with the Redis-backed generalLimiter used for /api
 if (isProd) {
   app.use(
-    /^\/(?!api\/).*/, // Apply to everything EXCEPT paths starting with /api/
+    /^\/(?!api\/).*/, // apply to everything EXCEPT paths starting with /api/
     rateLimit({
       windowMs: 15 * 60 * 1000,
-      max: 1000, // Capped at 1000 to prevent resource exhaustion via CF Tunnel bypass.
+      max: 1000, // capped to prevent resource exhaustion via a CF Tunnel bypass.
       standardHeaders: true,
       legacyHeaders: false,
       validate: { trustProxy: false },
-      // Keying tahan-palsu sama seperti limiter /api (CF-Connecting-IP dulu),
-      // dan sama-sama **tag HMAC** — bukan alamat klien (docs/30 §30.12 WS-H).
+      // Spoof-resistant keying like the /api limiter (CF-Connecting-IP first),
+      // and an HMAC **tag** in both cases — never the client address
+      // (docs/30 §30.12 WS-H).
       keyGenerator: (req) => clientIpTag(req)
     })
   );
 }
 
 // === MIDDLEWARE ===
-// Morgan hanya di development — di prod `dev` mencatat URL penuh termasuk query
-// param sensitif (mis. identifier pada recover challenge).
+// Morgan only in development — in prod `dev` logs the full URL including
+// sensitive query params (e.g. the identifier in a recover challenge).
 if (!isProd) {
   app.use(logger("dev"));
 }
 app.use(cookieParser());
 
-// Body Parser Split: Uploads butuh limit besar, lainnya kecil (Security)
+// Body parser split: uploads need a large limit, everything else a small one
 app.use("/api/uploads", express.json({ limit: "1mb" }));
 app.use("/api/uploads", express.urlencoded({ extended: true, limit: "1mb" }));
 
@@ -294,24 +293,24 @@ app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 // === SECURITY & STABILITY ===
 app.use("/api", generalLimiter);
 
-// [R2 2026-10-15] Gerbang versi klien. Dipasang SEBELUM CSRF dan sebelum router
-// mana pun: klien yang terlalu tua ditolak lebih awal (HTTP 426 +
-// `CLIENT_TOO_OLD`), jadi ia mendapat pesan "perbarui" yang jelas alih-alih
-// perilaku setengah jalan (mis. kehilangan kunci grup tanpa error). Gerbang mati
-// bila `MIN_CLIENT_VERSION` tidak diset, dan klien yang tidak mengirim header
-// versi tetap lolos — lihat `utils/clientVersion.ts` untuk alasan lengkapnya.
-// [D1 2026-10-27] `CLIENT_VERSION_REQUIRE_MUTATIONS=1` membuat mutasi tanpa
-// header versi ditolak (baca tetap lolos). Default mati: perilaku lama tidak
-// berubah sampai operator memilihnya saat cutover.
+// [R2 2026-10-15] Client version gate. Mounted BEFORE CSRF and before any
+// router: a client that is too old is refused early (HTTP 426 +
+// `CLIENT_TOO_OLD`), so it gets a clear "update" message instead of half-working
+// behaviour (e.g. losing group keys without an error). The gate is off when
+// `MIN_CLIENT_VERSION` is unset, and a client that sends no version header still
+// passes — see `utils/clientVersion.ts` for the full reasoning.
+// [D1 2026-10-27] `CLIENT_VERSION_REQUIRE_MUTATIONS=1` rejects mutations without a
+// version header (reads still pass). Off by default: behaviour does not change
+// until an operator opts in at cutover.
 app.use("/api", clientVersionGate(() => ({
   minimumVersion: process.env.MIN_CLIENT_VERSION,
   requireMutations: process.env.CLIENT_VERSION_REQUIRE_MUTATIONS === '1',
 })));
 
-// [docs/37 §37.3.3] Router grup token-first dipasang SEBELUM lapisan CSRF:
-// seluruh endpoint-nya diautentikasi possession token di body (sync/refresh/
-// membership) atau capability admin di header, jadi tidak ada cookie sesi yang
-// bisa dipakai untuk CSRF. Jangan menaruh route ber-cookie di prefix ini.
+// [docs/37 §37.3.3] The token-first group router is mounted BEFORE the CSRF
+// layer: every endpoint is authenticated by token possession in the body
+// (sync/refresh/membership) or an admin capability header, so no session cookie
+// can be used for CSRF. Do not put cookie-bearing routes under this prefix.
 app.use("/api/groups", groupsRouter);
 
 app.use((req, res, next) => {
@@ -322,23 +321,23 @@ app.use((req, res, next) => {
 });
 
 /**
- * Pemeliharaan manual untuk operator (docs/10 §10.13): jalankan **putaran
- * pembersihan yang sama** dengan cron `systemSweeper` tanpa menunggu jam 00:00.
+ * Manual maintenance for operators (docs/10 §10.13): run the **same cleanup
+ * pass** as the `systemSweeper` cron without waiting for 00:00.
  *
- * Dulu endpoint ini hanya memvalidasi kunci lalu menjawab "Cleanup triggered"
- * tanpa melakukan apa pun — jawaban sukses untuk pekerjaan yang tidak terjadi.
- * Sekarang ia memanggil `runCleanup` (satu implementasi dengan cron) dan
- * mengembalikan hitungan per jenis baris + kegagalan per langkah, jadi operator
- * bisa membuktikan pekerjaannya benar dari respons, bukan dari asumsi.
+ * This endpoint used to validate the key and answer "Cleanup triggered" without
+ * doing anything — a success answer for work that never happened. It now calls
+ * `runCleanup` (one implementation shared with the cron) and returns per-row-type
+ * counts plus per-step failures, so an operator can prove the work happened from
+ * the response instead of assuming it.
  *
- * Otorisasi: `x-admin-key` (perbandingan timing-safe, fail-closed bila rahasia
- * server kosong). [R6 2026-10-15] Kebijakannya dipindah ke fungsi murni
- * `utils/adminCleanupAuth.ts` supaya bisa diuji, dan dikeraskan karena endpoint
- * ini destruktif: rahasia TERPISAH (`ADMIN_CLEANUP_SECRET`, fallback
- * `CHAT_SECRET` untuk kompatibilitas), allow-list IP OPSIONAL
- * (`ADMIN_CLEANUP_IP_ALLOWLIST`), rate limit khusus (`adminCleanupLimiter`,
- * 5/jam), plus metrik + log audit. Endpoint tetap berada sebelum middleware CSRF
- * agar bisa dipanggil dari cron/ops memakai kunci, bukan sesi browser.
+ * Authorization: `x-admin-key` (timing-safe compare, fail-closed when the server
+ * secret is empty). [R6 2026-10-15] The policy moved to the pure
+ * `utils/adminCleanupAuth.ts` so it can be tested, and was hardened because this
+ * endpoint is destructive: a SEPARATE secret (`ADMIN_CLEANUP_SECRET`, falling
+ * back to `CHAT_SECRET` for compatibility), an OPTIONAL IP allowlist
+ * (`ADMIN_CLEANUP_IP_ALLOWLIST`), a dedicated rate limit
+ * (`adminCleanupLimiter`, 5/hour), plus metrics and an audit log. It stays before
+ * the CSRF middleware so cron/ops can call it with a key, not a browser session.
  */
 app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
   const decision = authorizeAdminCleanup(
@@ -351,11 +350,11 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
   );
 
   if (!decision.ok) {
-    // Dua kelas berbeda supaya operator bisa membedakan "salah kunci" dari
-    // "konfigurasi belum lengkap" — tanpa mencatat IP atau nilai kunci ke metrik.
+    // Two different classes so an operator can tell "wrong key" from
+    // "configuration incomplete" — without logging an IP or key value to metrics.
     const result = decision.reason === 'secret-not-configured' ? 'error' : 'forbidden';
     incCounter(ADMIN_CLEANUP, { result });
-    console.warn(`[Admin] cleanup ditolak (${decision.reason})`);
+    console.warn(`[Admin] cleanup rejected (${decision.reason})`);
     return res.status(403).json({ error: "Forbidden" });
   }
 
@@ -367,17 +366,18 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
       purgeUser: (userId) => purgeSealedUserRows(prisma, userId),
       log: (message) => console.log(message),
     });
-    // Kegagalan sebagian dijawab non-2xx: operator harus melihat bahwa ada
-    // langkah yang belum bersih, bukan banner "berhasil" di atas pekerjaan separuh.
+    // Partial failure answers non-2xx: the operator must see that a step is not
+    // clean, not a "success" banner over half-finished work.
     const status = report.errors.length > 0 ? 500 : 200;
     incCounter(ADMIN_CLEANUP, { result: report.errors.length > 0 ? 'partial' : 'ok' });
     console.log(
-      `[Admin] cleanup manual selesai (rahasia ${decision.dedicatedSecret ? 'khusus' : 'CHAT_SECRET'}): ` +
+      `[Admin] manual cleanup finished (secret ${decision.dedicatedSecret ? 'dedicated' : 'CHAT_SECRET'}): ` +
       `refreshTokens=${report.refreshTokens} sessionKeys=${report.sessionKeys} accounts=${report.accounts} ` +
-      `subscriptions=${report.subscriptions} stories=${report.stories} errors=${report.errors.length}`
+      `subscriptions=${report.subscriptions} stories=${report.stories} ` +
+      `memberships=${report.memberships} errors=${report.errors.length}`
     );
     res.status(status).json({
-      message: report.errors.length > 0 ? "Cleanup selesai dengan kegagalan sebagian" : "Cleanup selesai",
+      message: report.errors.length > 0 ? "Cleanup finished with partial failures" : "Cleanup finished",
       counts: {
         refreshTokens: report.refreshTokens,
         sessionKeys: report.sessionKeys,
@@ -385,12 +385,13 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
         subscriptions: report.subscriptions,
         stories: report.stories,
         pushSubscriptions: report.pushSubscriptions,
+        memberships: report.memberships,
       },
       errors: report.errors,
     });
   } catch (error) {
     incCounter(ADMIN_CLEANUP, { result: 'error' });
-    console.error("[Admin] Cleanup gagal:", error);
+    console.error("[Admin] Cleanup failed:", error);
     res.status(500).json({ error: "Cleanup failed" });
   }
 });
@@ -398,23 +399,24 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
 // === CSRF Protection ===
 const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
   getSecret: () => env.csrfSecret,
-  // PERBAIKAN: identifier per-KLIEN (bukan "api" global) — sebelumnya semua
-  // klien berbagi satu state CSRF sehingga dua tab/klien bisa saling menimpa
-  // token (menyebabkan 403 acak saat multi-tab / paralel).
+  // FIX: per-CLIENT identifier (not a global "api") — every client used to
+  // share one CSRF state, so two tabs/clients could overwrite each other's token
+  // (random 403s when multi-tab or parallel).
   getSessionIdentifier: (req) => {
     const iid = req.headers['x-nyx-installation-id'];
     if (typeof iid === 'string' && iid.length > 0) return `iid:${iid}`;
-    // cfAwareClientIp: XFF bisa dipalsukan di jalur tunnel langsung ke Express;
-    // CF-Connecting-IP ditimpa edge Cloudflare sehingga tidak bisa dipalsukan.
+    // cfAwareClientIp: XFF can be forged on a tunnel path straight to Express;
+    // the Cloudflare edge overwrites CF-Connecting-IP, so it cannot be forged.
     return `ip:${cfAwareClientIp(req)}`;
   },
   cookieName: "x-csrf-token",
-  // [BUG 2026-11-07] Atribut cookie CSRF dulu hard-coded `secure: true` +
-  // `sameSite: "none"`, berbeda dari cookie sesi. Di stack uji (`NODE_ENV=test`,
-  // http://localhost:5173) WebKit MENOLAK menyimpan cookie Secure sehingga
-  // double-submit tidak pernah mengirim cookie → `403 Invalid CSRF token` dan
-  // semua smoke WebKit merah (run 42362200951). Satu sumber dengan sesi:
-  // produksi tetap `secure` + `SameSite=None`, dev/test jadi non-Secure + Lax.
+  // [BUG 2026-11-07] The CSRF cookie attributes used to be hard-coded
+  // `secure: true` + `sameSite: "none"`, unlike the session cookie. On the test
+  // stack (`NODE_ENV=test`, http://localhost:5173) WebKit REFUSES to store a
+  // Secure cookie, so double-submit never sent the cookie → `403 Invalid CSRF
+  // token` and every WebKit smoke failed (run 42362200951). One source with the
+  // session: production stays `secure` + `SameSite=None`, dev/test use
+  // non-Secure + Lax.
   cookieOptions: authCookieOptions(),
   size: 64,
   ignoredMethods: ["GET", "HEAD", "OPTIONS"],
@@ -429,14 +431,14 @@ const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
   }),
 });
 
-// [docs/35 Fase 3] OHTTP di-mount SEBELUM lapisan CSRF global: amplopnya opaque
-// dan gateway tidak membawa cookie/header yang bisa diverifikasi di sini. Untuk
-// `OHTTP_TOKEN_MODE=off`, hanya `/relay` yang dipasangi auth + CSRF; token
-// scoped dicetak server dan gateway memvalidasi header internal relay. Tanpa
-// OHTTP_ENABLED=1, router tidak dipasang sama sekali (jalur 404, bukan 403).
+// [docs/35 Phase 3] OHTTP is mounted BEFORE the global CSRF layer: its envelope
+// is opaque and the gateway carries no cookie/header that could be verified here.
+// With `OHTTP_TOKEN_MODE=off` only `/relay` gets auth + CSRF; a scoped token is
+// printed by the server and the gateway validates the internal relay header.
+// Without OHTTP_ENABLED=1 the router is not mounted at all (a 404 path, not 403).
 const ohttpConfig = loadOhttpConfig();
-// [audit N9-01] Token internal relay dipakai `utils/clientIp.ts` untuk memastikan
-// tag klien memang berasal dari relay (bukan dikarang lewat gateway langsung).
+// [audit N9-01] `utils/clientIp.ts` uses the internal relay token to make sure a
+// client tag really came from the relay (not invented through the gateway).
 setOhttpInternalToken(ohttpConfig?.internalToken);
 const pirConfig = loadPirConfig();
 if (ohttpConfig) {
@@ -445,15 +447,15 @@ if (ohttpConfig) {
     createOhttpRouter(ohttpConfig, {
       relayGuards:
         ohttpConfig.tokenMode === "off" ? [requireAuth, doubleCsrfProtection] : [],
-      // [docs/37 §37.4 P7] Dengan relay proses terpisah (`nyx-ohttp-relay`),
-      // API tidak memasang /relay: klien memakai VITE_OHTTP_RELAY_URL, dan
-      // tidak ada jalur kedua yang melewati proses ini.
+      // [docs/37 §37.4 P7] With the separate relay process (`nyx-ohttp-relay`)
+      // the API does not mount /relay: the client uses VITE_OHTTP_RELAY_URL, and
+      // there is no second path through this process.
       exposeRelay: process.env.OHTTP_RELAY_EXTERNAL !== "1",
     }),
   );
 }
 
-/** Cookie yang bisa mengautentikasi request (lihat `requireAuth`). */
+/** Cookies that can authenticate a request (see `requireAuth`). */
 const SESSION_COOKIES = ['at', 'rt'] as const;
 
 function hasSessionCookie(req: Request): boolean {
@@ -461,16 +463,15 @@ function hasSessionCookie(req: Request): boolean {
 }
 
 app.use((req, res, next) => {
-  // [PAYMENTS CRYPTO-ONLY] Exempt Tripay webhook dihapus — hanya NOWPayments.
+  // [PAYMENTS CRYPTO-ONLY] The Tripay webhook exemption is gone — NOWPayments only.
   if (req.path === '/api/subscriptions/nowpayments-webhook') {
     return next();
   }
-  // [docs/42] Query PIR & search KT lewat OHTTP tidak membawa cookie:
-  // relay membuang header klien dan identitasnya adalah token OHTTP ber-scope
-  // DI DALAM amplop (`requireAuth` menolak token itu di luar allowlist OHTTP).
-  // CSRF adalah proteksi terhadap ambient authority cookie, jadi dilewati HANYA
-  // bila tidak ada cookie sesi sama sekali — kalau ada, jalur cookie tetap
-  // wajib CSRF.
+  // [docs/42] PIR and KT-search queries over OHTTP carry no cookie: the relay
+  // drops client headers and the identity is a scoped OHTTP token INSIDE the
+  // envelope (`requireAuth` refuses that token outside the OHTTP allowlist).
+  // CSRF protects against cookie ambient authority, so it is skipped ONLY when
+  // there is no session cookie at all — with one, the cookie path still needs CSRF.
   if (
     (/^\/api\/pir\/[a-z0-9_-]+\/(manifest|query)$/.test(req.path) ||
       req.path === '/api/keys/kt/search') &&
@@ -481,18 +482,18 @@ app.use((req, res, next) => {
   doubleCsrfProtection(req, res, next);
 });
 
-// [docs/30 §30.5 WS-A] Proxy bukti Key Transparency. Di-mount SEBELUM router
-// keys yang lebih umum supaya `/api/keys/kt/*` tidak jatuh ke `/:something`.
+// [docs/30 §30.5 WS-A] Key Transparency proof proxy. Mounted BEFORE the more
+// general keys router so `/api/keys/kt/*` does not fall into `/:something`.
 app.use("/api/keys/kt", ktQueryRouter);
 
-// Keys router HARUS di-mount di bawah doubleCsrfProtection. Sebelumnya
-// diletakkan sebelum layer CSRF → mutasi pre-key bisa di-CSRF lintas situs
-// (cookie SameSite=None + form urlencoded tanpa preflight).
+// The keys router MUST be mounted below doubleCsrfProtection. It used to sit
+// before the CSRF layer → pre-key mutations could be CSRFed cross-site
+// (SameSite=None cookie + urlencoded form without a preflight).
 app.use("/api/keys", keysRouter);
 app.use("/api/call-tokens", callTokensRouter);
-// PIR dipasang setelah lapisan CSRF: query lewat OHTTP tidak membawa cookie dan
-// dikecualikan secara eksplisit di atas (hanya tanpa cookie sesi); request
-// berbasis cookie tetap wajib CSRF.
+// PIR mounts after the CSRF layer: an OHTTP query carries no cookie and is
+// explicitly exempted above (only when no session cookie exists); a cookie-based
+// request still needs CSRF.
 if (pirConfig) {
   app.use("/api/pir", createPirRouter(pirConfig));
 }
@@ -502,27 +503,9 @@ app.get("/api/csrf-token", (req: Request, res: Response) => {
   res.json({ csrfToken });
 });
 
-// === STATIC FILES (UPLOAD) ===
-const uploadsPath = path.resolve(process.cwd(), env.uploadDir);
-app.use("/uploads", 
-  corsMiddleware, 
-  (req, res, next) => {
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    next();
-  },
-  express.static(uploadsPath, {
-    index: false,
-    maxAge: '1y', // Cache agresif (1 tahun)
-    immutable: true, // Beritahu browser bahwa file tidak akan pernah berubah
-    setHeaders: (res, filePath) => {
-      const mimeType = mime.getType(filePath);
-      if (mimeType && !mimeType.startsWith('image/') && !mimeType.startsWith('video/') && !mimeType.startsWith('audio/')) {
-        res.setHeader('Content-Disposition', 'attachment');
-      }
-    }
-  })
-);
+// Uploaded media lives in R2 and is served from `R2_PUBLIC_DOMAIN`. There is no
+// local static directory any more: the old `/uploads` route served a disk path
+// nothing wrote to, under the API origin, with a one-year immutable cache.
 
 // === DISABLE CACHING FOR API ===
 app.use("/api", (req, res, next) => {
@@ -534,9 +517,9 @@ app.use("/api", (req, res, next) => {
 });
 
 // === ROUTES ===
-// [docs/40] Kill switch: tanpa LINK_HISTORY_ENABLED, kelima endpoint arsip
-// riwayat tidak ada (404) — bukan 403 — sehingga klien memperlakukan fitur
-// sebagai tidak tersedia (`history: none`).
+// [docs/40] Kill switch: without LINK_HISTORY_ENABLED the five link-history
+// endpoints do not exist (404) — not 403 — so the client treats the feature as
+// unavailable (`history: none`).
 if (env.linkHistoryEnabled) {
   app.use("/api/auth/link/history", linkHistoryRouter);
 }
@@ -550,8 +533,8 @@ app.use("/api/backup", backupRouter);
 app.use("/api/previews", previewsRouter);
 app.use("/api/push", pushLinksRouter);
 app.use("/api/session-keys", sessionKeysRouter);
-// [BURNER 2026-10-18] Status room burner — gerbang destroy yang tidak bergantung
-// pada socket (guest offline / reload / membership basi).
+// [BURNER 2026-10-18] Burner room status — a destroy gate that does not depend
+// on a socket (guest offline / reload / stale membership).
 app.use("/api/burner", burnerRouter);
 app.use("/api/reports", reportRoutes);
 app.use("/api/admin", adminRouter);
@@ -567,15 +550,15 @@ app.get("/health", (_req: Request, res: Response) => {
   res.json({ status: "ok" });
 });
 
-// Liveness: proses Node hidup (tanpa dependensi) — alias eksplisit untuk probe.
+// Liveness: the Node process is alive (no dependencies) — an explicit probe alias.
 app.get("/health/live", (_req: Request, res: Response) => {
   res.set("Cache-Control", "no-store");
   res.json({ status: "live" });
 });
 
-// Readiness: Redis + Postgres benar-benar menjawab. Dipakai pemantau EKSTERNAL
-// (di luar VPS). 503 saat salah satu gagal/timeout; detail hanya ke log server,
-// bodi publik sengaja minimal agar tidak membocorkan topologi.
+// Readiness: Redis + Postgres actually answer. Used by EXTERNAL monitors
+// (outside the VPS). 503 when either fails/times out; detail goes to the server
+// log only, and the public body is deliberately minimal so topology does not leak.
 app.get("/health/ready", async (_req: Request, res: Response) => {
   res.set("Cache-Control", "no-store");
   const { ok, failed } = await checkReadiness([

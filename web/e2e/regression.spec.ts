@@ -4,12 +4,12 @@ import { registerUser, supportsWebTransport, dismissOnboardingTour } from './hel
 
 const GUEST_PLACEHOLDER = 'Type an ephemeral message...';
 
-// Upload burner (foto/file) membutuhkan presigned URL dari object storage.
-// CI tidak punya kredensial R2, jadi probe dulu dan skip dengan alasan tertulis
-// alih-alih membiarkan tes gagal karena 503 STORAGE_NOT_CONFIGURED.
+// Burner photo/file upload needs a presigned URL from object storage.
+// CI has no R2 credentials, so probe first and skip with a written reason
+// instead of letting the test fail on 503 STORAGE_NOT_CONFIGURED.
 async function burnerStorageConfigured(page: Page): Promise<boolean> {
   return page.evaluate(async () => {
-    // @ts-ignore — path absolut Vite dev server (runtime-only)
+    // @ts-ignore — absolute Vite dev-server path (runtime-only)
     const mod = (await import('/src/lib/api.ts')) as {
       api: <T>(path: string, options?: RequestInit) => Promise<T>;
     };
@@ -20,21 +20,25 @@ async function burnerStorageConfigured(page: Page): Promise<boolean> {
         body: JSON.stringify({
           fileName: 'probe.png',
           fileType: 'application/octet-stream',
-          // [uploadLimits] Presign burner WAJIB menyertakan ukuran: server
-          // mengunci `content-length` di tanda tangan, jadi probe tanpa
-          // `fileSize` dijawab `FILE_SIZE_REQUIRED` — bukan
-          // `STORAGE_NOT_CONFIGURED`, dan skip beralasan berubah jadi gagal.
+          // [uploadLimits] A burner presign MUST carry a size: the server pins
+          // `content-length` in the signature, so a probe without `fileSize`
+          // answers `FILE_SIZE_REQUIRED` — not `STORAGE_NOT_CONFIGURED`, and a
+          // justified skip would turn into a failure.
           fileSize: 1024,
           folder: 'attachments',
+          // The endpoint requires a live burner room; a well-formed but
+          // unknown id is enough to learn whether storage itself is set up.
+          roomId: 'burner_probe0000000000000000',
         }),
       });
       return true;
     } catch (error) {
       const code = (error as { message?: string }).message;
       const details = (error as { details?: { error?: string } }).details;
-      if (code === 'STORAGE_NOT_CONFIGURED' || details?.error === 'STORAGE_NOT_CONFIGURED') {
-        return false;
-      }
+      const reason = code ?? details?.error;
+      if (reason === 'STORAGE_NOT_CONFIGURED') return false;
+      // Reachability of the room check means storage is configured.
+      if (reason === 'BURNER_ROOM_NOT_FOUND' || reason === 'BURNER_ROOM_REQUIRED') return true;
       throw error;
     }
   });

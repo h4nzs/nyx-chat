@@ -31,7 +31,7 @@ import crypto from 'crypto';
 import { encodeMessageContent } from '../utils/messageContent.js';
 // [docs/28 Tier 2 — B1] seq atomik per-conversation.
 import { reserveMessageSeq, type SeqPrismaClient } from '../utils/messageSequence.js';
-// [docs/28 Tier 2 — B3] bucket waktu pesan (createdAt/expiresAt kasar).
+// [docs/28 Tier 2 — B3] message time bucket (coarse createdAt/expiresAt).
 import { messageTimeBucket } from '../utils/temporalBucket.js';
 import { sendPushVerificationChallenge } from '../utils/sendPushNotification.js';
 // [docs/44 G] One-time challenge binding an endpoint to a device that can receive.
@@ -57,31 +57,31 @@ import {
 // [docs/44 C] View-once recipient/open state lives in Redis; the only thing
 // Postgres keeps is the `isViewOnce` flag on the message row.
 import { tagCandidates } from '../utils/routingIdentity.js';
-// [AUDIT 2026-10-31 — F-02/F-11] Otorisasi tulis baris SYSTEM lewat realtime.
+// [AUDIT 2026-10-31 — F-02/F-11] Authorization for SYSTEM row writes over realtime.
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js';
-// [AUDIT PASS 2 — REG-2/N-02] Bukti peserta di-scope PER percakapan (bukan
-// union peer global, yang kosong untuk 1:1 dan untuk pembuat grup).
+// [AUDIT PASS 2 — REG-2/N-02] Participant proof is scoped PER conversation (not
+// a global peer union, which is empty for 1:1 and for the group creator).
 import {
   filterConversationParticipants,
   isConversationParticipant,
   type ConversationParticipantDb,
 } from '../utils/conversationParticipants.js';
-// [AUDIT media purge] Unsend juga memusnahkan blob R2, bukan hanya baris DB.
+// [AUDIT media purge] Unsend also destroys the R2 blob, not just the DB row.
 import { deleteR2File } from '../utils/r2.js';
-// [docs/28 Tier 4] identitas pengirim at-rest: pseudonym klien dipakai apa
-// adanya, selain itu userId disimpan TER-SEAL dan dibuka lagi di jalur baca.
+// [docs/28 Tier 4] sender identity at rest: a client pseudonym is used as-is,
+// otherwise the userId is stored SEALED and opened again on the read path.
 import {
   openSenderId,
   sealSystemContentDeviceKeys,
   senderIdForStorage,
 } from '../utils/senderIdentity.js';
 import { sanitizeGroupMetadataBlob } from '../utils/groupMetadataBlob.js';
-// [docs/30 §30.9 WS-E(2)] Relay panggilan dialamatkan lewat token relay buram.
+// [docs/30 §30.9 WS-E(2)] Call relay is addressed through an opaque relay token.
 import { relayCallSignal } from '../utils/callRelayTokens.js';
-// [docs/30 WS-G] Metrik event-only: label = opcode pendek, tidak pernah userId.
+// [docs/30 WS-G] Event-only metrics: the label is a short opcode, never a userId.
 import { incCounter, SECURITY_BLOCKS } from '../utils/metrics.js';
-// [AUDIT 2026-10-24] Batas khusus GUEST (identitas burner bisa dibuat berulang)
-// dan index room per-user supaya pembersihan disconnect tidak memindai keyspace.
+// [AUDIT 2026-10-24] GUEST-only cap (burner identities can be minted repeatedly)
+// and a per-user room index so disconnect cleanup does not scan the keyspace.
 import { burnerHostKey, BURNER_TERMINATED_TTL_SECONDS, decodeBurnerHost } from '../utils/burnerRooms.js';
 import { BURNER_EVENT_RATE_LIMIT } from '../utils/guestPolicy.js';
 import { joinRoom, type RoomRedisClient } from '../utils/roomMembership.js';
@@ -154,7 +154,7 @@ async function emitEventToUser(
   await ctx.sendJsonToUser(userId, TransportOpCode.KEY_SYNC, { event, data }, false, deviceId);
 }
 
-/** Label opcode yang aman untuk metrik (`0x3`) — nilai terbatas, tanpa identitas. */
+/** Opcode label that is safe for metrics (`0x3`) — a bounded value, no identity. */
 function opcodeLabel(opCode: number): string {
   return `0x${opCode.toString(16)}`;
 }
@@ -179,17 +179,17 @@ export async function handleKeySync(
          if (!await ctx.checkRateLimit(userId, 'session_request_key', 20, 60)) return;
 
          if (targetId) {
-             // [AUDIT session:request_key] `targetId` datang dari payload; tanpa
-             // bukti peserta event permintaan kunci bisa dikirim ke id sembarang
-             // (spam + membocorkan aktivitas ke orang yang tidak berhubungan).
-             // Requester juga harus peserta percakapan yang disebut.
+             // [AUDIT session:request_key] `targetId` comes from the payload;
+             // without participant proof the key request could be sent to an
+             // arbitrary id (spam + leaking activity to an unrelated person).
+             // The requester must also be a participant of the named conversation.
              const participantDb = ctx.prisma as unknown as ConversationParticipantDb;
              const [requesterIsParticipant, targetIsParticipant] = await Promise.all([
                isConversationParticipant(participantDb, conversationId, userId).catch(() => false),
                isConversationParticipant(participantDb, conversationId, targetId).catch(() => false),
              ]);
              if (!requesterIsParticipant || !targetIsParticipant) {
-               console.warn('[Security] session:request_key ditolak — requester/target bukan peserta:', sanitizeForLog(userId));
+               console.warn('[Security] session:request_key denied — requester/target is not a participant:', sanitizeForLog(userId));
                await emitEventToUser(ctx, userId, 'session:request_key_failed', { sessionId, targetId: 'UNAUTHORIZED', reason: 'Not a conversation participant' });
                break;
              }
@@ -217,39 +217,40 @@ export async function handleKeySync(
          if (!requesterId || !conversationId || !encryptedKey) return;
          if (!await ctx.checkRateLimit(userId, 'session_fulfill_response', 60, 60)) return;
 
-         // [AUDIT F-11 sisa] FULFILLER juga harus peserta percakapan yang sama.
-         // Sebelumnya hanya requester yang diperiksa, sehingga user yang tahu
-         // `conversationId` + `requesterId` bisa mengirim amplop kunci ke
-         // percakapan yang bukan miliknya. Klien memverifikasi turunan X3DH,
-         // tetapi server tidak perlu meneruskan amplop dari non-peserta.
+         // [AUDIT F-11 remaining] The FULFILLER must also be a participant of the
+         // same conversation. Previously only the requester was checked, so a
+         // user who knew `conversationId` + `requesterId` could send a key
+         // envelope to a conversation that was not theirs. The client verifies
+         // the X3DH derivation, but the server need not relay an envelope from a
+         // non-participant.
          const fulfillerIsParticipant = await isConversationParticipant(
            ctx.prisma as unknown as ConversationParticipantDb,
            conversationId,
            userId
          ).catch(() => false);
          if (!fulfillerIsParticipant) {
-           console.warn('[Security] session:fulfill_response ditolak — fulfiller bukan peserta percakapan:', sanitizeForLog(userId));
+           console.warn('[Security] session:fulfill_response denied — fulfiller is not a conversation participant:', sanitizeForLog(userId));
            return;
          }
 
-         // [AUDIT F-11] Hanya relay kunci ke PEER (orang yang benar-benar berbagi
-         // percakapan dengan pengirim). Sebelumnya `requesterId` dari payload
-         // diteruskan apa adanya: user mana pun bisa menyemprotkan
-         // `session:new_key` ke id sembarang. Injeksi kunci tetap tidak mungkin
-         // (klien memverifikasi tanda tangan ML-DSA inisiator terhadap bundle
-         // peer), tetapi spam/DoS ini tidak perlu dibiarkan.
+         // [AUDIT F-11] Only relay the key to a PEER (someone who actually shares
+         // the conversation with the sender). Previously `requesterId` from the
+         // payload was forwarded as-is: any user could spray `session:new_key` at
+         // an arbitrary id. Key injection was still impossible (the client
+         // verifies the initiator's ML-DSA signature against the peer bundle),
+         // but this spam/DoS need not be allowed.
          if (requesterId !== userId) {
-           // [PASS-2 REG-2] Bukti peserta di-scope ke `conversationId` payload:
-           // baris keanggotaan, receipt di percakapan itu, atau session key
-           // perangkatnya. Filter peer global sebelumnya kosong di 1:1, jadi
-           // pemulihan kunci sesi 1:1 selalu ditolak dengan hening.
+           // [PASS-2 REG-2] Participant proof is scoped to the payload's
+           // `conversationId`: a membership row, a receipt in that conversation,
+           // or that device's session key. The old global peer filter was empty
+           // for 1:1, so 1:1 session-key recovery was always silently refused.
            const requesterIsParticipant = await isConversationParticipant(
              ctx.prisma as unknown as ConversationParticipantDb,
              conversationId,
              requesterId
            ).catch(() => false);
            if (!requesterIsParticipant) {
-             console.warn('[Security] session:fulfill_response ditolak — requester bukan peserta percakapan:', sanitizeForLog(userId));
+             console.warn('[Security] session:fulfill_response denied — requester is not a conversation participant:', sanitizeForLog(userId));
              return;
            }
          }
@@ -259,16 +260,16 @@ export async function handleKeySync(
          break;
        }
 
-       // [CLEANUP 2026-10-18] Event permintaan-kunci-hilang (session:request_missing)
-       // DIHAPUS dari handler: tidak ada klien yang mengirimnya, dan permintaan
-       // kunci yang nyata lewat session:request_key (butuh `targetId`, lihat di atas).
+       // [CLEANUP 2026-10-18] The missing-key request event (session:request_missing)
+       // was REMOVED from the handler: no client sends it, and real key requests
+       // go through session:request_key (which needs `targetId`, see above).
 
        case 'messages:distribute_keys': {
-         // [T2 FINAL — REMOVED] Jalur legacy distribusi kunci grup dihapus
-         // (blueprint 26.5: deferred removal kini dieksekusi — prod di-reset,
-         // semua klien ter-update, pairwise GROUP_KEY adalah satu-satunya jalur).
-         // Handler menjadi no-op yang selalu menolak: klien lama yang masih
-         // mengirim event ini mendapat ACK error eksplisit, bukan hening.
+         // [T2 FINAL — REMOVED] The legacy group key distribution path is gone
+         // (blueprint 26.5: deferred removal now executed — prod was reset, all
+         // clients updated, pairwise GROUP_KEY is the only path). The handler
+         // becomes a no-op that always refuses: an old client still sending this
+         // event gets an explicit error ACK instead of silence.
          if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'distribute_keys removed — use pairwise GROUP_KEY delivery' });
          break;
        }        case 'group:request_key': {
@@ -276,15 +277,15 @@ export async function handleKeySync(
          if (!conversationId) return;
          if (!await ctx.checkRateLimit(userId, 'group_request_key', 60, 60)) return;
 
-         // [BUGFIX 2026-10-02 — ROUTING VIA DEVICE KEY] Peminta yang belum punya
-         // metadata grup tidak bisa me-resolve pseudonym → targetSenderId =
-         // PSEUDONYM (bukan userId) → emitEventToUser ke id tak dikenal →
-         // fulfillment TIDAK PERNAH sampai (gejala: anggota baru hanya bisa
-         // dekripsi pesan pembuat grup, karena wrapper metadata memakai userId
-         // mentah sedangkan wrapper pesan memakai pseudonym — log 3-browser
-         // 2026-10-02). senderDeviceKey = identity key device pengirim yang
-         // SUDAH tersimpan di tabel Device → server map sendiri ke userId.
-         // Server tidak membocorkan apa pun yang belum dia ketahui.
+         // [BUGFIX 2026-10-02 — ROUTING VIA DEVICE KEY] A requester without group
+         // metadata cannot resolve a pseudonym → targetSenderId = PSEUDONYM (not
+         // a userId) → emitEventToUser to an unknown id → fulfillment NEVER
+         // arrives (symptom: a new member could only decrypt the group creator's
+         // messages, because the metadata wrapper used a raw userId while the
+         // message wrapper used a pseudonym — 3-browser log, 2026-10-02).
+         // senderDeviceKey = the sender device's identity key, ALREADY stored in
+         // the Device table → the server maps it to a userId itself. The server
+         // leaks nothing it did not already know.
          let fulfillerId = targetSenderId;
          if (targetDeviceKey) {
              try {
@@ -294,7 +295,7 @@ export async function handleKeySync(
                  });
                  if (dev?.userId) fulfillerId = dev.userId;
              } catch {
-                 // fallback ke targetSenderId apa adanya
+                 // fall back to targetSenderId as-is
              }
          }
          if (!fulfillerId) {
@@ -326,52 +327,56 @@ export async function handleKeySync(
            if (!requesterId || !conversationId || !encryptedKey) return;
            if (!await ctx.checkRateLimit(userId, 'group_fulfilled_key', 60, 60)) return;
 
-           // [AUDIT F-02] Sebelum menulis baris SYSTEM: pengirim harus anggota
-           // grup itu ATAU memegang admin capability token (kasus createGroup,
-           // di mana pembuat belum punya baris keanggotaan). Lihat
+           // [AUDIT F-02] Before writing SYSTEM rows: the sender must be a member
+           // of that group OR hold an admin capability token (the createGroup
+           // case, where the creator has no membership row yet). See
            // `utils/groupRealtimeAuth.ts`.
            const groupWriteAuth = await authorizeGroupSystemWrite(
              ctx.prisma as unknown as GroupRealtimeAuthDb,
              { userId, conversationId, adminCapabilityToken }
            ).catch(() => ({ ok: false as const, reason: 'unauthorized' as const }));
            if (!groupWriteAuth.ok) {
-             console.warn('[Security] group:fulfilled_key ditolak (', groupWriteAuth.reason, ') oleh', sanitizeForLog(userId));
+             console.warn('[Security] group:fulfilled_key denied (', groupWriteAuth.reason, ') by', sanitizeForLog(userId));
              return;
            }
 
-           // [T1] Fulfillment replay pakai pseudonym pengirim asli (bila klien
-           // menyertakan) — requester mengenali sender via peta metadata.
-           // [docs/28 Tier 4] Satu-satunya tempat `?? userId` masih dipakai:
-           // payload IN-FLIGHT ini harus memuat identitas yang bisa di-resolve
-           // penerima untuk menyimpan state kunci grup (`storeReceivedSessionKey`
-           // menolak senderId kosong). Nilainya tidak pernah persist di DB; klien
-           // selalu mengirim pseudonym lewat ensureMyPseudonym, jadi cabang ini
-           // hanya jaring pengaman bila payload cacat.
+           // [T1] Fulfillment replay uses the original sender pseudonym (when the
+           // client includes it) — the requester recognizes the sender through
+           // the metadata map.
+           // [docs/28 Tier 4] The only place `?? userId` is still used: this
+           // IN-FLIGHT payload must carry an identity the recipient can resolve
+           // to store group key state (`storeReceivedSessionKey` rejects an empty
+           // senderId). The value is never persisted in the DB; clients always
+           // send a pseudonym through ensureMyPseudonym, so this branch is only a
+           // safety net for a malformed payload.
            const emitPayload: Record<string, unknown> = { conversationId, encryptedKey, type: 'GROUP_KEY', senderId: senderPseudonym ?? userId, senderDeviceKey };
-           // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim WAJIB ikut relay:
-           // tanpa ini penerima menyimpan receiver state tanpa `signingKeyV2`,
-           // lalu pesan grup `sigV:2` gagal "Missing sender signing key v2".
-           // Nilainya kunci publik (bukan rahasia) dan tetap diverifikasi klien.
+           // [PQ v4 Phase 1.5] The sender's ML-DSA verification key MUST ride the
+           // relay: without it the recipient stores receiver state without
+           // `signingKeyV2`, and group messages with `sigV:2` fail with "Missing
+           // sender signing key v2". The value is a public key (not a secret) and
+           // the client still verifies it.
            if (typeof senderSigningKeyV2 === 'string' && senderSigningKeyV2) emitPayload.senderSigningKeyV2 = senderSigningKeyV2;
            if (drHeader) emitPayload.drHeader = drHeader;
-           // [26.9 RBAC] Amplop admin capability token ditandai eksplisit agar
-           // penerima TIDAK memprosesnya sebagai chain key GROUP_KEY.
+           // [26.9 RBAC] The admin capability token envelope is flagged explicitly
+           // so the recipient does NOT process it as a GROUP_KEY chain key.
            if (adminToken) emitPayload.adminToken = true;
 
-           // [OFFLINE-KEY PERSIST — FIX 2026-09-27] Kunci juga dipersist sebagai
-           // SYSTEM message (TTL 7d, pola = metadata:updated): fulfillment yang
-           // datang saat requester OFFLINE tidak boleh hilang, kalau tidak dia
-           // terjebak waiting_for_key sampai pengirim online lagi. Offline catch-up
-           // mengenali content '"type":"GROUP_KEY"' dan meng-unseal envelope-nya.
-           // [docs/28 Tier 2 — B1] pesan SYSTEM juga partisipan urutan → ikut seq.
-           // [R7 2026-10-15] reserve + create dalam SATU transaksi, sama seperti
-           // jalur pesan pengguna. Sebelumnya `reserveMessageSeq(...).catch(() => 0)`
-           // bisa MENULIS seq 0 — sentinel "baris legacy/belum di-backfill" menurut
-           // schema — sehingga pesan SYSTEM melompat ke awal riwayat percakapan,
-           // dan kegagalan setelah reservasi meninggalkan lubang seq permanen.
-           // Kalau transaksinya gagal, baris SYSTEM-nya memang tidak tertulis;
-           // itu lebih benar daripada menulisnya dengan urutan bohong.
-           // [docs/28 Tier 2 — B3] waktu kasar + expiresAt diturunkan darinya.
+           // [OFFLINE-KEY PERSIST — FIX 2026-09-27] The key is also persisted as a
+           // SYSTEM message (7d TTL, pattern = metadata:updated): a fulfillment
+           // that arrives while the requester is OFFLINE must not be lost,
+           // otherwise they are stuck in waiting_for_key until the sender is
+           // online again. Offline catch-up recognizes content '"type":"GROUP_KEY"'
+           // and unseals the envelope.
+           // [docs/28 Tier 2 — B1] SYSTEM messages are also sequence participants
+           // → they take a seq.
+           // [R7 2026-10-15] reserve + create in ONE transaction, like the user
+           // message path. Previously `reserveMessageSeq(...).catch(() => 0)` could
+           // WRITE seq 0 — the sentinel for "legacy/unbackfilled row" per the
+           // schema — so a SYSTEM message jumped to the start of the conversation
+           // history, and a failure after the reservation left a permanent seq
+           // hole. If the transaction fails, the SYSTEM row is not written; that
+           // is more correct than writing it with a fake order.
+           // [docs/28 Tier 2 — B3] coarse time + expiresAt derived from it.
            const groupKeyAt = messageTimeBucket();
            await ctx.prisma.$transaction(async (tx) => {
                const seq = await reserveMessageSeq(tx as unknown as SeqPrismaClient, conversationId);
@@ -382,8 +387,8 @@ export async function handleKeySync(
                    type: 'SYSTEM',
                    seq,
                    createdAt: groupKeyAt,
-                   // [docs/28 Tier 4] Device.id target disimpan TER-SEAL; server
-                   // membukanya kembali saat relay/catch-up (openMessageForClient).
+                   // [docs/28 Tier 4] The target Device.id is stored SEALED; the
+                   // server opens it again during relay/catch-up (openMessageForClient).
                    content: encodeMessageContent(await sealSystemContentDeviceKeys(JSON.stringify({ type: 'GROUP_KEY', key: encryptedKey, senderDeviceKey, ...(typeof senderSigningKeyV2 === 'string' && senderSigningKeyV2 ? { senderSigningKeyV2 } : {}), targetDeviceKey: targetDeviceId, ...(typeof (data as { targetDeviceKey?: unknown }).targetDeviceKey === 'string' && (data as { targetDeviceKey?: string }).targetDeviceKey ? { targetIdentityKey: (data as { targetDeviceKey?: string }).targetDeviceKey } : {}), ...(adminToken ? { adminToken: true } : {}) })), 'SYSTEM'),
                    expiresAt: new Date(groupKeyAt.getTime() + 7 * 24 * 60 * 60 * 1000)
                  }
@@ -395,37 +400,39 @@ export async function handleKeySync(
          }
 
         case 'metadata:updated': {
-           // [T2 FIX #10 2026-09-29] senderPseudonym dari klien — tanpa ini baris
-           // SYSTEM METADATA_UPDATED dipersist dengan userId (leak terlihat di
-           // audit DB lokal 2026-09-29). [docs/28 Tier 4] nilainya kini ter-seal.
+           // [T2 FIX #10 2026-09-29] senderPseudonym from the client — without it
+           // the SYSTEM METADATA_UPDATED row is persisted with the userId (leak
+           // visible in the local DB audit on 2026-09-29). [docs/28 Tier 4] the
+           // value is now sealed.
            const { conversationId, encryptedMetadata, targetRecipients, senderPseudonym, adminCapabilityToken } = data as { conversationId: string; encryptedMetadata: string; targetRecipients: string[]; senderPseudonym?: string; adminCapabilityToken?: string };
            if (!conversationId || !encryptedMetadata || !Array.isArray(targetRecipients)) return;
            if (!await ctx.checkRateLimit(userId, 'metadata_updated', 60, 60)) return;
 
-           // [AUDIT F-02] Anggota grup ATAU pemegang admin capability token;
-           // target notifikasi disaring ke anggota asli (bukan id sembarang).
+           // [AUDIT F-02] A group member OR the holder of an admin capability
+           // token; notification targets are filtered down to real members (not
+           // arbitrary ids).
            const metadataAuth = await authorizeGroupSystemWrite(
              ctx.prisma as unknown as GroupRealtimeAuthDb,
              { userId, conversationId, adminCapabilityToken, targetRecipients }
            ).catch(() => ({ ok: false as const, reason: 'unauthorized' as const }));
            if (!metadataAuth.ok) {
-             console.warn('[Security] metadata:updated ditolak (', metadataAuth.reason, ') oleh', sanitizeForLog(userId));
+             console.warn('[Security] metadata:updated denied (', metadataAuth.reason, ') by', sanitizeForLog(userId));
              return;
            }
            const allowedTargets = metadataAuth.allowedTargets;
 
-           // [docs/28 Tier 4] buang `senderId` (userId penulis) dari wrapper
-           // metadata v2 — reader tidak memakainya, jadi dump tidak lagi
-           // memuat identitas pembuat grup (pertahanan untuk klien lama).
+           // [docs/28 Tier 4] drop `senderId` (the author's userId) from the
+           // metadata v2 wrapper — readers do not use it, so a dump no longer
+           // carries the group creator's identity (defense for old clients).
            const safeMetadata = sanitizeGroupMetadataBlob(encryptedMetadata);
 
            // Persist to DB for offline delivery (like messages:distribute_keys)
-           // [docs/28 Tier 2 — B1] pesan SYSTEM juga ikut urutan seq.
-           // [R7 2026-10-15] Satu transaksi untuk reserve + create (lihat catatan
-           // panjang di cabang GROUP_KEY di atas): jangan pernah menyimpan seq 0.
-           // [docs/28 Tier 2 — B3] waktu kasar + expiresAt diturunkan darinya.
-           // [docs/28 Tier 2 — B5] id eksplisit TIDAK lagi time-ordered
-           // (`msg_sys_meta_<Date.now()>_…` membocorkan waktu) — pakai UUID acak.
+           // [docs/28 Tier 2 — B1] SYSTEM messages also take a seq.
+           // [R7 2026-10-15] One transaction for reserve + create (see the long
+           // note in the GROUP_KEY branch above): never store seq 0.
+           // [docs/28 Tier 2 — B3] coarse time + expiresAt derived from it.
+           // [docs/28 Tier 2 — B5] explicit ids are NO LONGER time-ordered
+           // (`msg_sys_meta_<Date.now()>_…` leaked time) — use a random UUID.
            const metaAt = messageTimeBucket();
            await ctx.prisma.$transaction(async (tx) => {
                const seq = await reserveMessageSeq(tx as unknown as SeqPrismaClient, conversationId);
@@ -444,8 +451,12 @@ export async function handleKeySync(
                });
            });
 
-           for (const targetId of allowedTargets) {
-               await emitEventToUser(ctx, targetId, 'conversation:updated', { id: conversationId, encryptedMetadata: safeMetadata });
+           // One multicast frame for the whole roster, not one publish each.
+           if (allowedTargets.length > 0) {
+               await ctx.broadcastToUsers(allowedTargets, TransportOpCode.KEY_SYNC, {
+                   event: 'conversation:updated',
+                   data: { id: conversationId, encryptedMetadata: safeMetadata },
+               });
            }
            break;
          }
@@ -455,10 +466,10 @@ export async function handleKeySync(
          const sodium = await getSodium();
          const linkingToken = sodium.to_hex(sodium.randombytes_buf(32));
 
-         // Simpan di Redis: linkingToken -> { userId, deviceId } TER-SEAL.
-         // [docs/28 Tier 1.5 / D14] Redis = artefak setara dump; tokennya acak,
-         // tetapi nilainya memuat identitas → simpan ciphertext (bisa dibuka
-         // saat redeem, tak terbaca dari dump).
+         // Store in Redis: linkingToken -> { userId, deviceId } SEALED.
+         // [docs/28 Tier 1.5 / D14] Redis = an artifact equivalent to a dump; the
+         // token is random, but the value carries identity → store ciphertext
+         // (openable at redeem time, unreadable from a dump).
          await ctx.redisClient.setEx(
            `linking_token:${linkingToken}`,
            300,
@@ -472,23 +483,25 @@ export async function handleKeySync(
         case 'message:unsend': {
           const { messageId, conversationId, targetRecipients, deleteSecret, r2Key } = data as { messageId: string, conversationId: string, targetRecipients?: string[], deleteSecret?: string, r2Key?: string };
           if (!messageId || !conversationId) return;
-          // [FIX unsend tanpa baris] Baris yang sudah hilang (sweeper/REST lebih
-          // dulu) TIDAK boleh menjadi izin. Tanpa baris tidak ada deleteSecret
-          // yang bisa diperiksa, sehingga siapa pun yang masih tahu messageId +
-          // conversationId (mis. mantan anggota grup) bisa memerintahkan semua
-          // anggota menandai pesan itu terhapus. Notifikasi untuk kasus balapan
-          // itu milik `DELETE /api/messages/:id`, yang masih memegang
-          // deleteSecret pada saat yang sama.
+          // [FIX unsend without a row] A row that is already gone (sweeper/REST
+          // first) must NOT become permission. Without a row there is no
+          // deleteSecret to check, so anyone who still knows messageId +
+          // conversationId (e.g. a former group member) could order every member
+          // to mark that message deleted. Notification for that race belongs to
+          // `DELETE /api/messages/:id`, which still holds the deleteSecret at the
+          // same moment.
           const msg = await ctx.prisma.message.findUnique({ where: { id: messageId }, select: { conversationId: true, senderId: true, deleteSecret: true } });
           if (!msg) return;
           if (msg.conversationId !== conversationId) return;
 
-          // Authorization: pengirim pesan ATAU pemegang deleteSecret (blind auth) yang boleh unsend.
-          // Pesan 1:1 disimpan dengan senderId null (Opaque Mailbox), jadi proof via deleteSecret.
-          // [T1] Grup: senderId sekarang pseudonym (bukan userId auth) — cabang
-          // isSender tidak bisa dipakai untuk grup; deleteSecret-only (keputusan 26.7.2).
-          // [docs/28 Tier 4] bandingkan dengan nilai yang sudah DIBUKA (jalur
-          // fallback lama menyimpan userId ter-seal).
+          // Authorization: the message sender OR the holder of deleteSecret
+          // (blind auth) may unsend. 1:1 messages are stored with senderId null
+          // (Opaque Mailbox), so proof comes through deleteSecret.
+          // [T1] Groups: senderId is now a pseudonym (not the auth userId) — the
+          // isSender branch cannot be used for groups; deleteSecret-only
+          // (decision 26.7.2).
+          // [docs/28 Tier 4] compare against the value already OPENED (the old
+          // fallback path stored a sealed userId).
           const openedSenderId = await openSenderId(msg.senderId);
           const isSender = openedSenderId !== null && openedSenderId === userId;
           const hasValidSecret = typeof deleteSecret === 'string' && !!msg.deleteSecret && credentialTokenMatches(msg.deleteSecret, deleteSecret);
@@ -496,14 +509,15 @@ export async function handleKeySync(
             console.warn('[Security] Unauthorized unsend attempt by', sanitizeForLog(userId), 'for message', sanitizeForLog(messageId));
             return;
           }
-          // [T1] deletedBy pada notifikasi = pseudonym bila ada. Tanpa pseudonym
-          // (1:1 sealed sender) nilainya DIBIARKAN kosong: dulu jatuh ke userId
-          // asli, tepat identitas yang sengaja tidak disimpan skema 1:1.
+          // [T1] deletedBy on the notification = the pseudonym when present.
+          // Without a pseudonym (1:1 sealed sender) the value is LEFT empty: it
+          // used to fall back to the raw userId, exactly the identity the 1:1
+          // schema deliberately does not store.
           const deletedBy = openedSenderId ?? undefined;
 
-          // [AUDIT media purge] Hapus blob R2 lewat ledger (kepemilikan server).
-          // Jalur REST `DELETE /api/messages/:id` sudah melakukan ini untuk
-          // klien online; handler ini menutup unsend yang diantrekan offline.
+          // [AUDIT media purge] Delete the R2 blob through the ledger (server
+          // ownership). The REST path `DELETE /api/messages/:id` already does this
+          // for online clients; this handler covers an unsend queued offline.
           if (typeof r2Key === 'string' && r2Key.length > 0) {
             const owned = await ctx.prisma.uploadedObject.findFirst({
               where: { objectKey: r2Key, ownerTag: { in: await tagCandidates(userId) } },
@@ -512,8 +526,8 @@ export async function handleKeySync(
             if (owned) {
               try {
                 await deleteR2File(r2Key);
-                // Baris ledger hanya dilepas setelah objek benar-benar hilang;
-                // kalau R2 gagal, purge akun masih bisa menemukan blob ini.
+                // The ledger row is released only after the object is really gone;
+                // if R2 fails, account purge can still find this blob.
                 await ctx.prisma.uploadedObject.deleteMany({ where: { objectKey: r2Key } }).catch(() => {});
               } catch (e) {
                 console.warn('[R2] unsend delete failed:', sanitizeForLog(String(e)));
@@ -521,7 +535,7 @@ export async function handleKeySync(
             }
           }
 
-          // deleteMany: idempoten — REST bisa sudah lebih dulu menghapus baris.
+          // deleteMany: idempotent — REST may already have deleted the row.
           await ctx.prisma.message.deleteMany({ where: { id: messageId } });
 
          // Notify recipients about the unsend (Opaque Mailbox: explicit targetRecipients from client)
@@ -535,29 +549,35 @@ export async function handleKeySync(
              requested,
            ).catch(() => [] as string[])
          );
-         for (const targetId of requested) {
-           if (typeof targetId === 'string' && targetId !== userId && participants.has(targetId)) {
-             await emitEventToUser(ctx, targetId, 'message:deleted_remotely', { messageId, conversationId, deletedBy });
-           }
+         // One multicast frame for every recipient, not one Redis publish each.
+         const notified = Array.from(new Set(
+           requested.filter((targetId): targetId is string =>
+             typeof targetId === 'string' && targetId !== userId && participants.has(targetId))
+         ));
+         if (notified.length > 0) {
+           await ctx.broadcastToUsers(notified, TransportOpCode.KEY_SYNC, {
+             event: 'message:deleted_remotely',
+             data: { messageId, conversationId, deletedBy },
+           });
          }
          break;
        }
 
        case 'push:subscribe': {
-         // [AUDIT push SSRF] Body berasal dari klien: parse bentuknya, batasi
-         // frekuensinya, lalu tolak endpoint di luar provider push yang dikenal.
+         // [AUDIT push SSRF] The body comes from the client: parse its shape,
+         // rate-limit it, then reject endpoints outside the known push providers.
          const parsedSubscription = PushSubscribePayloadSchema.safeParse(data);
          if (!parsedSubscription.success) return;
          const { endpoint, keys } = parsedSubscription.data;
          if (!isAllowedPushEndpoint(endpoint)) return;
          if (!await ctx.checkRateLimit(userId, 'push_subscribe', 5, 60)) return;
 
-         // [docs/28 Tier 1.5 / D10] endpoint FCM/APNs = identifier perangkat →
-         // disimpan TER-SEAL (deterministik) supaya uniqueness & upsert tetap
-         // bekerja, tetapi dump tidak memuat endpoint aslinya.
-         // [docs/43 §43.3.3] Satu format ENC2 dengan kunci aktif: endpoint
-         // deterministik, jadi lookup/upsert memakai satu nilai (bukan daftar
-         // kandidat era rotasi).
+         // [docs/28 Tier 1.5 / D10] An FCM/APNs endpoint = device identifier →
+         // stored SEALED (deterministic) so uniqueness & upsert keep working, but
+         // a dump does not carry the original endpoint.
+         // [docs/43 §43.3.3] One ENC2 format with the active key: the endpoint is
+         // deterministic, so lookup/upsert uses a single value (not a candidate
+         // list from the rotation era).
          const endpointSealed = await sealAtRest(endpoint);
          const existingSubscription = await ctx.prisma.pushSubscription.findFirst({
            where: { endpointSealed },
@@ -659,22 +679,22 @@ export async function handleKeySync(
 
       // --- BURNER CHAT EVENTS ---
       //
-      // [BURNER 2026-10-18] Tiga aturan yang sebelumnya hilang dan membuat
-      // sesi terasa "mati diam-diam":
-      //   1. Room yang sudah terminated TIDAK boleh menjawab dengan hening —
-      //      klien menunggu ACK, jadi tanpa balasan tombol kirim tampak tidak
-      //      melakukan apa pun sampai timeout. Sekarang selalu di-ACK dengan
-      //      alasan `ROOM_TERMINATED`.
-      //   2. `burner:join` mengembalikan status terminated lewat ACK, sehingga
-      //      guest yang baru masuk tahu room sudah dihancurkan tanpa perlu
-      //      menunggu event realtime (yang bisa saja sudah lewat).
-      //   3. Pengirim selalu di-`sAdd` ulang ke room (self-heal). Membership
-      //      hilang saat transport putus (`handleDisconnect` menyapu semua
-      //      `burner:room:*`) — tanpa ini, destroy setelah satu reconnect tidak
-      //      pernah sampai ke guest.
+      // [BURNER 2026-10-18] Three rules that were missing and made the session
+      // feel "silently dead":
+      //   1. A terminated room must NOT answer with silence — the client waits
+      //      for an ACK, so without a reply the send button appears to do nothing
+      //      until it times out. It is now always ACKed with reason
+      //      `ROOM_TERMINATED`.
+      //   2. `burner:join` returns the terminated status in the ACK, so a guest
+      //      that just arrived knows the room was destroyed without waiting for a
+      //      realtime event (which may already have passed).
+      //   3. The sender is always re-`sAdd`ed to the room (self-heal). Membership
+      //      is lost when the transport drops (`handleDisconnect` sweeps every
+      //      `burner:room:*`) — without this, a destroy after one reconnect never
+      //      reaches the guest.
       case 'burner:join': {
-        // [AUDIT 2026-10-24] Event burner dulu tanpa batas sama sekali, padahal
-        // `burner:reply` mem-fan-out ke SEMUA anggota room.
+        // [AUDIT 2026-10-24] Burner events previously had no limit at all, even
+        // though `burner:reply` fans out to EVERY room member.
         if (!await ctx.checkRateLimit(userId, 'burner_join', BURNER_EVENT_RATE_LIMIT.limit, BURNER_EVENT_RATE_LIMIT.windowSeconds)) {
           if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'RATE_LIMITED' });
           return;
@@ -682,10 +702,10 @@ export async function handleKeySync(
         const { roomId } = data as { roomId?: string };
         if (!roomId) return;
         const terminated = (await ctx.redisClient.exists(`burner:terminated:${roomId}`)) === 1;
-        // [docs/28 Tier 1.5 / D14] member = userId TER-SEAL (harus bisa dipulihkan
-        // untuk routing, tapi tidak boleh terbaca dari dump Redis).
-        // [AUDIT 2026-10-24] Index per-user dicatat agar disconnect tidak perlu
-        // memindai seluruh keyspace (`utils/roomMembership.ts`).
+        // [docs/28 Tier 1.5 / D14] member = SEALED userId (must be recoverable
+        // for routing, but must not be readable from a Redis dump).
+        // [AUDIT 2026-10-24] A per-user index is recorded so disconnect does not
+        // have to scan the whole keyspace (`utils/roomMembership.ts`).
         if (!terminated) {
           await joinRoom(ctx.pubClient as unknown as RoomRedisClient, {
             kind: 'burner',
@@ -708,21 +728,21 @@ export async function handleKeySync(
           return;
         }
 
-        // [AUDIT PASS 16] Tujuan ditentukan SERVER. Dulu payload memuat
-        // `hostUserId` dan `targetDeviceId` yang dikirim guest, jadi siapa pun
-        // yang memegang roomId bisa mengarahkan ciphertext ke akun mana pun —
-        // dan link buatan sendiri bisa mengaku host orang lain. Bundle host
-        // hanya ditulis `POST /api/burner/rooms`, jadi room tanpa bundle
-        // (mis. dibuat klien lama) mati di sini, bukan diteruskan ke sembarang
-        // penerima.
+        // [AUDIT PASS 16] The destination is decided by the SERVER. The payload
+        // used to carry `hostUserId` and `targetDeviceId` from the guest, so
+        // anyone holding roomId could route ciphertext to any account — and a
+        // self-made link could claim to be someone else's host. The host bundle is
+        // only written by `POST /api/burner/rooms`, so a room without a bundle
+        // (e.g. created by an old client) dies here instead of being forwarded to
+        // an arbitrary recipient.
         const host = await decodeBurnerHost(await ctx.redisClient.get(burnerHostKey(roomId)));
         if (!host) {
           if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'ROOM_UNKNOWN' });
           return;
         }
 
-        // Self-heal membership (lihat catatan di atas) supaya broadcast destroy
-        // berikutnya menemukan guest ini.
+        // Self-heal membership (see the note above) so the next destroy broadcast
+        // finds this guest.
         await joinRoom(ctx.pubClient as unknown as RoomRedisClient, {
           kind: 'burner',
           roomId,
@@ -730,9 +750,9 @@ export async function handleKeySync(
           memberTag: identityTag(userId),
         }).catch(() => {});
 
-        // Hanya perangkat host yang tercatat saat room dibuat. Bila perangkat
-        // itu sedang mati, pesan tidak dialihkan ke perangkat lain — host bisa
-        // membuka link yang sama di sana.
+        // Only the host device recorded when the room was created. If that device
+        // is down, the message is not rerouted to another device — the host can
+        // open the same link there.
         await ctx.sendJsonToUser(host.userId, TransportOpCode.KEY_SYNC, { event: 'burner:receive', data: { roomId, ciphertext } }, false, host.deviceId);
 
         if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true });
@@ -749,8 +769,10 @@ export async function handleKeySync(
           return;
         }
         const members = await openIdentityMembers(await ctx.pubClient.sMembers(`burner:room:${roomId}`));
-        for (const memberId of members) {
-           if (memberId !== userId) await ctx.sendJsonToUser(memberId, TransportOpCode.KEY_SYNC, { event: 'burner:receive', data: { roomId, ciphertext } });
+        // One multicast frame instead of one Redis publish per member.
+        const recipients = members.filter((memberId) => memberId !== userId);
+        if (recipients.length > 0) {
+           await ctx.broadcastToUsers(recipients, TransportOpCode.KEY_SYNC, { event: 'burner:receive', data: { roomId, ciphertext } });
         }
         if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true, notified: members.length });
         break;
@@ -759,29 +781,29 @@ export async function handleKeySync(
         const { roomId } = data as { roomId: string };
         if (!roomId) return;
 
-        // [AUDIT PASS 16] Hanya host pemilik room (dibuat lewat API) yang boleh
-        // destroy. `hostUserId` dari payload TIDAK dipakai: guest juga tahu /
-        // bisa memalsukannya. Baris host hilang/kedaluwarsa = fail-closed.
+        // [AUDIT PASS 16] Only the room's host (created through the API) may
+        // destroy. `hostUserId` from the payload is NOT used: a guest also knows
+        // it / could forge it. A missing/expired host row = fail-closed.
         const host = await decodeBurnerHost(await ctx.redisClient.get(burnerHostKey(roomId)));
         if (!host || host.userId !== userId) {
           if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: false, error: 'NOT_HOST' });
           return;
         }
 
-        // Set SEBELUM menyiarkan: guest yang membuka halaman tepat setelah ini
-        // harus melihat status terminated, bukan room hidup.
+        // Set BEFORE broadcasting: a guest who opens the page right after this
+        // must see the terminated status, not a live room.
         await ctx.redisClient.set(`burner:terminated:${roomId}`, "1", { EX: BURNER_TERMINATED_TTL_SECONDS });
         const members = await openIdentityMembers(await ctx.pubClient.sMembers(`burner:room:${roomId}`));
-        for (const memberId of members) {
-           await ctx.sendJsonToUser(memberId, TransportOpCode.KEY_SYNC, { event: 'burner:terminated', data: { roomId } });
+        if (members.length > 0) {
+           await ctx.broadcastToUsers(members, TransportOpCode.KEY_SYNC, { event: 'burner:terminated', data: { roomId } });
         }
         await ctx.pubClient.del(`burner:room:${roomId}`);
-        // Room selesai: baris host tidak diperlukan lagi (status terminated
-        // tetap disimpan untuk gerbang REST).
+        // Room is done: the host row is no longer needed (the terminated status
+        // is still kept for the REST gate).
         await ctx.redisClient.del(burnerHostKey(roomId)).catch(() => {});
-        // ACK ke host: `notified` memperlihatkan berapa sesi yang benar-benar
-        // dijangkau. Angka 0 bukan kegagalan destroy (status tetap tersimpan
-        // untuk gerbang REST), tapi berguna saat mendiagnosis guest yang putus.
+        // ACK to the host: `notified` shows how many sessions were actually
+        // reached. A 0 is not a destroy failure (the status is still stored for
+        // the REST gate), but it helps diagnose a disconnected guest.
         if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true, notified: members.length });
         break;
       }
@@ -795,7 +817,7 @@ export async function handleKeySync(
          if (!conversationId || !messageId) return;
 
        const message = await ctx.prisma.message.findUnique({ where: { id: messageId } });
-       // [docs/28 Tier 4] buka senderId ter-seal sebelum otorisasi.
+       // [docs/28 Tier 4] open the sealed senderId before authorization.
        const openedSenderId = await openSenderId(message?.senderId);
        if (!message || openedSenderId !== userId) return;
 
@@ -822,19 +844,19 @@ export async function handleKeySync(
 }
 
 // ===========================================================================
-// WEBRTC_SIGNAL (0x03) / WEBRTC_ICE (0x04) — relay panggilan
+// WEBRTC_SIGNAL (0x03) / WEBRTC_ICE (0x04) — call relay
 // ===========================================================================
 //
-// [PARITY 2026-10-18] Fungsi ini dulu hanya hidup di `redisBridge.ts` (jalur WT),
-// sehingga fallback WSS TIDAK punya jalur relay panggilan sama sekali: gateway
-// tidak mendaftarkan event masuk, dan `OUTGOING_OPCODE_MAP` menandai 0x03/0x04
-// sebagai noop (sinyal keluar hilang diam-diam). Dipindahkan ke sini supaya kedua
-// relay memakai logika yang sama — satu tempat, seperti handler lain.
+// [PARITY 2026-10-18] This function used to live only in `redisBridge.ts` (the WT
+// path), so the WSS fallback had NO call relay path at all: the gateway did not
+// register the inbound event, and `OUTGOING_OPCODE_MAP` marked 0x03/0x04 as noop
+// (outgoing signals were silently lost). Moved here so both relays use the same
+// logic — one place, like the other handlers.
 //
-// [docs/30 §30.9 WS-E(2)] `to` adalah **token relay**, bukan userId. Token tak
-// dikenal / bentuknya salah → drop (fail-closed) dan dihitung sebagai blokir
-// keamanan; envelope yang diteruskan memuat token PENGIRIM, jadi jalur relay,
-// log, dan pub/sub tidak pernah melihat pasangan userId→userId.
+// [docs/30 §30.9 WS-E(2)] `to` is a **relay token**, not a userId. An unknown or
+// malformed token → drop (fail-closed) and count it as a security block; the
+// forwarded envelope carries the SENDER's token, so the relay path, logs and
+// pub/sub never see a userId→userId pair.
 export async function handleWebRtcRelay(
   ctx: RealtimeContext,
   fromUserId: string,

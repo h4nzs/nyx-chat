@@ -30,6 +30,9 @@ async function notifyDiscord(reportId: string, kind: ReportKind, timestamp: Date
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(buildDiscordReportPayload({ reportId, kind, timestamp })),
+      // [audit] A slow webhook must not hold the request: Node's fetch waits as
+      // long as the other side keeps the socket open.
+      signal: AbortSignal.timeout(5000),
     })
     if (!response.ok) {
       console.warn('[Reports] Discord webhook responded', response.status)
@@ -62,7 +65,9 @@ router.post('/user', generalLimiter, requireAuth, zodValidate({
       select: { id: true, createdAt: true },
     })
 
-    await notifyDiscord(report.id, 'USER', report.createdAt)
+    // The report is stored; the webhook is best-effort and must not delay the
+    // answer (see the timeout note in `notifyDiscord`).
+    void notifyDiscord(report.id, 'USER', report.createdAt)
     res.json({ success: true, reportId: report.id })
   } catch (error) {
     next(error)
@@ -92,7 +97,7 @@ router.post('/', generalLimiter, requireAuth, zodValidate({
       select: { id: true, createdAt: true },
     })
 
-    await notifyDiscord(report.id, 'BUG', report.createdAt)
+    void notifyDiscord(report.id, 'BUG', report.createdAt)
     res.json({ success: true, message: 'Report sent successfully', reportId: report.id })
   } catch (error) {
     next(error)

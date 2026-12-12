@@ -379,25 +379,7 @@ export function handleApiError(e: unknown): string {
   return formatApiError(e);
 }
 
-export interface PreKeyBundle {
-  deviceId: string;
-  pqIdentityKey: string;
-  signingKeyV2: string;
-  signedPreKey: {
-    pqKey: string;
-  };
-  oneTimePreKey?: {
-    keyId: number;
-    pqKey: string;
-  };
-}
-
-export async function getPreKeyBundle(userId: string): Promise<PreKeyBundle> {
-  // NOTE: This returns the first device's bundle for simplicity in this version
-  const bundles = await authFetch<Record<string, PreKeyBundle[]>>(`/api/keys/prekey-bundle/${userId}`);
-  const userBundles = bundles[userId];
-  if (!userBundles || userBundles.length === 0) throw new Error("User has no active devices");
-  const firstBundle = userBundles[0];
-  if (!firstBundle) throw new Error("User has no active devices");
-  return firstBundle;
-}
+// The single pre-key reader lives in `utils/crypto.ts` (`fetchPreKeyBundle`):
+// the server answers ONE bundle object, and a second reader here parsed it as a
+// map keyed by user id, so every 1:1 handshake threw "User has no active
+// devices". Do not add a second reader.

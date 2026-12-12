@@ -242,6 +242,28 @@ export function ohttpClientAddress(
   return 'unknown';
 }
 
+/**
+ * [audit N10-03] Is the direct peer a proxy that may forward `CF-Connecting-IP`?
+ *
+ * Same rule the OHTTP relay uses, now available to the API's own limiters
+ * (`utils/clientIp.ts`). Trusted hops come from `NYX_TRUSTED_PROXIES` (address
+ * or CIDR, comma separated); empty means loopback only, which is correct for
+ * the documented deployments (cloudflared → nginx → API on 127.0.0.1 and the
+ * self-host nginx recipe). A containerised nginx must set the range.
+ */
+export function isTrustedProxyHop(
+  req: Pick<Request, 'headers' | 'ip'> & { socket?: { remoteAddress?: string } },
+): boolean {
+  const raw = (process.env.NYX_TRUSTED_PROXIES ?? '').trim();
+  const trusted = raw === ''
+    ? DEFAULT_TRUSTED_PROXIES
+    : raw.split(',').map((entry) => entry.trim()).filter(Boolean);
+  const peer = normalizeAddress(
+    req.socket?.remoteAddress ?? (typeof req.ip === 'string' ? req.ip : ''),
+  );
+  return peer !== '' && trusted.some((entry) => proxyMatches(peer, entry));
+}
+
 /** Tag klien: HMAC satu arah dengan rahasia relay (bukan alamatnya). */
 export function relayClientTag(secret: string, clientAddress: string): string {
   return createHmac('sha256', secret)

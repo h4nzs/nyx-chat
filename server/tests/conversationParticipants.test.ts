@@ -3,25 +3,22 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [AUDIT PASS 2 — REG-2/N-02] Bukti peserta per percakapan.
+ * [AUDIT PASS 2 — REG-2/N-02] Per-conversation participant proof.
  *
- * Yang dikunci di sini adalah bentuk DATA produksi, bukan fake yang
- * "seharusnya": percakapan 1:1 tidak punya baris `UserHiddenConversation`
- * (klien tidak mengirim `targetDeliveryTokens` untuk 1:1), jadi bukti harus
- * datang dari a receipt batch (`ReceiptBatch.readerTag`, docs/44 A) or a
- * device session key. Without either, typing and 1:1 session-key recovery die.
+ * What is locked here is the production DATA shape, not a fake that "should"
+ * exist: a 1:1 conversation has no `UserHiddenConversation` row (the client
+ * sends no `targetDeliveryTokens` for 1:1), so proof must
+ * come from a receipt batch (`ReceiptBatch.readerTag`, docs/44 A) or a device
+ * session key. Without either, typing and 1:1 session-key recovery die.
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  canReadConversation,
   filterConversationParticipants,
   isConversationParticipant,
-  MAX_PARTICIPANT_FALLBACK_CHECKS,
   type ConversationParticipantDb,
-  type ReadableConversationDb,
 } from '../src/utils/conversationParticipants.js';
 import {
   clearAtRestSecretCacheForTests,
@@ -44,11 +41,13 @@ async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<
 
 interface FakeOptions {
   conversationId?: string;
-  isGroup?: boolean;
+  /** Rows the target proved by using its own token. */
   members?: string[];
-  /** User yang punya receipt di percakapan itu (tag opaque). */
+  /** Invite-created rows that the target never used. */
+  unverifiedMembers?: string[];
+  /** Users with a receipt in this conversation (opaque tag). */
   receipts?: string[];
-  /** User yang punya session key perangkat di percakapan itu. */
+  /** Users with a device session key in this conversation. */
   sessionKeys?: string[];
 }
 
@@ -56,6 +55,8 @@ async function makeDb (opts: FakeOptions = {}) {
   const conversationId = opts.conversationId ?? 'c1';
   const sealed = new Map<string, string>();
   for (const member of opts.members ?? []) sealed.set(await sealAtRest(member), member);
+  const unverified = new Set(opts.unverifiedMembers ?? []);
+  for (const member of opts.unverifiedMembers ?? []) sealed.set(await sealAtRest(member), member);
   const receiptTags = new Map<string, string>();
   for (const userId of opts.receipts ?? []) {
     receiptTags.set(conversationScopedTag(conversationId, userId), userId);
@@ -63,39 +64,42 @@ async function makeDb (opts: FakeOptions = {}) {
   const sessionUsers = new Set(opts.sessionKeys ?? []);
   const calls = { membership: 0, receipt: 0, sessionKey: 0 };
 
-  const db: ReadableConversationDb = {
-    conversation: {
-      async findUnique (args) {
-        return args.where.id === conversationId
-          ? { groupState: opts.isGroup === true ? { conversationId } : null }
-          : null;
-      },
-    },
+  const db: ConversationParticipantDb = {
     userHiddenConversation: {
       async findMany (args) {
         calls.membership += 1;
-        const where = args.where as { conversationId?: string; userId?: { in?: string[] } };
+        const where = args.where as {
+          conversationId?: string;
+          userId?: { in?: string[] };
+          verifiedByTarget?: boolean;
+        };
         if (where.conversationId !== conversationId) return [];
         const candidates = where.userId?.in ?? [];
-        return candidates.filter((candidate) => sealed.has(candidate)).map((userId) => ({ userId }));
+        return candidates
+          .filter((candidate) => sealed.has(candidate))
+          .filter((candidate) => !(where.verifiedByTarget === true && unverified.has(sealed.get(candidate)!)))
+          .map((userId) => ({ userId }));
       },
     },
     receiptBatch: {
-      async findFirst (args) {
+      async findMany (args) {
         calls.receipt += 1;
-        const where = args.where as { readerTag?: string; conversationId?: string };
+        const where = args.where as { readerTag?: { in?: string[] }; conversationId?: string };
         // [docs/44 A] A receipt batch is scoped to its conversation.
-        if (where.conversationId !== conversationId) return null;
-        return typeof where.readerTag === 'string' && receiptTags.has(where.readerTag) ? { id: 'receipt' } : null;
+        if (where.conversationId !== conversationId) return [];
+        return (where.readerTag?.in ?? [])
+          .filter((tag) => receiptTags.has(tag))
+          .map((readerTag) => ({ readerTag }));
       },
     },
     sessionKey: {
-      async findFirst (args) {
+      async findMany (args) {
         calls.sessionKey += 1;
-        const where = args.where as { conversationId?: string; device?: { userId?: string } };
-        if (where.conversationId !== conversationId) return null;
-        const userId = where.device?.userId;
-        return typeof userId === 'string' && sessionUsers.has(userId) ? { id: 'sk' } : null;
+        const where = args.where as { conversationId?: string; device?: { userId?: { in?: string[] } } };
+        if (where.conversationId !== conversationId) return [];
+        return (where.device?.userId?.in ?? [])
+          .filter((userId) => sessionUsers.has(userId))
+          .map((userId) => ({ device: { userId } }));
       },
     },
   };
@@ -103,30 +107,41 @@ async function makeDb (opts: FakeOptions = {}) {
   return { db, calls };
 }
 
-test('bukti 1: baris keanggotaan (userId ter-seal) → peserta', async () => {
+test('proof 1: membership row (sealed userId) → participant', async () => {
   await withPepper('p-participants', async () => {
     const { db, calls } = await makeDb({ members: ['u-a'] });
     assert.equal(await isConversationParticipant(db, 'c1', 'u-a'), true);
-    assert.equal(calls.receipt, 0, 'query receipt tidak perlu dijalankan bila keanggotaan cukup');
+    assert.equal(calls.receipt, 0, 'no receipt query needed when membership is enough');
   });
 });
 
-test('bukti 2: receipt ber-tag opaque di percakapan itu → peserta (kasus 1:1)', async () => {
+test('an invite-created row is not proof until its target uses the token', async () => {
+  await withPepper('p-participants-invite', async () => {
+    const { db } = await makeDb({ unverifiedMembers: ['u-invited'] });
+    assert.equal(await isConversationParticipant(db, 'c1', 'u-invited'), false);
+
+    // The target used the token (or sent a receipt/key) → proven.
+    const active = await makeDb({ members: ['u-invited'] });
+    assert.equal(await isConversationParticipant(active.db, 'c1', 'u-invited'), true);
+  });
+});
+
+test('proof 2: opaque-tagged receipt in that conversation → participant (1:1 case)', async () => {
   await withPepper('p-participants', async () => {
     const { db, calls } = await makeDb({ receipts: ['u-b'] });
     assert.equal(await isConversationParticipant(db, 'c1', 'u-b'), true);
-    assert.equal(calls.membership, 1, 'keanggotaan tetap dicoba lebih dulu (satu query)');
+    assert.equal(calls.membership, 1, 'membership is still tried first (one query)');
   });
 });
 
-test('bukti 3: session key perangkat pada percakapan itu → peserta', async () => {
+test('proof 3: device session key in that conversation → participant', async () => {
   await withPepper('p-participants', async () => {
     const { db } = await makeDb({ sessionKeys: ['u-c'] });
     assert.equal(await isConversationParticipant(db, 'c1', 'u-c'), true);
   });
 });
 
-test('tanpa bukti → bukan peserta (fail-closed)', async () => {
+test('no proof → not a participant (fail-closed)', async () => {
   await withPepper('p-participants', async () => {
     const { db } = await makeDb({ members: ['u-a'], receipts: ['u-b'], sessionKeys: ['u-c'] });
     assert.equal(await isConversationParticipant(db, 'c1', 'u-stranger'), false);
@@ -136,38 +151,18 @@ test('tanpa bukti → bukan peserta (fail-closed)', async () => {
   });
 });
 
-test('gate baca grup: hanya baris keanggotaan; SessionKey/receipt tidak menyelamatkan anggota yang di-kick', async () => {
-  await withPepper('p-gate-group', async () => {
-    const member = await makeDb({ isGroup: true, members: ['u-a'], sessionKeys: ['u-a'], receipts: ['u-a'] });
-    assert.equal(await canReadConversation(member.db, 'c1', 'u-a'), true);
-
-    // Baris keanggotaan sudah dihapus (kick), tetapi SessionKey + receipt
-    // perangkat lama masih ada di DB. Gate grup TIDAK boleh memakai keduanya.
-    const kicked = await makeDb({ isGroup: true, sessionKeys: ['u-a'], receipts: ['u-a'] });
-    assert.equal(await canReadConversation(kicked.db, 'c1', 'u-a'), false);
-  });
-});
-
-test('gate baca 1:1: SessionKey tetap sah karena tidak ada roster', async () => {
-  await withPepper('p-gate-direct', async () => {
-    const { db } = await makeDb({ isGroup: false, sessionKeys: ['u-a'] });
-    assert.equal(await canReadConversation(db, 'c1', 'u-a'), true);
-    assert.equal(await canReadConversation(db, 'c-unknown', 'u-a'), false);
-  });
-});
-
-test('bukti ter-scope ke conversationId — anggota grup lain tidak lolos', async () => {
+test('proof is scoped to conversationId — members of another group do not pass', async () => {
   await withPepper('p-participants', async () => {
     const { db } = await makeDb({ members: ['u-a'], receipts: ['u-a'], sessionKeys: ['u-a'] });
     assert.equal(
       await isConversationParticipant(db, 'c-other', 'u-a'),
       false,
-      'keanggotaan/receipt/session key di c1 tidak boleh dipakai untuk percakapan lain (N-02)'
+      'membership/receipt/session key in c1 must not be used for another conversation (N-02)'
     );
   });
 });
 
-test('filterConversationParticipants: gabungan keanggotaan + receipt, dedupe, buang nilai rusak', async () => {
+test('filterConversationParticipants: membership + receipt combined, deduped, invalid values dropped', async () => {
   await withPepper('p-participants', async () => {
     const { db } = await makeDb({ members: ['u-a'], receipts: ['u-b'] });
     const allowed = await filterConversationParticipants(
@@ -179,31 +174,43 @@ test('filterConversationParticipants: gabungan keanggotaan + receipt, dedupe, bu
   });
 });
 
-test('filterConversationParticipants: fallback per-kandidat dibatasi (anti N+1 liar)', async () => {
-  await withPepper('p-participants', async () => {
-    const ghosts = Array.from({ length: MAX_PARTICIPANT_FALLBACK_CHECKS + 4 }, (_, i) => `ghost-${i}`);
-    const { db, calls } = await makeDb({ members: [], receipts: [] });
-    const allowed = await filterConversationParticipants(db, 'c1', ghosts);
-    assert.deepEqual(allowed, []);
-    assert.equal(
-      calls.receipt,
-      MAX_PARTICIPANT_FALLBACK_CHECKS,
-      `paling banyak ${MAX_PARTICIPANT_FALLBACK_CHECKS} kandidat non-anggota diperiksa`
-    );
+test('filterConversationParticipants: the bulk membership query ignores invite-created rows', async () => {
+  await withPepper('p-participants-bulk-unverified', async () => {
+    const { db } = await makeDb({ unverifiedMembers: ['u-invited'], receipts: [] });
+    assert.deepEqual(await filterConversationParticipants(db, 'c1', ['u-invited']), []);
   });
 });
 
-test('filterConversationParticipants: target grup yang punya baris tidak kena batas fallback', async () => {
+test('filterConversationParticipants: fallback proofs are two batched queries, not one per candidate', async () => {
   await withPepper('p-participants', async () => {
-    const members = Array.from({ length: MAX_PARTICIPANT_FALLBACK_CHECKS + 4 }, (_, i) => `u-${i}`);
+    const ghosts = Array.from({ length: 20 }, (_, i) => `ghost-${i}`);
+    const { db, calls } = await makeDb({ members: [], receipts: [] });
+    assert.deepEqual(await filterConversationParticipants(db, 'c1', ghosts), []);
+    assert.equal(calls.receipt, 1, 'one receipt query covers every candidate');
+    assert.equal(calls.sessionKey, 1, 'one session-key query covers every candidate');
+  });
+});
+
+test('filterConversationParticipants: every candidate is proven, including ones past the old eight-row cap', async () => {
+  await withPepper('p-participants', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => `u-${i}`);
+    const { db } = await makeDb({ receipts: many.slice(0, 10), sessionKeys: many.slice(10) });
+    assert.deepEqual(await filterConversationParticipants(db, 'c1', many), many,
+      'a 201 must not relay to fewer people than the sender listed');
+  });
+});
+
+test('filterConversationParticipants: group targets with a row do not hit the fallback', async () => {
+  await withPepper('p-participants', async () => {
+    const members = Array.from({ length: 20 }, (_, i) => `u-${i}`);
     const { db, calls } = await makeDb({ members });
     const allowed = await filterConversationParticipants(db, 'c1', members);
     assert.deepEqual(allowed, members);
-    assert.equal(calls.receipt, 0, 'semua target dikenali dari satu query keanggotaan');
+    assert.equal(calls.receipt, 0, 'every target is resolved by one membership query');
   });
 });
 
-test('filterConversationParticipants: input kosong tidak menyentuh DB', async () => {
+test('filterConversationParticipants: empty input does not touch the DB', async () => {
   await withPepper('p-participants', async () => {
     const { db, calls } = await makeDb();
     assert.deepEqual(await filterConversationParticipants(db, 'c1', []), []);
@@ -211,31 +218,7 @@ test('filterConversationParticipants: input kosong tidak menyentuh DB', async ()
   });
 });
 
-test('gate tulis: `isGroup` + roster dari pemanggil dipakai apa adanya', async () => {
-  await withPepper('p-write-hints', async () => {
-    const { db, calls } = await makeDb({ isGroup: true, members: ['u-a'] });
-    let conversationReads = 0;
-    const spy: ReadableConversationDb = {
-      ...db,
-      conversation: {
-        async findUnique (args) {
-          conversationReads += 1;
-          return db.conversation.findUnique(args);
-        },
-      },
-    };
-    const roster = new Set(['u-a']);
-
-    assert.equal(await canReadConversation(spy, 'c1', 'u-a', { isGroup: true, members: roster }), true);
-    // Anggota yang sudah di-kick tidak ada di roster → ditolak walau punya
-    // receipt/SessionKey lama (aturan grup).
-    assert.equal(await canReadConversation(spy, 'c1', 'u-kicked', { isGroup: true, members: roster }), false);
-    assert.equal(conversationReads, 0, 'isGroup dari pemanggil: Conversation tidak dibaca dua kali');
-    assert.equal(calls.membership, 0, 'roster dari pemanggil: keanggotaan tidak di-query dua kali');
-  });
-});
-
-test('saringan penerima melempar galat DB (bukan sukses tanpa penerima)', async () => {
+test('recipient filter throws on a DB error (not success with no recipients)', async () => {
   await withPepper('p-participants-fail', async () => {
     const { db } = await makeDb({ members: ['u-a'] });
     const broken: ConversationParticipantDb = {
@@ -248,14 +231,14 @@ test('saringan penerima melempar galat DB (bukan sukses tanpa penerima)', async 
     await assert.rejects(
       filterConversationParticipants(broken, 'c1', ['u-a', 'u-b']),
       /db down/,
-      'jalur tulis harus gagal terlihat, bukan 201 tanpa relay',
+      'the write path must fail visibly, not answer 201 without relay',
     );
-    // Gate satu-kandidat tetap fail-closed (tanpa crash) untuk event realtime.
+    // The single-candidate gate stays fail-closed (no crash) for realtime events.
     assert.equal(await isConversationParticipant(broken, 'c1', 'u-a'), false);
   });
 });
 
-test('saringan penerima memakai roster pemanggil; hanya kandidat di luar roster di-query', async () => {
+test('recipient filter uses the caller roster; only candidates outside it are queried', async () => {
   await withPepper('p-participants-reuse', async () => {
     const { db, calls } = await makeDb({ members: ['u-stranger'] });
     const allowed = await filterConversationParticipants(
@@ -266,6 +249,6 @@ test('saringan penerima memakai roster pemanggil; hanya kandidat di luar roster 
     );
 
     assert.deepEqual(allowed, ['u-a', 'u-stranger']);
-    assert.equal(calls.membership, 1, 'hanya kandidat di luar roster yang diperiksa');
+    assert.equal(calls.membership, 1, 'only candidates outside the roster are checked');
   });
 });

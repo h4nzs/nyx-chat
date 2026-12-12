@@ -19,15 +19,22 @@ const NOW = 1_800_000_000;
 function makeDb(row: ConversationTokenRow | null): {
   db: Parameters<typeof authenticateConversationRequest>[0];
   calls: string[];
+  marked: string[];
 } {
   const calls: string[] = [];
+  const marked: string[] = [];
   return {
     calls,
+    marked,
     db: {
       userHiddenConversation: {
         async findUnique(args) {
           calls.push(args.where.tokenHash);
           return row;
+        },
+        async updateMany(args) {
+          marked.push(args.where.id);
+          return { count: 1 };
         },
       },
     },
@@ -67,6 +74,7 @@ const row: ConversationTokenRow = {
   conversationId: 'c1',
   tokenEpoch: EPOCH,
   readerTag: 'tag-1',
+  verifiedByTarget: false,
   expiresAt: new Date((NOW + 3600) * 1000),
 };
 
@@ -78,7 +86,7 @@ const request = {
 };
 
 test('accepts a correctly signed request and returns the membership, not an account', async () => {
-  const { db, calls } = makeDb(row);
+  const { db, calls, marked } = makeDb(row);
   const context = await authenticateConversationRequest(db, {
     ...request,
     headers: headersFor(),
@@ -92,6 +100,13 @@ test('accepts a correctly signed request and returns the membership, not an acco
     readerTag: 'tag-1',
   });
   assert.deepEqual(calls, [hashGroupToken(TOKEN)]);
+  assert.deepEqual(marked, ['membership-1'], 'an invite-created row becomes proven when its target uses it');
+});
+
+test('a row already proven by its target is not written again', async () => {
+  const { db, marked } = makeDb({ ...row, verifiedByTarget: true });
+  await authenticateConversationRequest(db, { ...request, headers: headersFor() });
+  assert.deepEqual(marked, []);
 });
 
 test('rejects a request without the token headers', async () => {

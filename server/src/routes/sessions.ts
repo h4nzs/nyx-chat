@@ -7,13 +7,14 @@ import { requireAuth } from '../middleware/auth.js'
 import { emitEventToUser, sendJsonToUser } from '../network/redisBridge.js';
 import { TransportOpCode } from '@nyx/shared';
 import { ApiError } from '../utils/errors.js'
-import { verifyJwt } from '../utils/jwt.js'
+import { verifyTypedToken } from '../utils/jwt.js'
 import { redisClient } from '../lib/redis.js'
 
 // [docs/28 Tier 1.5] label perangkat tersimpan ter-seal.
 import { openAtRest } from '../utils/atRestSecrets.js'
 // [docs/30 WS-G(4)] Logika revokasi sesi dipindah ke util teruji (fake Prisma).
 import { revokeSessionFamily, type SessionRevocationDb } from '../utils/sessionRevocation.js'
+import { revokeConversationTokens } from '../utils/routingIdentity.js'
 
 const router: Router = Router()
 
@@ -24,7 +25,7 @@ router.get('/', requireAuth, async (req, res, next) => {
 
     let currentJti: string | null = null
     try {
-      const payload = verifyJwt(String(req.cookies?.rt || ''))
+      const payload = verifyTypedToken(String(req.cookies?.rt || ''), ['refresh'])
       if (payload && typeof payload === 'object' && 'jti' in payload && typeof payload.jti === 'string') {
         currentJti = payload.jti
       }
@@ -32,8 +33,8 @@ router.get('/', requireAuth, async (req, res, next) => {
       // Invalid or empty token, ignore safely
     }
 
-    // FIX 1: Cari device milik user dulu, karena RefreshToken sekarang terikat ke Device, bukan User
-    // [docs/28 Tier 1.5] label perangkat ter-seal → dibuka untuk daftar sesi.
+    // Find the user's devices first: a RefreshToken belongs to a Device, not a User.
+    // [docs/28 Tier 1.5] the device label is sealed and opened only for this list.
     const userDevices = await prisma.device.findMany({
       where: { userId: req.user.id },
       select: { id: true, nameSealed: true }
@@ -51,10 +52,10 @@ router.get('/', requireAuth, async (req, res, next) => {
       }
     })
 
-    // [docs/28 Tier 0 — D5] ipAddress & userAgent tidak lagi disimpan di
-    // RefreshToken (hash IP tanpa kunci = enumerable; UA = fingerprint perangkat).
-    // Label sesi diambil dari Device.name (di-set klien saat login) + flag isCurrent
-    // dari JTI cookie — jadi server tidak perlu tahu IP/UA untuk menampilkan sesi.
+    // [docs/28 Tier 0 — D5] ipAddress & userAgent are no longer stored on
+    // RefreshToken (an unkeyed IP hash is enumerable; a UA is a device fingerprint).
+    // The session label comes from Device.name (set by the client at login) plus an
+    // isCurrent flag from the cookie JTI — so the server needs no IP/UA to list sessions.
     const parsedSessions = await Promise.all(sessions.map(async s => {
       const dbDevice = userDevices.find(d => d.id === s.deviceId);
       const deviceName = (await openAtRest(dbDevice?.nameSealed)) || 'Unknown Device';
@@ -95,10 +96,19 @@ router.delete('/:jti', requireAuth, async (req, res, next) => {
       }
     );
 
+    // Revoking the session is not enough: message access uses per-membership
+    // tokens that carry no JWT, so the retired device would keep reading and
+    // sending. Bump every membership epoch of the account; signed-in devices
+    // re-sync through the account-authenticated epoch lookup.
+    await revokeConversationTokens(prisma, userId).catch((e: unknown) => {
+      console.error('[sessions] failed to bump conversation token epochs:', e)
+      return 0
+    });
+
     try {
-      // [BUGFIX 2026-10-18] Sertakan deviceId DAN targetkan hanya device itu.
-      // Dulu `force_logout` tanpa deviceId dikirim ke semua socket milik user →
-      // mencabut satu sesi me-logout seluruh perangkat.
+      // [BUGFIX 2026-10-18] Include deviceId AND target only that device.
+      // `force_logout` without a deviceId used to reach every socket the user
+      // had, so revoking one session logged out all devices.
       await emitEventToUser(
         userId,
         'force_logout',

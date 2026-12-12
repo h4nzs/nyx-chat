@@ -108,7 +108,7 @@ each shard.
 [B2/docs/44 §44.15] `core-b` is the sixth host. The sim stores the shape — a
 CSV standby (`postgres-b`, built once with `pg_basebackup`), a local transaction
 pool (`pgbouncer`), and a second API process (`server-b`). `edge` load-balances
-`/api`, `/uploads`, and `/health` across `server` and `server-b`; the first
+`/api` and `/health` across `server` and `server-b`; the first
 request gets a `nyx_sim_backend` cookie and later requests stay on that API
 (sticky). Docker makes all host traffic look like one gateway IP, so the initial
 choice is a deterministic split of IP + User-Agent rather than `ip_hash`;
@@ -160,8 +160,8 @@ Two things that make the first build resistant to bad networks (don't remove the
 
 | Ports | Services | Exposure |
 |---|---|---|
-| 8080/tcp | nginx: web + `/api` + `/socket.io` + `/uploads` + `/api/ohttp/relay{,a,b}` | host |
-| 8081/tcp | nginx API-only (profile `SIM_SPLIT_ORIGIN=1`): `/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}` | host (split profile only) |
+| 8080/tcp | nginx: web + `/api` + `/socket.io` + `/api/ohttp/relay{,a,b}` | host |
+| 8081/tcp | nginx API-only (profile `SIM_SPLIT_ORIGIN=1`): `/api`, `/socket.io`, `/health`, `/api/ohttp/relay{,a,b}` | host (split profile only) |
 | 33333/udp | sidecar WebTransport | host |
 | 3478/udp + 49160–49200/udp | coturn | host (`network_mode: host`) |
 | 55432/tcp, 56379/tcp | Postgres/Redis | **only** E2E override, loopback |
@@ -178,7 +178,7 @@ published to the host on a regular `up.sh`. The client reaches the WSS relay via
 - `data` (internal) — Postgres/Redis; only API, WSS relay, and sidecar.
 - `split` (profile `SIM_SPLIT_ORIGIN=1`) — nginx exposes two server blocks:
 `app.localhost:8080` (web only, `/api` 404) and `api.localhost:8081`
-  (`/api`, `/socket.io`, `/uploads`, `/health`, `/api/ohttp/relay{,a,b}`).
+  (`/api`, `/socket.io`, `/health`, `/api/ohttp/relay{,a,b}`).
 - `e2e-publish` (bridge, non-internal) — **only** when overriding E2E; used
   Postgres/Redis. Docker does not publish container ports only
   connected to network `internal: true`, so without this network

@@ -82,7 +82,8 @@ test('[B] upload-otpk stores one page and treats a retry as success', async () =
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as AddressInfo).port
 
-  const token = jwt.sign({ id: 'user-1', deviceId: DEVICE_ID }, env.jwtSecret, { expiresIn: '1h' })
+  // `typ: 'access'`: `requireAuth` rejects tokens without a token-type claim.
+  const token = jwt.sign({ id: 'user-1', deviceId: DEVICE_ID, typ: 'access' }, env.jwtSecret, { expiresIn: '1h' })
   const upload = (body: unknown) => fetch(`http://127.0.0.1:${port}/api/keys/upload-otpk`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },

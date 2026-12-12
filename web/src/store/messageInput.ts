@@ -5,8 +5,8 @@ import type {Participant} from '@nyx/shared';
 import { asUserId, asConversationId, asMessageId } from '@nyx/shared';
 import { createWithEqualityFn } from "zustand/traditional";
 import { api } from "@lib/api";
-// [2026-10-27] Error upload = 4xx berkode (`SANDBOX_UPLOAD_RESTRICTION`, `RATE_LIMITED`).
-// Jangan tampilkan kode mentah; batas sandbox juga bukan toast semata.
+// [2026-10-27] Upload errors are coded 4xx responses (`SANDBOX_UPLOAD_RESTRICTION`,
+// `RATE_LIMITED`). Never show the raw code, and a sandbox limit is more than a toast.
 import { apiErrorTranslator, formatApiError } from "@lib/apiErrorText";
 import { reportSandboxLimit } from "@lib/sandboxLimitNotice";
 import i18n from "../i18n";
@@ -180,7 +180,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         senderId: asUserId(me!.id),
         sender: me!,
         createdAt: new Date().toISOString(),
-        // [docs/28 Tier 2 — B2] waktu kirim presisi (server menyimpan createdAt kasar).
+        // [docs/28 Tier 2 — B2] precise send time (the server stores a coarse createdAt).
         sentAt: Date.now(),
         optimistic: true,
         fileUrl: URL.createObjectURL(file), 
@@ -198,9 +198,9 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     set({ replyingTo: null, isViewOnce: false, isHD: false });
 
     try {
-      // [PRIVACY 2026-12-01] Gambar SELALU di-re-encode (EXIF/GPS hilang),
-      // termasuk file kecil dan mode HD. Kegagalan sanitasi menggagalkan
-      // unggahan — tidak ada fallback diam-diam ke file asli.
+      // [PRIVACY 2026-12-01] Images are ALWAYS re-encoded (EXIF/GPS removed),
+      // including small files and HD mode. A failed sanitization fails the
+      // upload — there is no silent fallback to the original file.
       updateActivity(activityId, { progress: 10, fileName: `Preparing ${file.name}...` });
       const prepared = await prepareMediaForUpload(file, { isHD });
       const fileToProcess = prepared.file;
@@ -236,7 +236,10 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
               fileType: 'application/octet-stream',
               folder: 'attachments',
               fileSize: encryptedBlob.size,
-              fileRetention
+              fileRetention,
+              // Burner conversations carry the room id as conversationId; the
+              // preset endpoint only signs uploads for a live room.
+              ...(conversationId.startsWith('burner_') ? { roomId: conversationId } : {})
           })
       });
 
@@ -263,7 +266,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
           type: 'file',
           url: presignedRes.publicUrl,
           key: rawFileKey, 
-          // [docs/43 T2] bukti kepemilikan objek untuk hapus file di server.
+          // [docs/43 T2] proof of object ownership for server-side file deletion.
           keyToken: presignedRes.keyToken,
           name: file.name,
           size: file.size,
@@ -288,7 +291,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
 
     } catch (error: unknown) {
       console.error("Upload error:", error);
-      // `SANDBOX_UPLOAD_RESTRICTION` adalah keadaan akun, bukan gangguan upload.
+      // `SANDBOX_UPLOAD_RESTRICTION` is an account state, not a broken upload.
       reportSandboxLimit(error);
       const sanitizeFailed = error instanceof Error && error.name === 'MediaSanitizationError';
       const errorMsg = formatApiError(error, apiErrorTranslator((key, opts) => i18n.t(key, opts as Record<string, unknown> | undefined)));
@@ -336,7 +339,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         senderId: asUserId(me!.id),
         sender: me!,
         createdAt: new Date().toISOString(),
-        // [docs/28 Tier 2 — B2] waktu kirim presisi (server menyimpan createdAt kasar).
+        // [docs/28 Tier 2 — B2] precise send time (the server stores a coarse createdAt).
         sentAt: Date.now(),
         optimistic: true,
         fileUrl: URL.createObjectURL(blob),
@@ -405,7 +408,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
           type: 'file',
           url: presignedRes.publicUrl,
           key: rawFileKey,
-          // [docs/43 T2] bukti kepemilikan objek untuk hapus file di server.
+          // [docs/43 T2] proof of object ownership for server-side file deletion.
           keyToken: presignedRes.keyToken,
           name: "voice-message.webm",
           size: blob.size,

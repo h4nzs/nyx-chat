@@ -1,9 +1,0 @@
-# Pass 17 — Scope
-
-- **Round:** 17 (continued repo-wide audit)
-- **Area:** rotation / detection of replay refresh tokens (`server/src/routes/auth.ts`, `server/src/utils/refreshReplay.ts`) and message delete sequence + attachments (`server/src/routes/messages.ts`).
-- **Points of view:** network/server attackers (token replay, session revoked without cause), user-to-user attackers (object authorization), and data loss on partial failure.
-- **Files read:** `server/src/routes/auth.ts` (section refresh, recover, link, logout, logout-all), `server/src/utils/refreshReplay.ts`, `server/src/utils/sessionUtils.ts`, `server/src/utils/sessionRevocation.ts`, `server/src/routes/sessions.ts`, `server/src/middleware/auth.ts`, `server/src/jobs/cleanup.ts`, `server/src/routes/messages.ts`, `server/src/routes/conversations.ts`, `server/src/routes/sessionKeys.ts`, `server/src/routes/groups.ts` (first 260 rows), `server/src/utils/adminCapability.ts`, `server/src/utils/groupTokens.ts`, `server/src/utils/atRestSecrets.ts`, `server/src/utils/mappers.ts` (mapper section), `server/src/routes/uploads.ts`, `server/src/utils/uploadLimits.ts`, `server/src/utils/r2.ts`, `server/src/routes/backup.ts`, `server/src/routes/stories.ts`, `server/src/routes/users.ts` (block/unblock + device), `server/tests/refreshReplay.test.ts`.
-- **Unread:** remaining `auth.ts` (registration/login/recover complete), `web/src/store/message.ts` (3000+ lines), entire `web/src` for this path, Rust sidecar, Go `kt-query`, `marketing/` (excluded).
-- **Executed:** `cd server && npx tsc --noEmit`; `npx tsx --test tests/refreshReplay.test.ts tests/sessionRevocation.test.ts tests/cleanup.test.ts`; `pnpm test` (server, 886 tests); `pnpm run lint` (server, 0 errors); `node scripts/check-status.mjs`.
-- **Unproven:** real HTTP test of two tabs using the same cookie `rt` (needs Postgres/Redis/Express running); test HTTP `DELETE /api/messages/:id` with false/valid file token (requires R2 or MinIO); E2E UI.

@@ -22,6 +22,7 @@ import {
   UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS,
   type CleanupDb,
 } from '../src/jobs/cleanup.js';
+import { MEMBERSHIP_ROW_GRACE_MS } from '../src/utils/groupTokens.js';
 
 type Where = Record<string, unknown>;
 
@@ -35,6 +36,7 @@ interface Recorder {
   reportWhere?: Where;
   deletedAccountWhere?: Where;
   pushSubscriptionWhere?: Where;
+  membershipWhere?: Where;
   ledgerFindWhere?: Where;
   ledgerWhere?: Where;
   userFindWhere?: Where;
@@ -54,6 +56,7 @@ interface FakeOptions {
   reports?: number;
   deletedAccounts?: number;
   pushSubscriptions?: number;
+  memberships?: number;
   expiredObjectKeys?: string[];
   purgeFailsFor?: string[];
   failStep?: 'refresh_token' | 'session_key' | 'subscription' | 'story' | 'group_mailbox';
@@ -121,6 +124,12 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
       async deleteMany(args) {
         rec.pushSubscriptionWhere = args.where as Where;
         return { count: options.pushSubscriptions ?? 0 };
+      },
+    },
+    userHiddenConversation: {
+      async deleteMany(args) {
+        rec.membershipWhere = args.where as Where;
+        return { count: options.memberships ?? 0 };
       },
     },
     uploadedObject: {
@@ -222,6 +231,20 @@ test('runCleanup: unverified push subscriptions expire after 24 hours', async ()
   assert.deepEqual(rec.pushSubscriptionWhere, {
     verifiedAt: null,
     createdAt: { lte: new Date(NOW.getTime() - UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS) },
+  });
+});
+
+test('runCleanup: membership rows past the grace window are removed', async () => {
+  const { db, rec } = makeDb({ memberships: 2 });
+  const report = await runCleanup(db, { now: NOW });
+
+  assert.equal(report.memberships, 2);
+  assert.equal(MEMBERSHIP_ROW_GRACE_MS, 30 * 24 * 60 * 60 * 1000);
+  // Inside the window the row still counts as a reader (`utils/payloadAck.ts`),
+  // so an undelivered payload survives until the member re-enrolls. Only rows
+  // older than the window are deleted — the same threshold the reader set uses.
+  assert.deepEqual(rec.membershipWhere, {
+    expiresAt: { lte: new Date(NOW.getTime() - MEMBERSHIP_ROW_GRACE_MS) },
   });
 });
 
@@ -364,6 +387,8 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
       mailboxItems: report.mailboxItems,
       reports: report.reports,
       deletedAccounts: report.deletedAccounts,
+      pushSubscriptions: report.pushSubscriptions,
+      memberships: report.memberships,
       uploadedObjects: report.uploadedObjects,
       errors: report.errors,
     },
@@ -376,6 +401,8 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
       mailboxItems: 0,
       reports: 0,
       deletedAccounts: 0,
+      pushSubscriptions: 0,
+      memberships: 0,
       uploadedObjects: 0,
       errors: [],
     }

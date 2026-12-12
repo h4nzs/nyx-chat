@@ -16,6 +16,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { identityTag } from './redisIdentity.js';
 
 export const PUSH_LINK_TTL_SECONDS = 24 * 60 * 60;
 
@@ -46,8 +47,11 @@ export async function createPushLinkToken(
   try {
     await store.set(
       pushLinkKey(token),
+      // [audit] The account is stored as its peppered tag, not the raw id: a
+      // Redis snapshot must not link a person to a conversation. Every other
+      // Redis key in this server follows the same rule (`identityKey`).
       JSON.stringify({
-        userId: opts.userId,
+        userTag: identityTag(opts.userId),
         subscriptionId: opts.subscriptionId,
         conversationId: opts.conversationId,
       }),
@@ -75,11 +79,11 @@ export async function resolvePushLinkToken(
     const raw = await store.get(pushLinkKey(token));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
-      userId?: unknown;
+      userTag?: unknown;
       subscriptionId?: unknown;
       conversationId?: unknown;
     };
-    if (parsed.userId !== userId) return null;
+    if (parsed.userTag !== identityTag(userId)) return null;
     return typeof parsed.conversationId === 'string' ? parsed.conversationId : null;
   } catch {
     return null;

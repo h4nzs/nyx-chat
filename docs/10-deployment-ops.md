@@ -238,7 +238,6 @@ ls /var/lib/nyx/kt-v2-snapshots/         # arsip snapshot KT terverifikasi (§10
 | `ADMIN_CLEANUP_IP_ALLOWLIST` | [R6] CSV of IPs that can trigger `/api/admin/cleanup`. Blank = no IP restrictions. Checked **before** key |
 | `BACKUP_KEY_SECRET` | HMAC lock backup object R2 (fallback `JWT_SECRET` + warning; must be **STABLE** — JWT_SECRET rotation will leave old cloud backups undiscovered, `docs/31` §31.6b) |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_DOMAIN` | Cloudflare R2: encrypted blobs + KT snapshot archive |
-| `UPLOAD_DIR` | Local upload fallback directory if not using R2 bucket (default `uploads`) |
 | `GROUP_RELEASE_JITTER_MS` | [docs/37 P8] Group message release jitter (ms, default empty = off, clip 2000). Increase ACK latency? No — ACK is sent first; only the relay is delayed. Metric `nyx_group_release_delay_ms` |
 | `OHTTP_PRIVATE_KEY` / `OHTTP_PUBLIC_KEY` | [docs/35 Phase 3] P-256 gateway key pair (key id 1); `OHTTP_NEXT_*` for rotation (key id 2). Generate: `pnpm --filter nyx-server run ohttp-key:generate`. Private key only at `/root/nyx-app/.env` (0600) |
 | `OHTTP_XWING_PRIVATE_KEY` / `OHTTP_XWING_PUBLIC_KEY` | [docs/43 §43.12.4] X-Wing hybrid slot (key id 3; public 1216 bytes). Optional and must be filled in both. New clients request via `Accept: application/ohttp-keys+xwing`; The old client remains P-256. `OHTTP_XWING_NEXT_*` for rotation (key id 4). Generate: `pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing` |

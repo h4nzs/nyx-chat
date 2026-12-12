@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PRESENCE_EVENT_PAD,
+  PRESENCE_MAX_LEAVE_PUBLISHES,
   PRESENCE_ONLINE_TTL_MS,
   touchPresenceWith,
   type PresenceRedis,
@@ -80,6 +81,20 @@ test('presence lease: stale tag leaves, new tag joins, event carries only the op
     assert.equal('conversationId' in entry.event, false);
   }
   assert.ok(published.every((entry) => entry.channel === 'nyx:presence:c1'));
+});
+
+test('[audit] a mass expiry publishes at most PRESENCE_MAX_LEAVE_PUBLISHES leaves', async () => {
+  const stale = Array.from({ length: 40 }, (_, i) => ({ tag: `stale-${i}`, score: 10 }));
+  const { redis, members, published } = fakeRedis(stale);
+
+  const state = await touchPresenceWith(redis, 'c1', 'self-tag', 100);
+
+  // Every lease is still removed; only the fan-out is capped, because the
+  // roster travels with the new revision anyway.
+  assert.deepEqual(state.online, ['self-tag']);
+  assert.equal(members.size, 1);
+  const leaves = published.filter((entry) => entry.event.type === 'leave');
+  assert.equal(leaves.length, PRESENCE_MAX_LEAVE_PUBLISHES);
 });
 
 test('presence lease: refreshing an online tag does not publish a duplicate join', async () => {

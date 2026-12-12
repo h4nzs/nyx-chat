@@ -5,6 +5,22 @@ import { keyVault } from './storage/idbKv';
 import { sha256 } from 'hash-wasm';
 import { getSodium } from './sodiumInitializer';
 
+/**
+ * Constant-time compare for password-derived hashes.
+ *
+ * `===` on strings stops at the first differing byte, so the time it takes
+ * leaks how long a shared prefix is — enough to rebuild a hash byte by byte
+ * from repeated attempts. The panic password is the last line of defence, so
+ * its check must not leak. A length mismatch returns early: both sides are
+ * fixed-size hex digests, so the length is not a secret.
+ */
+function hashesEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 const STORAGE_KEYS = {
   ENCRYPTED_KEYS: 'nyx_encrypted_keys',
   DEVICE_AUTO_UNLOCK_KEY: 'nyx_device_auto_unlock_key',
@@ -135,7 +151,7 @@ export const checkPanicPassword = async (password: string): Promise<boolean> => 
   try {
     if (!storedRecordStr.startsWith('{')) {
       const hash = await sha256(password);
-      return hash === storedRecordStr;
+      return hashesEqual(hash, storedRecordStr);
     }
     
     const _parsedRec = JSON.parse(storedRecordStr); if (!isPlainObject(_parsedRec)) return false; const record = _parsedRec as { alg: string; salt: string; params: { iterations: number; memorySize: number; parallelism: number; hashLength: number }; hash: string };
@@ -144,7 +160,7 @@ export const checkPanicPassword = async (password: string): Promise<boolean> => 
     const { workerPanicHash } = await import('./crypto-worker-proxy');
     const derivedHash = await workerPanicHash(password, record.salt, record.params.iterations, record.params.memorySize, record.params.parallelism);
     
-    return derivedHash === record.hash;
+    return hashesEqual(derivedHash, record.hash);
   } catch (e) {
     console.error("Error verifying panic password", e);
     return false;

@@ -1368,6 +1368,36 @@ presence/typing paths through the relay with no account bearer. Presence is
 intentionally conversation-scoped, so a member of a group can see that another
 member is online without the server exposing a global account roster.
 
+### 44.16.9 Membership proof requires the target's own token (implemented 2026-12-12)
+
+A `UserHiddenConversation` row used to be treated as proof that its target belongs
+to the conversation. Two writers create rows for someone else: the invite route
+(`POST /:id/participants`, `createOnly`) and the send route, which writes a row so
+the recipient can read the message. Because `proveParticipant` accepted any row,
+any group member could add a stranger's account id and then relay
+`conversation:new`/evicted ciphertext to it — a victim who never joined, cannot
+decrypt, and cannot leave cleanly.
+
+Rows now carry `verifiedByTarget` (default `false`):
+
+- `true` only when the target itself proves the row — it authenticated with the
+  token (`authenticateConversationRequest` flips the flag), enrolled its own token
+  (`POST /:id/membership-token`), or the row was created for the conversation
+  creator at creation time.
+- `proveParticipant` and the message roster filter (`filterConversationMembers(...,
+  { verifiedOnly: true })`) count verified rows only. An invite-created row is a
+  delivery address, not membership.
+- The send route no longer adds the rows it just wrote to its proven-roster set, so
+  a sender cannot turn its own write into proof in the same request.
+- Notification targeting and mailbox delivery keep using unverified rows; they are
+  addressed to a token holder and do not widen who can be relayed to.
+
+Residual, stated plainly: creating a *new* conversation with someone still writes
+`SessionKey` rows for their devices (the conversation creator supplies the
+initial session), so a stranger can be pulled into a fresh 1:1 or group. That is
+inherent to "start a chat by account id" and is not what this gate covers; it
+covers adding strangers to an *existing* group after the fact.
+
 ## 44.17 I — OHTTP by default for sessionless REST (implemented 2026-12-11; latency measured on the sim stack 2026-12-12)
 
 OHTTP is implemented and fail-closed, but gated behind `VITE_OHTTP_ENABLED === '1'`
@@ -1527,7 +1557,7 @@ a migration and an epoch-rotation regression test). Neither belongs in the HA ph
 ## 44.19 K — Assurance: external review and dump-replay drill (drill implemented; review open)
 
 Every privacy claim in this repository is currently backed by internal review
-(`docs/audit/*`) and design arguments. That is not the same as an external audit, and
+and design arguments. That is not the same as an external audit, and
 "more private than Signal" cannot be asserted without one.
 
 Two deliverables:

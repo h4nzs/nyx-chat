@@ -44,6 +44,9 @@ export function signOhttpToken(input: OhttpTokenInput): string {
     {
       id: input.userId,
       ...(input.deviceId ? { deviceId: input.deviceId } : {}),
+      // [token types] Not an access token: `requireAuth` only accepts it on the
+      // OHTTP allowlist, and the sidecar never accepts it at all.
+      typ: 'ohttp',
       scope: OHTTP_TOKEN_SCOPE,
       aud: OHTTP_TOKEN_AUDIENCE,
       jti: input.jti,

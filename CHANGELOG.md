@@ -15,8 +15,7 @@ Pure X-Wing, no classic parameters), root vault key (from private key
 X-Wing), signature ratchet group (ML-DSA-65 only), safety number (canonical
 1.216 B + 1.952 B), 4-section burner link without `burnerVersion`, and
 `classicalPk` in the host burner bundle. Gate `check-pq-only` now has 0 files
-with baseline and exceptions `{}`; tier `hybrid-v2-identity` removed. Note
-security review: `docs/audit/pass-19/03-security-review-c.md`.
+with baseline and exceptions `{}`; tier `hybrid-v2-identity` removed.
 
 ## 🪶 Smaller pre-key bundle: `pqSignature` removed (2026-12-03)
 
@@ -27,8 +26,7 @@ move to `signatureV2` (ML-DSA-65 over all key material) and
 handshake authentication to transcript signature. The effect is that one bundle goes down
 ±4.4 KB base64url (±30%), and one `crypto_sign_detached` call missing from
 `web/src/store/auth.ts`. The rest of the classic identity of the device (X25519/Ed25519) is not yet
-deleted; plans, file maps, and work sequences are in
-`docs/audit/pass-19/00-scope.md` and `docs/43` §43.4.2.
+deleted; plans, file maps, and work sequences are in `docs/43` §43.4.2.
 
 ## 🧭 PIR two servers: proof of WP8 and closure of WP9 (2026-11-10)
 
@@ -111,8 +109,7 @@ never cancelled). Branch protection is active with **14 required contexts**
 — 12 jobs `ci.yml` + both jobs CodeQL — `enforce_admins: false`, without
 mandatory PR/review, force-push and deletion of blocked branches.
 
-**Audit pass 12:** N12-01/N12-02 closed and F-13 verified
-(`docs/audit/pass-12/10-delta.md`).
+**Audit pass 12:** N12-01/N12-02 closed and F-13 verified.
 
 ## 🧪 Green CI: deterministic privacyPass, pinned PIR WASM, link-history without R2 (2026-11-03)
 
@@ -264,8 +261,7 @@ logout/hydration no longer turns off TOFU for a single verification session.
 no longer shifts archives three slots; the era that is still needed is not wasted
 by repeated handshake, so the "last three eras" are really three eras.
 
-Documentation: `docs/10` §10.18, `docs/33` §33.8, `docs/34` §34.7, summary
-fixed in `docs/audit/pass-9/40-fixes.md`.
+Documentation: `docs/10` §10.18, `docs/33` §33.8, `docs/34` §34.7.
 
 ## 🕵️ Proof of Key Transparency taken without account (2026-11-02, audit N7-01)
 
@@ -334,7 +330,7 @@ mocked. Now using the correct JS form; the new test calls libsodium **original**
   `kt.ohttp-degraded`.
 
 N7-01 fixed **PARTIAL**: contact hash is no longer in the URL/log, but the server still is
-view account→hash in body. Summary: `docs/audit/pass-8/40-fixes.md`.
+view account→hash in body.
 
 ## 🔐 Logging out the device now disconnects its socket; Burner guest id expanded (2026-11-01, audit pass 6)
 

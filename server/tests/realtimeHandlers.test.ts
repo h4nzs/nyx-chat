@@ -64,7 +64,16 @@ function makeCtx() {
           }
           // [AUDIT F-05/F-11] collectPresencePeers memakai findMany — default
           // kosong, bukan objek generik (dulu `.length` undefined → throw).
-          if (method === 'findMany') return async () => [];
+          // Participant proof now batches on findMany too, so a session key is
+          // reported for every requested user (the old `findFirst` fallback
+          // answered `{}` for anyone, which made every id look like a member).
+          if (method === 'findMany') {
+            if (prop === 'sessionKey') {
+              return async (args: { where?: { device?: { userId?: { in?: string[] } } } }) =>
+                (args.where?.device?.userId?.in ?? []).map((userId) => ({ device: { userId } }));
+            }
+            return async () => [];
+          }
           return async () => ({});
         },
       });
@@ -321,7 +330,7 @@ test('T3a singular: pengirim tidak me-receipt pesannya sendiri (senderId === pse
     },
     receiptBatch: {
       // [PASS-16] Bukti peserta untuk receipt (lihat gate di handler).
-      findFirst: async () => null,
+      findMany: async () => [],
       findUnique: async () => null,
       upsert: async ({ where }: { where: { messageId_userId: { userId: string } } }) => {
         upsertCalls.push({ userId: where.messageId_userId.userId, status: 'READ' });
@@ -329,7 +338,7 @@ test('T3a singular: pengirim tidak me-receipt pesannya sendiri (senderId === pse
       },
     },
     userHiddenConversation: { findMany: async () => [] },
-    sessionKey: { findFirst: async () => ({ id: 'sk-1' }) },
+    sessionKey: { findMany: async () => [{ device: { userId: 'u-real' } }] },
   } as unknown as RealtimeContext['prisma'];
 
   await handleKeySync(base.ctx, 'u-real', 'd1', {

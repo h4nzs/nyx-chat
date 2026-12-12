@@ -14,16 +14,21 @@
  *
  * The member set is read from `UserHiddenConversation.readerTag` (the same
  * peppered tag the receipts use), not from a second Redis key: the DB is the
- * only place that cannot drift when someone joins or is removed. Rows whose
- * member token expired are not readers — nobody can fetch that conversation
- * until the member re-enrolls — so they do not hold the floor down. A Redis
- * loss therefore degrades to today's behaviour — the floor never advances, and
- * the 14-day sweeper keeps removing whole rows.
+ * only place that cannot drift when someone joins or is removed.
+ *
+ * A row whose member token expired still counts inside
+ * `MEMBERSHIP_ROW_GRACE_MS`: that member cannot fetch right now, but an unacked
+ * payload must survive until they re-enroll. Rows past the grace window are
+ * excluded here AND removed by `jobs/cleanup.ts`, so a member who never comes
+ * back cannot hold the floor down for ever. A Redis loss degrades to today's
+ * behaviour — the floor never advances, and the 14-day sweeper keeps removing
+ * whole rows.
  *
  * Fail-closed: no recorded ack, no reader tag, or a Redis failure means no
  * deletion. Content is never erased on a guess.
  */
 
+import { MEMBERSHIP_ROW_GRACE_MS } from './groupTokens.js';
 import { incCounter, PAYLOAD_DELETED } from './metrics.js';
 
 /** Rows erased per UPDATE. Keeps one ack from holding a long table lock. */
@@ -189,7 +194,7 @@ interface PayloadAckPrisma {
   };
   userHiddenConversation: {
     findMany(args: {
-      where: { conversationId: string };
+      where: Record<string, unknown>;
       select: { readerTag: true };
     }): Promise<Array<{ readerTag: string | null }>>;
   };
@@ -213,13 +218,16 @@ export function prismaPayloadAckDb(prisma: unknown): PayloadAckDb {
     },
 
     async listReaderTags(conversationId) {
-      // Every membership row counts, including one whose token has expired: that
-      // member cannot fetch right now, but an unacked payload must survive until
-      // they re-enroll. Skipping them would let the floor erase messages nobody
-      // received; the 14-day sweeper already bounds storage when they never
-      // return.
+      // Every live membership row counts, including one whose token expired a
+      // few days ago: that member cannot fetch right now, but an unacked payload
+      // must survive until they re-enroll. Only rows past the grace window are
+      // excluded — `jobs/cleanup.ts` deletes exactly those, so the floor cannot
+      // stay `null` for ever because one member never came back.
       const rows = await db.userHiddenConversation.findMany({
-        where: { conversationId },
+        where: {
+          conversationId,
+          expiresAt: { gt: new Date(Date.now() - MEMBERSHIP_ROW_GRACE_MS) },
+        },
         select: { readerTag: true },
       });
       return rows

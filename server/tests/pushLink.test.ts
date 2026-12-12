@@ -18,6 +18,7 @@ import {
   resolvePushLinkToken,
   type PushLinkStore,
 } from '../src/utils/pushLink.js';
+import { identityTag } from '../src/utils/redisIdentity.js';
 
 function makeStore() {
   const rows = new Map<string, string>();
@@ -45,6 +46,11 @@ test('[T3] token acak, tersimpan dengan TTL, dan bemapping ke percakapan', async
   assert.equal(token.includes('conv-1'), false, 'token tidak memuat id percakapan');
   assert.equal(sets[0]!.options.EX, PUSH_LINK_TTL_SECONDS);
   assert.ok(rows.has(pushLinkKey(token!)));
+  // [audit] The stored value must not carry the raw account id: a Redis
+  // snapshot would then link a person to a conversation.
+  const stored = rows.get(pushLinkKey(token!))!;
+  assert.equal(stored.includes('user-1'), false, 'no raw userId in Redis');
+  assert.equal(JSON.parse(stored).userTag, identityTag('user-1'));
 
   const other = await createPushLinkToken(store, OPTS);
   assert.notEqual(other, token, 'setiap pengiriman memakai token baru');
@@ -73,6 +79,6 @@ test('[T3] nilai rusak/asing tidak pernah menghasilkan percakapan', async () => 
   const { store, rows } = makeStore();
   rows.set(pushLinkKey('a'.repeat(43)), 'not-json');
   assert.equal(await resolvePushLinkToken(store, { token: 'a'.repeat(43), userId: 'user-1' }), null);
-  rows.set(pushLinkKey('b'.repeat(43)), JSON.stringify({ userId: 'user-1', conversationId: 42 }));
+  rows.set(pushLinkKey('b'.repeat(43)), JSON.stringify({ userTag: identityTag('user-1'), conversationId: 42 }));
   assert.equal(await resolvePushLinkToken(store, { token: 'b'.repeat(43), userId: 'user-1' }), null);
 });

@@ -141,8 +141,13 @@ test('F-02: anggota grup boleh menulis envelove kunci', async () => {
 test('REG-2: session:fulfill_response 1:1 direlay bila requester punya session key', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
-    receiptBatch: { findFirst: async () => null },
-    sessionKey: { findFirst: async () => ({ id: 'sk-1' }) },
+    receiptBatch: { findMany: async () => [] },
+    // Session keys exist for BOTH sides of the 1:1: the fulfiller and the
+    // requester are each checked separately.
+    sessionKey: {
+      findMany: async (args: { where: { device?: { userId?: { in?: string[] } } } }) =>
+        (args.where.device?.userId?.in ?? []).map((userId) => ({ device: { userId } })),
+    },
   });
   await handleKeySync(ctx, 'u-b', 'd1', {
     event: 'session:fulfill_response',
@@ -163,8 +168,8 @@ test('REG-2: session:fulfill_response 1:1 direlay bila requester punya session k
 test('F-11: session:fulfill_response ke non-peer ditolak', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
-    receiptBatch: { findFirst: async () => null },
-    sessionKey: { findFirst: async () => null },
+    receiptBatch: { findMany: async () => [] },
+    sessionKey: { findMany: async () => [] },
   });
   await handleKeySync(ctx, 'u1', 'd1', {
     event: 'session:fulfill_response',

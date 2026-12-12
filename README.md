@@ -203,8 +203,8 @@ NYX is designed for high-security, zero-trust deployments.
 
 **Zero-Inbound Policy:** the production reference architecture disables inbound firewall ports (except SSH). Traffic is routed through **Cloudflare Tunnels** to localhost ports (3000 for the PWA, 4000 for API/Socket).
 
-* **Processes:** `nyx-api` and `nyx-sidecar` under PM2; `nyx-kt-query-v2` (and `nyx-kt-auditor-v2`) under **systemd** — the KT database is single-process, never run it twice or under PM2. Push to `main` triggers `deploy.yml` (build, ship, `prisma db push`, restart).
-* **Observability without telemetry:** four **loopback-only** Prometheus exporters (API `:9464`, sidecar `:9465`, KT log v2 `:9468`, KT auditor v2 `:9469`). Metrics are event counts only — identity-shaped label values are rejected — with alert rules, an Alertmanager→ntfy relay, and a Grafana dashboard under `ops/`.
+* **Processes:** `nyx-api` and `nyx-sidecar` under PM2; `nyx-kt-query-v2` (and `nyx-kt-auditor-v2`) under **systemd** — the KT database is single-process, never run it twice or under PM2. `deploy.yml` is **manual** (`workflow_dispatch`: build, ship, `prisma db push`, restart) — a push to `main` runs CI only and deploys nothing.
+* **Observability without telemetry:** **loopback-only** Prometheus exporters (API `:9464`, sidecar `:9465`, WSS relay `:9466`, KT log v2 `:9468`, KT auditor v2 `:9469`; the full list is in `docs/10` §10.12). Metrics are event counts only — identity-shaped label values are rejected — with alert rules, an Alertmanager→ntfy relay, and a Grafana dashboard under `ops/`.
 * **Version gate:** the server can refuse clients that are too old (`MIN_CLIENT_VERSION` → `426 CLIENT_TOO_OLD`).
 * **Schema changes:** new columns require `prisma db push` to have run **before** new clients roll out.
 

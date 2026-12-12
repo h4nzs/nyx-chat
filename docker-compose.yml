@@ -396,7 +396,10 @@ services:
       REDIS_URL: redis://redis-ha:6379
       APP_URL: http://localhost:8080
       CORS_ORIGIN: http://localhost:8080
-      UPLOAD_DIR: uploads
+      # [audit N10-03] nginx berada di container `edge`, bukan loopback, jadi
+      # `CF-Connecting-IP` hanya dipercaya dari jaringan container. Tanpa ini
+      # header diabaikan dan semua klien berbagi satu bucket limiter.
+      NYX_TRUSTED_PROXIES: ${SIM_NYX_TRUSTED_PROXIES:-172.16.0.0/12}
       # Default server = on; tanpa kredensial R2 route tetap ada dan
       # `/limits.available=false` (bukan 404), sesuai kontrak docs/40.
       LINK_HISTORY_ENABLED: "on"
@@ -432,7 +435,6 @@ services:
       KT_SNAPSHOT_DIR: /kt-snapshots
       METRICS_PORT: "9464"
     volumes:
-      - uploads:/app/server/uploads
       - ./.sim/pir-keys:/keys:ro
       - pirshards:/shards
       - ktsnap:/kt-snapshots:ro
@@ -792,7 +794,6 @@ volumes:
   # [B2] Replica di core-b; volume terpisah supaya `down --volumes` menghapus
   # keduanya dan basebackup berikutnya bersih.
   pgdata-b:
-  uploads:
   sidecar-certs:
   # Server menulis cache shard ke /shards/<id>; tiap sidecar punya volume sendiri
   # yang hanya diisi lewat `POST /admin/rebuild` (bukan filesystem bersama).

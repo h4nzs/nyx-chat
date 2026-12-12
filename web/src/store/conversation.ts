@@ -1371,8 +1371,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
     }));
 
     try {
-        const { getPreKeyBundle } = await import('@lib/api');
-        const { establishSessionFromPreKeyBundle } = await import('@utils/crypto');
+        const { establishSessionFromPreKeyBundle, fetchPreKeyBundle } = await import('@utils/crypto');
         const { shadowVault } = await import('@lib/shadowVaultDb');
         const { useAuthStore } = await import('./auth');
         
@@ -1382,7 +1381,7 @@ export const useConversationStore = createWithEqualityFn<State & Actions>((set, 
         const peerId = peer ? getParticipantUserId(peer) : undefined;
         if (!peerId) throw new Error("Peer not found");
 
-        const bundle = await getPreKeyBundle(peerId);
+        const bundle = await fetchPreKeyBundle(peerId);
         const { getSodiumLib } = await import('@utils/crypto');
         const sodium = await getSodiumLib();
         

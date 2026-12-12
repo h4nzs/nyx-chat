@@ -24,6 +24,7 @@ import {
   type PayloadAckRedisClient,
 } from '../src/utils/payloadAck.js';
 import { isConversationTokenHttpRequest } from '../src/utils/conversationAuth.js';
+import { MEMBERSHIP_ROW_GRACE_MS } from '../src/utils/groupTokens.js';
 
 function fakeRedis (acks: Record<string, string> = {}, fail = false) {
   const calls: Array<{ keys: string[]; arguments: string[] }> = [];
@@ -141,10 +142,11 @@ test('the advisory lock no-op path reports no deletion', async () => {
   assert.equal(result.deleted, 0);
 });
 
-test('the reader set counts every membership row, expired or not', async () => {
+test('the reader set counts membership rows inside the grace window, not older ones', async () => {
   // Deleting a payload before its reader could fetch it is worse than keeping
-  // it: an expired member re-enrolls with a JWT and must still find the
-  // history. The 14-day sweeper is the only time bound.
+  // it: an expired member re-enrolls and must still find the history. Inside
+  // `MEMBERSHIP_ROW_GRACE_MS` the row still counts; past it the row only blocks
+  // the floor, and `jobs/cleanup.ts` deletes exactly those rows.
   const queried: Array<Record<string, unknown>> = [];
   const db = prismaPayloadAckDb({
     conversation: { findUnique: async () => ({ messageSeq: 3 }) },
@@ -160,7 +162,13 @@ test('the reader set counts every membership row, expired or not', async () => {
   assert.deepEqual(await db.listReaderTags('c1'), ['expired-tag']);
   const where = queried[0] as Record<string, unknown>;
   assert.equal(where.conversationId, 'c1');
-  assert.equal('expiresAt' in where, false, 'no expiry filter hides a reader');
+  const expiresAt = where.expiresAt as { gt?: Date } | undefined;
+  assert.ok(expiresAt?.gt instanceof Date, 'the query filters on the grace window');
+  const age = Date.now() - (expiresAt.gt as Date).getTime();
+  assert.ok(
+    Math.abs(age - MEMBERSHIP_ROW_GRACE_MS) < 60_000,
+    'rows expired longer ago than the grace window do not hold the floor',
+  );
 });
 
 test('an expired member still holds the floor until it acks', async () => {

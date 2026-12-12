@@ -1,65 +1,77 @@
 import type { Request } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
-import { trustedRelayClientTag } from '../ohttp/clientTag.js';
+import { isTrustedProxyHop, trustedRelayClientTag } from '../ohttp/clientTag.js';
 import { pepperedIdentifier } from './atRestSecrets.js';
 import { verifyJwt } from './jwt.js';
 
+/** A request shape that carries the peer address (Express adds `socket`). */
+type ClientIpRequest = Pick<Request, 'headers' | 'ip'> & { socket?: { remoteAddress?: string } };
+
 /**
- * IP klien yang tahan pemalsuan pada topologi Cloudflare (proxy maupun tunnel).
+ * Client IP that resists forgery on the Cloudflare topology.
  *
- * Melalui edge Cloudflare, header `CF-Connecting-IP` SELALU ditimpa oleh CF
- * dengan IP klien asli sehingga tidak bisa dipalsukan. Sebaliknya
- * `X-Forwarded-For` membawa entri yang dikendalikan penyerang di posisi depan,
- * dan `req.ip` (hasil trust proxy) bisa jatuh ke entri palsu itu ketika trafik
- * tidak melewati lapisan nginx yang menormalkan XFF (mis. jalur tunnel langsung
- * ke Express). Karena itu keying rate-limit / PoW / CSRF wajib memilih
- * CF-Connecting-IP lebih dulu; `req.ip` hanya fallback.
+ * Through the Cloudflare edge, `CF-Connecting-IP` is ALWAYS overwritten by CF
+ * with the real client address, so it cannot be forged. `X-Forwarded-For`, by
+ * contrast, carries attacker-controlled entries at the front, and `req.ip`
+ * (the result of trust proxy) can fall back to such an entry when traffic does
+ * not pass an nginx layer that normalises XFF (e.g. a tunnel straight to
+ * Express).
+ *
+ * [audit N10-03] The header is trusted **only when the direct peer is a trusted
+ * proxy hop** (`NYX_TRUSTED_PROXIES`, default loopback). Without that check a
+ * client that reaches Express directly — a self-host without nginx rewriting the
+ * header, or a misconfigured HOST — sends a fresh value per request and gets a
+ * fresh rate-limit and CSRF bucket every time, which removes the brute-force
+ * limits entirely. This is the same rule the OHTTP relay already applies.
  */
-export function cfAwareClientIp(req: Pick<Request, 'headers' | 'ip'>): string {
+export function cfAwareClientIp(req: ClientIpRequest): string {
   const cfIp = req.headers['cf-connecting-ip'];
-  if (typeof cfIp === 'string' && cfIp.trim() !== '') return cfIp;
+  if (typeof cfIp === 'string' && cfIp.trim() !== '' && isTrustedProxyHop(req)) {
+    return cfIp;
+  }
   if (req.ip && req.ip !== 'unknown') return req.ip;
   return 'unknown';
 }
 
 /**
- * [docs/30 §30.12 WS-H] Key rate-limit untuk klien: **tag HMAC pepper**, bukan
- * alamat IP.
+ * [docs/30 §30.12 WS-H] Rate-limit key for one client: **the HMAC pepper tag**,
+ * not the address.
  *
- * Kenapa: `express-rate-limit` + `RedisStore` menulis `${prefix}${key}` ke Redis,
- * jadi keyGenerator yang mengembalikan IP mentah berarti snapshot Redis memuat
- * daftar alamat klien (dan riwayatnya selama TTL 15 menit–1 jam). Itu bertentangan
- * dengan kriteria audit WS-H: "tidak ada IP di DB/Redis".
+ * Why: `express-rate-limit` + `RedisStore` writes `${prefix}${key}` to Redis, so
+ * a keyGenerator that returns a raw IP means a Redis snapshot holds a list of
+ * client addresses (and their history for the 15 min – 1 h TTL). That breaks the
+ * WS-H audit rule "no IP in DB/Redis".
  *
- * Yang di-HMAC adalah keluaran `ipKeyGenerator` (bukan IP mentah) supaya
- * normalisasi IPv6 bawaannya tetap dipakai — perilaku pembatasan tidak berubah
- * (IP sama → tag sama → counter sama), hanya bentuk key-nya. Operator yang ingin
- * menelusuri satu alamat tetap bisa menghitung tag itu sendiri dari pepper
- * (`pepperedIdentifier('clientip:' + ipKeyGenerator(alamat))`), jadi daya lihat ops
- * tidak hilang — hanya tidak lagi terbaca oleh pemegang snapshot Redis.
+ * The HMAC input is the output of `ipKeyGenerator` (not the raw IP) so its
+ * built-in IPv6 normalisation is kept — limiting behaviour does not change (same
+ * IP → same tag → same counter), only the key shape. An operator who wants to
+ * trace one address can still compute the tag from the pepper
+ * (`pepperedIdentifier('clientip:' + ipKeyGenerator(address))`), so ops
+ * visibility is not lost — the tag is just no longer readable from a Redis
+ * snapshot.
  *
- * Konsekuensi yang disengaja: rotasi pepper (atau deploy pertama setelah
- * perubahan ini) menyetel ulang counter rate-limit. Itu wajar — counter memang
- * ber-TTL pendek.
+ * Deliberate consequence: rotating the pepper (or the first deploy after this
+ * change) resets the rate-limit counters. That is fine — counters have a short
+ * TTL anyway.
  */
-export function clientIpTag(req: Pick<Request, 'headers' | 'ip'>): string {
+export function clientIpTag(req: ClientIpRequest): string {
   return pepperedIdentifier(`clientip:${ipKeyGenerator(cfAwareClientIp(req))}`);
 }
 
 /**
- * [audit N8-02] Tag limiter untuk trafik yang datang lewat amplop OHTTP.
+ * [audit N8-02] Limiter tag for traffic that arrives through an OHTTP envelope.
  *
- * Gateway meneruskan request ke API lewat loopback, jadi `req.ip` = `127.0.0.1`
- * dan `clientIpTag` memberi **satu** bucket untuk semua pengguna OHTTP — satu
- * klien yang memverifikasi banyak kontak bisa menghabiskan jatah 300/15 menit
- * milik semua orang. Identitas yang tersedia dan tidak bisa dipalsukan di sini
- * adalah token OHTTP (JWT ber-`scope: 'ohttp'`), jadi kuncinya turunan `sub`
- * token itu: satu akun = satu bucket, dan penyerang tidak bisa memilih bucket
- * akun lain tanpa tanda tangan sah.
+ * The gateway forwards requests to the API over loopback, so `req.ip` is
+ * `127.0.0.1` and `clientIpTag` gives **one** bucket for every OHTTP user — one
+ * client verifying many contacts could drain the 300/15 min budget of everyone.
+ * The identity available here that cannot be forged is the OHTTP token (a JWT
+ * with `scope: 'ohttp'`), so the key is derived from that token's `sub`: one
+ * account = one bucket, and an attacker cannot pick another account's bucket
+ * without a valid signature.
  *
- * `undefined` = bukan trafik OHTTP (token sesi biasa, tanpa token, atau token
- * tidak sah) → pemanggil memakai `clientIpTag` seperti sebelumnya. Token yang
- * sudah kedaluwarsa juga jatuh ke IP: `requireAuth` menolaknya sesudah ini.
+ * `undefined` = not OHTTP traffic (normal session token, no token, invalid
+ * token) → the caller uses `clientIpTag` as before. An expired token falls back
+ * to the IP too: `requireAuth` rejects it after this point.
  */
 export function ohttpTokenSubjectTag(req: Pick<Request, 'headers'>): string | undefined {
   const header = req.headers.authorization;
@@ -73,17 +85,17 @@ export function ohttpTokenSubjectTag(req: Pick<Request, 'headers'>): string | un
 }
 
 /**
- * [audit N9-01] Tag klien OHTTP untuk trafik **tanpa akun**.
+ * [audit N9-01] Client tag for **account-less** OHTTP traffic.
  *
- * Relay adalah satu-satunya pihak yang masih melihat alamat klien, jadi ia
- * menghitung `HMAC(secret, alamat)` dan mengirimnya sebagai header internal
- * (`ohttp/clientTag.ts`). API memakai tag itu setelah di-pepper lagi, sehingga
- * yang masuk Redis tetap opaque: bukan IP, bukan id akun.
+ * The relay is the only party that still sees the client address, so it computes
+ * `HMAC(secret, address)` and sends that as an internal header
+ * (`ohttp/clientTag.ts`). The API peppers that tag again, so what reaches Redis
+ * stays opaque: not an IP, not an account id.
  *
- * `undefined` = bukan trafik lewat relay tepercaya (atau header tidak sah) →
- * pemanggil jatuh ke subjek token/IP seperti sebelumnya. Header tanpa token
- * internal TIDAK dipercaya; kalau dipercaya, penyerang cukup mengarang tag baru
- * di setiap request untuk mendapat bucket tanpa batas.
+ * `undefined` = not traffic through the trusted relay (or the header is not
+ * valid) → the caller falls back to the token subject / IP as before. A header
+ * without the internal token is NOT trusted; if it were, an attacker could make
+ * up a new tag per request and get an unlimited bucket.
  */
 export function ohttpRelayClientTag(req: Pick<Request, 'headers'>): string | undefined {
   const tag = trustedRelayClientTag(req);
@@ -91,10 +103,10 @@ export function ohttpRelayClientTag(req: Pick<Request, 'headers'>): string | und
 }
 
 /**
- * Kunci limiter trafik umum: klien relay OHTTP, lalu akun OHTTP, selain itu IP.
- * Urutan ini penting: jalur bukti KT sengaja tanpa token, sehingga tanpa tag
- * relay ia akan berbagi satu bucket `127.0.0.1` untuk semua pengguna.
+ * General limiter key: OHTTP relay client, then OHTTP account, otherwise the IP.
+ * The order matters: the KT proof route deliberately carries no token, so
+ * without the relay tag it would share one `127.0.0.1` bucket for every user.
  */
-export function clientRateLimitTag(req: Pick<Request, 'headers' | 'ip'>): string {
+export function clientRateLimitTag(req: ClientIpRequest): string {
   return ohttpRelayClientTag(req) ?? ohttpTokenSubjectTag(req) ?? clientIpTag(req);
 }

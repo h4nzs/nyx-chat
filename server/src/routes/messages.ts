@@ -55,7 +55,7 @@ import {
   prismaPayloadAckDb,
   type PayloadAckRedisClient,
 } from '../utils/payloadAck.js'
-// [AUDIT P18-03] Baca pesan wajib bukti peserta server (UHC/receipt/SessionKey).
+// [AUDIT P18-03] Reading messages requires server-side participant proof (UHC/receipt/SessionKey).
 import {
   filterConversationParticipants,
   type ConversationParticipantDb,
@@ -66,7 +66,7 @@ import {
   MAX_RECEIPTS_PAGE,
   receiptExpiry,
 } from '../utils/receiptBatches.js'
-// [AUDIT message authz] Bucket per akun untuk jalur REST (paritas realtime).
+// [AUDIT message authz] Per-account bucket for the REST path (realtime parity).
 import { consumeRestChatRateLimit, REST_RECEIPT_RATE_LIMIT } from '../utils/chatRateLimit.js'
 import { incCounter, VIEW_ONCE_FINALIZE } from '../utils/metrics.js'
 import { redisClient } from '../lib/redis.js'
@@ -93,13 +93,18 @@ async function requireConversationToken (req: Request): Promise<ConversationAuth
 // ==========================================
 // 1. GET PENDING MESSAGES (Offline Catch-up)
 //
-// Cursor pagination (keyset, by createdAt): klien yang tertinggal > PAGE_SIZE
-// mengulang permintaan dengan ?before=<createdAt pesan tertua yang sudah
-// dimiliki> hingga hasMore=false. Tanpa ini, pesan lebih tua dari window
-// 250 tidak pernah ter-fetch oleh client yang offline lama di grup aktif.
-// Backward compatible: tanpa ?before, respons & bentuk sama seperti sebelumnya
-// (hanya bertambah field hasMore/nextCursor pada objek respons).
+// Cursor pagination (keyset, by createdAt): a client more than PAGE_SIZE behind
+// repeats the request with ?before=<createdAt of the oldest message it holds>
+// until hasMore=false. Without it, messages older than the 250 window were never
+// fetched by a client that had been offline for long in an active group.
+// Backward compatible: without ?before the response and shape match the old one
+// (only the hasMore/nextCursor fields are added to the response object).
 // ==========================================
+/**
+ * [audit] History read budget per membership: 60 pages a minute is far above a
+ * human scrolling and far below what a loop needs.
+ */
+const REST_HISTORY_RATE_LIMIT = { limit: 60, windowSeconds: 60 } as const;
 const CATCH_UP_PAGE_SIZE = 250;
 const CATCH_UP_MAX_CURSOR_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -111,15 +116,34 @@ router.get('/:conversationId', async (req, res, next) => {
     const reader = await requireConversationToken(req)
     assertConversationMatches(reader, conversationId)
 
+    // [audit] History has the same per-membership bucket as the other REST
+    // chat reads: reading the whole retention window is a download, and one
+    // token must not be able to loop it without a ceiling.
+    if (!await consumeRestChatRateLimit(
+      redisClient,
+      `${reader.tokenHash}:${reader.tokenEpoch}`,
+      REST_HISTORY_RATE_LIMIT.limit,
+      REST_HISTORY_RATE_LIMIT.windowSeconds,
+      'history',
+    )) {
+      return res.status(429).json({ error: 'RATE_LIMITED: too many history requests' });
+    }
+
     const now = new Date();
     const fourteenDaysAgo = new Date(now.getTime() - CATCH_UP_MAX_CURSOR_AGE_MS);
 
     // [docs/28 Tier 2 — B1] Kursor = `seq` numerik.
     const cursor = parseMessageCursor(req.query.before);
     const beforeSeq = cursor.kind === 'seq' ? cursor.seq : null;
-    // Clamp jumlah (limit di-cap ke ukuran halaman).
-    const limitRaw = parseInt(String(req.query.limit ?? ''), 10);
-    const take = Math.min(!isNaN(limitRaw) && limitRaw > 0 ? limitRaw : CATCH_UP_PAGE_SIZE, CATCH_UP_PAGE_SIZE);
+    // Page size: digits only, then clamped to the page maximum. Same strict
+    // parsing as the cursor, so `limit=1e9` or `limit=250abc` never reaches the
+    // query builder.
+    const limitRaw = typeof req.query.limit === 'string' && /^\d+$/.test(req.query.limit)
+      ? Number(req.query.limit)
+      : NaN;
+    const take = Number.isSafeInteger(limitRaw) && limitRaw > 0
+      ? Math.min(limitRaw, CATCH_UP_PAGE_SIZE)
+      : CATCH_UP_PAGE_SIZE;
 
     // Window retensi (createdAt) tetap membatasi umur; kursor seq menambah
     // filter `seq < beforeSeq`.
@@ -139,8 +163,8 @@ router.get('/:conversationId', async (req, res, next) => {
       ]
     };
 
-    // Ambil halaman pesan tertunda + satu pesan ekstra sebagai penanda hasMore
-    // (tanpa count() tambahan — query lebih murah di VPS 1-core).
+    // Fetch the pending message page plus one extra row as the hasMore marker
+    // (no extra count() — cheaper query on a 1-core VPS).
     const messages = await prisma.message.findMany({
       where: messageWhere,
       take: take + 1,
@@ -153,8 +177,8 @@ router.get('/:conversationId', async (req, res, next) => {
     const hasMore = messages.length > take;
     const page = hasMore ? messages.slice(0, take) : messages;
 
-    // AMBIL SEMUA PESAN SYSTEM UNTUK CONVERSATION INI (control messages wajib
-    // ikut di setiap halaman — decrypt kunci grup tidak boleh ketinggalan).
+    // FETCH EVERY SYSTEM MESSAGE FOR THIS CONVERSATION (control messages must
+    // appear on every page — group key decryption must not be left behind).
     const systemMessagesDesc = await prisma.message.findMany({
       where: {
         conversationId,
@@ -173,14 +197,18 @@ router.get('/:conversationId', async (req, res, next) => {
       // [C4] SYSTEM messages never carry receipt data.
     })
 
-    // AMBIL PESAN SYSTEM PERTAMA — hanya bila jendela 50 pesan di atas mungkin
-    // terpotong. Kelompok dengan < 50 pesan system sudah memuat yang paling awal
-    // di `systemMessagesDesc`, jadi query ketiga ini jarang berjalan.
+    // FETCH THE FIRST SYSTEM MESSAGE — only when the 50-message window above may be
+    // cut off. A group with fewer than 50 system messages already includes the
+    // earliest in `systemMessagesDesc`, so this third query rarely runs.
     const firstSystemMessage = systemMessagesDesc.length >= 50
       ? await prisma.message.findFirst({
           where: {
             conversationId,
             type: 'SYSTEM',
+            // A system row with no body is invisible to every client, so it
+            // must not be the anchor for "show the container before its first
+            // message" (audit F5).
+            content: { not: null },
             createdAt: retentionWindow,
             ...(seqWindow ? { seq: seqWindow } : {}),
             OR: [
@@ -192,7 +220,7 @@ router.get('/:conversationId', async (req, res, next) => {
         })
       : null
 
-    // Gabungkan pesan normal dan pesan system (tanpa duplikasi)
+    // Merge normal and system messages (without duplicates)
     const allMessagesMap = new Map();
     [...page, ...systemMessagesDesc].forEach(msg => allMessagesMap.set(msg.id, msg));
     if (firstSystemMessage) allMessagesMap.set(firstSystemMessage.id, firstSystemMessage);
@@ -200,9 +228,9 @@ router.get('/:conversationId', async (req, res, next) => {
     // [docs/28 Tier 2 — B1] urut utama seq desc (seq unik per conversation).
     const mergedMessages = Array.from(allMessagesMap.values()).sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0));
 
-    // FIX 1: Suntikkan null untuk repliedToId agar TS tidak error
-    // [docs/28 Tier 2 — 2.2] kolom repliedToId TER-SEAL → buka per-pesan sebelum
-    // dikirim (mapper sengaja mengosongkannya agar nilai ter-seal tak bocor).
+    // FIX 1: inject null for repliedToId so TS does not error
+    // [docs/28 Tier 2 — 2.2] the repliedToId column is SEALED → open per message
+    // before sending (the mapper deliberately blanks it so no sealed value leaks).
     // [AUDIT PASS 2 residual — group view-once] A view-once message the caller
     // already opened must not be sent again. The row used to be deleted by the
     // first recipient, so the other members lost the message; the row now
@@ -240,11 +268,11 @@ router.get('/:conversationId', async (req, res, next) => {
     // Reverse biar di frontend urutannya bener (Oldest -> Newest)
     const items = safeMessages.reverse();
 
-    // Cursor berikutnya = pesan USER tertua di halaman ini (bukan system, yang
-    // di-include penuh tiap halaman agar tidak pernah bolong).
+    // The next cursor = the oldest USER message on this page (not system, which is
+    // included in full on every page so it never has a gap).
     // [docs/28 Tier 2 — B1] Kursor = seq.
     const oldestUserMessage = page.length > 0 ? page[page.length - 1] : null;
-    // [AUDIT F-07] `seq` 0 adalah nilai SAH untuk baris legacy — memakai
+    // [AUDIT F-07] `seq` 0 is a VALID value for a legacy row — using
     // truthiness membuat backfill berhenti prematur (`nextCursor` null padahal
     // `hasMore`). Periksa tipenya, bukan "truthy".
     const nextCursor = hasMore && oldestUserMessage && typeof oldestUserMessage.seq === 'number'
@@ -353,10 +381,14 @@ router.post('/', zodValidate({
       } else if (claim === 'unavailable') {
         dedupeKey = null
       } else {
-        for (let attempt = 0; attempt < 10; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 150))
-          const storedId = await redisClient.get(dedupeKey).catch(() => null)
-          if (!storedId || storedId === 'pending') continue
+        // Another request holds the slot. One short wait covers the normal race
+        // (the first request is about to publish its message id); anything
+        // longer is answered 503 and the client retries. The old loop polled
+        // Redis ten times (up to 1.5 s) while this request held a DB connection
+        // and a body in memory.
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        const storedId = await redisClient.get(dedupeKey).catch(() => null)
+        if (storedId && storedId !== 'pending') {
           const existing = await prisma.message.findUnique({ where: { id: storedId } })
           if (existing) {
             const safe = toRawServerMessage(await openMessageForClient(existing))
@@ -375,7 +407,6 @@ router.post('/', zodValidate({
             dedupeKey = null // Redis failed: fail-open, no dedupe.
           }
           // `exists`: another retry holds the slot — leave it to the 503 below.
-          break
         }
         if (!dedupeReserved && dedupeKey) {
           return res.status(503).set('Retry-After', '1').json({ error: 'SEND_IN_PROGRESS' })
@@ -386,7 +417,7 @@ router.post('/', zodValidate({
     // COMPUTE THE TTL (message lifetime on the server)
     // Without expiresIn, destroy it automatically after 14 days (store-and-forward).
     // [docs/28 Tier 2 — B3] createdAt dikasar (15 mnt); expiresAt diturunkan dari
-    // waktu kasar yang SAMA supaya presisi tidak bocor lewat expiresAt − TTL.
+    // the SAME coarse time so precision does not leak through expiresAt − TTL.
     const messageAt = messageTimeBucket();
     const ttlMs = (expiresIn && typeof expiresIn === 'number' && expiresIn > 0)
         ? expiresIn * 1000
@@ -415,11 +446,13 @@ router.post('/', zodValidate({
 
     // [AUDIT hot path] One roster query for all requested recipients. The token
     // already proved the sender's own membership, so it is not in this lookup.
+    // Only rows the target itself proved count; invite-created rows do not.
     const roster = Array.isArray(requestedRecipients) && requestedRecipients.length > 0
       ? new Set(await filterConversationMembers(
           prisma as unknown as ConversationMembershipLookup,
           conversationId,
           requestedRecipients,
+          { verifiedOnly: true },
         ))
       : undefined
 
@@ -456,7 +489,8 @@ router.post('/', zodValidate({
           console.error('[OpaqueMailbox] failed to write recipient membership:', e)
           throw new ApiError(503, 'CONVERSATION_MEMBERSHIP_UNAVAILABLE')
         }
-        for (const input of membershipInputs) roster?.add(input.userId)
+        // Deliberately NOT added to `roster`: the sender wrote these rows, so
+        // they prove nothing until the target authenticates with its token.
       }
     }
 
@@ -580,8 +614,12 @@ router.post('/', zodValidate({
     // [docs/44 H] Push parity with the retired account socket: the recipients
     // are already proven, and the push map is client-sealed per device, so the
     // server routes it without learning the sender.
+    // [audit] Do NOT await: every push is an HTTPS round trip to FCM/APNs, so a
+    // 500-member group would hold this request open for seconds after the
+    // message is already stored and relayed. Push is best-effort everywhere
+    // else; a lost push is recovered by the client's next sync.
     if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      await sendPushNotifications(targetRecipients, {
+      void sendPushNotifications(targetRecipients, {
         type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
         conversationId,
         data: { pushPayloadMap: pushPayloads },
@@ -720,19 +758,19 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
     if (!message.deleteSecret) {
         return res.status(403).json({ error: 'BLIND_AUTH_REQUIRED: Message cannot be deleted (no delete secret)' });
     }
-    // [docs/28 Tier 0 — D3] deleteSecret tersimpan sebagai hash; dual-mode agar
-    // pesan lama (plaintext) tetap bisa dihapus.
+    // [docs/28 Tier 0 — D3] deleteSecret is stored as a hash; dual-mode so old
+    // messages (plaintext) can still be deleted.
     if (!credentialTokenMatches(message.deleteSecret, typeof deleteToken === 'string' ? deleteToken : '')) {
         return res.status(403).json({ error: 'BLIND_AUTH_REQUIRED: Invalid X-Delete-Token' });
     }
 
-    // [AUDIT P17-02] File diverifikasi & dihapus SEBELUM baris pesan.
-    // Sebelumnya baris dihapus lebih dulu, lalu token file yang salah menjawab
-    // 403 — klien melihat "gagal" padahal pesan sudah hilang untuk penerima.
-    // DeleteObject idempoten, jadi objek yang sudah tidak ada bukan kegagalan.
+    // [AUDIT P17-02] The file is verified and deleted BEFORE the message row.
+    // The row used to be deleted first, then a wrong file token answered 403 — the
+    // client saw "failed" while the message was already gone for recipients.
+    // DeleteObject is idempotent, so a missing object is not a failure.
     if (r2Key) {
-       // [AUDIT F-08 + docs/43 T2] Key acak tidak memuat userId, jadi
-       // kepemilikan dibuktikan token HMAC yang diterbitkan saat presign.
+       // [AUDIT F-08 + docs/43 T2] The random key carries no userId, so ownership is
+       // proved by the HMAC token issued at presign time.
        if (!verifyObjectKeyToken(userId, r2Key, r2KeyToken, env.jwtSecret)) {
           console.warn('[Security] User', sanitizeForLog(userId), 'attempted to delete unauthorized/invalid file:', sanitizeForLog(String(r2Key).slice(0, 120)));
           return res.status(403).json({ error: 'Unauthorized file deletion' });
@@ -741,24 +779,24 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
           console.log('[R2] Deleting blind attachment:', sanitizeForLog(safeR2Key));
           try {
              await deleteR2File(safeR2Key);
-             // [AUDIT media purge] Objek sudah hilang; baris ledger-nya juga.
+             // [AUDIT media purge] The object is gone; so is its ledger row.
              await prisma.uploadedObject.deleteMany({ where: { objectKey: safeR2Key } });
           } catch (err) {
              const errorMessage = err instanceof Error ? err.message : String(err);
              console.error('[R2] Failed to delete blind file:', sanitizeForLog(safeR2Key), ':', sanitizeForLog(errorMessage));
-             // [AUDIT P18-02] Baris ciphertext sengaja TIDAK dihapus di sini:
-             // melaporkan 500 sambil menghapus pesan adalah kehilangan data yang
-             // tak terlihat. Baris ledger sengaja juga TIDAK dilepas (di atas),
-             // jadi purge akun / sweeper masih bisa menemukan blob yang gagal
-             // dihapus ini; jangan mengandalkan lifecycle rule bucket.
+             // [AUDIT P18-02] The ciphertext row is deliberately NOT deleted here:
+// answering 500 while deleting the message is invisible data loss. The ledger
+// row is deliberately NOT released either (above), so account purge / the
+// sweeper can still find the blob this delete failed on; do not rely on a
+// bucket lifecycle rule.
              return res.status(500).json({ error: 'Failed to delete file from storage' });
           }
        }
     }
 
-    // Baris pesan dihapus setelah file berhasil (atau tidak ada file). Jika
-    // baris sudah hilang karena sweeper (P2025), jawab sukses: ciphertext-nya
-    // memang sudah tidak ada dan file sudah bersih.
+    // The message row is deleted after the file succeeds (or when there is no
+    // file). If the sweeper already removed the row (P2025), answer success: the
+    // ciphertext is genuinely gone and the file is clean.
     try {
       await prisma.message.delete({ where: { id: messageId } });
     } catch (e) {
@@ -768,7 +806,7 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
       }
     }
 
-    // Beritahu sukses, tidak peduli apakah pesan ada di DB server atau tidak
+    // Report success regardless of whether the message is in the server DB
     res.status(204).send()
   } catch (error) {
     next(error)
@@ -861,25 +899,20 @@ router.get('/:conversationId/receipts', async (req, res, next) => {
     const after = /^\d+$/.test(afterRaw) ? BigInt(afterRaw) : null
     const cursor = after === null ? {} : { seq: { gt: after } }
 
-    // A cold read (no cursor) starts at the NEWEST page. Cursor pages run
-    // ascending, so starting from the oldest row of a busy group filled every
-    // page with two-week-old receipts and never reached today's message.
-    // Receipts older than the newest page are not fetched: a tick for a
-    // long-gone message is worth less than the traffic it would cost, and the
-    // next sync continues forward from the cursor.
-    const newestFirst = after === null
+    // Always ascending, including a cold read (no cursor). Returning only the
+    // newest page on a cold read lost every older batch for a device that was
+    // offline while more than one page accumulated. Ascending from the oldest
+    // live batch means the existing forward cursor reaches all of them.
     const batches = await prisma.receiptBatch.findMany({
       where: {
         conversationId,
         expiresAt: { gt: new Date() },
         ...cursor,
       },
-      orderBy: { seq: newestFirst ? 'desc' : 'asc' },
+      orderBy: { seq: 'asc' },
       take: MAX_RECEIPTS_PAGE,
       select: { id: true, seq: true, ciphertext: true, createdAt: true },
     })
-    // The client expects ascending order and applies the last row as its cursor.
-    if (newestFirst) batches.reverse()
 
     const last = batches[batches.length - 1]
     res.json({
@@ -889,7 +922,7 @@ router.get('/:conversationId/receipts', async (req, res, next) => {
         ciphertext: batch.ciphertext,
         createdAt: batch.createdAt.toISOString(),
       })),
-      nextCursor: !newestFirst && batches.length === MAX_RECEIPTS_PAGE && last
+      nextCursor: batches.length === MAX_RECEIPTS_PAGE && last
         ? { after: last.seq.toString() }
         : null,
     })

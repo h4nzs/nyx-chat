@@ -3,24 +3,24 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * Regresi Burner Chat (2026-10-18).
+ * Burner Chat regression (2026-10-18).
  *
- * Gejala yang dilaporkan:
- *  1. Guest tidak bisa mengirim pesan — Enter/klik kirim "tidak terjadi apa pun".
- *  2. Host menekan destroy, guest tidak melihat apa pun; refresh halaman guest
- *     masih menampilkan room yang seharusnya sudah mati (flaky).
+ * Reported symptoms:
+ *  1. A guest could not send: Enter/click did nothing at all.
+ *  2. The host pressed destroy and the guest saw nothing; a guest page refresh
+ *     still showed a room that should already be dead (flaky).
  *
- * Kontrak server yang dikunci di sini:
- *  • `burner:join` WAJIB membalas ACK berisi status room — guest yang masuk
- *    setelah destroy harus tahu tanpa menunggu event realtime.
- *  • `burner:send`/`burner:reply` di room terminated WAJIB membalas ACK error
- *    (`ROOM_TERMINATED`), bukan diam. Tanpa balasan, klien hanya bisa menunggu
- *    timeout dan UI tampak rusak.
- *  • Pengirim di-`sAdd` ulang ke room (self-heal membership) — `handleDisconnect`
- *    menyapu semua `burner:room:*`, jadi tanpa ini destroy setelah satu
- *    reconnect tidak pernah sampai ke guest.
- *  • `burner:destroy` menyimpan status SEBELUM menyiarkan, menyiarkan
- *    `burner:terminated` ke semua anggota, menghapus set room, dan meng-ACK host.
+ * The server contract locked here:
+ *  • `burner:join` MUST answer an ACK carrying the room status — a guest that
+ *    joins after destroy must know without waiting for a realtime event.
+ *  • `burner:send`/`burner:reply` in a terminated room MUST answer an error ACK
+ *    (`ROOM_TERMINATED`), not silence. Without an answer the client can only
+ *    time out and the UI looks broken.
+ *  • The sender is `sAdd`ed back to the room (self-heal membership) —
+ *    `handleDisconnect` sweeps every `burner:room:*`, so without this a destroy
+ *    after one reconnect never reaches the guest.
+ *  • `burner:destroy` stores the status BEFORE broadcasting, broadcasts
+ *    `burner:terminated` to every member, deletes the room set, and ACKs the host.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +72,14 @@ function makeCtx(state: FakeState = { keys: new Map(), sets: new Map(), acks: []
   const ctx: RealtimeContext = {
     sendToUser: async () => {},
     sendToDevice: async () => {},
-    broadcastToUsers: async () => {},
+    // One multicast frame reaches every listed user; record it per recipient so
+    // assertions stay the same as with the old per-member publishes.
+    broadcastToUsers: async (userIds: string[], _opCode: TransportOpCode, payload: unknown) => {
+      const json = payload as { event?: string; data?: Record<string, unknown> };
+      for (const target of userIds) {
+        state.relays.push({ target, event: String(json.event), data: json.data ?? {} });
+      }
+    },
     sendJsonToUser: async (target: string, opCode: TransportOpCode, payload: unknown, _allDevices?: boolean, device?: string) => {
       if (opCode === TransportOpCode.ACK) {
         state.acks.push({ target, data: payload as { msgId?: string; data?: Record<string, unknown> } });
@@ -261,7 +268,7 @@ test('burner:destroy → status disimpan, semua anggota diberi burner:terminated
   const guestA = await sealIdentity('guest_a');
   const guestB = await sealIdentity('guest_b');
   state.sets.set(`burner:room:${ROOM}`, new Set([guestA, guestB]));
-  // [PASS-16] Room dibuat lewat API → baris host ada sebelum destroy.
+  // [PASS-16] The room is created through the API → the host row exists before destroy.
   await seedHost(state);
 
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd1', data: { roomId: ROOM } });

@@ -138,6 +138,37 @@ test('[docs/44 A] sweeper deletes expired receipt batches on the same run', asyn
   assert.deepEqual(receiptQueries, [{ where: { expiresAt: { lte: NOW } } }]);
 });
 
+test('[audit] one sealed routing id is opened once for the whole page', async () => {
+  const { db } = fakeDb(
+    [{ id: 'm1', conversationId: 'c1' }, { id: 'm2', conversationId: 'c2' }],
+    [
+      { userId: 'sealed-a', conversationId: 'c1' },
+      { userId: 'sealed-a', conversationId: 'c2' },
+      { userId: null, conversationId: 'c2' },
+    ],
+  );
+  const opened: Array<string | null> = [];
+  const notified: Array<{ userIds: string[]; conversationId: string }> = [];
+
+  await sweepExpiredBatch({
+    db,
+    resolveUser: async (stored) => {
+      opened.push(stored);
+      return 'user-a';
+    },
+    notify: async (userIds, _event, data) => {
+      notified.push({ userIds, conversationId: (data as { conversationId: string }).conversationId });
+    },
+    log: () => {},
+  }, NOW, FOURTEEN_DAYS_AGO);
+
+  assert.deepEqual(opened, ['sealed-a'], 'the same value is opened once, not once per row');
+  assert.deepEqual(notified, [
+    { userIds: ['user-a'], conversationId: 'c1' },
+    { userIds: ['user-a'], conversationId: 'c2' },
+  ]);
+});
+
 test('sweeper page asks only for expired rows, oldest first', async () => {
   const { db, queries } = fakeDb([], []);
 

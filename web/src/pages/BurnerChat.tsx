@@ -44,13 +44,13 @@ export default function BurnerChat() {
   }, []); // Run ONCE on mount
 
   useEffect(() => {
-    // [BURNER 2026-10-18] Satu pintu untuk memastikan transport guest hidup.
-    // Dulu jalur ini memakai `currentUser` dari closure: kalau store masih
-    // menyimpan guest lama tanpa accessToken (token hanya di memori), ia
-    // memanggil connectSocket() dengan token kosong dan TIDAK pernah meminta
-    // token guest baru — transport mati, kirim pesan hanya mengantre.
-    // `ensureBurnerTransport()` juga menerbitkan identitas baru saat token lama
-    // kedaluwarsa (guest tidak punya refresh token; AT hanya 15 menit).
+    // [BURNER 2026-10-18] One door that makes sure the guest transport is live.
+    // This path used to read `currentUser` from the closure: when the store still
+    // held an old guest without an accessToken (the token lives in memory only),
+    // it called connectSocket() with an empty token and NEVER asked for a new
+    // guest token — transport dead, sends just queued.
+    // `ensureBurnerTransport()` also issues a new identity when the old token
+    // expires (guests have no refresh token; the access token lasts 15 minutes).
     const initSocket = async () => {
       const ok = await ensureBurnerTransport();
       if (!ok) toast.error(t('chat:burner.init_failed'));
@@ -81,19 +81,19 @@ export default function BurnerChat() {
 
     // Explicitly join the room for anonymous guest.
     //
-    // [BURNER GUEST] Keanggotaan room mengikat IDENTITAS socket saat join. Sesi
-    // guest ephemeral bisa berganti identitas (reload me-wipe sesi stale lalu
-    // `POST /api/auth/burner` menerbitkan id baru) dan WebTransport bisa
-    // reconnect — kalau tidak di-join ulang, `burner:reply` host (relay ke
-    // anggota room) tidak pernah sampai ke guest yang sedang aktif.
+    // [BURNER GUEST] Room membership binds the SOCKET identity at join time. An
+    // ephemeral guest session can change identity (a reload wipes the stale
+    // session and `POST /api/auth/burner` issues a new id) and WebTransport can
+    // reconnect — without rejoining, the host's `burner:reply` (relayed to room
+    // members) never reaches the guest that is actually online.
     const hashPart = location.hash.split('#')[1];
     const roomId = hashPart ? hashPart.split(':')[0] : undefined;
     if (!roomId) return;
 
-    // ACK `burner:join` membawa status room: kalau host sudah menghancurkannya
-    // saat guest offline/tidak bergabung, guest tahu di sini — bukan menunggu
-    // event realtime yang sudah lewat. (Gerbang REST di `initializeFromHash`
-    // menutup kasus refresh; ini menutup kasus halaman yang tetap terbuka.)
+    // The `burner:join` ACK carries the room status: when the host already
+    // destroyed it while the guest was offline, the guest learns here instead of
+    // waiting for a realtime event that already passed. (The REST gate in
+    // `initializeFromHash` covers a refresh; this covers a page left open.)
     const join = () => transportClient.sendEvent(
       'burner:join',
       { roomId },
@@ -121,9 +121,9 @@ export default function BurnerChat() {
 
     setIsSending(true);
     try {
-      // [BURNER 2026-10-18] Kegagalan kirim TIDAK boleh hening: sebelumnya
-      // store menelan error (hanya console.error) dan teks input tetap
-      // dikosongkan, sehingga pengguna melihat "tidak terjadi apa-apa".
+      // [BURNER 2026-10-18] A failed send must NOT be silent: the store used to
+      // swallow the error (console.error only) and still clear the input, so the
+      // user saw nothing happen at all.
       const result = await sendMessage(text);
       if (result.ok) {
         setInputText('');
@@ -150,8 +150,8 @@ export default function BurnerChat() {
 
     setIsUploading(true);
     try {
-      // [PRIVACY 2026-12-01] Jalur burner ikut sanitasi gambar + peringatan
-      // metadata video/dokumen sebelum enkripsi.
+      // [PRIVACY 2026-12-01] The burner path also sanitizes images and warns
+      // about video/document metadata before encryption.
       const prepared = await prepareMediaForUpload(file, { profile: 'burner' });
       const fileToProcess = prepared.file;
       if (prepared.warning) {
@@ -173,7 +173,9 @@ export default function BurnerChat() {
               fileType: 'application/octet-stream',
               folder: 'attachments',
               fileSize: encryptedBlob.size,
-              // Host room burner hidup 7 hari; lampiran tidak boleh lebih lama.
+              // The server only presigns for a live host-created room.
+              roomId,
+              // Burner host rooms live 7 days; attachments must not outlive them.
               fileRetention: 7 * 24 * 60 * 60
           })
       });
@@ -281,7 +283,7 @@ export default function BurnerChat() {
               content: msg.content,
               createdAt: msg.createdAt,
               updatedAt: msg.createdAt,
-              type: msg.fileUrl ? 'FILE' : 'TEXT', // WAJIB UNTUK MERENDER COMPONENT BUBBLE NYX
+              type: msg.fileUrl ? 'FILE' : 'TEXT', // REQUIRED FOR THE NYX BUBBLE COMPONENT TO RENDER
               fileUrl: msg.fileUrl,
               fileName: msg.fileName,
               fileType: msg.fileType,

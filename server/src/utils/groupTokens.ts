@@ -31,8 +31,16 @@ export const OPAQUE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
 
 export const MEMBER_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const GROUP_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
-/** Token yang kedaluwarsa ≤ jendela ini masih boleh pull + refresh, tidak boleh post. */
+/** A token expired within this window may still pull + refresh, never post. */
 export const TOKEN_REFRESH_GRACE_MS = 24 * 60 * 60 * 1000
+
+/**
+ * [docs/44 M] How long an expired membership row still counts as a reader and
+ * stays in the table. Inside the window the member may re-enroll and must still
+ * find the history; after it the row only blocks the ack floor, so
+ * `jobs/cleanup.ts` deletes it.
+ */
+export const MEMBERSHIP_ROW_GRACE_MS = 30 * 24 * 60 * 60 * 1000
 
 export function isOpaqueToken (value: unknown): value is string {
   return typeof value === 'string' && OPAQUE_TOKEN_RE.test(value)

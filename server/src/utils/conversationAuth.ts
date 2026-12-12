@@ -59,6 +59,8 @@ export interface ConversationTokenRow {
   conversationId: string;
   tokenEpoch: number;
   readerTag: string;
+  /** Set once the target itself used/ enrolled this row (docs/44 §44.16.9). */
+  verifiedByTarget: boolean;
   expiresAt: Date | null;
 }
 
@@ -71,9 +73,15 @@ export interface ConversationTokenDb {
         conversationId: true;
         tokenEpoch: true;
         readerTag: true;
+        verifiedByTarget: true;
         expiresAt: true;
       };
     }): Promise<ConversationTokenRow | null>;
+    /** Marks an invite-created row as proven by its target. */
+    updateMany(args: {
+      where: { id: string; verifiedByTarget: false };
+      data: { verifiedByTarget: true };
+    }): Promise<{ count: number }>;
   };
 }
 
@@ -172,7 +180,14 @@ export async function authenticateConversationRequest(
   const tokenHash = hashGroupToken(token)
   const row = await db.userHiddenConversation.findUnique({
     where: { tokenHash },
-    select: { id: true, conversationId: true, tokenEpoch: true, readerTag: true, expiresAt: true },
+    select: {
+      id: true,
+      conversationId: true,
+      tokenEpoch: true,
+      readerTag: true,
+      verifiedByTarget: true,
+      expiresAt: true,
+    },
   });
   if (!row) {
     throw new ApiError(401, 'TOKEN_AUTH_REQUIRED: unknown conversation token.');
@@ -182,6 +197,16 @@ export async function authenticateConversationRequest(
   }
   if (row.tokenEpoch !== epoch) {
     throw new ApiError(403, 'TOKEN_EPOCH_STALE: the token was rotated; refresh membership metadata.');
+  }
+
+  // The target just authenticated with this row's token, which is the proof an
+  // invite cannot manufacture. Best-effort: a failed write leaves the row an
+  // unverified delivery address, never the other way round.
+  if (!row.verifiedByTarget) {
+    await db.userHiddenConversation.updateMany({
+      where: { id: row.id, verifiedByTarget: false },
+      data: { verifiedByTarget: true },
+    }).catch(() => undefined);
   }
 
   return {

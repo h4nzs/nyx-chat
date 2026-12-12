@@ -48,7 +48,6 @@
     "ipaddr.js": "^2.5.0",
     "jsonwebtoken": "^9.0.3",
     "libsodium-wrappers": "^0.8.4",
-    "mime": "^4.1.0",
     "morgan": "^1.12.1",
     "nanoid": "^6.0.1",
     "node-cron": "^4.6.0",

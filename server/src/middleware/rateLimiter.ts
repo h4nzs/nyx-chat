@@ -7,23 +7,21 @@ import { clientRateLimitTag } from '../utils/clientIp.js'
 import { searchRateKey } from '../utils/searchRateKey.js'
 import { ADMIN_CLEANUP, incCounter } from '../utils/metrics.js'
 
-// Secure IP Extractor: prioritas pada CF-Connecting-IP — melalui edge/tunnel
-// Cloudflare header ini SELALU ditimpa CF dengan IP klien asli (tidak bisa
-// dipalsukan), sedangkan X-Forwarded-For membawa entri palsu di posisi depan
-// sehingga req.ip (hasil trust proxy) bisa jatuh ke entri terkontrol penyerang
-// bila trafik tidak melewati lapisan nginx yang menormalkan XFF.
+// Secure client key: CF-Connecting-IP first (through the Cloudflare edge it is
+// always overwritten by CF, so it cannot be forged), then req.ip as a fallback.
 //
-// [docs/30 §30.12 WS-H] Yang di-key bukan alamatnya, melainkan **tag HMAC
-// pepper** dari alamat itu (`clientIpTag`): `RedisStore` menulis
-// `rl:general:<key>` ke Redis, jadi IP mentah di sini = daftar alamat klien di
-// snapshot Redis (melanggar kriteria audit "tidak ada IP di DB/Redis").
-// [audit N8-02] Trafik OHTTP tiba lewat loopback sehingga IP-nya sama untuk
-// semua klien; `clientRateLimitTag` memakai subjek token OHTTP (per akun) untuk
-// jalur itu dan tetap IP untuk trafik biasa. Tanpa ini, satu klien yang
-// memverifikasi banyak kontak menghabiskan bucket bersama 300/15 menit.
+// [docs/30 §30.12 WS-H] The key is NOT the address: it is the **peppered HMAC
+// tag** of the address (`clientIpTag`). `RedisStore` writes `rl:<prefix>:<key>`
+// to Redis, so a raw IP here would put a list of client addresses in a Redis
+// snapshot (which violates the audit rule "no IP in DB/Redis").
+// [audit N8-02] OHTTP traffic arrives over loopback, so its IP is the same for
+// every client; `clientRateLimitTag` uses the OHTTP token subject (per account)
+// for that path and the IP tag for ordinary traffic. Without this, one client
+// verifying many contacts would drain a bucket shared by 300 requests / 15 min.
 const secureKeyGenerator = (req: Request): string => clientRateLimitTag(req);
 
-// Helper: Skip kalo di development ATAU kalau requestnya cuma OPTIONS (CORS Preflight)
+// Skip in development and for CORS preflight only. The bucket is per client
+// tag, not per test, so it stays honest in every other environment.
 const skipRules = (req: Request) => {
   return env.nodeEnv === 'development' || req.method === 'OPTIONS';
 };
@@ -36,33 +34,73 @@ const skipRules = (req: Request) => {
 const ACK_PATH = /^\/messages\/[^/]+\/ack\/?$/;
 const skipGeneralRules = (req: Request) => skipRules(req) || req.path.startsWith('/presence') || ACK_PATH.test(req.path);
 
-// 1. General Limiter: Untuk semua route API umum
-// Batas: 300 request per 15 menit per IP (default produksi).
+/**
+ * Shared shape of every Redis-backed limiter.
+ *
+ * One factory instead of nine near-copies: a change to an option (the store,
+ * the headers, `passOnStoreError`) must reach every bucket, or one route ends up
+ * with different behaviour than its neighbours.
+ */
+interface RedisLimiterOptions {
+  prefix: string
+  windowMs: number
+  max: number
+  skip: (req: Request) => boolean
+  /** Per-account key for enumeration endpoints; defaults to the client tag. */
+  keyGenerator?: (req: Request) => string
+  message?: { error: string }
+  handler?: (req: Request, res: Response, next: NextFunction) => void
+}
+
+/**
+ * Build one Redis-backed limiter.
+ *
+ * [audit] `passOnStoreError: true` is deliberate: when Redis is unavailable the
+ * store throws instead of answering, and `express-rate-limit` would then pass
+ * that error to the Express error handler — every `/api` request would answer
+ * 500 for as long as Redis is down. A rate limit is anti-abuse, not a security
+ * gate, so the request is allowed and the failure is logged (same fail-open
+ * rule as the realtime path in `utils/redisResilience.ts`).
+ */
+function redisLimiter(options: RedisLimiterOptions): ReturnType<typeof rateLimit> {
+  return rateLimit({
+    windowMs: options.windowMs,
+    max: options.max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: options.skip,
+    keyGenerator: options.keyGenerator ?? secureKeyGenerator,
+    validate: { trustProxy: false },
+    passOnStoreError: true,
+    ...(options.message ? { message: options.message } : {}),
+    ...(options.handler ? { handler: options.handler } : {}),
+    store: new RedisStore({
+      prefix: options.prefix,
+      sendCommand: (...args: string[]) => redisClient.sendCommand(args),
+    }),
+  });
+}
+
+// 1. General limiter: every ordinary API route.
+// Limit: 300 requests per 15 minutes per client tag (production default).
 //
-// [nightly 42362200951] Load test k6 menjalankan 100 VU dari SATU IP runner,
-// sehingga bucket 300/15 menit habis dalam ~1 menit dan 92% request dijawab 429
-// — gate relay lalu mengukur limiter, bukan relay. `GENERAL_RATE_LIMIT_MAX`
-// hanya dinaikkan di stack ephemeral nightly (bukan default, bukan dimatikan),
-// karena beban nyata datang dari banyak IP klien, bukan satu host.
+// [nightly 42362200951] The k6 load test runs 100 VUs from ONE runner IP, so the
+// 300/15 min bucket is empty after ~1 minute and 92% of requests answered 429 —
+// the gate then measured the limiter, not the relay. `GENERAL_RATE_LIMIT_MAX` is
+// raised only in the ephemeral nightly stack (not the default, not disabled),
+// because real load comes from many client IPs, not one host.
 const generalMax = Number(process.env.GENERAL_RATE_LIMIT_MAX || 300);
 
-/** Batas umum per IP; nilai env harus positif (salah ketik tidak boleh mematikan limiter). */
-export const generalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 menit
+/** General limit per client tag; the env value must be positive (a typo must not disable the limiter). */
+export const generalLimiter = redisLimiter({
+  prefix: 'rl:general:',
+  windowMs: 15 * 60 * 1000,
   max: Number.isFinite(generalMax) && generalMax > 0 ? generalMax : 300,
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
   skip: skipGeneralRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
   message: {
     error: 'Too many requests, please try again later.'
   },
-  store: new RedisStore({
-    prefix: 'rl:general:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
+});
 
 // 1b. Presence limiter: a long poll is a held connection, not a bursty read.
 //
@@ -72,184 +110,131 @@ export const generalLimiter = rateLimit({
 // `routes/presence.ts` is the tighter cap; this one protects the process.
 const presenceMax = Number(process.env.PRESENCE_RATE_LIMIT_MAX || 2400);
 
-export const presenceLimiter = rateLimit({
+export const presenceLimiter = redisLimiter({
+  prefix: 'rl:presence:',
   windowMs: 15 * 60 * 1000,
   max: Number.isFinite(presenceMax) && presenceMax > 0 ? presenceMax : 2400,
-  standardHeaders: true,
-  legacyHeaders: false,
   skip: skipRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
   message: { error: 'PRESENCE_RATE_LIMIT: Too many presence requests. Please wait.' },
-  store: new RedisStore({
-    prefix: 'rl:presence:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
-// 2. Auth Limiter: Sangat Ketat untuk Login/Register/Restore
-// Batas: 20 request per jam per IP (Dinaikkan agar tidak mudah terblokir)
-export const authLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 jam
+});
+
+// 2. Auth limiter: deliberately strict for login / register / restore.
+// Limit: 20 requests per hour per client tag.
+export const authLimiter = redisLimiter({
+  prefix: 'rl:auth:',
+  windowMs: 60 * 60 * 1000,
   max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
   skip: skipRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
   message: {
     error: 'Too many login attempts. Please try again after an hour.'
   },
-  store: new RedisStore({
-    prefix: 'rl:auth:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
+});
 
-// 3. Upload Limiter: Mencegah spam upload file
-// Batas: 20 upload per jam
-export const uploadLimiter = rateLimit({
+// 3. Upload limiter: stops upload spam.
+// Limit: 20 uploads per hour.
+export const uploadLimiter = redisLimiter({
+  prefix: 'rl:upload:',
   windowMs: 60 * 60 * 1000,
   max: 20,
   skip: skipRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
   message: {
     error: 'Upload limit reached. Please wait a while.'
   },
-  store: new RedisStore({
-    prefix: 'rl:upload:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
+});
 
-// 4. [AUDIT 2026-10-24] Pembuatan identitas GUEST (`POST /api/auth/burner`).
+// 4. [AUDIT 2026-10-24] GUEST identity creation (`POST /api/auth/burner`).
 //
-// Tanpa limiter khusus, satu IP bisa membuat ratusan guest (generalLimiter
-// 300/15 menit) dan tiap guest punya bucket chat sendiri — jadi semua batas
-// per-user tidak membatasi siapa pun. 30/jam cukup untuk manusia yang membuka
-// beberapa link burner, dan menutup pembuatan identitas massal.
-export const burnerLimiter = rateLimit({
+// Without a dedicated limiter, one IP could mint hundreds of guests (the general
+// limiter allows 300/15 min) and every guest has its own chat bucket — so no
+// per-user limit bounds anyone. 30/hour is enough for a human opening a few
+// burner links and closes mass identity creation.
+export const burnerLimiter = redisLimiter({
+  prefix: 'rl:burner:',
   windowMs: 60 * 60 * 1000,
   max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
   skip: skipRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
   message: {
     error: 'Too many burner sessions from this network. Try again later.'
   },
-  store: new RedisStore({
-    prefix: 'rl:burner:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
+});
+
+/**
+ * [docs/35 Phase 4] Search limit PER ACCOUNT: 30/minute.
+ *
+ * The general limiter counts per client tag, so one account behind a NAT/CGNAT
+ * can hoard a shared budget, while many accounts on one IP (office, VPN) block
+ * each other. Search is an enumeration endpoint, so the limit must stick to the
+ * account. Key = HMAC tag (`utils/searchRateKey.ts`).
+ */
+export const searchLimiter = redisLimiter({
+  prefix: 'rl:search:',
+  windowMs: 60 * 1000,
+  max: 30,
+  skip: skipRules,
+  keyGenerator: searchRateKey,
+  message: { error: 'SEARCH_RATE_LIMITED: Too many searches. Please wait a minute.' },
+});
+
+/**
+ * [docs/42 WP5] PIR query limit PER ACCOUNT: 120/minute.
+ *
+ * One PIR search = 3 slots × 2 servers = **6** query requests, so the 30/min
+ * `searchLimiter` would only allow 5 searches/minute. This limiter counts 20
+ * searches/minute at the same load.
+ *
+ * Deliberately does NOT use `searchIpLimiter`: all PIR traffic goes through the
+ * OHTTP gateway, so every client looks like one IP and a per-IP limit would
+ * block everyone at once.
+ */
+export const pirQueryLimiter = redisLimiter({
+  prefix: 'rl:pir-query:',
+  windowMs: 60 * 1000,
+  max: 120,
+  skip: skipRules,
+  keyGenerator: searchRateKey,
+  message: { error: 'SEARCH_RATE_LIMITED: Too many private searches. Please wait a minute.' },
+});
+
+/**
+ * Limit per client tag: 90/minute. Not a replacement for the account limit, but
+ * a brake on creating many accounts to dodge it from one host.
+ */
+export const searchIpLimiter = redisLimiter({
+  prefix: 'rl:search-ip:',
+  windowMs: 60 * 1000,
+  max: 90,
+  skip: skipRules,
+  message: { error: 'SEARCH_RATE_LIMITED: Too many searches from this network.' },
+});
+
+/**
+ * [audit N7-01] KT proof limit: 240/minute per client tag.
+ *
+ * `POST /api/keys/kt/search` is deliberately **account-less** (KT proofs are
+ * public data; what must stay hidden is "which account is interested in whose
+ * hash"). It therefore cannot share `generalLimiter`: a client verifying
+ * hundreds of contacts would drain the group-sync and PIR budget. A separate
+ * store with a wider limit keeps a proof burst from dragging the other routes;
+ * the OHTTP relay still caps each client at 120/minute.
+ */
+export const ktProofLimiter = redisLimiter({
+  prefix: 'rl:ktproof:',
+  windowMs: 60 * 1000,
+  max: 240,
+  skip: skipRules,
+  message: { error: 'KT_PROOF_RATE_LIMITED: Too many proof requests. Please wait a minute.' },
+});
 
 // 5. [R6 2026-10-15] Admin cleanup limiter.
 //
-// Endpoint `POST /api/admin/cleanup` kini benar-benar menghapus baris (termasuk
-// akun dorman), jadi menebak `x-admin-key` harus lambat: 5 percobaan per jam per
-// IP. Limiter umum (`generalLimiter`, 300/15 menit) terlalu longgar untuk satu
-// operasi destruktif.
+// `POST /api/admin/cleanup` really deletes rows (including dormant accounts), so
+// guessing `x-admin-key` must be slow: 5 attempts per hour per client tag.
 //
-// Sengaja TANPA `RedisStore`, berbeda dari limiter lain: kalau Redis mati,
-// `rate-limit-redis` melempar dan endpoint ops justru gagal 500 saat paling
-// dibutuhkan. NYX berjalan satu instance (`docs/10`), jadi hitungan in-memory
-// sudah menutup tujuan limiter di sini (memperlambat brute-force kunci), tanpa
-// menambah ketergantungan yang bisa mematikannya.
-/**
- * [docs/35 Fase 4] Batas pencarian PER AKUN: 30/menit.
- *
- * Limiter umum menghitung per IP, sehingga satu akun di balik NAT/CGNAT bisa
- * memborong jatah bersama, sementara banyak akun dari satu IP (kantor, VPN)
- * saling memblokir. Pencarian adalah endpoint enumerasi, jadi batasnya harus
- * melekat pada akun. Kunci = tag HMAC (`utils/searchRateKey.ts`).
- */
-export const searchLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: skipRules,
-  keyGenerator: searchRateKey,
-  validate: { trustProxy: false },
-  message: { error: 'SEARCH_RATE_LIMITED: Too many searches. Please wait a minute.' },
-  store: new RedisStore({
-    prefix: 'rl:search:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
-
-/**
- * [docs/42 WP5] Batas query PIR PER AKUN: 120/menit.
- *
- * Satu pencarian PIR = 3 slot × 2 server = **6** request query, jadi batas
- * 30/menit milik `searchLimiter` hanya memberi 5 pencarian/menit. Limiter ini
- * menghitung 20 pencarian/menit pada beban yang sama.
- *
- * Sengaja TIDAK memakai `searchIpLimiter`: seluruh trafik PIR lewat gateway
- * OHTTP, sehingga semua klien tampak berasal dari satu IP dan batas per-IP akan
- * memblokir semua orang sekaligus.
- */
-export const pirQueryLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 120,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: skipRules,
-  keyGenerator: searchRateKey,
-  validate: { trustProxy: false },
-  message: { error: 'SEARCH_RATE_LIMITED: Too many private searches. Please wait a minute.' },
-  store: new RedisStore({
-    prefix: 'rl:pir-query:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
-
-/**
- * Batas per IP: 90/menit. Bukan pengganti batas akun, melainkan penahan
- * pembuatan banyak akun untuk mengakali batas akun di satu host.
- */
-export const searchIpLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 90,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: skipRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
-  message: { error: 'SEARCH_RATE_LIMITED: Too many searches from this network.' },
-  store: new RedisStore({
-    prefix: 'rl:search-ip:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
-
-/**
- * [audit N7-01] Batas pengambilan bukti KT: 240/menit per IP.
- *
- * Route `POST /api/keys/kt/search` sengaja **tanpa akun** (bukti log KT adalah
- * data publik; yang ingin disembunyikan adalah "akun mana tertarik pada hash
- * siapa"). Karena itu ia tidak bisa memakai `generalLimiter` bersama: satu
- * klien yang memverifikasi ratusan kontak akan menghabiskan bucket group sync
- * dan PIR. Store terpisah + batas lebih longgar membuat ledakan permintaan bukti
- * tidak menyeret route lain; relay OHTTP tetap membatasi tiap klien 120/menit.
- */
-export const ktProofLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 240,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: skipRules,
-  keyGenerator: secureKeyGenerator,
-  validate: { trustProxy: false },
-  message: { error: 'KT_PROOF_RATE_LIMITED: Too many proof requests. Please wait a minute.' },
-  store: new RedisStore({
-    prefix: 'rl:ktproof:',
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args)
-  })
-})
-
+// Deliberately WITHOUT `RedisStore`, unlike the limiters above: if Redis is
+// down, `rate-limit-redis` throws and the ops endpoint would answer 500 exactly
+// when it is most needed. NYX runs a single instance (`docs/10`), so an
+// in-memory count already meets the goal here (slowing a brute force of the
+// key) without adding a dependency that can switch it off.
 export const adminCleanupLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
@@ -259,11 +244,9 @@ export const adminCleanupLimiter = rateLimit({
   keyGenerator: secureKeyGenerator,
   validate: { trustProxy: false },
   handler: (req: Request, res: Response, _next: NextFunction) => {
-    // Terhitung supaya percobaan brute-force terlihat di dashboard, bukan hanya
-    // di respons klien yang menyerang.
+    // Counted so a brute-force attempt shows on the dashboard, not only in the
+    // response to the attacking client.
     incCounter(ADMIN_CLEANUP, { result: 'rate_limited' })
     res.status(429).json({ error: 'Too many cleanup attempts. Try again later.' })
   }
 })
-
-

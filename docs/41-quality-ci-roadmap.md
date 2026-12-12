@@ -557,8 +557,8 @@ is the repo's own build configuration — not the attacker's input.
 
 ### 9.3/9.5 Audit + definition of done
 
-Audit pass 12 closes N12-01/N12-02 and verifies F-13
-(`docs/audit/pass-12/10-delta.md`). Definition of done that has not been achieved:
+Audit pass 12 closes N12-01/N12-02 and verifies F-13.
+Definition of done that has not been achieved:
 `main` green 10 consecutive runs, flake < 2%, critical module coverage ≥ 80/70,
 nightly green 7 days, no open high > 7 days.
 

@@ -3,30 +3,31 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [AUDIT PASS 3 — N3-01] Gerbang tulis `SessionKey` (blind relay kunci sesi).
+ * [AUDIT PASS 3 — N3-01] Write gate for `SessionKey` rows (blind session-key relay).
  *
- * `POST /api/session-keys/:conversationId/ratchet` dulu hanya memeriksa bahwa
- * percakapannya ADA, lalu menulis baris `SessionKey` untuk `deviceId` apa pun.
- * Itu berbahaya justru karena pass 2 memakai `SessionKey` sebagai **bukti
- * peserta** (`utils/conversationParticipants.ts`, `conversationPresence.ts`):
- * siapa pun yang terautentikasi bisa mencetak keanggotaan untuk dirinya sendiri,
- * lalu memakai bukti palsu itu untuk menghapus view-once 1:1 orang lain atau
- * membuka kanal presence percakapan yang bukan miliknya.
+ * `POST /api/session-keys/:conversationId/ratchet` used to only check that the
+ * conversation EXISTED, then write a `SessionKey` row for any `deviceId`.
+ * That was dangerous precisely because pass 2 uses `SessionKey` as
+ * **participant proof** (`utils/conversationParticipants.ts`,
+ * `conversationPresence.ts`): anyone authenticated could mint membership for
+ * themselves, then use that fake proof to delete another user's 1:1 view-once
+ * message or open the presence channel of a conversation they do not belong to.
  *
- * Aturan yang ditegakkan di sini (urutan: bentuk → pembaca → perangkat):
+ * Rules enforced here (order: shape → caller → device):
  *
- *   1. `keys` dibatasi (`MAX_RELAY_KEYS`) dan tiap entri divalidasi bentuknya —
- *      tanpa cap, satu request bisa menulis baris tak terbatas.
- *   2. Pemanggil HARUS sudah terbukti peserta lewat bukti yang **tidak bisa
- *      ditulisnya sendiri untuk percakapan itu**: baris keanggotaan (server
- *      yang menulis, kunci token) atau receipt bertag opaque. `SessionKey`
- *      sengaja TIDAK dipakai sebagai bukti di sini — itu bukti yang sedang
- *      ditulis (sirkular, persis celah yang ditutup).
- *   3. Setiap `deviceId` harus perangkat nyata, dan bila bukan milik pemanggil,
- *      pemiliknya juga harus peserta terbukti. Tanpa ini, peserta sah masih bisa
- *      menyuntikkan perangkat orang lain ke percakapannya (kebocoran presence).
+ *   1. `keys` is capped (`MAX_RELAY_KEYS`) and every entry is shape-validated —
+ *      without a cap, one request could write unlimited rows.
+ *   2. The caller MUST already be a proven participant through proof it
+ *      **cannot write itself for that conversation**: a membership row (written
+ *      by the server, token-keyed) or an opaque-tagged receipt. `SessionKey` is
+ *      deliberately NOT used as proof here — it is the proof being written
+ *      (circular, exactly the hole being closed).
+ *   3. Every `deviceId` must be a real device; when it does not belong to the
+ *      caller, its owner must also be a proven participant. Without this, a
+ *      legitimate participant could still inject another person's device into
+ *      their conversation (presence leak).
  *
- * Fail-closed: tanpa bukti → 403, bukan "diam-diam diterima".
+ * Fail-closed: no proof → 403, not silently accepted.
  */
 
 import { conversationScopedTag } from './atRestSecrets.js'
@@ -36,15 +37,15 @@ import {
 } from './routingIdentity.js'
 import type { ClientSessionKeyPayload } from './sessionKeys.js'
 
-/** Sama dengan cap penerima pesan: satu ratchet tidak boleh mengirim lebih. */
+/** Same as the message recipient cap: one ratchet must not send more. */
 export const MAX_RELAY_KEYS = 500
-/** Cap yang sama untuk `initialKeysPerDevice` saat pembuatan percakapan (N4-01). */
+/** The same cap for `initialKeysPerDevice` when a conversation is created (N4-01). */
 export const MAX_INITIAL_SESSION_KEYS = MAX_RELAY_KEYS
-/** base64 STANDAR: jalur pembuatan mendekode dengan `Buffer.from(x, 'base64')`. */
+/** STANDARD base64: the creation path decodes with `Buffer.from(x, 'base64')`. */
 const BASE64_STANDARD = /^[A-Za-z0-9+/]+={0,2}$/
 const MAX_SESSION_ID = 128
 const MAX_DEVICE_ID = 128
-/** Kunci sesi ter-seal per perangkat; 8 KB jauh di atas ukuran nyata. */
+/** Sealed session key per device; 8 KB is far above the real size. */
 const MAX_KEY_B64 = 8192
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
@@ -114,8 +115,8 @@ function normalizeKeys(keys: unknown): ClientSessionKeyPayload[] | { error: stri
         && !isBase64Url(entry.initiatorCiphertexts, MAX_KEY_B64)) {
       return { error: 'invalid initiatorCiphertexts' }
     }
-    // Duplikat deviceId dalam satu request = percobaan menulis dua kali untuk
-    // perangkat yang sama; entri pertama menang (deterministik).
+    // A duplicate deviceId in one request = an attempt to write twice for the
+    // same device; the first entry wins (deterministic).
     if (byDevice.has(entry.deviceId)) continue
     byDevice.set(entry.deviceId, {
       deviceId: entry.deviceId,
@@ -130,9 +131,9 @@ function normalizeKeys(keys: unknown): ClientSessionKeyPayload[] | { error: stri
 }
 
 /**
- * Peserta terbukti untuk sekumpulan id — keanggotaan (baris bertoken, ditulis
- * server) ATAU receipt bertag opaque di percakapan ini. Tidak memakai
- * `SessionKey` (lihat catatan modul).
+ * Proven participants for a set of ids — membership (a token-keyed row written
+ * by the server) OR an opaque-tagged receipt in this conversation. Does not use
+ * `SessionKey` (see the module note).
  */
 async function provenParticipants(
   db: SessionKeyRelayGuardDb,
@@ -143,13 +144,14 @@ async function provenParticipants(
   if (wanted.length === 0) return new Set()
 
   const members = new Set(
-    await filterConversationMembers(db, conversationId, wanted).catch(() => [] as string[])
+    await filterConversationMembers(db, conversationId, wanted, { verifiedOnly: true })
+      .catch(() => [] as string[])
   )
 
-  // [PASS-3 N3-01] Bukti ketiga: perangkat pemanggil sudah punya baris
-  // `SessionKey` yang DITULIS SERVER saat percakapan dibuat. Baris bertanda itu
-  // tidak bisa dibuat lewat endpoint ratchet (lihat aturan "enrolled" di bawah),
-  // jadi ini anchor bootstrap yang sah untuk 1:1 yang tidak punya roster.
+  // [PASS-3 N3-01] Third proof: the caller's device already has a `SessionKey`
+  // row WRITTEN BY THE SERVER when the conversation was created. That marked
+  // row cannot be created through the ratchet endpoint (see the "enrolled"
+  // rule below), so it is a legitimate bootstrap anchor for a 1:1 with no roster.
   const bootstrapOwners = await db.sessionKey.findMany({
     where: { conversationId, issuedByServer: true },
     select: { device: { select: { userId: true } } },
@@ -180,20 +182,20 @@ async function provenParticipants(
 }
 
 /**
- * [AUDIT PASS 4 — N4-01] Validasi `initialSession` pada pembuatan percakapan.
+ * [AUDIT PASS 4 — N4-01] `initialSession` validation at conversation creation.
  *
- * Jalur ini SATU-SATUNYA yang boleh menulis baris `SessionKey.issuedByServer`
- * (anchor bukti peserta), tetapi pass 3 hanya menutup endpoint ratchet — endpoint
- * pembuatan menulis `deviceId` apa pun tanpa cek pemilik, tanpa cap, dan tanpa
- * validasi bentuk. Siapa pun yang punya akun bisa "mendaftarkan" perangkat nyata
- * milik orang lain ke percakapan yang ia buat (tanpa notifikasi), dan korban lalu
- * muncul di presence penyerang, bisa dikirimi `typing`, serta menjadi peserta
- * terbukti untuk penulisan ratchet.
+ * This path is the ONLY one allowed to write `SessionKey.issuedByServer` rows
+ * (the participant-proof anchor), but pass 3 only closed the ratchet endpoint —
+ * the creation endpoint wrote any `deviceId` without an owner check, without a
+ * cap, and without shape validation. Anyone with an account could "register"
+ * another person's real device into a conversation they created (without a
+ * notification), and the victim then appeared in the attacker's presence, could
+ * be sent `typing`, and became a proven participant for ratchet writes.
  *
- * Aturan yang dipakai = aturan guard ratchet: cap 500, `deviceId` ≤128,
- * `encryptedKey` base64 ≤8 KB, duplikat digabung, dan **setiap perangkat harus
- * milik `userIds` atau pemanggil**. Bila tidak ada satu pun perangkat sah → 400
- * (jangan menulis baris kosong).
+ * Rules applied = the ratchet guard rules: cap 500, `deviceId` ≤128,
+ * `encryptedKey` base64 ≤8 KB, duplicates merged, and **every device must belong
+ * to `userIds` or the caller**. When no device is legitimate → 400
+ * (do not write empty rows).
  */
 export async function authorizeInitialSessionKeys(
   db: SessionKeyRelayGuardDb,
@@ -255,8 +257,8 @@ export async function authorizeInitialSessionKeys(
 }
 
 /**
- * Putuskan apakah pemanggil boleh menulis baris `SessionKey` untuk percakapan
- * ini, dan untuk perangkat mana.
+ * Decide whether the caller may write `SessionKey` rows for this conversation,
+ * and for which devices.
  */
 export async function authorizeSessionKeyRelay(
   db: SessionKeyRelayGuardDb,
@@ -273,15 +275,16 @@ export async function authorizeSessionKeyRelay(
     return { ok: false, status: 400, error: normalized.error }
   }
 
-  // (2) Pemanggil harus sudah peserta terbukti — bukti yang tidak ia tulis sendiri.
+  // (2) The caller must already be a proven participant — proof it did not write itself.
   const callerProven = await provenParticipants(db, conversationId, [callerId])
   if (!callerProven.has(callerId)) {
     return { ok: false, status: 403, error: 'SESSION_KEY_NOT_PARTICIPANT: caller has no proof of membership in this conversation' }
   }
 
-  // (3) Semua perangkat harus nyata; perangkat orang lain hanya bila pemiliknya
-  // juga peserta terbukti. Tanpa ini, peserta sah bisa menarik perangkat orang
-  // asing ke percakapannya (baris itu membuat korban muncul di presence-nya).
+  // (3) Every device must be real; another person's device only when its owner
+  // is also a proven participant. Without this, a legitimate participant could
+  // pull a stranger's device into their conversation (that row makes the victim
+  // appear in their presence).
   const deviceIds = normalized.map((key) => key.deviceId)
   const devices = await db.device.findMany({
     where: { id: { in: deviceIds } },
@@ -294,10 +297,10 @@ export async function authorizeSessionKeyRelay(
     return { ok: false, status: 403, error: 'SESSION_KEY_UNKNOWN_DEVICE: device not found' }
   }
 
-  // Perangkat yang sudah terdaftar di percakapan ini (baris apa pun: hasil
-  // pembuatan maupun ratchet sebelumnya). Penulisan HANYA boleh berupa rotasi
-  // untuk perangkat itu atau perangkat pemanggil sendiri — ratchet tidak boleh
-  // menjadi jalur pendaftaran perangkat/user baru.
+  // Devices already registered in this conversation (any row: created here or
+  // by an earlier ratchet). A write may ONLY be a rotation for that device or
+  // for the caller's own device — ratchet must not become a registration path
+  // for a new device/user.
   const enrolledRows = await db.sessionKey.findMany({
     where: { conversationId, deviceId: { in: deviceIds } },
     select: { deviceId: true },

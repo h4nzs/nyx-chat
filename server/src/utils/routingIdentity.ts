@@ -3,46 +3,46 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/28 Tier 1.2 — D2 lanjutan] Routing identity untuk `UserHiddenConversation`.
+ * [docs/28 Tier 1.2 — D2 follow-up] Routing identity for `UserHiddenConversation`.
  *
- * Kolom `UserHiddenConversation.userId` menyimpan **userId asli** setiap anggota
- * yang mengirim delivery token. Server memang hanya memakainya untuk routing
- * (push, sweeper, broadcast profil, kick/leave) — bukan untuk discovery — tetapi
- * di dalam DUMP ia adalah daftar keanggotaan: siapa ada di grup mana, kapan.
+ * The `UserHiddenConversation.userId` column stores the **real userId** of every
+ * member that sends a delivery token. The server uses it only for routing
+ * (push, sweeper, profile broadcast, kick/leave) — never for discovery — but in
+ * a DUMP it is a membership list: who is in which group, and when.
  *
- * Perbaikan: nilainya di-**seal** (AEAD deterministik dengan kunci dari
- * `NYX_AT_REST_PEPPER`). Konsekuensi:
- *   - server tetap bisa membacanya kembali (routing jalan seperti sebelumnya),
- *   - dump DB saja tidak membuka keanggotaan (butuh pepper),
- *   - deterministik → lookup/upsert tetap bisa memakai indeks `[userId, conversationId]`,
- *   - berbeda antar nilai → tidak ada hash yang bisa dibalik/dienumerasi.
+ * Fix: the value is **sealed** (deterministic AEAD with a key from
+ * `NYX_AT_REST_PEPPER`). Consequences:
+ *   - the server can still read it back (routing works as before),
+ *   - a DB dump alone does not reveal membership (the pepper is required),
+ *   - deterministic → lookup/upsert can still use the `[userId, conversationId]` index,
+ *   - different per value → no hash can be reversed or enumerated.
  *
- * Semua penulisan wajib lewat `upsertMembership`/`deleteMembership` di file ini
- * supaya sealing konsisten.
+ * Every write must go through `upsertMembership`/`deleteMembership` in this file
+ * so sealing stays consistent.
  */
 
 import { conversationScopedTag, openAtRest, sealAtRest } from './atRestSecrets.js'
 import { evaluateMemberToken, hashGroupToken, memberTokenExpiry } from './groupTokens.js'
 
-/** Nilai kanonik untuk kolom routing (deterministik, kunci seal aktif). */
+/** Canonical value for the routing column (deterministic, active seal key). */
 export function routingIdentity(userId: string): Promise<string> {
   return sealAtRest(userId)
 }
 
 /**
- * Nilai lookup kanonik — SATU nilai (kunci aktif), bukan daftar kandidat.
+ * Canonical lookup value — ONE value (the active key), not a candidate list.
  *
- * [docs/43 §43.3.3] Sejak format at-rest tunggal, tidak ada lagi baris dengan
- * kunci lama yang perlu dicari. Array dipertahankan hanya karena pemanggil
- * memakai bentuk query `{ in: … }`; isinya selalu satu nilai.
+ * [docs/43 §43.3.3] Since the single at-rest format there are no rows under an
+ * old key left to search. The array is kept only because callers use the query
+ * shape `{ in: … }`; it always holds one value.
  */
 export async function routingCandidates(userId: string): Promise<string[]> {
   return [await routingIdentity(userId)]
 }
 
 /**
- * Terima nilai ter-seal dan kembalikan userId asli. Null bila kosong/rusak.
- * [2026-10 legacy purge] Fallback plaintext dibuang.
+ * Take a sealed value and return the original userId. Null when empty or broken.
+ * [2026-10 legacy purge] The plaintext fallback is gone.
  */
 export async function resolveRoutingUser(stored: string | null | undefined): Promise<string | null> {
   if (!stored) return null
@@ -50,8 +50,8 @@ export async function resolveRoutingUser(stored: string | null | undefined): Pro
 }
 
 /**
- * Bentuk minimal klien Prisma (metode bergaya `method()`, jadi bivarian →
- * PrismaClient asli tetap assignable lewat cast di call site).
+ * Minimal Prisma client shape (`method()` style, so it is bivariant → a real
+ * PrismaClient stays assignable through a cast at the call site).
  */
 /**
  * Opaque per-membership tag (docs/44 §44.16.3). It is the same peppered
@@ -73,6 +73,7 @@ export interface MembershipPrisma extends MembershipLookup {
         tokenHash: string
         tokenEpoch: number
         readerTag: string
+        verifiedByTarget?: boolean
         expiresAt: Date
       };
     }): Promise<unknown>;
@@ -81,10 +82,10 @@ export interface MembershipPrisma extends MembershipLookup {
 }
 
 /**
- * Bagian minimal yang dibutuhkan pembacaan keanggotaan (tanpa tulis).
- * Dipisah supaya jalur otorisasi (`utils/groupAccess.ts`) bisa memakai helper
- * yang sama tanpa harus menerima kontrak tulis — satu implementasi pencarian
- * nilai routing ter-seal untuk semua pemanggil.
+ * The minimal slice membership reads need (no writes).
+ * Split out so authorization paths (`utils/groupAccess.ts`) can share the same
+ * helper without accepting the write contract — one implementation of the
+ * sealed routing lookup for every caller.
  */
 export interface MembershipLookup {
   userHiddenConversation: {
@@ -95,7 +96,7 @@ export interface MembershipLookup {
   };
 }
 
-/** Prisma minimal untuk penulisan keanggotaan batch (satu findMany + bulk writes). */
+/** Minimal Prisma for batch membership writes (one findMany + bulk writes). */
 export interface MembershipBatchPrisma extends MembershipPrisma {
   userHiddenConversation: MembershipPrisma['userHiddenConversation'] & {
     findMany(args: {
@@ -109,6 +110,7 @@ export interface MembershipBatchPrisma extends MembershipPrisma {
         tokenHash: string;
         tokenEpoch: number;
         readerTag: string;
+        verifiedByTarget?: boolean;
         expiresAt: Date;
       }>;
       skipDuplicates?: boolean;
@@ -150,7 +152,7 @@ export interface MembershipTokenEnrollDb {
     } | null>
     update(args: {
       where: { id: string }
-      data: { tokenHash: string; expiresAt: Date }
+      data: { tokenHash: string; expiresAt: Date; verifiedByTarget: boolean }
     }): Promise<unknown>
   }
 }
@@ -187,7 +189,12 @@ export async function enrollMembershipToken(
 
   await prisma.userHiddenConversation.update({
     where: { id: existing.id },
-    data: { tokenHash: hashGroupToken(input.token), expiresAt: memberTokenExpiry() },
+    data: {
+      tokenHash: hashGroupToken(input.token),
+      expiresAt: memberTokenExpiry(),
+      // The target just proved it holds this token.
+      verifiedByTarget: true,
+    },
   })
   return { tokenEpoch: existing.tokenEpoch, isGroup: false }
 }
@@ -196,16 +203,25 @@ export async function enrollMembershipToken(
  * [review 2026-12-11] Revoke every conversation token of an account.
  *
  * `logout-all` cannot reach a REST request that carries no account credential,
- * so it bumps the epoch of every membership row instead. A device that still
+ * so it bumps the epoch of every 1:1 membership row instead. A device that still
  * holds a sealed token now answers `TOKEN_EPOCH_STALE` and can only recover
  * through the account-authenticated epoch lookup; a revoked device has no JWT
  * and stays locked out. Devices that are still signed in re-sync on their next
  * request.
+ *
+ * Group rows are skipped on purpose: their `tokenEpoch` is the group's key
+ * epoch (`groupState.groupEpoch`), not a per-device counter. Bumping it would
+ * make `/api/groups/sync` mark the whole account stale with no account-level
+ * path to repair it. Group access is governed by kick and the periodic
+ * rotation.
  */
 export interface MembershipRevokeDb {
   userHiddenConversation: {
     updateMany(args: {
-      where: { userId: { in: string[] } };
+      where: {
+        userId: { in: string[] }
+        conversation: { groupState: { is: null } }
+      };
       data: { tokenEpoch: { increment: number } };
     }): Promise<{ count: number }>;
   };
@@ -217,28 +233,32 @@ export async function revokeConversationTokens(
 ): Promise<number> {
   const candidates = await routingCandidates(userId)
   const result = await prisma.userHiddenConversation.updateMany({
-    where: { userId: { in: candidates } },
+    where: {
+      userId: { in: candidates },
+      // A group row's epoch belongs to the group key, not to this device.
+      conversation: { groupState: { is: null } },
+    },
     data: { tokenEpoch: { increment: 1 } },
   })
   return result.count
 }
 
 /**
- * Upsert baris keanggotaan (conversation + member token) untuk seorang user.
+ * Upsert a membership row (conversation + member token) for one user.
  *
- * [docs/37 §37.3.1] Token mentah TIDAK disimpan: yang ditulis hanya
- * `tokenHash` (SHA-256) + epoch + expiry. Pemanggil tetap mengirim token mentah
- * karena token itu dipegang klien, tapi nilai DB tidak bisa dipakai ulang
- * untuk ikut sync (dump DB saja tidak cukup).
+ * [docs/37 §37.3.1] The raw token is NOT stored: only `tokenHash` (SHA-256) plus
+ * epoch and expiry are written. The caller still sends the raw token because the
+ * client holds it, but the DB value cannot be reused to join a sync (a DB dump
+ * alone is not enough).
  *
- * Memakai findFirst + nilai kanonik (bukan upsert compound-unique) supaya baris
- * yang sudah ada ter-upgrade di tempat, bukan bikin duplikat — `tokenHash`
- * unik, jadi duplikat akan gagal tanpa jejak yang jelas.
+ * Uses findFirst + the canonical value (not a compound-unique upsert) so an
+ * existing row is upgraded in place instead of duplicated — `tokenHash` is
+ * unique, so a duplicate would fail without a clear trace.
  *
- * `createOnly` dipakai jalur pesan: `targetDeliveryTokens` dari klien adalah
- * undangan untuk anggota baru, **bukan** otoritas rotasi token. Tanpa flag ini
- * pengirim mana pun (atau klien dengan state epoch lama) bisa menimpa token
- * anggota lain dan mengeluarkannya dari sync/mailbox grup.
+ * `createOnly` is used by the message path: `targetDeliveryTokens` from a client
+ * are invitations for new members, **not** authority to rotate a token. Without
+ * this flag any sender (or a client with stale epoch state) could overwrite
+ * another member's token and drop them out of group sync/mailbox.
  */
 export async function upsertMembership(
   prisma: MembershipPrisma,
@@ -249,6 +269,8 @@ export async function upsertMembership(
     tokenEpoch?: number
     expiresAt?: Date
     createOnly?: boolean
+    /** True only when the target itself supplied the token. */
+    verifiedByTarget?: boolean
   }
 ): Promise<void> {
   const candidates = await routingCandidates(input.userId)
@@ -263,9 +285,9 @@ export async function upsertMembership(
 
   if (existing?.id) {
     if (input.createOnly) {
-      // Token pesan tidak boleh mengganti token anggota. Tetapi token yang
-      // SAMA tetap harus memperpanjang expiry, kalau tidak anggota yang lama
-      // offline kehilangan grup walau grupnya aktif (sliding member token).
+      // A message token must not replace a member's token. But the SAME token
+      // still has to extend expiry, otherwise a long-offline member loses the
+      // group even while it is active (sliding member token).
       if (existing.tokenHash === tokenHash) {
         await prisma.userHiddenConversation.update({
           where: { id: existing.id },
@@ -281,6 +303,8 @@ export async function upsertMembership(
         tokenEpoch,
         expiresAt,
         readerTag: readerTagFor(input.conversationId, input.userId),
+        // Raise-only: a rotation can prove a row, never un-prove it.
+        ...(input.verifiedByTarget === true ? { verifiedByTarget: true } : {}),
       },
     })
     return
@@ -293,24 +317,25 @@ export async function upsertMembership(
       tokenHash,
       tokenEpoch,
       readerTag: readerTagFor(input.conversationId, input.userId),
+      verifiedByTarget: input.verifiedByTarget === true,
       expiresAt,
     },
   })
 }
 
 /**
- * Tulis banyak baris keanggotaan dengan beberapa query, bukan dua query per
- * anggota. Dipakai jalur create/invite supaya grup 500 anggota tidak menghabiskan
- * timeout transaksi interaktif Prisma (default 5 detik).
+ * Write many membership rows in a few queries instead of two per member. Used by
+ * the create/invite path so a 500-member group does not exhaust Prisma's
+ * interactive transaction timeout (5 seconds by default).
  *
- * Semantik `createOnly` sama dengan `upsertMembership`: token berbeda tidak
- * menimpa baris lama, token sama memperpanjang expiry; tanpa `createOnly` baris
- * lama dirotasi.
+ * `createOnly` semantics match `upsertMembership`: a different token does not
+ * overwrite the old row, the same token extends expiry; without `createOnly` the
+ * old row is rotated.
  */
 export async function upsertMemberships(
   prisma: MembershipBatchPrisma,
   conversationId: string,
-  inputs: Array<{ userId: string; token: string; tokenEpoch?: number }>,
+  inputs: Array<{ userId: string; token: string; tokenEpoch?: number; verifiedByTarget?: boolean }>,
   options: { createOnly?: boolean; expiresAt?: Date } = {}
 ): Promise<{ created: number; extended: number; updated: number; skipped: number }> {
   const expiresAt = options.expiresAt ?? memberTokenExpiry()
@@ -336,7 +361,7 @@ export async function upsertMemberships(
 
   const toCreate: Array<{
     userId: string; conversationId: string; tokenHash: string; tokenEpoch: number;
-    readerTag: string; expiresAt: Date;
+    readerTag: string; verifiedByTarget: boolean; expiresAt: Date;
   }> = []
   const extendIds: string[] = []
   const toRotate: Array<{ id: string; tokenHash: string; tokenEpoch: number; readerTag: string }> = []
@@ -351,6 +376,7 @@ export async function upsertMemberships(
         tokenHash: item.tokenHash,
         tokenEpoch: item.tokenEpoch ?? 0,
         readerTag: readerTagFor(conversationId, item.userId),
+        verifiedByTarget: item.verifiedByTarget === true,
         expiresAt,
       })
       continue
@@ -369,10 +395,9 @@ export async function upsertMemberships(
   }
 
   if (toCreate.length > 0) {
-    // Dua request paralel dapat sama-sama melihat "belum ada baris" lalu
-    // mencoba membuat baris yang sama. Tanpa `skipDuplicates`, satu konflik
-    // unik menggagalkan seluruh batch; dengan itu paritasnya kembali ke
-    // `upsert` per anggota (yang juga idempoten).
+    // Two parallel requests can both see "no row yet" and try to create the same
+    // row. Without `skipDuplicates` one unique conflict fails the whole batch;
+    // with it the behaviour matches a per-member `upsert` (also idempotent).
     await prisma.userHiddenConversation.createMany({ data: toCreate, skipDuplicates: true })
   }
   if (extendIds.length > 0) {
@@ -397,13 +422,13 @@ export async function upsertMemberships(
 }
 
 /**
- * [AUDIT 2026-10-31 — F-02] Saring daftar userId ke mereka yang benar-benar
- * punya baris keanggotaan pada conversation tersebut.
+ * [AUDIT 2026-10-31 — F-02] Filter a userId list down to those that actually
+ * hold a membership row in this conversation.
  *
- * Dipakai jalur realtime (`group:fulfilled_key` / `metadata:updated`) supaya
- * target notifikasi tidak bisa ditentukan bebas oleh klien. Satu query untuk
- * semua kandidat (bukan N query): nilai kolom ter-seal, jadi kandidat dihitung
- * dulu per user lalu diiris dengan baris yang dikembalikan.
+ * Used by realtime paths (`group:fulfilled_key` / `metadata:updated`) so a
+ * client cannot choose notification targets freely. One query for every
+ * candidate (not N queries): the column value is sealed, so each user's
+ * candidate is computed first and then matched against the returned rows.
  */
 export interface ConversationMembershipLookup {
   userHiddenConversation: {
@@ -417,7 +442,13 @@ export interface ConversationMembershipLookup {
 export async function filterConversationMembers(
   prisma: ConversationMembershipLookup,
   conversationId: string,
-  userIds: unknown[]
+  userIds: unknown[],
+  /**
+   * `verifiedOnly` returns only rows the target itself proved by using its
+   * token. Callers that treat a row as proof of participation must set it;
+   * notification targeting may include invite-created rows.
+   */
+  options: { verifiedOnly?: boolean } = {}
 ): Promise<string[]> {
   const wanted = Array.from(new Set(
     userIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64)
@@ -433,7 +464,11 @@ export async function filterConversationMembers(
   if (candidateToUser.size === 0) return [];
 
   const rows = await prisma.userHiddenConversation.findMany({
-    where: { conversationId, userId: { in: Array.from(candidateToUser.keys()) } },
+    where: {
+      conversationId,
+      userId: { in: Array.from(candidateToUser.keys()) },
+      ...(options.verifiedOnly === true ? { verifiedByTarget: true } : {}),
+    },
     select: { userId: true },
   });
 
@@ -447,14 +482,14 @@ export async function filterConversationMembers(
 }
 
 /**
- * Cek kepemilikan baris keanggotaan (leave tanpa group token).
+ * Check ownership of a membership row (leave without a group token).
  *
- * [AUDIT PASS 2 — N-03] `requireFresh` menolak baris yang tokennya sudah mati:
- * epoch tidak cocok (kick/rotasi) atau kedaluwarsa melewati grace — aturan yang
- * sama dengan `/api/groups/*` (`evaluateMemberToken`). Dipakai gate tulis baris
- * SYSTEM supaya anggota lama yang barisnya belum di-GC tidak bisa menyisipkan
- * envelope kunci ke grup. Pembacaan "apakah baris ada" (leave) tetap memakai
- * mode lama supaya user dengan token basi masih bisa keluar.
+ * [AUDIT PASS 2 — N-03] `requireFresh` rejects a row whose token is already dead:
+ * epoch mismatch (kick/rotation) or expiry past the grace window — the same rule
+ * as `/api/groups/*` (`evaluateMemberToken`). The SYSTEM-row write gate uses it
+ * so an old member whose row has not been GCed cannot insert a key envelope into
+ * the group. The "does the row exist" read (leave) keeps the old mode so a user
+ * with a stale token can still get out.
  */
 export async function findMembership(
   prisma: MembershipLookup,
@@ -478,31 +513,31 @@ export async function findMembership(
 }
 
 /**
- * [docs/28 D8] Tag penulis `Story` — aliasi yang sama dengan routingIdentity
- * supaya niatnya terbaca di call site (seal deterministik, bisa dibalik server).
+ * [docs/28 D8] `Story` author tag — the same alias as routingIdentity so the
+ * intent reads at the call site (deterministic seal, reversible by the server).
  */
 export const storyAuthorTag = routingIdentity
 
 /**
- * [docs/43 §43.3.3] Kandidat tag untuk `Story.authorTag` dan `BlockedUser`:
- * satu nilai deterministik dengan kunci aktif, sama seperti routing identity.
+ * [docs/43 §43.3.3] Tag candidates for `Story.authorTag` and `BlockedUser`:
+ * one deterministic value under the active key, like routing identity.
  */
 export const tagCandidates = routingCandidates
 
-/** [docs/28 D9] Tag identitas untuk kolom `blockerTag`/`blockedTag`. */
+/** [docs/28 D9] Identity tag for the `blockerTag`/`blockedTag` columns. */
 export const blockedUserTag = routingIdentity
 
 /**
- * [docs/28 D2/D8/D9] Pembersihan eksplisit milik user pada tabel yang TIDAK
- * punya FK ke User (UserHiddenConversation, Story, BlockedUser). Dipakai saat
- * akun dihapus / dead man's switch — dulu bergantung pada `onDelete: Cascade`,
- * yang kini tidak ada (nilai kolomnya ter-seal, jadi FK tidak mungkin dipenuhi).
+ * [docs/28 D2/D8/D9] Explicit owner cleanup for tables that have NO FK to User
+ * (UserHiddenConversation, Story, BlockedUser). Used on account deletion / the
+ * dead-man switch — it used to rely on `onDelete: Cascade`, which no longer
+ * exists (the column values are sealed, so an FK cannot be satisfied).
  */
 export interface SealedOwnedRowsPrisma {
   userHiddenConversation: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
   story: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
   blockedUser: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
-  // [AUDIT laporan] Reporter/reported tersimpan ter-seal (tanpa FK).
+  // [AUDIT reports] Reporter/reported are stored sealed (no FK).
   report: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
 }
 
@@ -510,23 +545,23 @@ export async function purgeSealedUserRows(
   prisma: SealedOwnedRowsPrisma,
   userId: string
 ): Promise<void> {
-  // Satu daftar kandidat dipakai untuk semua kolom ter-seal (semua memakai
-  // kunci seal yang sama), jadi rotasi key ring tidak meninggalkan baris yatim.
+  // One candidate list is used for every sealed column (they share the seal key),
+  // so a key-ring rotation leaves no orphaned rows.
   const candidates = await routingCandidates(userId)
   await prisma.userHiddenConversation.deleteMany({ where: { userId: { in: candidates } } })
   await prisma.story.deleteMany({ where: { authorTag: { in: candidates } } })
   await prisma.blockedUser.deleteMany({
     where: { OR: [{ blockerTag: { in: candidates } }, { blockedTag: { in: candidates } }] },
   })
-  // Laporan yang menyebut user ini (sebagai pelapor ATAU terlapor) ikut hilang:
-  // detailnya sudah tidak bisa ditindak setelah akunnya tidak ada, dan menyimpan
-  // pasangan ter-seal setelah penghapusan melanggar janji "hapus jejak".
+  // Reports naming this user (as reporter OR reported) go too: after the account
+  // is gone their details cannot be acted on, and keeping a sealed pair after
+  // deletion breaks the "delete the trace" promise.
   await prisma.report.deleteMany({
     where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] },
   })
 }
 
-/** Revocation (kick/leave): hapus baris keanggotaan user pada conversation. */
+/** Revocation (kick/leave): delete a user's membership row in a conversation. */
 export async function deleteMembership(
   prisma: MembershipPrisma,
   input: { userId: string; conversationId: string }
@@ -539,9 +574,9 @@ export async function deleteMembership(
 }
 
 /**
- * Hapus baris keanggotaan lalu jalankan notifikasi. Urutan ini disengaja:
- * kegagalan DB tidak boleh memberi tahu klien bahwa user sudah keluar padahal
- * barisnya masih memberi akses.
+ * Delete the membership row, then run the notification. The order is deliberate:
+ * a DB failure must not tell the client the user left while the row still grants
+ * access.
  */
 export async function removeMembershipAndNotify(
   prisma: MembershipPrisma,

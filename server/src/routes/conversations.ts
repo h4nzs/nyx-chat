@@ -7,9 +7,11 @@ import { emitEventToUsers, emitEventToUser } from '../network/redisBridge.js'
 import { redisClient } from '../lib/redis.js'
 import { hoistConvoKeys, toConversation, asConversationId, asUserId, type RawConversationData, type HoistedConversation } from '../utils/mappers.js'
 import { hashCredentialToken } from '../utils/atRestSecrets.js'
-// [docs/37 §37.3.1] Epoch + TTL token grup; rotasi memakai helper yang sama
-// dengan `POST /api/groups/:id/epoch` supaya semantiknya tidak bercabang.
-import { groupTokenExpiry, newOpaqueToken, rotateGroupToken, type GroupTokenDb } from '../utils/groupTokens.js'
+// [docs/37 §37.3.1] Group token epoch + TTL; rotation uses the same helper as
+// `POST /api/groups/:id/epoch` so the semantics do not fork.
+import { groupTokenExpiry, hashGroupToken, newOpaqueToken, rotateGroupToken, type GroupTokenDb } from '../utils/groupTokens.js'
+import { consumeRestChatRateLimit } from '../utils/chatRateLimit.js'
+import { extractHeader } from '../utils/adminCapability.js'
 import {
   authorizeMemberMutation, authorizeMemberRemoval, authorizeMemberLeave, authorizeDetailsWrite,
   authorizeKeyRotation, authorizeGroupPurge, type GroupAccessDb,
@@ -26,14 +28,14 @@ import {
 import { messageTimeBucket } from '../utils/temporalBucket.js'
 import {
   upsertMemberships, deleteMembership, removeMembershipAndNotify,
-  enrollMembershipToken, membershipTokenEpoch,
+  enrollMembershipToken, membershipTokenEpoch, filterConversationMembers,
   type MembershipPrisma, type MembershipBatchPrisma, type MembershipTokenEnrollDb
 } from '../utils/routingIdentity.js'
 import type { Conversation } from '@nyx/shared'
-// [BUGFIX 2026-10-16] Skema body pembuatan percakapan dipindah ke
-// `utils/conversationSchemas.ts`: `zodValidate` mengganti `req.body` dengan
-// hasil parse, dan skema lokal (non-passthrough) di sini dulu membuang
-// `adminSecretHash` sebelum handler membacanya → SETIAP pembuatan grup 400.
+// [BUGFIX 2026-10-16] The create-conversation body schema moved to
+// `utils/conversationSchemas.ts`: `zodValidate` replaces `req.body` with the
+// parse result, and the old local (non-passthrough) schema here dropped
+// `adminSecretHash` before the handler read it → EVERY group creation returned 400.
 import {
   addParticipantsBodySchema,
   createConversationBodySchema,
@@ -41,9 +43,9 @@ import {
   removeParticipantBodySchema,
   updateConversationDetailsBodySchema,
 } from '../utils/conversationSchemas.js'
-// [AUDIT PASS 4 — N4-01] Jalur pembuatan satu-satunya penulis anchor
-// `issuedByServer`, jadi `initialSession` divalidasi dengan aturan guard ratchet
-// (cap, base64, dan pemilik perangkat harus peserta).
+// [AUDIT PASS 4 — N4-01] The create path is the only writer of the
+// `issuedByServer` anchor, so `initialSession` is validated with the ratchet
+// guard rules (cap, base64, and the device owner must be a participant).
 import {
   authorizeInitialSessionKeys,
   type SessionKeyRelayGuardDb,
@@ -109,9 +111,9 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       if (typeof deliveryTokenMap[uid] !== 'string') deliveryTokenMap[uid] = newOpaqueToken();
     }
 
-    // [AUDIT group quota] Validasi murah HARUS mendahului INCR: percobaan grup
-    // yang cacat (mis. klien lupa adminSecretHash) tidak boleh memakan jatah
-    // harian user yang belum terverifikasi.
+    // [AUDIT group quota] Cheap validation MUST come before the INCR: a malformed
+    // group attempt (e.g. the client forgot adminSecretHash) must not spend the
+    // daily quota of an unverified user.
     const rawAdminSecretHash = req.body.adminSecretHash;
     if (isGroup === true && typeof rawAdminSecretHash !== 'string') {
       return res.status(400).json({ error: 'adminSecretHash required for groups' });
@@ -124,7 +126,7 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
     }
 
     const today = new Date().toISOString().split('T')[0];
-    // INCR+EXPIRE atomik (Lua) — mencegah key hidup selamanya bila proses mati di antaranya
+    // Atomic INCR+EXPIRE (Lua) — keeps the key from living forever if the process dies in between
     const sandboxCount = Number(await redisClient.eval(`
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -138,10 +140,10 @@ return current
       return res.status(403).json({ error: 'SANDBOX_LIMIT: Unverified users can only create 3 new chats per day.' });
     }
 
-    // [docs/28 Tier 0 — D3] Token grup tetap dibuat & dikirim ke pembuat (dia
-    // menyimpannya di encryptedMetadata), tapi server HANYA menyimpan hash-nya
-    // (pola adminSecretHash) — dump DB tidak bisa lagi dipakai untuk ikut bicara
-    // di grup. Bandingkan lewat credentialTokenMatches (hash-only).
+    // [docs/28 Tier 0 — D3] The group token is still created and sent to the
+    // creator (it is stored in encryptedMetadata), but the server keeps ONLY its
+    // hash (the adminSecretHash pattern) — a DB dump can no longer be used to
+    // speak in the group. Compare through credentialTokenMatches (hash only).
     const authSecret = newOpaqueToken();
     
     let newConversation;
@@ -175,17 +177,17 @@ return current
         });
 
         if (initialSession) {
-          // [AUDIT PASS 3 — N3-01] Baris ini ditulis SERVER di transaksi
-          // pembuatan, dan ditandai `issuedByServer: true`: itulah bukti peserta
-          // yang sah untuk ratchet client-driven.
+          // [AUDIT PASS 3 — N3-01] The SERVER writes these rows in the create
+          // transaction and marks them `issuedByServer: true`: that is the valid
+          // participant proof for the client-driven ratchet.
           //
-          // [AUDIT PASS 4 — N4-01] Karena itu jalur ini TIDAK boleh menerima
-          // `deviceId` mentah dari klien: tanpa validasi, siapa pun bisa
-          // mendaftarkan perangkat nyata milik orang lain ke percakapan yang ia
-          // buat (tanpa notifikasi) dan menjadikannya "peserta terbukti".
-          // Validator-nya sama dengan guard ratchet: cap 500, base64 ≤8 KB,
-          // duplikat digabung, dan pemilik setiap perangkat harus ada di
-          // `allUserIds` (userIds ∪ pembuat).
+          // [AUDIT PASS 4 — N4-01] This path therefore MUST NOT accept a raw
+          // `deviceId` from the client: without validation anyone could register
+          // someone else's real device into a conversation they created (with no
+          // notification) and make it a "proven participant".
+          // The validator matches the ratchet guard: cap 500, base64 ≤8 KB,
+          // duplicates merged, and every device owner must be in `allUserIds`
+          // (userIds ∪ creator).
           const { sessionId, initialKeysPerDevice, initiatorCiphertextsPerDevice } = initialSession;
           const authorized = await authorizeInitialSessionKeys(
             tx as unknown as SessionKeyRelayGuardDb,
@@ -212,11 +214,11 @@ return current
           });
         }
 
-        // [T3b TOKEN-FIRST] Baris keanggotaan ditulis di transaksi yang sama
-        // dengan conversation. Kegagalan tulis = seluruh pembuatan gagal; jangan
-        // pernah mengembalikan 201 untuk anggota yang tidak bisa membaca grup.
-        // Batch (findMany + createMany) supaya 500 anggota tidak menembus timeout
-        // transaksi interaktif Prisma.
+        // [T3b TOKEN-FIRST] Membership rows are written in the same transaction
+        // as the conversation. A failed write fails the whole creation; never
+        // return 201 for a member that cannot read the group.
+        // Batched (findMany + createMany) so 500 members do not break Prisma's
+        // interactive transaction timeout.
         await upsertMemberships(
           tx as unknown as MembershipBatchPrisma,
           convo.id,
@@ -224,6 +226,9 @@ return current
             userId: uid,
             token: deliveryTokenMap[uid]!,
             tokenEpoch: convo.groupState?.groupEpoch ?? 0,
+            // The creator is a proven participant; invitees are not until they
+            // use their token (docs/44 §44.16.9).
+            verifiedByTarget: uid === creatorId,
           })),
         )
         return convo;
@@ -300,12 +305,12 @@ router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySche
     const { id } = req.params as { id: string }
     const { encryptedMetadata } = req.body
 
-    // [docs/30 WS-G(4)] Gate token grup + capability admin (urutan & kode status
-    // sama seperti sebelumnya; lihat `authorizeDetailsWrite`).
+    // [docs/30 WS-G(4)] Group token gate + admin capability (same order and
+    // status codes as before; see `authorizeDetailsWrite`).
     const accessGate = await authorizeDetailsWrite(groupDb, id, req.headers as Record<string, unknown>)
     if (!accessGate.ok) return res.status(accessGate.status).json({ error: accessGate.error })
 
-    // [docs/28 Tier 4] sanitasi SEBELUM simpan supaya blob (dan event relay) bebas userId penulis.
+    // [docs/28 Tier 4] sanitize BEFORE saving so the blob (and relayed event) carries no author userId.
     const sanitizedMetadata = sanitizeGroupMetadataBlob(encryptedMetadata)
     const updatedConversation = await prisma.conversation.update({
       where: { id },
@@ -315,7 +320,13 @@ router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySche
     // Opaque Mailbox: notify explicit targetRecipients passed from client
     const targetRecipients = req.body?.targetRecipients as string[] | undefined;
     if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      await emitEventToUsers(targetRecipients, 'conversation:updated', { id: asConversationId(id), encryptedMetadata: updatedConversation.groupState?.encryptedMetadata ?? undefined });
+      // Recipients come from the client: keep only ids that really hold a
+      // membership row of THIS group. Without the filter the admin capability
+      // doubled as a notification channel to strangers.
+      const allowed = await filterConversationMembers(prisma, id, targetRecipients);
+      if (allowed.length > 0) {
+        await emitEventToUsers(allowed, 'conversation:updated', { id: asConversationId(id), encryptedMetadata: updatedConversation.groupState?.encryptedMetadata ?? undefined });
+      }
     }
     // [AUDIT 2026-12-08] Reply with the client shape, not the raw row: the
     // record also carries the group token / admin capability hashes and the
@@ -329,6 +340,12 @@ router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySche
   }
 })
 
+/**
+ * [audit] Invite calls per group token: 10 a minute is generous for a human
+ * inviting people and too slow to use the route as a membership amplifier.
+ */
+const GROUP_INVITE_RATE_LIMIT = { limit: 10, windowSeconds: 60 } as const;
+
 // OPAQUE MAILBOX: Member management is handled P2P by clients via encrypted messages.
 // These endpoints now just broadcast the intent to the room.
 
@@ -340,22 +357,36 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
   };
   const requestedUserIds = Array.from(new Set(userIds));
 
-  // [docs/30 WS-G(4)] 404 conversation hilang → 403 tanpa/salah X-Group-Token.
+  // [docs/30 WS-G(4)] a missing conversation is 404 → 403 for a missing/wrong X-Group-Token.
   const memberGate = await authorizeMemberMutation(groupDb, conversationId, req.headers as Record<string, unknown>);
   if (!memberGate.ok) return res.status(memberGate.status).json({ error: memberGate.error });
 
-  // Jangan 201 + event untuk user yang tidak punya baris token: klien akan
-  // menampilkan anggota yang tidak bisa membaca/sync grup.
+  // [audit] One invite call is bounded (see `MAX_INVITE_PARTICIPANTS`), but a
+  // member could still loop it to write memberships and multicast frames for
+  // ids that never arrive. The bucket is per group token, so it also stops a
+  // rotated token from resetting it inside the window.
+  if (!await consumeRestChatRateLimit(
+    redisClient,
+    hashGroupToken(extractHeader(req.headers['x-group-token'])),
+    GROUP_INVITE_RATE_LIMIT.limit,
+    GROUP_INVITE_RATE_LIMIT.windowSeconds,
+    'group_invite',
+  )) {
+    return res.status(429).json({ error: 'RATE_LIMITED: too many invite calls' });
+  }
+
+  // Never 201 + event for a user with no token row: the client would show a
+  // member that cannot read or sync the group.
   if (missingDeliveryTokens(requestedUserIds, deliveryTokens).length > 0) {
     return res.status(400).json({ error: 'DELIVERY_TOKEN_REQUIRED' });
   }
   const deliveryTokenMap = deliveryTokens!;
-  // [BUGFIX 2026-10-01] JANGAN pass record parsial (select: authSecret saja) ke
-  // toConversation — Date.toISOString(undefined) meledak "Invalid time value"
-  // → 500 saat add participant. Broadcast pakai payload minimal (Opaque
-  // Mailbox: klien mengisi roster dari metadata terenkripsi) + sertakan
-  // encryptedMetadata TERKINI agar anggota baru langsung bisa decrypt tanpa
-  // fetch ulang (dulu kosong → "Unknown Group" sampai offline sync).
+  // [BUGFIX 2026-10-01] NEVER pass a partial record (e.g. select: authSecret only)
+  // to toConversation — Date.toISOString(undefined) throws "Invalid time value"
+  // → 500 on add participant. Broadcast a minimal payload (Opaque Mailbox: the
+  // client fills the roster from encrypted metadata) plus the CURRENT
+  // encryptedMetadata so a new member can decrypt immediately without a refetch
+  // (it used to be empty → "Unknown Group" until an offline sync).
   const currentConv = await prisma.conversation.findUnique({
     where: { id: conversationId },
     select: { groupState: { select: { encryptedMetadata: true, groupEpoch: true } } },
@@ -365,12 +396,14 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
 
   // [T3b TOKEN-FIRST] Membership rows for the NEW members: token-keyed
   // (inviter-issued), userId routing-only. Same contract as POST /conversations.
-  // [AUDIT token overwrite] `createOnly` WAJIB: token yang dikirim ke endpoint
-  // invite hanya boleh membuat baris baru, bukan mengganti token anggota yang
-  // sudah ada. Tanpa ini satu anggota bisa memutus sync/mailbox anggota lain.
-  // Transaksi membuat semua baris baru commit bersama; kegagalan = 503, bukan
-  // 201 yang menyembunyikan anggota tanpa akses. Batch memakai satu findMany +
-  // satu createMany, bukan dua query per anggota (timeout 500 anggota).
+  // [AUDIT token overwrite] `createOnly` is MANDATORY: a token sent to the invite
+  // endpoint may only create a new row, never replace an existing member's token.
+  // Otherwise one member can cut another member's sync/mailbox.
+  // The transaction commits all new rows together; failure = 503, not a 201 that
+  // hides members without access. Batched with one findMany + one createMany, not
+  // two queries per member (500-member timeout).
+  // These rows are delivery addresses until their target uses the token, so they
+  // stay unverified and are not participant proof (docs/44 §44.16.9).
   try {
     await prisma.$transaction(async (tx) => {
       await upsertMemberships(
@@ -389,9 +422,8 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
     throw new ApiError(503, 'PARTICIPANT_MEMBERSHIP_UNAVAILABLE');
   }
 
-  for (const uid of requestedUserIds) {
-      await emitEventToUser(uid, 'conversation:new', safeConv);
-  }
+  // One multicast frame for the whole invite, not N publishes.
+  await emitEventToUsers(requestedUserIds, 'conversation:new', safeConv);
   
   // Opaque Mailbox: notify explicit targetRecipients passed from client
   const addRecipients = req.body?.targetRecipients as string[] | undefined;
@@ -404,35 +436,35 @@ router.post('/:id/participants', zodValidate({ body: addParticipantsBodySchema }
 router.delete('/:id/participants/:userId', zodValidate({ body: removeParticipantBodySchema }), async (req, res) => {
   const { id: conversationId, userId } = req.params as { id: string; userId: string };
 
-  // [docs/30 WS-G(4)] Kick = pencabutan akses, bukan sekadar mutasi anggota:
-  // hanya capability admin, dan token grup dirotasi agar anggota yang dikeluarkan
-  // tidak bisa memakai token lama untuk add/kick/mutasi.
+  // [docs/30 WS-G(4)] Kick = revoking access, not just a member mutation: admin
+  // capability only, and the group token is rotated so the removed member cannot
+  // use the old token to add/kick/mutate.
   const kickGate = await authorizeMemberRemoval(groupDb, conversationId, req.headers as Record<string, unknown>);
   if (!kickGate.ok) return res.status(kickGate.status).json({ error: kickGate.error });
 
   // Opaque Mailbox: notify explicit targetRecipients passed from client
-  // [E2E groupLifecycle 2026-11-05] DELETE tanpa body membuat `req.body`
-  // undefined; akses properti langsung = TypeError → 500 pada kick yang sah.
+  // [E2E groupLifecycle 2026-11-05] DELETE without a body leaves `req.body`
+  // undefined; a direct property access is a TypeError → 500 on a valid kick.
   const removeRecipients = req.body?.targetRecipients as string[] | undefined;
-  // [T3b + docs/37 §37.3.4] Revocation dua lapis dalam SATU transaksi:
-  // (1) baris member token target dihapus → sync/routing langsung mati;
-  // (2) epoch grup naik + token grup dirotasi → token era lama tidak sah lagi
-  // untuk mutasi, tanpa perlu menyentuh baris anggota lain.
+  // [T3b + docs/37 §37.3.4] Two-layer revocation in ONE transaction:
+  // (1) the target's member-token row is deleted → sync/routing stops immediately;
+  // (2) the group epoch rises + the group token is rotated → old-era tokens are
+  // no longer valid for mutations, without touching other members' rows.
   const rotated = await prisma.$transaction(async (tx) => {
     const next = await rotateGroupToken(tx as unknown as GroupTokenDb, conversationId);
     await deleteMembership(tx as unknown as MembershipPrisma, { userId, conversationId });
     return next;
   });
-  // Event removal baru setelah baris benar-benar terhapus + token dirotasi;
-  // kalau transaksi gagal, klien tidak boleh melihat "removed" palsu.
+  // The removal event only after the row is really deleted + the token rotated;
+  // if the transaction fails, no client may see a false "removed".
   if (Array.isArray(removeRecipients) && removeRecipients.length > 0) {
     await emitEventToUsers(removeRecipients, 'conversation:participant_removed', { conversationId: asConversationId(conversationId), userId: asUserId(userId) });
     await emitEventToUsers(removeRecipients, 'group:participants_changed', { conversationId: asConversationId(conversationId) });
   }
   // [BUGFIX 2026-10-18] Kick ≠ hapus permanen. `reason: 'removed'` memberi tahu
-  // klien bahwa riwayat lokal (pesan + kunci era) HARUS dipertahankan: klien
-  // lama mengabaikan field ini (perilaku lama), klien baru menyembunyikan chat
-  // tetapi menyimpan riwayatnya supaya bisa dibaca lagi setelah di-add ulang.
+  // the client that local history (messages + era keys) MUST be kept: an old
+  // client ignores this field (old behaviour), a new one hides the chat but keeps
+  // its history so it can be read again after being re-added.
   await emitEventToUser(userId, 'conversation:deleted', {
     id: asConversationId(conversationId),
     reason: 'removed',
@@ -446,23 +478,23 @@ router.delete('/:id/leave', async (req, res) => {
   const { id: conversationId } = req.params;
   const userId = req.user!.id;
 
-  // [BUGFIX 2026-10-02 — LEAVE TANPA METADATA, dipertahankan] Anggota yang
-  // metadata-nya belum ter-decrypt tidak punya authSecret (authSecret hidup di
-  // dalam metadata) → sebelumnya leave SELALU 403. Jalur kedua: baris
-  // delivery-token milik user sendiri (lihat `authorizeMemberLeave`).
+  // [BUGFIX 2026-10-02 — LEAVE WITHOUT METADATA, kept] A member whose metadata
+  // is not decrypted has no authSecret (it lives inside the metadata) → leave
+  // used to ALWAYS answer 403. Second path: the user's own delivery-token row
+  // (see `authorizeMemberLeave`).
   const leaveGate = await authorizeMemberLeave(groupDb, conversationId, req.headers as Record<string, unknown>, userId);
   if (!leaveGate.ok) return res.status(leaveGate.status).json({ error: leaveGate.error });
 
-  // Opaque Mailbox: notify explicit targetRecipients passed from client. Event
-  // dikirim SETELAH baris terhapus — kegagalan delete tidak boleh terlihat
-  // seperti leave yang sukses di klien lain.
+  // Opaque Mailbox: notify explicit targetRecipients passed from the client. The
+  // event is sent AFTER the row is deleted — a failed delete must not look like a
+  // successful leave on other clients.
   const leaveRecipients = req.body?.targetRecipients as string[] | undefined;
   // [T3b] Leave = revoke own delivery token.
-  // [BUG 2026-11-10] Dulu fire-and-forget: 204 dikirim sebelum baris keanggotaan
-  // benar-benar terhapus. Pemanggil (klien, dan E2E groupLifecycle) langsung
-  // memanggil purge, yang menghitung baris `userHiddenConversation` — masih ada
-  // → 409 MEMBERS_REMAIN padahal semua anggota sudah keluar (run 42784148182).
-  // 204 sekarang berarti baris sudah benar-benar hilang.
+  // [BUG 2026-11-10] This used to be fire-and-forget: 204 was sent before the
+  // membership row was actually deleted. The caller (the client, and E2E
+  // groupLifecycle) then called purge, which counts `userHiddenConversation`
+  // rows — they still existed → 409 MEMBERS_REMAIN although every member had
+  // left (run 42784148182). 204 now means the row is really gone.
   await removeMembershipAndNotify(
     prisma as unknown as MembershipPrisma,
     { userId, conversationId },
@@ -476,19 +508,20 @@ router.delete('/:id/leave', async (req, res) => {
   res.status(204).end();
 });
 
-// [26.9 SOLO-LEAVE] DELETE grup PERMANEN — hanya diizinkan bila TIDAK ADA
-// anggota tersisa (guard: nol delivery token). Client memanggil ini SETELAH
-// /leave sukses (leave menghapus row token milik sendiri). Anggota lain yang
-// masih punya delivery token membuat endpoint ini menolak (409) — grup tidak
-// bisa dihancurkan di belakang punggung anggota aktif. Sisanya cascade
-// (messages, sessionKeys, hiddenBy).
+// [26.9 SOLO-LEAVE] PERMANENT group DELETE — allowed only when NO member
+// remains (guard: zero delivery tokens). The client calls it AFTER a successful
+// /leave (leave deletes its own token row). Any other member still holding a
+// delivery token makes this endpoint refuse (409) — a group cannot be destroyed
+// behind an active member's back. The rest cascades (messages, sessionKeys,
+// hiddenBy).
 router.delete('/:id/group', async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const { id } = req.params
 
-    // [26.9 RBAC] Purge grup permanen = operasi admin; urutan gate (404 → 400 →
-    // 403 token → admin → 409 MEMBERS_REMAIN) diuji di `tests/groupAccess.test.ts`.
+    // [26.9 RBAC] Permanent group purge = an admin operation; the gate order
+    // (404 → 400 → 403 token → admin → 409 MEMBERS_REMAIN) is tested in
+    // `tests/groupAccess.test.ts`.
     const purgeGate = await authorizeGroupPurge(groupDb, id, req.headers as Record<string, unknown>)
     if (!purgeGate.ok) return res.status(purgeGate.status).json({ error: purgeGate.error })
 
@@ -529,9 +562,9 @@ router.post('/:id/key-rotation', async (req, res, next) => {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const { id } = req.params
 
-    // [26.9 RBAC] Rotasi kunci = operasi admin (non-admin tetap bisa lazy-rotate
-    // lokal via ensureGroupSession saat kirim pesan — endpoint ini hanya untuk
-    // rotasi AKTIF oleh pengelola grup).
+    // [26.9 RBAC] Key rotation = an admin operation (a non-admin can still
+    // lazy-rotate locally through ensureGroupSession while sending — this
+    // endpoint is only for an ACTIVE rotation by a group manager).
     const rotateGate = await authorizeKeyRotation(groupDb, id, req.headers as Record<string, unknown>)
     if (!rotateGate.ok) return res.status(rotateGate.status).json({ error: rotateGate.error })
 

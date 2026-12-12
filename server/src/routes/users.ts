@@ -32,9 +32,10 @@ import {
 import { ensureUserShareId } from '../utils/userShareId.js';
 import { ACCESS_TOKEN_TTL_SECONDS } from '../utils/jwt.js';
 import {
-  purgeSealedUserRows, resolveRoutingUser, routingCandidates, tagCandidates,
+  purgeSealedUserRows, resolveRoutingUser, revokeConversationTokens, routingCandidates, tagCandidates,
   type SealedOwnedRowsPrisma
 } from '../utils/routingIdentity.js';
+import { identityKey } from '../utils/redisIdentity.js';
 // [docs/31 §31.6b] Kunci objek backup akun (HMAC tanpa userId) — dihapus saat
 // akun dihapus, lihat langkah 1b di DELETE /me.
 // [docs/35 Fase 4d] Snapshot PIR dibangun dari baris User + Device: setiap
@@ -386,9 +387,27 @@ router.delete('/me/devices/:deviceId', async (req, res, next) => {
         throw new ApiError(404, "Device not found or already removed.");
     }
 
-    // 2. Hapus Refresh Token (Memutus sesi JWT perangkat tersebut secara paksa)
+    // 2. Delete the refresh tokens: the device cannot start a new session.
     await prisma.refreshToken.deleteMany({
         where: { deviceId: targetDeviceId }
+    });
+
+    // 2b. [audit] Message access uses per-conversation tokens, not a JWT. Without
+    // this bump the "removed" device keeps reading and sending in every
+    // conversation until the token expires, so the 200 below would be a lie.
+    // Same call `DELETE /api/sessions/:jti` makes.
+    await revokeConversationTokens(prisma, authUser.id).catch((e: unknown) => {
+      console.error('[Users] failed to bump conversation token epochs:', e);
+      return 0;
+    });
+
+    // 2c. [audit] The key caches still list the removed device for an hour, so
+    // other clients would keep encrypting to a device that can no longer read.
+    await Promise.all([
+      redisClient.del(identityKey('cache:keys:bundle', authUser.id)),
+      redisClient.del(identityKey('cache:keys:public', authUser.id)),
+    ]).catch((e: unknown) => {
+      console.error('[Users] failed to invalidate key cache:', e);
     });
 
     // 3. Kick WebTransport Connection

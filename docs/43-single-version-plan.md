@@ -160,7 +160,7 @@ Classic-only rest:
 | `web/src/lib/privacyPass.ts` | Blind RSA (RFC 9474) | **completed replacement 2026-11-27** — random token + commit (§43.4.1) |
 | OHTTP/HPKE `VITE_OHTTP_*` | KEM P-256 | **hybrid X-Wing (X25519 + ML-KEM-768) completed 2026-11-27**; P-256 remains fallback |
 | `PreKeyBundle.pqSignature` | Ed25519 | **deleted 12-03-2026** — dead field (never read v2 path); bundle authentication is in `signatureV2` (ML-DSA-65). Save ±4.4 KB per bundle |
-| Classic device identity (`Device.publicKey`/`signingKey`, bundle `identityKey`/`key`/`signature`) | X25519/Ed25519 | **removed in pass-19 Part C (2026-12-04)** — device identity is now X-Wing + ML-DSA-65 only; gate `check-pq-only` 0 files. See `docs/audit/pass-19/00-scope.md`, `03-security-review-c.md`, §43.4.2 |
+| Classic device identity (`Device.publicKey`/`signingKey`, bundle `identityKey`/`key`/`signature`) | X25519/Ed25519 | **removed in pass-19 Part C (2026-12-04)** — device identity is now X-Wing + ML-DSA-65 only; gate `check-pq-only` 0 files. See §43.4.2 |
 
 ### 43.4.2 Remaining device classic identity (pass-19)
 
@@ -175,8 +175,8 @@ gradual): transcript `buildHandshakeV2Transcript` binds that key X25519,
 so the replacement cancels vector `tools/dr-oracle`; and log KT values
 (`packages/shared/src/ktValue.ts`, server written) contains `identityKey`+
 `signingKey` is classic, so the value format must be redefined before
-the first log is written. The work order, file map, and verification gate are in
-`docs/audit/pass-19/00-scope.md`.
+the first log is written. The work order, file map, and verification gate are
+recorded in this document (§43.7 removal phases).
 
 ### 43.4.1 Blind RSA Replacement — implemented 11-2026-27
 
@@ -1490,7 +1490,7 @@ excluded from CSRF. This is noted **before** the code is touched; the execution 
 | Admin UI | `pages/AdminDashboard.tsx:24-41` (interface), `48-160` (state/function), `195-390` (tenant tab/UI) | Wipe; maintain dashboard, banned users, metrics |
 | i18n | `web/public/locales/{en,es,id,pt-BR}/admin.json:23-40` (11 tenant keys); `chat.json:208-211` (`embed`) | Delete in all four languages ​​("all locale" rule remains) |
 | Marketing | `marketing/src/pages/api-docs.astro:72-75`; `marketing/src/locales/*/api-docs.json` (B2B description + example `POST /api/engine/rooms`); `commercial.json` (enterprise/B2B) | Delete/page replaced; buildmarketing |
-| Docs | `docs/20-subscriptions.md` §20.3 + title/summary; `docs/07`, `09`, `10`, `11`, `12`, `13`, `14` §14.5, `21`, `22`, `28` (D4/D11), `30`; `docs/README` index | Update; archive `docs/audit/*` simply annotated "feature removed" — do not rewrite audit history |
+| Docs | `docs/20-subscriptions.md` §20.3 + title/summary; `docs/07`, `09`, `10`, `11`, `12`, `13`, `14` §14.5, `21`, `22`, `28` (D4/D11), `30`; `docs/README` index | Update; do not rewrite audit history |
 | This document | §43.15.2 #5 | Mark complete after execution (not deleted) |
 
 ### 43.17.3 Urutan eksekusi

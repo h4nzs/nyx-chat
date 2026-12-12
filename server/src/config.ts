@@ -24,37 +24,36 @@ if (!csrfSecretRaw && process.env.NODE_ENV === 'production') {
   console.warn('⚠️  CSRF_SECRET not set (or empty). Falling back to JWT_SECRET for CSRF protection. For better security isolation, set CSRF_SECRET to an independent random value in your PRODUCTION .env file (the one copied over server/.env on deploy).');
 }
 
-// [docs/31 §31.6 fase 3] Rahasia turunan kunci objek backup (HMAC). Bila tidak
-// diset, jatuh ke JWT_SECRET — tetapi rotasi JWT_SECRET akan membuat backup
-// awan lama tak bisa ditemukan lagi, jadi produksi sebaiknya menyetel nilai
-// independen yang stabil.
+// [docs/31 §31.6 phase 3] Secret for deriving backup object keys (HMAC). When
+// unset it falls back to JWT_SECRET — but rotating JWT_SECRET then orphans old
+// cloud backups, so production should set an independent, stable value.
 const backupKeySecretRaw = (process.env.BACKUP_KEY_SECRET || '').trim();
 if (!backupKeySecretRaw && process.env.NODE_ENV === 'production') {
   console.warn('⚠️  BACKUP_KEY_SECRET not set. Falling back to JWT_SECRET for backup object keys; rotating JWT_SECRET will orphan existing cloud backups. Set BACKUP_KEY_SECRET to an independent stable random value in your PRODUCTION .env file.');
 }
 
 /**
- * [OPS 2026-10-25] Domain untuk cookie sesi (`at`/`rt`) dan cookie CSRF.
+ * [OPS 2026-10-25] Domain for the session cookies (`at`/`rt`) and the CSRF cookie.
  *
- * Deployment resmi memecah origin: REST dilayani di `app.nyx-app.my.id`
- * (relatif `/api`), sedangkan relay realtime dilayani di `api.nyx-app.my.id`.
- * Cookie tanpa `Domain` bersifat **host-only**: browser hanya mengirimkannya
- * kembali ke host yang menerbitkannya. Akibatnya handshake socket.io ke
- * `api.nyx-app.my.id` tidak membawa `at`, gateway menolak (`unauthorized`),
- * dan klien berhenti di `ESTABLISHING_UPLINK` selamanya — insiden 2026-10-25.
+ * The official deployment splits origins: REST is served on `app.nyx-app.my.id`
+ * (relative `/api`), while the realtime relay is served on `api.nyx-app.my.id`.
+ * A cookie without `Domain` is **host-only**: the browser sends it back only to
+ * the host that issued it. The socket.io handshake to `api.nyx-app.my.id` then
+ * carries no `at`, the gateway refuses (`unauthorized`), and the client sits at
+ * `ESTABLISHING_UPLINK` forever — the 2026-10-25 incident.
  *
- * Kosong = perilaku lama (host-only). Deployment satu-domain (self-host)
- * memang tidak perlu menyetel nilai ini.
+ * Empty = the old behaviour (host-only). A single-domain deployment (self-host)
+ * genuinely does not need to set this.
  */
 function normalizeCookieDomain(raw: string | undefined): string | undefined {
   const value = (raw || '').trim();
   if (!value) return undefined;
   if (/^https?:\/\//i.test(value) || value.includes('/')) {
-    console.warn('⚠️  COOKIE_DOMAIN harus berupa domain (mis. `.nyx-app.my.id`), bukan URL — diabaikan.');
+    console.warn('⚠️  COOKIE_DOMAIN must be a domain (e.g. `.nyx-app.my.id`), not a URL — ignored.');
     return undefined;
   }
-  // `Domain=.localhost` ditolak browser; titik hanya ditambahkan pada nama
-  // domain bertitik (subdomain) supaya bentuk baku `.example.tld` tetap dipakai.
+  // `Domain=.localhost` is rejected by browsers; the dot is only added to a
+  // dotted name (subdomain) so the canonical `.example.tld` form is kept.
   if (value.includes('.') && !value.startsWith('.')) return `.${value}`;
   return value;
 }
@@ -86,7 +85,6 @@ export const env = {
     }
     return 'dev-csrf-secret'
   })(),
-  uploadDir: process.env.UPLOAD_DIR || 'uploads',
   nodeEnv: process.env.NODE_ENV || 'development',
   cookieDomain: normalizeCookieDomain(process.env.COOKIE_DOMAIN),
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
@@ -94,8 +92,8 @@ export const env = {
   chatSecret: process.env.CHAT_SECRET || '',
   backupKeySecret: backupKeySecretRaw || process.env.JWT_SECRET || 'dev-backup-secret',
   // [docs/40] Arsip riwayat untuk perangkat hasil link. Kill switch operator:
-  // `off`/`0`/`false` → router tidak dipasang sama sekali (404), sehingga klien
-  // tidak menampilkan opsi "sertakan riwayat" dan tidak ada jalur R2 baru.
+  // `off`/`0`/`false` → the router is not mounted at all (404), so the client
+  // shows no "include history" option and no new R2 path exists.
   linkHistoryEnabled: !['off', '0', 'false'].includes(
     (process.env.LINK_HISTORY_ENABLED || 'on').trim().toLowerCase()
   ),
@@ -109,7 +107,7 @@ export const env = {
   r2PublicDomain: process.env.R2_PUBLIC_DOMAIN || "",
   discordReportWebhookUrl: process.env.DISCORD_REPORT_WEBHOOK_URL,
   // [docs/44 D] Retensi laporan abuse/bug. 90 hari default; operator dapat
-  // memperpanjang/memendekkan tanpa mengubah kode. Nilai tidak valid = default.
+  // lengthen or shorten it without a code change. Invalid value = the default.
   reportRetentionDays: (() => {
     const parsed = Number(process.env.REPORT_RETENTION_DAYS ?? 90)
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 90

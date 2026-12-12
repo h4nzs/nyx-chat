@@ -2,7 +2,17 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { signAccessToken, signTransportTicket, verifyJwt, newJti, refreshExpiryDate } from '../src/utils/jwt.js'
+import {
+  signAccessToken,
+  signRefreshToken,
+  signTransportTicket,
+  verifyJwt,
+  verifyTypedToken,
+  newJti,
+  refreshExpiryDate,
+} from '../src/utils/jwt.js'
+import jwt from 'jsonwebtoken'
+import { env } from '../src/config.js'
 
 test('sign + verify access token roundtrip', () => {
   const token = signAccessToken({ id: 'user-1', role: 'USER', deviceId: 'dev-1', jti: 'jti-1' })
@@ -11,6 +21,26 @@ test('sign + verify access token roundtrip', () => {
   assert.equal((payload as Record<string, unknown>).id, 'user-1')
   assert.equal((payload as Record<string, unknown>).deviceId, 'dev-1')
   assert.equal((payload as Record<string, unknown>).jti, 'jti-1')
+  assert.equal((payload as Record<string, unknown>).typ, 'access')
+})
+
+test('a refresh token cannot pass as an access token', () => {
+  const refresh = signRefreshToken({ sub: 'user-1', deviceId: 'dev-1' })
+  assert.equal(verifyTypedToken(refresh, ['access']), null)
+  assert.equal(verifyTypedToken(refresh, ['ohttp']), null)
+  assert.ok(verifyTypedToken(refresh, ['refresh']))
+})
+
+test('an access token cannot pass as a refresh token', () => {
+  const access = signAccessToken({ id: 'user-1', deviceId: 'dev-1' })
+  assert.equal(verifyTypedToken(access, ['refresh']), null)
+})
+
+test('a token without typ is rejected by the typed gate', () => {
+  // Every token minted before type separation looks like this.
+  const legacy = jwt.sign({ id: 'user-1', deviceId: 'dev-1' }, env.jwtSecret, { expiresIn: '1h' })
+  assert.ok(verifyJwt(legacy), 'the generic verifier still decodes it')
+  assert.equal(verifyTypedToken(legacy, ['access']), null)
 })
 
 test('token expired ditolak (verifyJwt → null)', () => {
@@ -27,6 +57,8 @@ test('transport ticket short-lived & bisa diverifikasi', () => {
   const payload = verifyJwt(ticket)
   assert.ok(payload && typeof payload === 'object')
   assert.equal((payload as Record<string, unknown>).deviceId, 'd1')
+  assert.equal((payload as Record<string, unknown>).typ, 'transport')
+  assert.equal(verifyTypedToken(ticket, ['access']), null)
 })
 
 test('newJti unik', () => {

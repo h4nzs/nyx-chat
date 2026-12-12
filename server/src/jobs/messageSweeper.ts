@@ -111,17 +111,30 @@ export async function sweepExpiredBatch (
     select: { userId: true, conversationId: true }
   });
 
-  const recipientsByConversation = new Map<string, string[]>();
+  // [audit] Open each distinct sealed value ONCE, in parallel. The same member
+  // appears in every conversation of the page, so resolving per row opened one
+  // value thousands of times in a 10,000-message run, and each open waited for
+  // the one before it.
+  // [T3b TOKEN-FIRST] `userId` is nullable (routing-only); rows without one have
+  // no push path and are skipped.
+  const storedIds = Array.from(new Set(
+    memberships
+      .map((membership) => membership.userId)
+      .filter((stored): stored is string => typeof stored === 'string'),
+  ));
+  const resolvedUsers = new Map<string, string | null>();
+  await Promise.all(storedIds.map(async (stored) => {
+    resolvedUsers.set(stored, await deps.resolveUser(stored));
+  }));
+
+  const recipientsByConversation = new Map<string, Set<string>>();
   for (const membership of memberships) {
-    // [T3b TOKEN-FIRST] `userId` is nullable (routing-only); rows without one
-    // have no push path and are skipped.
-    // [docs/28 Tier 1.2] The column holds a sealed routing identity, opened here
-    // so the notification still reaches the real user.
-    const routingUser = await deps.resolveUser(membership.userId);
+    if (typeof membership.userId !== 'string') continue;
+    const routingUser = resolvedUsers.get(membership.userId);
     if (!routingUser) continue;
-    const arr = recipientsByConversation.get(membership.conversationId) ?? [];
-    arr.push(routingUser);
-    recipientsByConversation.set(membership.conversationId, arr);
+    const set = recipientsByConversation.get(membership.conversationId) ?? new Set<string>();
+    set.add(routingUser);
+    recipientsByConversation.set(membership.conversationId, set);
   }
 
   // [AUDIT 2026-12-08] Notification is best-effort. `emitEventToUsers` throws
@@ -130,7 +143,7 @@ export async function sweepExpiredBatch (
   // long as Redis was down, and the backlog only grew. Clients that miss the
   // event re-sync on reconnect; the retention promise cannot wait for that.
   for (const [conversationId, messageIds] of deletedByConversation.entries()) {
-    const recipientIds = recipientsByConversation.get(conversationId) ?? [];
+    const recipientIds = Array.from(recipientsByConversation.get(conversationId) ?? []);
     if (recipientIds.length === 0) continue;
     try {
       await deps.notify(recipientIds, 'message:deleted_batch', { messageIds, conversationId });

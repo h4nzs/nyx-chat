@@ -68,19 +68,21 @@ async function makeDb (opts: FakeOpts = {}) {
       async findFirst () { return null; },
     },
     receiptBatch: {
-      async findFirst (args: { where: { readerTag?: string; conversationId?: string } }) {
+      async findMany (args: { where: { readerTag?: { in?: string[] }; conversationId?: string } }) {
         const { where } = args;
-        return where.conversationId === CONV && receipts.has(where.readerTag ?? '')
-          ? { id: 'receipt-1' }
-          : null;
+        if (where.conversationId !== CONV) return [];
+        return (where.readerTag?.in ?? [])
+          .filter((tag) => receipts.has(tag))
+          .map((readerTag) => ({ readerTag }));
       },
     },
     sessionKey: {
-      async findFirst (args: { where: { conversationId?: string; device?: { userId?: string } } }) {
+      async findMany (args: { where: { conversationId?: string; device?: { userId?: { in?: string[] } } } }) {
         const { where } = args;
-        return where.conversationId === CONV && sessionKeys.has(where.device?.userId ?? '')
-          ? { id: 'sk-1' }
-          : null;
+        if (where.conversationId !== CONV) return [];
+        return (where.device?.userId?.in ?? [])
+          .filter((userId) => sessionKeys.has(userId))
+          .map((userId) => ({ device: { userId } }));
       },
     },
   };

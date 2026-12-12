@@ -389,6 +389,11 @@ model UserHiddenConversation {
   // `conversationScopedTag(conversationId, userId)` used by receipt batches and
   // view-once sets, so token requests and socket requests name one value.
   readerTag      String       @unique
+  // [docs/44 §44.16.4] True only after the TARGET authenticated with this row's
+  // token (or enrolled its own). An invite-created row is a delivery address,
+  // not proof of participation: without this flag any member could enrol a
+  // stranger's account id and relay messages to it.
+  verifiedByTarget Boolean    @default(false)
   expiresAt      DateTime
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)

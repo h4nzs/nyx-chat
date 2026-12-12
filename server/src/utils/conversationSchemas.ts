@@ -12,6 +12,18 @@ export const userIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Invalid u
 export const MAX_CONVERSATION_PARTICIPANTS = 500
 
 /**
+ * [audit] Invites per call: 50, not 500.
+ *
+ * A create call is one conversation the caller owns; an invite call writes a
+ * membership row (plus a multicast frame) per id into a conversation that
+ * already exists. The 500 cap let one member turn the route into a row/event
+ * amplifier with plain array ids. 50 covers a realistic "add the whole team"
+ * call and is bounded enough that the per-token bucket (10 calls/minute) caps
+ * the write rate.
+ */
+export const MAX_INVITE_PARTICIPANTS = 50
+
+/**
  * Skema body untuk membuat percakapan (`POST /api/conversations`).
  *
  * PENTING — apa pun yang dibaca handler dari `req.body` WAJIB terdaftar di
@@ -98,13 +110,13 @@ export const createConversationBodySchema = conversationSchema
 
 /** Body `POST /api/conversations/:id/participants`. */
 export const addParticipantsBodySchema = z.object({
-  userIds: z.array(userIdSchema).min(1).max(MAX_CONVERSATION_PARTICIPANTS),
+  userIds: z.array(userIdSchema).min(1).max(MAX_INVITE_PARTICIPANTS),
   deliveryTokens: z.record(userIdSchema, deliveryTokenSchema)
-    .refine((map) => Object.keys(map).length <= MAX_CONVERSATION_PARTICIPANTS, {
-      message: `too many delivery tokens (max ${MAX_CONVERSATION_PARTICIPANTS})`,
+    .refine((map) => Object.keys(map).length <= MAX_INVITE_PARTICIPANTS, {
+      message: `too many delivery tokens (max ${MAX_INVITE_PARTICIPANTS})`,
     })
     .optional(),
-  targetRecipients: z.array(userIdSchema).max(MAX_CONVERSATION_PARTICIPANTS).optional(),
+  targetRecipients: z.array(userIdSchema).max(MAX_INVITE_PARTICIPANTS).optional(),
 })
 
 /** Body `PUT /api/conversations/:id/details`. */

@@ -29,7 +29,9 @@
  * log, dan respons endpoint.
  */
 
-/** Nama langkah; dipakai untuk pelaporan (tanpa identitas apa pun). */
+import { MEMBERSHIP_ROW_GRACE_MS } from '../utils/groupTokens.js';
+
+/** Step name; used for reporting (no identity of any kind). */
 export type CleanupStep =
   | 'refresh_token'
   | 'session_key'
@@ -40,6 +42,7 @@ export type CleanupStep =
   | 'report'
   | 'deleted_account'
   | 'push_subscription'
+  | 'membership'
   | 'upload_expiry';
 
 export interface CleanupCounts {
@@ -61,6 +64,8 @@ export interface CleanupCounts {
   deletedAccounts: number;
   /** [docs/44 G] Push subscriptions that never answered the challenge. */
   pushSubscriptions: number;
+  /** [docs/44 M] Membership rows whose member token is long dead. */
+  memberships: number;
   /** Objek R2 yang retensinya sudah lewat dan berhasil dihapus. */
   uploadedObjects: number;
 }
@@ -138,6 +143,12 @@ export interface CleanupDb {
   pushSubscription: {
     deleteMany(args?: unknown): Promise<{ count: number }>;
   };
+  // [docs/44 M] Expired membership rows: while they live they still count as
+  // readers in `utils/payloadAck.ts`, so an undelivered payload is kept; past
+  // the grace window they only block the ack floor and are removed.
+  userHiddenConversation: {
+    deleteMany(args?: unknown): Promise<{ count: number }>;
+  };
   // [AUDIT media retention] Ledger objek R2: objek dengan `deleteAt` dihapus
   // fisik lalu barisnya. Baris tanpa `deleteAt` = objek permanen dan TIDAK
   // boleh dibuang hanya karena umurnya (avatar/grup butuh baris untuk purge).
@@ -191,6 +202,7 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     reports: 0,
     deletedAccounts: 0,
     pushSubscriptions: 0,
+    memberships: 0,
     uploadedObjects: 0,
     errors: [],
   };
@@ -312,6 +324,18 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     });
     report.pushSubscriptions = deleted.count;
     if (deleted.count > 0) log(`[Cleanup] ${deleted.count} unverified push subscription removed.`);
+  });
+
+  // 5e. [docs/44 M] Membership rows whose token died long ago: they no longer
+  // let anyone fetch or sync the conversation, but they keep counting as readers
+  // in `utils/payloadAck.ts` and so block the ack floor for ever.
+  await step('membership', async () => {
+    const expiredBefore = new Date(now.getTime() - MEMBERSHIP_ROW_GRACE_MS);
+    const deleted = await db.userHiddenConversation.deleteMany({
+      where: { expiresAt: { lte: expiredBefore } },
+    });
+    report.memberships = deleted.count;
+    if (deleted.count > 0) log(`[Cleanup] ${deleted.count} expired membership rows removed.`);
   });
 
   // 5. Story kadaluarsa: hapus media R2 lalu barisnya (dulu hanya baris DB,

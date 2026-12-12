@@ -77,19 +77,20 @@ router.post('/', requireAuth, zodValidate({ body: issueSchema }), async (req: Re
     deviceId: typeof auth.deviceId === 'string' && auth.deviceId ? auth.deviceId : await activeDeviceOf(auth.id),
   })
 
-  const peers: Record<string, string> = {}
   // Only real accounts get a relay address: unknown ids would allocate Redis
   // keys for principals that can never receive the signal (see the file header).
   const requested = await knownCallPeerIds(
     prisma as unknown as CallRelayUserDb,
     [...new Set(body.userIds ?? [])].filter((peerId) => peerId !== auth.id),
   )
-  for (const peerId of requested) {
-    peers[peerId] = await ensureCallRelayToken(redisClient, {
+  // [audit] Peers are independent: one Promise.all instead of three sequential
+  // Redis round trips per peer (up to 96 for a 32-peer mesh call).
+  const peers: Record<string, string> = Object.fromEntries(await Promise.all(
+    requested.map(async (peerId) => [peerId, await ensureCallRelayToken(redisClient, {
       userId: peerId,
       deviceId: await activeDeviceOf(peerId),
-    })
-  }
+    })] as const),
+  ))
 
   return res.json({ self, peers })
 })

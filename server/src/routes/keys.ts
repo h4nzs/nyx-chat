@@ -526,19 +526,30 @@ router.post(
       if (missingUserIds.length > 0) {
         const devices = await prisma.device.findMany({
           where: { userId: { in: missingUserIds } },
-          include: { preKeyBundle: true }
+          include: { preKeyBundle: true },
+          // Same order as `/prekey-bundle/:userId`: the newest device is the one
+          // the cache must hold.
+          orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }]
         });
 
+        // The cache key holds ONE template per user (that is what the single
+        // fetch reads). Writing every row left the oldest device there, so the
+        // cached answer disagreed with the uncached one for the next hour.
+        const cacheWrites: Array<Promise<unknown>> = [];
         for (const device of devices) {
           const template = toDeviceTemplate(device) as unknown as Record<string, unknown>;
 
-          // Cache individually
-          await redisClient.set(identityKey('cache:keys:bundle', device.userId), JSON.stringify(template), { EX: 3600 });
-          
+          if (!responseMap.get(device.userId)?.length) {
+            cacheWrites.push(
+              redisClient.set(identityKey('cache:keys:bundle', device.userId), JSON.stringify(template), { EX: 3600 })
+            );
+          }
+
           const arr = responseMap.get(device.userId) || [];
           arr.push(template);
           responseMap.set(device.userId, arr);
         }
+        await Promise.all(cacheWrites);
       }
 
       // 3. ATOMICALLY consume OTPKs for each device (Must ALWAYS come from DB)
@@ -680,7 +691,10 @@ router.get('/turn', requireAuth, async (req, res): Promise<unknown> => {
         'Authorization': `Bearer ${env.cfTurnApiToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ ttl: 86400 })
+      body: JSON.stringify({ ttl: 86400 }),
+      // [audit] Bound the call: without a timeout a slow TURN API holds the
+      // request (and call setup) open for as long as it keeps the socket.
+      signal: AbortSignal.timeout(5000),
     });
 
     if (!response.ok) {
