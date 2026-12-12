@@ -24,6 +24,26 @@ export function deletedAccountExpiry (retentionDays: number, now: Date = new Dat
   return new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000)
 }
 
+/**
+ * [docs/44 §44.20.1] Serialize account deletion against registration for one
+ * username. `pg_advisory_xact_lock` is transaction-scoped, so the lock is
+ * released automatically on commit or rollback and no table is needed: the key
+ * is the blind index already stored on `DeletedAccount`. Both the delete
+ * transaction and the registration transaction take the same key, in that
+ * order, so a registration that started before a delete committed waits and
+ * then sees the tombstone.
+ */
+export function usernameLockKey (usernameHash: string): string {
+  return `nyx:username:${usernameHash}`
+}
+
+export async function lockUsername (
+  db: { $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T> },
+  usernameHash: string,
+): Promise<void> {
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${usernameLockKey(usernameHash)}))`
+}
+
 export async function isUsernameTombstoned (
   db: DeletedAccountLookup,
   usernameHash: string,

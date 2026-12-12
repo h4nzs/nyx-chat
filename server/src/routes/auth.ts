@@ -60,7 +60,7 @@ import { hasHistoryIntent, markHistoryIntent, readHistoryState } from '../utils/
 import { identityKey, identityTag } from '../utils/redisIdentity.js'
 // [docs/30 §30.12 WS-H] Guard burst registrasi (per sumber IP-hash & instalasi).
 import { enforceRegistrationBurst, mayWaiveAttestation } from '../utils/registrationGuard.js'
-import { isUsernameTombstoned } from '../utils/deletedAccount.js'
+import { isUsernameTombstoned, lockUsername } from '../utils/deletedAccount.js'
 // [AUDIT PASS 6 — N6-01] Rencana KICK device-scoped untuk `/logout`.
 import { planDeviceLogoutKick } from '../utils/logoutKick.js'
 import { revokeConversationTokens } from '../utils/routingIdentity.js'
@@ -471,53 +471,62 @@ async (req, res, next) => {
       }
     }
 
-    const user = await prisma.user.create({
-      data: {
-        usernameHash: pepperedIdentifier(usernameHash),
-        // [docs/35 Fase 4a] Index OPRF untuk pencarian; NULL bila gate mati.
-        oprfIndex: searchOprfIndexForIdentifier(usernameHash),
-        // [docs/28 §R5] ID publik terpisah dari blind index.
-        shareId: generateShareId(),
-        passwordHash,
-        // [docs/28 Tier 2 — B4] hari pendaftaran (bucket harian), bukan detik.
-        lastActiveDay: dayBucket(),
-        encryptedProfile,
-        // [WS-H] Hanya attestation ber-tier `hardware` yang menandai akun
-        // terverifikasi. Bila operator menyalakan `ABUSE_ATTESTATION_ALLOW_NONE`
-        // (passkey tersinkron Google/Apple — `fmt: none`, `multiDevice`) akun
-        // tetap dibuat, tapi `isVerified` dibiarkan false: tidak ada bukti
-        // perangkat yang bisa diklaim, dan upload/aksi yang butuh verifikasi
-        // tidak boleh terbuka hanya karena upacara WebAuthn selesai.
-        isVerified: attestedCredential?.tier === 'hardware',
-        authenticators: attestedCredential
-          ? {
-              create: [
-                {
-                  id: nanoid(),
-                  credentialID: attestedCredential.credentialId,
-                  credentialPublicKey: isoBase64URL.fromBuffer(attestedCredential.publicKey),
-                  counter: BigInt(attestedCredential.counter),
-                  credentialDeviceType: attestedCredential.deviceType,
-                  credentialBackedUp: attestedCredential.backedUp
-                }
-              ]
-            }
-          : undefined,
-        devices: {
-          create: {
-            pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
-            signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
-            encryptedPrivateKey: encryptedPrivateKeys ? Buffer.from(encryptedPrivateKeys, 'utf8') : null,
-            // [docs/28 Tier 1.5] label & anchor perangkat tidak pernah plaintext.
-            nameSealed: await sealAtRest(deviceName || 'Primary Device'),
-            fingerprint: fingerprint || null,
-            installationTag: installationId ? deviceInstallationTag(installationId) : null
-          }
-        }
-      },
-      include: {
-        devices: true
+    // [docs/44 §44.20.1] Registration takes the same advisory lock as account
+    // deletion and re-checks the tombstone under it: a delete that commits
+    // between the check above and this insert can no longer be bypassed.
+    const user = await prisma.$transaction(async (tx) => {
+      await lockUsername(tx, pepperedIdentifier(usernameHash))
+      if (await isUsernameTombstoned(tx, pepperedIdentifier(usernameHash))) {
+        throw new ApiError(409, 'USERNAME_RECENTLY_DELETED')
       }
+      return tx.user.create({
+        data: {
+          usernameHash: pepperedIdentifier(usernameHash),
+          // [docs/35 Fase 4a] Index OPRF untuk pencarian; NULL bila gate mati.
+          oprfIndex: searchOprfIndexForIdentifier(usernameHash),
+          // [docs/28 §R5] ID publik terpisah dari blind index.
+          shareId: generateShareId(),
+          passwordHash,
+          // [docs/28 Tier 2 — B4] hari pendaftaran (bucket harian), bukan detik.
+          lastActiveDay: dayBucket(),
+          encryptedProfile,
+          // [WS-H] Hanya attestation ber-tier `hardware` yang menandai akun
+          // terverifikasi. Bila operator menyalakan `ABUSE_ATTESTATION_ALLOW_NONE`
+          // (passkey tersinkron Google/Apple — `fmt: none`, `multiDevice`) akun
+          // tetap dibuat, tapi `isVerified` dibiarkan false: tidak ada bukti
+          // perangkat yang bisa diklaim, dan upload/aksi yang butuh verifikasi
+          // tidak boleh terbuka hanya karena upacara WebAuthn selesai.
+          isVerified: attestedCredential?.tier === 'hardware',
+          authenticators: attestedCredential
+            ? {
+                create: [
+                  {
+                    id: nanoid(),
+                    credentialID: attestedCredential.credentialId,
+                    credentialPublicKey: isoBase64URL.fromBuffer(attestedCredential.publicKey),
+                    counter: BigInt(attestedCredential.counter),
+                    credentialDeviceType: attestedCredential.deviceType,
+                    credentialBackedUp: attestedCredential.backedUp
+                  }
+                ]
+              }
+            : undefined,
+          devices: {
+            create: {
+              pqPublicKey: Buffer.from(pqPublicKey, 'base64url'),
+              signingKeyV2: Buffer.from(signingKeyV2, 'base64url'),
+              encryptedPrivateKey: encryptedPrivateKeys ? Buffer.from(encryptedPrivateKeys, 'utf8') : null,
+              // [docs/28 Tier 1.5] label & anchor perangkat tidak pernah plaintext.
+              nameSealed: await sealAtRest(deviceName || 'Primary Device'),
+              fingerprint: fingerprint || null,
+              installationTag: installationId ? deviceInstallationTag(installationId) : null
+            }
+          }
+        },
+        include: {
+          devices: true
+        }
+      })
     })
 
     const device = user.devices[0]

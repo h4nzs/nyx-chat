@@ -1563,7 +1563,7 @@ worth adopting. Verdicts, not a backlog:
 | `VersionedProfileV1` / `Profiles` | adopted (F) | monotonic `profileVersion` |
 | `VerificationController` push challenge | adopted (G) | one-time challenge per endpoint |
 | `MessagesAnonymousGrpcService`, sealed sender | adopted (H, REST; presence/typing follow-up) | token-authorized REST send/read and token-scoped presence/typing; only relay IP/timing remains unless OHTTP is enabled |
-| `deletedAccountsLock` | candidate | serialize delete-vs-register so a tombstone cannot race a re-registration; small, adopt with the next E touch |
+| `deletedAccountsLock` | adopted (implemented 2026-12-12) | serializes delete-vs-register so a tombstone cannot race a re-registration; `lockUsername()` in `server/src/utils/deletedAccount.ts` takes the lock first in both transactions |
 | `changeNumberWaitingPeriods` | candidate | NYX analog is a username-change cooldown; only useful if username changes become self-service |
 | `appleDeviceChecks` / DeviceCheck | candidate, needs privacy review | adds a vendor attestation signal; acceptable only as an abuse input, never as identity, and it must not become a stable device id |
 | `RateLimitChallenge` | not adopted | NYX already uses proof of work for registration and a Redis Lua limiter |
@@ -1584,7 +1584,7 @@ migration; the third is deliberately left open.
 
 | Decision | Shape | Why no column |
 |---|---|---|
-| Delete-vs-register lock (`deletedAccountsLock`) | `pg_advisory_xact_lock(hashtext(usernameHash))` held around the registration transaction and the account-deletion transaction | serializes the two writers on the existing `DeletedAccount.usernameHash` key; a lock table would duplicate it |
+| Delete-vs-register lock (`deletedAccountsLock`) | `pg_advisory_xact_lock(hashtext('nyx:username:<usernameHash>'))` taken first in the registration transaction and in the account-deletion transaction | serializes the two writers on the existing `DeletedAccount.usernameHash` key; a lock table would duplicate it. Implemented in `lockUsername()`; registration re-checks the tombstone under the lock |
 | Username-change cooldown (`changeNumberWaitingPeriods`) | `username:cooldown:<hash>` in Redis with a TTL, checked before a rename | the cooldown is transient; a column would also become a timestamp that needs bucketing |
 | Device attestation (`appleDeviceChecks`) | deferred, no design | it adds a vendor signal; decide only after a privacy review, and never as a stable device id |
 

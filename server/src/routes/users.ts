@@ -12,7 +12,7 @@ import { Router } from 'express'
 import jwt from 'jsonwebtoken'
 import { verifyPassword } from '../utils/password.js'
 import { env } from '../config.js'
-import { deletedAccountExpiry } from '../utils/deletedAccount.js'
+import { deletedAccountExpiry, lockUsername } from '../utils/deletedAccount.js'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 // [docs/35 Fase 4] Pencarian dibatasi per akun + per IP (endpoint enumerasi).
@@ -474,6 +474,9 @@ router.delete('/me', zodValidate({
       // above succeeded.
       const tombstoneExpiry = deletedAccountExpiry(env.deletedAccountRetentionDays)
       await prisma.$transaction(async (tx) => {
+        // [docs/44 §44.20.1] Same key as registration: a concurrent register
+        // waits here and then sees the tombstone instead of inserting after it.
+        await lockUsername(tx, user.usernameHash)
         await tx.deletedAccount.upsert({
           where: { usernameHash: user.usernameHash },
           create: { usernameHash: user.usernameHash, expiresAt: tombstoneExpiry },
