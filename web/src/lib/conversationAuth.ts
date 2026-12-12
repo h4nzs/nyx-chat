@@ -17,7 +17,7 @@
  */
 
 import { api, ApiError, authFetch, type ApiRequestOptions } from './api';
-import { ohttpEnabled, ohttpFetch } from './ohttpClient';
+import { ohttpFetch, ohttpServerAvailable } from './ohttpClient';
 import { deriveConversationToken, getMyDeliveryToken } from './groupPseudonyms';
 import { useConversationStore } from '@store/conversation';
 
@@ -278,7 +278,7 @@ export async function conversationFetch<T = unknown>(
   let headers = await buildHeaders(credential, method, path, body);
 
   try {
-    if (viaOhttp === true && ohttpEnabled()) {
+    if (viaOhttp === true && await ohttpServerAvailable()) {
       return await ohttpJson<T>(path, method, headers, body);
     }
     return await api<T>(path, {
@@ -290,8 +290,12 @@ export async function conversationFetch<T = unknown>(
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     const staleEpoch = error.status === 403 && String(error.message).includes('TOKEN_EPOCH_STALE');
+    // A 1:1 membership row expires after 7 days; re-enrolling the derived token
+    // refreshes `expiresAt` without touching the epoch. Groups keep failing
+    // closed because their token is metadata-issued, not account-derived.
+    const expiredToken = error.status === 403 && String(error.message).includes('TOKEN_EXPIRED');
     const unknownToken = error.status === 401;
-    if (!staleEpoch && !unknownToken) throw error;
+    if (!staleEpoch && !unknownToken && !expiredToken) throw error;
 
     memoryCache.delete(conversationId);
     const isGroup = conversationIsGroup(conversationId) === true;
@@ -308,15 +312,18 @@ export async function conversationFetch<T = unknown>(
       epoch = await fetchEpoch(conversationId);
     } else {
       token = await deriveConversationToken(conversationId);
-      // 401 = the row no longer knows this (derived) token; enrollment is
-      // idempotent because every device derives the same value.
-      epoch = unknownToken ? await enrollOwnToken(conversationId, token) : await fetchEpoch(conversationId);
+      // 401 = the row no longer knows this (derived) token; an expired row is
+      // refreshed the same way. Enrollment is idempotent because every device
+      // derives the same value.
+      epoch = unknownToken || expiredToken
+        ? await enrollOwnToken(conversationId, token)
+        : await fetchEpoch(conversationId);
     }
     credential = { token, epoch };
     // Groups re-read the token from metadata, so do not persist a second copy.
     await writeState(conversationId, isGroup ? { epoch } : credential);
     headers = await buildHeaders(credential, method, path, body);
-    if (viaOhttp === true && ohttpEnabled()) {
+    if (viaOhttp === true && await ohttpServerAvailable()) {
       return await ohttpJson<T>(path, method, headers, body);
     }
     return api<T>(path, {

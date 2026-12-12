@@ -141,26 +141,42 @@ test('the advisory lock no-op path reports no deletion', async () => {
   assert.equal(result.deleted, 0);
 });
 
-test('the reader set skips memberships whose token expired', async () => {
-  // A member whose token lapsed is not a reader: nobody can fetch the
-  // conversation until it re-enrolls. Counting it would block the floor for
-  // good for someone who stopped using the app.
+test('the reader set counts every membership row, expired or not', async () => {
+  // Deleting a payload before its reader could fetch it is worse than keeping
+  // it: an expired member re-enrolls with a JWT and must still find the
+  // history. The 14-day sweeper is the only time bound.
   const queried: Array<Record<string, unknown>> = [];
   const db = prismaPayloadAckDb({
     conversation: { findUnique: async () => ({ messageSeq: 3 }) },
     userHiddenConversation: {
       findMany: async (args: { where: Record<string, unknown> }) => {
         queried.push(args.where);
-        return [{ readerTag: 'live-tag' }];
+        return [{ readerTag: 'expired-tag' }];
       },
     },
     $transaction: async () => 0,
   });
 
-  assert.deepEqual(await db.listReaderTags('c1'), ['live-tag']);
-  const where = queried[0] as { conversationId: string; expiresAt: { gt: Date } };
+  assert.deepEqual(await db.listReaderTags('c1'), ['expired-tag']);
+  const where = queried[0] as Record<string, unknown>;
   assert.equal(where.conversationId, 'c1');
-  assert.ok(where.expiresAt.gt instanceof Date, 'only live memberships count');
+  assert.equal('expiresAt' in where, false, 'no expiry filter hides a reader');
+});
+
+test('an expired member still holds the floor until it acks', async () => {
+  const { redis } = fakeRedis({ 'tag-a': '5' });
+  const db = prismaPayloadAckDb({
+    conversation: { findUnique: async () => ({ messageSeq: 5 }) },
+    userHiddenConversation: {
+      findMany: async () => [{ readerTag: 'tag-a' }, { readerTag: 'expired-tag' }],
+    },
+    $transaction: async () => 0,
+  });
+
+  const result = await ackPayloads(redis, db, { conversationId: 'c1', readerTag: 'tag-a', ackedSeq: 5 });
+
+  assert.equal(result.floor, null);
+  assert.equal(result.deleted, 0);
 });
 
 test('ack is a CSRF-exempt token route, and nothing else is', () => {

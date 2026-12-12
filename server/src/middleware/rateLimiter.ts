@@ -28,10 +28,13 @@ const skipRules = (req: Request) => {
   return env.nodeEnv === 'development' || req.method === 'OPTIONS';
 };
 
-// Presence has its own bucket: one open conversation long-polls every few
-// seconds, which would otherwise drain the shared API budget and make send and
-// history return 429 (docs/44 review 2026-12-11).
-const skipGeneralRules = (req: Request) => skipRules(req) || req.path.startsWith('/presence');
+// Presence and payload acks have their own buckets: presence long-polls every
+// few seconds and an ack flushes after each burst of messages, so both would
+// otherwise drain the shared API budget and make send and history return 429
+// (docs/44 review 2026-12-11). Acks stay capped by the per-token 120/min bucket
+// in `routes/messages.ts`; this only keeps them out of the general one.
+const ACK_PATH = /^\/messages\/[^/]+\/ack\/?$/;
+const skipGeneralRules = (req: Request) => skipRules(req) || req.path.startsWith('/presence') || ACK_PATH.test(req.path);
 
 // 1. General Limiter: Untuk semua route API umum
 // Batas: 300 request per 15 menit per IP (default produksi).

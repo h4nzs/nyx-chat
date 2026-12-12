@@ -76,14 +76,14 @@ export async function searchUsersByHash(hashedQuery: string): Promise<UserSearch
     return record ? [record] : [];
   }
   const path = paddedSearchPath(effectiveQuery);
-  const { ohttpEnabled, ohttpJson } = await import('./ohttpClient');
-  if (ohttpEnabled()) {
+  const { ohttpJson, ohttpServerAvailable } = await import('./ohttpClient');
+  if (await ohttpServerAvailable()) {
     return ohttpJson<UserSearchHit[]>(path);
   }
   return api<UserSearchHit[]>(path);
 }
 
-/** Versi bertipe untuk hook yang memakai `MinimalProfile`. */
+/** Typed variant for hooks that use `MinimalProfile`. */
 export async function searchProfilesByHash(hashedQuery: string): Promise<MinimalProfile[]> {
   return (await searchUsersByHash(hashedQuery)) as unknown as MinimalProfile[];
 }

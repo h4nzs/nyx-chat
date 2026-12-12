@@ -1,11 +1,13 @@
 # 44 — Data Layer, HA Postgres, and Signal-Inspired Minimization Plan
 
-Status: **B2, C (batching), A, B (paged prekeys), C (view-once), D, E, F, G,
-and H (anonymous send/read/view-once/metadata) implemented** (2026-12-10).
-Normal UI sends, view-once opens, history, receipts and metadata reads all use
-the conversation token; the account-authenticated chat socket and view-once
-event are removed. Deferred follow-ons I–L are planned in §44.17–§44.20; M
-(deliver-then-delete payloads) is decided in §44.22.
+Status: **B2 (config and drills; not yet deployed on `core-b`), C (batching), A,
+B (paged prekeys), C (view-once), D, E, F, G, H (anonymous
+send/read/view-once/metadata), I (OHTTP by default), J1/J2 (`GroupState`, no
+activity clock), K's dump-replay drill, and M (deliver-then-delete payloads)
+implemented.** Normal UI sends, view-once opens, history, receipts and metadata
+reads all use the conversation token; the account-authenticated chat socket and
+view-once event are removed. Open items are the external review (§44.19 K) and
+the B2 deployment itself (§44.3).
 Implementation map: §44.15.
 
 Scope: keep PostgreSQL, make the current data layer cheaper to operate, reduce
@@ -23,9 +25,9 @@ synchronous replica, pgBackRest, failover/PITR drills).
   - E. deleted-account username tombstones;
   - F. monotonic profile versions;
   - G. push-endpoint challenge verification.
-- **H–M** — deferred follow-ons that change the protocol or the schema shape;
-  see §44.16–§44.22. None of them is part of the implemented set above, and M is
-  the only one whose design is already decided.
+- **H–M** — follow-ons that change the protocol or the schema shape; see
+  §44.16–§44.22. H, I, J1/J2 and M are implemented; K's dump-replay drill is
+  implemented and its external review is not.
 
 This is a planning document, not a commitment to implement every item in one
 release. It records ordering, blast radius, test gates, and the decisions that
@@ -842,11 +844,10 @@ early, skip C1 (do not optimize a table that will be deleted), but keep C4
 because history payloads still matter.
 
 Phases 0–7 describe the path that is now implemented (B2, C batching, A, B, C
-view-once, D, E, F, G). H–M (§44.16–§44.22) are deliberately outside it: each
-changes the protocol or the schema shape, so each needs its own design review and
-must not be mixed into the HA and batching work. M is the exception in one
-respect: its design is already fixed (§44.22), so implementation can start as soon
-as H lands, but it still ships as its own change.
+view-once, D, E, F, G). H–M (§44.16–§44.22) are outside it: each changes the
+protocol or the schema shape, so each shipped as its own change. H, I, J1/J2 and
+M are implemented; K's dump-replay drill shipped while its external review is
+still open.
 
 ### 44.12.2 E2E impact matrix
 
@@ -887,10 +888,11 @@ from `web/`. A spec that can skip is not acceptable for these security paths.
 
 ## 44.13 Risks and open decisions
 
-1. **B1 vs B2.** Without a second API host, PostgreSQL HA is data HA only. Decide
-   whether the product promise is DB survival or service survival.
-2. **Replica placement in 5 hosts.** A standby on `kt` violates role isolation.
-   A sixth `core-b` is the clean answer. Do not put a replica on `edge`.
+1. **B1 vs B2 — DECIDED 2026-12-08: B2 approved.** The promise is service
+   survival, so `core-b` exists as a sixth host (§44.3.1). What remains is the
+   deployment and operator sign-off, not the choice.
+2. **Replica placement — DECIDED with D-B1: the standby lives on `core-b`.** A
+   standby on `kt` violates role isolation and `edge` must never hold one.
 3. **Receipt UX — DECIDED 2026-12-09: aggregate only.** The batch carries no
    reader identity (`{status, readAt, ids}`) and the sender sees one state per
    message: `DELIVERED` when at least one recipient acknowledged arrival, `READ`
@@ -1366,7 +1368,7 @@ presence/typing paths through the relay with no account bearer. Presence is
 intentionally conversation-scoped, so a member of a group can see that another
 member is online without the server exposing a global account roster.
 
-## 44.17 I — OHTTP by default for sessionless REST (planned)
+## 44.17 I — OHTTP by default for sessionless REST (implemented 2026-12-11; latency measured on the sim stack 2026-12-12)
 
 OHTTP is implemented and fail-closed, but gated behind `VITE_OHTTP_ENABLED === '1'`
 (`web/src/lib/ohttpClient.ts`), so a default build is not using it. Covered call
@@ -1405,10 +1407,33 @@ send/read/receipt/presence calls (`conversationAuth` marks them `viaOhttp`).
 envelope fails: a transport error or a non-2xx answer is reported to the caller,
 and KT shows `unavailable`. `collectPrivacyStatus` asks the same function, so the
 privacy page reports the compiled default rather than an env value on one machine.
-Not measured: latency of the extra round trip (the doc's gate). The sim stack and
-per-request counters must show it before this is called proven.
+**Measured (2026-12-12).** `scripts/measure-ohttp-latency.mjs` replays the full
+client path (HPKE seal, relay POST, HPKE open) against the sim stack and compares
+it with a direct request to the same allowlisted URL. 20 iterations per target,
+after 3 warmups:
 
-## 44.18 J — Conversation metadata minimization (planned)
+| Target (inner status) | Direct mean / p50 / p95 | OHTTP mean / p50 / p95 | Added |
+| --- | --- | --- | --- |
+| `GET /api/keys/prekey-bundle/…` (401) | 26 / 23.2 / 45.8 ms | 251.3 / 216.5 / 366.4 ms | +225.3 ms |
+| `POST /api/groups/sync` (200) | 27 / 25.4 / 46.2 ms | 155.5 / 154.9 / 192.4 ms | +128.5 ms |
+
+Mean added round trip across the two targets: **176.9 ms**. The relay leg
+dominates (177 ms and 108 ms; seal 61/39 ms, open 13/8 ms), so the cost is the
+extra hop, not the hybrid KEM. Caveats: the sim relay, gateway and API share one
+host over loopback, so this is a local baseline, not a WAN number, and the
+gateway leg was inflated while the sim API container was restarting (the harness
+retries a transient 5xx and prints how many samples it retried). Group sync runs
+in the background and tolerates 128 ms; interactive search and KT pay it per
+request. Rerun with `node scripts/measure-ohttp-latency.mjs --iterations 20`.
+
+**Runtime availability (2026-12-12).** A compiled default cannot assume every
+deployment runs the relay: `ohttpServerAvailable()` probes `/api/ohttp/config`
+once. A 404 (`OHTTP_ENABLED` is not set, so the server mounts no OHTTP router)
+logs one warning and the four fallback-capable call sites (group sync, KT search,
+user search, conversation-token requests) use the direct path; any other failure
+still throws, so a broken gateway never silently degrades the request.
+
+## 44.18 J — Conversation metadata minimization (J1/J2 implemented 2026-12-11; J3/J4 are constraints)
 
 `Conversation` is an opaque technical anchor, not a social graph: membership lives in
 `UserHiddenConversation` with a sealed `userId` and a unique `tokenHash`, and there is
@@ -1499,7 +1524,7 @@ backup/restore, and `temporalBucket`.
 Order: J2 first (small, reversible, client already sorts), then J1 (schema move, needs
 a migration and an epoch-rotation regression test). Neither belongs in the HA phase.
 
-## 44.19 K — Assurance: external review and dump-replay proof (planned)
+## 44.19 K — Assurance: external review and dump-replay drill (drill implemented; review open)
 
 Every privacy claim in this repository is currently backed by internal review
 (`docs/audit/*`) and design arguments. That is not the same as an external audit, and
@@ -1516,7 +1541,8 @@ Two deliverables:
    identifier or cross-conversation link. Extend `server/src/utils/dumpAudit.ts` and
    `server/scripts/privacy-dump-audit.ts`; mirror the structure of
    `scripts/client-restore-drill.sh` so the check runs in CI against a seeded DB rather
-   than a hand-written fixture.
+   than a hand-written fixture. The drill also proves the group-only
+   `Message.senderId` scoping check is not vacuous (1:1 token sends store NULL).
 
 Until both exist, the honest statement is "designed for X, not yet independently
 verified". The drill is also what catches a regression when someone adds a column
@@ -1562,7 +1588,7 @@ migration; the third is deliberately left open.
 | Username-change cooldown (`changeNumberWaitingPeriods`) | `username:cooldown:<hash>` in Redis with a TTL, checked before a rename | the cooldown is transient; a column would also become a timestamp that needs bucketing |
 | Device attestation (`appleDeviceChecks`) | deferred, no design | it adds a vendor signal; decide only after a privacy review, and never as a stable device id |
 
-## 44.22 M — Deliver-then-delete payloads (decided 2026-12-10)
+## 44.22 M — Deliver-then-delete payloads (implemented 2026-12-11)
 
 Decision: **adopt ack-cursor deletion (M3)**. The conversation row and its `seq`
 stay; the ciphertext does not. A payload is erased once every member has
@@ -1655,7 +1681,10 @@ conv:{conversationId}:ack       HASH readerTag -> highest acknowledged seq
 - Dump audit (§44.19 K): after every member acks, `pg_dump` contains no ciphertext
   for those messages.
 - Metrics: `nyx_payload_deleted_total{reason="ack"|"ttl"}` and a gauge for the age
-  of the oldest stored ciphertext, so a stuck floor is visible.
+  of the oldest stored ciphertext, so a stuck floor is visible. The gauge is
+  paged by `NyxPayloadRetentionBreached` (above 15 days for an hour), because the
+  ack floor may legitimately wait for an absent member but nothing should outlive
+  the 14-day retention.
 - Load: the ack path at the same k6 profile as sends, because ack becomes the
   per-fetch write.
 
@@ -1685,9 +1714,12 @@ Deviations from the text above, on purpose:
 - The client withholds the ack when any message in the sync failed to decrypt
   (`markPayloadHistoryIncomplete`), so the ciphertext stays until the key repair
   of `docs/15` §15.7.1 can read it. The realtime path uses the same guard.
-- The reader set skips membership rows whose token expired (`expiresAt > now`):
-  such a member cannot fetch the conversation, and a member who stopped using
-  the app must not hold the floor down forever.
+- The reader set includes every membership row, including one whose token
+  expired: a row that cannot fetch yet may still hold unread payloads, so the
+  floor waits for it. The 14-day sweeper remains the only time bound.
+- The ack route is exempt from the shared `/api` budget: it keeps its own
+  120/min per-token bucket, and a 2 s flush on a busy group would otherwise
+  spend the whole account allowance and 429 sends and fetches with it.
 
 Not covered by this change: the E2E cases in §44.22.5 (they need Postgres and
 Redis) and the dump-replay drill of §44.19 K, which is still the only proof that

@@ -3,22 +3,23 @@
 // For commercial licensing, contact [admin@nyx.app.my.id].
 
 /**
- * [docs/35 Fase 3] OHTTP client.
+ * [docs/35 phase 3] OHTTP client.
  *
  * ON by default since docs/44 §44.17. `VITE_OHTTP_ENABLED=0` turns it off (local
- * dev and tests without a relay). There is no silent direct fallback while it
- * is on: a failed envelope is an error the caller must show. When on:
- *   1. ambil `application/ohttp-keys` dari `/api/ohttp/config`,
- *   2. pin digest per key id (lihat `ohttpPin.ts`) — berubah tanpa rotasi
- *      eksplisit = fail-closed,
- *   3. minta token OHTTP berumur pendek (`POST /api/auth/ohttp-token`) dan
- *      letakkan di DALAM amplop sebagai `authorization: Bearer …`,
- *   4. kirim request lewat worker → relay → gateway.
+ * dev and tests without a relay). A failed envelope is always an error: it is
+ * never retried on the direct path, because that would send the same request
+ * outside the envelope. When on:
+ *   1. fetch `application/ohttp-keys` from `/api/ohttp/config`,
+ *   2. pin the digest per key id (see `ohttpPin.ts`) — a change without an
+ *      explicit rotation is fail-closed,
+ *   3. request a short-lived OHTTP token (`POST /api/auth/ohttp-token`) and put
+ *      it INSIDE the envelope as `authorization: Bearer …`,
+ *   4. send the request through worker → relay → gateway.
  *
- * Kenapa token, bukan cookie: cookie sesi `HttpOnly` tidak bisa dibaca JS
- * sehingga tidak mungkin masuk amplop. Token hanya berlaku untuk allowlist
- * OHTTP (GET search/prekey), umur 120 detik, dan tidak bisa dipakai untuk
- * mutasi — batas itu ditegakkan `requireAuth` di server, bukan di klien.
+ * Why a token and not a cookie: the `HttpOnly` session cookie cannot be read by
+ * JS, so it cannot enter the envelope. The token is scoped to the OHTTP
+ * allowlist (GET search/prekey), lives 120 seconds, and cannot be used for
+ * mutations — `requireAuth` enforces that on the server, not the client.
  */
 
 import {
@@ -94,20 +95,20 @@ function base64ToBytes(value: string): Uint8Array {
 let cachedConfig: OhttpKeyMaterial | null = null;
 
 /**
- * Ambil collection key config, evaluasi pin rotasi, lalu simpan pin baru bila
- * memang berubah. Config dipakai sampai halaman di-reload (key id yang dipin
- * tidak berubah dalam satu sesi).
+ * Fetch the key config collection, evaluate the rotation pin, and store the new
+ * pin when it changed. The config lives until the page reloads (a pinned key id
+ * does not change within one session).
  */
 export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   if (cachedConfig) return cachedConfig;
-  // Jalur REST langsung (bukan `api()`): header versi wajib ikut, kalau tidak
-  // gerbang `MIN_CLIENT_VERSION` di server menolak key config.
+  // Direct REST path (not `api()`): the version header must be present, or the
+  // server's `MIN_CLIENT_VERSION` gate rejects the key config.
   const response = await fetch('/api/ohttp/config', {
     credentials: 'include',
     headers: {
       ...clientVersionHeaders(),
-      // [docs/43 §43.12.4] Klien lama tidak mengirim header ini dan tetap
-      // menerima collection P-256; klien baru menerima X-Wing lebih dulu.
+      // [docs/43 §43.12.4] Old clients do not send this header and still get a
+      // P-256 collection; new clients receive X-Wing first.
       accept: OHTTP_XWING_ACCEPT,
     },
   });
@@ -116,7 +117,7 @@ export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   const configs = decodeOhttpKeyConfigCollection(bytes);
   const hybrid = configs.some((config) => config.kemId === OHTTP_KEM_XWING);
   if (!hybrid && localStorage.getItem(OHTTP_HYBRID_PIN_KEY)) {
-    // Jangan turun diam-diam ke P-256 setelah suite hybrid pernah dipin.
+    // Never fall back silently to P-256 after the hybrid suite was pinned.
     throw new Error('OHTTP_HYBRID_REMOVED');
   }
   const pinKey = hybrid ? OHTTP_HYBRID_PIN_KEY : OHTTP_CONFIG_PIN_KEY;
@@ -124,6 +125,31 @@ export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   if (decision.changed) localStorage.setItem(pinKey, decision.pinJson);
   cachedConfig = { configB64: bytesToBase64(bytes), keyId: decision.keyId };
   return cachedConfig;
+}
+
+let serverAvailability: Promise<boolean> | null = null;
+
+/**
+ * Whether the server actually exposes the OHTTP config. The compiled default is
+ * on, but a self-host without `OHTTP_ENABLED=1` answers 404 and every envelope
+ * would fail; callers that have a direct path use it instead. Any other failure
+ * (bad pin, hybrid removed, network) stays fail-closed and is rethrown.
+ */
+export function ohttpServerAvailable(): Promise<boolean> {
+  if (!ohttpEnabled()) return Promise.resolve(false);
+  if (!serverAvailability) {
+    serverAvailability = loadOhttpConfig()
+      .then(() => true)
+      .catch((error: unknown) => {
+        if (error instanceof Error && /HTTP 404\b/.test(error.message)) {
+          console.warn('[OHTTP] Server has no OHTTP config; using the direct path.');
+          return false;
+        }
+        serverAvailability = null;
+        throw error;
+      });
+  }
+  return serverAvailability;
 }
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
@@ -276,6 +302,7 @@ export async function ohttpJson<T>(input: string): Promise<T> {
 export function _resetOhttpClientForTests(): void {
   cachedConfig = null;
   cachedToken = null;
+  serverAvailability = null;
   worker?.terminate();
   worker = null;
   pending.clear();

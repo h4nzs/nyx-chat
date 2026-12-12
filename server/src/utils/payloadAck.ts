@@ -189,7 +189,7 @@ interface PayloadAckPrisma {
   };
   userHiddenConversation: {
     findMany(args: {
-      where: { conversationId: string; expiresAt: { gt: Date } };
+      where: { conversationId: string };
       select: { readerTag: true };
     }): Promise<Array<{ readerTag: string | null }>>;
   };
@@ -213,11 +213,13 @@ export function prismaPayloadAckDb(prisma: unknown): PayloadAckDb {
     },
 
     async listReaderTags(conversationId) {
-      // A membership whose token expired is not a reader: nobody can fetch that
-      // conversation until it re-enrolls (which refreshes `expiresAt`). Counting
-      // it would block the floor forever for a member who stopped using the app.
+      // Every membership row counts, including one whose token has expired: that
+      // member cannot fetch right now, but an unacked payload must survive until
+      // they re-enroll. Skipping them would let the floor erase messages nobody
+      // received; the 14-day sweeper already bounds storage when they never
+      // return.
       const rows = await db.userHiddenConversation.findMany({
-        where: { conversationId, expiresAt: { gt: new Date() } },
+        where: { conversationId },
         select: { readerTag: true },
       });
       return rows

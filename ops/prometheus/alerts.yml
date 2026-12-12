@@ -102,6 +102,20 @@ groups:
           summary: "Sweeper makin lambat (p95 > 120s)"
           description: "Biasanya indeks hilang atau tabel membengkak. Cek EXPLAIN pada query sweeper."
 
+      # [docs/44 M] The 14-day sweeper is the hard bound on stored ciphertext.
+      # The ack floor may legitimately sit still (a member who is away holds it),
+      # but nothing should outlive retention. A gauge past that bound means the
+      # sweeper is not deleting rows or the gauge path stopped, so the "the
+      # server keeps no message history" promise no longer holds.
+      - alert: NyxPayloadRetentionBreached
+        expr: max(nyx_payload_oldest_ciphertext_seconds) > 15 * 86400
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "Message ciphertext older than the 14-day retention is still stored"
+          description: "nyx_payload_oldest_ciphertext_seconds stayed above 15 days for an hour: the sweeper is not erasing old rows (see NyxSweeperStale/NyxSweeperFailed) or the gauge stopped updating. Inspect Message rows older than 14 days and the message sweeper job."
+
       # Blokir keamanan sesi melonjak = indikasi kloning sesi / device di-kick
       # massal / klien stuck di device lama.
       - alert: NyxSecurityBlocksSpike

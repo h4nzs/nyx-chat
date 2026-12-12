@@ -234,6 +234,31 @@ tests:
         alertname: NyxSweeperSlow
         exp_alerts: []
 
+  - name: 'NyxPayloadRetentionBreached: fires when ciphertext outlives the 14-day retention'
+    interval: 30s
+    input_series:
+      - series: 'nyx_payload_oldest_ciphertext_seconds'
+        values: '1382400x150'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: NyxPayloadRetentionBreached
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: 'Message ciphertext older than the 14-day retention is still stored'
+              description: 'nyx_payload_oldest_ciphertext_seconds stayed above 15 days for an hour: the sweeper is not erasing old rows (see NyxSweeperStale/NyxSweeperFailed) or the gauge stopped updating. Inspect Message rows older than 14 days and the message sweeper job.'
+
+  - name: 'NyxPayloadRetentionBreached: stays quiet while the oldest ciphertext is inside retention'
+    interval: 30s
+    input_series:
+      - series: 'nyx_payload_oldest_ciphertext_seconds'
+        values: '172800x150'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: NyxPayloadRetentionBreached
+        exp_alerts: []
+
   - name: 'NyxSecurityBlocksSpike: menyala saat blokir > 25 / 30 menit'
     interval: 30s
     input_series:

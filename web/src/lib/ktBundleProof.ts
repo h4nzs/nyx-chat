@@ -47,7 +47,7 @@
 
 import { api } from './api';
 import { clientVersionHeaders } from './clientVersion';
-import { ohttpEnabled, ohttpFetch } from './ohttpClient';
+import { ohttpFetch, ohttpServerAvailable } from './ohttpClient';
 import {
   hexToBytes,
   ktSearchKeyHex,
@@ -372,15 +372,15 @@ async function defaultFetchProof(query: KtProofQuery): Promise<KtProof> {
   type ProofResponse = { fullTreeHead: string; condensed: string };
   let response: ProofResponse | undefined;
 
-  if (ohttpEnabled()) {
+  if (await ohttpServerAvailable()) {
     let result: Awaited<ReturnType<typeof ohttpFetch>> | undefined;
     try {
       result = await ohttpFetch('/api/keys/kt/search', {
         method: 'POST',
         headers: [['content-type', 'application/json']],
         body: new TextEncoder().encode(body),
-        // [audit N7-01] Tanpa token: amplop tidak membawa akun, jadi gateway
-        // tidak bisa dikaitkan ke akun mana pun. Route-nya memang anonim.
+        // [audit N7-01] No token: the envelope carries no account, so the gateway
+        // cannot be linked to any account. The route is anonymous by design.
         withToken: false,
       });
     } catch (error) {

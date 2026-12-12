@@ -53,19 +53,19 @@ export interface AuditFinding {
   detail: string;
 }
 
-/** Kolom yang SECARA DESAIN tidak boleh memuat nilai rahasia apa adanya. */
+/** Columns that MUST NOT contain a raw secret value by design. */
 const IDENTITY_TARGETS: ReadonlyArray<{
   table: string;
   column: string;
   secrets: keyof DumpAuditContext;
   label: string;
 }> = [
-  { table: 'ReceiptBatch', column: 'readerTag', secrets: 'userIds', label: 'receipt batch (tag per-conversation)' },
-  { table: 'UserHiddenConversation', column: 'userId', secrets: 'userIds', label: 'keanggotaan (routing identity ter-seal)' },
-  { table: 'Message', column: 'senderId', secrets: 'userIds', label: 'sender (NULL di 1:1 / pseudonym grup v2)' },
-  { table: 'Story', column: 'authorTag', secrets: 'userIds', label: 'penulis story (ter-seal)' },
-  { table: 'BlockedUser', column: 'blockerTag', secrets: 'userIds', label: 'block edge (ter-seal)' },
-  { table: 'BlockedUser', column: 'blockedTag', secrets: 'userIds', label: 'block edge (ter-seal)' },
+  { table: 'ReceiptBatch', column: 'readerTag', secrets: 'userIds', label: 'receipt batch (per-conversation tag)' },
+  { table: 'UserHiddenConversation', column: 'userId', secrets: 'userIds', label: 'membership (sealed routing identity)' },
+  { table: 'Message', column: 'senderId', secrets: 'userIds', label: 'sender (NULL in 1:1 / group pseudonym v2)' },
+  { table: 'Story', column: 'authorTag', secrets: 'userIds', label: 'story author (sealed)' },
+  { table: 'BlockedUser', column: 'blockerTag', secrets: 'userIds', label: 'block edge (sealed)' },
+  { table: 'BlockedUser', column: 'blockedTag', secrets: 'userIds', label: 'block edge (sealed)' },
   { table: 'Device', column: 'nameSealed', secrets: 'deviceNames', label: 'label device (ter-seal)' },
   { table: 'Device', column: 'installationTag', secrets: 'deviceNames', label: 'anchor instalasi (tag HMAC)' },
   { table: 'PushSubscription', column: 'endpointSealed', secrets: 'pushEndpoints', label: 'endpoint push (ter-seal)' },
@@ -168,7 +168,9 @@ const CONVERSATION_SCOPED_TAGS: ReadonlyArray<{ table: string; column: string }>
   { table: 'UserHiddenConversation', column: 'readerTag' },
   { table: 'ReceiptBatch', column: 'readerTag' },
   { table: 'GroupMailboxItem', column: 'tag' },
-  // 1:1 rows store NULL here; a group stores a conversation-scoped pseudonym.
+  // `Message.senderId` is group-only: a 1:1 token send stores NULL and a group
+  // stores a conversation-scoped pseudonym, so the drill seeds a group to
+  // exercise this column instead of passing on an empty set.
   { table: 'Message', column: 'senderId' },
 ];
 

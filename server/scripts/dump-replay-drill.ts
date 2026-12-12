@@ -66,15 +66,23 @@ function assertLocalDatabase(url: string): void {
   }
 }
 
-/** Strip Prisma-only parameters (`?schema=public`) that libpq rejects. */
-function toLibpqUrl(raw: string): string {
-  try {
-    const url = new URL(raw);
-    url.searchParams.delete('schema');
-    return url.toString();
-  } catch {
-    return raw;
-  }
+/**
+ * libpq credentials as environment variables. Passing the URL as an argv entry
+ * would expose the password in the process list; `pg_dump` reads these instead.
+ * Prisma-only parameters (`?schema=public`) are not forwarded.
+ */
+function pgEnvFromUrl(raw: string): NodeJS.ProcessEnv {
+  const url = new URL(raw);
+  const env: NodeJS.ProcessEnv = {
+    PGHOST: url.hostname,
+    PGPORT: url.port || '5432',
+    PGUSER: decodeURIComponent(url.username),
+    PGPASSWORD: decodeURIComponent(url.password),
+    PGDATABASE: decodeURIComponent(url.pathname.replace(/^\//, '')),
+  };
+  const sslmode = url.searchParams.get('sslmode');
+  if (sslmode) env.PGSSLMODE = sslmode;
+  return env;
 }
 
 interface DrillConversation {
@@ -211,12 +219,13 @@ async function main(): Promise<number> {
     }
 
     const { stdout } = await execFileAsync('pg_dump', [
-      '--data-only', '--no-owner', '--no-privileges', toLibpqUrl(connectionString!),
+      '--data-only', '--no-owner', '--no-privileges',
     ], {
       maxBuffer: 256 * 1024 * 1024,
-      env: { ...process.env, PGPASSWORD: process.env.PGPASSWORD ?? '' },
+      env: { ...process.env, ...pgEnvFromUrl(connectionString!) },
     });
-    await writeFile(dumpFile, stdout, 'utf8');
+    // The dump holds seeded ciphertext and sealed rows: keep it owner-only.
+    await writeFile(dumpFile, stdout, { encoding: 'utf8', mode: 0o600 });
     console.log(`dump: ${dumpFile} (${stdout.length} bytes)`);
 
     const ctx: DumpAuditContext = { userIds: seed.userIds, messageIds: seed.messageIds };
@@ -232,6 +241,18 @@ async function main(): Promise<number> {
       detail: membershipValues.length === 0
         ? 'no membership row in the dump - the audit would be vacuous'
         : 'membership rows are sealed, not raw user ids',
+    });
+
+    // `Message.senderId` is only populated on the group path (a conversation
+    // scoped pseudonym); 1:1 token sends store NULL. A dump with no group
+    // message would pass the senderId scoping check vacuously.
+    const senderValues = columnValues(sections, 'Message', 'senderId');
+    findings.push({
+      rule: 'positive-control.group-sender-pseudonym-present',
+      ok: senderValues.length > 0,
+      detail: senderValues.length === 0
+        ? 'no group sender pseudonym in the dump - the senderId check would be vacuous'
+        : 'group sender pseudonyms are conversation-scoped',
     });
 
     console.log('\n=== Result ===');

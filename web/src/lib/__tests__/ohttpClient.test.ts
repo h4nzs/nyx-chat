@@ -26,6 +26,7 @@ import {
   _resetOhttpClientForTests,
   loadOhttpConfig,
   ohttpFetch,
+  ohttpServerAvailable,
 } from '../ohttpClient';
 
 function collectionBytes(keyId = 1, fill = 1, kemId = OHTTP_KEM_P256_SHA256): Uint8Array {
@@ -151,5 +152,25 @@ describe('ohttpClient', () => {
 
     await expect(ohttpFetch('/api/users/search?q=a')).rejects.toThrow('OHTTP_DISABLED');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back only when the server has no OHTTP config, and remembers it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await ohttpServerAvailable()).toBe(false);
+    expect(await ohttpServerAvailable()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a broken OHTTP config fail-closed', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 500 })) as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(ohttpServerAvailable()).rejects.toThrow(/HTTP 500/);
+    await expect(ohttpServerAvailable()).rejects.toThrow(/HTTP 500/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

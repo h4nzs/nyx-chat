@@ -3,11 +3,12 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/37 §37.4 P3] Sync grup: OHTTP POST bila aktif, jalur langsung bila
- * tidak/gagal. Yang dikunci:
- *   1. Bukti Privacy Pass ikut di body dan dibuang setelah sukses.
- *   2. OHTTP dipakai tanpa token carriage (sync tidak punya sesi).
- *   3. Kegagalan di dalam amplop adalah error (fail-closed), bukan jalur langsung.
+ * [docs/37 §37.4 P3] Group sync: OHTTP POST when the server exposes a config,
+ * direct path when it does not. What is locked here:
+ *   1. the Privacy Pass proof travels in the body and is dropped after success.
+ *   2. OHTTP is used without token carriage (sync has no session).
+ *   3. a failure inside the envelope is an error (fail-closed), never a retry
+ *      on the direct path.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +22,8 @@ vi.mock('@lib/api', () => ({
 }));
 
 vi.mock('@lib/ohttpClient', () => ({
-  ohttpEnabled: () => ohttpState.enabled,
+  // The call site probes the server instead of trusting the compiled default.
+  ohttpServerAvailable: async () => ohttpState.enabled,
   ohttpFetch: (...args: [string, Record<string, unknown>?]) => ohttpMock(...args),
 }));
 

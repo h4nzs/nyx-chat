@@ -1644,6 +1644,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 return;
             }
 
+            // The sender has persisted this message too. Without this ack the
+            // erasure floor stalls in a conversation where only the other side
+            // acknowledges (docs/44 §44.22).
+            notePayloadAcked(conversationId, res.msg.seq);
+
             // 4. Proses Pesan Normal
             const existingMsg = get().messages[conversationId]?.find(m => m.id === `temp_${tempId}` || m.tempId === tempId || m.id === res.msg!.id);
             
@@ -2190,9 +2195,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         // ✅ 3. AWAIT PENYIMPANAN LOKAL DULU (PENTING!)
         await shadowVault.upsertMessages(enrichedMessages);
 
-        const hasFailedDecryption = processedMessages.some(m =>      m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST' && 
-            (m.error || m.content === 'waiting_for_key' || m.content?.startsWith('['))
-        );
+        // A decrypt placeholder is a failure; real plaintext is not, even when it
+        // starts with `[`. The ack gate and the key-repair filter must agree.
+        const isDecryptFailure = (m: (typeof processedMessages)[number]): boolean =>
+            m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST' &&
+            (Boolean(m.error) || m.content === 'waiting_for_key');
+
+        const hasFailedDecryption = processedMessages.some(isDecryptFailure);
 
         // [docs/44 M] Declare "I persisted up to N" only when the sync reached
         // the end of the server window AND every message decrypted. A capped
@@ -2221,7 +2230,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 // gagal menerima fulfilled_key dari state-nya sendiri.
                 const failedSenderIds = Array.from(new Set(
                     processedMessages
-                        .filter(m => m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST' && (m.error || m.content === 'waiting_for_key' || m.content?.startsWith('[')) && m.senderId)
+                        .filter(m => isDecryptFailure(m) && m.senderId)
                         .map(m => m.senderId as string)
                 ));
                 import('@lib/transportClient').then(async (m) => {

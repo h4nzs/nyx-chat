@@ -20,7 +20,7 @@
 import type { Conversation } from '@nyx/shared';
 import { getApiBaseUrl } from '@lib/api';
 import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE } from '@lib/clientVersion';
-import { ohttpEnabled, ohttpFetch } from '@lib/ohttpClient';
+import { ohttpFetch, ohttpServerAvailable } from '@lib/ohttpClient';
 import {
   consumePrivacyPassProof,
   dropPrivacyPassTokens,
@@ -133,7 +133,7 @@ async function syncOnce (
 ): Promise<GroupSyncResponse> {
   const body = JSON.stringify({ tokens, ...(proof ? { proofs: [proof] } : {}) });
 
-  if (ohttpEnabled()) {
+  if (await ohttpServerAvailable()) {
     // [docs/44 §44.17] Fail-closed: a failed envelope is an error, never a
     // retry that sends the same tokens outside OHTTP.
     let result: Awaited<ReturnType<typeof ohttpFetch>>;

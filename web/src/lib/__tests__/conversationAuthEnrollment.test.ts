@@ -105,6 +105,26 @@ describe('conversation credential', () => {
     expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('4');
   });
 
+  it('re-enrolls once when a 1:1 membership token expired', async () => {
+    // The row expires seven days after enrollment; re-enrolling the derived
+    // token refreshes `expiresAt` without touching the epoch.
+    mocks.authFetch
+      .mockResolvedValueOnce({ tokenEpoch: 1 })
+      .mockResolvedValueOnce({ tokenEpoch: 4 });
+    mocks.api
+      .mockRejectedValueOnce(new ApiError(403, 'TOKEN_EXPIRED: this membership token has expired.'))
+      .mockResolvedValueOnce({ ok: true });
+
+    const result = await conversationFetch('direct-1', '/api/messages/direct-1');
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+    expect(mocks.authFetch.mock.calls[1]![0]).toBe('/api/conversations/direct-1/membership-token');
+    expect(mocks.authFetch.mock.calls[1]![1]).toMatchObject({ method: 'POST' });
+    const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> };
+    expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('4');
+  });
+
   it('refreshes a stale epoch and retries exactly once', async () => {
     mocks.authFetch
       .mockResolvedValueOnce({ tokenEpoch: 1 })
