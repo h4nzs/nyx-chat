@@ -9,16 +9,9 @@ import { sealAtRest } from '../utils/atRestSecrets.js'
 import { buildDiscordReportPayload, type ReportKind } from '../utils/reportDiscord.js'
 
 const router: Router = Router()
-// [docs/44 D] TTL kebijakan, bukan timestamp tersembunyi di query cleanup.
 const REPORT_TTL_MS = env.reportRetentionDays * 24 * 60 * 60 * 1000
 const reportExpiresAt = () => new Date(Date.now() + REPORT_TTL_MS)
 
-/**
- * Kirim notifikasi opaque ke Discord (best-effort).
- *
- * Kegagalan webhook TIDAK boleh menggagalkan laporan: detailnya sudah tersimpan
- * di server, dan pengguna tidak bisa memperbaiki Discord dari aplikasi.
- */
 async function notifyDiscord(reportId: string, kind: ReportKind, timestamp: Date): Promise<void> {
   const webhookUrl = env.discordReportWebhookUrl
   if (!webhookUrl) {
@@ -51,9 +44,7 @@ router.post('/user', generalLimiter, requireAuth, zodValidate({
   try {
     const { reportedUserId, reason } = req.body
     const reporter = req.user!
-
-    // Detail disimpan TER-SEAL: dump DB tidak memuat pasangan
-    // "pelapor → terlapor" dalam bentuk identitas.
+    
     const report = await prisma.report.create({
       data: {
         kind: 'USER',
@@ -65,8 +56,6 @@ router.post('/user', generalLimiter, requireAuth, zodValidate({
       select: { id: true, createdAt: true },
     })
 
-    // The report is stored; the webhook is best-effort and must not delay the
-    // answer (see the timeout note in `notifyDiscord`).
     void notifyDiscord(report.id, 'USER', report.createdAt)
     res.json({ success: true, reportId: report.id })
   } catch (error) {
@@ -78,8 +67,6 @@ router.post('/', generalLimiter, requireAuth, zodValidate({
   body: z.object({
     title: z.string().min(1).max(200),
     description: z.string().min(1).max(10_000),
-    // Info perangkat sengaja tidak lagi diterima: tidak ada gunanya bagi
-    // operator dan hanya menambah PII. Field dari klien lama dibuang oleh zod.
   })
 }), async (req, res, next) => {
   try {

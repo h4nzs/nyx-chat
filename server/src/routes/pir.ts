@@ -2,19 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/42 WP5] Proxy PIR dua server: `/api/pir/:server/manifest` dan
- * `/api/pir/:server/query`.
- *
- * Satu request hanya menyentuh **satu** server. Klien wajib memakai dua relay
- * OHTTP berbeda; menggabungkan kedua share dalam satu request akan membuat
- * relay melihat `q1 ⊕ q2 = e_i` dan indeks yang dicari langsung terbuka.
- *
- * Manifest diverifikasi tanda tangannya di sini sebelum diteruskan (pertahanan
- * berlapis). Klien tetap memverifikasi sendiri dengan kunci yang di-pin, karena
- * proxy ini juga bagian dari server yang tidak dipercaya.
- */
-
 import express, { type RequestHandler, type Router } from 'express';
 import { PIR_SUITE, parsePirManifest } from '@nyx/shared';
 import { requireAuth } from '../middleware/auth.js';
@@ -35,13 +22,9 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_QUERY_BYTES = '64kb';
 
 export interface PirRouterOptions {
-  /** Guard auth; default `requireAuth`. */
   auth?: RequestHandler;
-  /** Limiter query; default `pirQueryLimiter`. */
   limiters?: RequestHandler[];
-  /** Fetch impl (DI untuk tes). */
   fetchImpl?: typeof fetch;
-  /** Batas waktu request ke sidecar. */
   timeoutMs?: number;
 }
 
@@ -128,9 +111,6 @@ export default function createPirRouter(
       res.status(404).json({ error: 'PIR_SERVER_UNKNOWN' });
       return;
     }
-    // Tanpa `shard`: ringkasan (shardCount/epoch) supaya klien tahu berapa
-    // shard sebelum meminta manifest bertanda tangan. Shard tidak diketahui
-    // sebelum server memberi tahu — bukan parameter wajib di sini.
     const rawShard = req.query.shard;
     if (rawShard === undefined) {
       await forwardSummary(config, server, res, fetchImpl, timeoutMs);
@@ -200,8 +180,6 @@ export default function createPirRouter(
       res.status(404).json({ error: 'PIR_SERVER_UNKNOWN' });
       return;
     }
-    // Query selalu butuh shard: share yang panjangnya salah ditolak sidecar,
-    // dan menebak shard akan membocorkan/menghasilkan jawaban tak berarti.
     const shard = parseShard(req.query.shard);
     if (shard === null) {
       recordQueryResult('invalid', startedAt);

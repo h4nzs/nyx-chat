@@ -11,19 +11,6 @@ import { deleteR2File, getPresignedDownloadUrl, getPresignedUploadUrl } from '..
 import { clampBackupUrlTtl, deriveBackupObjectKey, validateBackupUpload } from '../utils/backupObject.js'
 import { BACKUP_OPS, incCounter } from '../utils/metrics.js'
 
-// [docs/30 WS-C fase 3 / docs/31 §31.6] Transport backup ber-frame ke R2.
-//
-// Kontrak privasi:
-//   - Server TIDAK PERNAH melihat kunci/konten: arsip sudah terenkripsi di
-//     klien dengan kunci turunan recovery phrase (Argon2id). Body yang di-PUT
-//     adalah `application/octet-stream` opaque.
-//   - Kunci objek diturunkan HMAC (tanpa userId) — lihat `utils/backupObject.ts`.
-//   - Tidak ada tabel DB baru: satu objek per akun (kunci deterministik →
-//     unggah berikutnya menimpa, jadi tidak ada riwayat yang menumpuk).
-//
-// Rate limit: `uploadLimiter` untuk presign (20/jam), `generalLimiter` untuk
-// unduh/hapus (operasi murah, tidak mengunggah byte).
-
 const router: Router = Router()
 
 // === 1. PRESIGNED UPLOAD ===
@@ -32,8 +19,6 @@ router.post('/presign', requireAuth, uploadLimiter, async (req, res, next) => {
     const userId = req.user?.id
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
 
-    // Gate yang sama dengan `/api/uploads/presigned`: akun sandbox tak boleh
-    // menyimpan blob di R2. Dicatat sebagai kebijakan, bukan penegakan kripto.
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { isVerified: true, subscriptionTier: true }
@@ -50,9 +35,6 @@ router.post('/presign', requireAuth, uploadLimiter, async (req, res, next) => {
     }
 
     const key = deriveBackupObjectKey(env.backupKeySecret, userId)
-    // Content-Type dikunci `application/octet-stream` (arsip terenkripsi).
-    // [AUDIT 2026-10-24] Ukuran arsip yang sudah divalidasi ikut dikunci di
-    // tanda tangan, jadi R2 menolak body yang berbeda dari yang disetujui.
     const uploadUrl = await getPresignedUploadUrl(key, 'application/octet-stream', decision.urlTtl, decision.size)
 
     incCounter(BACKUP_OPS, { op: 'presign', result: 'ok' })

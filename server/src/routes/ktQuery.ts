@@ -2,22 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.5 WS-A / docs/32 §32.8 / docs/34] Proxy `/api/keys/kt/*`.
- *
- * Klien memakai endpoint ini untuk mengambil bukti KT; verifikasi kriptografinya
- * terjadi **di klien** (WASM `keytrans-v2`). Server NYX hanya meneruskan
- * byte dari `nyx-kt-query-v2` dan tidak pernah menyentuh kunci rahasia pengguna.
- *
- * Bentuk jawaban: base64url dari protobuf mentah — `fullTreeHead` +
- * `condensed` — karena parser protobuf ada di WASM, bukan di JS.
- *
- * Degradasi terlihat: kalau `KT_QUERY_URL` kosong → 503 `KT_QUERY_DISABLED`;
- * kalau search key tidak ada di log → 404 `KT_NOT_FOUND`; kalau layanan mati →
- * 502 `KT_UNAVAILABLE`. Klien yang memutuskan jatuh ke TOFU dan menampilkannya,
- * bukan gagal senyap.
- */
-
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { generalLimiter, ktProofLimiter } from '../middleware/rateLimiter.js';
@@ -33,9 +17,7 @@ import {
 
 const router: Router = Router();
 
-/** Hash 32 byte sebagai base64url (tanpa padding), sama seperti klien mengirimnya. */
 const BASE64URL_32 = /^[A-Za-z0-9_-]{43}$/;
-/** Search key mentah base64url (mis. `distinguished` adalah 13 byte). */
 const BASE64URL_ANY = /^[A-Za-z0-9_-]{1,128}$/;
 
 function encode(bytes: Uint8Array): string {
@@ -65,7 +47,6 @@ function sendKtError(res: import('express').Response, error: unknown): void {
         res.status(404).json({ error: 'KT_NOT_FOUND', message: error.message });
         return;
       case 'MALFORMED_RESPONSE':
-        // Bukti yang tidak bisa dibaca = kegagalan layanan, bukan "tidak ada".
         res.status(502).json({ error: 'KT_UNAVAILABLE', message: error.message });
         return;
       default:
@@ -106,17 +87,6 @@ function searchInputFromQuery(query: Record<string, unknown>): {
   };
 }
 
-// === Bukti untuk satu usernameHash ===
-// POST = jalur utama dan **tanpa akun** (audit N7-01).
-//
-// Bukti log KT adalah data publik: yang dilindungi privasi adalah keterkaitan
-// "akun ini memeriksa hash itu", bukan isi bukti. Dengan tidak mensyaratkan
-// autentikasi (dan klien mengirim tanpa cookie), server tidak pernah menerima
-// pasangan akun→hash — batas yang tidak bisa dicapai dengan memindahkan hash ke
-// body saja. Penyalahgunaan dibatasi `ktProofLimiter` (store terpisah) dan
-// limiter relay; token OHTTP tetap boleh dikirim bila klien memang memakainya.
-// GET dipertahankan untuk klien lama, tetapi URL-nya membocorkan hash ke
-// log/edge dan jalur itu tetap terautentikasi (deprecated).
 router.post('/search', ktProofLimiter, async (req, res) => {
   try {
     const proof = await fetchKtProof(searchInputFromQuery((req.body ?? {}) as Record<string, unknown>));
@@ -135,7 +105,6 @@ router.get('/search', generalLimiter, requireAuth, async (req, res) => {
   }
 });
 
-// === Anchor `distinguished` (sebelum klien mengenal kontak mana pun) ===
 router.get('/distinguished', generalLimiter, requireAuth, async (req, res) => {
   try {
     const proof = await fetchKtDistinguished({
@@ -148,10 +117,6 @@ router.get('/distinguished', generalLimiter, requireAuth, async (req, res) => {
   }
 });
 
-// === Bukti monitor ===
-// Body: `{ monitorRequest: <base64url protobuf transparency.MonitorRequest> }`.
-// Klien membangun permintaan itu dari monitoring data tersimpan; jawabannya
-// dipasangkan dengan permintaan yang sama saat `verify_monitor`.
 router.post('/monitor', generalLimiter, requireAuth, async (req, res) => {
   try {
     const encoded = (req.body as { monitorRequest?: unknown } | undefined)?.monitorRequest;
@@ -169,7 +134,6 @@ router.post('/monitor', generalLimiter, requireAuth, async (req, res) => {
   }
 });
 
-// === Kunci publik log: klien membandingkan ini dengan yang diharapkan ===
 router.get('/config', generalLimiter, requireAuth, async (_req, res) => {
   if (!ktQueryConfigured()) {
     res.status(503).json({
@@ -185,9 +149,6 @@ router.get('/config', generalLimiter, requireAuth, async (_req, res) => {
   }
 });
 
-// === Tree head ringkas (`{treeSize, timestamp, root}`) untuk gossip antar-klien ===
-// Bukan bukti: root di sini hanya untuk **membandingkan** head antar-klien
-// (`docs/30` §30.5 tahap C — deteksi split-view). Verifikasi tetap dari bukti.
 router.get('/head', generalLimiter, requireAuth, async (_req, res) => {
   try {
     res.json(await fetchKtHead());

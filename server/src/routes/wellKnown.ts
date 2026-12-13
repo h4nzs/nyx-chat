@@ -5,10 +5,6 @@ import { Router, Request, Response } from "express";
 
 const router = Router();
 
-// =========================================================
-// RFC 9727 API Catalog — Automated API Discovery
-// Returns a Linkset (RFC 9264) describing available APIs
-// =========================================================
 router.get("/api-catalog", (_req: Request, res: Response) => {
   res.type("application/linkset+json").json({
     linkset: [
@@ -61,10 +57,6 @@ router.get("/api-catalog", (_req: Request, res: Response) => {
   });
 });
 
-// =========================================================
-// OAuth 2.0 / OpenID Connect Discovery (RFC 8414)
-// Describes the NYX authentication server metadata for AI agents
-// =========================================================
 router.get("/openid-configuration", (_req: Request, res: Response) => {
   res.json({
     issuer: "https://api.nyx-app.my.id",
@@ -81,17 +73,10 @@ router.get("/openid-configuration", (_req: Request, res: Response) => {
       "client_secret_post"
     ],
     subject_types_supported: ["public"],
-    // Note: jwks_uri intentionally omitted — NYX uses HMAC-signed JWTs (not JWK),
-    // and the JWT secret is never exposed. See API docs for auth details.
     service_documentation: "https://nyx-app.my.id/api-docs"
   });
 });
 
-// =========================================================
-// OAuth 2.0 Authorization Server Metadata (RFC 8414)
-// Alternative path for pure OAuth 2.0 (vs OpenID Connect)
-// Includes agent_auth block for Auth.md registration flow
-// =========================================================
 router.get("/oauth-authorization-server", (_req: Request, res: Response) => {
   res.json({
     issuer: "https://api.nyx-app.my.id",
@@ -117,10 +102,6 @@ router.get("/oauth-authorization-server", (_req: Request, res: Response) => {
   });
 });
 
-// =========================================================
-// OAuth Protected Resource Metadata (RFC 9728)
-// Describes how agents can obtain tokens for this resource
-// =========================================================
 router.get("/oauth-protected-resource", (_req: Request, res: Response) => {
   res.json({
     resource: "https://nyx-app.my.id",
@@ -139,9 +120,6 @@ router.get("/oauth-protected-resource", (_req: Request, res: Response) => {
   });
 });
 
-// =========================================================
-// MCP Server Card (SEP-1649) — Model Context Protocol Discovery
-// =========================================================
 router.get("/mcp/server-card.json", (_req: Request, res: Response) => {
   res.json({
     schemaVersion: "0.1.0",
@@ -149,11 +127,6 @@ router.get("/mcp/server-card.json", (_req: Request, res: Response) => {
       name: "NYX Chat API",
       version: "2.0.0"
     },
-    // NOTE: There is intentionally NO server-side MCP transport endpoint.
-    // WebMCP tools live CLIENT-side (web/src/main.tsx registers them via
-    // navigator.modelContext), so agents reach NYX through the browser,
-    // not through a remote MCP HTTP server. The previously advertised
-    // https://api.nyx-app.my.id/api/ai/mcp never existed as a route.
     capabilities: {
       tools: {
         enabled: true,
@@ -208,9 +181,6 @@ router.get("/mcp/server-card.json", (_req: Request, res: Response) => {
   });
 });
 
-// =========================================================
-// Agent Skills Discovery Index
-// =========================================================
 router.get("/agent-skills/index.json", (_req: Request, res: Response) => {
   res.json({
     $schema: "https://agentskills.io/schemas/index.json",

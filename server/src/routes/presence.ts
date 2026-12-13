@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Presence and typing without an account socket (docs/44 H follow-up).
- *
- * The caller proves one conversation membership with the same token/proof used
- * by send/read. Requests carry no cookie and never resolve `req.user`. All
- * events use `readerTag`; the only userId→tag map is the authenticated GET
- * response the client needs to paint names. Long polls are held open for a few
- * seconds, and may pass through OHTTP because the route carries no account
- * credential.
- */
-
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
@@ -37,11 +26,6 @@ import {
 
 const router: Router = Router();
 
-/**
- * Rate-limit bucket per membership token and epoch (docs/44 §44.16.2 rule 5).
- * Presence is long-polled, so the bucket is the real concurrency cap: one open
- * conversation polls ~15/min and the limit admits two parallel loops.
- */
 function presenceRateKey(reader: ConversationAuthContext): string {
   return `${reader.tokenHash}:${reader.tokenEpoch}`;
 }
@@ -92,8 +76,6 @@ router.post(
         return res.status(429).json({ error: 'PRESENCE_RATE_LIMIT' });
       }
 
-      // The poll itself is the heartbeat. A closed browser disappears after the
-      // 45 s lease; an explicit visibility/pagehide release removes it earlier.
       const presence = await touchPresence(conversationId, reader.readerTag);
       const events = await waitForPresenceEvent(conversationId, reader.readerTag, PRESENCE_POLL_HOLD_MS);
       if (events === null) {
@@ -101,8 +83,6 @@ router.post(
       }
       noStore(res);
       const since = (req.body as { since?: number }).since;
-      // Repeat the full roster only when it changed since the revision the
-      // caller already applied; otherwise the 4 s poll stays a keepalive.
       res.json(since === presence.rev
         ? { events, rev: presence.rev }
         : { events, rev: presence.rev, online: presence.online });
@@ -133,9 +113,6 @@ router.post(
         isTyping: req.body.isTyping === true,
         pad: PRESENCE_EVENT_PAD,
       };
-      // Remove the sharp leading edge: a relay cannot line up a keystroke with
-      // a later anonymous send to the millisecond. Presence is not a send gate,
-      // so a short delay is preferable to leaking exact activity timing.
       const jitterMs = 80 + Math.floor(Math.random() * 320);
       const timer = setTimeout(() => {
         void publishPresenceEvent(conversationId, event).catch(() => {});

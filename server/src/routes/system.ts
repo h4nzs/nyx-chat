@@ -5,10 +5,8 @@ const router = Router();
 
 router.get('/status', async (req, res) => {
   try {
-    // Ambil konfigurasi dari Redis (berupa string JSON)
     const statusData = await redisClient.get('nyx:system:status');
-    
-    // Default fallback jika belum di-set di Redis
+
     const defaultStatus = {
       maintenance: false,
       banner: {
@@ -21,7 +19,6 @@ router.get('/status', async (req, res) => {
     const status = statusData ? JSON.parse(statusData) : defaultStatus;
     res.json(status);
   } catch {
-    // Jika Redis down, biarkan aplikasi tetap jalan (jangan block user)
     res.json({ maintenance: false, banner: { active: false } });
   }
 });

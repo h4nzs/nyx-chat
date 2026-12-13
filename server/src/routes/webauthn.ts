@@ -1,10 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-//
-// WebAuthn (passkey) routes, split out of `routes/auth.ts`: register, list,
-// and login. Login issues the same session cookies as the password flow, so the
-// shared helpers are imported from `auth.ts` instead of copied.
 
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
@@ -46,11 +42,6 @@ router.get('/webauthn/register/options', requireAuth, async (req, res, next) => 
     type GenOpts = Parameters<typeof generateRegistrationOptions>[0];
     type ExcludeCredential = NonNullable<GenOpts['excludeCredentials']>[number];
 
-    // [2026-10-18] `id` MUST be a `Base64URLString`, not a Buffer. `simplewebauthn`
-    // v13 validates each id via `input.replace(...)`; a Buffer has no `.replace`,
-    // so a Buffer here throws TypeError → 500 on every account that already has
-    // an authenticator (e.g. the attestation credential from registration). That
-    // was the "internal server error" when the user pressed verify/biometric.
     const excludeCredentials = forceNew ? [] : userAuthenticators.reduce((acc: ExcludeCredential[], auth) => {
         const id = toBase64UrlCredentialId(auth.credentialID);
         if (!id) {
@@ -70,10 +61,6 @@ router.get('/webauthn/register/options', requireAuth, async (req, res, next) => 
       excludeCredentials,
       authenticatorSelection: {
         residentKey: 'preferred',
-        // `required` here too: a created credential must be able to satisfy UV,
-        // because `/webauthn/login/options` now demands `required`. If create()
-        // allowed `preferred`, it would mint credentials that can be created but
-        // not used to log in.
         userVerification: 'required',
         authenticatorAttachment: 'platform'
       }
@@ -120,12 +107,6 @@ router.post('/webauthn/register/verify', requireAuth, async (req, res, next) => 
         }
       })
 
-      // [2026-10-18] `isVerified` means "there is device proof", not "has an
-      // authenticator". A synced passkey (`credentialBackedUp=true`) can be used
-      // on another device and carries no device proof — as on the attestation
-      // path, the account must not be upgraded because of it.
-      // Device-bound + user verification (Windows Hello/TPM, security key,
-      // kredensial "this device only") tetap memenuhi kriteria.
       const deviceBound = credentialBackedUp === false && userVerified === true
 
       await prisma.user.update({
@@ -140,17 +121,6 @@ router.post('/webauthn/register/verify', requireAuth, async (req, res, next) => 
   } catch (e) { next(e) }
 })
 
-/**
- * [2026-10-18] List the credentials of the currently signed-in user.
- *
- * Used to **enroll PRF unlock on an existing credential** (e.g. the attestation
- * credential from registration) instead of creating a second passkey in
- * Google/Apple Password Manager. Without this endpoint the only option was
- * `register/options`, which always creates a new credential.
- *
- * Only public metadata is returned: credential ID, transports, device type, and
- * backup status — no public/private keys.
- */
 router.get('/webauthn/credentials', requireAuth, async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Unauthorized')
@@ -172,11 +142,6 @@ router.get('/webauthn/credentials', requireAuth, async (req, res, next) => {
 
 router.get('/webauthn/login/options', async (req, res, next) => {
   try {
-    // [2026-10-18] `required`: this assertion mints a session. With `preferred`,
-    // an authenticator that only sends user presence (a touch) could log in, so
-    // the "log in with biometrics" claim would only be enforced by PRF decryption
-    // on the client — not by the server. The client does need UV for PRF, but a
-    // session must not depend on a local step that can be skipped.
     const options = await generateAuthenticationOptions({
       rpID,
       userVerification: 'required'
@@ -213,14 +178,10 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
         counter: Number(userAuthenticator.counter),
         transports: userAuthenticator.transports ? (userAuthenticator.transports.split(',') as NonNullable<VerifyOpts['credential']>['transports']) : undefined
       },
-      // [2026-10-18] UV required: a session must not be born from a presence-only
-      // assertion (see the comment in /webauthn/login/options).
       requireUserVerification: true
     } as VerifyOpts)
 
     if (verification.verified) {
-      // Challenge sekali pakai: cookie dibersihkan setelah verifikasi sukses
-      // so the next assertion cannot reuse the same challenge.
       res.clearCookie('webauthn_challenge');
       const { authenticationInfo } = verification
 
@@ -258,7 +219,6 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
 
       if (latestDevice) {
          if (latestDevice.fingerprint && fingerprint && latestDevice.fingerprint !== fingerprint) {
-             // [docs/28 Tier 1.5] the column stores a TAG → compare the tagged value.
              if (latestDevice.installationTag && installationId && latestDevice.installationTag === deviceInstallationTag(installationId)) {
                  await prisma.device.update({
                      where: { id: latestDevice.id },
@@ -281,8 +241,6 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
       }
 
       if (!activeDeviceId) {
-          // Force recovery flow by not sending tokens or keys.
-          // The client will see a 200 OK without keys and throw IDENTITY_RECOVERY_REQUIRED.
       } else {
           encryptedPrivKeyStr = latestDevice?.encryptedPrivateKey
             ? Buffer.from(latestDevice.encryptedPrivateKey).toString('utf8')

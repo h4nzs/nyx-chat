@@ -11,10 +11,8 @@ import { atRestStatus, openAtRest } from '../utils/atRestSecrets.js';
 
 const router = Router();
 
-// 1. System Status
 router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
   try {
-    // VPS METRICS
     const totalMem = os.totalmem();
     const freeMem = os.freemem();
     const usedMem = totalMem - freeMem;
@@ -24,7 +22,6 @@ router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
       cpuLoad: os.loadavg(),
     };
 
-    // DATABASE METRICS
     const db = {
       totalUsers: await prisma.user.count(),
       totalMessages: await prisma.message.count(),
@@ -32,12 +29,9 @@ router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
       activeGroups: await prisma.conversation.count({ where: { groupState: { isNot: null } } }),
     };
 
-    // STORAGE METRICS (R2)
     let totalFiles = 0;
     let totalSize = 0;
     try {
-        // [AUDIT] ListObjectsV2 hanya mengembalikan 1000 key per halaman; helper
-        // ini memaginasi penuh sehingga angka bucket besar tidak berhenti di 1000.
         const objects = await listR2Objects('');
         totalFiles = objects.length;
         totalSize = objects.reduce((sum, item) => sum + (item.size ?? 0), 0);
@@ -50,10 +44,6 @@ router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
       totalSizeMB: (totalSize / 1024 / 1024).toFixed(2) + ' MB'
     };
 
-    // [docs/37 §37.4 P6] Status custody at-rest: kunci mana yang aktif, berapa
-    // kunci di ring, dan dari mana materinya dibaca. TIDAK memuat nilai kunci —
-    // yang dibutuhkan operator hanyalah "apakah rotasi sudah aktif". Key ring
-    // yang rusak dilaporkan sebagai error, bukan disembunyikan sebagai legacy.
     let atRest: Record<string, unknown>;
     try {
       atRest = { ok: true, ...atRestStatus() };
@@ -68,7 +58,6 @@ router.get('/system-status', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// 1.5 Get Banned Users List
 router.get('/banned-users', requireAuth, requireAdmin, async (req, res) => {
   try {
     const bannedUsers = await prisma.user.findMany({
@@ -87,9 +76,6 @@ router.get('/banned-users', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// 1.6 Operator report console — satu-satunya tempat identitas laporan dibuka.
-// Discord hanya menerima reportId opaque; detail (termasuk pelapor/terlapor)
-// hidup ter-seal di DB dan dibuka di sini untuk role admin.
 router.get('/reports', requireAuth, requireAdmin, async (req, res) => {
   try {
     const parsed = Number(req.query.limit);
@@ -114,12 +100,9 @@ router.get('/reports', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// 2. Ban User
 router.post('/ban', requireAuth, requireAdmin, async (req, res) => {
   const { userId, reason } = req.body;
   if (!userId) return res.status(400).json({ error: 'User ID required' });
-  // [docs/43 §43.16.4 R3] Hanya kode enum yang disimpan/dikirim — kalimat bebas
-  // dari dashboard tidak pernah masuk DB maupun payload socket.
   const banReason = toBanReason(reason);
 
   try {
@@ -128,10 +111,8 @@ router.post('/ban', requireAuth, requireAdmin, async (req, res) => {
         data: { bannedAt: new Date(), banReason }
     });
 
-    // Invalidate ban cache agar middleware requireAuth segera melihat ban baru
     await redisClient.del(`ban_status:${userId}`).catch((e: unknown) => console.warn('[Admin] Failed to invalidate ban cache:', e));
 
-    // KICK USER DARI WEBTRANSPORT
     try {
       await emitEventToUser(userId, 'auth:banned', { reason: banReason });
       await sendJsonToUser(userId, TransportOpCode.KICK, { reason: banReason });
@@ -145,7 +126,6 @@ router.post('/ban', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// 3. Unban User
 router.post('/unban', requireAuth, requireAdmin, async (req, res) => {
   const { userId } = req.body;
   if (!userId) return res.status(400).json({ error: 'User ID required' });
@@ -155,7 +135,6 @@ router.post('/unban', requireAuth, requireAdmin, async (req, res) => {
         where: { id: userId },
         data: { bannedAt: null, banReason: null }
     });
-    // Invalidate ban cache agar middleware requireAuth segera melihat unban
     await redisClient.del(`ban_status:${userId}`).catch((e: unknown) => console.warn('[Admin] Failed to invalidate ban cache:', e));
     res.json({ message: 'User unbanned successfully' });
   } catch (_e) {
