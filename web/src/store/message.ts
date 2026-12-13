@@ -8,14 +8,10 @@ const uuidv4 = () => crypto.randomUUID();
 import {api, ApiError} from "@lib/api"; 
 import { conversationFetch, fetchConversationMetadata } from "@lib/conversationAuth";
 import {transportClient, emitGroupKeyDistribution} from '@lib/transportClient';
-// [docs/35 Fase 3] Jitter/batching kirim pada mode Maximum (client-local).
 import { applyMaximumSendDelay } from '@lib/sendTiming';
-// [docs/44 A] Receipts are encrypted batches; arrival = DELIVERED, never READ.
 import { sendDeliveryReceipts } from '@lib/deliveryReceipts';
-// [docs/44 M] The client declares persistence so the server can drop ciphertext.
 import { markPayloadHistoryComplete, markPayloadHistoryIncomplete, notePayloadAcked } from '@lib/payloadAck';
 import { captureAndLog } from '@utils/feedback';
-// [2026-10-27] Kode error 4xx dari server tidak boleh tampil mentah.
 import { apiErrorTranslator, formatApiErrorCode, formatApiErrorOr } from '@lib/apiErrorText';
 import { reportSandboxLimit } from '@lib/sandboxLimitNotice';
 import { 
@@ -24,8 +20,6 @@ import {
   ensureGroupSession,
   getPseudonymMap,
   resolvePseudonymToUserId,
-  // [docs/28 Tier 4] hydrate pseudonym agar senderPseudonym tidak kosong
-  // (dulu kosong → server menyimpan userId asli di Message.senderId).
   ensureMyPseudonym,
 } from "@utils/crypto";
 import toast from "react-hot-toast";
@@ -35,32 +29,19 @@ import type { User, Message, MessageReceipt, Participant } from '@nyx/shared';
 import useDynamicIslandStore, { UploadActivity } from './dynamicIsland';
 import { useConversationStore } from "./conversation";
 import { addToQueue, getQueueItems, removeFromQueue, updateQueueAttempt } from "@lib/offlineQueueDb";
-
 import { useKeychainStore } from "./keychain";
-
 import { shadowVault, saveStoryKey } from "../lib/shadowVaultDb";
-
 import { useProfileStore, type DecryptedProfile } from './profile';
-
-// Pipeline dekripsi & evaluasi control message (diekstrak ke lib/messagePipeline)
 import { decryptMessageObject, evaluateControlMessage, createRepliedToForStoryReply } from '../lib/messagePipeline';
 export { decryptMessageObject } from '../lib/messagePipeline';
-
 import { isPlainObject } from '@utils/typeGuards';
 import { generateTempId as generateTempIdSafe } from '@utils/tempId';
 import { compareMessagesByOrder, olderPageCursor } from '@utils/messageOrder';
-// [docs/44] Pure parse/assemble helpers live outside the store.
 import { parseReaction, parseEdit, parseSilent, processMessagesAndReactions } from '@lib/messageParsing';
 import { coverTargetAllowed } from '@lib/coverTraffic';
 import { isEphemeralReceipts, scheduleEphemeralReceipt, RECEIPT_JITTER_MAX_MS, getDeliveryTokenMap } from '@lib/groupPseudonyms';
 import i18n from '../i18n';
 
-/**
- * [T3b TOKEN-FIRST] Peta target-userId → delivery token dari encrypted
- * metadata v2. Dipiggyback ke SETIAP pesan grup: server mendaftarkan row
- * keanggotaan (token-keyed, userId routing-only) untuk target yang belum
- * punya. undefined (metadata v1) → server tidak membuat row baru.
- */
 /**
  * [docs/44 H] Normal UI sends go through the conversation token, never the
  * account-authenticated socket. The callback shape stays the same so the
@@ -83,7 +64,6 @@ function sendConversationMessage(
   }).then((msg) => callback(null, {
     ok: true,
     msg,
-    // [docs/44 §44.23 N4] The send reached nobody new (held request or block).
     held: (msg as RawServerMessage & { held?: boolean }).held === true,
   })).catch((error: unknown) => {
     if (error instanceof ApiError) {
@@ -101,30 +81,16 @@ function buildTargetDeliveryTokens(conv: { isGroup?: boolean }): Record<string, 
 
 const incomingMessageLocks = new Map<string, Promise<void>>();
 
-// [ROBUSTNESS] Guard re-entrancy untuk processOfflineQueue. Tanpa ini, dua
-// pemanggil yang overlap (reconnect cepat, caller baru di masa depan) bisa
-// memproses item queue yang SAMA → pesan terkirim dobel. Pemanggil kedua saat
-// drain berjalan hanya menandai rerun; loop aktif meng-drain ulang setelah
-// selesai, sehingga item yang baru masuk tetap terkirim.
 let offlineQueueBusy = false;
 let offlineQueueRerunNeeded = false;
 function enrichMessagesWithSenderProfile(conversationId: string, messages: Message[]): Message[] {
     const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
     if (!conv) return messages;
-    // [T1] Metadata v2 membawa peta pseudonym→userId. Resolusi dilakukan SEKALI
-    // di sini: sisa pipeline (profil, receipts UI, dsb.) tetap bekerja dengan
-    // userId seperti biasa. Pseudonym asli TETAP di field senderId pesan yang
-    // tersimpan/diteruskan server — hanya tampilan yang di-resolve.
     const pseudoMap = getPseudonymMap(conversationId);
     const resolveSender = (senderId: string): string =>
       (pseudoMap && pseudoMap[senderId]) ? pseudoMap[senderId] : senderId;
-    // [P2 NORMALISASI] getParticipantUserId (dulu 'userId' in p ? userId||id : id —
-    // cabangnya menyimpang dari rantai legacy, kini SATU rantai || penuh).
     const participantsMap = new Map(conv.participants.map(p => [getParticipantUserId(p), p]));
     const cachedProfiles = useProfileStore.getState().profiles;
-    
-    // O(profiles) sekali: petakan profile cache by userId (format key: `<userId>_<hash32>`).
-    // Sebelumnya: Object.keys().find() per pesan → O(messages × profiles).
     const profilesByUser = new Map<string, DecryptedProfile>();
     for (const [key, profile] of Object.entries(cachedProfiles)) {
       const idPart = (key.length > 33 && key[key.length - 33] === '_') ? key.slice(0, key.length - 33) : key;
@@ -145,10 +111,7 @@ function enrichMessagesWithSenderProfile(conversationId: string, messages: Messa
         if (resolvedName && resolvedName !== 'Unknown' && resolvedName !== 'Encrypted User') {
             return {
                 ...m,
-                sender: { 
-                    // [UI AUDIT 2026-10-05] sender.id = userId KANONIK (resolved
-                    // dari pseudonym) — bukan senderId wire yang berbentuk
-                    // pseudonym di grup v2. Profil/hooks keyed by real userId.
+                sender: {
                     id: asUserId(resolvedUserId), 
                     name: resolvedName, 
                     username: resolvedUsername, 
@@ -207,18 +170,11 @@ function reconstructDirectParticipants(conversationId: string, messages: Message
   });
 }
 
-
-
 type State = {
   messages: Record<string, Message[]>;
   pendingDecryptions: Message[];
   isFetchingMore: Record<string, boolean>;
   hasMore: Record<string, boolean>;
-  // [PAGINATION] Ada lagi pesan di SERVER yang belum ter-fetch (cursor belum
-  // habis). Berbeda dengan hasMore yang murni status vault lokal — serverHasMore
-  // memicu fallback fetch server di loadPreviousMessages ketika vault lokal
-  // sudah habis tapi riwayat server masih panjang (user offline lama di grup
-  // aktif yang window 250 pertamanya tidak cukup).
   serverHasMore: Record<string, boolean>;
   hasLoadedHistory: Record<string, boolean>;
   // [docs/44 §44.23 N4] A 1:1 first contact is held until accepted. PENDING or
@@ -251,11 +207,6 @@ type Actions = {
   applyReceivedReceipts: (conversationId: string, messageIds: string[], receipt: MessageReceipt) => void;
   /** [docs/44 A] I acknowledged these messages; stops a repeated READ batch. */
   markMessagesReadByMe: (conversationId: string, messageIds: string[]) => void;
-  /**
-   * `preserveVault`: jangan hapus pesan di ShadowVault maupun state kripto
-   * (kunci grup per era). Dipakai saat anggota dikeluarkan dari grup — riwayat
-   * harus tetap terbaca bila di-add kembali.
-   */
   clearMessagesForConversation: (conversationId: string, opts?: { preserveVault?: boolean }) => void;
   retrySendMessage: (message: Message) => void;
   addSystemMessage: (conversationId: string, content: string) => Promise<void>;
@@ -267,27 +218,14 @@ type Actions = {
   resolveMessageRequest: (conversationId: string, status: 'ACCEPTED' | 'DECLINED') => void;
   resendPendingMessages: () => void;
   sendMessage: (conversationId: string, data: Partial<Message>, tempId?: number, isSilent?: boolean) => Promise<void>;
-  /** [T4] Kirim satu cover message (26.10) — dipanggil scheduler Poisson. */
   sendCoverTraffic: (conversationId: string) => Promise<void>;
   toggleMessageSelection: (id: string) => void;
   clearMessageSelection: () => void;
   repairSecureSession: (conversationId: string, isGroup: boolean, isAuto?: boolean) => Promise<void>;
 };
 
-// [Temuan #3] Generator tempId dipindah ke util bersama — skema packing bit
-// (epoch-detik | counter per-tab | boot-random) tahan collision antar-tab.
-// Kontrak retry-dengan-tempId-sama untuk dedupe server tidak berubah.
 const generateTempId = () => generateTempIdSafe();
 
-/**
- * [BUGFIX 2026-10-18] Tulis keadaan reaksi terbaru ke ShadowVault.
- *
- * Reaksi dulu hanya hidup di store: vault tidak punya kolomnya, sehingga
- * `loadMessagesForConversation` (langkah 1: baca vault → replace store) dan
- * reload menghapus reaksi dari UI. Dipakai oleh SEMUA mutasi reaksi lokal:
- * optimistik saat kirim, penggantian id temp oleh id server, echo socket, dan
- * rollback saat kirim gagal — jadi vault selalu memegang keadaan akhirnya.
- */
 function persistReactionsToVault(message: Message): void {
   shadowVault.upsertMessages([message]).catch(captureAndLog);
 }
@@ -303,7 +241,6 @@ const initialState: State = {
   selectedMessageIds: [],
 };
 
-// ✅ FIX: Use composite key `${conversationId}:${messageId}` to prevent race overwrites
 // [docs/44 A] A batch can arrive before the optimistic row gets its real id.
 const pendingReceipts: Record<string, MessageReceipt> = {};
 
@@ -315,16 +252,6 @@ function higherReceipt(current: Message['receipt'], next: MessageReceipt): Messa
   return RECEIPT_RANK[next] > RECEIPT_RANK[current] ? next : current;
 }
 
-/**
- * [docs/44 A + §44.13 item 3] Apply one aggregate receipt to a message list.
- *
- * `onlyMine` = the receipt came from another member: it may only move messages
- * I sent, because `receipt` on a received message means "I acknowledged it".
- * Without that rule a member would inherit another member's read state from a
- * batch it can open with the shared group key.
- *
- * Returns the new list and the rows to persist, or null when nothing changed.
- */
 export function applyReceiptToMessages(
   messages: Message[] | undefined,
   options: {
@@ -362,17 +289,6 @@ function persistReceiptRows(changed: Message[]): void {
     .catch(captureAndLog);
 }
 
-/**
- * Hapus pesan + blob lampirannya di server: satu jalur untuk hapus tunggal
- * (`MessageItem`) dan hapus massal (`removeMessages`).
- *
- * Dulu blok ini disalin di dua tempat, jadi setiap perubahan protokol
- * (`r2Key`/`r2KeyToken`/`X-Delete-Token`) harus dikerjakan dua kali — dan
- * bug `apiUploads`/`file` muncul justru karena satu salinan tertinggal.
- *
- * `attachmentOnly`: hapus dari bubble hanya mengirim permintaan bila pesan
- * memang punya lampiran (jalur tanpa lampiran sudah ditangani `message:unsend`).
- */
 export async function deleteMessageOnServer(
   message: Message,
   options: { attachmentOnly?: boolean } = {},
@@ -431,8 +347,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
   repairSecureSession: async (conversationId, isGroup, isAuto = false) => {
     try {
-      // ✅ FIX: Karena semua chat (1-on-1 maupun grup) kini menggunakan Sender Key Fan-Out,
-      // kita perbaiki sesinya dengan cara yang sama. Tidak ada lagi X3DH GHOST_SYNC.
       const { forceRotateGroupSenderKey, rotateGroupKey } = await import('@utils/crypto');
       await forceRotateGroupSenderKey(conversationId);
       await rotateGroupKey(conversationId, 'periodic_rotation');
@@ -515,17 +429,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }, timestamp);
   },
 
-  // [T4] Cover traffic (doc 26.10) — pesan pengisi via pipeline sendMessage
-  // PENUH (metadata bit-for-bit sama: tempId, deleteSecret, TTL distribusi
-  // identik, 8KB padding, senderPseudonym). Hanya payload terenkripsi yang
-  // beda: { type: 'COVER', ts }. Penerima drop setelah dekripsi.
-  // [26.10.5 Q5] Burner default Maximum: cover dikirim juga ke burner (1:1,
-  // prefix burner_) tanpa opt-in eksplisit — jalur burner sendMessage sudah
-  // menangani isSilent (tanpa bubble optimistik) di atas.
   sendCoverTraffic: async (conversationId) => {
-    // [docs/35 Fase 3] 1:1 opt-in: DM yang sudah punya riwayat boleh mengirim
-    // cover. Tanpa riwayat (`lastMessage` null) cover akan memulai handshake /
-    // percakapan baru di server — metadata baru, bukan yang disembunyikan.
     const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
     if (!coverTargetAllowed({
       conversationId: String(conversationId),
@@ -538,7 +442,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         isSilent: true,
       }, undefined, true);
     } catch (e) {
-      // Cover gagal = tidak masalah; jangan sampai mengganggu UX real.
       console.debug('[T4] Cover send failed (ignored):', e);
     }
   },
@@ -635,7 +538,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             await useConversationStore.getState().updateConversation(conversationId, { participants: reconstructedParticipants });
             conversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);
         } else {
-            // Fallback: try to fetch encryptedMetadata from server and decrypt to get participants
             try {
                 const serverConv: any = await fetchConversationMetadata(conversationId);
                 if (serverConv?.encryptedMetadata) {
@@ -656,7 +558,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
     const forceRotate = conversation.requiresKeyRotation === true;
 
-    // ✅ FASE 3: Distribusi Sender Key (hanya untuk grup, SPQR 1-1 pakai DR langsung)
     if (conversation.isGroup) {
       try {
         const distributionKeys = await ensureGroupSession(conversationId, conversation.participants, forceRotate);
@@ -689,27 +590,16 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const isGhostSync = silentPayload?.type === 'GHOST_SYNC';
     const isUnsend = silentPayload?.type === 'UNSEND';
     const isReactionRemove = silentPayload?.type === 'reaction_remove';
-    // [T4] Cover traffic: silent penuh — tanpa bubble optimistik, tanpa push.
     const isCover = silentPayload?.type === 'COVER';
     const isSystemKeyRequest = silentPayload?.type === 'SYSTEM_KEY_REQUEST' || (typeof data.content === 'string' && data.content.includes('SYSTEM_KEY_REQUEST')) || (typeof data.content === 'string' && data.content.includes('GROUP_KEY_DISTRIBUTION'));
     const shouldBeSilent = isSilent || data.isSilent || isCallInit || isGhostSync || isUnsend || isReactionRemove || isEditPayload || isReactionPayload || isSystemKeyRequest || isCover;
 
-    // [T4] Kirim nyata tercatat untuk backoff scheduler cover (cover yield ke real).
-    // Jalur burner kembali lebih awal sebelum titik ini — burner tidak masuk
-    // bucket chat_message yang sama, tidak dihitung sebagai real send.
     if (!isCover && !conversationId.startsWith('burner_')) {
-        // Percakapan ikut dicatat supaya λ cover bisa adaptif (docs/35 Fase 3):
-        // percakapan ramai mendapat denyut cover lebih rapat, tanpa koordinasi.
         import('@lib/coverTraffic')
           .then(m => m.notifyRealSend(Date.now(), String(conversationId)))
           .catch(() => {});
     }
 
-    // [docs/29 §7.2] HARD GATE: kunci identitas peer 1:1 berubah dan belum
-    // diterima user → pesan USER ditahan (pesan kontrol/silent tetap lewat
-    // supaya receipt & sinkronisasi tidak macet). Perubahan kunci tanpa
-    // konfirmasi adalah sinyal MITM terarah; dulu ini hanya jadi bubble
-    // peringatan sementara pengiriman tetap jalan ke kunci penyerang.
     if (!shouldBeSilent && !conversation.isGroup) {
       try {
         const { hasPendingIdentityChangeForConversation } = await import('@lib/peerIdentityTrust');
@@ -719,19 +609,15 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             'Kunci keamanan kontak ini berubah. Verifikasi di Info Kontak sebelum mengirim pesan.'
           );
           toast.error(blockedText, { icon: '🛡️', duration: 8000 });
-          // Jalur unggah media menaruh bubble optimistik lebih dulu — tandai gagal
-          // supaya tidak menggantung 'SENDING' selamanya.
+
           get().updateMessage(conversationId, `temp_${actualTempId}`, { error: true, status: 'FAILED' } as Partial<Message>);
           return;
         }
       } catch (e) {
-        // Fail-open: kegagalan membaca pin tidak boleh memblokir pesan sah.
         console.warn('[Security] Gagal memeriksa pin identitas (gate dilewati):', e);
       }
     }
 
-    // [BUGFIX 2026-10-18] Penanda auto-delete (pengirim memilih timer di
-    // messageInput → `expiresAt` terisi). Dipakai bubble optimistik + ciphertext.
     const isAutoDeleteRequested = !!data.expiresAt;
 
     if (!shouldBeSilent) {
@@ -751,14 +637,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             sender: user,
             senderId: asUserId(user.id),
             createdAt: new Date().toISOString(),
-            // [docs/28 Tier 2 — B2] waktu kirim presisi bubble sendiri. Server
-            // hanya menyimpan createdAt kasar (bucket 15 mnt); sentAt ini yang
-            // dipakai tampilan & ikut dikirim di dalam ciphertext.
             sentAt: Date.now(),
             conversationId: asConversationId(conversationId),
             reactions: [],
-            // [BUGFIX 2026-10-18] Timer di bubble sendiri langsung benar (tanpa
-            // menunggu echo server) hanya bila pengirim memang menyalakan timer.
             autoDelete: isAutoDeleteRequested ? true : undefined,
             status: 'SENDING',
             repliedTo: data.repliedTo,
@@ -811,14 +692,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
     }
 
-    // [docs/35 Fase 3] Mode Maximum: jeda acak 200–800 ms (jendela batching)
-    // SEBELUM enkripsi/kirim, setelah bubble optimistik tampil. Pesan yang jatuh
-    // di jendela sama dilepas bersama dalam urutan asli, jadi burst ketukan tidak
-    // membentuk sidik jari timing. Silent (receipt/sinkronisasi kunci) dilewati.
     await applyMaximumSendDelay(String(conversationId), { silent: shouldBeSilent });
 
-    // [BUG-FIX H1] Watchdog untuk menjamin bubble optimistik mencapai status
-    // terminal (FAILED) bila callback emit transport tidak pernah fire.
     let sendWatchdog: ReturnType<typeof setTimeout> | undefined;
     const clearSendWatchdog = () => {
       if (sendWatchdog) {
@@ -842,18 +717,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
             const myUser = useAuthStore.getState().user;
             const myEncryptedProfile = myUser?.encryptedProfile;
-            // [docs/28 Tier 2 — B2] Waktu kirim PRESISI hanya boleh hidup di dalam
-            // ciphertext — server menyimpan `createdAt` kasar. `sentAt` dibuang lagi
-            // oleh captureSentAt() saat dekripsi dan TIDAK pernah sampai server.
-            // Ambil dari bubble optimistik (jalur unggah file/voice membuat bubble
-            // lebih dulu) supaya waktu di layar == waktu di ciphertext; fallback now.
             const pendingBubble = get().messages[conversationId]?.find(m => String(m.tempId) === String(actualTempId));
             const sentAt = typeof pendingBubble?.sentAt === 'number' ? pendingBubble.sentAt : Date.now();
-            // [BUGFIX 2026-10-18] Auto-delete = pengirim MEMILIH timer; satu-satunya
-            // sumber kebenarannya adalah `expiresAt` yang diisi messageInput store
-            // (TTL server 14 hari selalu ada di `expiresAt` wire, jadi tidak bisa
-            // dipakai sebagai penanda). Penanda ini ikut di dalam ciphertext supaya
-            // penerima tahu pesan ini memang menghapus diri.
             const isAutoDelete = isAutoDeleteRequested;
 
             if (parsedObj && typeof parsedObj === 'object') {
@@ -863,18 +728,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 if (isAutoDelete) parsedObj.autoDelete = true;
                 contentToEncrypt = JSON.stringify(parsedObj);
             } else if (profileKey || isAutoDelete) {
-                // Teks polos tanpa profileKey: hanya dibungkus bila ada sesuatu
-                // yang harus dibawa (profil / penanda auto-delete) — jalur baca
-                // (`stripProfileKey`) sudah menangani envelope
-                // `{text, sentAt, autoDelete}` dan mengembalikannya sebagai teks.
                 const obj: Record<string, unknown> = { text: contentToEncrypt, sentAt };
                 if (profileKey) obj.profileKey = profileKey;
                 if (myEncryptedProfile) obj.encryptedProfile = myEncryptedProfile;
                 if (isAutoDelete) obj.autoDelete = true;
                 contentToEncrypt = JSON.stringify(obj);
             }
-            // Tanpa profileKey & tanpa timer → biarkan apa adanya; tampilan memakai
-            // fallback `createdAt` server.
         } catch (e) {
             console.error("Failed to inject profile key", e);
         }
@@ -962,9 +821,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
             // Encrypt for each recipient using Web Worker
             type PublicKeyInput = string | Uint8Array | { type: 'Buffer'; data: number[] } | ArrayBufferView;
-            // [PQ-only] Perangkat hanya membawa identitas X-Wing; tidak ada
-            // kunci klasik lagi. `pqPublicKey` opsional hanya karena payload
-            // participant lama bisa belum membawa daftar perangkat lengkap.
             type DeviceData = { id: string, pqPublicKey?: PublicKeyInput | null };
             type ParticipantData = { 
                 id: string, 
@@ -999,20 +855,15 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 }
             };
 
-            // Kumpulkan semua (deviceId → kunci PQ bytes) dulu, lalu seal
-            // PARALEL via Promise.all — sebelumnya sequential per device.
             const sealTargets: { deviceId: string; pqBytes: Uint8Array }[] = [];
 
             for (const p of conversation.participants as ParticipantData[]) {
-               // [P2 NORMALISASI] (dulu p.userId||p.id).
                const targetUserId = getParticipantUserId(p);
                const userObj = p.user || p;
 
                if (targetUserId !== user.id) {
                    const targetDevices = userObj.devices || [];
                    for (const device of targetDevices) {
-                       // Kunci per-device diutamakan; `userObj.pqPublicKey` adalah
-                       // identitas perangkat utama dari serializer lama.
                        const targetPqPublicKey = device.pqPublicKey || userObj.pqPublicKey;
                        if (!targetPqPublicKey) continue;
                        try {
@@ -1028,9 +879,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
             await Promise.all(sealTargets.map(async ({ deviceId, pqBytes }) => {
                 try {
-                    // [PQ-only] Push payload wajib sealed box v2 (X-Wing).
-                    // Perangkat tanpa kunci PQ tidak masuk sealTargets; tidak ada
-                    // lagi fallback `crypto_box_seal`.
                     const sealed = await sealForDevice(pushDataBytes, pqBytes);
                     pushPayloads[deviceId] = sodium.to_base64(sealed, sodium.base64_variants.URLSAFE_NO_PADDING);
                 } catch (e) {
@@ -1075,20 +923,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           .map(getParticipantUserId)
           .filter((id) => id !== myUserId),
         deleteSecret,
-        // [T1] Grup metadata v2: pseudonym pengirim (server simpan verbatim).
-        // [docs/28 Tier 4] `ensureMyPseudonym` menghidrasi peta dari metadata
-        // bila store belum punya — tanpa itu server jatuh ke fallback userId.
         senderPseudonym: conversation.isGroup ? await ensureMyPseudonym(conversationId) : undefined,
-        // [T3b TOKEN-FIRST] Piggyback token target — server mendaftarkan row
-        // keanggotaan (token-keyed) untuk penerima yang belum punya. Peta di
-        // sini keyed by userId server-side (routing), token datang dari
-        // encrypted metadata (server tidak bisa men-generate sendiri).
         targetDeliveryTokens: conversation.isGroup ? buildTargetDeliveryTokens(conversation) : undefined
       };
 
-      // [BUG-FIX H1] Sabuk-dan-gesper: jika callback emit transport tidak pernah
-      // fired (mis. transport mati di tengah pengiriman), paksa bubble optimistik
-      // menuju status terminal FAILED agar tidak menggantung di 'SENDING' selamanya.
       sendWatchdog = setTimeout(() => {
         if (!isReactionPayload && !shouldBeSilent) {
           const pending = get().messages[conversationId]?.find(
@@ -1122,8 +960,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
 
           if (res.ok && res.msg) {
-              
-            // 1. Pindah Kunci Dekripsi Segera
+
             const msgId = res.msg.id;
             import('@utils/crypto').then(async ({ retrieveMessageKeySecurely, storeMessageKeySecurely, deleteMessageKeySecurely }) => {
                 const mk = await retrieveMessageKeySecurely(`temp_${actualTempId}`);
@@ -1133,7 +970,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 }
             }).catch(captureAndLog);
 
-            // 2. Tangani Reaksi (Tanpa Gelembung Chat)
             if (isReactionPayload) {
                 const reactionData = parseReaction(data.content);
                 if (reactionData) {
@@ -1145,15 +981,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                         isMessage: true
                     });
                 }
-                return; // KELUAR DI SINI (Jangan buat bubble chat)
+                return;
             }
-
-            // 3. Tangani Pesan Siluman (Edit/Unsend/Story/Call)
             if (shouldBeSilent) {
-                return; // KELUAR DI SINI (Jangan buat bubble chat agar JSON mentah tidak bocor)
+                return;
             }
-
-            // 4. Proses Pesan Chat Normal
             const tempIdStr = `temp_${actualTempId}`;
             const existingMsg = get().messages[conversationId]?.find(m => 
                  m.id === tempIdStr || m.tempId === actualTempId
@@ -1172,18 +1004,15 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             } catch {}
 
             let finalContent = existingMsg !== undefined ? existingMsg.content : res.msg!.content;
-            
-            // Sealed Sender: pastikan senderId pesan kita sendiri tidak kosong
+
             if (!res.msg!.senderId && existingMsg?.senderId) {
                 res.msg!.senderId = existingMsg.senderId;
             }
 
-            // Jaring pengaman: Dekripsi Diri Sendiri
             if (finalContent && typeof finalContent === 'string' && finalContent.trim().startsWith('{') && finalContent.includes('"ciphertext"')) {
                  finalContent = "🔒 You sent this message (Encrypted)";
                  import('@utils/crypto').then(async ({ retrieveMessageKeySecurely }) => {
                      try {
-                         // Kita ambil dari msgId karena kunci sudah dipindah di langkah 1
                          const mk = await retrieveMessageKeySecurely(msgId);
                          if (mk) {
                              const { worker_crypto_secretbox_xchacha20poly1305_open_easy } = await import('@lib/crypto-worker-proxy');
@@ -1215,8 +1044,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 content: finalContent,
                 repliedTo: existingMsg?.repliedTo,
                 isBlindAttachment: existingMsg?.isBlindAttachment,
-                // [docs/28 Tier 2 — B2] jangan hilangkan waktu presisi bubble sendiri
-                // (balikan server tidak memuat sentAt; ia hidup di ciphertext).
                 sentAt: existingMsg?.sentAt,
                 fileUrl: realFileUrl,
                 fileKey: realFileKey,
@@ -1226,11 +1053,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 duration: existingMsg?.duration,
                 status: 'SENT' as const
             };
-            
-            // Ubah bubble optimistik menjadi bubble permanen
+
             get().replaceOptimisticMessage(conversationId, actualTempId, updatedMsg);
-            // The message is stored but nobody new received it: say so instead
-            // of showing a normal "sent" bubble.
+            // The message is stored but nobody new received it: say so instead of showing a normal "sent" bubble.
             if (res.held && !shouldBeSilent) {
               toast(i18n.t('chat:status.message_held', 'Waiting for the recipient to accept this chat.'));
             }
@@ -1238,12 +1063,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           } else if (!res.ok) {
               if (!isReactionPayload && !shouldBeSilent) {
                   get().updateMessage(conversationId, `temp_${actualTempId}`, { error: true, status: 'FAILED' });
-                  // [2026-10-27] `res.error` adalah kode mesin (bisa ber-prefix
-                  // ": kalimat"). Dulu string itu ditampilkan mentah — pengguna
-                  // melihat `SANDBOX_LIMIT_REACHED: …` tanpa tahu harus apa.
-                  // Batas sandbox adalah KEADAAN (bertahan sampai verifikasi),
-                  // jadi yang tampil adalah banner dengan CTA; toast hanya umpan
-                  // balik langsung untuk kegagalan lain.
                   if (reportSandboxLimit(res.error)) {
                       toast.error(i18n.t('errors:api_unverified_limited', 'Unverified accounts are limited. Verify your account to unlock this.'));
                   } else if (res.error) {
@@ -1274,7 +1093,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   processOfflineQueue: async () => {
-    // [ROBUSTNESS] Satu loop drain pada satu waktu (lihat komentar di atas).
     if (offlineQueueBusy) {
       offlineQueueRerunNeeded = true;
       return;
@@ -1287,8 +1105,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const socket = transportClient;
     if (!socket?.connected) return;
 
-    // BATCH: tandai semua item queue sebagai SENDING dalam 1 set() + 1 vault write
-    // (sebelumnya: updateMessage per item → N set + N persist).
     const sendingBatch: Message[] = [];
     for (const item of queue) {
       const existing = get().messages[item.conversationId]?.find(m => m.id === `temp_${item.tempId}`);
@@ -1317,20 +1133,15 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         continue;
       }
 
-      // PENGATURAN PAYLOAD DENGAN FALLBACK AMAN
-      // queue item 'data' is basically the original payload mixed into a Message object
       const payloadData = data as Partial<Message> & { 
           sessionId?: string; 
           pushPayloads?: Record<string, string> 
       };
 
-      // [OPAQUE MAILBOX FIX] Populate targetRecipients for ALL conversations
-      // so offline-queued messages get forwarded to the right participants.
       let targetRecipients: string[] | undefined;
       const myUserId = useAuthStore.getState().user?.id;
       const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
       if (conv?.participants && conv.participants.length > 0) {
-          // [P2 NORMALIZATION] (was p.userId||p.id). Self is not relayed.
           targetRecipients = conv.participants
             .map(getParticipantUserId)
             .filter((id) => id !== myUserId);
@@ -1353,12 +1164,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           repliedToId: payloadData.repliedToId ?? undefined,
           isViewOnce: payloadData.isViewOnce ?? false,
           targetRecipients,
-          // [T1] Grup dengan metadata v2: kirim pseudonym (server menyimpan
-          // verbatim). [docs/28 Tier 4] tanpa pseudonym server menyimpan userId
-          // TER-SEAL (bukan mentah) — peta dihidrasi dulu agar tidak terjadi.
           senderPseudonym: await ensureMyPseudonym(conversationId),
-          // [T3b TOKEN-FIRST] Sama seperti jalur live — piggyback token target
-          // agar penerima offline baru tetap terdaftar (token-keyed row).
           targetDeliveryTokens: conv?.isGroup ? buildTargetDeliveryTokens(conv) : undefined
       };
 
@@ -1373,7 +1179,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           if (!err && res && res.ok && res.msg) {
             await removeFromQueue(tempId);
 
-            // 1. Pindah Kunci Dekripsi
             const msgId = res.msg.id;
             import('@utils/crypto').then(async ({ retrieveMessageKeySecurely, storeMessageKeySecurely, deleteMessageKeySecurely }) => {
                 const mk = await retrieveMessageKeySecurely(`temp_${tempId}`);
@@ -1383,7 +1188,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 }
             }).catch(captureAndLog);
 
-            // Tentukan status silent berdasarkan payload asli
             const silentPayload = parseSilent(payloadData.content);
             const isReactionPayload = !!parseReaction(payloadData.content);
             const isEditPayload = !!parseEdit(payloadData.content);
@@ -1400,7 +1204,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               toast(i18n.t('chat:status.message_held', 'Waiting for the recipient to accept this chat.'));
             }
 
-            // 2. Tangani Reaksi (Tanpa Bubble)
             if (isReactionPayload) {
                 const reactionData = parseReaction(payloadData.content);
                 if (reactionData) {
@@ -1416,18 +1219,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 return;
             }
 
-            // 3. Tangani Pesan Siluman (Keluarkan dari antrean layar)
             if (shouldBeSilent) {
                 resolve();
                 return;
             }
 
-            // The sender has persisted this message too. Without this ack the
-            // erasure floor stalls in a conversation where only the other side
-            // acknowledges (docs/44 §44.22).
             notePayloadAcked(conversationId, res.msg.seq);
 
-            // 4. Proses Pesan Normal
             const existingMsg = get().messages[conversationId]?.find(m => m.id === `temp_${tempId}` || m.tempId === tempId || m.id === res.msg!.id);
             
             let realFileUrl = existingMsg?.fileUrl;
@@ -1479,7 +1277,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 content: finalContent,
                 repliedTo: existingMsg?.repliedTo,
                 isBlindAttachment: existingMsg?.isBlindAttachment,
-                // [docs/28 Tier 2 — B2] pertahankan waktu kirim presisi bubble ini.
                 sentAt: existingMsg?.sentAt,
                 fileUrl: realFileUrl,
                 fileKey: realFileKey,
@@ -1504,8 +1301,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
     } finally {
       offlineQueueBusy = false;
-      // Item yang masuk selama drain berjalan diproses segera setelahnya.
-      // Fire-and-forget + catch: rejection rerun tidak boleh menggantung.
       if (offlineQueueRerunNeeded) {
         offlineQueueRerunNeeded = false;
         get().processOfflineQueue().catch(captureAndLog);
@@ -1540,7 +1335,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       sender: user,
       senderId: asUserId(user.id),
       createdAt: new Date().toISOString(),
-      // [docs/28 Tier 2 — B2] presisi waktu kirim bubble unggahan.
       sentAt: Date.now(),
       conversationId: asConversationId(conversationId),
       reactions: [],
@@ -1555,8 +1349,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     try {
       updateActivity(uploadId, { progress: 5 });
 
-      // [PRIVACY 2026-12-01] Jalur upload store juga wajib melewati sanitizer;
-      // jangan biarkan jalur cadangan mengirim EXIF mentah.
       const { prepareMediaForUpload } = await import('@lib/mediaUpload');
       const prepared = await prepareMediaForUpload(file);
       const fileToProcess = prepared.file;
@@ -1627,8 +1419,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     } catch (error) {
       removeActivity(uploadId);
       console.error("File upload failed:", error);
-      // 413/403 punya kalimat sendiri (api_too_large / api_forbidden); tanpa
-      // detail server, pakai kalimat konteks berisi nama berkas.
       reportSandboxLimit(error);
       toast.error(
         formatApiErrorOr(
@@ -1649,15 +1439,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   loadMessagesForConversation: async (id) => {
     if (id.startsWith('burner_')) return;
 
-    // ✅ FIX: Mencegah eksekusi ganda (misal karena React StrictMode / useEffect ganda) yang merusak state ratchet
     if (get().isFetchingMore[id]) return;
-    
-    // Set lock synchronously sebelum await apapun!
+
     set(state => ({ isFetchingMore: { ...state.isFetchingMore, [id]: true } }));
 
-
-
-    // 1. TAMPILKAN DARI LOCAL VAULT (INDEXEDDB) DULU (Instan 0ms!)
     let localWasEmpty = true;
     try {
       const localMessagesRaw = await shadowVault.getMessagesByConversation(id, 50);
@@ -1674,14 +1459,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       console.error("[Local Vault] Failed to load messages from IndexedDB:", e);
     }
 
-    // 2. SINKRONISASI BACKGROUND: Cek apakah ada surat tertunda di server.
-    // [PAGINATION] Backfill bounded: user yang offline lama di grup aktif bisa
-    // punya >250 pesan tertunda. Fetch berulang dengan cursor ?before sampai
-    // hasMore=false ATAU batas MAX_BACKFILL_PAGES tercapai — sisanya di-fetch
-    // lazy via loadPreviousMessages (server fallback) saat user scroll ke atas.
     try {
-      const MAX_BACKFILL_PAGES = 4;   // 4 × 250 = 1000 pesan per sync cycle
-      const MERGE_WINDOW = 150;       // selaras MAX_MESSAGES_IN_RAM
+      const MAX_BACKFILL_PAGES = 4;
+      const MERGE_WINDOW = 150;
 
       let allFetched: Message[] = [];
       let serverHasMore = false;
@@ -1719,13 +1499,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         cursor = res.nextCursor || null;
         if (!serverHasMore || !cursor || pageItems.length === 0) break;
       }
-      // Backfill berhenti karena batas halaman (bukan karena habis) → tandai
-      // agar scroll-to-top bisa melanjutkan dari server.
+
       if (serverHasMore && cursor) {
         set(state => ({ serverHasMore: { ...state.serverHasMore, [id]: true } }));
       }
 
-      // Dedupe antar halaman (system messages di-include di setiap halaman).
       const fetchedMessages = allFetched.length > 1
         ? Array.from(new Map(allFetched.map(m => [m.id, m])).values())
         : allFetched;
@@ -1733,14 +1511,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       if (fetchedMessages.length > 0) {
         const processedMessages: Message[] = [];
 
-        // ✅ FIX: URUTKAN KRONOLOGIS SEBELUM DEKRIPSI (Gunakan ID sebagai tie-breaker untuk stabilitas)
         fetchedMessages.sort((a, b) => {
-            // [docs/28 Tier 2 — B1] urutan utama = seq (baris legacy seq=0 →
-            // jatuh ke tie-break waktu di bawah).
+
             const orderDiff = compareMessagesByOrder(a, b);
             if (orderDiff !== 0) return orderDiff;
             
-            // Jika di detik yang sama, proses Control Message DULUAN agar kunci terdistribusi sebelum mendekripsi normal message
             const aIsMeta = a.type === 'SYSTEM' && (typeof a.content === 'string' && a.content.includes('"type":"METADATA_UPDATED"'));
             const bIsMeta = b.type === 'SYSTEM' && (typeof b.content === 'string' && b.content.includes('"type":"METADATA_UPDATED"'));
             if (aIsMeta && !bIsMeta) return -1;
@@ -1761,17 +1536,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             return a.id.localeCompare(b.id);
         });
 
-        // 1. PROSES SEMUA PESAN DALAM SATU LOOP UNTUK MENJAGA URUTAN KRONOLOGIS STATE KRIPTOGRAFI
         for (const message of fetchedMessages) {
           try {
-            // Tangani Pesan Kontrol Langsung
             if (message.type === 'SYSTEM' && message.content && (message.content.includes('GROUP_KEY_DISTRIBUTION') || message.content.includes('"type":"GROUP_KEY"'))) {
                  try {
                     const payload = JSON.parse(message.content || '{}') as SystemMessagePayload;
                     if (payload.type === 'GROUP_KEY_DISTRIBUTION' || payload.type === 'GROUP_KEY') {
-                      // [26.9 RBAC] Amplop admin capability token — serahkan ke
-                      // storeReceivedSessionKey (hook tryReceiveAdminToken yang
-                      // unseal + cache), JANGAN diproses sebagai chain key.
+
                       if ((payload as { adminToken?: boolean }).adminToken) {
                         try {
                           const { storeReceivedSessionKey } = await import('@utils/crypto');
@@ -1817,28 +1588,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                                       senderSigningKeyV2: (dist as { senderSigningKeyV2?: string }).senderSigningKeyV2 || (payload as { senderSigningKeyV2?: string }).senderSigningKeyV2
                                   });
                                   success = true;
-                                  break; // Kunci valid untuk device ini
+                                  break;
                               } catch {
-                                  // Abaikan jika device salah
                               }
                           }
                     } else if (payload.encryptedKey || payload.key) {
-                        // [T2 FIX #11 2026-09-29] Filter target SEBELUM unseal —
-                        // envelope fulfilled_key disimpan sebagai SATU baris SYSTEM
-                        // per pasangan (requester, device). Tanpa filter, SETIAP
-                        // member mencoba membuka envelope yang dienkripsi untuk
-                        // device lain → pq_box_seal_open gagal ("ciphertext cannot
-                        // be decrypted using that key") → di-retry tiap sync +
-                        // spam emitGroupKeyRequest ke pengirim (terlihat di log
-                        // 2-browser 2026-09-29).
-                        // CATATAN: `targetDeviceKey` di envelope persist adalah
-                        // Device ID (dari bundle.deviceId), BUKAN identityKey.
-                        // [AUDIT 2026-10-20] Device ID lokal bisa STALE (DB test
-                        // di-wipe / clear site data → Device.id baru) sehingga
-                        // envelope sah untuk perangkat ini ikut terbuang. Karena
-                        // itu server juga menyegel `targetIdentityKey` (identity
-                        // key X25519 perangkat); identitas itu stabil lintas
-                        // re-register, jadi cocokkan keduanya.
                         const targetKey = (payload as { targetDeviceKey?: string }).targetDeviceKey;
                         const targetIdentityKey = (payload as { targetIdentityKey?: string }).targetIdentityKey;
                         const myDeviceId = localStorage.getItem('deviceId');
@@ -1861,8 +1615,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                             continue;
                         }
                         try {
-                            // [T2] Pesan kontrol pairwise disimpan di virtual conv `<group>:pw:<peer>` —
-                            // normalisasi ke conversation grup asli sebelum store.
                             const finalConvId = (message.conversationId || payload.conversationId || "").replace(/:pw:[A-Za-z0-9_-]+$/, '');
                             const finalSenderId = message.senderId || payload.senderId || "";
                             const finalEncKey = (payload.encryptedKey || payload.key || "");
@@ -1874,7 +1626,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                                 senderId: finalSenderId,
                                 encryptedKey: finalEncKey,
                                 senderDeviceKey: payload.senderDeviceKey,
-                                // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim.
                                 senderSigningKeyV2: (payload as { senderSigningKeyV2?: string }).senderSigningKeyV2,
                             });
                             success = true;
@@ -1885,7 +1636,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
                       if (success) {
                           useKeychainStore.getState().keysUpdated();
-                          // Beri jeda sebentar untuk memastikan IndexedDB menyelesaikan flush sinkronisasinya
                           await new Promise(r => setTimeout(r, 50));
                       } else {
                           console.warn(`[Offline Sync] Kunci tidak dapat di-unseal. Mungkin dienkripsi untuk device lain.`);
@@ -1894,10 +1644,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   } catch (e) {
                      console.error("Failed to process control message", e);
                   }
-                  continue; // Selesai memproses pesan kontrol, lanjut ke pesan berikutnya
+                  continue;
              }
 
-              // Opaque Mailbox: process persisted metadata updates from offline sync
               if (message.type === 'SYSTEM' && message.content && message.content.includes('"type":"METADATA_UPDATED"')) {
                   try {
                       const payload = JSON.parse(message.content);
@@ -1913,16 +1662,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   }
                   continue;
               }
-
-             // --- DEKRIPSI NORMAL MESSAGES (termasuk PROTOCOL_UPGRADE_REQ yg masih terenkripsi) ---
             
-            // Cek Local Cache Lebih Dulu
             const localMessage = await shadowVault.getMessage(message.id);
-            
-            // Gunakan Plaintext Lokal jika sudah terdekripsi dengan baik
-            // [INVARIANT 3 — 2026-10-02] Failure lama yang pernah ter-poison ke
-            // vault TIDAK dianggap plaintext valid — izinkan dekripsi ulang agar
-            // tombstone gagal tertimpa hasil sukses (kunci datang belakangan).
             const isLocalValid = localMessage && localMessage.content && !localMessage.error &&
               !['waiting_for_key', '[Decryption Failed: Key out of sync]', '🔒 Decryption Error', '<Decryption Failed>', '[Message too old to decrypt]'].includes(localMessage.content || '') &&
               !(typeof localMessage.content === 'string' && localMessage.content.includes('Pesan gagal didekripsi'));
@@ -1932,13 +1673,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               continue;
             }
 
-            // Dekripsi Hanya Pesan Baru
             const decrypted = await decryptMessageObject(message, undefined, 0, { skipRetries: true });
             if (!decrypted) continue;
 
-            // Evaluasi in-line control message setelah didekripsi
             if (await evaluateControlMessage(decrypted, id)) {
-                continue; // Jangan masukkan ke UI
+                continue;
             }
 
             processedMessages.push(decrypted);
@@ -1953,7 +1692,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
         }
 
-        // 2. PROSES & GABUNGKAN DATA DI LUAR LOOP
         const existingMessages = get().messages[id] || [];
         const combined = [...existingMessages, ...processedMessages];
         const uniqueMessagesMap = new Map<string, Message>();
@@ -1962,11 +1700,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             if (existing) {
                 const existingIsValid = (existing.content || existing.fileMeta || existing.fileUrl) && !['waiting_for_key', '[Decryption Failed: Key out of sync]', '🔒 Decryption Error'].includes(existing.content || '');
                 const mIsFailure = (!m.content && !m.fileMeta && !m.fileUrl) || ['waiting_for_key', '[Decryption Failed: Key out of sync]', '🔒 Decryption Error'].includes(m.content || '');
-                // [BUGFIX 2026-10-18] `reactions` selalu dibawa dari salinan
-                // yang punya keadaan itu — salinan server memang TIDAK pernah
-                // memuat reaksi (reaksi = pesan sinyal terpisah), jadi menang-nya
-                // copy server tidak boleh menghapus reaksi dari ui+vault.
-                // `[]` tetap menang (unsend = dibersihkan eksplisit).
                 const carryReactions = mIsFailure
                     ? (existing.reactions ?? m.reactions)
                     : (m.reactions ?? existing.reactions);
@@ -1985,27 +1718,18 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         const allMessages = processMessagesAndReactions(uniqueMessages, []);
 
-        // Opaque Mailbox: reconstruct 1-1 participants from first valid message's senderId
         reconstructDirectParticipants(id, allMessages);
 
         const enrichedMessages = enrichMessagesWithSenderProfile(id, allMessages);
 
-        // ✅ 3. AWAIT PENYIMPANAN LOKAL DULU (PENTING!)
         await shadowVault.upsertMessages(enrichedMessages);
 
-        // A decrypt placeholder is a failure; real plaintext is not, even when it
-        // starts with `[`. The ack gate and the key-repair filter must agree.
         const isDecryptFailure = (m: (typeof processedMessages)[number]): boolean =>
             m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST' &&
             (Boolean(m.error) || m.content === 'waiting_for_key');
 
         const hasFailedDecryption = processedMessages.some(isDecryptFailure);
 
-        // [docs/44 M] Declare "I persisted up to N" only when the sync reached
-        // the end of the server window AND every message decrypted. A capped
-        // backfill leaves the deletion floor where it is; a failed decryption
-        // holds it below that message, so the ciphertext survives until the key
-        // repair of §15.7.1 can read it.
         if (hasFailedDecryption) {
             markPayloadHistoryIncomplete(id);
         } else if (!serverHasMore) {
@@ -2023,9 +1747,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const lastRepair = window[repairKey as keyof Window] as number | undefined || 0;
             if (now - lastRepair > 15000) {
                 window[repairKey as keyof Window] = now as never;
-                // [INVARIANT 4 — HEAL TARGETED 2026-10-02] Request per-pengirim
-                // (unik) alih-alih satu broadcast — tiap pengirim yang pesannya
-                // gagal menerima fulfilled_key dari state-nya sendiri.
                 const failedSenderIds = Array.from(new Set(
                     processedMessages
                         .filter(m => isDecryptFailure(m) && m.senderId)
@@ -2048,12 +1769,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             }
         }
 
-        // ✅ 4. BARU TEMBAK KILL SWITCH SETELAH DATA AMAN
-        // [FIX OFFLINE-LOSS] Receipt READ hanya untuk pesan yang BERHASIL didekripsi.
-        // Server menghapus ciphertext 1:1 saat READ; receipt prematur untuk pesan
-        // 'waiting_for_key'/gagal dekrip menghancurkan satu-satunya salinan yang bisa
-        // dipulihkan saat kunci datang belakangan. Gunakan senderId HASIL DEKRIPSI
-        // (raw senderId dari server adalah '' untuk 1:1 sealed-sender), bukan raw.
         const isUndecryptable = (m: Message): boolean =>
             !!m.error ||
             !m.content ||
@@ -2063,12 +1778,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         const socket = transportClient;
         const { user } = useAuthStore.getState();
         if (socket?.connected && user) {
-          // [BUGFIX 2026-10-18] Sync/backfill = pesan TIBA, bukan dibaca: receipt
-          // yang dikirim `DELIVERED`. Dulu jalur ini mengirim READ untuk SEMUA
-          // percakapan (doSyncMessages memanggil loadMessagesForConversation
-          // untuk setiap conversation saat connect) → pengirim melihat centang
-          // biru padahal penerimanya belum pernah membuka chat itu. READ sekarang
-          // hanya dari ChatWindow/MessageItem saat bubble benar-benar terlihat.
           const receiptable = processedMessages.filter(
             (m) => !isUndecryptable(m) && m.senderId && m.senderId !== user.id
           );
@@ -2090,24 +1799,16 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               },
             ).catch((error: unknown) => console.warn('[Receipt] batch DELIVERED gagal:', error));
           };
-          // [26.10.5] Ephemeral receipts (grup Maximum / burner): kirim via
-          // jitter acak 0-45s agar waktu-tiba tidak berkorelasi dengan
-          // waktu-buka. Receipt tetap pseudonym-scoped (T3a).
           if (receiptable.length > 0 && isEphemeralReceipts(id)) {
             scheduleEphemeralReceipt(id, RECEIPT_JITTER_MAX_MS, sendReceiptBatch);
           } else if (receiptable.length > 0) {
             sendReceiptBatch();
           }
-          // [docs/44 A] Catch up on batches stored while this client was offline.
           void import('@lib/deliveryReceipts')
             .then((module) => module.syncReceipts(id, receiptIsGroup))
             .catch(() => {});
         }
 
-        // 5. UPDATE UI
-        // [PAGINATION] Backfill bisa jauh melebihi window RAM (4×250). Simpan
-        // SEMUA ke vault lokal, tampilkan hanya window terbaru di RAM — pesan
-        // lebih lama tetap bisa di-scroll dari IndexedDB oleh loadPreviousMessages.
         if (enrichedMessages.length > MERGE_WINDOW) {
           await shadowVault.upsertMessages(enrichedMessages.slice(0, enrichedMessages.length - MERGE_WINDOW));
         }
@@ -2121,20 +1822,16 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return {
             messages: { ...state.messages, [id]: visibleRamMessages },
             hasMore: { ...state.hasMore, [id]: ramWindow.length >= 50 },
-            // Cursor server habis → scroll-to-top cukup baca vault lokal.
             serverHasMore: { ...state.serverHasMore, [id]: state.serverHasMore[id] === true },
             hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true }
           };
         });
       } else {
-         // Jika server kosong, jangan sentuh state.messages agar UI tidak hilang
-         // (Cukup tandai hasLoadedHistory)
          set(state => ({ hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true } }));
       }
     } catch (error) {
       console.error(`Failed to sync pending messages for ${id}`, error);
-      // ✅ FIX: Jika server sync gagal dan local vault kosong, tandai sebagai loaded
-      // agar UI tidak stuck loading selamanya
+
       if (localWasEmpty) {
         set(state => ({ hasLoadedHistory: { ...state.hasLoadedHistory, [id]: true } }));
       }
@@ -2156,22 +1853,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     set(state => ({ isFetchingMore: { ...state.isFetchingMore, [conversationId]: true } }));
     
     try {
-      // PAGINATION LOKAL: ambil dari Shadow Vault (IndexedDB) dulu — pesan lama
-      // yang sudah pernah didekripsi tersimpan di sana.
       const localMessages = await shadowVault.getMessagesByConversation(conversationId, 50, oldestMessage.createdAt);
 
-      // [PAGINATION] VAULT HABIS + SERVER MASIH PUNYA STOK → fallback fetch
-      // server dengan cursor ?before. Kasus ini terjadi saat backfill reconnect
-      // berhenti di MAX_BACKFILL_PAGES (riwayat > 1000 pesan) atau user ganti
-      // device — pesan lebih lama ada di server tapi belum pernah tersimpan
-      // lokal. Tanpa fallback ini, scroll-to-top macet selamanya.
       if (localMessages.length === 0 && get().serverHasMore[conversationId]) {
-        // [docs/28 Tier 2 — B1 / docs/40 §40.13 poin 2] Kursor = `seq` pesan
-        // TERTUA yang sudah dimiliki (fallback createdAt untuk baris legacy).
-        // Pesan hasil impor arsip riwayat ikut membawa `seq`, jadi halaman
-        // berikutnya menyambung tepat di bawah riwayat itu — tidak ada duplikat
-        // dan tidak ada lompatan.
-        // Tidak ada kursor sah = tidak ada request; `finally` tetap mereset flag.
         const before = olderPageCursor(oldestMessage);
         if (!before) return;
         const res = await conversationFetch<{ items: Message[]; hasMore?: boolean; nextCursor?: string | null }>(
@@ -2179,17 +1863,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           `/api/messages/${conversationId}?limit=50&before=${encodeURIComponent(before)}`,
         );
         const fetched = res.items || [];
-        // serverHasMore untuk conversation ini ikuti halaman terakhir.
         set(state => ({ serverHasMore: { ...state.serverHasMore, [conversationId]: res.hasMore === true } }));
 
         if (fetched.length > 0) {
-          // Oldest→newest sebelum dekripsi (alasan urutan: control message/key
-          // distribution harus terproses sebelum pesan yang bergantung padanya).
-          // [docs/28 Tier 2 — B1] urut utama = seq, fallback createdAt.
           fetched.sort(compareMessagesByOrder);
           const processed: Message[] = [];
           for (const message of fetched) {
-            // Pesan kontrol diserap (kunci/metadata), tidak masuk UI.
             if (message.type === 'SYSTEM' && message.content && (message.content.includes('GROUP_KEY_DISTRIBUTION') || message.content.includes('"type":"GROUP_KEY"') || message.content.includes('"type":"METADATA_UPDATED"'))) {
               try {
                 const payload = JSON.parse(message.content || '{}') as SystemMessagePayload;
@@ -2243,11 +1922,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               continue;
             }
 
-            // Cek vault lokal dulu (pesan mungkin sudah pernah didekripsi).
             const localMessage = await shadowVault.getMessage(message.id);
-            // [INVARIANT 3 — 2026-10-02] Failure lama yang pernah ter-poison ke
-            // vault TIDAK dianggap plaintext valid — izinkan dekripsi ulang agar
-            // tombstone gagal tertimpa hasil sukses (kunci datang belakangan).
             const isLocalValid = localMessage && localMessage.content && !localMessage.error &&
               !['waiting_for_key', '[Decryption Failed: Key out of sync]', '🔒 Decryption Error', '<Decryption Failed>', '[Message too old to decrypt]'].includes(localMessage.content || '') &&
               !(typeof localMessage.content === 'string' && localMessage.content.includes('Pesan gagal didekripsi'));
@@ -2281,16 +1956,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             });
           }
         }
-        return; // Selesai (baik fetch sukses maupun kosong) — jangan lanjut ke path lokal di bawah.
+        return;
       }
 
-      // Opaque Mailbox: reconstruct 1-1 participants from first valid message's senderId
       reconstructDirectParticipants(conversationId, localMessages);
 
       set(state => {
         const existingMessages = state.messages[conversationId] || [];
         
-        // Gabungkan dan filter
         const combined = [...localMessages, ...existingMessages];
         const uniqueMessages = Array.from(new Map(combined.map(m => [m.id, m])).values());
 
@@ -2306,9 +1979,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         return { 
             messages: { ...state.messages, [conversationId]: prunedMessages },
-            // Jika IndexedDB mengembalikan kurang dari 50, berarti sudah sampai ujung (habis).
-            // [PAGINATION] Kecuali server masih punya stok → biarkan hasMore true agar
-            // scroll berikutnya mencoba fallback server lagi.
             hasMore: { ...state.hasMore, [conversationId]: localMessages.length === 50 || !!state.serverHasMore[conversationId] } 
         };
       });
@@ -2321,7 +1991,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
   loadMessageContext: async (messageId: string) => {
     try {
-      // 1. Cari pesan target langsung di dalam IndexedDB (Local Vault)
       const targetMessage = await shadowVault.getMessage(messageId);
       
       if (!targetMessage || !targetMessage.conversationId) {
@@ -2331,23 +2000,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
       const convoId = targetMessage.conversationId;
 
-      // 2. Ambil pesan di sekitarnya dari IndexedDB.
-      // (Bisa memuat ulang 50-100 pesan terakhir atau membuat fungsi khusus di shadowVault
-      // untuk mengambil pesan berdasarkan rentang waktu targetMessage.createdAt)
-      // Untuk amannya, kita muat porsi yang mencukupi dari memori lokal:
       const localMessages = await shadowVault.getMessagesByConversation(convoId, 100);
 
-      // Opaque Mailbox: reconstruct 1-1 participants from first valid message's senderId
       reconstructDirectParticipants(convoId, localMessages);
 
-      // 3. Proses dan tampilkan ke UI secara instan
       set(state => {
         const existingMessages = state.messages[convoId] || [];
-        
-        // Gabungkan pesan yang sedang tampil dengan pesan konteks yang baru ditarik dari IndexedDB
         const combined = [...existingMessages, ...localMessages];
-        
-        // Hilangkan duplikasi
+
         const uniqueMessages = Array.from(new Map(combined.map(m => [m.id, m])).values());
         
         const finalMessages = processMessagesAndReactions(uniqueMessages, []);
@@ -2398,19 +2058,15 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   doAddIncomingMessage: async (conversationId, message) => {
       const currentUser = useAuthStore.getState().user;
 
-      // 0. DEDUP: pesan dengan id yang sama mungkin datang dua kali (race antara
-      // live event `message:new` dan REST sync saat reconnect). Skip kalau sudah ada di state.
       if (!message.tempId) {
           const existing = get().messages[conversationId]?.find(m => m.id === message.id);
           if (existing) return existing;
       }
 
-      // 1. PENCEGAHAN GHOST MESSAGE (Bypass UI/Storage untuk Pesan Kontrol)
       if (typeof message.content === 'string' && (message.content.includes('SYSTEM_KEY_REQUEST') || message.content.includes('GROUP_KEY_DISTRIBUTION') || message.content.includes('"type":"GROUP_KEY"'))) {
-          // Hanya tangkap payload kontrol, jangan simpan / kembalikan objek pesannya ke UI
           try {
               const decryptedControl = await decryptMessageObject(message);
-              // Tetap proses secara internal, misal evaluateControlMessage
+
               if (decryptedControl) {
                   await evaluateControlMessage(decryptedControl, conversationId);
               }
@@ -2425,13 +2081,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       if (!decrypted) return null;
       const decryptedMsg = decrypted;
 
-      // Opaque Mailbox: reconstruct conversation participants if empty,
-      // so the peer's name is resolvable and outbound messages have valid targetRecipients
       reconstructDirectParticipants(conversationId, [decryptedMsg]);
-
-      // [CONTACT STORE LIVE 2026-10-09] Peer 1:1 yang mengirim pesan otomatis
-      // menjadi kontak TANPA reload (picker grup/story membaca store ini).
-      // SenderId grup bisa pseudonym → sengaja hanya untuk percakapan 1:1.
       void (async () => {
           try {
               const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
@@ -2443,10 +2093,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   senderId: decryptedMsg.senderId,
                   encryptedProfile: senderEp,
               });
-              // [BUGFIX 2026-10-18] Snapshot participant 1:1 juga wajib disegarkan.
-              // Contact store saja tidak cukup: daftar chat & story tray membaca
-              // participant (yang menang atas fallback kontak), jadi tanpa ini
-              // avatar/nama baru hanya terlihat di bubble & modal info.
+
               if (senderEp) {
                   const currentUser = useAuthStore.getState().user;
                   if (decryptedMsg.senderId !== currentUser?.id) {
@@ -2515,9 +2162,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return null;
       }
 
-      // --- HYBRID OPPORTUNISTIC PCS TRIGGER ---
-      // Jika menerima pesan asli (bukan silent/system) dari orang lain di chat 1-on-1, 
-      // tandai bahwa kunci kita saat ini sudah "opportunistically expired".
       const conversation = (await import('@store/conversation')).useConversationStore.getState().conversations.find(c => c.id === conversationId);
       const isGroup = conversation?.isGroup ?? false;
 
@@ -2550,9 +2194,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           set(state => ({
               pendingDecryptions: [...state.pendingDecryptions, decrypted]
           }));
-          
-          // ✅ FIX: Auto-Heal Terpadu untuk semua jenis Chat (Per-Device)
-          // Tidak perlu lagi mengecek isGroup, langsung minta GroupKeyRequest (Sender Key)
+
           const now = Date.now();
           const repairKey = `last_repair_${conversationId}` as const;
           const failCountKey = `fail_count_${conversationId}`;
@@ -2576,11 +2218,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                       isSilent: true
                   });
               } else {
-                  // [INVARIANT 4 — HEAL TARGETED 2026-10-02] Pola libsignal
-                  // DecryptionErrorMessage: minta ulang HANYA ke pengirim pesan
-                  // yang gagal (bukan broadcast ke seluruh grup). senderId =
-                  // pseudonym → resolve via metadata; pseudonym tak ada di peta
-                  // → broadcast (pengirim tak diketahui).
                   const failedSenderId = decrypted.senderId;
                   const { emitGroupKeyRequest } = await import('@lib/transportClient');
                   if (failedSenderId) {
@@ -2612,8 +2249,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           if (message.tempId && currentUser && message.senderId === currentUser.id) {
               const tempIdStr = `temp_${message.tempId}`;
               const tempIdDashStr = `temp-${message.tempId}`;
-              
-              // Hapus bubble instruksi dari layar seketika
+
               set(state => ({
                   messages: {
                       ...state.messages,
@@ -2654,10 +2290,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               return decrypted; 
           }
 
-          // [PROFILE KEY DISTRIBUTION 2026-10-05] Fallback distribusi kunci
-          // profil (kanal utama = roster metadata v3): simpan kunci pengirim
-          // keyed userId kanonik (bukan pseudonym wire) — UI grup membaca key
-          // polos ini. Kanal utama unggul; sini hanya menutup yang bolong.
           if (silentPayload.type === 'PROFILE_SYNC' && silentPayload.profileKey) {
               cleanUpOptimisticBubble();
               try {
@@ -2678,25 +2310,17 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               return decrypted;
           }
 
-          // [T4] COVER traffic (doc 26.10): drop setelah dekripsi — tidak ada
-          // bubble, tidak persist ke vault, tidak update preview. Pesan ini
-          // sengaja MENGITUNG sender-key chain (N tak lagi = jumlah pesan
-          // nyata); skipped-key machinery menangani gap yang dihasilkan.
           if (silentPayload.type === 'COVER') {
               cleanUpOptimisticBubble();
               return null;
           }
 
-          // [T2] GROUP_KEY distribution via pairwise session (doc 26.2) —
-          // unseal inner envelope + store receiver state. conversationId grup
-          // asli ada di payload (bukan virtual :pw: conversation).
           if (silentPayload.type === 'GROUP_KEY' && silentPayload.groupKey) {
               cleanUpOptimisticBubble(); // ✅ Bersihkan
               try {
                   const gk = silentPayload.groupKey;
                   const { getMyPqIdentityKeyB64, storeReceivedSessionKey } = await import('@utils/crypto');
                   const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
-                  // Abaikan paket yang ditujukan untuk perangkat lain.
                   if (gk.targetDeviceKey && gk.targetDeviceKey !== myIdentityKeyB64) {
                       return null;
                   }
@@ -2716,16 +2340,14 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
 
           if (silentPayload.type === 'UNSEND' && silentPayload.targetMessageId) {
-              cleanUpOptimisticBubble(); // ✅ Bersihkan Bubble Hantu Hapus Pesan
+              cleanUpOptimisticBubble();
               const targetId = asMessageId(silentPayload.targetMessageId);
-              // Pastikan hanya pengirim yang bisa menghapus pesannya sendiri
               const currentMessages = get().messages[conversationId] || [];
               const target = currentMessages.find(m => m.id === targetId);
               
               if (target && target.senderId === decrypted.senderId) {
                   get().removeMessage(conversationId, targetId);
               } else if (!target) {
-                  // Jika pesan belum di-load di memori, inject nisannya langsung ke DB
                   import('@lib/shadowVaultDb').then(m => m.shadowVault.upsertMessages([{ 
                       id: targetId, 
                       conversationId: asConversationId(conversationId), 
@@ -2739,7 +2361,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
 
           if (silentPayload.type === 'reaction_remove' && silentPayload.targetMessageId && silentPayload.emoji) {
-              cleanUpOptimisticBubble(); // ✅ Bersihkan
+              cleanUpOptimisticBubble();
               set(state => {
                   const currentMessages = state.messages[conversationId] || [];
                   const updatedMessages = currentMessages.map(m => {
@@ -2760,7 +2382,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
       
       if (reactionPayload) {
-          cleanUpOptimisticBubble(); // ✅ Bersihkan Bubble Hantu Reaksi
+          cleanUpOptimisticBubble();
           const reaction = {
               id: decrypted.id,
               messageId: reactionPayload.targetMessageId,
@@ -2789,7 +2411,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               }).catch(captureAndLog);
           });
       } else if (editPayload) {
-          cleanUpOptimisticBubble(); // ✅ Bersihkan Bubble Hantu Edit Pesan
+          cleanUpOptimisticBubble();
           set(state => {
               const currentMessages = state.messages[conversationId] || [];
               const updatedMessages = currentMessages.map(m => 
@@ -2810,43 +2432,25 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               return { messages: { ...state.messages, [conversationId]: updatedMessages } };
           });
       } else {
-          // ==========================================
-          // PESAN NORMAL (BUKAN SILENT, REAKSI, EDIT)
-          // ==========================================
           const [enriched] = enrichMessagesWithSenderProfile(conversationId, [decrypted]);
           if (!enriched) return decrypted;
           const finalDecrypted = enriched;
 
-          // JIKA PESAN DARI DIRI SENDIRI (SINKRONISASI / OPTIMISTIC UI)
           if (message.tempId && currentUser && message.senderId === currentUser.id) {
               get().replaceOptimisticMessage(conversationId, message.tempId, finalDecrypted);
           } else {
-              // ✅ 1. AWAIT PENYIMPANAN LOKAL DULU (DI LUAR SET)
               const currentMessagesBeforeSave = get().messages[conversationId] || [];
               if (!currentMessagesBeforeSave.some(m => m.id === message.id)) {
                   await shadowVault.upsertMessages([finalDecrypted]);
               }
-              // ✅ 2. TEMBAK KILL SWITCH SETELAH AMAN DI LOKAL
-              // [FIX OFFLINE-LOSS] Jangan receipt pesan yang gagal didekripsi —
-              // server hanya menyingkat TTL 1:1 setelah READ, dan pendingDecryptions
-              // (in-memory) hilang saat reload. Tunggu reDecrypt sukses; pesan yang
-              // belum terbaca tetap aman di server untuk catch-up berikutnya.
               const socket = transportClient;
               const isLiveReadSafe = !finalDecrypted.error && !!finalDecrypted.content
                   && finalDecrypted.content !== 'waiting_for_key'
                   && !(typeof finalDecrypted.content === 'string' && finalDecrypted.content.startsWith('['));
-              // [docs/44 M] Only a row this device actually read may be declared.
-              // A failed decryption leaves the server copy alone, so the key
-              // repair can still fetch it.
+
               if (isLiveReadSafe) notePayloadAcked(conversationId, finalDecrypted.seq);
               if (socket?.connected && currentUser && finalDecrypted.senderId !== currentUser.id && !finalDecrypted.isSilent && isLiveReadSafe) {
-                  // [BUGFIX 2026-10-18] Pesan yang baru TIBA = `DELIVERED`, bukan
-                  // READ. Menandai READ di sini membuat centang biru muncul di
-                  // pengirim hanya karena penerimanya online — walau percakapan
-                  // ini tidak sedang dibuka/di-render. READ dikirim oleh
-                  // ChatWindow + IntersectionObserver saat bubble terlihat.
-                  // [docs/44 A] One sealed DELIVERED batch per send; the real
-                  // sender id is resolved from a group pseudonym when needed.
+
                   const liveIsGroup = useConversationStore.getState().conversations
                       .find((c) => c.id === conversationId)?.isGroup === true;
                   const sendLiveReceipt = () => {
@@ -2861,8 +2465,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                           },
                       ).catch((error: unknown) => console.warn('[Receipt] live DELIVERED gagal:', error));
                   };
-                  // [26.10.5] Ephemeral receipts (grup Maximum / burner): jitter acak
-                  // 0-45s — receipt tetap terkirim, waktunya tidak bisa dikorelasikan.
+                
                   if (isEphemeralReceipts(conversationId)) {
                       scheduleEphemeralReceipt(conversationId, RECEIPT_JITTER_MAX_MS, sendLiveReceipt);
                   } else {
@@ -2870,22 +2473,17 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   }
               }
 
-              // ✅ 3. UPDATE STATE UI ZUSTAND (Synchronous)
               set(state => {
                 const currentMessages = state.messages[conversationId] || [];
                 if (currentMessages.some(m => m.id === message.id)) return state;
                 return { messages: { ...state.messages, [conversationId]: [...currentMessages, finalDecrypted] } };
               });
-              
-              // --- Logika Notifikasi Dynamic Island ---
+
               const isViewingChat = window.location.pathname.includes(`/chat/${finalDecrypted.conversationId}`);
               if (!isViewingChat && !finalDecrypted.isSilent && finalDecrypted.senderId !== currentUser?.id) {
                   import('@store/dynamicIsland').then(({ default: useDynamicIslandStore }) => {
             const sender = finalDecrypted.sender;
-            // [T2 FIX #12 2026-09-29] decryptedProfile diakses TANPA optional
-            // chaining di cast sebelumnya → TypeError "can't access property
-            // decryptedProfile, sender is undefined" membunuh handler
-            // message:new untuk pesan berikutnya (log B 2026-09-29).
+
             const senderName = sender?.name || (sender as (typeof sender & { decryptedProfile?: { name?: string } }) | undefined)?.decryptedProfile?.name || 'Someone'; 
                       let snippet = finalDecrypted.content || 'New secure message';
                       if (finalDecrypted.fileUrl || finalDecrypted.isBlindAttachment) snippet = 'Sent an attachment 📎';
@@ -2900,7 +2498,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   }).catch(captureAndLog);
               }
 
-              // --- Logika Update Preview Chat List ---
               if (!finalDecrypted.isSilent) {
                   import('@store/conversation').then(m => {
                       m.useConversationStore.getState().updateConversationLastMessage(conversationId, finalDecrypted);
@@ -2913,7 +2510,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
   },
 
   replaceOptimisticMessage: async (conversationId, tempId, newMessage) => {
-    // Tangkap kedua jenis Typo ID
     const tempIdStr = `temp_${tempId}`;
     const tempIdDashStr = `temp-${tempId}`;
 
@@ -2938,7 +2534,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         return; 
     }
 
-    // === BASMI HANTU DARI INDEXEDDB ===
     await shadowVault.deleteMessage(tempIdStr);
     await shadowVault.deleteMessage(tempIdDashStr);
 
@@ -2960,12 +2555,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       );
       
       const newMsgIdStr = newMessage.id ? String(newMessage.id) : '';
-      // ✅ FIX: Use composite key for pendingReceipts lookup
+
       const pendingKey = newMsgIdStr ? `${newMessage.conversationId}:${newMsgIdStr}` : '';
       const pending = pendingKey ? pendingReceipts[pendingKey] : undefined;
 
-      // [docs/44 A] A receipt that arrived before this row had its real id wins
-      // over an older state carried by the new copy.
       const finalReceipt = pending ?? newMessage.receipt ?? oldMsg?.receipt;
 
       if (pending && pendingKey) {
@@ -2974,8 +2567,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
       const finalMessage: Message = {
         ...oldMsg,
-        ...(newMessage as Message), 
-        // === FIX CENTANG BIRU HILANG ===
+        ...(newMessage as Message),
         receipt: finalReceipt,
         content: newMessage.content !== undefined ? newMessage.content : oldMsg?.content,
         fileUrl: newMessage.fileUrl !== undefined ? newMessage.fileUrl : oldMsg?.fileUrl,
@@ -2990,11 +2582,9 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         optimistic: false
       };
 
-      // Simpan pembaruan utuh ke IndexedDB
       shadowVault.upsertMessages([finalMessage]); 
 
       const newMessages = [...filteredMessages, finalMessage]
-          // [docs/28 Tier 2 — B1] urutan sama dengan daftar pesan (seq-aware).
           .sort(compareMessagesByOrder)
           .filter(m => m.type !== 'SYSTEM' && String(m.type) !== 'SYSTEM_KEY_REQUEST');
 
@@ -3042,10 +2632,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       }
     }));
 
-    // [2026-10-18] Kalau pesan yang dihapus adalah preview daftar chat, teksnya
-    // dulu tetap terpampang (preview hanya diperbarui saat ada pesan berikutnya)
-    // — daftar chat menampilkan pesan yang sudah tidak ada. Hitung ulang ke pesan
-    // terlihat berikutnya, atau `null` bila riwayatnya habis.
     void (async () => {
       try {
         const m = await import('@store/conversation');
@@ -3081,11 +2667,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const conv = m.useConversationStore.getState().conversations.find(c => c.id === conversationId);
             if (conv?.lastMessage?.id !== messageId) return;
 
-            // [2026-10-18] Pesan yang menjadi preview bisa berubah menjadi
-            // "tidak terlihat" (view-once dibuka, dihapus/unsend). Dulu jalur ini
-            // menuliskan nisan ke `lastMessage` → daftar chat menampilkan
-            // "belum ada pesan" padahal masih ada riwayat. Sekarang preview
-            // dihitung ulang dari pesan terlihat TERBARU yang tersisa.
             const { isPreviewableMessage, pickPreviewLastMessage } = await import('@utils/messagePreview');
             if (isPreviewableMessage(messageForPreview)) {
                 m.useConversationStore.getState().updateConversationLastMessage(conversationId, messageForPreview);
@@ -3159,9 +2740,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             return { messages: newMessages };
             }),
 
-            // [docs/44 A + §44.13 item 3] Aggregate receipts: one state per
-            // message, never a per-member list. A batch from another member only
-            // moves messages I sent; my own READ marks that I acknowledged it.
             applyReceivedReceipts: (conversationId, messageIds, status) => {
             const meId = useAuthStore.getState().user?.id;
             let changed: Message[] = [];
@@ -3195,9 +2773,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             },
 
             clearMessagesForConversation: (conversationId, opts) => {
-            // [BUGFIX 2026-10-18] Kick (`preserveVault`) tidak boleh menyentuh
-            // vault/kunci: pesan tetap disimpan dan kunci era lama dipakai lagi
-            // untuk membaca riwayat setelah anggota di-add kembali.
             if (!opts?.preserveVault) {
                 shadowVault.deleteConversationMessages(conversationId).catch(captureAndLog);
                 import('@utils/crypto').then(m => m.deleteConversationKeychain(conversationId)).catch(captureAndLog);
@@ -3308,8 +2883,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
              messageMap.set(m.id, m);
         }
     });
-    
-    // [docs/28 Tier 2 — B1] urutan seq-aware (pending di akhir, legacy di bawah).
+
     const newMessagesForConvo = Array.from(messageMap.values()).sort(compareMessagesByOrder);
 
     set({
@@ -3319,10 +2893,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       },
     });
 
-    // [INVARIANT 3 — PERSIST-BEFORE-RENDER 2026-10-02] Hasil re-decrypt yang
-    // SUKSES wajib masuk Shadow Vault — dulu hanya update Zustand, sehingga
-    // bubble yang terlihat "sudah berhasil" hilang dekripsinya setelah reload
-    // (vault masih menyimpan plaintext gagal/lama).
     const persisted = reDecryptedMessages.filter(m =>
       m.content !== 'waiting_for_key' &&
       m.content !== '[Requesting key to decrypt...]' &&
