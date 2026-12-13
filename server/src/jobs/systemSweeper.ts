@@ -5,12 +5,9 @@
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma.js';
 import { purgeSealedUserRows } from '../utils/routingIdentity.js';
-// [AUDIT media purge] Dead-man switch juga menghapus objek R2 lewat ledger.
 import { deleteObjectsAndForget, purgeUserCloudObjects, type UploadLedgerDb } from '../utils/uploadsLedger.js';
 import { runCleanup } from './cleanup.js';
 import { runWithJobLock } from '../utils/jobLock.js';
-// [docs/30 WS-G] Metrik event-only untuk sweeper: durasi, hasil, jumlah baris
-// yang dibersihkan per jenis (tanpa identitas apa pun).
 import {
   incCounter,
   observeHistogram,
@@ -21,17 +18,10 @@ import {
   SWEEPER_DELETED,
 } from '../utils/metrics.js';
 
-/**
- * Satu putaran pembersihan harian. Dipisahkan dari penjadwalan supaya jalur
- * manual (`POST /api/admin/cleanup`) menjalankan **kode yang sama** — bukan
- * salinan yang bisa menyimpang.
- */
 export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' | 'error' }> {
   const startedAt = Date.now();
   let result: 'ok' | 'error' = 'ok';
   try {
-    // Semua logika ada di `jobs/cleanup.ts` (satu implementasi, teruji perilaku);
-    // di sini hanya pengikatan ke Prisma nyata, metrik, dan log.
     const ledgerDb = prisma as unknown as UploadLedgerDb;
     const report = await runCleanup(prisma, {
       now,
@@ -54,8 +44,6 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
     }
 
     if (report.errors.length > 0) {
-      // Kegagalan sebagian tetap dilaporkan sebagai error supaya alert sweeper
-      // menyala (lag sweeper yang tak terukur = jalur tercepat ke disk penuh).
       result = 'error';
       console.error('[Cron] Pembersihan selesai dengan kegagalan sebagian:', report.errors.join(' | '));
     }
@@ -71,12 +59,9 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
   }
 }
 
-// Jadwalkan untuk jalan setiap jam 00:00 (server time) tiap hari
 export const startSystemSweeper = () => {
   console.log('🧹 System Sweeper Job scheduled (Daily at 00:00)...');
 
-  // [audit F-07] Satu worker saja per hari; `sweepOnce` tetap dipakai jalur
-  // manual (`POST /api/admin/cleanup`) yang sengaja TIDAK dikunci.
   cron.schedule('0 0 * * *', () => runWithJobLock('system-sweeper', 3600, async () => {
     console.log('[Cron] Memulai pembersihan database harian...');
     await sweepOnce();

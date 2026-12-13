@@ -1,43 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/10 §10.13 · docs/30 WS-A] Unggah snapshot log KT ke R2.
- *
- * Log Key Transparency hanya ada di satu tempat: LevelDB milik
- * `nyx-kt-query-v2` di VPS (log v1 + auditor v1 dipensiunkan 2026-10-28,
- * docs/38). Proses itu sudah membuat arsip harian yang **diverifikasi**
- * (`server/kt-query/cmd/nyx-kt-query-v2/snapshot.go`: penulisan dijeda, salinan
- * dibuka ulang, tree head + root dibandingkan dengan pohon hidup, lalu
- * di-`tar.gz`). Arsip di VPS yang sama bukan backup — satu disk rusak / satu
- * `rm -rf` menghapus keduanya. Modul ini memindahkannya keluar host.
- *
- * Kenapa unggahan ada di proses server NYX, bukan di `nyx-kt-query-v2`:
- *
- *   1. Kredensial R2 hanya hidup di server NYX (`R2_ACCESS_KEY_ID`, dst). Memberi
- *      proses log kredensial bucket penuh berarti satu bug di sana bisa
- *      menghapus objek milik fitur lain.
- *   2. Server NYX sudah punya `@aws-sdk/client-s3` + kebijakan retensi.
- *
- * Sifat yang dijaga:
- *   - **Idempoten**: kalau objek untuk arsip itu sudah ada, tidak diunggah dua
- *     kali (cron bisa berjalan ulang setelah restart, dan nama arsip berasal dari
- *     waktu snapshot).
- *   - **Fail-visible**: tanpa `KT_SNAPSHOT_DIR` job melaporkan `disabled` (sekali
- *     per hari di log), dan setiap kegagalan dicatat + dihitung — tidak pernah
- *     "berhasil" secara senyap.
- *   - **Tidak pernah melempar**: cron tidak boleh mati karena satu unggahan gagal.
- *   - **Nama berkas divalidasi**: hanya `kt-snapshot-<stempel>.tar.gz` dari
- *     manifest yang diunggah, jadi manifest yang rusak/dimodifikasi tidak bisa
- *     membuat server membaca berkas lain di host (`../`).
- *
- * Retensi: objek di bawah prefix yang lebih tua dari `KT_SNAPSHOT_KEEP_DAYS`
- * dihapus. Arsip lokal di VPS sudah dibatasi `NYX_KT_V2_SNAPSHOT_KEEP` (default 7)
- * oleh `nyx-kt-query-v2` — dua batas itu sengaja berbeda: yang di VPS menjaga
- * pemulihan cepat, yang di R2 menjaga riwayat panjang.
- */
-
 import cron from 'node-cron';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -52,11 +15,8 @@ import {
   KT_SNAPSHOT_REMOTE_LATEST,
 } from '../utils/metrics.js';
 
-/** Prefix objek di R2; satu tempat untuk semua arsip log KT. */
 export const KT_SNAPSHOT_PREFIX = 'kt-snapshots/';
-/** Umur maksimum arsip di R2 (hari). */
 export const KT_SNAPSHOT_KEEP_DAYS = 30;
-/** Nama berkas arsip yang boleh diunggah (dibuat `cmd/nyx-kt-query-v2/snapshot.go`). */
 export const KT_SNAPSHOT_FILE_PATTERN = /^kt-snapshot-\d{8}T\d{6}Z\.tar\.gz$/;
 
 export interface KtSnapshotManifest {
@@ -70,24 +30,18 @@ export interface KtSnapshotManifest {
 export type KtSnapshotSkip = 'disabled' | 'no-manifest' | 'manifest-invalid' | 'already-uploaded';
 
 export interface KtSnapshotOutcome {
-  /** Kunci objek yang diunggah, atau null bila tidak ada unggahan. */
   uploaded: string | null;
-  /** Alasan tidak ada unggahan (bila ada). */
   skipped?: KtSnapshotSkip;
-  /** Jumlah objek lama yang dihapus dari R2. */
   deleted: number;
-  /** Kegagalan yang tercatat (tidak pernah membuat job berhenti). */
   errors: string[];
 }
 
 export interface KtSnapshotRemoteObject {
   key: string;
-  /** Waktu terakhir objek diubah; dipakai untuk retensi (fallback nama). */
   lastModified?: Date;
 }
 
 export interface KtSnapshotDeps {
-  /** Direktori arsip (`NYX_KT_SNAPSHOT_DIR`); kosong = fitur nonaktif. */
   dir?: string;
   readTextFile?: (path: string) => Promise<string>;
   readBinaryFile?: (path: string) => Promise<Uint8Array>;
@@ -99,7 +53,6 @@ export interface KtSnapshotDeps {
   log?: (message: string, detail?: Record<string, unknown>) => void;
 }
 
-/** Validasi bentuk manifest: satu-satunya hal yang menentukan nama berkas. */
 export function parseKtSnapshotManifest(value: string): KtSnapshotManifest | null {
   let parsed: unknown;
   try {
@@ -121,12 +74,6 @@ export function parseKtSnapshotManifest(value: string): KtSnapshotManifest | nul
   };
 }
 
-/**
- * Objek yang melewati retensi. Dipisah & murni supaya batas umurnya bisa diuji
- * tanpa jaringan: umur diambil dari `lastModified` bila ada, kalau tidak dari
- * stempel waktu di nama berkas (R2 selalu mengisi `lastModified`, tapi test dan
- * daftar yang dipangkas tidak boleh bergantung itu).
- */
 export function expiredKtSnapshotKeys(
   objects: KtSnapshotRemoteObject[],
   now: Date,
@@ -142,30 +89,16 @@ export function expiredKtSnapshotKeys(
   return expired;
 }
 
-/**
- * Stempel waktu (detik) arsip snapshot TERBARU yang terlihat di R2. `null` =
- * tidak ada satu pun objek yang stempel waktunya bisa dibaca.
- *
- * Dipakai untuk metrik kesegaran salinan di luar VPS
- * (`nyx_kt_snapshot_remote_latest_timestamp_seconds`, dasar alert
- * `NyxKtSnapshotNotUploaded`): nilainya berasal dari ISI R2, bukan dari memori
- * proses, jadi restart NYX tidak membuat alarm menyala palsu — dan jalur
- * idempoten (arsip sudah ada) tetap memutakhirkannya. Urutan sumber sama dengan
- * retensi di bawah: `lastModified` menang, stempel di nama berkas sebagai
- * cadangan.
- */
 export function newestKtSnapshotRemoteSeconds(objects: KtSnapshotRemoteObject[]): number | null {
   let newest = 0;
   for (const object of objects) {
     const stamp = object.lastModified?.getTime() ?? timestampFromKey(object.key);
-    // Stempel yang tidak terbaca bukan bukti kesegaran: dilewati, bukan dianggap 0.
     if (stamp === null || !Number.isFinite(stamp)) continue;
     if (stamp > newest) newest = stamp;
   }
   return newest > 0 ? Math.floor(newest / 1000) : null;
 }
 
-/** `kt-snapshots/kt-snapshot-20261014T030000Z.tar.gz` → waktu UTC. */
 function timestampFromKey(key: string): number | null {
   const match = /kt-snapshot-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(key);
   if (!match) return null;
@@ -181,10 +114,6 @@ function timestampFromKey(key: string): number | null {
   return Number.isFinite(stamp) ? stamp : null;
 }
 
-/**
- * Satu putaran: unggah arsip terbaru (bila belum ada) lalu terapkan retensi.
- * Mengembalikan laporan; tidak pernah melempar.
- */
 export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise<KtSnapshotOutcome> {
   const dir = deps.dir ?? process.env.KT_SNAPSHOT_DIR ?? '';
   const now = deps.now ?? (() => new Date());
@@ -218,18 +147,12 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
     try {
       remote = await listObjects(KT_SNAPSHOT_PREFIX);
     } catch (error) {
-      // Daftar tidak bisa dibaca: unggahan masih bisa dilanjutkan (tanpa dedup),
-      // retensi dilewati tahun ini.
       outcome.errors.push(`list: ${(error as Error).message}`);
       log('[KtSnapshot] daftar objek gagal dibaca', { reason: (error as Error).message });
     }
 
     if (remote.some((object) => object.key === key)) {
       outcome.skipped = 'already-uploaded';
-      // Terlihat di dashboard sebagai `result="skipped"`. Tanpa ini, hari yang
-      // "tidak ada yang diunggah karena sudah ada" tidak berbeda dari
-      // "uploader tidak jalan" — dan justru itu yang membuat pola
-      // `increase(...{result="ok"}) == 0` menyesatkan.
       incCounter(KT_SNAPSHOT_UPLOAD, { result: 'skipped' });
     } else {
       const body = await readBinaryFile(join(dir, manifest.file));
@@ -241,8 +164,6 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
       remote = [...remote, { key, lastModified: now() }];
     }
 
-    // Kesegaran salinan di luar VPS diukur dari apa yang ADA di R2 — termasuk
-    // saat unggahan hari ini dilewati karena arsipnya sudah ada di sana.
     const newestRemote = newestKtSnapshotRemoteSeconds(remote);
     if (newestRemote !== null) setGauge(KT_SNAPSHOT_REMOTE_LATEST, newestRemote);
 
@@ -265,7 +186,6 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
   }
 }
 
-/** Jadwalkan unggahan harian; dipanggil dari `index.ts` bersama sweeper. */
 export const startKtSnapshotUploader = () => {
   const dir = process.env.KT_SNAPSHOT_DIR ?? '';
   if (!dir) {
@@ -274,13 +194,8 @@ export const startKtSnapshotUploader = () => {
   }
   console.log('🔐 KT Snapshot Uploader scheduled (Daily at 03:30)...');
   cron.schedule('30 3 * * *', () => runWithJobLock('kt-snapshot', 3600, async () => {
-    // Unggahan kemungkinan besar berjalan setelah snapshot lokal jam 00:00–03:00;
-    // kalau belum ada arsip baru, manifest terbaru-lah yang diunggah (idempoten).
-    // [audit F-07] Kunci mencegah N worker mengunggah/menghapus bersamaan;
-    // idempoten saja tidak cukup karena dua penghapusan retensi bisa bentrok.
     await uploadLatestKtSnapshot({ dir });
   }));
 };
 
-/** Dipakai test & jalur manual (`CHAT_SECRET`-protected) bila diperlukan. */
 export const ktSnapshotConfigured = (): boolean => Boolean(process.env.KT_SNAPSHOT_DIR ?? '') && Boolean(env.r2BucketName);
