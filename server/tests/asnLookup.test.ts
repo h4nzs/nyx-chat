@@ -2,20 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.12 WS-H] Tabel prefix→ASN lokal (tanpa layanan pihak ketiga).
- *
- * Properti yang dikunci:
- *   1. Parser toleran terhadap header CSV GeoLite2, kutip, komentar, dan baris
- *      rusak — baris rusak dilewati, tidak pernah menghasilkan rentang sampah.
- *   2. Pencocokan memakai **longest prefix** (tabel boleh tumpang tindih).
- *   3. Batas rentang benar (host bits di-mask), sehingga IP di luar prefix tidak
- *      ikut tertarik.
- *   4. IPv4 dan IPv6 sama-sama didukung; IP tidak sah → `null` (lapisan ASN
- *      dilewati, bukan salah klasifikasi).
- *   5. Berkas tidak ada/kosong → `null` (fail-open).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -49,8 +35,6 @@ baris-rusak-tanpa-koma
 
 test('parseAsnTable: header/kutip/komentar/baris rusak dilewati', () => {
   const ranges = parseAsnTable(FIXTURE);
-  // 4 IPv4 + 1 IPv6; header, komentar, baris tanpa koma, prefix /33, dan ASN
-  // non-angka semuanya dibuang.
   assert.equal(ranges.length, 5);
   assert.deepEqual(
     ranges.map((r) => r.asn).sort(),
@@ -71,7 +55,7 @@ test('parseAsnPrefix: host bits di-mask', () => {
   assert.equal(v6!.family, 6);
   assert.deepEqual([v6!.start, v6!.end], [parseIp('2001:db8::')!.value, parseIp('2001:db8:ffff:ffff:ffff:ffff:ffff:ffff')!.value]);
 
-  assert.equal(parseAsnPrefix('1.1.1.0', '1'), null); // tanpa /bits
+  assert.equal(parseAsnPrefix('1.1.1.0', '1'), null);
   assert.equal(parseAsnPrefix('1.1.1.0/33', '1'), null);
   assert.equal(parseAsnPrefix('bukan-ip/24', '1'), null);
   assert.equal(parseAsnPrefix('2001:db8::/129', '1'), null);
@@ -88,7 +72,6 @@ test('lookupAsn: longest prefix menang', () => {
   assert.equal(lookupAsn(index, '203.0.113.55'), '64500');
   assert.equal(lookupAsn(index, '2001:db8:1::5'), '64501');
 
-  // Di luar semua prefix → null (lapisan ASN dilewati).
   assert.equal(lookupAsn(index, '8.8.8.8'), null);
   assert.equal(lookupAsn(index, '2001:db9::1'), null);
   assert.equal(lookupAsn(null, '1.0.0.5'), null);
@@ -142,11 +125,9 @@ test('asnIndexFromEnv: cache mengikuti ASN_DB_FILE', () => {
     process.env.ASN_DB_FILE = file;
     assert.equal(lookupAsn(asnIndexFromEnv(), '192.0.2.7'), '64511');
 
-    // Cache: panggilan kedua memakai indeks yang sama (tidak membaca ulang).
     const first = asnIndexFromEnv();
     assert.equal(asnIndexFromEnv(), first);
 
-    // Path berubah → cache dibuang.
     process.env.ASN_DB_FILE = join(dir, 'tidak-ada.csv');
     assert.equal(asnIndexFromEnv(), null);
 

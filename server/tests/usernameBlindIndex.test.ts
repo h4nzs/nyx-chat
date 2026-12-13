@@ -2,20 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 0 — D6] Blind index username.
- *
- * Masalah lama: `User.usernameHash` = Argon2id(username, salt STATIS
- * "NYX_BLIND_IDX_V1") dengan parameter yang ada di bundel klien (publik).
- * Dump DB + kamus username → deanonymisasi (satu rainbow table berlaku global).
- *
- * Solusi: nilai klien di-index lagi dengan HMAC pepper dari env
- * (`pepperedIdentifier`) sebelum disimpan, dan semua lookup memakai kandidat
- * [ter-pepper, nilai kiriman] supaya nilai ter-pepper yang di-echo klien
- * (mis. hash-ID pada link berbagi profil) tetap menemukan user. Test ini
- * mengunci (a) properti privasinya, (b) wiring-nya.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,7 +18,6 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
-/** Tiruan blind index klien: Argon2id dengan salt statis (deterministik). */
 const clientArgon = (username: string) =>
   createHash('sha256').update(`NYX_BLIND_IDX_V1:${username.toLowerCase()}`).digest('base64url');
 
@@ -52,13 +37,10 @@ async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<
 test('D6: dump DB tanpa pepper tidak bisa dienumerasi dengan kamus username', async () => {
   const dictionary = ['alice', 'bob', 'carol', 'han', 'ken', 'admin'];
 
-  // Simulasi server: menyimpan index ter-pepper untuk satu akun.
   const stored = await withPepper('pepper-produksi-rahasia', () =>
     pepperedIdentifier(clientArgon('han'))
   );
 
-  // Simulasi attacker A1: punya dump (stored) + kamus + semua parameter Argon2
-  // klien (publik), tapi TIDAK punya pepper.
   const attackerTable = await withPepper('pepper-tebakan', async () => {
     const map = new Map<string, string>();
     for (const candidate of dictionary) {
@@ -72,7 +54,7 @@ test('D6: dump DB tanpa pepper tidak bisa dienumerasi dengan kamus username', as
 });
 
 test('D6: lookup tetap deterministik dengan pepper yang sama (login tidak rusak)', async () => {
-  const clientValue = clientArgon('Han'); // klien meng-lowercase sebelum hash
+  const clientValue = clientArgon('Han');
   const a = await withPepper('p', () => pepperedIdentifier(clientValue));
   const b = await withPepper('p', () => pepperedIdentifier(clientValue));
   assert.equal(a, b, 'identifier sama → index sama → lookup by equality tetap jalan');
@@ -85,12 +67,9 @@ test('D6: echo klien (hash-ID ter-pepper) tetap ketemu, tanpa membuka lookup nil
   const candidates = await withPepper('p', () => identifierLookupCandidates(clientValue));
   assert.deepEqual(candidates, [pepperedByServer], 'hash klien → satu kandidat (ter-pepper)');
 
-  // Share-link mengirim kembali nilai TER-PEPPER; kolom DB berisi nilai itu,
-  // jadi bentuk 64-hex dipakai apa adanya.
   const echoCandidates = await withPepper('p', () => identifierLookupCandidates(pepperedByServer));
   assert.deepEqual(echoCandidates, [pepperedByServer], 'nilai ter-pepper yang di-echo cocok dengan baris DB');
 
-  // [docs/35 Fase 4 — R5] Nilai mentah tidak pernah menjadi kandidat.
   const rawCandidates = await withPepper('p', () => identifierLookupCandidates('shared-user'));
   assert.equal(rawCandidates.includes('shared-user'), false, 'pencarian plaintext tidak lagi didukung');
 });

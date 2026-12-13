@@ -30,7 +30,6 @@ async function main() {
       }
     })
 
-    // 1-1 conversation between Alice & Bob
     const conv = await prisma.conversation.create({
       data: {
         participants: {

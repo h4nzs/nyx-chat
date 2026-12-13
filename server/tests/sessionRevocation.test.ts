@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-G(4)] Revokasi sesi (`DELETE /api/sessions/:jti`) sebagai
- * **perilaku**, bukan regex source. Klien Prisma palsu + clock disuntik.
- *
- * Yang dikunci:
- *   1. jti milik user lain → 404 dan TIDAK ada mutasi/blacklist (tidak bocor).
- *   2. jti tidak ada → 404.
- *   3. Sukses → seluruh family di-revoke (`updateMany` sekali) dan hanya JTI
- *      yang belum kedaluwarsa dimasukkan blacklist.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,15 +10,7 @@ import { revokeSessionFamily, type RevocableToken } from '../src/utils/sessionRe
 
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8');
 
-const NOW = 1_700_000_000_000; // ms
-
-// ============================================================================
-// [audit] Ending a session must also end MESSAGE access.
-//
-// Message routes authorize with per-conversation tokens, not a JWT, so revoking
-// refresh tokens and kicking the socket leaves the device able to read and send.
-// Every route that retires a device or a session must bump those epochs.
-// ============================================================================
+const NOW = 1_700_000_000_000;
 
 test('every session-revocation path also bumps conversation token epochs', () => {
   for (const file of ['../src/routes/sessions.ts', '../src/routes/users.ts', '../src/routes/auth.ts']) {
@@ -39,7 +20,6 @@ test('every session-revocation path also bumps conversation token epochs', () =>
       `${file} must bump conversation token epochs`,
     );
   }
-  // The key caches list the removed device for an hour; drop them with the row.
   assert.match(read('../src/routes/users.ts'), /cache:keys:bundle/, 'device removal drops the key cache');
 });
 
@@ -90,7 +70,7 @@ test('sukses: revoke seluruh family & blacklist hanya JTI belum kedaluwarsa', as
     token: { jti: 'j1', familyId: 'f1', deviceId: 'd1', expiresAt: NOW + 1000, device: { userId: 'me' } },
     family: [
       { jti: 'j1', expiresAt: NOW + 60_000 },
-      { jti: 'j2', expiresAt: NOW - 5_000 }, // sudah kedaluwarsa
+      { jti: 'j2', expiresAt: NOW - 5_000 },
       { jti: 'j3', expiresAt: NOW + 30_000 },
     ],
   });

@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [C9] `POST /api/messages` idempotensi lewat HTTP sungguhan.
- *
- * Yang dibuktikan: retry dengan `idempotencyKey` yang sama mengembalikan pesan
- * yang SUDAH tersimpan dan tidak memanggil `message.create` dua kali. Fake
- * Prisma/Redis hanya menggantikan dependency di boundary; rute, validasi Zod,
- * middleware auth palsu, dan respons HTTP tetap yang dijalankan.
- */
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -37,7 +28,6 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
   let seq = 0
   let nextId = 0
 
-  // Fake hanya di method yang disentuh jalur POST tanpa targetRecipients.
   const conversation = prisma.conversation as unknown as Record<string, unknown>
   const hidden = prisma.userHiddenConversation as unknown as Record<string, unknown>
   const receipt = prisma.receiptBatch as unknown as Record<string, unknown>
@@ -82,7 +72,6 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
 
   conversation.findUnique = async () => ({ id: CONVERSATION_ID, groupState: null })
   hidden.findMany = async () => []
-  // [docs/44 H] Token lookup is the only auth on this route.
   hidden.findUnique = async ({ where }: { where: { tokenHash: string } }) =>
     where.tokenHash === hashGroupToken(TOKEN)
       ? {
@@ -96,7 +85,6 @@ test('C9 HTTP: retry idempotencyKey sama tidak membuat pesan kedua', async () =>
   receipt.findFirst = async () => ({ id: 'receipt-proof' })
   message.findUnique = async ({ where }: { where: { id: string } }) =>
     created.find((row) => row['id'] === where.id) ?? null
-  // Gerbang ban: user ini tidak di-ban (fake tidak menyentuh Postgres).
   user.findUnique = async () => ({ bannedAt: null, banReason: null })
   db.$transaction = async (arg: unknown) => {
     if (typeof arg === 'function') return (arg as (t: unknown) => unknown)(tx)

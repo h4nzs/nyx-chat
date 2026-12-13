@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-31] Otorisasi event realtime yang mengubah/menghapus data.
- *
- * Tiga skenario dari laporan audit, diuji di level handler:
- *  - F-01 view-once open now lives on the token REST route; the account socket
- *    event was removed so a third party cannot reach it at all.
- *  - F-02 `group:fulfilled_key` dari non-anggota tanpa admin capability token
- *    tidak boleh menulis baris SYSTEM.
- *  - F-05 `typing` dengan target di luar peer / melebihi cap tidak dikirim.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -47,9 +36,6 @@ function makeCtx (prisma: Record<string, unknown>, redis?: RealtimeContext['redi
 
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 
-// ============================================================================
-// F-02 — group:fulfilled_key
-// ============================================================================
 
 function makeGroupWriteCtx (opts: { member: boolean; adminToken?: string; isGroup?: boolean }) {
   let creates = 0;
@@ -71,8 +57,6 @@ function makeGroupWriteCtx (opts: { member: boolean; adminToken?: string; isGrou
       },
     },
     userHiddenConversation: {
-      // [PASS-2 N-03] Baris nyata selalu punya tokenEpoch + expiresAt (gate
-      // `requireFresh` menolak baris tanpa keduanya).
       findFirst: async () => (opts.member
         ? { id: 'row', tokenEpoch: 0, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }
         : null),
@@ -134,16 +118,11 @@ test('F-02: anggota grup boleh menulis envelove kunci', async () => {
   assert.equal(creates(), 1);
 });
 
-// ============================================================================
-// F-11 — session:fulfill_response tidak boleh menyemprot id sembarang
-// ============================================================================
 
 test('REG-2: session:fulfill_response 1:1 direlay bila requester punya session key', async () => {
   const { ctx, sent } = makeCtx({
     userHiddenConversation: { findMany: async () => [], findFirst: async () => null },
     receiptBatch: { findMany: async () => [] },
-    // Session keys exist for BOTH sides of the 1:1: the fulfiller and the
-    // requester are each checked separately.
     sessionKey: {
       findMany: async (args: { where: { device?: { userId?: { in?: string[] } } } }) =>
         (args.where.device?.userId?.in ?? []).map((userId) => ({ device: { userId } })),

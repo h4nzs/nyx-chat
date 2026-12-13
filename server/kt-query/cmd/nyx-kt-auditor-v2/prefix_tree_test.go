@@ -2,10 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Port test unit `CondensedPrefixTreeTest` (implementasi auditor referensi
-// Signal) ke Go, plus pengecekan panjang field update (bean validation Java
-// `@Size`).
-
 package main
 
 import (
@@ -213,9 +209,6 @@ func TestValidateUpdateShape(t *testing.T) {
 	}
 }
 
-// TestRootHashBerubahSaatNilaiBerubah memastikan verifikasi benar-benar mengikat
-// data: nilai commitment yang berbeda menghasilkan root prefix tree yang berbeda,
-// sehingga update yang "dipindahkan" tidak bisa lolos dengan root lama.
 func TestRootHashBerubahSaatNilaiBerubah(t *testing.T) {
 	seed := randomBytes(16)
 	index := randomBytes(32)

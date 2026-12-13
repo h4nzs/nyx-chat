@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 A] Shape rules for an encrypted receipt batch.
- *
- * The server never inspects the plaintext, so the only checks it can enforce
- * are the envelope shape and the lifetime. Those are the checks pinned here:
- * base64url, a hard size cap, and a 14-day expiry derived from the bucketed
- * creation time (same retention as messages).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -41,7 +32,6 @@ test('receipt expiry: 14 days from the bucketed creation time', () => {
 
 test('receipt batch cap matches the client chunk size (100 IDs)', () => {
   assert.equal(MAX_RECEIPT_IDS, 100);
-  // One chunk of 100 UUIDs plus the reader must stay under the envelope cap.
   const json = JSON.stringify({ ids: Array.from({ length: MAX_RECEIPT_IDS }, () => 'x'.repeat(36)) });
   assert.ok(json.length < MAX_RECEIPT_CIPHERTEXT);
 });

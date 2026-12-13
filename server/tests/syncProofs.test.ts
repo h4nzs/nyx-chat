@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.3] Gate bukti Privacy Pass untuk sync anonim.
- *
- * Yang dikunci:
- *   1. Bukti terikat percakapan — bukti grup A tidak mengizinkan sync grup B.
- *   2. Satu bukti = satu sync: berhenti pada `ok` pertama (token lain utuh).
- *   3. `required` fail-closed; tanpa flag, sync tanpa bukti tetap jalan.
- *   4. Jumlah percakapan yang dicoba dibatasi (verifikasi RSA tidak berlipat).
- */
-
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { evaluateSyncProofs, type SyncProofOutcome } from '../src/utils/syncProofs.js'

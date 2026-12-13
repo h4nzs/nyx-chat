@@ -2,31 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-/**
- * [docs/39 §39.4b] Baris minimum untuk drill restore klien di CI terjadwal
- * (`.github/workflows/drills.yml`, job `client-restore`).
- *
- * Kenapa berkas ini ada: `scripts/client-restore-drill.sh` mengambil `pg_dump`
- * dari database sumber, lalu `web/scripts/client-restore-drill.ts` menuntut
- * (a) fixture berisi percakapan **dan** pesan, dan (b) setiap tabel backup punya
- * minimal satu baris. Database CI yang baru di-`prisma db push` kosong, jadi
- * drill tidak bisa dijalankan tanpa data — dan `prisma/seed.ts` legacy tidak
- * dipakai (docs/25 §25.3: masih merujuk kolom yang sudah dihapus).
- *
- * Yang ditulis sengaja sedikit tapi **berbentuk produksi**: 1 user, 2 perangkat
- * (v2, dengan kunci PQ), 1 percakapan 1:1, dan 2 pesan dengan kolom `ENC1:`
- * ter-seal. Nilai `ENC1:` penting: drill membuktikan nilai ter-seal itu **utuh**
- * setelah round-trip arsip — tanpa satu pun nilai ter-seal, bukti itu kosong.
- *
- * Bukan data pengguna sungguhan dan bukan kunci sungguhan: semua byte adalah
- * nilai tetap yang tidak bisa dipakai untuk apa pun. Idempoten — baris dengan id
- * tetap dihapus lebih dulu, jadi menjalankannya berulang tidak menumpuk data.
- *
- * Pemakaian (dari `server/`, DATABASE_URL sudah menunjuk DB sementara):
- *
- *   pnpm exec tsx scripts/client-drill-seed.ts
- */
-
 import * as dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -48,32 +23,25 @@ if (!connectionString) {
 const pool = new Pool({ connectionString });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
-// Id tetap: drill membandingkan id dump dengan id hasil restore, dan seed yang
-// idempoten membuat re-run tidak menumpuk baris.
+// Fixed ids keep the drill idempotent and let it compare dump ids with restored ids.
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const DEVICE_OLD_ID = '22222222-2222-4222-8222-222222222222';
 const DEVICE_NEW_ID = '22222222-2222-4222-8222-222222222223';
 const CONVERSATION_ID = '33333333-3333-4333-8333-333333333333';
 const MESSAGE_ONE_ID = '44444444-4444-4444-8444-444444444441';
 const MESSAGE_TWO_ID = '44444444-4444-4444-8444-444444444442';
-// Jangan memakai tanggal tetap: sweeper menghapus pesan yang `createdAt`-nya
-// lebih tua dari 14 hari, sehingga drill yang dijalankan belakangan bisa
-// kehilangan fixture sebelum `pg_dump`. Dua detik terakhir cukup untuk urutan.
+// Not a fixed date: the sweeper deletes messages older than 14 days, so a later run could lose the fixture.
 const SEED_NOW = Date.now();
 
 const bytes = (size: number, fill: number): Uint8Array => new Uint8Array(size).fill(fill);
-// Bentuk `ENC1:` yang sah untuk drill: prefix + base64url. Isinya tetap acak
-// sintetis — yang dibuktikan drill adalah "tidak berubah", bukan "bisa dibuka".
+// Shape `ENC1:` only: the drill proves the value is unchanged, not that it decrypts.
 const sealed = (suffix: string): string =>
   `ENC1:${Buffer.from(`nyx-client-drill-${suffix}`).toString('base64url')}`;
-// Ciphertext pengganti yang sah: bytea menyimpan hasil decode base64url, dan
-// fixture dump meng-encode balik ke bentuk wire yang sama.
 const ciphertext = (suffix: string): string =>
   Buffer.from(`nyx-client-drill-${suffix}`).toString('base64url');
 
 async function main(): Promise<void> {
-  // Hapus anak dulu (FK), lalu induknya. Urutannya penting: Message → Device →
-  // Conversation → User.
+  // Delete children first (FK order): Message → Device → Conversation → User.
   await prisma.message.deleteMany({ where: { conversationId: CONVERSATION_ID } });
   await prisma.device.deleteMany({ where: { id: { in: [DEVICE_OLD_ID, DEVICE_NEW_ID] } } });
   await prisma.conversation.deleteMany({ where: { id: CONVERSATION_ID } });
@@ -82,8 +50,6 @@ async function main(): Promise<void> {
   await prisma.user.create({
     data: {
       id: USER_ID,
-      // Hash pengganti (bukan password siapa pun): kolomnya wajib ada, dan
-      // drill tidak pernah memverifikasi kredensial.
       usernameHash: 'drill-user-hash',
       passwordHash: 'drill-password-hash',
       encryptedProfile: sealed('profile'),
@@ -116,14 +82,12 @@ async function main(): Promise<void> {
     },
   });
 
-  // Dua pesan (bukan satu): drill membandingkan urutan `seq`, jadi satu pesan
-  // tidak membuktikan apa pun soal urutan.
   await prisma.message.createMany({
     data: [
       {
         id: MESSAGE_ONE_ID,
         conversationId: CONVERSATION_ID,
-        senderId: null, // 1:1 memakai sealed sender — server tidak tahu pengirim.
+        senderId: null, // sealed sender: the server does not know the sender
         content: encodeMessageContent(ciphertext('message-1'), 'USER'),
         seq: 1,
         createdAt: new Date(SEED_NOW - 2000),

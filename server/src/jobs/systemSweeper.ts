@@ -53,7 +53,7 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
     console.error('[Cron] Gagal melakukan pembersihan database:', error);
     return { result };
   } finally {
-    // Dicatat di finally supaya putaran yang GAGAL pun terlihat.
+    // Recorded in finally so a failed round still shows up.
     observeHistogram(SWEEPER_DURATION, (Date.now() - startedAt) / 1000, { result });
     setGauge(SWEEPER_LAST_RUN, nowSeconds(), { result });
   }

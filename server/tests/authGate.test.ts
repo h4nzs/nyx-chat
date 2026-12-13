@@ -2,20 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-24] Gerbang token (`utils/authGate.ts`) — "apakah sesi ini
- * masih boleh dipakai?".
- *
- * Uji ini mengunci dua hal yang dulu hanya berlaku di REST:
- *   1. jti yang sudah di-revoke → 401, tanpa menyentuh DB.
- *   2. akun yang di-ban → 403 dari cache MAUPUN dari DB.
- *   3. Saat Redis mati, blacklist dilewati tetapi ban tetap diperiksa lewat DB.
- *   4. Saat Redis DAN DB mati, permintaan lolos (fail-open) — gangguan infra
- *      tidak boleh menjadi pemadaman total.
- *
- * Klien Redis/Prisma palsu; tidak butuh Redis/Postgres nyata.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -93,7 +79,7 @@ test('wiring recovery: cache bundle lama dan snapshot PIR dibuang', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const src = readFileSync(path.join(here, '../src/routes/auth.ts'), 'utf8');
   const start = src.indexOf("router.post('/recover'");
-  const end = src.indexOf("// ===========================================================================\n// [LINK 2026-10-18]", start);
+  const end = src.indexOf("router.post('/link/claim'", start);
   const route = src.slice(start, end);
 
   assert.ok(start >= 0 && end > start, 'route recovery harus ada');

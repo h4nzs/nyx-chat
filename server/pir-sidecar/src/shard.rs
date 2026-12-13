@@ -2,13 +2,9 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [docs/42 WP3] Satu shard XOR-PIR: validasi artefak + hot-swap per shard.
-//!
-//! Sidecar tidak memverifikasi tanda tangan manifest (itu tugas klien di
-//! WP6 — sidecar tidak memegang kunci publik yang di-pin), tetapi ia **wajib**
-//! memeriksa bahwa berkas slot benar-benar cocok dengan `dbRoot` di manifest.
-//! Tanpa pemeriksaan itu, operator yang salah menaruh berkas akan menyajikan
-//! data basi dengan label epoch baru dan klien tidak bisa membedakannya.
+// The sidecar cannot verify the manifest signature (the client does), but it must
+// check that the slot file matches `dbRoot`, or a wrong file serves stale data
+// under a new epoch label.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -39,7 +35,6 @@ pub struct Manifest {
     pub key_id: String,
 }
 
-/// Format berkas yang ditulis `serializePirShard` (WP2).
 #[derive(Debug, Deserialize)]
 pub struct ShardFile {
     pub manifest: Manifest,
@@ -158,8 +153,7 @@ fn is_hex64(value: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// `sha256(recordBytes BE u32 || seluruh slot)` — identik dengan `pirDbRoot()`
-/// di `@nyx/shared`.
+// Same layout as `pirDbRoot()` in `@nyx/shared`.
 pub fn db_root(slots: &[u8], record_bytes: usize) -> String {
     let mut hasher = Sha256::new();
     hasher.update((record_bytes as u32).to_be_bytes());
@@ -167,7 +161,6 @@ pub fn db_root(slots: &[u8], record_bytes: usize) -> String {
     HEXLOWER.encode(&hasher.finalize())
 }
 
-/// Kegagalan `install` yang punya kode HTTP sendiri (409 di WP4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallError {
     ShardCountMismatch,
@@ -192,7 +185,6 @@ struct State {
     epoch: u64,
 }
 
-/// Kumpulan shard yang bisa di-hot-swap satu per satu.
 #[derive(Default)]
 pub struct ShardSet {
     state: RwLock<State>,
@@ -203,8 +195,7 @@ impl ShardSet {
         Self::default()
     }
 
-    /// Pasang satu shard. Hanya gagal pada invarian global; isi artefak sudah
-    /// divalidasi di `Shard::from_parts`.
+    // Content is validated in `Shard::from_parts`; this only enforces global invariants.
     pub fn install(&self, shard: Shard) -> Result<Arc<Shard>, InstallError> {
         let mut state = self
             .state
@@ -262,7 +253,6 @@ impl ShardSet {
             .len()
     }
 
-    /// Total entri di semua shard yang termuat (untuk `/health`).
     pub fn entry_count(&self) -> usize {
         self.state
             .read()
@@ -418,10 +408,8 @@ mod tests {
         assert_eq!(set.installed(), 1);
         assert_eq!(set.epoch(), 1);
 
-        // epoch sama, isi sama = idempoten.
         set.install(shard_fixture()).expect("install ulang");
 
-        // epoch lebih kecil untuk shard yang sama ditolak.
         let same_slots = slots_fixture(64, 256);
         let base = manifest_for(64, 256, &same_slots);
         let mut bumped = base.clone();
@@ -433,7 +421,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(error, InstallError::EpochStale);
 
-        // epoch sama tetapi isi berbeda ditolak (tidak jelas mana yang benar).
         let mut conflicting = slots_fixture(64, 256);
         conflicting[0] ^= 0xff;
         let mut same_epoch = manifest_for(64, 256, &conflicting);
@@ -441,7 +428,6 @@ mod tests {
         let error = set.install(shard_of(same_epoch, conflicting)).unwrap_err();
         assert_eq!(error, InstallError::EpochConflict);
 
-        // shardCount global tidak boleh berubah di tengah jalan.
         let cross_slots = slots_fixture(64, 256);
         let mut cross = manifest_for(64, 256, &cross_slots);
         cross.shard = 1;
@@ -479,7 +465,6 @@ mod tests {
         assert_eq!(shard.record_bytes(), 256);
         assert_eq!(shard.share_len(), 4);
 
-        // Satu byte dibalik di berkas bin = dbRoot tidak cocok.
         let mut tampered = slots.clone();
         tampered[5] ^= 0x01;
         std::fs::write(&bin, &tampered).unwrap();

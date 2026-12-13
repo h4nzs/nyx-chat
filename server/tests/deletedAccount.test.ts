@@ -47,7 +47,6 @@ test('the default 30-day retention is counted from a single instant', () => {
 })
 
 test('the lock key is namespaced by the username blind index', () => {
-  // Both writers derive the key from the same value, so no table is needed.
   assert.equal(usernameLockKey('abc'), 'nyx:username:abc')
 })
 
@@ -63,8 +62,6 @@ test('taking the lock blocks until the transaction ends', async () => {
   await lockUsername(db, 'hash')
 
   assert.equal(calls.length, 1)
-  // The blocking variant, unlike the try-lock payloadAck uses, and it is
-  // released on commit or rollback by Postgres.
   assert.match(calls[0]!.sql, /pg_advisory_xact_lock\(hashtext\(\?\)\)/)
   assert.deepEqual(calls[0]!.values, ['nyx:username:hash'])
 })

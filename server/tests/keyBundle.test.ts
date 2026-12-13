@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-G(4)] Pemetaan perangkat → bundle (dulu disalin 3× di keys.ts).
- * Bentuk yang dikunci di sini adalah kontrak yang dibaca klien: nilai biner jadi
- * base64url, `null` tetap `null`, dan bundle publik tidak membawa signed pre-key.
- *
- * Ditambah jalur OTPK (residual WS-G(4) "keys.ts prekey-bundle/OTPK"):
- * baris OTPK → `oneTimePreKey`, bundle tanpa OTPK yang tetap sah, pemilihan
- * perangkat beserta kode errornya, dan urutan **kuota sebelum konsumsi** di rute
- * (kalau terbalik, satu permintaan over-quota membakar OTPK korban).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'buffer';
@@ -37,7 +26,6 @@ test('toBase64Url menerima Buffer, Uint8Array, dan string', () => {
   const expected = B('hello').toString('base64url');
   assert.equal(toBase64Url(B('hello')), expected);
   assert.equal(toBase64Url(new Uint8Array(B('hello'))), expected);
-  // String = sudah base64url (bukan di-encode ulang).
   assert.equal(toBase64Url('abc-_'), 'abc-_');
 });
 
@@ -97,9 +85,7 @@ test('toOneTimePreKey: biner → base64url, string apa adanya', () => {
     pqKey: B('otpk-pq').toString('base64url'),
   });
 
-  // Baris yang sudah base64url (string) tidak di-encode ulang.
   assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, pqPublicKey: 'abc-_' }).pqKey, 'abc-_');
-  // Cek falsy dipertahankan: `Buffer(0)` → base64url dari nol byte = `''`.
   assert.equal(toOneTimePreKey({ id: 'x', keyId: 1, pqPublicKey: Buffer.alloc(0) }).pqKey, '');
 });
 
@@ -113,8 +99,6 @@ test('toPreKeyBundle: OTPK disertakan bila ada, field-nya hilang bila habis', ()
   assert.equal(withOtpk.deviceId, 'dev-9');
   assert.equal(withOtpk.signedPreKey?.pqKey, 'pqspk');
 
-  // Habis (null/undefined) → bundle tetap sah TANPA field `oneTimePreKey`,
-  // bukan `null` (klien memeriksa keberadaan field-nya).
   for (const empty of [null, undefined]) {
     const bundle = toPreKeyBundle(TEMPLATE, empty);
     assert.ok(!('oneTimePreKey' in bundle), 'field tidak boleh muncul saat OTPK habis');
@@ -124,8 +108,6 @@ test('toPreKeyBundle: OTPK disertakan bila ada, field-nya hilang bila habis', ()
 
 test('requireBundleDevice: pilih yang pertama, dua kondisi 404 dibedakan', () => {
   const device = { id: 'dev-1', pqPublicKey: B('pqpk'), signingKeyV2: B('skv2') };
-  // Prisma sudah mengurutkan (lastActiveAt desc, createdAt desc) — util hanya
-  // mengambil yang pertama, jadi urutan itu yang menentukan.
   assert.equal(requireBundleDevice([device]), device);
 
   assert.throws(
@@ -148,12 +130,8 @@ test('requireBundleDevice: pilih yang pertama, dua kondisi 404 dibedakan', () =>
   );
 });
 
-/**
- * Quota gate vs OTPK claim order in the route — a security property, not style.
- * The route cannot be imported without Prisma/Redis, so the source is asserted:
- * `consumeOtpkQuota` must appear BEFORE `claimOneTimePreKey` on both paths that
- * hand out a one-time pre-key.
- */
+// consumeOtpkQuota must run before claimOneTimePreKey on both paths, or a
+// rejected request still burns a one-time key.
 test('wiring keys.ts: quota is checked before an OTPK is claimed (fail-closed)', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(path.join(here, '../src/routes/keys.ts'), 'utf8');
@@ -161,7 +139,6 @@ test('wiring keys.ts: quota is checked before an OTPK is claimed (fail-closed)',
   const consumeCall = 'claimOneTimePreKey(';
   assert.ok(source.includes(consumeCall), 'both paths claim through the shared paged util');
 
-  // Dua jalur: bundle tunggal dan bulk.
   const quotaCalls = source.split('consumeOtpkQuota(').length - 1;
   assert.ok(quotaCalls >= 2, `both paths must check the quota, found ${quotaCalls}`);
 
@@ -169,18 +146,13 @@ test('wiring keys.ts: quota is checked before an OTPK is claimed (fail-closed)',
   const firstConsume = source.indexOf(consumeCall);
   assert.ok(firstQuota > -1 && firstConsume > -1 && firstQuota < firstConsume, 'quota comes before the claim');
 
-  // The bulk path checks the quota for every target up front, so one over-quota
-  // request cannot burn a single key.
   assert.match(source, /consumeOtpkQuota\(\(req\.user as AuthJwtPayload\)\.id, userIds\)/);
 
-  // OTPK mapping is no longer copied: both paths use the shared util and there
-  // is no inline `bundle.oneTimePreKey = { … }` left in the route.
   const utilCalls = source.split('toPreKeyBundle(').length - 1;
   assert.ok(utilCalls >= 2, `both paths must use toPreKeyBundle, found ${utilCalls}`);
   assert.ok(!source.includes('bundle.oneTimePreKey ='), 'inline OTPK mapping must stay out of the route');
   assert.ok(!source.includes('Buffer.isBuffer(otpk.publicKey)'), 'inline binary handling must stay out of the route');
 
-  // The atomic claim itself lives in the paged util.
   const page = readFileSync(path.join(here, '../src/utils/preKeyPage.ts'), 'utf8');
   assert.match(page, /UPDATE "PreKeyPage"/, 'the claim is one UPDATE over a page');
   assert.match(page, /FOR UPDATE/, 'a concurrent claim waits for the page row lock');

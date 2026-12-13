@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-24] Index room per-user (`utils/roomMembership.ts`).
- *
- * Pengganti dua `SCAN` seluruh keyspace per disconnect. Yang dikunci: join
- * mencatat room + index, dan leave hanya menyentuh room yang tercatat — member
- * tetap nilai ter-seal, index-nya TAG (bukan userId).
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -38,7 +30,6 @@ function fakeClient(index: string[] = []): { client: RoomRedisClient; calls: Cal
     },
     async sRem(key, member) {
       calls.push({ op: 'sRem', key, value: member });
-      // Anggap member memang ada: yang diuji adalah room KEY mana yang disentuh.
       store.get(key)?.delete(member);
       return 1;
     },

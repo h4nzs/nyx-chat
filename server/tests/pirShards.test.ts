@@ -49,13 +49,11 @@ function build(count: number, overrides: Record<string, unknown> = {}) {
   });
 }
 
-/** Sama dengan `shardOf` di builder; klien wajib menghitungnya identik. */
 function shardOf(hex: string, shardCount: number): number {
   const digest = createHash('sha256').update(Buffer.from(hex, 'hex')).digest();
   return digest.readUInt32BE(0) % shardCount;
 }
 
-/** Cari slot yang memuat index ini, persis seperti klien (3 kandidat). */
 function findSlot(artifact: { slots: Uint8Array[] }, hex: string): Uint8Array | null {
   const index = new Uint8Array(Buffer.from(hex, 'hex'));
   for (const slot of pirRecordCandidates(index, artifact.slots.length)) {
@@ -157,7 +155,6 @@ test('PIR shard: record tidak bisa dipalsukan setelah build', () => {
   const index = new Uint8Array(Buffer.from(indexFor(2), 'hex'));
   const slot = pirRecordCandidates(index, artifact.slots.length)[0]!;
   const record = new Uint8Array(artifact.slots[slot]!);
-  // Timpa ix dengan milik user lain: harus ditolak, bukan dianggap "miss".
   record.set(Buffer.from(indexFor(3), 'hex').subarray(0, 32), 1);
   assert.throws(() => decodePirRecord(record, index));
 });

@@ -2,19 +2,15 @@ import * as dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Load environment variables
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-// Initialize Prisma with the pg adapter explicitly, the same way
-// server/src/lib/prisma.ts does.
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createClient } from 'redis';
 
-// PostgreSQL pool settings
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error("DATABASE_URL is not set in the environment variables.");
@@ -26,12 +22,7 @@ const prisma = new PrismaClient({ adapter });
 const redisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const redis = createClient({ url: redisUrl });
 
-/**
- * Only loopback may be wiped. The old version matched `includes('postgres')`,
- * so any external URL (`postgres://user@db.prod/...`) slipped past the guard.
- * Parsing the hostname also prints the target without credentials, so an
- * operator can see which DB is about to lose its data.
- */
+// Only loopback may be wiped. Parsing the hostname also rejects external URLs that includes('postgres') let through.
 function assertLoopback(raw: string | undefined, label: string): URL {
   if (!raw) {
     console.error(`❌ ${label} is not set — nothing was deleted.`);
@@ -55,7 +46,7 @@ function assertLoopback(raw: string | undefined, label: string): URL {
 }
 
 async function reset() {
-  // 🚨 CRITICAL GUARDRAIL: production and external hosts must never be wiped.
+  // Production and external hosts must never be wiped.
   if (process.env.NODE_ENV === 'production') {
     console.error('❌ DANGER: Attempted to wipe database in production environment!');
     process.exit(1);
@@ -63,8 +54,7 @@ async function reset() {
   const dbTarget = assertLoopback(process.env.DATABASE_URL, 'DATABASE_URL');
   const redisTarget = assertLoopback(redisUrl, 'REDIS_URL');
 
-  // Print the TARGET, not credentials: a self-hosting operator must be able to
-  // see that E2E is about to wipe the application DB before it happens.
+  // Print the target, not credentials: the operator must see which DB is about to be wiped.
   console.log(
     `🔄 Resetting database "${dbTarget.pathname.replace(/^\//, '')}" on ${dbTarget.hostname} ` +
       `and Redis on ${redisTarget.hostname} for E2E tests...`
@@ -87,7 +77,6 @@ async function reset() {
       prisma.device.deleteMany(),
       prisma.authenticator.deleteMany(),
       prisma.blockedUser.deleteMany(),
-      // [AUDIT report/media purge] Tables without an FK to User.
       prisma.report.deleteMany(),
       prisma.uploadedObject.deleteMany(),
       prisma.user.deleteMany(),
@@ -107,7 +96,6 @@ async function reset() {
     process.exit(1);
   } finally {
     await prisma.$disconnect();
-    // Make sure the pool is closed so the script can exit cleanly
     await pool.end();
   }
 }

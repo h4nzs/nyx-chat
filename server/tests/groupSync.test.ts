@@ -2,12 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.3] Perilaku anonymous sync.
- *
- * Fake DB di sini SENGAJA melempar kalau ada query yang menyentuh `userId`:
- * jalur sync tidak boleh membaca identitas akun, bahkan sebagai filter.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hashGroupToken, MEMBER_TOKEN_TTL_MS, TOKEN_REFRESH_GRACE_MS } from '../src/utils/groupTokens.js';

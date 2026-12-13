@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT PASS 6 — N6-01] `/logout` harus memutus perangkat itu saja.
- *
- * Dua lapis yang dikunci:
- *   1. perilaku planner: `deviceId` tak diketahui → `null` (tidak ada kick),
- *      karena kick tanpa `deviceId` akan me-logout SEMUA perangkat;
- *   2. pemasangan di handler: `routes/auth.ts` memakai planner dan meneruskan
- *      `kick.deviceId` sebagai argumen device ke `emitEventToUser`/`sendJsonToUser`.
- *      Lapis ini penting karena planner yang benar tetapi tidak dipakai tidak
- *      menutup apa pun.
- */
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

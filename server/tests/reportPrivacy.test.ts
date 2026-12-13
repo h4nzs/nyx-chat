@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT laporan] Webhook pihak ketiga tidak boleh memuat identitas.
- *
- * Discord hanya menerima reportId opaque + jenis + waktu. Detail (pelapor,
- * terlapor, judul, isi) disimpan ter-seal di server dan dibuka lewat konsol
- * admin, bukan dikirim ke Discord.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

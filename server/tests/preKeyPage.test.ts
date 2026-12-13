@@ -2,12 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 B] Paged one-time prekeys. The wire format to the client is
- * unchanged: one key per bundle. What changed is storage, so these tests lock
- * the packing rules (consecutive ids, exact X-Wing length) and the slicing that
- * reconstructs `{ keyId, pqPublicKey }` from a page offset.
- */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Buffer } from 'buffer'

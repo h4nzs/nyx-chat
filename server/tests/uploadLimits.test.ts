@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-24] Batas ukuran upload (`utils/uploadLimits.ts`).
- *
- * Yang dikunci: angka batas tidak berubah dari sebelumnya, dan `fileSize`
- * WAJIB — karena angka itulah yang dipakai sebagai `ContentLength` yang
- * ditandatangani, satu-satunya cara server (bukan klien) menentukan ukuran.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -67,14 +59,7 @@ test('tepat di batas diterima, satu byte lebih ditolak', () => {
   assert.equal(over.ok === false && over.maxMB, 100);
 });
 
-/**
- * Bukti bahwa angkanya benar-benar MENGIKAT, bukan sekadar diperiksa di server:
- * `ContentLength` harus ikut ditandatangani, sehingga R2 sendiri yang menolak
- * body dengan panjang berbeda (klien "mengaku 1 byte lalu PUT 10 GB" gagal di
- * sisi storage, bukan lolos).
- */
 test('ukuran yang disetujui ikut ditandatangani di presigned URL', async () => {
-  // Kredensial palsu: yang diuji bentuk tanda tangannya, bukan koneksi ke R2.
   process.env.R2_ACCOUNT_ID ||= 'test-account';
   process.env.R2_ACCESS_KEY_ID ||= 'AKIATEST';
   process.env.R2_SECRET_ACCESS_KEY ||= 'test-secret';
@@ -87,8 +72,6 @@ test('ukuran yang disetujui ikut ditandatangani di presigned URL', async () => {
   assert.match(sizedHeaders, /(^|;)content-length(;|$)/, 'content-length ikut ditandatangani');
   assert.match(sizedHeaders, /content-type/, 'content-type tetap ditandatangani');
 
-  // Tanpa angka dari server, batas ukuran tidak ada — karena itu route WAJIB
-  // memberi `contentLength` (lihat `validateUploadSize`).
   const unsized = await getPresignedUploadUrl('attachments/x.bin', 'application/octet-stream', 300);
   const unsizedHeaders = new URL(unsized).searchParams.get('X-Amz-SignedHeaders') ?? '';
   assert.doesNotMatch(unsizedHeaders, /content-length/, 'presign tanpa batas tidak mengunci ukuran');
@@ -100,10 +83,6 @@ test('batas burner 50 MB dilaporkan untuk pesan error', () => {
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false && verdict.maxMB, 50);
 });
-
-// ============================================================================
-// [AUDIT 2026-10-31 — F-06] TTL URL & retensi objek di-clamp.
-// ============================================================================
 
 test('urlTtl di-clamp ke [60 s, 15 mnt]', () => {
   assert.equal(clampUploadUrlTtl(1), UPLOAD_URL_TTL_MIN_SECONDS);
@@ -123,10 +102,6 @@ test('fileRetention dibatasi 30 hari dan nilai tak masuk akal jadi 0', () => {
   assert.equal(clampFileRetentionSeconds(undefined), 0);
 });
 
-// ============================================================================
-// [AUDIT 2026-10-31 — F-08] Key objek R2 harus utuh & milik pemanggil.
-// ============================================================================
-
 const USER = '11111111-2222-4333-8444-555555555555';
 const OTHER = '99999999-2222-4333-8444-555555555555';
 const KEY = 'attachments/0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -135,7 +110,6 @@ const SECRET = 'test-r2-key-secret';
 test('[T2] key upload acak: tanpa userId dan tanpa ekstensi', () => {
   const key = buildObjectKey('attachments', USER);
   assert.equal(key, `attachments/${USER}`);
-  // UUID murni: tidak ada titik (ekstensi) dan tidak ada userId lain selain uuid itu.
   assert.doesNotMatch(key.split('/')[1]!, /[.]/);
   const random = buildObjectKey('attachments');
   assert.match(random, /^attachments\/[0-9a-f-]{36}$/);

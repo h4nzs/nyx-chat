@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.4 P6] Custody kunci at-rest — kontrak provider env/file.
- *
- * Yang dikunci di sini: urutan sumber (env menang atas file), file yang hilang
- * tidak melempar (pemanggil yang memutuskan fatal/tidak), dan status untuk
- * admin tidak pernah memuat materi rahasia.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

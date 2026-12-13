@@ -2,17 +2,11 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [C7] `Message.content` disimpan sebagai bytea. Yang dijaga: ciphertext
- * base64url kembali persis byte-per-byte ke wire, pesan SYSTEM tidak dirusak
- * oleh base64url, dan NULL tetap NULL.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeMessageContent, encodeMessageContent } from '../src/utils/messageContent.js';
 
 test('USER: ciphertext base64url round-trip tanpa mengubah string', () => {
-  // Panjang kelipatan 3 → tidak ada padding; campur karakter URL-safe.
   const ciphertext = Buffer.from('hello nyx ciphertext').toString('base64url');
   const stored = encodeMessageContent(ciphertext, 'USER');
   assert.ok(stored instanceof Uint8Array);

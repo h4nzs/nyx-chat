@@ -2,40 +2,13 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [docs/30 WS-G(6)] Metrik sidecar WebTransport — **murni** (tanpa soket),
-//! seperti `protocol.rs`, supaya bisa diuji `cargo test` di mesin mana pun.
-//!
-//! Kenapa modul ini ada: sebelum 2026-10-17 sidecar adalah satu-satunya proses
-//! NYX yang tidak mengekspos `/metrics`, jadi satu-satunya cara tahu "berapa
-//! klien benar-benar memakai WebTransport, dan berapa banyak yang ditolak" adalah
-//! membaca log — padahal klien yang gagal handshake **jatuh ke WSS secara
-//! senyap** (`web/src/lib/transportMode.ts`): tidak ada error di mana pun yang
-//! memberi tahu bahwa jalur cepatnya sedang mati.
-//!
-//! Aturan yang sama dengan `server/src/utils/metrics.ts` dan
-//! `server/kt-query/cmd/nyx-kt-auditor/metrics.go` (docs/30 §30.1 poin 4):
-//! metrik hanya berisi **hitungan event dengan label enum yang ditulis di kode**.
-//! Di sini aturan itu ditegakkan secara struktural: label adalah literal di
-//! dalam tabel `*_LABELS`, dan nilai diambil lewat indeks yang sama dengan
-//! `E::index()` — tidak ada jalur untuk menyuntikkan nilai runtime (userId,
-//! deviceId, IP) ke time series.
-//!
-//! `METRIC_DEFS` adalah satu-satunya sumber kebenaran, dan
-//! `scripts/drill-alerts.sh` membacanya untuk memastikan setiap metrik
-//! `nyx_transport_*` yang dirujuk `ops/prometheus/alerts.yml` benar-benar ada —
-//! nama yang salah tulis = aturan yang tidak akan pernah menyala.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-/// Hasil satu koneksi masuk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionOutcome {
-    /// Handshake WebTransport (QUIC/TLS) selesai dan sesi diterima.
     Accepted,
-    /// Handshake ditolak (mis. tiket/sertifikat tidak sah di sisi klien).
     Rejected,
-    /// Koneksi gagal sebelum handshake selesai.
     Failed,
 }
 
@@ -63,8 +36,6 @@ impl ConnectionOutcome {
     ];
 }
 
-/// Cara klien terautentikasi: `ticket` = JWT di query URL (jalur cepat),
-/// `bwh` = stream bidi pertama (jalur cadangan).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthMethod {
     Ticket,
@@ -89,18 +60,12 @@ impl AuthMethod {
     const ALL: [AuthMethod; 2] = [AuthMethod::Ticket, AuthMethod::Bwh];
 }
 
-/// Alasan autentikasi gagal. Semuanya enum: tidak ada userId/token yang ikut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthFailure {
-    /// Tiket di URL ada tetapi tidak bisa diverifikasi (kedaluwarsa/tanda tangan).
     TicketInvalid,
-    /// Stream autentikasi mengirim token > 4 KiB (batas keras protokol).
     TokenTooLarge,
-    /// JWT tidak bisa didekode (tanda tangan/exp tidak sah).
     BwhInvalid,
-    /// JWT sah tetapi tidak memuat `id`/`sub`.
     NoIdentifier,
-    /// JWT sah tetapi terbit sebelum watermark recovery akun.
     Revoked,
 }
 
@@ -134,7 +99,6 @@ impl AuthFailure {
     ];
 }
 
-/// Jalur inbound tempat frame diterima.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Path {
     Bidi,
@@ -162,16 +126,11 @@ impl Path {
     const ALL: [Path; 3] = [Path::Bidi, Path::Uni, Path::Datagram];
 }
 
-/// Frame yang dibuang sebelum diteruskan ke Redis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RejectReason {
-    /// Opcode 0x00 (CHAFF): padding penyamaran trafik, memang harus dibuang.
     Chaff,
-    /// Payload melewati batas protokol.
     TooLarge,
-    /// Frame terpotong/rusak menurut parser murni `protocol.rs`.
     Malformed,
-    /// HELLO di jalur yang tidak bisa menjawab (uni/datagram).
     HelloWrongPath,
 }
 
@@ -202,14 +161,10 @@ impl RejectReason {
     ];
 }
 
-/// Hasil satu pesan `nyx:downstream` dari Redis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownstreamOutcome {
-    /// Diteruskan ke minimal satu sesi.
     Delivered,
-    /// Tidak ada sesi yang cocok (perangkat sudah lepas).
     NoSession,
-    /// Payload rusak/tidak bisa didekode — dibuang.
     Dropped,
 }
 
@@ -237,7 +192,6 @@ impl DownstreamOutcome {
     ];
 }
 
-/// Arah byte yang dihitung: `in` = dari klien, `out` = ke klien.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     In,
@@ -262,21 +216,6 @@ impl Direction {
     const ALL: [Direction; 2] = [Direction::In, Direction::Out];
 }
 
-// ============================================================================
-// Pembentukan sampel berlabel
-// ============================================================================
-//
-// Nama label adalah literal di deklarasi metrik ("result", "method", "path",
-// "reason", "direction"), sedangkan NILAI label datang dari `E::label()` — match
-// atas enum, jadi tidak ada jalur bagi nilai runtime (userId, deviceId, IP)
-// untuk masuk ke time series. Indeks counter dan nilai label diambil dari varian
-// yang sama (`E::index()` + `E::label()`), sehingga urutan keduanya tidak mungkin
-// berbeda.
-
-/// Satu metrik: nama, tipe, help, dan cara mengambil sampelnya.
-///
-/// `samples` menerima `&TransportMetrics` dan mengembalikan pasangan
-/// `(teks label, nilai)`.
 pub struct MetricDef {
     pub name: &'static str,
     pub kind: &'static str,
@@ -284,44 +223,13 @@ pub struct MetricDef {
     pub samples: fn(&TransportMetrics) -> Vec<(String, u64)>,
 }
 
-// ============================================================================
-// Histogram (latensi jalur) — dukungan minimal, tanpa dependency
-// ============================================================================
-//
-// Kenapa histogram, bukan counter "berapa frame yang lebih lambat dari X ms":
-// yang dicari bukan jumlah kejadian, melainkan **bentuk distribusinya**
-// (p50/p95/p99). Ambang keras pada counter hanya bisa menjawab "ada N frame di
-// atas X ms" — dan pada laju rendah jawabannya selalu "nol" sampai jalurnya
-// benar-benar rusak. Histogram menunjukkan pergeseran distribusi (p95 naik dari
-// 1 ms ke 20 ms) ketika semuanya masih "jalan", yaitu tepat saat satu-satunya
-// kesempatan untuk bertindak sebelum jalur cepatnya mati (docs/10 §10.12).
-//
-// Bucket bersifat KUMULATIF seperti konvensi Prometheus: bucket ke-i menghitung
-// observasi `<= buckets[i]`. Seluruh bucket dirender bernilai 0 sejak proses
-// hidup (`_count` = 0), jadi `rate(..._count[5m])` bernilai **0**, bukan "No data"
-// — dan aturan alert bisa memakai laju itu sebagai penjaga "ada trafik sama
-// sekali". (`histogram_quantile` atas histogram tanpa observasi tetap NaN; itu
-// memang artinya "belum ada sampel", bukan "nol detik".)
-
-/// Snapshot satu deret histogram: label tambahan (di luar `le`), jumlah
-/// kumulatif per bucket, jumlah observasi, dan total dalam **mikrodetik**.
-///
-/// Total disimpan sebagai bilangan bulat mikrodetik, bukan `f64`: `AtomicU64`
-/// memungkinkan penjumlahan tanpa kunci, dan tidak ada galat pembulatan yang
-/// berbeda-beda antar-scrape. Presisi mikrodetik jauh di atas kebutuhan latensi
-/// hop (yang diukur dalam milidetik).
 pub struct HistogramSnapshot {
-    /// Teks label tambahan, mis. `{path="bidi"}`; kosong = tanpa label.
     pub labels: String,
-    /// Jumlah kumulatif per bucket (panjangnya = `buckets.len()`).
     pub buckets: Vec<u64>,
     pub count: u64,
     pub sum_micros: u64,
 }
 
-/// Deklarasi satu metrik histogram. Terpisah dari `MetricDef` karena bentuk
-/// sampelnya berbeda (bucket + sum + count, bukan satu nilai) — memaksakannya ke
-/// dalam satu struct berarti dua medan opsional yang saling meniadakan.
 pub struct HistogramDef {
     pub name: &'static str,
     pub help: &'static str,
@@ -329,19 +237,11 @@ pub struct HistogramDef {
     pub samples: fn(&TransportMetrics) -> Vec<HistogramSnapshot>,
 }
 
-/// Batas bucket latensi hop (detik).
-///
-/// Rentangnya dimulai 1 ms: hop sidecar yang sehat ada di ratusan mikrodetik,
-/// jadi bucket pertama sudah cukup untuk membedakan "normal" dari "mulai
-/// melambat". Batas atas 2,5 s menandai "tidak layak dipakai" — dan
-/// `histogram_quantile` mengembalikan batas bucket berhingga tertinggi bila
-/// kuantilnya jatuh di `+Inf`, sehingga nilai ekstrem tidak pernah menyamar
-/// sebagai angka kecil.
+// Histogram, not a counter: a p95 shift shows the path slowing while it still "works".
 pub const INGRESS_BUCKETS: &[f64] = &[
     0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5,
 ];
 
-/// Histogram atomik tanpa label: semua observasi masuk satu deret.
 pub struct Histogram {
     buckets: &'static [f64],
     counts: Vec<AtomicU64>,
@@ -359,12 +259,7 @@ impl Histogram {
         }
     }
 
-    /// Catat satu observasi (detik).
-    ///
-    /// Nilai non-finit atau negatif **dibuang**, bukan dijepit ke 0: satu `NaN`
-    /// yang lolos (mis. dari pembagian oleh nol di suatu jalur) akan meracuni
-    /// p95 selama-lamanya, dan metrik yang salah lebih buruk daripada metrik
-    /// yang tidak ada.
+    // A NaN or negative sample would poison p95 for good, so it is dropped, not clamped.
     pub fn observe_seconds(&self, seconds: f64) {
         if !seconds.is_finite() || seconds < 0.0 {
             return;
@@ -393,10 +288,7 @@ impl Histogram {
     }
 }
 
-/// Sampel berlabel untuk satu metrik: nama label literal + varian enum + nilai
-/// atomik. Setiap varian SELALU menghasilkan satu sampel (termasuk yang bernilai
-/// 0) — itu yang membuat dashboard menampilkan 0, bukan "No data", untuk label
-/// yang belum pernah terjadi (mis. `result="failed"`).
+// Label names are literals and values come from enum matches, so no runtime value (userId, IP) can reach a time series.
 fn labelled_samples<E: Copy>(
     label_name: &'static str,
     counters: &[AtomicU64],
@@ -413,10 +305,7 @@ fn labelled_samples<E: Copy>(
         .collect()
 }
 
-/// Deklarasi metrik `nyx_transport_*` (docs/30 WS-G(6)).
-///
-/// Nama sengaja `nyx_transport_*`, bukan `nyx_*` polos, supaya terlihat jelas di
-/// dashboard bahwa angkanya datang dari **proses transport**, bukan dari API.
+// One source of truth: scripts/drill-alerts.sh checks alert names against this table.
 pub const METRIC_DEFS: &[MetricDef] = &[
     MetricDef {
         name: "nyx_transport_connections_total",
@@ -536,14 +425,6 @@ pub const METRIC_DEFS: &[MetricDef] = &[
     },
 ];
 
-/// Deklarasi histogram sidecar.
-///
-/// Saat ini satu: latensi **ingress** jalur WebTransport. Ini satu-satunya hop
-/// yang benar-benar dimiliki sidecar — dari frame klien utuh diterima sampai
-/// Redis menerimanya (`nyx:upstream:<opcode>`). Pekerjaan Node (rate limit, DB,
-/// fan-out) terjadi SETELAH hop ini dan diukur di jalur WSS sebagai
-/// pembandingnya (docs/10 §10.12); perbedaan cakupan itu disengaja dan
-/// dokumentasikan supaya kedua angka tidak dibaca sebagai hal yang sama.
 pub const HISTOGRAM_DEFS: &[HistogramDef] = &[HistogramDef {
     name: "nyx_transport_ingress_seconds",
     help: "Latensi ingress WebTransport: dari frame klien utuh diterima sidecar sampai diteruskan ke Redis (nyx:upstream)",
@@ -551,7 +432,6 @@ pub const HISTOGRAM_DEFS: &[HistogramDef] = &[HistogramDef {
     samples: |m| vec![m.ingress.snapshot()],
 }];
 
-/// State metrik sidecar. Semua counter atomik: dipanggil dari banyak task tokio.
 pub struct TransportMetrics {
     started: Instant,
     connections: [AtomicU64; 3],
@@ -601,7 +481,6 @@ impl TransportMetrics {
         self.auth_failures[reason.index()].fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Frame dibuang sebelum diteruskan (CHAFF, terlalu besar, rusak, jalur salah).
     pub fn rejected(&self, reason: RejectReason) {
         self.rejected_frames[reason.index()].fetch_add(1, Ordering::Relaxed);
     }
@@ -610,10 +489,6 @@ impl TransportMetrics {
         self.relay_published[path.index()].fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Latensi ingress satu frame: dari frame utuh diterima sampai Redis
-    /// benar-benar menerimanya. Dipanggil HANYA saat publish berhasil — frame
-    /// yang gagal diteruskan bukan "ingress lambat", melainkan kegagalan, dan
-    /// itu sudah terlihat di `nyx_transport_relay_published_total`.
     pub fn ingress_seconds(&self, seconds: f64) {
         self.ingress.observe_seconds(seconds);
     }
@@ -632,10 +507,7 @@ impl TransportMetrics {
         self.session_kicks.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Gauge sesi di-set dari panjang map sesi (`DashMap::len`) saat scrape,
-    /// bukan lewat increment/decrement: map itu juga dikurangi jalur "kick" dan
-    /// penutupan koneksi bersamaan, dan dua jalur yang mengoreksi gauge sendiri
-    /// adalah cara termudah menciptakan angka yang melenceng.
+    // Set from the session map length at scrape: a gauge corrected from two paths drifts.
     pub fn set_active_sessions(&self, count: usize) {
         self.active_sessions.store(count as u64, Ordering::Relaxed);
     }
@@ -644,8 +516,6 @@ impl TransportMetrics {
         self.started.elapsed().as_secs()
     }
 
-    /// Eksposisi teks format Prometheus 0.0.4 — dikelompokkan per metrik
-    /// (HELP/TYPE lalu sampelnya), sesuai konvensi exporter lain di repo ini.
     pub fn render(&self) -> String {
         let mut out = String::with_capacity(2048);
         for def in METRIC_DEFS {
@@ -707,12 +577,7 @@ impl TransportMetrics {
     }
 }
 
-/// Gabungkan teks label dengan `le` untuk sampel `_bucket`.
-///
-/// `labels` selalu datang dari `HistogramSnapshot` (dibentuk di modul ini) dan
-/// berbentuk `""` atau `{k="v",…}` — jadi `le` disisipkan sebelum kurung tutup.
-/// Bucket histogram tanpa `le` akan ditolak Prometheus saat scrape, dan itu
-/// berarti seluruh keluarga metrik itu hilang.
+// A bucket without `le` is rejected by Prometheus, which drops the whole metric family.
 fn bucket_labels(labels: &str, bound: &str) -> String {
     if labels.is_empty() {
         format!("{{le=\"{bound}\"}}")
@@ -722,7 +587,6 @@ fn bucket_labels(labels: &str, bound: &str) -> String {
     }
 }
 
-/// Host loopback saja (`127.0.0.0/8`, `::1`, `localhost`).
 pub fn is_loopback_host(host: &str) -> bool {
     if host == "localhost" || host == "::1" {
         return true;
@@ -733,12 +597,7 @@ pub fn is_loopback_host(host: &str) -> bool {
     }
 }
 
-/// Validasi alamat exporter. Alamat non-loopback DITOLAK (bukan diperingatkan):
-/// metrik transport memetakan infrastruktur (jumlah sesi, kegagalan auth), dan
-/// `TRANSPORT_METRICS_ADDR=0.0.0.0:9465` yang salah tulis cukup untuk
-/// membocorkannya ke jaringan — pola yang sama dengan `metricsEndpoint.ts`.
-///
-/// `Ok(None)` = exporter sengaja dimatikan (`""` atau `"0"`).
+// A non-loopback address is rejected, not warned: these metrics map infrastructure.
 pub fn parse_metrics_addr(raw: &str) -> Result<Option<std::net::SocketAddr>, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == "0" {
@@ -759,10 +618,6 @@ pub fn parse_metrics_addr(raw: &str) -> Result<Option<std::net::SocketAddr>, Str
 mod tests {
     use super::*;
 
-    /// Setiap varian enum WAJIB menghasilkan satu sampel dengan nama label yang
-    /// benar — termasuk yang bernilai 0. Kalau sebuah varian hilang dari `ALL`,
-    /// alert yang bertumpu padanya (mis. `auth_failures{reason=…}`) tidak akan
-    /// pernah menerima seri sama sekali.
     #[test]
     fn setiap_varian_enum_terekspos_dengan_nama_label_yang_benar() {
         let text = TransportMetrics::new().render();
@@ -850,9 +705,6 @@ mod tests {
             assert!(def.name.starts_with("nyx_transport_"), "{}", def.name);
             assert!(!def.help.is_empty(), "{} tanpa help", def.name);
             assert!(!def.buckets.is_empty(), "{} tanpa bucket", def.name);
-            // Bucket WAJIB naik monoton: histogram_quantile atas bucket yang
-            // tidak berurutan menghasilkan angka yang tidak berarti, dan
-            // Prometheus tidak memberi peringatan apa pun soal itu.
             assert!(
                 def.buckets.windows(2).all(|pair| pair[0] < pair[1]),
                 "bucket {} tidak naik monoton",
@@ -860,7 +712,6 @@ mod tests {
             );
         }
 
-        // Jumlah TYPE = jumlah deklarasi: tidak ada metrik yang lahir dari runtime.
         let type_lines = text
             .lines()
             .filter(|line| line.starts_with("# TYPE "))
@@ -868,10 +719,6 @@ mod tests {
         assert_eq!(type_lines, METRIC_DEFS.len() + HISTOGRAM_DEFS.len());
     }
 
-    /// Histogram yang belum pernah menerima observasi HARUS tetap tampil sebagai
-    /// deret bernilai 0 (bukan hilang): dashboard lalu menampilkan 0 alih-alih
-    /// "No data", dan `rate(..._count[5m]) > 0` bisa dipakai sebagai penjaga
-    /// "ada trafik" tanpa bergantung pada keberadaan seri.
     #[test]
     fn histogram_tanpa_observasi_tetap_terekspos_bernilai_nol() {
         let text = TransportMetrics::new().render();
@@ -890,18 +737,13 @@ mod tests {
         }
     }
 
-    /// Semantik bucket kumulatif + `+Inf` + `_sum` dalam detik. Salah di sini
-    /// tidak terlihat di unit test mana pun yang lain: `histogram_quantile` akan
-    /// tetap mengembalikan angka, hanya saja angkanya bohong.
     #[test]
     fn observasi_mengisi_bucket_kumulatif_dan_sum_detik() {
         let metrics = TransportMetrics::new();
         let buckets = HISTOGRAM_DEFS[0].buckets;
 
-        // 0,5 ms (<= 0.001, hanya bucket pertama) dan 40 ms (<= 0.05 ke atas).
         metrics.ingress_seconds(0.0005);
         metrics.ingress_seconds(0.04);
-        // Nilai tak sah: harus diabaikan, bukan dijepit.
         metrics.ingress_seconds(f64::NAN);
         metrics.ingress_seconds(-1.0);
 
@@ -922,7 +764,6 @@ mod tests {
         }
         assert!(text.contains(&format!("{name}_bucket{{le=\"+Inf\"}} 2")));
         assert!(text.contains(&format!("{name}_count 2")));
-        // 0,0005 + 0,04 = 0,0405 detik.
         assert!(text.contains(&format!("{name}_sum 0.0405")), "{text}");
     }
 
@@ -958,7 +799,6 @@ mod tests {
             assert!(text.contains(expected), "hilang: {expected}\n{text}");
         }
         assert!(text.contains("nyx_transport_uptime_seconds "));
-        // Nilai negatif tidak mungkin (counter u64), jadi cukup pastikan angka.
         assert!(metrics.uptime_seconds() < 60);
     }
 
@@ -969,7 +809,6 @@ mod tests {
         assert_eq!(parse_metrics_addr("  0  ").unwrap(), None);
         assert!(parse_metrics_addr("127.0.0.1:9465").unwrap().is_some());
         assert!(parse_metrics_addr("[::1]:9465").unwrap().is_some());
-        // Kesalahan yang paling mudah terjadi — dan yang paling mahal.
         assert!(parse_metrics_addr("0.0.0.0:9465").is_err());
         assert!(parse_metrics_addr("192.168.1.10:9465").is_err());
         assert!(parse_metrics_addr("bukan-alamat").is_err());

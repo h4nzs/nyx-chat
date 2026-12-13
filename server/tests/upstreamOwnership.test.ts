@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-12-06 — upstream fan-out] Klaim kepemilikan frame WebTransport.
- *
- * Semua worker API berlangganan `nyx:upstream:*`, jadi tanpa klaim satu frame
- * dikerjakan N kali (N cek perangkat/ban, N query conversation, ACK ganda) dan
- * opcode tanpa dedupe (typing, WEBRTC_SIGNAL/ICE) direlai N kali ke penerima.
- *
- * Uji ini mengunci kontrak klaim: tepat satu worker menang per frame, klaim
- * diperpanjang oleh pemiliknya, pemilik yang mati bisa diambil alih (heartbeat),
- * klaim dilepas saat disconnect, dan Redis yang error tidak menelan frame.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -44,7 +32,6 @@ interface OwnerEntry {
   expiresAt: number;
 }
 
-/** Fake Redis: meniru semantik EVAL klaim/lepas + PX, dengan jam manual. */
 function fakeRedis() {
   const owners = new Map<string, OwnerEntry>();
   const alive = new Map<string, number>();
@@ -71,7 +58,6 @@ function fakeRedis() {
         if (beat !== undefined && beat > state.now) return 0;
       }
       owners.set(key, { owner: workerId, expiresAt: state.now + Number(ttl) });
-      // Skrip klaim menulis heartbeat pemenang secara atomik.
       alive.set(`${alivePrefix}${workerId}`, state.now + Number(heartbeatTtl));
       return 1;
     },
@@ -107,12 +93,9 @@ test('klaim frame: pemilik hidup menolak worker lain, pemilik mati bisa diambil 
   const { redis, state, alive } = fakeRedis();
   assert.equal(await claimUpstreamFrame(redis, 'device-1', 'worker-a'), true);
 
-  // Heartbeat pemilik masih hidup → worker lain harus melewati frame.
   alive.set(`${ALIVE_PREFIX}worker-a`, state.now + 6_000);
   assert.equal(await claimUpstreamFrame(redis, 'device-1', 'worker-b'), false);
 
-  // Pemilik crash: heartbeat-nya hilang → klaim boleh diambil alih seketika,
-  // bukan menunggu TTL klaim 30 dtk (pesan tidak hilang selama itu).
   alive.delete(`${ALIVE_PREFIX}worker-a`);
   assert.equal(await claimUpstreamFrame(redis, 'device-1', 'worker-b'), true);
   assert.equal(await claimUpstreamFrame(redis, 'device-1', 'worker-a'), false);
@@ -139,7 +122,6 @@ test('klaim frame: Redis error → fail-open (frame tetap diproses)', async () =
   const { redis, state } = fakeRedis();
   state.fail = true;
   assert.equal(await claimUpstreamFrame(redis, 'device-1', 'worker-a'), true);
-  // Lepas klaim juga tidak boleh melempar.
   await releaseUpstreamOwner(redis, 'device-1', 'worker-a');
 });
 
@@ -175,7 +157,6 @@ test('wiring: redisBridge mengklaim frame sebelum handler, melepasnya saat DISCO
   const index = read('../src/index.ts');
   assert.match(index, /stopUpstreamLiveness\(redisClient\)/, 'graceful shutdown melepas liveness');
 
-  // pm2 tetap boleh multi-worker: pengaman fan-out ada di klaim, bukan di jumlah proses.
   const deploy = read('../../.github/workflows/deploy.yml');
   assert.match(deploy, /pm2 start/, 'deploy menjalankan API lewat pm2');
   assert.match(deploy, /-i max/, 'API tetap multi-worker; fan-out dicegah klaim frame, bukan jumlah proses');

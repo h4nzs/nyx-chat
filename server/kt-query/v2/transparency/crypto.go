@@ -2,9 +2,6 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// NYX KT v2 fork: ML-DSA-65 tree-head authentication, no VRF.
-// The tree structure, commitments, and proof formats are inherited unchanged
-// from the upstream package; only the log authentication primitives differ.
 
 package transparency
 
@@ -23,30 +20,18 @@ import (
 )
 
 const (
-	// IndexDomain is prefixed to every search key before hashing. It separates
-	// the v2 index from any other SHA-256 use in the protocol.
 	IndexDomain = "nyx-kt-v2-index"
 
 	// HeadContext and AuditorContext are the ML-DSA domain-separation contexts
-	// (FIPS 204 external context) for service and auditor tree heads.
 	HeadContext    = "NYX-KT-V2-HEAD"
 	AuditorContext = "NYX-KT-V2-AUDITOR"
 
-	// CiphersuiteV2 is written at the start of every signed tree head.
 	CiphersuiteV2 uint16 = 0x0002
 
-	// MLDSA65PublicKeySize is the encoded size of an ML-DSA-65 public key.
 	MLDSA65PublicKeySize = 1952
-	// MLDSA65SignatureSize is the encoded size of an ML-DSA-65 signature.
 	MLDSA65SignatureSize = 3309
 )
 
-// Index derives the v2 prefix-tree index for a search key.
-//
-// v1 used an ECVRF output here, which made the index privately computable by
-// the log operator. v2 has no VRF: the index is a public hash. That removes a
-// classical primitive at the cost of exposing the search key to anyone who
-// sees the index (documented residual: docs/35 §35.7 Fase 7).
 func Index(searchKey []byte) [32]byte {
 	h := sha256.New()
 	h.Write([]byte(IndexDomain))
@@ -56,8 +41,6 @@ func Index(searchKey []byte) [32]byte {
 	return out
 }
 
-// ErrAuditorSignatureVerificationFailed is the v2 counterpart of the upstream
-// error. It carries byte slices rather than ed25519 key types on purpose.
 type ErrAuditorSignatureVerificationFailed struct {
 	DataToBeSigned           []byte
 	AuditorPublicKey         []byte
@@ -87,8 +70,6 @@ func verifyMLDSA(key *mldsa.PublicKey, message, signature []byte, context string
 	return mldsa.Verify(key, message, signature, mldsaOptions(context))
 }
 
-// computeOpening returns the opening for the commitment stored at position
-// `pos` in the transparency tree.
 func computeOpening(key []byte, pos uint64) []byte {
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -101,8 +82,6 @@ func computeOpening(key []byte, pos uint64) []byte {
 	return data
 }
 
-// fakeCommitment returns the commitment to use at a given position in the
-// transparency log for fake updates.
 func fakeCommitment(key []byte, pos uint64) ([]byte, error) {
 	commitment, err := commitments.Commit(nil, nil, computeOpening(key, pos))
 	if err != nil {
@@ -111,7 +90,6 @@ func fakeCommitment(key []byte, pos uint64) ([]byte, error) {
 	return commitment, nil
 }
 
-// leafHash returns the hash of the leaf of the transparency tree.
 func leafHash(prefixRoot, commitment []byte) []byte {
 	s := sha256.New()
 	s.Write(prefixRoot)
@@ -119,7 +97,6 @@ func leafHash(prefixRoot, commitment []byte) []byte {
 	return s.Sum(nil)
 }
 
-// signNewHead returns a new signed transparency tree head.
 func signNewHead(config *PrivateConfig, treeSize uint64, root []byte) (*db.TransparencyTreeHead, error) {
 	tbs := &treeHeadTbs{
 		TreeSize:  treeSize,
@@ -129,8 +106,6 @@ func signNewHead(config *PrivateConfig, treeSize uint64, root []byte) (*db.Trans
 
 	keys := config.AuditorKeys
 	if len(keys) == 0 {
-		// Create a placeholder mapping for the auditor key since it won't be
-		// marshaled anyway.
 		keys = map[string]*mldsa.PublicKey{"": nil}
 	}
 
@@ -155,8 +130,6 @@ func signNewHead(config *PrivateConfig, treeSize uint64, root []byte) (*db.Trans
 	}, nil
 }
 
-// SignNewAuditorHead returns a new signed transparency tree head from an
-// auditor. It is only used for testing purposes.
 func SignNewAuditorHead(sigKey *mldsa.PrivateKey, config *PublicConfig, treeSize uint64, root []byte, auditorName string) (*db.AuditorTransparencyTreeHead, []byte, error) {
 	tbs := &treeHeadTbs{
 		TreeSize:  treeSize,
@@ -179,7 +152,6 @@ func SignNewAuditorHead(sigKey *mldsa.PrivateKey, config *PublicConfig, treeSize
 	}, raw, nil
 }
 
-// verifyTreeHead checks the signature on the provided transparency tree head.
 func verifyTreeHead(config *PublicConfig, head *pb.TreeHead, root []byte) error {
 	tbs := &treeHeadTbs{
 		TreeSize:  head.TreeSize,
@@ -208,8 +180,6 @@ func verifyTreeHead(config *PublicConfig, head *pb.TreeHead, root []byte) error 
 	return nil
 }
 
-// verifyAuditorPublicKey checks that the provided public key exists in the map
-// of known auditor public keys and returns an error if not.
 func verifyAuditorPublicKey(configAuditorMap map[string]*mldsa.PublicKey, auditorPublicKey []byte) error {
 	for _, knownPublicKey := range configAuditorMap {
 		if knownPublicKey != nil && bytes.Equal(knownPublicKey.Bytes(), auditorPublicKey) {
@@ -297,26 +267,12 @@ type treeHeadTbs struct {
 	Root      []byte
 }
 
-// Marshal a treeHeadTbs structure using the given auditor's public key.
-//
-// v2 layout (all integers big-endian):
-//
-//	u16 ciphersuite (0x0002)
-//	u8  deployment mode
-//	u16 len || log ML-DSA-65 public key
-//	[third-party modes only] u16 len || auditor ML-DSA-65 public key
-//	u64 tree size
-//	i64 timestamp (ms)
-//	32B root
-//
-// There is deliberately no VRF public key field: v2 has no VRF.
 func (tbs *treeHeadTbs) Marshal(config *PublicConfig, auditorKey []byte) ([]byte, error) {
 	buf := &bytes.Buffer{}
 
 	binary.Write(buf, binary.BigEndian, CiphersuiteV2)
 	buf.Write([]byte{byte(config.Mode)})
 
-	// Signature public key (ML-DSA-65).
 	sigKey := publicKeyBytes(config.SigKey)
 	if len(sigKey) != MLDSA65PublicKeySize {
 		return nil, errors.New("signature key has wrong size")
@@ -324,7 +280,6 @@ func (tbs *treeHeadTbs) Marshal(config *PublicConfig, auditorKey []byte) ([]byte
 	binary.Write(buf, binary.BigEndian, uint16(len(sigKey)))
 	buf.Write(sigKey)
 
-	// Third-party auditor public key.
 	if config.Mode == ThirdPartyAuditing {
 		if len(auditorKey) != MLDSA65PublicKeySize {
 			return nil, errors.New("auditor public key has wrong size")
@@ -333,10 +288,9 @@ func (tbs *treeHeadTbs) Marshal(config *PublicConfig, auditorKey []byte) ([]byte
 		buf.Write(auditorKey)
 	}
 
-	binary.Write(buf, binary.BigEndian, tbs.TreeSize)  // Tree size
-	binary.Write(buf, binary.BigEndian, tbs.Timestamp) // Timestamp
+	binary.Write(buf, binary.BigEndian, tbs.TreeSize)
+	binary.Write(buf, binary.BigEndian, tbs.Timestamp)
 
-	// Root hash
 	if len(tbs.Root) != 32 {
 		return nil, errors.New("root is wrong length")
 	}

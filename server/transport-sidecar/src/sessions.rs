@@ -2,36 +2,16 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [audit pass 4, ditutup 2026-11-03] Registry sesi WebTransport dengan
-//! penggantian **atomik per user**.
-//!
-//! Kebijakan single-active-device sebelumnya dijalankan di `main.rs` sebagai
-//! tiga langkah terpisah: `sessions.iter()` mencari sesi user, `remove` untuk
-//! masing-masing, lalu `insert` sesi baru. Dua AUTH yang selesai bersamaan
-//! untuk user yang sama bisa sama-sama **tidak melihat** sesi lawan (belum
-//! di-insert) sehingga keduanya lolos dan user punya dua perangkat aktif —
-//! persis yang ingin dicegah `redisBridge.isActiveDeviceAllowed` di sisi Node.
-//!
-//! Di sini find+remove+insert berada dalam satu blok kritis di bawah lock per
-//! user, jadi urutan AUTH selalu serial dan sesi terakhir yang mendaftar
-//! adalah satu-satunya yang hidup. Lock-nya di-shard (bukan satu mutex global,
-//! bukan satu mutex per user yang tak pernah dibebaskan) supaya memori tetap
-//! terbatas dan AUTH user berbeda tidak saling menunggu.
-//!
-//! Modul ini sengaja tanpa WebTransport/Redis supaya perilaku balapan bisa
-//! diuji dengan `cargo test` (lihat `mod tests`), termasuk uji konkuren.
-
 use dashmap::DashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
 
-/// Jumlah shard lock. Kontensi hanya terjadi saat AUTH (jarang), jadi 64
-/// sudah cukup untuk menghindari antrean tanpa membuat tabel lock tumbuh.
+// AUTH is rare, so 64 shards avoid contention without a growing lock table.
 const LOCK_SHARDS: usize = 64;
 
-/// Peta sesi `user:device:uuid` → koneksi, plus lock per shard user.
+// find+remove+insert under one per-user lock; two concurrent AUTHs would otherwise both survive.
 pub struct SessionTable<V> {
     sessions: DashMap<String, V>,
     locks: Vec<Mutex<()>>,
@@ -52,7 +32,6 @@ impl<V> SessionTable<V> {
         &self.locks[shard]
     }
 
-    /// Jumlah sesi hidup (dipakai gauge `nyx_transport_active_sessions`).
     pub fn len(&self) -> usize {
         self.sessions.len()
     }
@@ -69,16 +48,9 @@ impl<V> Default for SessionTable<V> {
 }
 
 impl<V: Clone> SessionTable<V> {
-    /// Daftarkan `new_key` sebagai satu-satunya sesi milik `user_id` dan
-    /// kembalikan sesi lama yang harus diputus.
-    ///
-    /// Pemanggil menutup koneksi yang dikembalikan **setelah** fungsi ini
-    /// selesai (lock sudah dilepas), karena `close()` bisa memicu I/O.
+    // The caller closes the kicked connections after the lock is released, because close() does I/O.
     pub fn replace_user(&self, user_id: &str, new_key: String, new_value: V) -> Vec<(String, V)> {
         let prefix = format!("{user_id}:");
-        // Lock shard user menahan seluruh find+remove+insert. Poison tidak
-        // boleh mematikan jalur AUTH: isi lock tidak menyimpan data, jadi
-        // `into_inner()` aman.
         let guard = self
             .lock_for(user_id)
             .lock()
@@ -103,20 +75,11 @@ impl<V: Clone> SessionTable<V> {
         kicked
     }
 
-    /// Hapus satu sesi (dipanggil saat koneksi tertutup). `None` berarti sesi
-    /// sudah diputus lebih dulu oleh AUTH perangkat lain.
     pub fn remove(&self, key: &str) -> Option<V> {
         self.sessions.remove(key).map(|(_, value)| value)
     }
 
-    /// Salinan semua sesi milik `user_ids`, opsional dibatasi ke satu device.
-    ///
-    /// Satu iterasi `DashMap` untuk seluruh daftar (bukan satu scan per user),
-    /// supaya fan-out grup 500 anggota tidak menjadi 500 pemindaian. Key sesi
-    /// selalu `user:device:uuid`; userId tidak boleh mengandung `:`.
-    ///
-    /// Sengaja mengembalikan `Vec` (bukan iterator guard) supaya pemanggil
-    /// tidak memegang kunci shard DashMap saat mengirim frame.
+    // One DashMap pass for the whole recipient list, and a Vec so callers never hold a shard lock while sending.
     pub fn matching_users(&self, user_ids: &[String], device_id: Option<&str>) -> Vec<(String, V)> {
         let wanted: HashSet<&str> = user_ids
             .iter()
@@ -207,10 +170,6 @@ mod tests {
         );
     }
 
-    /// [audit pass 4] Uji konkuren: 16 AUTH bersamaan untuk user yang sama,
-    /// diulang 50 putaran. Tanpa lock per user, putaran tertentu akan
-    /// menyisakan >1 sesi atau memutus sesi yang sama dua kali (jumlah kick
-    /// < 15) karena find+remove+insert saling mendahului.
     #[test]
     fn concurrent_auth_leaves_exactly_one_session_per_user() {
         const THREADS: usize = 16;

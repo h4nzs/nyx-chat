@@ -1,4 +1,3 @@
-// Datasource & Generator
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = ["fullTextSearchPostgres", "postgresqlExtensions"]
@@ -12,105 +11,67 @@ datasource db {
 model User {
   id               String  @id @default(uuid())
   usernameHash     String  @unique
-  // [docs/35 Fase 4a] Index pencarian dari OPRF (ristretto255-SHA512).
-  // NULL untuk baris legacy / saat PIR_OPRF_ENABLED mati. usernameHash tetap
-  // dipertahankan karena KT membutuhkan identifier Argon2id mentah.
+  // OPRF search index (ristretto255). NULL when PIR_OPRF_ENABLED is off.
   oprfIndex        String? @unique
-  // [docs/28 §R5] ID publik acak untuk tautan berbagi (`/u/<shareId>`),
-  // terpisah dari blind index. NULL untuk baris legacy; diisi sekali saat
-  // register atau lazily saat login/GET /me. Memakai usernameHash sebagai ID
-  // berbagi membuat pemegang dump bisa memakai nilai tersimpan sebagai kunci
-  // lookup hidup; shareId memutus kaitan itu tanpa memutus tautan lama
-  // (64-hex masih diterima sebagai jalur migrasi).
+  // Random public id for share links (/u/<shareId>). Never the blind index: a stored hash must not double as a live lookup key.
   shareId          String? @unique
   passwordHash     String
   encryptedProfile String? @db.Text
-  // [docs/44 F] Monotonic anti-rollback version. Incremented atomically only
-  // when encryptedProfile changes; clients reject a lower version.
+  // Anti-rollback: increments only when encryptedProfile changes; clients reject a lower value.
   profileVersion   Int     @default(0)
 
   hasCompletedOnboarding Boolean          @default(false)
-  isVerified             Boolean          @default(false) // WebAuthn / Trust Tier status
-  subscriptionTier       SubscriptionTier @default(FREE) // NYX Plus subscription status
-  subscriptionExpiresAt  DateTime? // NYX Plus subscription expiry date
+  isVerified             Boolean          @default(false)
+  subscriptionTier       SubscriptionTier @default(FREE)
+  subscriptionExpiresAt  DateTime?
 
-  // [CONTACT STORE P1 2026-10-05] SATU blob opaque per user — JSON ContactBundle
-  // terenkripsi klien (XChaCha, kunci dari identity key; server TIDAK bisa
-  // membaca). Kolom plain hanya version (hash isi, untuk fetch kondisional)
-  // dan updatedAt. Backup "user yang pernah bertukar pesan" lintas device.
+  // One opaque client-encrypted ContactBundle per user; the server cannot read it.
   encryptedContactBundle String? @db.Text
   contactBundleVersion   Int?
 
   createdAt        DateTime  @default(now())
-  // [docs/43 §43.16.3] `@updatedAt` dihapus: Prisma menimpanya dengan waktu
-  // presisi penuh sehingga bucket 15 menit tak pernah berlaku. Nilainya kini
-  // diisi lib/temporalBuckets.ts (create + setiap update).
+  // No @updatedAt: Prisma writes full precision and defeats the 15-minute bucket; lib/temporalBuckets.ts fills it.
   updatedAt        DateTime  @default(now())
   role             String    @default("USER")
   bannedAt         DateTime?
-  // [AUDIT account-delete race] Penanda dua fase: diisi SEBELUM purge objek.
-  // Presign upload menolak akun yang sedang dihapus, dan purge mengulang sampai
-  // tidak ada baris baru, supaya blob tidak tertinggal setelah user dihapus.
+  // Two-phase marker, set BEFORE objects are purged. Presign rejects a deleting account, and purge retries until no new row lands.
   deletionStartedAt DateTime?
-  // [docs/43 §43.16.4 R3] Dulu teks bebas — bisa memuat kutipan laporan/PII
-  // di dump. Sekarang enum: server tidak pernah menyimpan kalimat operator.
+  // Enum, not free text: the server never stores operator sentences in a dump.
   banReason        BanReason?
-  // [docs/28 Tier 2 — B4] Hari aktivitas terakhir (dipotong ke hari, UTC) —
-  // dipakai dead man's switch. Presisi detik tak diperlukan & hanya menambah
-  // pola temporal pada dump. Lihat utils/temporalBucket.ts.
+  // Day-truncated (UTC): the dead man's switch needs no seconds, and precision only adds a temporal pattern.
   lastActiveDay    DateTime  @default(now())
   autoDestructDays Int?
   currentChallenge String?
 
-  // --- RELASI PERANGKAT (DEVICE RECORDS) ---
   devices Device[]
 
-  // --- RELASI PENGGUNA ---
-  // [docs/28 D8/D9/D2] Story, BlockedUser, dan UserHiddenConversation TIDAK
-  // punya relasi FK ke User: ketiganya memakai identity TER-SEAL
-  // (authorTag / blockerTag+blockedTag / userId) supaya dump DB tidak
-  // merekonstruksi graph sosial. Pembersihan saat akun dihapus dilakukan
-  // eksplisit lewat purgeSealedUserRows (bukan cascade).
-  // CATATAN (2026-10-09): relasi `hiddenConversations` sempat tertinggal →
-  // kolom ter-seal ditolak FK `UserHiddenConversation_userId_fkey`
-  // (P2003) sehingga baris keanggotaan tidak pernah dibuat.
+  // Story, BlockedUser and UserHiddenConversation keep no FK to User: sealed identity only,
+  // so a dump cannot rebuild the social graph. Cleanup is explicit (purgeSealedUserRows).
   authenticators      Authenticator[]
 
   @@index([createdAt])
   @@index([autoDestructDays, lastActiveDay])
 }
 
-// ==========================================
-// 📱 TABEL BARU: DEVICE (PERANGKAT)
-// ==========================================
 model Device {
   id     String @id @default(uuid())
   userId String
-  // [docs/28 Tier 1.5] Label perangkat di-set KLIEN ("Chrome on MacOS") —
-  // menyimpan plaintext = sidik jari platform presisi di dump. Disimpan
-  // ter-seal; dibuka saat daftar sesi ditampilkan (routes/sessions.ts).
+  // Client-set label, sealed: a plaintext name is a precise platform fingerprint in a dump.
   nameSealed  String? @db.Text
-  fingerprint String? // HMAC(pepper) — lihat utils/atRestSecrets.ts
-  // [docs/28 Tier 1.5] Anchor instalasi persisten dari IndexedDB. Nilai mentah
-  // (stabil lintas akun di browser yang sama) tidak pernah persist: yang
-  // disimpan tag HMAC(pepper, "install:"+nilai) — perbandingan binding tetap
-  // bekerja karena klien selalu mengirim nilai mentahnya.
+  fingerprint String? // HMAC(pepper); see utils/atRestSecrets.ts
+  // HMAC(pepper, "install:"+value): the raw anchor is stable across accounts, so it is never stored.
   installationTag String?
 
-  // Identitas Kriptografi: satu identitas per perangkat (X-Wing + ML-DSA-65).
   pqPublicKey         Bytes // X-Wing identity key (1.216 B)
   signingKeyV2        Bytes // ML-DSA-65 verification key (1.952 B)
   encryptedPrivateKey Bytes?
 
   createdAt    DateTime @default(now())
-  // [docs/28 Tier 2 — B4] Dipotong ke 15 menit (deviceActivityBucket()) supaya
-  // dump tidak memuat jam aktivitas perangkat yang presisi; pembaca "device
-  // terbaru" memakai tie-break createdAt.
+  // Bucketed to 15 minutes, so a dump carries no precise device activity clock.
   lastActiveAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Session and crypto relations are bound to the device.
   preKeyBundle      PreKeyBundle?
   preKeyPages       PreKeyPage[]
   sessionKeys       SessionKey[]
@@ -121,21 +82,14 @@ model Device {
   @@index([lastActiveAt])
 }
 
-// [docs/44 B] Paged one-time prekeys: one row per page of consecutive keys
-// instead of one row per key, so a 50-key page costs a single write. A claim
-// increments `nextIndex`; the key id is `startKeyId + index`, which keeps the
-// wire format unchanged while storing no per-key rows.
-//
-// No timestamp column on purpose (docs/28 Tier 2 §2.4): a page is deleted as
-// soon as it is exhausted, so it carries no usage history that a dump could
-// turn into a timing signal.
+// One row per page of consecutive prekeys, not per key: a 50-key page costs one write.
+// No timestamp on purpose: an exhausted page is deleted, so it holds no usage history.
 model PreKeyPage {
   id           String @id @default(uuid())
   deviceId     String
   startKeyId   Int
   endKeyId     Int
-  // Concatenation of fixed-size X-Wing public keys: index i is keyId
-  // `startKeyId + i`, so the page length is (endKeyId - startKeyId + 1) keys.
+  // Concatenated fixed-size X-Wing keys: index i is key id startKeyId + i.
   pqPublicKeys Bytes
   nextIndex    Int    @default(0)
 
@@ -150,26 +104,23 @@ model PreKeyBundle {
   pqKey         Bytes // X-Wing signed pre-key
   signatureV2   Bytes // ML-DSA-65 signature over the bundle v2 transcript
 
-  deviceId String @unique // Diubah dari userId
+  deviceId String @unique
   device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 }
 
 model RefreshToken {
   id            String        @id @default(uuid())
   jti           String        @unique
-  familyId      String        @default("legacy") // Groups tokens from the same original session (rotation chain). Default for legacy tokens pre-migration.
-  deviceId      String // Sesi login diikat ke Perangkat
+  familyId      String        @default("legacy") // Rotation chain of one login session.
+  deviceId      String
   device        Device        @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  // [docs/28 Tier 0 — D5] ipAddress & userAgent DIHAPUS: IP di-hash tanpa kunci
-  // (enumerable: IPv4 hanya 2^32) dan userAgent tersimpan plaintext — keduanya
-  // metadata perangkat/sesi yang tak dibutuhkan fungsional. Daftar sesi kini
-  // memakai `Device.name` + flag `isCurrent` (lihat routes/sessions.ts).
+  // ipAddress and userAgent were removed: a keyless IP hash is enumerable (2^32), and userAgent is plaintext metadata.
   revokedAt     DateTime?
-  replacedById  String?       @unique // Points to the previous token in this family chain
+  replacedById  String?       @unique
   replacedBy    RefreshToken? @relation("TokenReplacement", fields: [replacedById], references: [id])
   replacedToken RefreshToken? @relation("TokenReplacement")
   createdAt     DateTime      @default(now())
-  // [docs/43 §43.16.3] `@updatedAt` dihapus; diisi lib/temporalBuckets.ts.
+  // No @updatedAt; lib/temporalBuckets.ts fills it.
   lastUsedAt    DateTime      @default(now())
   expiresAt     DateTime
 
@@ -183,16 +134,13 @@ model RefreshToken {
 model SessionKey {
   id                   String       @id @default(uuid())
   conversationId       String
-  conversation         Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade) // INI YANG DITAMBAHKAN
+  conversation         Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sessionId            String
-  deviceId             String // Session key E2EE diikat antar perangkat
+  deviceId             String
   device               Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
   isInitiator          Boolean      @default(false)
-  // [AUDIT PASS 3 — N3-01] `true` HANYA untuk baris yang ditulis server di
-  // transaksi pembuatan percakapan (`POST /api/conversations` → `initialSession`).
-  // Baris inilah bukti peserta yang sah untuk ratchet client-driven: klien tidak
-  // bisa membuatnya lewat endpoint ratchet (yang hanya boleh menambah perangkat
-  // yang sudah terdaftar), sehingga keanggotaan tidak lagi bisa dicetak sendiri.
+  // True only for rows the server wrote while creating the conversation; that is the participant
+  // proof the client-driven ratchet accepts, so membership cannot be minted by the client.
   issuedByServer       Boolean      @default(false)
   encryptedKey         Bytes
   initiatorCiphertexts Bytes?
@@ -201,24 +149,18 @@ model SessionKey {
 
   @@unique([deviceId, sessionId])
   @@index([conversationId, deviceId, sessionId])
-  @@index([expiresAt]) // System Sweeper: filter session key kadaluarsa (harian)
+  @@index([expiresAt]) // Sweeper: daily scan of expired session keys.
 }
 
 model PushSubscription {
   id String @id @default(uuid())
-  // [docs/28 Tier 1.5 / D10] `endpoint` FCM/APNs adalah identifier perangkat
-  // (dan korelasinya lintas akun). Disimpan TER-SEAL (AEAD deterministik) supaya
-  // dump tidak memuatnya, tetapi uniqueness + lookup `where endpoint` tetap
-  // bekerja (seal nilai yang datang dari klien); endpoint asli dibuka hanya saat
-  // mengirim push (utils/sendPushNotification.ts).
+  // Sealed (deterministic AEAD): the FCM/APNs endpoint is a device identifier, but lookup still works.
   endpointSealed String @unique @db.Text
   p256dh         String
   auth           String
-  deviceId       String // Push Token Notifikasi diikat per-Perangkat
+  deviceId       String
   createdAt      DateTime @default(now())
-  // [docs/44 G] Only a subscription that answered the one-time challenge push
-  // is allowed to receive notifications. NULL = unverified: never used by
-  // `sendPushNotification` and removed by cleanup after 24 hours.
+  // NULL = never answered the challenge push: sendPushNotification skips it and cleanup removes it after 24 h.
   verifiedAt     DateTime?
 
   device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
@@ -229,41 +171,33 @@ model PushSubscription {
 model Conversation {
   id String @id @default(uuid())
 
-  // [docs/28 Tier 2 — B1] Monotonic per-conversation counter for `Message.seq`.
-  // Incremented atomically (Prisma `increment`) on every create, so message
-  // order no longer depends on the wall clock and `createdAt` can stay coarse.
+  // Atomic per-conversation counter for Message.seq, so order never depends on the wall clock.
   messageSeq Int @default(0)
 
   createdAt DateTime @default(now())
-  // [docs/43 §43.16.3] `@updatedAt` is gone; lib/temporalBuckets.ts fills it.
+  // No @updatedAt; lib/temporalBuckets.ts fills it.
   updatedAt DateTime @default(now())
   messages  Message[]
   sessionKeys SessionKey[]
   hiddenBy  UserHiddenConversation[]
   messageRequests MessageRequest[]
 
-  // [docs/44 J1] Group-only state lives in its own row. A 1:1 conversation has
-  // no row here, so "is this a group?" is a row existence check and a dump
-  // carries no group columns for the majority of conversations.
+  // Group-only state lives in its own row, so a 1:1 dump carries no group columns.
   groupState GroupState?
 
   @@index([createdAt])
 }
 
-/// [docs/44 J1] Group state for one conversation. Deleted with the parent row.
 model GroupState {
   conversationId    String   @id
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   encryptedMetadata String?
-  // SHA-256 hex of the current group token (blind auth, Opaque Mailbox).
   authSecret        String?
-  // [docs/37 §37.3.1] Membership epoch. Kick/revoke increments this and rotates
-  // `authSecret`; an old-era token is rejected without deleting member rows.
+  // Membership epoch: kick/revoke increments it and rotates authSecret, so an old token is rejected without deleting rows.
   groupEpoch        Int      @default(0)
   groupTokenExpiresAt DateTime?
   epochRotatedAt    DateTime?
-  // [26.9 RBAC] SHA-256 hex of the admin capability token. The server never
-  // stores the token itself.
+  // SHA-256 of the admin capability token; the token itself is never stored.
   adminSecretHash   String?
 }
 
@@ -277,8 +211,7 @@ enum SubscriptionTier {
   SUBSCRIBER
 }
 
-// [docs/43 §43.16.4 R3] Alasan ban tidak lagi teks bebas. Kode ini yang
-// disimpan, ditampilkan ke admin, dan dikirim ke akun yang ditolak.
+// Stored, shown to admins and sent to the banned account; never free text.
 enum BanReason {
   TOS_VIOLATION
   SPAM
@@ -289,70 +222,49 @@ enum BanReason {
 }
 
 model Message {
-  // [docs/28 Tier 2 — B5] id NON-time-ordered (uuid v4). `cuid()` menyematkan
-  // waktu (monotonik) sehingga dump DB bisa mengurutkan/menebak waktu walau
-  // createdAt dikasar. Klien memperlakukan id sebagai opaque string.
+  // uuid v4, not cuid: cuid embeds a monotonic time prefix that a dump could sort.
   id             String       @id @default(uuid())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   conversationId String
-  // [T1 GROUP PSEUDONYMS] Bukan FK ke User: pesan grup v2 mem-persist
-  // PSEUDONYM di kolom ini (opaque); 1:1 selalu NULL (sealed sender).
+  // No FK to User: group messages store a conversation-scoped pseudonym, and 1:1 is always NULL.
   senderId       String?
-  // [C7] bytea: ciphertext base64url didekode di batas API (lihat
-  // utils/messageContent.ts). Pesan SYSTEM menyimpan JSON UTF-8.
+  // bytea: base64url ciphertext is decoded at the API edge (utils/messageContent.ts).
   content        Bytes?
   type           MessageType  @default(USER)
-  deleteSecret   String? // Secret token for blind deletion authorization
+  deleteSecret   String? // Blind delete proof; the server cannot link it to a user.
 
   sessionId           String?
   encryptedSessionKey String?
-  // [docs/28 Tier 2 — B1] Urutan monotonik per-conversation (dari
-  // `Conversation.messageSeq`). 0 = baris legacy/backfill belum jalan.
+  // Monotonic per-conversation order from Conversation.messageSeq.
   seq                 Int             @default(0)
   createdAt           DateTime        @default(now())
   expiresAt           DateTime?
-  // [docs/44 C] The only view-once column left: recipient/open state lives in
-  // Redis (utils/viewOnceState.ts). No per-recipient rows are stored here.
+  // Recipient/open state lives in Redis (utils/viewOnceState.ts), not in per-recipient rows.
   isViewOnce          Boolean         @default(false)
 
-  // [docs/28 Tier 2 — 2.2] TER-SEAL (sealAtRest): dump DB tidak memuat edge
-  // balasan. Mapper mengosongkan field ini dan pemanggil read membukanya via
-  // resolveRepliedToId(); baris legacy plaintext tetap terbaca.
+  // Sealed: a dump holds no reply edges. Reads reopen it via resolveRepliedToId().
   repliedToId String? @map("replied_to_id")
 
-  // [C8] `(conversationId, createdAt)` dihapus: history SELALU order by seq,
-  // dan sweeper memakai index global `createdAt`. Composite lama hanya menambah
-  // biaya tulis per pesan. `(conversationId, seq)` tetap satu-satunya index
-  // halaman percakapan.
+  // History always orders by seq, so (conversationId, seq) is the only page index.
   @@index([conversationId, seq(sort: Desc)])
   @@index([senderId])
   @@index([sessionId])
   @@index([createdAt])
   @@index([repliedToId])
-  @@index([expiresAt]) // Message Sweeper: filter expiresAt <= now setiap menit
+  @@index([expiresAt]) // Sweeper: expiresAt <= now, every minute.
 }
 
-// [docs/44 A] Encrypted receipt batch. One row per acknowledgement batch, not
-// one row per message and reader, so a 500-member group no longer fans out one
-// row per message. `ciphertext` is sealed with the conversation key (group key,
-// or the 1:1 message session key) and holds the message IDs, status, read time
-// and reader pseudonym. The server therefore knows that some participant
-// acknowledged in a conversation, but not which messages or which reader.
-//
-// `readerTag` = conversationScopedTag(conversationId, userId): a peppered blind
-// index, never a raw user or device id, and different per conversation.
+// One row per acknowledgement batch, not per message and reader, sealed with the conversation key.
+// The server learns that someone acknowledged, never which messages or which reader.
 model ReceiptBatch {
   id             String   @id @default(uuid())
-  // [docs/44 A] Cursor key. `createdAt` is bucketed (15 min) and `id` is a
-  // random uuid, so a (createdAt, id) cursor could skip a batch that lands in
-  // the same bucket with a smaller id. `seq` is monotonic: no gap, no stall.
+  // Monotonic cursor: a (createdAt, id) cursor could skip a row in the same 15-minute bucket.
   seq            BigInt   @unique @default(autoincrement())
   conversationId String
   readerTag      String
-  // base64url XChaCha envelope; see utils/receiptBatches.ts for shape checks.
+  // base64url XChaCha envelope; shape checks live in utils/receiptBatches.ts.
   ciphertext     String   @db.Text
-  // Bucketed in routes/messages.ts (messageTimeBucket); `expiresAt` is derived
-  // from it (createdAt + 14 days), same as Message.
+  // Bucketed in routes/messages.ts; expiresAt = createdAt + 14 days, same as Message.
   createdAt      DateTime
   expiresAt      DateTime
 
@@ -360,18 +272,8 @@ model ReceiptBatch {
   @@index([expiresAt])
 }
 
-// [docs/44 §44.23 N4] Accept-before-deliver state for a 1:1 first contact.
-//
-// One row per (conversation, recipient). `userId` is the recipient's SEALED
-// routing identity (the same deterministic value `UserHiddenConversation.userId`
-// holds), so a dump carries no plaintext account id and the lookup uses the one
-// candidate value. A group never gets a row: membership there is the token, and
-// the request flow is a 1:1 concept.
-//
-// PENDING holds relay, push and history until the recipient accepts with its own
-// account session; ACCEPTED is permanent for that conversation; DECLINED keeps
-// the chat hidden with no further delivery. The sender never sees the state:
-// the send route answers one error code, not who refused.
+// Accept-before-deliver state for a 1:1 first contact. PENDING holds relay, push and
+// history; the sender never learns the state, only one error code.
 enum MessageRequestStatus {
   PENDING
   ACCEPTED
@@ -391,40 +293,19 @@ model MessageRequest {
   @@index([conversationId])
 }
 
-// [docs/44 C] View-once recipient/open state is kept in Redis per message
-// (utils/viewOnceState.ts) so the dump holds no per-message reader list. Only
-// `Message.isViewOnce` remains in Postgres.
-
+// View-once recipient/open state lives in Redis, so a dump holds no per-message reader list.
 model UserHiddenConversation {
   id             String       @id @default(uuid())
-  // [T3b TOKEN-FIRST — docs 26.2/26.8.1] Membership and discovery are proven
-  // by the member TOKEN, never by joining `userId`. `userId` is nullable and is
-  // used ONLY for internal routing (relay, push, sweeper) — never for
-  // discovery. Trigger #1 of 26.8.1 (token-only endpoints) is closed.
-  // [docs/28 Tier 1.2 — D2] The column holds the SEALED routing identity
-  // (sealAtRest, key from NYX_AT_REST_PEPPER), not the raw userId. The server
-  // still opens it for internal routing (utils/routingIdentity.ts), but a dump
-  // on its own does not contain a membership list.
-  // IMPORTANT: no relation/FK to `User` — the value is sealed (not a real id),
-  // so an FK would always be violated (P2003). Cleanup on account deletion goes
-  // through `purgeSealedUserRows` (see utils/routingIdentity.ts).
+  // Sealed routing identity, never used for discovery. No FK: the value is sealed, so an FK
+  // would always be violated. Account-delete cleanup runs through purgeSealedUserRows.
   userId         String?
   conversationId String
-  // [docs/37 §37.3.1] SHA-256 hex of the member token (256-bit, held by the
-  // client). The raw token is never persisted — a dump cannot be replayed to
-  // sync or receive messages. Epoch + expiry make revocation independent of
-  // deleting the row.
+  // SHA-256 of the client-held member token; the raw token is never stored, so a dump cannot be replayed.
   tokenHash      String       @unique
   tokenEpoch     Int          @default(0)
-  // [docs/44 §44.16.3] Opaque per-membership tag, generated at creation and
-  // never sent to a client. It is deliberately the same
-  // `conversationScopedTag(conversationId, userId)` used by receipt batches and
-  // view-once sets, so token requests and socket requests name one value.
+  // Same conversationScopedTag() used by receipt batches and view-once sets, so requests name one value.
   readerTag      String       @unique
-  // [docs/44 §44.16.4] True only after the TARGET authenticated with this row's
-  // token (or enrolled its own). An invite-created row is a delivery address,
-  // not proof of participation: without this flag any member could enrol a
-  // stranger's account id and relay messages to it.
+  // Invite-created rows are delivery addresses, not proof: require the target to have used the token.
   verifiedByTarget Boolean    @default(false)
   expiresAt      DateTime
   createdAt      DateTime     @default(now())
@@ -434,20 +315,15 @@ model UserHiddenConversation {
   @@index([conversationId])
 }
 
-// [docs/37 §37.3.2] Mailbox grup: distribusi kunci tanpa graf.
-//
-// Server hanya menyimpan blob opaque + `tag` (HMAC token penerima) untuk item
-// yang perlu dialamatkan. TIDAK ADA kolom pengirim/userId: posting dan pull
-// diautentikasi possession token grup, jadi operator tidak bisa merekonstruksi
-// "siapa meminta/mengirim kunci ke siapa". TTL 7 hari; pengirim tidak
-// identik dengan penerima di mata server.
+// Group key distribution without a social graph: no sender or userId column, only the
+// recipient token's HMAC tag. Pull and post are authenticated by token possession. TTL 7 days.
 model GroupMailboxItem {
   id             String   @id @default(uuid())
   conversationId String
   epoch          Int
   kind           String // KEY_REQUEST | KEY_ENVELOPE | META | COVER
-  tag            String? // HMAC-SHA256(token penerima) base64url 43 char
-  payload        String // ciphertext opaque (base64url)
+  tag            String? // HMAC-SHA256 of the recipient token (base64url, 43 chars)
+  payload        String // opaque ciphertext (base64url)
   createdAt      DateTime @default(now())
   expiresAt      DateTime
 
@@ -470,13 +346,7 @@ model Authenticator {
   @@index([userId])
 }
 
-// [docs/28 Tier 1.3 — D9] Bukan FK ke User lagi: pasangan (blocker, blocked)
-// kini memakai identity TER-SEAL (sealAtRest, kunci dari NYX_AT_REST_PEPPER).
-// Server tetap bisa menurunkan "siapa diblokir siapa" untuk fungsionalitas
-// (list blocked, story gating, unblock), tetapi dump DB tidak lagi memuat graph
-// permusuhan dalam bentuk identitas.
-// [2026-10 legacy purge] NOT NULL: dulu nullable demi `prisma db push` di tabel
-// berisi baris lama (NULL = baris legacy). Tidak ada lagi baris tanpa tag.
+// No FK to User: both sides are sealed identity, so a dump holds no hostility graph.
 model BlockedUser {
   id         String   @id @default(uuid())
   blockerTag String
@@ -488,23 +358,14 @@ model BlockedUser {
   @@index([blockedTag])
 }
 
-// [docs/28 Tier 1.3 — D8] Bukan FK ke User lagi: penulis disimpan sebagai
-// `authorTag` TER-SEAL (sealAtRest). Dulu `senderId` adalah FK asli → dump DB
-// memberi "siapa membuat story kapan" tanpa perlu membukanya. Endpoint tetap
-// mengembalikan `senderId` asli (di-resolve server saat request) supaya kontrak
-// klien tidak berubah.
-// [2026-10 legacy purge] NOT NULL — alasan nullable yang sama dengan BlockedUser
-// (migrasi tabel berisi baris lama) sudah tidak berlaku.
+// The author is a sealed tag, not a User FK: no "who posted this when" in a dump.
 model Story {
   id               String   @id @default(uuid())
   authorTag        String
   encryptedPayload String   @db.Text
-  // [AUDIT media purge] Key objek R2 media story (null bila story teks saja).
-  // Disimpan server-side supaya hapus manual & expiry bisa menghapus blob,
-  // bukan hanya baris DB. Tanpa userId (key acak dari presign).
+  // Stored so manual delete and expiry can remove the R2 blob, not just the row.
   mediaObjectKey   String?
-  // [docs/43 §43.16.3] tanpa @default(now()): diisi `messageTimeBucket()`,
-  // dan `expiresAt` = createdAt kasar + 24 jam (selisih tidak membocorkan presisi).
+  // No @default(now()): filled with messageTimeBucket(); expiresAt is that coarse time + 24 h.
   createdAt        DateTime
   expiresAt        DateTime
 
@@ -512,23 +373,15 @@ model Story {
   @@index([expiresAt])
 }
 
-// [AUDIT media purge] Kepemilikan objek R2. Ditulis saat presign, dibaca saat
-// akun dihapus / dead-man switch / story kedaluwarsa. Key tidak memuat userId,
-// jadi tanpa ledger ini server tidak punya cara menemukan lampiran milik akun.
+// R2 object ownership. The object key holds no userId, so without this ledger the server could not find an account's files.
 model UploadedObject {
   id        String   @id @default(uuid())
-  // Tag TER-SEAL (sama dengan routing identity): dump DB tidak memetakan
-  // lampiran ke userId. Tanpa FK — pembersihan eksplisit lewat
-  // `purgeUserObjects` (utils/uploadsLedger.ts).
+  // Sealed routing identity; no FK, cleanup runs through purgeUserObjects.
   ownerTag  String
   objectKey String   @unique
   folder    String
   createdAt DateTime @default(now())
-  // [AUDIT media retention] Kapan blob harus dihapus. Null = objek permanen
-  // (avatar, lampiran biasa). Baris dengan nilai ini disapu cleanup setelah
-  // objeknya dihapus; baris null TIDAK boleh dibuang selama objek masih ada.
-  // Metadata `delete-at` di R2 saja tidak cukup: lifecycle bucket tidak membaca
-  // metadata kustom.
+  // NULL = permanent object. A set value means cleanup removes the blob, then the row.
   deleteAt  DateTime?
 
   @@index([ownerTag])
@@ -536,9 +389,7 @@ model UploadedObject {
   @@index([deleteAt])
 }
 
-// [docs/44 E] Reserved username after account deletion. Only the peppered
-// blind index is stored: no userId, profile, or deletion reason. A live row
-// blocks re-registration for the retention window, then cleanup removes it.
+// Reserved username after deletion: only the peppered blind index, no profile or reason.
 model DeletedAccount {
   usernameHash String   @id
   deletedAt    DateTime @default(now())
@@ -547,9 +398,7 @@ model DeletedAccount {
   @@index([expiresAt])
 }
 
-// [AUDIT laporan] Detail laporan abuse/bug disimpan TER-SEAL di server.
-// Discord hanya menerima id opaque + jenis + waktu; pemetaan identitas tidak
-// pernah keluar ke pihak ketiga. Operator membuka detail lewat endpoint admin.
+// Details are sealed: Discord gets only an opaque id, kind and time, never the identity mapping.
 model Report {
   id             String     @id @default(uuid())
   kind           ReportKind
@@ -558,7 +407,6 @@ model Report {
   titleSealed    String?    @db.Text
   detailsSealed  String     @db.Text
   createdAt      DateTime   @default(now())
-  // [docs/44 D] Retensi laporan; detail ter-seal tetap utuh sampai tenggat.
   expiresAt      DateTime
 
   @@index([createdAt])

@@ -2,33 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Test paritas gateway WSS vs jalur WebTransport [backlog audit].
- *
- * Kontrak: klien di jaringan yang memblokir QUIC harus mendapatkan perilaku
- * server yang SETARA melalui fallback socket.io (gateway.ts) — event KEY_SYNC
- * apa pun yang bisa dikirim lewat WT (redisBridge → handleKeySync) harus bisa
- * dikirim lewat WSS juga, dengan nama event dan payload yang sama.
- *
- * [D6 2026-10-27] Dulu hampir semua uji di file ini mencocokkan TEKS SUMBER
- * gateway/handler. Itu salah alat: refactor yang setara (memindahkan empat
- * handler tetap ke tabel) memerahkan test tanpa ada perilaku yang berubah,
- * sementara perubahan perilaku lolos selama potongan teks yang dicari masih ada.
- * Sekarang yang diuji adalah **data & fungsi yang benar-benar dipakai** runtime:
- *
- *   - `wssInboundTable()`  → daftar registrasi inbound gateway (dipakai loop
- *                            `attachWssGateway`), termasuk jenis dispatch-nya.
- *   - `wssDownstreamRoute()` → pemetaan opcode → event socket.io + payload,
- *                            tempat bug "sinyal WebRTC terkirim sebagai
- *                            message:new" dulu hidup.
- *
- * Yang **tetap** membaca sumber hanya dua kelas invariant yang tidak bisa
- * diamati dari perilaku tanpa menyalakan server socket.io + Redis:
- *   1. inventaris `case` di `handleKeySync` (switch, bukan data);
- *   2. tidak adanya bucket rate-limit di gateway (properti *absen*; kehadirannya
- *      hanya bisa dibuktikan dengan dua klien nyata).
- * Keduanya diberi komentar eksplisit supaya tidak dipakai sebagai pola umum.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -61,9 +34,7 @@ const gatewaySource = readFileSync(
   'utf8'
 );
 
-/** Case di dalam switch(event) handleKeySync. [statis — lihat header file] */
 function extractHandledKeySyncEvents(source: string): string[] {
-  // Ambil blok function handleKeySync … sampai penutup switch-nya.
   const fnStart = source.indexOf('export async function handleKeySync');
   assert.ok(fnStart >= 0, 'handleKeySync harus ada di realtimeHandlers.ts');
   const fnSource = source.slice(fnStart, source.indexOf('\n}', fnStart) + 2);
@@ -91,7 +62,6 @@ test('tabel inbound = jalur tetap + seluruh KEY_SYNC, tanpa duplikat', () => {
   );
   assert.equal(new Set(events).size, events.length, 'registrasi ganda = handler berjalan dua kali');
 
-  // Jenis dispatch menempel pada event yang benar — bukan hanya nama yang ada.
   const kindOf = (event: string) => table.find((entry) => entry.event === event)?.kind;
   assert.equal(kindOf('webrtc:secure_signal'), 'webrtc');
   for (const event of WSS_KEYS_SYNC_EVENTS) {
@@ -100,20 +70,12 @@ test('tabel inbound = jalur tetap + seluruh KEY_SYNC, tanpa duplikat', () => {
 });
 
 test('setiap event gateway WSS punya case di handleKeySync (tidak ada event basi/typo)', () => {
-  // [statis] Inventaris `case` hidup di dalam switch, bukan data yang bisa
-  // dibaca runtime. Yang menjaganya tetap benar adalah test ini: event yang
-  // didaftarkan gateway tapi tidak ditangani handler adalah pintu kosong.
   const handled = new Set(extractHandledKeySyncEvents(handlersSource));
   const missing = WSS_KEYS_SYNC_EVENTS.filter((e) => !handled.has(e));
   assert.deepEqual(missing, [], 'event diteruskan gateway tapi tak ditangani handler');
 });
 
 test('setiap case handleKeySync bisa dicapai dari WSS (tidak ada gap WT-only)', () => {
-  // [PARITY 2026-11-29] Dulu ada daftar KNOWN_WT_ONLY. ACK tetap jalur tetap
-  // (downstream only, docs/44 A) dan `message:deleted` masuk
-  // WSS_KEYS_SYNC_EVENTS.
-  // Kontraknya sekarang lebih keras — daftar gap kosong, jadi case baru di
-  // handleKeySync langsung memerahkan test ini sampai WSS juga bisa mencapainya.
   const handled = new Set(extractHandledKeySyncEvents(handlersSource));
   const wssEvents = new Set<string>([...WSS_FIXED_EVENTS, ...WSS_KEYS_SYNC_EVENTS]);
   const gaps = handled.size > 0 ? [...handled].filter((e) => !wssEvents.has(e)) : [];
@@ -125,14 +87,6 @@ test('setiap case handleKeySync bisa dicapai dari WSS (tidak ada gap WT-only)', 
   );
 });
 
-// ============================================================================
-// [D6] Pemetaan envelope downstream → event socket.io (perilaku, bukan teks)
-// ============================================================================
-//
-// Inilah bug paritas yang ditemukan 2026-10-18: sinyal WebRTC tidak punya field
-// `event`, jadi cabang default mengirimnya sebagai `message:new` dan klien
-// membuangnya. Uji di bawah memanggil fungsi yang sama dengan yang dipakai
-// `deliver()` di gateway, untuk setiap opcode — termasuk payload yang dikirim.
 
 test('routing downstream: setiap opcode dipetakan ke event yang benar', () => {
   const json = { from: 'peer', type: 'offer', payload: 'x' };
@@ -150,7 +104,6 @@ test('routing downstream: setiap opcode dipetakan ke event yang benar', () => {
     payload: { msgId: 'm1', data: { ok: true } },
   });
 
-  // Sinyal panggilan TIDAK boleh jatuh ke message:new (bug yang diperbaiki).
   for (const opCode of [TransportOpCode.WEBRTC_SIGNAL, TransportOpCode.WEBRTC_ICE]) {
     const route = wssDownstreamRoute(opCode, json);
     assert.equal(route.event, 'webrtc:secure_signal');
@@ -160,8 +113,6 @@ test('routing downstream: setiap opcode dipetakan ke event yang benar', () => {
 });
 
 test('routing downstream: KEY_SYNC memakai event dari payload dan mengirim `data` saja', () => {
-  // Paritas jalur WT: klien menerima { event, data } → socket.io meng-emit
-  // nama event dengan `data` sebagai argumen (bukan seluruh envelope).
   const keySync = TransportOpCode.KEY_SYNC;
   const receipt = { event: 'receipt:batch', data: { conversationId: 'c1', ciphertext: 'opaque' } };
   assert.deepEqual(wssDownstreamRoute(keySync, receipt), {
@@ -169,7 +120,6 @@ test('routing downstream: KEY_SYNC memakai event dari payload dan mengirim `data
     payload: { conversationId: 'c1', ciphertext: 'opaque' },
   });
 
-  // Envelope cacat tetap punya tujuan yang aman, bukan melempar.
   assert.deepEqual(wssDownstreamRoute(keySync, {}), { event: 'message:new', payload: undefined });
   assert.deepEqual(wssDownstreamRoute(keySync, { event: 42, data: 'x' }), {
     event: 'message:new',
@@ -181,15 +131,6 @@ test('routing downstream: KEY_SYNC memakai event dari payload dan mengirim `data
   });
 });
 
-// ============================================================================
-// [D6] Guard handler: rejection tidak boleh membunuh proses
-// ============================================================================
-//
-// Wrapper ini dulu hidup di dalam closure `io.on('connection')`, sehingga satu-
-// satunya cara menguji regresinya adalah mencocokkan teks `guardedOn('…'` di
-// sumber. Sekarang wrapper-nya fungsi murni atas objek mirip-socket: perilaku
-// yang menentukan (rejection ditangkap, callback dibalas, koneksi diputus) bisa
-// dijalankan langsung tanpa satu pun server/klien nyata.
 
 test('guard: handler yang melempar tidak lolos sebagai unhandledRejection, koneksi diputus', async () => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -198,7 +139,6 @@ test('guard: handler yang melempar tidak lolos sebagai unhandledRejection, konek
     on(event: string, listener: (...args: unknown[]) => void) { listeners.set(event, listener); },
     disconnect() { disconnects += 1; },
   };
-  // Reporter yang SAMA dengan yang dipakai `attachWssGateway`.
   const guardedOn = makeGuardedOn(
     fakeSocket as never,
     createHandlerFailureReporter(fakeSocket as never, 'u1')
@@ -210,8 +150,6 @@ test('guard: handler yang melempar tidak lolos sebagai unhandledRejection, konek
   assert.ok(listener, 'handler harus terdaftar');
   listener({ payload: 1 }, (reply: unknown) => replies.push(reply));
 
-  // Beri satu putaran event loop supaya catch di wrapper berjalan; kalau
-  // rejection-nya lolos, node:test melaporkannya sebagai unhandled rejection.
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   assert.equal(disconnects, 1, 'sesi bermasalah direset, proses tetap hidup');
@@ -235,16 +173,6 @@ test('guard: handler yang berhasil tidak memutus koneksi dan tidak membalas apa 
   assert.equal(disconnects, 0);
 });
 
-// ============================================================================
-// [docs/29 §5.6 · docs/33 §33.7] Negosiasi kapabilitas jalur WSS
-// ============================================================================
-//
-// Jalur WT menegosiasikan kapabilitas lewat HELLO bidi di sidecar; jalur WSS
-// (fallback yang dipakai klien di jaringan yang memblokir QUIC) harus setara,
-// karena tanpa itu `negotiatedCapabilities` selalu kosong di WSS dan jalur
-// ratchet v2 (braid SPQR) tidak pernah dipakai walau kedua peer sudah saling
-// menyatakan mampu in-band. Yang diuji di sini: logika murninya (bentuk input
-// dari jaringan + irisan) dan jejaknya di metrik — bukan hanya wiring.
 
 test('kapabilitas WSS: klien legacy (tanpa field) = daftar kosong, bukan error', () => {
   assert.deepEqual(parseAnnouncedCapabilities(undefined), []);
@@ -254,7 +182,6 @@ test('kapabilitas WSS: klien legacy (tanpa field) = daftar kosong, bukan error',
 });
 
 test('kapabilitas WSS: bentuk cacat ditolak sebagai legacy (satu klien cacat tidak memutus handshake)', () => {
-  // Payload ini datang dari klien mana pun → batasnya bagian kontrak.
   for (const bad of ['spqr-ratchet', 42, { caps: ['x'] }, [1], [''], ['a'.repeat(65)], Array(33).fill('c')]) {
     assert.deepEqual(parseAnnouncedCapabilities(bad), [], `bentuk cacat lolos: ${JSON.stringify(bad)}`);
   }
@@ -271,8 +198,6 @@ test('kapabilitas WSS: irisan dengan SERVER_CAPABILITIES (klien tak bisa mengakt
     [CLIENT_CAPABILITIES.SPQR_RATCHET],
     'kapabilitas tak dikenal server tidak pernah masuk hasil'
   );
-  // Sumber kebenaran tunggal untuk kedua relay: daftar yang disepakati selalu
-  // subset `SERVER_CAPABILITIES` (sidecar Rust memakai konstanta yang sama).
   assert.deepEqual(negotiateWssCapabilities([...SERVER_CAPABILITIES]), [...SERVER_CAPABILITIES]);
   assert.deepEqual(negotiateWssCapabilities(['multi-device']), [], 'kapabilitas yang tidak ada tidak diiklankan');
 });
@@ -295,28 +220,11 @@ test('kapabilitas WSS terlihat di metrik: per kapabilitas, dan "none" bila tak a
 });
 
 test('gateway hanya mengiklankan kapabilitas lewat helper bersama (tanpa daftar lokal)', () => {
-  // [statis] Wiring handshake: balasan hanya untuk klien yang mengiklankan, dan
-  // hasilnya dihitung helper yang sama. Menguji ini butuh socket.io + auth
-  // nyata; yang bisa dipastikan tanpa itu adalah tidak ada nama kapabilitas
-  // literal di gateway (sumber kebenaran tunggal di @nyx/shared).
   assert.doesNotMatch(gatewaySource, /'spqr-ratchet'/, 'nama kapabilitas hidup di @nyx/shared');
   assert.doesNotMatch(gatewaySource, /negotiateWssCapabilities\(\[/, 'irisan dihitung helper, bukan daftar lokal');
 });
 
-// ============================================================================
-// [PARITY 2026-10-18] Gap yang ditemukan saat audit jalur WT ↔ WSS
-// ============================================================================
-//
-// Tiga kelas gap (rate limit hanya di WSS, sinyal WebRTC hilang di WSS, dan
-// bucket presence beda angka) sudah diperbaiki. Efek perilakunya dikunci di
-// `realtimeHandlers.test.ts` (bucket + angka efektif per handler); yang tersisa
-// di sini hanya properti yang tidak bisa diamati dari perilaku tanpa dua klien.
-
 test('rate limit jalur data hidup di HANDLER, bukan di gateway (satu hitungan untuk dua transport)', () => {
-  // [statis — properti ABSEN] Kehadiran bucket di gateway akan menghitung ganda
-  // untuk klien WSS; tidak adanya panggilan hanya bisa dibuktikan dari sumber
-  // (mengujinya perilaku butuh dua koneksi socket.io + Redis). Angka efektif
-  // tiap bucket diuji perilaku di realtimeHandlers.test.ts ("PARITY: …").
   for (const bucket of ['chat_message', 'message_ack_delivered']) {
     assert.doesNotMatch(
       gatewaySource,
@@ -324,13 +232,10 @@ test('rate limit jalur data hidup di HANDLER, bukan di gateway (satu hitungan un
       `bucket '${bucket}' harus dipasang di realtimeHandlers, bukan gateway`
     );
   }
-  // Jalur tetap tetap memakai guard yang sama untuk perangkat.
   assert.match(gatewaySource, /isActiveDeviceAllowed\(userId, deviceId\)/, 'gateway tetap memeriksa perangkat aktif');
 });
 
 test('gateway meneruskan msgId ke handler (paritas ACK dengan jalur WT)', () => {
-  // [statis] Nilai yang diteruskan adalah argumen socket.io ke-2; membuktikannya
-  // butuh klien nyata. Bentuknya dikunci di sini supaya tidak hilang diam-diam.
   assert.match(
     gatewaySource,
     /msgId: typeof msgId === 'string' \? msgId : ''/,

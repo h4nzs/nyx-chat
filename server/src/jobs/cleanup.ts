@@ -3,7 +3,7 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 import { MEMBERSHIP_ROW_GRACE_MS } from '../utils/groupTokens.js';
 
-/** Step name; used for reporting (no identity of any kind). */
+// No identity of any kind: the step name only feeds reports.
 export type CleanupStep =
   | 'refresh_token'
   | 'session_key'

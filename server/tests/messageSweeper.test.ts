@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Behaviour of `jobs/messageSweeper.ts` without Postgres or Redis.
- *
- * The property under test is a retention promise, not "the function ran":
- * expired ciphertext is deleted even when the Redis fan-out fails, and the
- * notification still names the routing users of the affected conversation.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx.app.my.id].
 
-/**
- * [docs/35 Fase 4] Limiter pencarian: per akun, fallback per IP.
- *
- * Yang dikunci:
- *  - akun berbeda → kunci berbeda (satu akun tidak bisa memborong jatah akun
- *    lain lewat IP yang sama, dan NAT/CGNAT tidak membuat akun saling blokir);
- *  - kunci TIDAK memuat userId/IP mentah (snapshot Redis bukan daftar pencari);
- *  - request tanpa `req.user` memakai tag IP.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request } from 'express';

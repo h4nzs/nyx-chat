@@ -19,7 +19,7 @@ interface RedisLimiterOptions {
   windowMs: number
   max: number
   skip: (req: Request) => boolean
-  /** Per-account key for enumeration endpoints; defaults to the client tag. */
+  // Per-account key for enumeration endpoints; defaults to the client tag.
   keyGenerator?: (req: Request) => string
   message?: { error: string }
   handler?: (req: Request, res: Response, next: NextFunction) => void
@@ -46,7 +46,7 @@ function redisLimiter(options: RedisLimiterOptions): ReturnType<typeof rateLimit
 
 const generalMax = Number(process.env.GENERAL_RATE_LIMIT_MAX || 300);
 
-/** General limit per client tag; the env value must be positive (a typo must not disable the limiter). */
+// A non-positive env value must not disable the limiter.
 export const generalLimiter = redisLimiter({
   prefix: 'rl:general:',
   windowMs: 15 * 60 * 1000,

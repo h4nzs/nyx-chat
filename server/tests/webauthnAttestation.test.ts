@@ -2,29 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.12 WS-H] Attestation WebAuthn untuk akun baru.
- *
- * Dua tingkat pengujian:
- *   1. **Kebijakan murni** — matriks keputusan (format, tier, AAGUID, UV, single
- *      device) tanpa I/O.
- *   2. **Verifikasi nyata** — respons registrasi WebAuthn dibangun byte-per-byte
- *      (CBOR + authenticatorData + clientDataJSON) lalu diverifikasi oleh
- *      `@simplewebauthn/server` yang sungguhan. Ini membuktikan jalur verifikasi
- *      benar-benar berjalan (bukan stub): challenge/origin/RP ID yang salah
- *      ditolak, dan attestation `none` yang sah secara kriptografis tetap
- *      ditolak sebagai bukti perangkat keras.
- *
- * Tingkat ketiga (2026-10-15) menutup celah yang dulu tercatat di
- * `docs/30` §30.20: attestation `packed` **format sungguhan** dengan rantai
- * `x5c` sungguhan (root CA + leaf ber-EKU AIK TPM, kunci ECDSA P-256, tanda
- * tangan ECDSA sungguhan) diverifikasi pustaka yang sama, lalu diputuskan
- * kebijakan. Yang tetap tidak bisa dibangkitkan di sini dan hanya bisa diuji
- * dengan perangkat fisik: kunci privat benar-benar berada di dalam silikon
- * (TPM/Secure Enclave/Titan). Fixture dibuat
- * `server/scripts/webauthn-attestation-fixtures.ts`.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -48,9 +25,6 @@ import {
   verifyNewAccountAttestation,
 } from '../src/utils/webauthnAttestation.js';
 
-// ---------------------------------------------------------------------------
-// Encoder CBOR minimal (hanya bentuk yang dipakai attestation object / COSE key)
-// ---------------------------------------------------------------------------
 
 function concat(...parts: Uint8Array[]): Uint8Array {
   const total = parts.reduce((sum, p) => sum + p.length, 0);
@@ -87,7 +61,6 @@ const sha256 = (data: Uint8Array): Uint8Array => new Uint8Array(crypto.createHas
 const CREDENTIAL_ID = new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 1));
 const AAGUID_ZEROS = new Uint8Array(16);
 
-/** COSE EC2 P-256 (alg ES256). Koordinat bisa diisi kunci nyata (attestation self). */
 function coseEc2P256(x?: Uint8Array, y?: Uint8Array): Uint8Array {
   return cborMap([
     [cborUint(1), cborUint(2)],
@@ -105,7 +78,7 @@ function buildAuthData(opts: {
   coseKey?: Uint8Array;
 }): Uint8Array {
   const rpIdHash = sha256(new TextEncoder().encode(opts.rpId));
-  const flags = new Uint8Array([0x01 | 0x40 | (opts.userVerified === false ? 0 : 0x04)]); // UP | AT | UV
+  const flags = new Uint8Array([0x01 | 0x40 | (opts.userVerified === false ? 0 : 0x04)]);
   const counter = new Uint8Array([0, 0, 0, 1]);
   const aaguid = opts.aaguid ?? AAGUID_ZEROS;
   const credIdLen = new Uint8Array([CREDENTIAL_ID.length >> 8, CREDENTIAL_ID.length & 0xff]);
@@ -124,7 +97,6 @@ function buildAttestationObject(opts: {
   ]);
 }
 
-/** Byte clientDataJSON yang dipakai pustaka — dipakai juga untuk menandatangani. */
 function clientDataFor(challenge: string, origin: string): Uint8Array {
   return new TextEncoder().encode(
     JSON.stringify({ type: 'webauthn.create', challenge, origin, crossOrigin: false })
@@ -159,8 +131,6 @@ function validNoneAttestation(): { response: Record<string, unknown>; attestatio
   return { response: buildRegistrationResponse({ attestationObject, challenge: CHALLENGE, origin: ORIGIN }), attestationObject };
 }
 
-// ---------------------------------------------------------------------------
-
 test('classifyAttestationTier: none / self / hardware', () => {
   assert.equal(classifyAttestationTier({ fmt: 'none', hasCertificateChain: false }), 'none');
   assert.equal(classifyAttestationTier({ fmt: 'packed', hasCertificateChain: true }), 'hardware');
@@ -168,7 +138,6 @@ test('classifyAttestationTier: none / self / hardware', () => {
   assert.equal(classifyAttestationTier({ fmt: 'tpm', hasCertificateChain: true }), 'hardware');
 });
 
-/** Bukti rantai yang lolos semua aturan (untuk test kebijakan murni). */
 const trustedChain = (overrides: Partial<ReturnType<typeof baseChain>> = {}) => ({ ...baseChain(), ...overrides });
 const baseChain = () => ({
   length: 2,
@@ -192,14 +161,12 @@ test('evaluateAttestationPolicy: matriks keputusan', () => {
   };
   assert.deepEqual(evaluateAttestationPolicy(hardware), { accepted: true, tier: 'hardware' });
 
-  // `none` tidak pernah dianggap bukti perangkat.
   assert.deepEqual(evaluateAttestationPolicy({ ...hardware, fmt: 'none', hasCertificateChain: false }), {
     accepted: false,
     tier: 'none',
     reason: 'NOT_HARDWARE_ATTESTATION',
   });
 
-  // Attestation self (tanpa x5c) ditolak secara default.
   assert.deepEqual(evaluateAttestationPolicy({ ...hardware, hasCertificateChain: false }), {
     accepted: false,
     tier: 'self',
@@ -210,21 +177,18 @@ test('evaluateAttestationPolicy: matriks keputusan', () => {
     { accepted: true, tier: 'self' }
   );
 
-  // Escape hatch `none` hanya bila operator menyalakannya secara eksplisit.
   const noneAllowed = { ...DEFAULT_ATTESTATION_POLICY, allowedFormats: ['none'], allowNoneAttestation: true };
   assert.deepEqual(
     evaluateAttestationPolicy({ ...hardware, fmt: 'none', hasCertificateChain: false }, noneAllowed),
     { accepted: true, tier: 'none' }
   );
 
-  // Format di luar allowlist.
   assert.deepEqual(evaluateAttestationPolicy({ ...hardware, fmt: 'android-safetynet' }), {
     accepted: false,
     tier: 'hardware',
     reason: 'ATTESTATION_FORMAT_NOT_ALLOWED',
   });
 
-  // AAGUID diblokir.
   const blocked = evaluateAttestationPolicy(hardware, {
     ...DEFAULT_ATTESTATION_POLICY,
     blockedAaguids: [hardware.aaguid.toLowerCase()],
@@ -232,7 +196,6 @@ test('evaluateAttestationPolicy: matriks keputusan', () => {
   assert.equal(blocked.accepted, false);
   assert.equal(blocked.reason, 'AAGUID_BLOCKED');
 
-  // User verification & authenticator tersinkronisasi.
   assert.equal(evaluateAttestationPolicy({ ...hardware, userVerified: false }).reason, 'USER_VERIFICATION_REQUIRED');
   assert.equal(evaluateAttestationPolicy({ ...hardware, credentialDeviceType: 'multiDevice' }).reason, 'SYNCED_AUTHENTICATOR_NOT_ALLOWED');
   assert.deepEqual(
@@ -240,7 +203,6 @@ test('evaluateAttestationPolicy: matriks keputusan', () => {
     { accepted: true, tier: 'hardware' }
   );
 
-  // Rantai ada tapi tidak bisa dipercaya: kode kegagalan pertama yang dilaporkan.
   assert.equal(
     evaluateAttestationPolicy({ ...hardware, certificateChain: trustedChain({ failures: ['CERTIFICATE_EXPIRED'] }) }).reason,
     'CERTIFICATE_EXPIRED'
@@ -253,7 +215,6 @@ test('evaluateAttestationPolicy: matriks keputusan', () => {
     evaluateAttestationPolicy({ ...hardware, certificateChain: null }).reason,
     'ATTESTATION_CHAIN_UNPARSEABLE'
   );
-  // Escape hatch operator: melewatkan pemeriksaan rantai harus eksplisit.
   assert.deepEqual(
     evaluateAttestationPolicy(
       { ...hardware, certificateChain: trustedChain({ failures: ['ROOT_NOT_TRUSTED'] }) },
@@ -262,8 +223,6 @@ test('evaluateAttestationPolicy: matriks keputusan', () => {
     { accepted: true, tier: 'hardware' }
   );
 
-  // `fmt: 'tpm'` tanpa EKU AIK bukan bukti perangkat: tanda tangannya sah, tapi
-  // tidak ada yang menjamin penanda tangannya AIK.
   assert.equal(
     evaluateAttestationPolicy({
       ...hardware,
@@ -319,8 +278,6 @@ test('attestationPolicyFromEnv: kombinasi passkey tersinkron (Android/iOS) diter
     ABUSE_ATTESTATION_ALLOW_SYNCED: 'on',
   } as NodeJS.ProcessEnv);
 
-  // Bentuk persis yang dikirim Google Password Manager: `fmt: none`,
-  // kredensial tersinkron, tanpa x5c — ditolak sebelum pelonggaran ini.
   const passkey = {
     fmt: 'none',
     aaguid: 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4',
@@ -331,9 +288,6 @@ test('attestationPolicyFromEnv: kombinasi passkey tersinkron (Android/iOS) diter
   };
   assert.deepEqual(evaluateAttestationPolicy(passkey, policy), { accepted: true, tier: 'none' });
 
-  // `ALLOW_NONE=on` saja tidak cukup: `none` juga harus masuk allowlist format,
-  // dan urutan pemeriksaan membuat kealpaan itu muncul sebagai
-  // ATTESTATION_FORMAT_NOT_ALLOWED (bukan lolos diam-diam).
   const formatsOnlyHardware = attestationPolicyFromEnv({
     ABUSE_ATTESTATION_FORMATS: 'packed,tpm,android-key,apple,fido-u2f',
     ABUSE_ATTESTATION_ALLOW_NONE: 'on',
@@ -355,7 +309,6 @@ test('verifyNewAccountAttestation: `none` sah secara kripto tapi ditolak kebijak
   assert.equal(result.verified, false);
   assert.equal(result.tier, 'none');
   assert.equal(result.reason, 'NOT_HARDWARE_ATTESTATION');
-  // Kredensialnya tetap terbaca (bisa dicatat untuk audit pemakaian kebijakan).
   assert.equal(result.credentialId, b64url(CREDENTIAL_ID));
   assert.ok(result.credentialPublicKey && result.credentialPublicKey.length > 0);
   assert.equal(result.counter, 1);
@@ -396,7 +349,6 @@ test('verifyNewAccountAttestation: struktur rusak ditolak (bukan lolos senyap)',
     })
   );
 
-  // fmt 'none' dengan attStmt tidak kosong = tidak konsisten.
   const bogus = buildAttestationObject({
     authData: buildAuthData({ rpId: RPID }),
     attStmt: [[cborText('sig'), cborBytes(new Uint8Array(8))]],
@@ -410,7 +362,6 @@ test('verifyNewAccountAttestation: struktur rusak ditolak (bukan lolos senyap)',
     })
   );
 
-  // UV tidak di-set padahal kebijakan mewajibkannya.
   const noUv = buildAttestationObject({ authData: buildAuthData({ rpId: RPID, userVerified: false }) });
   await assert.rejects(() =>
     verifyNewAccountAttestation({
@@ -474,16 +425,6 @@ test('challenge attestation: sekali pakai (store → consume → gagal)', async 
   assert.equal(evalCalls, 3);
 });
 
-// ---------------------------------------------------------------------------
-// Attestation `packed` dengan rantai X.509 sungguhan (fixture openssl)
-// ---------------------------------------------------------------------------
-//
-// Yang diuji di sini bukan struktur buatan: sertifikatnya DER nyata (root CA →
-// leaf), kuncinya ECDSA P-256 nyata, tanda tangannya ECDSA nyata atas
-// `authenticatorData || clientDataHash`, dan verifikasinya lewat
-// `@simplewebauthn/server` yang sama dengan produksi. Yang tidak bisa
-// dibangkitkan di sini (dan karena itu tetap residual jujur): kunci privat
-// benar-benar berada di dalam silikon perangkat.
 
 const FIXTURE_DIR = new URL('./fixtures/webauthn/', import.meta.url);
 const readFixture = (name: string): Uint8Array => new Uint8Array(readFileSync(new URL(name, FIXTURE_DIR)));
@@ -496,13 +437,11 @@ const aikKey = crypto.createPrivateKey(readFileSync(new URL('leaf-aik.key.pem', 
 const chainedKey = crypto.createPrivateKey(readFileSync(new URL('leaf-chained.key.pem', FIXTURE_DIR)));
 const ROOT_FINGERPRINT = new crypto.X509Certificate(Buffer.from(rootCaDer)).fingerprint256;
 
-/** Attestation `packed` sungguhan: tanda tangan ECDSA oleh kunci leaf. */
 function packedAttestation(opts: {
   authData: Uint8Array;
   challenge: string;
   origin: string;
   key: crypto.KeyObject;
-  /** `null` = tanpa `x5c` (attestation self). */
   chain: Uint8Array[] | null;
   fmt?: string;
   tamperSignature?: boolean;
@@ -529,20 +468,16 @@ test('verifyAttestationChain: rantai nyata lolos, pelanggarannya terdeteksi', ()
   assert.equal(ok.topFingerprint, ROOT_FINGERPRINT);
   assert.ok(ok.leafExtendedKeyUsage.includes(TPM_AIK_EKU_OID), 'leaf AIK harus punya EKU TPM');
 
-  // Satu sertifikat = bukan rantai, sekalipun tanda tangannya sah.
   const single = verifyAttestationChain([aikLeafDer]);
   assert.ok(single.failures.includes('CHAIN_TOO_SHORT'));
 
-  // Urutan terbalik = tidak tersambung.
   assert.ok(verifyAttestationChain([rootCaDer, aikLeafDer]).failures.includes('CHAIN_NOT_LINKED'));
 
-  // Masa berlaku dievaluasi terhadap `now` yang diberikan.
   assert.ok(verifyAttestationChain([aikLeafDer, rootCaDer], { now: new Date('2100-01-01') }).failures.includes('CERTIFICATE_EXPIRED'));
   assert.ok(
     verifyAttestationChain([aikLeafDer, rootCaDer], { now: new Date('2000-01-01') }).failures.includes('CERTIFICATE_NOT_YET_VALID')
   );
 
-  // Root dipin: cocok = lolos, beda = ditolak.
   const pinnedOk = verifyAttestationChain([aikLeafDer, rootCaDer], { trustedRootFingerprints: [ROOT_FINGERPRINT] });
   assert.deepEqual(pinnedOk.failures, []);
   assert.equal(pinnedOk.pinnedRootMatch, true);
@@ -553,12 +488,10 @@ test('verifyAttestationChain: rantai nyata lolos, pelanggarannya terdeteksi', ()
   assert.equal(pinnedBad.pinnedRootMatch, false);
   assert.ok(pinnedBad.failures.includes('ROOT_NOT_TRUSTED'));
 
-  // Leaf tanpa EKU: rantai tetap sah, tapi EKU-nya kosong.
   const plain = verifyAttestationChain([plainLeafDer, rootCaDer]);
   assert.deepEqual(plain.failures, []);
   assert.deepEqual(plain.leafExtendedKeyUsage, []);
 
-  // DER yang tidak bisa diurai tidak boleh diam-diam dianggap sah.
   assert.deepEqual(verifyAttestationChain([new Uint8Array([1, 2, 3])]).failures, ['CHAIN_UNPARSEABLE']);
 });
 
@@ -618,32 +551,20 @@ test('verifyNewAccountAttestation: root dipin menerima root benar dan menolak ro
 });
 
 test('verifyAttestationChain: x5c tanpa root diterima bila root-nya dipin (bentuk perangkat nyata)', () => {
-  // TPM/Windows Hello, Android Key Attestation, packed YubiKey, dan `apple`
-  // sering mengirim x5c = leaf (+ intermediate) saja; root hidup di trust store
-  // vendor. Jalur harus tetap bisa dibangun dari root yang dipin operator.
   const leafOnly = verifyAttestationChain([aikLeafDer], { trustedRootCerts: [rootCaDer] });
   assert.deepEqual(leafOnly.failures, []);
   assert.equal(leafOnly.anchoredBy, 'pinned-root');
   assert.equal(leafOnly.pinnedRootMatch, true);
 
-  // Fingerprint root saja TIDAK cukup kalau root tidak ikut x5c: tanpa kunci
-  // publik root, tanda tangan leaf tidak bisa diverifikasi. Jangan diterima
-  // hanya karena operator menyebut nama fingerprint.
   const fingerprintOnly = verifyAttestationChain([aikLeafDer], {
     trustedRootFingerprints: [ROOT_FINGERPRINT],
   });
   assert.ok(fingerprintOnly.failures.includes('CHAIN_TOO_SHORT'));
   assert.equal(fingerprintOnly.pinnedRootMatch, false);
 
-  // Sertifikat yang dipin tapi bukan penerbit (dan bukan CA) tidak boleh
-  // mengakhiri jalur.
   const wrongRoot = verifyAttestationChain([aikLeafDer], { trustedRootCerts: [plainLeafDer] });
   assert.ok(wrongRoot.failures.includes('ROOT_NOT_TRUSTED'));
 
-  // Satu sertifikat yang dipin persis adalah trust anchor eksplisit → tidak
-  // lagi kena CHAIN_TOO_SHORT. Fixture root di sini CA:TRUE, jadi status
-  // LEAF_IS_CA tetap muncul (memang bukan leaf); bentuk CA:FALSE yang dipakai
-  // authenticator virtual diuji E2E di lingkungan dev.
   const singlePinned = verifyAttestationChain([rootCaDer], {
     trustedRootFingerprints: [ROOT_FINGERPRINT],
   });
@@ -655,8 +576,6 @@ test('verifyAttestationChain: x5c tanpa root diterima bila root-nya dipin (bentu
 });
 
 test('verifyAttestationChain: jalur 3 tingkat (leaf→intermediate) dengan root dipin', () => {
-  // Bentuk Android/YubiKey/Apple/TPM: x5c berhenti di intermediate, root tidak
-  // ikut. Jalur dibangun dengan kunci publik root yang dipin.
   const ok = verifyAttestationChain([chainedLeafDer, intermediateDer], {
     trustedRootCerts: [rootCaDer],
   });
@@ -664,19 +583,16 @@ test('verifyAttestationChain: jalur 3 tingkat (leaf→intermediate) dengan root 
   assert.equal(ok.anchoredBy, 'pinned-root');
   assert.equal(ok.length, 2);
 
-  // Tanpa pin, rantai berhenti di intermediate → tidak ada anchor.
   assert.ok(
     verifyAttestationChain([chainedLeafDer, intermediateDer]).failures.includes('TOP_NOT_SELF_SIGNED')
   );
 
-  // Root lain yang dipin tidak boleh menutup jalur ini.
   assert.ok(
     verifyAttestationChain([chainedLeafDer, intermediateDer], {
       trustedRootCerts: [plainLeafDer],
     }).failures.includes('ROOT_NOT_TRUSTED')
   );
 
-  // Rantai lengkap (root ikut) + fingerprint root juga sah.
   const full = verifyAttestationChain([chainedLeafDer, intermediateDer, rootCaDer], {
     trustedRootFingerprints: [ROOT_FINGERPRINT],
   });
@@ -722,7 +638,6 @@ test('verifyNewAccountAttestation: root dipin menutup jalur walau x5c tanpa root
     challenge: CHALLENGE,
     origin: ORIGIN,
     key: aikKey,
-    // Bentuk perangkat nyata: hanya leaf, root tidak dikirim.
     chain: [aikLeafDer],
   });
   const response = buildRegistrationResponse({ attestationObject, challenge: CHALLENGE, origin: ORIGIN });
@@ -737,7 +652,6 @@ test('verifyNewAccountAttestation: root dipin menutup jalur walau x5c tanpa root
   assert.equal(accepted.verified, true, `ditolak: ${accepted.reason}`);
   assert.equal(accepted.tier, 'hardware');
 
-  // Tanpa root yang dipin, bentuk yang sama tetap ditolak.
   const rejected = await verifyNewAccountAttestation({
     response,
     expectedChallenge: CHALLENGE,
@@ -762,13 +676,11 @@ test('attestationPolicyFromEnv: ABUSE_ATTESTATION_ROOTS_FILE dibaca sebagai root
     assert.equal(policy.trustedAttestationRootCerts.length, 1);
     assert.deepEqual(new Uint8Array(policy.trustedAttestationRootCerts[0]!), rootCaDer);
 
-    // Berkas hilang = konfigurasi rusak, bukan "tidak ada root".
     assert.throws(
       () => attestationPolicyFromEnv({ ABUSE_ATTESTATION_ROOTS_FILE: join(dir, 'tidak-ada.pem') }),
       /ABUSE_ATTESTATION_ROOTS_FILE tidak bisa dibaca/
     );
 
-    // Berkas tanpa sertifikat PEM juga harus terlihat sebagai kesalahan.
     const emptyPath = join(dir, 'kosong.pem');
     writeFileSync(emptyPath, '# bukan sertifikat\n');
     assert.throws(() => loadAttestationRootCerts(emptyPath), /tidak memuat sertifikat PEM/);
@@ -780,9 +692,6 @@ test('attestationPolicyFromEnv: ABUSE_ATTESTATION_ROOTS_FILE dibaca sebagai root
 test('verifyNewAccountAttestation: tanda tangan diubah / satu sertifikat / rantai tak tersambung ditolak', async () => {
   const authData = buildAuthData({ rpId: RPID });
 
-  // 1. Tanda tangan diubah → tidak boleh diterima, dalam bentuk apa pun
-  //    (pustaka bisa melempar atau mengembalikan `verified: false`; yang penting
-  //    tidak ada jalur yang meloloskannya).
   const tampered = packedAttestation({
     authData,
     challenge: CHALLENGE,
@@ -805,8 +714,6 @@ test('verifyNewAccountAttestation: tanda tangan diubah / satu sertifikat / ranta
   }
   assert.equal(tamperedAccepted, false, 'tanda tangan yang diubah diterima — ini kegagalan keamanan');
 
-  // 2. Hanya satu sertifikat (self-signed buatan sendiri): tanda tangan sah,
-  //    tapi rantainya tidak membuktikan perangkat apa pun.
   const singleCert = packedAttestation({
     authData,
     challenge: CHALLENGE,
@@ -823,10 +730,6 @@ test('verifyNewAccountAttestation: tanda tangan diubah / satu sertifikat / ranta
   assert.equal(singleResult.verified, false);
   assert.equal(singleResult.reason, 'CHAIN_TOO_SHORT');
 
-  // 3. Rantai yang tidak tersambung: dua sertifikat sah, tapi leaf tidak
-  //    ditandatangani sertifikat berikutnya. Pustaka hanya memeriksa leaf
-  //    (subject/C/CA/versi) — penyambungan rantai adalah tanggung jawab kami,
-  //    dan inilah yang membedakannya dari "x5c ada isinya".
   const unlinked = packedAttestation({
     authData,
     challenge: CHALLENGE,
@@ -843,14 +746,9 @@ test('verifyNewAccountAttestation: tanda tangan diubah / satu sertifikat / ranta
   assert.equal(unlinkedResult.verified, false);
   assert.equal(unlinkedResult.reason, 'CHAIN_NOT_LINKED');
 
-  // Catatan: aturan "fmt tpm wajib ber-EKU AIK" diuji di matriks kebijakan murni
-  // di atas, bukan lewat respons penuh — attestation TPM sungguhan menuntut
-  // struktur `certInfo`/`pubArea` yang hanya bisa dibangkitkan perangkat TPM.
 });
 
 test('verifyNewAccountAttestation: packed self (tanpa x5c) ditolak kecuali operator mengizinkan', async () => {
-  // Kunci kredensial nyata: tanda tangan self-attestation dibuat kunci itu
-  // sendiri, jadi pustaka benar-benar memverifikasinya.
   const credentialKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const jwk = credentialKey.publicKey.export({ format: 'jwk' }) as { x: string; y: string };
   const cose = coseEc2P256(

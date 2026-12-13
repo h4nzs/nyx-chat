@@ -16,10 +16,6 @@ import (
 	"github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 )
 
-// verifyCheckExpectations adalah satu-satunya hal yang membuat `-check` menjadi
-// gerbang verifikasi arsip, bukan sekadar "basis data bisa dibuka". LevelDB
-// memulihkan diri dari salinan sebagian, jadi exit code 0 tanpa perbandingan
-// head pernah membuat arsip rusak tampak sah (drill 2026-10-29, docs/39 §39.5d).
 func TestVerifyCheckExpectations(t *testing.T) {
 	root := strings.Repeat("ab", 32)
 
@@ -49,9 +45,6 @@ func TestVerifyCheckExpectations(t *testing.T) {
 	}
 }
 
-// Manifes snapshot mencatat head auditor yang ikut tersimpan. Tanpa itu, satu-
-// satunya cara mengetahui arsip "butuh auditor dulu" adalah mencoba memulihkan
-// (docs/39 §39.5d temuan 1).
 func TestNewestAuditorHeadMasukKeManifes(t *testing.T) {
 	sigKey, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), bytes.Repeat([]byte{0x01}, mldsa.PrivateKeySize))
 	if err != nil {
@@ -73,7 +66,6 @@ func TestNewestAuditorHeadMasukKeManifes(t *testing.T) {
 		t.Fatalf("bangun pohon: %v", err)
 	}
 
-	// Sebelum ada auditor head: manifes TIDAK boleh mengarang angka.
 	if name, head := newestAuditorHead(tree); name != "" || head != nil {
 		t.Fatalf("head auditor sudah ada padahal belum ditandatangani: %q %v", name, head)
 	}

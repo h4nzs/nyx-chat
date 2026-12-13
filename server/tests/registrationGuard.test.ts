@@ -2,22 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.12 WS-H] Guard burst registrasi — diuji sebagai perilaku dengan
- * counter palsu (tanpa Redis/Postgres).
- *
- * Properti yang dikunci:
- *   1. Di bawah batas → diizinkan; melewati batas sumber/instalasi/ASN → 429
- *      dengan alasan yang tepat.
- *   2. Batas ASN **inklusif**: akun ke-100 dari satu ASN dalam satu jam ditahan
- *      (kriteria penerimaan §30.12).
- *   3. Heuristik sybil hanya **mewajibkan attestation**, tidak memblokir.
- *   4. Jaringan ber-NAT besar yang tersebar tidak memicu apa pun (false positive).
- *   5. Counter `NaN` (Redis error) = fail-open.
- *   6. Key counter tidak memuat IP / installation id / ASN mentah (docs/28).
- *   7. `enabled=false` → benar-benar no-op.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -56,7 +40,6 @@ test('evaluateRegistrationBurst: batas sumber & instalasi', () => {
   assert.equal(overInstall.allowed, false);
   assert.equal(overInstall.reason, 'INSTALLATION');
 
-  // Tanpa installation id (null) tidak pernah memicu tingkat instalasi.
   assert.equal(evaluateRegistrationBurst({ sourceCount: 1, installationCount: null }).allowed, true);
 });
 
@@ -69,7 +52,6 @@ test('evaluateRegistrationBurst: batas ASN inklusif (akun ke-100 ditahan)', () =
   assert.equal(atLimit.reason, 'ASN');
   assert.equal(atLimit.retryAfterSeconds, REGISTRATION_BURST_WINDOW_SECONDS);
 
-  // ASN null (tabel tidak tersedia) → lapisan dilewati.
   assert.equal(evaluateRegistrationBurst({ ...base, asnCount: null }).allowed, true);
 });
 
@@ -81,7 +63,6 @@ test('sybil: burst 10 menit mewajibkan attestation, bukan blokir', () => {
   const calm = evaluateRegistrationBurst({ ...base, asnCount: 40, asnBurstCount: REGISTRATION_SYBIL_BURST_MAX_PER_ASN - 1 });
   assert.equal(calm.requireAttestation, false);
 
-  // Blokir keras tetap menang atas sinyal sybil.
   const blocked = evaluateRegistrationBurst({ ...base, asnCount: REGISTRATION_MAX_PER_ASN, asnBurstCount: 999 });
   assert.equal(blocked.allowed, false);
   assert.equal(blocked.reason, 'ASN');
@@ -89,17 +70,14 @@ test('sybil: burst 10 menit mewajibkan attestation, bukan blokir', () => {
 });
 
 test('NAT kantor besar: trafik tersebar tidak memicu blokir maupun attestation', () => {
-  // 40 akun pagi ini dari satu jaringan kantor, tersebar sepanjang jam (burst
-  // 10 menit hanya 8) dan masing-masing instalasi sendiri.
   const officeSpread = evaluateRegistrationBurst({
-    sourceCount: 20, // tepat di batas per-IP (di atasnya ditahan lapisan lama)
+    sourceCount: 20,
     installationCount: 1,
     asnCount: 40,
     asnBurstCount: 8,
   });
   assert.deepEqual(officeSpread, { allowed: true, requireAttestation: false });
 
-  // Batch sybil: 30 akun dalam 10 menit dari satu jaringan → attestation.
   const sybilBurst = evaluateRegistrationBurst({
     sourceCount: 5,
     installationCount: 1,
@@ -136,7 +114,6 @@ test('key counter tidak memuat IP / installation id / ASN mentah', () => {
   assert.ok(asnBurstKey.startsWith('regburst:asnfast:'));
   assert.ok(!asnKey.includes(asn), 'nomor ASN mentah tidak boleh ada di key');
 
-  // Deterministik → counter tetap idempoten.
   assert.equal(registrationAsnKey(asn), asnKey);
   assert.notEqual(registrationSourceKey('203.0.113.8'), srcKey);
 });
@@ -196,14 +173,6 @@ test('makeRegistrationGuard: enabled=false tidak menyentuh counter sama sekali',
   assert.equal(touched, 0);
 });
 
-// ============================================================================
-// [docs/30 §30.12 WS-H] Mode SHADOW — jalur pengukuran false-positive lapangan.
-//
-// Yang diukur di lapangan adalah "berapa banyak pengguna SAH yang akan tertahan
-// kalau guard dinyalakan". Karena itu mode shadow wajib: (a) tetap menghitung
-// SEMUA lapisan (kalau ia no-op, angkanya bohong), dan (b) tidak boleh mengubah
-// perilaku satu pun pengguna (tidak blokir, tidak menuntut attestation).
-// ============================================================================
 
 test('parseRegistrationGuardMode: hanya nilai yang pasti dianggap menyala', () => {
   assert.equal(parseRegistrationGuardMode('on'), 'on');
@@ -212,7 +181,7 @@ test('parseRegistrationGuardMode: hanya nilai yang pasti dianggap menyala', () =
   assert.equal(parseRegistrationGuardMode('shadow'), 'shadow');
   assert.equal(parseRegistrationGuardMode('Shadow'), 'shadow');
   assert.equal(parseRegistrationGuardMode('off'), 'off');
-  // Fail-open + berisik: salah tulis env TIDAK boleh mengunci registrasi.
+  // Fail-open and noisy: a typo in env must not lock registration.
   assert.equal(parseRegistrationGuardMode('yes'), 'off');
   assert.equal(parseRegistrationGuardMode(undefined), 'off');
   assert.equal(parseRegistrationGuardMode(''), 'off');
@@ -228,7 +197,6 @@ test('mode shadow: menghitung semua lapisan TAPI tidak menahan siapa pun', async
   const observations: Array<{ blocked: boolean; reason: string; counts: Record<string, number | null> }> = [];
   const guard = makeRegistrationGuard(async (key) => {
     keys.push(key);
-    // Melewati batas ASN keras (100/jam) — mode `on` akan 429 di sini.
     return key.startsWith('regburst:asn:') ? REGISTRATION_MAX_PER_ASN : 1;
   }, 'shadow');
 
@@ -244,12 +212,10 @@ test('mode shadow: menghitung semua lapisan TAPI tidak menahan siapa pun', async
       }),
   });
 
-  // 1. Perilaku pengguna TIDAK berubah.
   assert.deepEqual(verdict.requireAttestation, false, 'shadow tidak boleh menuntut attestation');
   assert.equal(verdict.observation?.mode, 'shadow');
   assert.equal(verdict.observation?.verdict.allowed, false, 'verdict hipotetis tetap dihitung');
 
-  // 2. Semua lapisan tetap diukur (kalau tidak, angka false-positive bohong).
   assert.equal(keys.length, 4);
   assert.equal(observations.length, 1);
   assert.equal(observations[0]!.blocked, true);
@@ -267,8 +233,6 @@ test('mode shadow: burst sybil → would_require_attestation, pengguna tetap lol
 });
 
 test('mode shadow: NAT kantor besar (tersebar) → tidak ada yang akan tertahan', async () => {
-  // 40 akun tersebar sepanjang jam dari satu ASN, burst 10 menit hanya 8, dan
-  // tiap instalasi sendiri — inilah "false positive" yang ingin diukur = nol.
   const guard = makeRegistrationGuard(async (key) => {
     if (key.startsWith('regburst:asn:')) return 40;
     if (key.startsWith('regburst:asnfast:')) return 8;
@@ -281,11 +245,6 @@ test('mode shadow: NAT kantor besar (tersebar) → tidak ada yang akan tertahan'
 });
 
 test('label metrik guard aman: tidak menyalakan alarm kebocoran identitas', async () => {
-  // Regresi yang ingin dicegah: nama label enum yang panjang (mis.
-  // `would_require_attestation`, 24 karakter) tertangkap penjaga bentuk
-  // base64url di `metrics.ts` → metrik DITOLAK, dan `nyx_metrics_rejected_total`
-  // naik → alarm KRITIS `NyxMetricsIdentityLeakAttempt` menyala di produksi
-  // hanya karena nama label, bukan karena kebocoran.
   const { renderMetricsText, resetMetricsForTests } = await import('../src/utils/metrics.js');
   resetMetricsForTests();
 
@@ -304,8 +263,6 @@ test('label metrik guard aman: tidak menyalakan alarm kebocoran identitas', asyn
   await strictAllowed({ ip: '198.51.100.9', installationId: 'iid-safe', asn: '64500' });
 
   const text = renderMetricsText();
-  // HELP/TYPE selalu ada (metriknya dideklarasikan) — yang menandakan penolakan
-  // adalah SAMPLE dengan nilai (baris `nyx_metrics_rejected_total{...} N`).
   const rejectedSample = text
     .split('\n')
     .filter((line) => line.startsWith('nyx_metrics_rejected_total{'))
@@ -321,7 +278,6 @@ test('mode off tidak diturunkan dari nilai tak dikenal (fail-open, bukan blokir)
   const verdict = await guard({ ip: '198.51.100.9', installationId: 'iid-x', asn: '64500' });
   assert.deepEqual(verdict, { requireAttestation: false });
 
-  // Kontras: mode `on` pada counter yang sama memang menahan.
   const strict = makeRegistrationGuard(async () => REGISTRATION_MAX_PER_SOURCE + 1, 'on');
   await assert.rejects(() => strict({ ip: '198.51.100.9', installationId: 'iid-x' }), /REGISTRATION_BURST_LIMIT/);
 });
@@ -330,16 +286,12 @@ test('mayWaiveAttestation: hanya dengan env menyala DAN bukan permintaan dari bu
   const on = { ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'on' };
   const onSpaced = { ABUSE_ATTESTATION_ALLOW_UNATTESTED: ' ON ' };
 
-  // Normal: perangkat tanpa authenticator boleh mendaftar tanpa bukti.
   assert.equal(mayWaiveAttestation(on, { requestedByBurst: false }), true);
   assert.equal(mayWaiveAttestation(onSpaced, { requestedByBurst: false }), true);
 
-  // Default: tidak pernah boleh.
   assert.equal(mayWaiveAttestation({}, { requestedByBurst: false }), false);
   assert.equal(mayWaiveAttestation({ ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'off' }, { requestedByBurst: false }), false);
   assert.equal(mayWaiveAttestation({ ABUSE_ATTESTATION_ALLOW_UNATTESTED: 'aktif' }, { requestedByBurst: false }), false);
 
-  // Heuristik burst sybil per-ASN TIDAK boleh diakali dengan mengaku
-  // "perangkat tanpa authenticator" — jalur itu tetap menuntut bukti.
   assert.equal(mayWaiveAttestation(on, { requestedByBurst: true }), false);
 });

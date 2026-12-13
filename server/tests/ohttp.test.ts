@@ -1,9 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx.app.my.id].
-//
-// [docs/35 Fase 3] OHTTP: framing Binary HTTP (RFC 9292), key config (RFC 9458
-// §3), HPKE round-trip request/response, allowlist, dan gate konfigurasi.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -176,7 +173,6 @@ test('key config: rotasi dua slot dipublikasikan dan bisa dipakai keduanya', asy
 test('gateway: X-Wing request/response round-trip (enc 1120 byte)', async () => {
   const config = await makeConfig(1, true);
   const client = await encapsulateOhttpRequest(config.pqPublicConfigs[0]!, sampleRequest);
-  // hdr 7 + enc 1120 + minimal tag 16.
   assert.ok(client.body.length > 7 + 1120 + 16);
   const response = await client.openResponse(
     await handleOhttpGateway(config, client.body, async () => ({
@@ -203,7 +199,6 @@ test('allowlist: hanya target sempit yang boleh lewat gateway', () => {
   assert.equal(isOhttpTargetAllowed('GET', '/api/users/search'), true);
   assert.equal(isOhttpTargetAllowed('GET', '/api/keys/prekey-bundle/user-1'), true);
   assert.equal(isOhttpTargetAllowed('POST', '/api/users/search'), false);
-  // [docs/42] Dua server PIR: id server di path, manifest GET + query POST.
   assert.equal(isOhttpTargetAllowed('GET', '/api/pir/a/manifest'), true);
   assert.equal(isOhttpTargetAllowed('GET', '/api/pir/a/manifest?shard=0'), true);
   assert.equal(isOhttpTargetAllowed('POST', '/api/pir/a/query'), true);
@@ -214,17 +209,14 @@ test('allowlist: hanya target sempit yang boleh lewat gateway', () => {
   assert.equal(isOhttpTargetAllowed('GET', '/api/pir/ABCD/manifest'), false);
   assert.equal(isOhttpTargetAllowed('GET', '/api/admin/cleanup'), false);
   assert.equal(isOhttpTargetAllowed('GET', '/api/ohttp/gateway'), false);
-  // [docs/37 §37.4 P3] Sync anonim boleh POST, tapi hanya path persisnya.
   assert.equal(isOhttpTargetAllowed('POST', '/api/groups/sync'), true);
   assert.equal(isOhttpTargetAllowed('GET', '/api/groups/sync'), false);
   assert.equal(isOhttpTargetAllowed('POST', '/api/groups/sync/anything'), false);
   assert.equal(isOhttpTargetAllowed('POST', '/api/groups/conv-1/mailbox'), false);
-  // [audit N7-01] Search KT lewat POST berbody, bukan GET ber-query.
   assert.equal(isOhttpTargetAllowed('POST', '/api/keys/kt/search'), true);
   assert.equal(isOhttpTargetAllowed('GET', '/api/keys/kt/search'), false);
   assert.equal(isOhttpTargetAllowed('POST', '/api/keys/kt/search/anything'), false);
 
-  // Presence/typing are token-scoped too; they must not need an account bearer.
   assert.equal(isOhttpTargetAllowed('GET', '/api/presence/c1'), true);
   assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/poll'), true);
   assert.equal(isOhttpTargetAllowed('POST', '/api/presence/c1/typing'), true);
@@ -302,7 +294,6 @@ test('config: default mati, dan miskonfigurasi saat hidup gagal keras', async ()
   assert.deepEqual(config.pqPublicConfigs, []);
   await assertOhttpKeyPair(config.keys[0]!.privateKey, config.publicConfigs[0]!.publicKey);
 
-  // Slot hybrid: hanya aktif bila kedua kunci diisi; dipisah dari collection klasik.
   const xwing = await generateOhttpKeyPair(OHTTP_KEM_XWING);
   const hybrid = loadOhttpConfig({
     OHTTP_ENABLED: '1',
@@ -330,7 +321,6 @@ test('config: default mati, dan miskonfigurasi saat hidup gagal keras', async ()
     /OHTTP_XWING_PRIVATE_KEY dan OHTTP_XWING_PUBLIC_KEY/,
   );
 
-  // Slot rotasi setengah terisi = boot gagal (klien baru tidak akan bisa dibuka).
   assert.throws(
     () => loadOhttpConfig({
       OHTTP_ENABLED: '1',
@@ -363,18 +353,14 @@ test('config: token internal token-off deterministik lintas worker (F-06)', asyn
     JWT_SECRET: 'jwt-secret-yang-sama-di-semua-worker',
   };
 
-  // Dua "proses" dengan env identik harus menghasilkan token identik; kalau
-  // tidak, relay di worker A ditolak gateway di worker B (403 acak).
   const a = loadOhttpConfig(base);
   const b = loadOhttpConfig(base);
   assert.ok(a?.internalToken);
   assert.equal(a!.internalToken, b!.internalToken);
 
-  // Env eksplisit menang (dipakai saat relay berjalan sebagai proses sendiri).
   const explicit = loadOhttpConfig({ ...base, OHTTP_INTERNAL_TOKEN: 'e'.repeat(32) });
   assert.equal(explicit!.internalToken, 'e'.repeat(32));
 
-  // Tanpa rahasia bersama: boot gagal, bukan token acak per proses.
   assert.throws(
     () => loadOhttpConfig({ ...base, JWT_SECRET: '' }),
     /OHTTP_INTERNAL_TOKEN atau JWT_SECRET/,
@@ -384,7 +370,6 @@ test('config: token internal token-off deterministik lintas worker (F-06)', asyn
     /minimal 32 karakter/,
   );
 
-  // Mode `on` tidak memakai token internal sama sekali.
   const on = loadOhttpConfig({ ...base, OHTTP_TOKEN_MODE: 'on' });
   assert.equal(on!.internalToken, undefined);
 });
@@ -483,8 +468,6 @@ test('token carriage: umur pendek, scope ohttp, hanya untuk target allowlist GET
     OHTTP_TOKEN_TTL_SEC,
   );
 
-  // Allowlist: pencarian/prekey (GET) + PIR & sync grup (POST) — pasangan
-  // method+path yang menentukan, bukan method saja.
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/users/search?q=abc'), true);
   assert.equal(isOhttpScopeRequestAllowed('GET', '/api/keys/prekey-bundle/u1'), true);
   assert.equal(isOhttpScopeRequestAllowed('POST', '/api/users/search'), false);
@@ -515,11 +498,9 @@ test('relay nyata: klien → relay → gateway → dispatch → response terbuka
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const base = `http://127.0.0.1:${address.port}`;
-  // Relay menuju gateway yang sama lewat loopback (topologi produksi).
   (config as { relayTarget: string }).relayTarget = `${base}/api/ohttp/gateway`;
 
   try {
-    // 1. Key config diambil dari jalur publik (bentuk collection).
     const configResponse = await fetch(`${base}/api/ohttp/config`);
     assert.equal(configResponse.status, 200);
     assert.equal(configResponse.headers.get('content-type')?.includes('application/ohttp-keys'), true);
@@ -528,7 +509,6 @@ test('relay nyata: klien → relay → gateway → dispatch → response terbuka
     );
     assert.equal(published[0]?.keyId, OHTTP_KEY_ID);
 
-    // 2. Request dienkapsulasi, dikirim ke RELAY (bukan gateway langsung).
     const client = await encapsulateOhttpRequest(published[0]!, {
       ...sampleRequest,
       headers: [
@@ -547,7 +527,6 @@ test('relay nyata: klien → relay → gateway → dispatch → response terbuka
       true,
     );
 
-    // 3. Klien membuka response; header jaringan tidak pernah sampai dispatch.
     const opened = await client.openResponse(new Uint8Array(await relayResponse.arrayBuffer()));
     assert.equal(opened.status, 200);
     assert.equal(new TextDecoder().decode(opened.content), '{"users":[]}');
@@ -637,10 +616,6 @@ test('relay token-off: guard auth, token dicetak server, cookie klien tidak dite
   }
 });
 
-// [audit N9-01] Tag klien berasal dari relay (satu-satunya pihak yang melihat
-// alamat klien) dan menentukan bucket rate limit di API. Karena itu tag hanya
-// diteruskan bersama token internal yang sah, dan klaim dengan nama header yang
-// sama dari DALAM amplop selalu dibuang.
 test('gateway: tag klien relay diteruskan, klaim dari dalam amplop dibuang', async () => {
   const config: OhttpConfig = {
     ...(await makeConfig()),
@@ -697,15 +672,6 @@ test('gateway: tag klien tidak diteruskan bila relay tidak menandatanganinya', a
   assert.ok(!names.includes(OHTTP_INTERNAL_HEADER));
 });
 
-// ---------------------------------------------------------------------------
-// [audit N10-02] Dua limiter 120/menit lain di jalur OHTTP masih satu bucket
-// global: gateway dipanggil relay lewat loopback (`req.ip` = 127.0.0.1) dan
-// relay dipanggil nginx (`req.ip` = alamat nginx). Probe pass 10: 429 pertama
-// di request #121 meski 140 klien berbeda. Tes di bawah menjalankan router ASLI
-// dengan `express-rate-limit` sungguhan — bukan membaca konfigurasinya.
-// ---------------------------------------------------------------------------
-
-/** Kirim `count` request ke gateway, kembalikan status tiap request. */
 async function postGateway(
   base: string,
   headers: Record<string, string>,
@@ -744,8 +710,6 @@ test('limiter gateway: bucket per tag relay, bukan satu loopback', async () => {
   });
 
   try {
-    // 140 request bergantian antara DUA tag sah: masing-masing 70, jauh di bawah
-    // 120. Kalau limiter masih memakai `req.ip` loopback, request #121 kena 429.
     const tagA = `tag-a-${'a'.repeat(20)}`;
     const tagB = `tag-b-${'b'.repeat(20)}`;
     const mixed: number[] = [];
@@ -759,7 +723,6 @@ test('limiter gateway: bucket per tag relay, bukan satu loopback', async () => {
       'limiter gateway masih memakai satu bucket bersama',
     );
 
-    // Kontrol: batas tetap berlaku per tag tunggal (120/menit).
     const single = await postGateway(base, signed(`tag-c-${'c'.repeat(20)}`), 121);
     assert.equal(single.filter((status) => status === 429).length, 1);
     assert.equal(single[120], 429);
@@ -802,15 +765,12 @@ test('limiter relay: 140 klien berbeda tidak kena 429, satu klien tetap dibatasi
   };
 
   try {
-    // 140 alamat klien berbeda (dari loopback, yaitu proxy tepercaya): tiap
-    // alamat bucket-nya sendiri → tidak boleh ada 429 sama sekali.
     const distinct: number[] = [];
     for (let index = 0; index < 140; index += 1) {
       distinct.push(await send(`10.0.${Math.floor(index / 256)}.${index % 256}`));
     }
     assert.deepEqual(distinct.filter((status) => status === 429), []);
 
-    // Kontrol: satu klien mengirim 121 request → 429 di request terakhir.
     const single: number[] = [];
     for (let index = 0; index < 121; index += 1) single.push(await send('203.0.113.77'));
     assert.equal(single.filter((status) => status === 429).length, 1);
@@ -821,9 +781,6 @@ test('limiter relay: 140 klien berbeda tidak kena 429, satu klien tetap dibatasi
   }
 });
 
-// [audit N10-03] Header identitas hanya dipercaya bila hop langsung adalah
-// proxy tepercaya; kalau tidak, relay meneruskan tag pilihan klien dan bucket
-// API bisa dikarang.
 test('alamat relay: CF-Connecting-IP diabaikan bila hop bukan proxy tepercaya', () => {
   const addressOf = (peer: string, options?: { trustedProxies: readonly string[] }) =>
     ohttpClientAddress(
@@ -835,33 +792,19 @@ test('alamat relay: CF-Connecting-IP diabaikan bila hop bukan proxy tepercaya', 
       options,
     );
 
-  // Klien langsung (bukan proxy) mengarang header → alamat soket yang dipakai.
   assert.equal(addressOf('198.51.100.20'), '198.51.100.20');
-  // nginx loopback boleh meneruskan hasil restorasi real_ip.
   assert.equal(addressOf('::ffff:127.0.0.1'), '203.0.113.9');
-  // Jaringan container hanya dipercaya bila dicantumkan eksplisit.
   assert.equal(addressOf('172.18.0.5', { trustedProxies: ['172.16.0.0/12'] }), '203.0.113.9');
   assert.equal(addressOf('172.18.0.5', { trustedProxies: ['10.0.0.0/8'] }), '172.18.0.5');
-  // [audit N11-05] CIDR IPv6 juga berlaku. Sebelumnya entri ini diabaikan
-  // diam-diam → nginx tidak dipercaya dan semua klien berbagi satu tag.
   assert.equal(addressOf('fd00::5', { trustedProxies: ['fd00::/8'] }), '203.0.113.9');
   assert.equal(addressOf('fd00::5', { trustedProxies: ['fd00:1::/32'] }), 'fd00::5');
-  // Prefix di luar rentang keluarga alamatnya tidak pernah cocok.
   assert.equal(addressOf('fd00::5', { trustedProxies: ['fd00::/129'] }), 'fd00::5');
-  // [audit N12-01] Garis miring tanpa angka BUKAN `/0`. Dulu `Number('')`
-  // adalah 0 sehingga entri ini menjadi "percaya semua hop" — header klien
-  // dipakai untuk alamat apa pun. Sekarang entri cacat tidak cocok sama sekali.
   assert.equal(addressOf('203.0.113.9', { trustedProxies: ['10.0.0.0/'] }), '203.0.113.9');
   assert.equal(addressOf('fd00::5', { trustedProxies: ['fd00::/'] }), 'fd00::5');
-  // Garis miring ganda dulu dieksekusi sebagai `/8` (split mengambil dua bagian).
   assert.equal(addressOf('172.18.0.5', { trustedProxies: ['172.16.0.0/8/8'] }), '172.18.0.5');
-  // `/0` yang ditulis eksplisit tetap dihormati: itu keputusan operator, bukan
-  // salah-setel yang tidak terlihat.
   assert.equal(addressOf('172.18.0.5', { trustedProxies: ['0.0.0.0/0'] }), '203.0.113.9');
 });
 
-// [audit N11-05] Entri yang salah bentuk harus terlihat saat start, bukan
-// berubah menjadi satu bucket tanpa gejala.
 test('OHTTP_TRUSTED_PROXIES: entri tidak sah dilaporkan, bukan diabaikan diam-diam', () => {
   assert.equal(invalidTrustedProxyReason('172.16.0.0/12'), null);
   assert.equal(invalidTrustedProxyReason('fd00::/8'), null);
@@ -869,21 +812,13 @@ test('OHTTP_TRUSTED_PROXIES: entri tidak sah dilaporkan, bukan diabaikan diam-di
   assert.match(invalidTrustedProxyReason('fd00::/129') ?? '', /IPv6/);
   assert.match(invalidTrustedProxyReason('172.16.0.0/33') ?? '', /IPv4/);
   assert.equal(invalidTrustedProxyReason('nginx.internal'), 'bukan alamat IP');
-  // [audit N12-01] Bentuk cacat yang dulu lolos tanpa peringatan.
   assert.match(invalidTrustedProxyReason('10.0.0.0/') ?? '', /prefix kosong/);
   assert.match(invalidTrustedProxyReason('fd00::/') ?? '', /prefix kosong/);
   assert.match(invalidTrustedProxyReason('10.0.0.0/8/8') ?? '', /garis miring/);
   assert.match(invalidTrustedProxyReason('10.0.0.0/eight') ?? '', /bukan angka/);
-  // `/0` eksplisit tetap sah; nilainya memang "percaya semua hop".
   assert.equal(invalidTrustedProxyReason('0.0.0.0/0'), null);
 });
 
-// [docs/43 §43.12.4] Vektor lintas implementasi: Encapsulated Request dibuat
-// oleh `hpke` Rust 0.15.2 (bukan @hpke/*), lalu dibuka oleh jalur gateway NYX.
-// Round-trip internal tidak bisa membuktikan ini: dua salinan yang salah dengan
-// cara yang sama tetap saling cocok. Regenerasi:
-//   cargo run --quiet --manifest-path tools/hpke-xwing-vector/Cargo.toml \
-//     > server/tests/fixtures/hpke-xwing-ohttp.json
 test('X-Wing: Encapsulated Request dari rust-hpke dapat didekapsulasi gateway', async () => {
   const vector = JSON.parse(
     readFileSync(new URL('./fixtures/hpke-xwing-ohttp.json', import.meta.url), 'utf8'),
@@ -910,22 +845,13 @@ test('X-Wing: Encapsulated Request dari rust-hpke dapat didekapsulasi gateway', 
   assert.equal(opened.request.path, '/api/users/search?q=xwing-vector');
   assert.deepEqual(opened.request.headers, [['accept', 'application/json']]);
   assert.deepEqual(Array.from(opened.request.content), []);
-  // Plaintext yang dilihat gateway harus sama byte-per-byte dengan yang
-  // dienkripsi implementasi Rust.
   assert.deepEqual(Array.from(encodeBinaryHttpRequest(opened.request)), Array.from(hexBytes(vector.plaintext)));
 
-  // Jalur response juga harus hidup: nonce 32 byte + Binary HTTP response
-  // known-length + tag AES-GCM 16 byte.
   const empty204 = { status: 204, headers: [], content: new Uint8Array() };
   const sealed = await opened.sealResponse(empty204);
   assert.equal(sealed.length, 32 + encodeBinaryHttpResponse(empty204).length + 16);
 });
 
-// Arah sebaliknya: enkapsulasi klien NYX (TS) dengan `ekm` yang sama harus
-// menghasilkan Encapsulated Request identik byte-per-byte dengan yang dibuat
-// rust-hpke. Tes Rust di `tools/hpke-xwing-vector` membuka fixture ini, jadi
-// pasangan tes ini membuktikan kedua arah, bukan hanya "gateway bisa membaca
-// dirinya sendiri".
 test('X-Wing: enkapsulasi klien TS identik dengan rust-hpke saat ekm tetap', async () => {
   const vector = JSON.parse(
     readFileSync(new URL('./fixtures/hpke-xwing-ohttp.json', import.meta.url), 'utf8'),

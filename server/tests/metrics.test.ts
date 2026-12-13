@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-G] Metrik tanpa telemetry — kontrak + penjaga privasi.
- *
- * Yang diuji:
- *   1. Format eksposisi Prometheus (HELP/TYPE/sample, histogram kumulatif).
- *   2. Penjaga identitas: nilai label yang berbentuk userId/usernameHash/token/
- *      IP/email DITOLAK dan justru tercatat di `nyx_metrics_rejected_total`
- *      (kebocoran ke metrik harus terlihat, bukan senyap).
- *   3. Kardinalitas terkendali: metrik/label tak terdeklarasi ditolak.
- *   4. Endpoint `/metrics`: hidup di host loopback, hanya path `/metrics`,
- *      tidak menahan proses.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -70,8 +58,6 @@ test('metrik: counter/gauge/histogram terekspos dengan format Prometheus', () =>
   assert.match(text, /nyx_test_events_total\{kind="b"\} 1/);
   assert.match(text, /# TYPE nyx_test_queue_depth gauge/);
   assert.match(text, /nyx_test_queue_depth 7/);
-  // Histogram: bucket kumulatif + `+Inf` = count, plus sum.
-  // Observasi: 0.2s dan 3s → kumulatif: ≤0.5 = 1, ≤1 = 1, ≤5 = 2.
   assert.match(text, /nyx_test_latency_seconds_bucket\{le="0.5",op="relay"\} 1/);
   assert.match(text, /nyx_test_latency_seconds_bucket\{le="1",op="relay"\} 1/);
   assert.match(text, /nyx_test_latency_seconds_bucket\{le="5",op="relay"\} 2/);
@@ -101,7 +87,6 @@ test('metrik: nilai label berbentuk identitas DITOLAK dan tercatat sebagai penol
   const after = rejectedTotal(text, 'label_value');
   assert.equal(after - before, Object.keys(forbiddenValues).length, 'setiap nilai identitas harus ditolak');
 
-  // Tidak ada satu pun nilai terlarang yang bocor ke output.
   for (const value of Object.values(forbiddenValues)) {
     assert.ok(!text.includes(value), `nilai terlarang bocor ke /metrics: ${value}`);
   }
@@ -111,9 +96,7 @@ test('metrik: kardinalitas terkendali — label tak terdeklarasi & label kurang 
   resetMetricsForTests();
   const before = rejectedTotal(renderMetricsText(), 'label_value');
 
-  // `uid` tidak ada di deklarasi label RELAY_OPS (hanya op + result).
   incCounter(RELAY_OPS, { op: '0x1', result: 'accepted', uid: 'x' });
-  // Label terdeklarasi kurang (`result` hilang) → deret waktu bercampur bentuk.
   incCounter(RELAY_OPS, { op: '0x1' });
 
   const text = renderMetricsText();
@@ -141,7 +124,6 @@ test('metrik: deklarasi ganda & nama tanpa prefix nyx_ ditolak saat definisi', (
 test('metrik: penulisan dengan tipe salah tercatat sebagai wrong_type, bukan crash', () => {
   resetMetricsForTests();
   const before = rejectedTotal(renderMetricsText(), 'wrong_type');
-  // SWEEPER_DURATION adalah histogram → incCounter harus ditolak rapi.
   incCounter(SWEEPER_DURATION, { result: 'ok' });
   assert.equal(rejectedTotal(renderMetricsText(), 'wrong_type') - before, 1);
 });

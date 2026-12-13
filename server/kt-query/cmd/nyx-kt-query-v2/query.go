@@ -16,21 +16,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 	"github.com/signalapp/keytransparency/cmd/kt-server/pb"
 	"github.com/signalapp/keytransparency/db"
 	tr "github.com/signalapp/keytransparency/tree"
-	"github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 	tpb "github.com/signalapp/keytransparency/tree/transparency/pb"
 
 	"google.golang.org/protobuf/proto"
 )
 
-// PrefixSearchKeyUsernameHash = 0x75, sama dengan `cmd/shared.UsernameHashPrefix`
-// upstream dan `KT_USERNAME_HASH_PREFIX` di `server/src/utils/keyTransparency.ts`.
 const PrefixSearchKeyUsernameHash = 0x75
 
-// DistinguishedSearchKey = search key tetap untuk kunci `distinguished`
-// (upstream: `cmd/kt-server/main.go`).
 const DistinguishedSearchKey = "distinguished"
 
 const (
@@ -39,20 +35,12 @@ const (
 	maxMonitorRequestBytes = 1 << 20
 )
 
-// treeSource menyediakan pohon baca. Dipisah sebagai interface supaya test bisa
-// memakai pohon in-memory upstream tanpa LevelDB (lihat query_test.go).
 type treeSource interface {
 	Tree() (*transparency.Tree, error)
 	Public() *transparency.PublicConfig
 	Close() error
 }
 
-// storeTreeSource membangun pohon segar di atas store yang dimiliki proses ini.
-//
-// Pohon dibangun per permintaan (pola yang sama dengan query handler upstream:
-// `config.NewTree(h.tx)` di dalam handler) supaya `latest`/tree head yang dibaca
-// selalu head terbaru — penting justru karena proses ini juga yang menulis.
-// Membangun pohon itu murah: satu `GetHead` + inisialisasi pohon.
 type storeTreeSource struct {
 	cfg   *transparency.PrivateConfig
 	store db.TransparencyStore
@@ -70,19 +58,12 @@ func (s *storeTreeSource) Public() *transparency.PublicConfig { return s.cfg.Pub
 
 func (s *storeTreeSource) Close() error { return nil }
 
-// queryServer mengekspos operasi baca sebagai HTTP biner sederhana. Protobuf
-// hanya lewat sebagai byte apa adanya (tanpa parsing di sini dan tanpa parsing
-// di proxy Express), lalu klien memverifikasinya di WASM.
 type queryServer struct {
 	source treeSource
 }
 
 func (qs *queryServer) routes() http.Handler {
 	mux := http.NewServeMux()
-	// [docs/30 WS-G(7)] Setiap operasi baca dihitung lewat SATU pembungkus, dan
-	// hasilnya disimpulkan dari kode status respons. Alternatifnya (memanggil
-	// metrik di tiap cabang error) punya puluhan tempat yang bisa terlupa — dan
-	// cabang yang terlupa adalah cabang yang paling jarang diuji.
 	mux.Handle("/healthz", observeRead(readOpHealth, http.HandlerFunc(qs.handleHealth)))
 	mux.Handle("/head", observeRead(readOpHead, http.HandlerFunc(qs.handleHead)))
 	mux.Handle("/config", observeRead(readOpConfig, http.HandlerFunc(qs.handleConfig)))
@@ -92,8 +73,6 @@ func (qs *queryServer) routes() http.Handler {
 	return mux
 }
 
-// statusRecorder mengingat kode status supaya hasil baca bisa diklasifikasikan
-// tanpa menyentuh satu pun handler.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -113,11 +92,6 @@ func (r *statusRecorder) Write(payload []byte) (int, error) {
 	return r.ResponseWriter.Write(payload)
 }
 
-// observeRead mencatat satu operasi baca beserta hasilnya.
-//
-// `not_found` dipisah dari `invalid`: "search key belum ada di log" adalah
-// jawaban sah (docs/34 §34.6), sedangkan `invalid`/`error` menandakan ada yang
-// salah — dan keduanya harus bisa dibedakan operator tanpa membuka log.
 func observeRead(op string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		recorder := &statusRecorder{ResponseWriter: w}
@@ -158,17 +132,6 @@ func (qs *queryServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"treeSize": head.TreeSize, "timestamp": head.Timestamp})
 }
 
-// handleHead mengembalikan tree head NYX sebagai JSON kecil: ukuran, timestamp,
-// dan **root** (hex). Ini jangkar yang dipakai fitur gossip antar-klien
-// (`web/src/lib/ktGossip.ts`): dua klien yang saling bertukar root untuk ukuran
-// pohon yang sama bisa membuktikan split-view.
-//
-// Kenapa endpoint terpisah, bukan dari bukti: root di dalam `FullTreeHead`
-// protobuf harus **dihitung klien** dari proof (itu intinya KT), sedangkan
-// jangkar gossip tidak perlu dihitung ulang — ia hanya dibandingkan antar-klien,
-// dan kalau tidak cocok dengan bukti yang diverifikasi, verifikasi itu sendiri
-// yang gagal. Tanpa endpoint ini klien harus mem-parse protobuf di JS, yang
-// justru dilarang (`docs/34` §34.2: parser protobuf hanya di WASM).
 func (qs *queryServer) handleHead(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
@@ -196,9 +159,6 @@ func (qs *queryServer) handleHead(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleConfig mengembalikan kunci publik log. Ini bagian dari keamanan: klien
-// membandingkan kunci ini dengan yang diharapkan sebelum mempercayai bukti apa
-// pun (docs/34 §34.4) — kalau operator menukar kunci log, verifikasi gagal.
 func (qs *queryServer) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
@@ -209,9 +169,6 @@ func (qs *queryServer) handleConfig(w http.ResponseWriter, r *http.Request) {
 	for _, key := range public.AuditorKeys {
 		auditors = append(auditors, hex.EncodeToString(key.Bytes()))
 	}
-	// v2 tidak mengekspos `vrfKey`: indeks adalah SHA-256 publik. Klien v2
-	// memakai `signatureKey` (ML-DSA-65, 1952 byte) sebagai satu-satunya kunci
-	// autentikasi log dan `valueFormat` untuk memilih parser nilai v2.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode":             int(public.Mode),
 		"signatureKey":     hex.EncodeToString(public.SigKey.Bytes()),
@@ -223,13 +180,6 @@ func (qs *queryServer) handleConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSearch menyajikan bukti untuk search key NYX.
-//
-// Param: `hash` = base64url dari 32 byte usernameHash (bentuk yang dipakai
-// klien NYX), atau `key` = base64url search key mentah. `last`/`distinguished` =
-// ukuran pohon terakhir yang dilihat klien (bukti konsistensi).
-//
-// Body hasil: `u32 len || FullTreeHead || u32 len || CondensedTreeSearchResponse`.
 func (qs *queryServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
@@ -248,8 +198,6 @@ func (qs *queryServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	qs.search(w, key, consistency)
 }
 
-// handleDistinguished menyajikan bukti untuk kunci `distinguished`, satu-satunya
-// anchor yang bisa dipakai klien sebelum ia melihat kontak pertama.
 func (qs *queryServer) handleDistinguished(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET saja")
@@ -272,8 +220,6 @@ func (qs *queryServer) search(w http.ResponseWriter, key []byte, consistency *tp
 
 	response, err := tree.Search(&tpb.TreeSearchRequest{SearchKey: key, Consistency: consistency})
 	if err != nil {
-		// "Tidak ada di log" bukan kegagalan layanan: klien harus bisa
-		// membedakannya dari "layanan mati" (degradasi terlihat, docs/34 §34.6).
 		if errors.Is(err, tr.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "search key tidak ada di log")
 			return
@@ -287,8 +233,6 @@ func (qs *queryServer) search(w http.ResponseWriter, key []byte, consistency *tp
 		writeError(w, http.StatusInternalServerError, "INTERNAL", err.Error())
 		return
 	}
-	// Bentuk `CondensedTreeSearchResponse` yang sama dengan yang dikonsumsi
-	// `verify_search` di WASM (vrf_proof=1, search=2, opening=3, value=4).
 	condensed, err := proto.Marshal(&pb.CondensedTreeSearchResponse{
 		VrfProof: response.VrfProof,
 		Search:   response.Search,
@@ -306,16 +250,6 @@ func (qs *queryServer) search(w http.ResponseWriter, key []byte, consistency *tp
 	writeBinary(w, out)
 }
 
-// handleMonitor menyajikan bukti monitor. Body permintaan = `transparency.MonitorRequest`
-// (dibangun klien dari monitoring data tersimpan), body hasil = `transparency.MonitorResponse`
-// — persis dua byte-blob yang diminta `verify_monitor` di WASM.
-//
-// Catatan v2: permintaan monitor dibangun di sisi klien. Berbeda dengan v1
-// yang membutuhkan keluaran VRF dari bukti search, `commitment_index` v2 adalah
-// `Index(search_key)` = SHA-256 berdomain yang bisa dihitung klien sendiri
-// (lihat `v2/transparency.Index`), jadi monitor tidak lagi menunggu op WASM
-// tambahan. Verifikasi tetap terjadi di WASM dan state hanya ditulis setelah
-// verifikasi berhasil (fail-closed di `ktMonitoring.ts`).
 func (qs *queryServer) handleMonitor(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "POST saja")
@@ -397,15 +331,12 @@ func searchKeyFromQuery(r *http.Request) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("key bukan base64url: %w", err)
 	}
-	// Pembatasan namespace: layanan ini melayani log NYX (usernameHash dan
-	// distinguished), bukan oracle pencarian bebas untuk prefix Signal lain.
 	if !isAllowedSearchKey(decoded) {
 		return nil, errors.New("key di luar namespace NYX")
 	}
 	return decoded, nil
 }
 
-// isAllowedSearchKey membatasi ke `0x75 || hash(32)` dan `distinguished`.
 func isAllowedSearchKey(key []byte) bool {
 	if string(key) == DistinguishedSearchKey {
 		return true
@@ -428,8 +359,6 @@ func consistencyFromQuery(r *http.Request) (*tpb.Consistency, error) {
 	return consistency, nil
 }
 
-// parseTreeSize mengembalikan nil untuk kosong/0: "belum pernah melihat apa pun"
-// sama dengan tidak mengirim field (upstream menolak `last = 0`).
 func parseTreeSize(value string) (*uint64, error) {
 	if value == "" {
 		return nil, nil

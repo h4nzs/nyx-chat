@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 §44.23 N1] Block enforcement on send and on conversation creation.
- *
- * `BlockedUser` stores sealed tags only, so these tests build the fake rows the
- * real writer would produce (`blockedUserTag` on both sides) and assert that a
- * block closes BOTH directions: a blocked contact cannot reach the blocker, and
- * the blocker cannot reach the contact. The reverse direction matters because
- * the client only warns — the server is the one that must not deliver.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -47,7 +37,6 @@ async function withPepper<T>(fn: () => T | Promise<T>): Promise<T> {
 
 type BlockRow = { blockerTag: string; blockedTag: string };
 
-/** Minimal matcher for the `{ OR: [{ blockerTag: { in } , blockedTag: { in } }] }` shape. */
 function matches(row: BlockRow, where: Record<string, unknown>): boolean {
   const or = where.OR;
   if (!Array.isArray(or)) return false;
@@ -72,7 +61,6 @@ function makeBlockDb(rows: BlockRow[]): BlockedUserDb & { calls: number } {
   return db;
 }
 
-/** Writes a block row the way `routes/users.ts` does: sealed tags on both sides. */
 async function blockRow(blocker: string, blocked: string): Promise<BlockRow> {
   return { blockerTag: await blockedUserTag(blocker), blockedTag: await blockedUserTag(blocked) };
 }
@@ -131,8 +119,6 @@ test('resolveMembershipAccount returns null for a missing row, a null identity o
 test('a membership identity sealed with one pepper does not open with another', async () => {
   const sealed = await withPepper(async () => sealAtRest('account-1'));
   await withPepper(async () => {
-    // Same pepper → resolves; this also pins that the value is pepper-bound and
-    // not raw, so a row written under a rotated pepper fails closed above.
     const db: MembershipAccountLookup = {
       userHiddenConversation: { findUnique: async () => ({ userId: sealed }) },
     };

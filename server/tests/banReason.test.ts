@@ -2,12 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.16.4 R3] `User.banReason` hanya boleh berisi kode enum.
- *
- * Tes ini mengunci bahwa kalimat bebas dari dashboard admin tidak pernah
- * tersimpan apa adanya: yang tersimpan selalu salah satu nilai `BanReason`.
- */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 

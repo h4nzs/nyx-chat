@@ -37,7 +37,6 @@ test('an access token cannot pass as a refresh token', () => {
 })
 
 test('a token without typ is rejected by the typed gate', () => {
-  // Every token minted before type separation looks like this.
   const legacy = jwt.sign({ id: 'user-1', deviceId: 'dev-1' }, env.jwtSecret, { expiresIn: '1h' })
   assert.ok(verifyJwt(legacy), 'the generic verifier still decodes it')
   assert.equal(verifyTypedToken(legacy, ['access']), null)

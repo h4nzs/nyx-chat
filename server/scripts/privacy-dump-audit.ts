@@ -2,27 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 3.2] Dump simulator — bukti privasi at-rest, bukan sekadar argumen.
- *
- * Alur: seed DB LOKAL dengan skenario 1:1 + grup (memakai helper penulisan yang
- * SAMA dengan jalur produksi: `sealAtRest`, `routingIdentity`,
- * `conversationScopedTag`, `messageTimeBucket`) → `pg_dump --data-only` → audit
- * teks dump dengan `utils/dumpAudit.ts` → bersihkan baris seed.
- *
- * Pemakaian:
- *   # bukti penuh (butuh Postgres lokal + Redis lokal):
- *   pnpm --filter nyx-server exec tsx scripts/privacy-dump-audit.ts
- *
- *   # offline: audit dump yang sudah ada (tanpa DB), rahasia dari JSON:
- *   tsx scripts/privacy-dump-audit.ts --dump dump.sql --secrets secrets.json
- *
- * Jalur live menolak jalan di production atau bila DATABASE_URL bukan host lokal
- * (guard yang sama dengan scripts/reset-test-env.ts). Script HANYA membuat baris
- * miliknya sendiri (`runId`) dan menghapusnya kembali — tidak menyentuh data
- * pengguna yang sudah ada, dan tidak pernah menjalankan `db push`.
- */
-
 import * as dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -59,7 +38,6 @@ function argValue(flag: string): string | undefined {
   return index !== -1 ? process.argv[index + 1] : undefined;
 }
 
-/** Buang parameter khusus Prisma (`?schema=public`) yang ditolak libpq/pg_dump. */
 function toLibpqUrl(raw: string): string {
   try {
     const url = new URL(raw);
@@ -70,6 +48,7 @@ function toLibpqUrl(raw: string): string {
   }
 }
 
+// Live mode refuses production and non-local hosts: it seeds rows and takes a dump.
 function assertLocalDatabase(connectionString: string): void {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('Ditolak: NODE_ENV=production. Dump simulator hanya untuk DB pengembangan.');
@@ -82,28 +61,20 @@ function assertLocalDatabase(connectionString: string): void {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Mode offline: audit dump file yang sudah ada.
-// ---------------------------------------------------------------------------
-
+// Offline mode audits an existing dump; --secrets supplies the ids to look for.
 async function runOffline(dumpFile: string, secretsFile: string | undefined): Promise<number> {
   const dump = await readFile(dumpFile, 'utf8');
   let ctx: DumpAuditContext = {};
   if (secretsFile) {
     ctx = JSON.parse(await readFile(secretsFile, 'utf8')) as DumpAuditContext;
   }
-  // [docs/43 §43.16.4 R9] Versi lengkap: identitas + bucket waktu + edge
-  // residual. `auditDumpForIdentityLeaks` tetap dipakai tes fixture-nya sendiri.
   const findings = auditDumpComprehensive(dump, ctx);
   console.log(`\n=== Audit dump (${dumpFile}) ===`);
   console.log(formatAuditReport(findings));
   return auditPassed(findings) ? 0 : 1;
 }
 
-// ---------------------------------------------------------------------------
-// Mode live: seed → pg_dump → audit → cleanup.
-// ---------------------------------------------------------------------------
-
+// Live mode: seed → pg_dump → audit → remove only the rows of this run (runId).
 async function runLive(): Promise<number> {
   const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
   if (!connectionString) throw new Error('DATABASE_URL / DIRECT_URL tidak diset.');
@@ -161,7 +132,6 @@ async function runLive(): Promise<number> {
       },
     });
 
-    // Percakapan grup dengan authSecret (harus hash) + keanggotaan ter-seal.
     await prisma.conversation.create({
       data: {
         id: convId,
@@ -180,14 +150,12 @@ async function runLive(): Promise<number> {
           conversationId: convId,
           tokenHash: hashGroupToken(`token-${uid}-${runId}`),
           tokenEpoch: 0,
-          // [docs/44 H] Same deterministic tag the receipt/view-once readers use.
           readerTag: conversationScopedTag(convId, uid),
           expiresAt: new Date(Date.now() + 7 * 86400_000),
         },
       });
     }
 
-    // Pesan 1:1: senderId NULL (sealed sender) + receipt tag opaque.
     await prisma.message.create({
       data: {
         id: msgId,
@@ -203,7 +171,6 @@ async function runLive(): Promise<number> {
         repliedToId: await sealAtRest('parent-message-id'),
       },
     });
-    // [docs/44 A] Receipt batch: opaque ciphertext + peppered reader tag.
     const receiptAt = messageTimeBucket(new Date());
     await prisma.receiptBatch.create({
       data: {
@@ -222,7 +189,6 @@ async function runLive(): Promise<number> {
       data: { blockerTag: await routingIdentity(aliceId), blockedTag: await routingIdentity(carolId) },
     });
 
-    // --- Redis: tulis artefak dengan helper produksi (tag, bukan userId) ---
     const redis = await import('redis');
     const redisClient = redis.createClient({ url: process.env.REDIS_URL || 'redis://127.0.0.1:6379' });
     let redisKeys: string[] = [];
@@ -257,7 +223,6 @@ async function runLive(): Promise<number> {
       await redisClient.quit().catch(() => {});
     }
 
-    // --- pg_dump ---
     console.log('=== pg_dump (data-only) ===');
     const { stdout } = await execFileAsync('pg_dump', ['--data-only', '--no-owner', '--no-privileges', toLibpqUrl(connectionString)], {
       maxBuffer: 256 * 1024 * 1024,
@@ -266,7 +231,6 @@ async function runLive(): Promise<number> {
     await writeFile(dumpFile, stdout, 'utf8');
     console.log(`dump tersimpan sementara: ${dumpFile} (${stdout.length} byte)`);
 
-    // --- Audit teks dump ---
     const ctx: DumpAuditContext = {
       userIds: seededUserIds,
       messageIds,
@@ -274,10 +238,9 @@ async function runLive(): Promise<number> {
       pushEndpoints: [pushEndpoint],
     };
     const findings = auditDumpForIdentityLeaks(stdout, ctx);
-    // [docs/44 §44.19 K] Same tag under two conversations would be a link.
     findings.push(...auditCrossConversationTags(stdout));
 
-    // Kontrol positif: pastikan audit tidak lulus hanya karena tabel kosong.
+    // Positive control: without sealed rows the audit passes vacuously.
     const sections = parseCopySections(stdout);
     const sealedAlice = await sealAtRest(aliceId);
     const membershipValues = columnValues(sections, 'UserHiddenConversation', 'userId');
@@ -306,7 +269,6 @@ async function runLive(): Promise<number> {
     return auditPassed(findings) ? 0 : 1;
   } finally {
     await unlink(dumpFile).catch(() => {});
-    // Cleanup: hapus HANYA baris milik run ini (FK order).
     await prisma.receiptBatch.deleteMany({ where: { conversationId: convId } }).catch(() => {});
     await prisma.message.deleteMany({ where: { id: msgId } }).catch(() => {});
     await prisma.userHiddenConversation.deleteMany({ where: { conversationId: convId } }).catch(() => {});

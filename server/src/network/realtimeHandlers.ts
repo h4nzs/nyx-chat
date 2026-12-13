@@ -35,7 +35,6 @@ import {
   sealIdentity,
 } from '../utils/redisIdentity.js';
 import { tagCandidates } from '../utils/routingIdentity.js';
-// [AUDIT 2026-10-31 — F-02/F-11] Authorization for SYSTEM row writes over realtime.
 import { authorizeGroupSystemWrite, type GroupRealtimeAuthDb } from '../utils/groupRealtimeAuth.js';
 import {
   filterConversationParticipants,
@@ -55,11 +54,6 @@ import { burnerHostKey, BURNER_TERMINATED_TTL_SECONDS, decodeBurnerHost } from '
 import { BURNER_EVENT_RATE_LIMIT } from '../utils/guestPolicy.js';
 import { joinRoom, type RoomRedisClient } from '../utils/roomMembership.js';
 
-/**
- * Dependency-injection context. Every helper the extracted handlers need is
- * supplied by the caller (redisBridge.ts for the WT path, gateway.ts for the
- * WS path) so outbound delivery always rides `nyx:downstream` uniformly.
- */
 export interface RealtimeContext {
   sendToUser: (
     targetUserId: string,
@@ -119,14 +113,11 @@ async function emitEventToUser(
   await ctx.sendJsonToUser(userId, TransportOpCode.KEY_SYNC, { event, data }, false, deviceId);
 }
 
-/** Opcode label that is safe for metrics (`0x3`) — a bounded value, no identity. */
+// Metrics label only: a bounded opcode value, never an identity.
 function opcodeLabel(opCode: number): string {
   return `0x${opCode.toString(16)}`;
 }
 
-// ===========================================================================
-// KEY_SYNC (0x02) — session / group key exchange + assorted realtime events
-// ===========================================================================
 export async function handleKeySync(
   ctx: RealtimeContext,
   userId: string,
@@ -586,13 +577,12 @@ export async function handleKeySync(
          if (!conversationId || !messageId) return;
 
        const message = await ctx.prisma.message.findUnique({ where: { id: messageId } });
-       // [docs/28 Tier 4] open the sealed senderId before authorization.
+       // The sealed senderId must be opened before authorization can compare it.
        const openedSenderId = await openSenderId(message?.senderId);
        if (!message || openedSenderId !== userId) return;
 
          await ctx.prisma.message.delete({ where: { id: messageId } });
 
-         // Notify recipients about the deletion (Opaque Mailbox: explicit targetRecipients from client)
          const recipients = Array.isArray(targetRecipients) && targetRecipients.length > 0
            ? targetRecipients
            : (openedSenderId ? [openedSenderId] : []);

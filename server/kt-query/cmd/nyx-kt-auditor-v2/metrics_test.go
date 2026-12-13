@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Test exporter metrik auditor (docs/30 WS-G). Yang diuji di sini bukan "apakah
-// angka naik", melainkan tiga hal yang membuat metrik layak dipercaya:
-//
-//  1. deklarasinya konsisten (nama sah, label sah, terdaftar) — deret waktu
-//     tidak boleh lahir dari nilai runtime;
-//  2. penjaga privasi benar-benar MENOLAK nilai label berbentuk identitas, dan
-//     penolakannya terlihat di `nyx_kt_auditor_metrics_rejected_total`;
-//  3. eksposisi mengikuti format teks Prometheus 0.0.4 (HELP/TYPE + escaping).
-
 package main
 
 import (
@@ -57,8 +48,6 @@ func TestDeklarasiMetrikAuditorKonsisten(t *testing.T) {
 		}
 	}
 
-	// Nama yang dipakai hook runner WAJIB ada di daftar deklarasi — salah tulis
-	// nama berarti deret waktunya tidak pernah lahir (aturan alert jadi diam).
 	for _, def := range []metricDef{
 		metricRoundsTotal, metricUpdatesVerifiedTotal, metricHeadSendsTotal,
 		metricTreeSize, metricLastRoundTimestamp, metricLastConsistentTimestamp,
@@ -221,14 +210,10 @@ func TestAuditorMetricsRenderFormatPrometheus(t *testing.T) {
 	metrics.recordRound(time.Unix(1_700_000_000, 500_000_000), resultOK)
 	metrics.recordRound(time.Unix(1_700_000_060, 0), resultError)
 	metrics.recordHeadSent(time.Unix(1_700_000_060, 0), resultOK, 9)
-	// Nilai label dengan kutip/backslash: menguji escaping eksposisi.
 	metrics.inc(metricRoundsTotal, map[string]string{"result": `a"b\c`})
 
 	body := metrics.renderMetricsText()
 
-	// Setiap metrik terdeklarasi HARUS muncul sebagai HELP/TYPE, bahkan tanpa
-	// sampel: keluarga metrik yang hilang membuat panel Grafana kosong tanpa
-	// penjelasan.
 	for _, def := range auditorMetricDefs {
 		if !strings.Contains(body, "# HELP "+def.name+" ") {
 			t.Errorf("render tanpa # HELP %s", def.name)
@@ -254,12 +239,10 @@ func TestAuditorMetricsRenderFormatPrometheus(t *testing.T) {
 		}
 	}
 
-	// Gauge timestamp ditulis dengan pecahan detik (UnixMilli/1000).
 	if !strings.Contains(body, "nyx_kt_auditor_last_round_timestamp_seconds 1700000060\n") {
 		t.Errorf("timestamp putaran terakhir tidak sesuai:\n%s", body)
 	}
 
-	// Render harus deterministik: urutan deklarasi + kunci label terurut.
 	if body != metrics.renderMetricsText() {
 		t.Error("dua render berurutan berbeda (urutan tidak deterministik)")
 	}
@@ -408,7 +391,6 @@ func TestRunnerMencatatMetrikAudit(t *testing.T) {
 	if got, _ := metrics.value(metricHeadSendsTotal, map[string]string{"result": resultOK}); got != 3 {
 		t.Errorf("head_sends_total{result=ok} = %v, ingin 3", got)
 	}
-	// Timestamp head hanya diisi kiriman yang DITERIMA; tree size head terakhir = 9.
 	if got, ok := metrics.value(metricLastHeadTimestamp, nil); !ok || got != 0 {
 		t.Errorf("last_head_timestamp = %v (ada=%v), ingin 0 (clock test Unix(0,0))", got, ok)
 	}
@@ -465,10 +447,6 @@ func TestRunnerMencatatHeadDitolakDanPutaran(t *testing.T) {
 	})
 }
 
-// jalankanSampaiPutaranTercatat menjalankan `run` (loop produksi) sampai satu
-// putaran tercatat di metrik, lalu menghentikannya lewat pembatalan konteks —
-// supaya jalur kode yang benar-benar dipakai daemon yang diuji, bukan hanya
-// `runOnce`.
 func jalankanSampaiPutaranTercatat(t *testing.T, runner *auditorRunner) {
 	t.Helper()
 
@@ -494,14 +472,9 @@ func jalankanSampaiPutaranTercatat(t *testing.T, runner *auditorRunner) {
 	<-done
 }
 
-// Umur proses adalah penjaga alarm palsu "head basi" (ops/prometheus/alerts.yml):
-// head pertama memang menunggu irama tanda tangan, jadi `absent(last_head)`
-// HARUS bisa dibedakan dari "proses lama yang tidak pernah menandatangani".
 func TestUptimeProsesDirenderDariJamStart(t *testing.T) {
 	metrics := newAuditorMetrics()
 
-	// Sebelum jam start dicatat, deret umur TIDAK boleh lahir: umur yang tidak
-	// diketahui bukan 0 detik. Nilai 0 justru berarti "proses baru saja start".
 	if _, ok := metrics.value(metricUptimeSeconds, nil); ok {
 		t.Fatal("uptime terisi sebelum markStarted")
 	}
@@ -519,12 +492,9 @@ func TestUptimeProsesDirenderDariJamStart(t *testing.T) {
 	}
 }
 
-// Runner WAJIB mencatat jam start, kalau tidak deret `uptime` tidak pernah ada
-// dan penjaga di alert "head basi" tidak pernah berlaku (aturan diam).
 func TestRunnerMencatatJamStartProses(t *testing.T) {
 	fixture := newRunnerFixture(t, successVectorUpdates(t), 1, time.Hour)
 
-	// Fixture memakai clock Unix(0,0); dari titik itulah umur dihitung.
 	fixture.runner.metrics.now = func() time.Time { return time.Unix(120, 0) }
 	body := fixture.runner.metrics.renderMetricsText()
 	if !strings.Contains(body, "nyx_kt_auditor_uptime_seconds 120\n") {

@@ -198,6 +198,14 @@ The best code is the code never written. Read the code the change touches and li
 - Never cut: trust-boundary validation, error handling that prevents data loss, security, accessibility, anything the user asked for.
 - End every reply with one or two lines: what was skipped or not checked, and any risk.
 
+## Comments: why only, one or two lines
+
+- A comment states a **why the code cannot show**: a security invariant, a data-loss guard, a protocol number that must match another file, an ordering that looks wrong but is required. Never restate what the next line does.
+- One or two short lines, in English. No module-level `//!` or `/** */` essays, no design narratives, no audit dates, no "why this file exists" history — that belongs in the PR or `docs/`.
+- Instructions that must be followed (usage, env vars, run order) go in `docs/` or the script's `--help`, not in a header block.
+- Keep machine directives (`oxlint-disable`, `@ts-expect-error`, `//go:`, `//nolint`, `# type:`, `allow(...)`) and license headers exactly as they are.
+- When a change touches a file, delete the comments it makes false. Do not add new prose that will need stripping later.
+
 ## 🚨 ACTIVE OPERATIONAL STATE: PRE-LAUNCH DEVELOPMENT MODE
 
 > **CRITICAL DIRECTIVE:** As long as this section remains in `agents.md`, the project is actively in **Pre-Launch / Maintenance Development Mode**. All rules below override legacy production constraints.

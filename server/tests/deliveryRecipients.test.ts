@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 §44.23] One delivery filter for block and message-request state.
- *
- * The old code ran two filters that each sealed every target id. These tests
- * lock the merged contract: both directions of a block drop the target, a
- * PENDING/DECLINED request drops it only for a 1:1, a group skips that query,
- * and the database never receives a raw account id.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

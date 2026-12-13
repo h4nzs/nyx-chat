@@ -2,18 +2,8 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [docs/42 WP4] Permukaan HTTP sidecar XOR-PIR.
-//!
-//! Satu binary, satu role (`PIR_ROLE=a|b`). Endpoint publik diproxy oleh API
-//! Node; `/admin/rebuild` hanya loopback dan butuh token internal, jadi jangan
-//! pernah dipasang lewat nginx.
-//!
-//! | Route | Isi |
-//! |---|---|
-//! | `GET /health` | role, shard termuat, epoch tertinggi |
-//! | `GET /manifest?shard=N` | `{manifest, signature}` untuk satu shard |
-//! | `POST /query?shard=N` | share biner → jawaban XOR sepanjang `recordBytes` |
-//! | `POST /admin/rebuild` | `{manifest, signature, slots}` (base64url) |
+// Public routes are proxied by the Node API; /admin/rebuild is loopback-only and
+// needs the internal token, so never expose it through nginx.
 
 use std::sync::Arc;
 
@@ -33,10 +23,8 @@ use subtle::ConstantTimeEq;
 use crate::pir::share_len;
 use crate::shard::{InstallError, Shard, ShardFile, ShardSet};
 
-/// Cukup untuk `S = 524288` slot; query normal `S/8` byte (512 B pada S=4096).
 pub const MAX_SHARE_BYTES: usize = 64 * 1024;
 pub const MAX_SLOTS_BYTES: usize = 128 * 1024 * 1024;
-/// Base64url membengkak 4/3, plus amplop JSON.
 pub const MAX_REBUILD_BYTES: usize = MAX_SLOTS_BYTES / 3 * 4 + 1024;
 
 #[derive(Clone)]
@@ -165,8 +153,7 @@ async fn manifest(
     State(state): State<AppState>,
     Query(query): Query<ShardQuery>,
 ) -> Result<Response, ApiError> {
-    // Tanpa `shard`: ringkasan saja. Klien butuh `shardCount` untuk menghitung
-    // shard-nya sendiri sebelum bisa meminta manifest bertanda tangan.
+    // Without `shard`: a summary, so the client knows shardCount first.
     let Some(shard_id) = query.shard else {
         let shard_count = state.shards.shard_count().ok_or_else(|| {
             ApiError::not_found("PIR_SHARD_UNKNOWN", "belum ada shard yang dimuat")
@@ -184,8 +171,7 @@ async fn manifest(
         "signature": shard.signature,
     }))
     .into_response();
-    // Manifest harus bisa berubah kapan saja (rebuild per shard); cache lama
-    // akan membuat klien membandingkan dua epoch yang sudah tidak berlaku.
+    // A per-shard rebuild can change the manifest at any time; never cache it.
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
@@ -308,7 +294,6 @@ fn install_error(error: InstallError, shard: u32) -> ApiError {
     ApiError::conflict(error.code(), message)
 }
 
-/// Share untuk `slot_count` slot; diekspor untuk tes integrasi.
 pub fn expected_share_len(slot_count: usize) -> usize {
     share_len(slot_count)
 }

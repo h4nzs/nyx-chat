@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Test perilaku `jobs/cleanup.ts` — kebijakan pembersihan tanpa Postgres/Redis.
- *
- * Yang dijaga di sini bukan "fungsi dipanggil", melainkan **keputusan**:
- * ambang waktu yang dikirim ke Prisma, akun mana yang dihancurkan, apa yang
- * terjadi bila satu tabel gagal (langkah lain tetap jalan), dan bahwa laporan
- * tidak memuat identitas akun.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -167,8 +158,6 @@ test('runCleanup: refresh token kedaluwarsa dihapus; revoked hanya setelah masa 
   const report = await runCleanup(db, { now: NOW });
 
   assert.equal(report.refreshTokens, 3);
-  // [BUGFIX 2026-10-18] Revoked yang masih segar DIPERTAHANKAN: rantai
-  // `replacedById` dibutuhkan untuk membedakan retry benign dari replay token.
   assert.deepEqual(rec.refreshTokenWhere, {
     OR: [
       { expiresAt: { lte: NOW } },
@@ -226,8 +215,7 @@ test('runCleanup: unverified push subscriptions expire after 24 hours', async ()
 
   assert.equal(report.pushSubscriptions, 2);
   assert.equal(UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS, 24 * 60 * 60 * 1000);
-  // Verified rows are never touched, and an unverified row newer than the window
-  // stays so its owner can still answer the challenge.
+  // Verified rows are never touched; only unverified rows past the window.
   assert.deepEqual(rec.pushSubscriptionWhere, {
     verifiedAt: null,
     createdAt: { lte: new Date(NOW.getTime() - UNVERIFIED_PUSH_SUBSCRIPTION_TTL_MS) },
@@ -240,9 +228,6 @@ test('runCleanup: membership rows past the grace window are removed', async () =
 
   assert.equal(report.memberships, 2);
   assert.equal(MEMBERSHIP_ROW_GRACE_MS, 30 * 24 * 60 * 60 * 1000);
-  // Inside the window the row still counts as a reader (`utils/payloadAck.ts`),
-  // so an undelivered payload survives until the member re-enrolls. Only rows
-  // older than the window are deleted — the same threshold the reader set uses.
   assert.deepEqual(rec.membershipWhere, {
     expiresAt: { lte: new Date(NOW.getTime() - MEMBERSHIP_ROW_GRACE_MS) },
   });
@@ -335,7 +320,6 @@ test('runCleanup: dead man switch hanya untuk akun yang lewat tenggat', async ()
   assert.deepEqual(purged, ['user-due']);
   assert.deepEqual(rec.markedUserIds, ['user-due'], 'presign harus ditolak sejak purge dimulai');
   assert.deepEqual(rec.deletedUserIds, ['user-due']);
-  // Hanya kandidat ber-`autoDestructDays` yang pernah dibaca.
   assert.deepEqual(rec.userFindWhere, { autoDestructDays: { not: null } });
 });
 
@@ -356,8 +340,6 @@ test('runCleanup: kegagalan purge satu akun tidak menahan akun lain dan tidak me
   assert.deepEqual(rec.deletedUserIds, ['user-ok']);
   assert.equal(report.errors.length, 1);
   assert.match(report.errors[0]!, /^account: baris ter-seal rusak$/);
-  // Identitas akun TIDAK masuk laporan (docs/28: laporan tidak boleh jadi jalur
-  // kebocoran baru).
   assert.ok(!report.errors.join(' ').includes('user-broken'));
 });
 
@@ -420,7 +402,6 @@ test('runCleanup: objek ber-deleteAt dihapus fisik, bukan baris permanen', async
   });
 
   assert.equal(report.uploadedObjects, 2);
-  // Hanya objek dengan expiry yang disentuh; baris tanpa deleteAt = permanen.
   assert.deepEqual(rec.ledgerFindWhere, { deleteAt: { not: null, lte: NOW } });
   assert.deepEqual(deleted, [keys]);
   assert.deepEqual(order, ['objects']);
@@ -436,7 +417,6 @@ test('runCleanup: objek kedaluwarsa tidak dihapus bila R2 deleter tidak tersedia
 
 test('isDeadManSwitchDue: batas tepat di tenggat belum dihancurkan', () => {
   const user = { lastActiveDay: new Date('2026-09-14T00:00:00.000Z'), autoDestructDays: 30 };
-  // 2026-09-14 + 30 hari = 2026-10-14 → `now > deadline` harus false di titik itu.
   assert.equal(isDeadManSwitchDue(user, new Date('2026-10-14T00:00:00.000Z')), false);
   assert.equal(isDeadManSwitchDue(user, new Date('2026-10-14T00:00:00.001Z')), true);
   assert.equal(isDeadManSwitchDue({ ...user, autoDestructDays: null }, new Date('2030-01-01T00:00:00.000Z')), false);

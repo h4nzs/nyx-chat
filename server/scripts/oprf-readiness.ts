@@ -1,16 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/43 §43.15.4 langkah 2] Ukur kesiapan `oprfIndex` sebelum PIR menyala.
-//
-// Baca-saja: tidak menulis baris, tidak memicu rebuild, dan tidak mencetak
-// identitas. Akun tanpa index hanya bisa diperbaiki lewat login berikutnya —
-// `User.usernameHash` sudah HMAC ber-pepper sehingga identifier Argon2 mentah
-// tidak tersedia untuk backfill server-side.
-//
-// Pemakaian (dari `server/`):
-//   pnpm run oprf:readiness
-//   pnpm run oprf:readiness -- --require-ready   # exit 1 bila belum siap
 import * as dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
+// Read-only: writes nothing, triggers no rebuild, and prints no identity.
 async function main(): Promise<void> {
   const requireReady = process.argv.includes('--require-ready');
   const { prisma } = await import('../src/lib/prisma.js');
@@ -34,6 +24,7 @@ async function main(): Promise<void> {
       `,
     ]);
 
+    // A missing index is only repaired on the next login: usernameHash is peppered, so a server-side backfill has no input.
     const verdict = oprfReadinessVerdict(
       { total, indexed, malformed: malformedRows[0]?.count ?? 0 },
       { requireReady, oprfEnabled: isSearchOprfEnabled() }

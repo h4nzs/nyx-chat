@@ -49,7 +49,6 @@ function parseAtCookie(cookieHeader?: string): string | null {
   return null;
 }
 
-// Shared context — real bridge helpers so outbound rides nyx:downstream.
 const wsCtx: RealtimeContext = {
   sendToUser,
   sendToDevice,
@@ -62,11 +61,7 @@ const wsCtx: RealtimeContext = {
   pubClient,
 };
 
-// --- Multi-socket registry (multi-tab / multi-device) ---
-// Keyed by `${userId}:${deviceId}` → Set<Socket>. A single account can have
-// several live sockets (multiple browser tabs share the same JWT deviceId, or
-// several distinct devices). Using a Set per key means a new connection NEVER
-// evicts an existing one — every held socket receives downstream delivery.
+// A Set per `${userId}:${deviceId}` so a new socket never evicts an existing one (multi-tab).
 export type SocketRegistry = Map<string, Set<Socket>>;
 
 export function registerSocketInRegistry(registry: SocketRegistry, key: string, socket: Socket): void {
@@ -240,7 +235,6 @@ export function attachWssGateway(httpServer: HttpServer): void {
   const sockets: SocketRegistry = new Map();
   ioRef = io;
 
-  // --- Auth middleware: cookie-based (HttpOnly `at`), fallback to handshake.auth.token ---
   io.use((socket, next) => {
     const cookieHeader = socket.handshake.headers.cookie;
     const token =
@@ -279,9 +273,7 @@ export function attachWssGateway(httpServer: HttpServer): void {
     const key = `${userId}:${deviceId}`;
     registerSocketInRegistry(sockets, key, socket);
 
-    // Capability negotiation must match the WT sidecar exactly: SERVER_CAPABILITIES
-    // in @nyx/shared is the single source, so removing a capability disables the
-    // feature on both transports.
+    // Must match the WT sidecar: SERVER_CAPABILITIES in @nyx/shared is the single source.
     const announced = socket.data.announcedCapabilities ?? [];
     if (announced.length > 0) {
       const agreed = negotiateWssCapabilities(announced);
@@ -323,7 +315,6 @@ export function attachWssGateway(httpServer: HttpServer): void {
     }
   });
 
-  // --- Outbound: subscribe to nyx:downstream and push to local sockets only ---
   const downstreamSub = redisClient.duplicate();
   downstreamSubRef = downstreamSub;
   downstreamSub.on('error', (err) => {

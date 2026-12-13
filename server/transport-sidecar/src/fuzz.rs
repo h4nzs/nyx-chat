@@ -2,34 +2,12 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [docs/30 WS-G(5)] Fuzz deterministik untuk parser protokol sidecar.
-//!
-//! Kenapa bukan `cargo-fuzz` (libFuzzer/nightly) di CI:
-//!   - parser di sini murni `&[u8] → enum`, jadi loop in-process dengan PRNG
-//!     deterministik memberi cakupan yang sama tanpa toolchain nightly;
-//!   - deterministik = temuan bisa direproduksi dari `(seed, iterasi)` saja,
-//!     jadi tidak ada temuan "sekali muncul" yang tak bisa diverifikasi;
-//!   - jalur non-ASI (input tak terpercaya) tetap bisa dijalankan lama di mesin
-//!     self-host: `cargo run --release --bin fuzz-framing` (lihat
-//!     `NYX_FUZZ_SECONDS`).
-//!
-//! Tiga jenis pemeriksaan per iterasi:
-//!
-//!   1. **No panic / no hang** pada input acak apa pun (`parse_inbound_frame`,
-//!      `parse_transport_hello`).
-//!   2. **Invariant**: frame yang "boleh diteruskan" tidak boleh ber-opcode
-//!      CHAFF/HELLO (opcode transport-local tidak pernah boleh muncul di
-//!      `nyx:upstream:*`) dan payload-nya tidak boleh melebihi batas keras;
-//!      `Forward` tidak boleh muncul dari buffer yang belum lengkap.
-//!   3. **Differential**: hasil `parse_inbound_frame` harus setuju dengan
-//!      `reference_forward` (implementasi kedua di `protocol::tests`).
-
 use crate::protocol::{
     parse_inbound_frame, parse_transport_hello, reference_forward, CHAFF_OPCODE,
     FRAME_HEADER_BYTES, HELLO_OPCODE,
 };
 
-/// xorshift64* — deterministik, tanpa dependensi.
+// xorshift64* with no dependency: the same seed always reproduces a finding.
 pub struct FuzzRng(u64);
 
 impl FuzzRng {
@@ -59,8 +37,7 @@ impl FuzzRng {
     }
 }
 
-/// Benih: frame sah, header saja, dan payload HELLO sah (mutasi dari bentuk
-/// yang benar menemukan masalah lebih cepat daripada byte acak murni).
+// Seeded with valid frames: mutating a correct shape finds bugs faster than random bytes.
 pub fn seed_corpus() -> Vec<Vec<u8>> {
     let hello = br#"{"v":1,"caps":["hello-v1"]}"#.to_vec();
     let mut hello_frame = vec![HELLO_OPCODE];
@@ -131,7 +108,6 @@ fn mutate(rng: &mut FuzzRng, input: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Satu iterasi fuzz. `Err(repro)` = temuan (berisi seed/iterasi + input).
 pub fn fuzz_iteration(seed: u64, iteration: u64) -> Result<(), String> {
     let iteration_seed = seed.wrapping_add(iteration.wrapping_mul(0x9e3779b97f4a7c15));
     let mut rng = FuzzRng::new(iteration_seed);
@@ -156,7 +132,7 @@ pub fn fuzz_iteration(seed: u64, iteration: u64) -> Result<(), String> {
         )
     };
 
-    // (1+2) Parser buffer: invariant hasil.
+    // Transport-local opcodes must never reach nyx:upstream, and Forward must never come from an incomplete buffer.
     let parsed = parse_inbound_frame(&input, max_payload);
     if let Some((op_code, payload)) = parsed.forward_payload() {
         if op_code == CHAFF_OPCODE || op_code == HELLO_OPCODE {
@@ -170,7 +146,6 @@ pub fn fuzz_iteration(seed: u64, iteration: u64) -> Result<(), String> {
         }
     }
 
-    // (3) Differential vs implementasi referensi.
     let reference = reference_forward(&input, max_payload);
     let actual = parsed
         .forward_payload()
@@ -181,7 +156,6 @@ pub fn fuzz_iteration(seed: u64, iteration: u64) -> Result<(), String> {
         ));
     }
 
-    // HELLO: parser harus tahan payload acak (dan hasilnya selalu "hello sah").
     if let Some(payload) = match parsed {
         crate::protocol::InboundFrame::Hello(payload) => Some(payload),
         _ => None,
@@ -203,12 +177,10 @@ pub fn fuzz_iteration(seed: u64, iteration: u64) -> Result<(), String> {
         }
     }
 
-    // Jalur bebas: parse HELLO atas byte acak tidak boleh panic.
     let _ = parse_transport_hello(&input);
     Ok(())
 }
 
-/// Statistik kampanye.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FuzzStats {
     pub iterations: u64,
@@ -216,7 +188,6 @@ pub struct FuzzStats {
 }
 
 impl FuzzStats {
-    /// Iterasi per detik (0 bila terlalu cepat/`ms == 0`).
     pub fn per_second(&self) -> u64 {
         (self.iterations as u128 * 1000)
             .checked_div(self.ms)
@@ -224,10 +195,6 @@ impl FuzzStats {
     }
 }
 
-/// Jalankan kampanye. `iterations = Some(n)` → berhenti setelah n iterasi;
-/// `seconds = Some(s)` → berhenti setelah s detik; keduanya `None` = satu iterasi.
-///
-/// `progress_every` > 0 mencetak progres (dipakai binary, bukan test).
 pub fn run_campaign(
     seed: u64,
     iterations: Option<u64>,
@@ -277,7 +244,6 @@ mod tests {
 
     #[test]
     fn campaign_is_deterministic_for_same_seed() {
-        // Seed sama → hasil sama (temuan bisa direproduksi).
         for seed in [1u64, 0xdead_beef, 0x7fff_ffff] {
             let first = run_campaign(seed, Some(500), None, 0);
             let second = run_campaign(seed, Some(500), None, 0);
@@ -299,9 +265,6 @@ mod tests {
 
     #[test]
     fn detected_findings_are_reported_with_repro_data() {
-        // Self-test: `fuzz_iteration` harus mengembalikan Err berisi bukti repro
-        // bila invariant dilanggar. Dipaksa lewat payload yang jelas-jelas
-        // melebihi batas (bhv: max_payload lebih kecil dari panjang payload).
         let input = {
             let mut v = vec![0x11];
             v.extend_from_slice(&8u32.to_be_bytes());

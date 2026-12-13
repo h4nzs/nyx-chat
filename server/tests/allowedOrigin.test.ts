@@ -2,13 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-24] Allowlist origin bersama (REST + gateway socket.io).
- *
- * Sebelum ini daftar yang sama ditulis dua kali; uji ini mengunci perilakunya
- * supaya penggabungan tidak diam-diam melonggarkan atau mempersempit CORS.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -57,8 +50,6 @@ test('entri kosong di CORS_ORIGIN tidak menjadi wildcard', () => {
 });
 
 test('a wildcard entry must stay host-scoped, never allow-all', () => {
-  // Every entry below used to compile to `.*`, i.e. accept any origin while
-  // credentials were enabled.
   for (const corsOrigin of [
     '*',
     'https://*',

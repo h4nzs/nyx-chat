@@ -2,13 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.2] Mailbox grup: validasi, TTL, filter epoch, cursor, GC.
- *
- * Yang dijaga test ini: item tidak pernah membawa identitas pengirim, item era
- * lama tidak muncul untuk era baru, dan pull tidak bisa dipakai untuk membaca
- * sampai keyspace/DB.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -254,7 +247,6 @@ test('pull: cursor komposit tidak melewati item dengan createdAt sama', async ()
 
 test('pull: batas byte memotong halaman (truncated=true)', async () => {
   const now = new Date('2026-10-24T12:00:00Z');
-  // 40 × 10.000 char base64 (~7,5 KB) = ~300 KB > batas pull 256 KB.
   const big = 'A'.repeat(10_000);
   const rows = Array.from({ length: 40 }, (_, index) => ({
     id: `item-${index}`,

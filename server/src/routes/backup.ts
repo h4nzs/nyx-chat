@@ -13,7 +13,6 @@ import { BACKUP_OPS, incCounter } from '../utils/metrics.js'
 
 const router: Router = Router()
 
-// === 1. PRESIGNED UPLOAD ===
 router.post('/presign', requireAuth, uploadLimiter, async (req, res, next) => {
   try {
     const userId = req.user?.id
@@ -51,7 +50,6 @@ router.post('/presign', requireAuth, uploadLimiter, async (req, res, next) => {
   }
 })
 
-// === 2. PRESIGNED DOWNLOAD (restore di perangkat pengganti) ===
 router.post('/download-url', requireAuth, generalLimiter, async (req, res, next) => {
   try {
     const userId = req.user?.id
@@ -69,7 +67,6 @@ router.post('/download-url', requireAuth, generalLimiter, async (req, res, next)
   }
 })
 
-// === 3. DELETE (hapus backup awan milik sendiri; bagian alur nuke) ===
 router.delete('/', requireAuth, generalLimiter, async (req, res, next) => {
   try {
     const userId = req.user?.id

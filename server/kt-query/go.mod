@@ -2,15 +2,10 @@ module github.com/h4nzs/nyx-chat/server/kt-query
 
 go 1.27.0
 
-// `github.com/signalapp/keytransparency` TIDAK dapat diambil dari jaringan
-// (repo privat — `git ls-remote` menjawab "Repository not found"). Karena itu
-// modul ini **ter-vendor penuh** di `vendor/github.com/signalapp/keytransparency`
-// (dihasilkan `go mod vendor` dari checkout upstream yang di-pin, `docs/32`
-// §32.1: commit 30b7a2a40604) — tidak ada directive `replace`, jadi `go build`
-// tidak menyentuh jaringan maupun checkout di luar repo.
-//
-// Memperbarui sink: jalankan `scripts/vendor-signal.sh`, lalu (dari direktori
-// ini) `go mod vendor` terhadap checkout upstream pada pin baru. Detail: README.
+// `github.com/signalapp/keytransparency` cannot be fetched (private repo).
+// It is fully vendored at the pinned upstream commit, with no `replace`, so
+// builds never touch the network. To update: run `scripts/vendor-signal.sh`,
+// then `go mod vendor` here against the new pin. See README.
 require github.com/signalapp/keytransparency v0.0.0
 
 require (

@@ -2,10 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Test runner auditor: kapan tree head dikirim, kapan state disimpan, dan apa
-// yang terjadi saat verifikasi gagal. Data update diambil dari vektor resmi
-// (`should_succeed`) supaya yang diuji jalur nyata — bukan update buatan sendiri.
-
 package main
 
 import (
@@ -26,8 +22,6 @@ import (
 
 const testAuditorName = "auditor-uji"
 
-// fakeAuditorClient menyajikan update berurutan seperti layanan log dan mencatat
-// tree head yang masuk.
 type fakeAuditorClient struct {
 	updates     []*tpb.AuditorUpdate
 	auditStarts []uint64
@@ -92,8 +86,6 @@ func (f *fakeStateStore) store(state *auditorState) error {
 	return nil
 }
 
-// testPublicConfig membangun PublicConfig mode 3 dengan kunci auditor yang sudah
-// dikenal (persis bentuk yang dibangun `fetchPublicConfig` dari `/config`).
 func testPublicConfig(t *testing.T, publicKey *mldsa.PublicKey) *transparency.PublicConfig {
 	t.Helper()
 	sigKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
@@ -167,7 +159,6 @@ func TestRunnerSendsHeadAfterSignaturePageSize(t *testing.T) {
 	if processed != 10 {
 		t.Fatalf("update diproses = %d, ingin 10", processed)
 	}
-	// 10 update dengan irama 3 → tree head dikirim saat mencapai 3, 6, dan 9.
 	if len(fixture.client.heads) != 3 {
 		t.Fatalf("tree head dikirim %d kali, ingin 3", len(fixture.client.heads))
 	}
@@ -205,7 +196,6 @@ func TestRunnerSendsHeadAfterInterval(t *testing.T) {
 		if err := fixture.runner.loadState(); err != nil {
 			t.Fatalf("loadState: %v", err)
 		}
-		// Putaran pertama: semua update masuk, belum jatuh tempo → belum ada tanda tangan.
 		if _, err := fixture.runner.runOnce(context.Background()); err != nil {
 			t.Fatalf("runOnce pertama: %v", err)
 		}
@@ -213,8 +203,6 @@ func TestRunnerSendsHeadAfterInterval(t *testing.T) {
 			t.Fatalf("tree head dikirim %d kali sebelum irama", len(fixture.client.heads))
 		}
 
-		// Putaran kedua: tidak ada update baru, tapi irama sudah lewat → tree head
-		// tetap dikirim (perilaku referensi).
 		*fixture.clock = time.Unix(0, 0).Add(5 * time.Minute)
 		fixture.client.updates = nil
 		if _, err := fixture.runner.runOnce(context.Background()); err != nil {
@@ -247,8 +235,6 @@ func TestRunnerTidakMenyimpanStateBilaHeadDitolak(t *testing.T) {
 
 func TestRunnerBerhentiSaatBuktiTidakKonsisten(t *testing.T) {
 	updates := successVectorUpdates(t)
-	// Rusak satu bit di root lama proof update kedua: exactly jenis inkonsistensi
-	// yang harus menghentikan tanda tangan auditor.
 	corrupted := make([]*tpb.AuditorUpdate, len(updates))
 	for index, update := range updates {
 		corrupted[index] = update
@@ -271,9 +257,6 @@ func TestRunnerBerhentiSaatBuktiTidakKonsisten(t *testing.T) {
 	if !errors.Is(err, errInvalidProof) {
 		t.Fatalf("error = %v, ingin membungkus errInvalidProof", err)
 	}
-	// Yang penting: auditor tidak pernah menandatangani melewati posisi yang sudah
-	// diverifikasi, dan state hanya disimpan untuk tanda tangan yang benar-benar
-	// terkirim.
 	for index, head := range fixture.client.heads {
 		if head.GetTreeSize() > 1 {
 			t.Fatalf("tree head ke-%d menandatangani treeSize=%d padahal update ke-1 gagal", index, head.GetTreeSize())
@@ -291,7 +274,6 @@ func TestRunnerBerhentiSaatBuktiTidakKonsisten(t *testing.T) {
 func TestRunnerMelanjutkanDariStateTersimpan(t *testing.T) {
 	updates := successVectorUpdates(t)
 
-	// Putaran pertama: hanya lima update pertama yang tersedia di layanan.
 	first := newRunnerFixture(t, updates[:5], 100, 0)
 	if err := first.runner.loadState(); err != nil {
 		t.Fatalf("loadState: %v", err)
@@ -303,8 +285,6 @@ func TestRunnerMelanjutkanDariStateTersimpan(t *testing.T) {
 		t.Fatalf("state putaran pertama = %+v, ingin totalUpdatesProcessed=5", first.state.stored)
 	}
 
-	// Putaran kedua (proses baru) dengan state dari putaran pertama: log sudah
-	// tumbuh ke 10 update, dan auditor harus melanjutkan dari posisi 5.
 	second := newRunnerFixture(t, updates, 100, 0)
 	second.state.stored = first.state.stored
 	if err := second.runner.loadState(); err != nil {
@@ -314,7 +294,6 @@ func TestRunnerMelanjutkanDariStateTersimpan(t *testing.T) {
 		t.Fatalf("posisi awal putaran kedua = %d, ingin 5", second.runner.totalUpdatesProcessed)
 	}
 
-	// Sisa lima update: hanya itu yang boleh diambil dari layanan.
 	processed, err := second.runner.runOnce(context.Background())
 	if err != nil {
 		t.Fatalf("runOnce kedua: %v", err)
@@ -328,7 +307,6 @@ func TestRunnerMelanjutkanDariStateTersimpan(t *testing.T) {
 	if second.runner.totalUpdatesProcessed != 10 {
 		t.Fatalf("posisi akhir = %d, ingin 10", second.runner.totalUpdatesProcessed)
 	}
-	// Root pohon log harus sama dengan yang diharapkan vektor untuk update terakhir.
 	root, err := second.runner.log.rootHash()
 	if err != nil {
 		t.Fatalf("rootHash: %v", err)
@@ -378,7 +356,6 @@ func TestNewAuditorRunnerMenolakKonfigurasiSalah(t *testing.T) {
 
 func TestRunnerOnceMengirimSatuTreeHeadDiAkhir(t *testing.T) {
 	updates := successVectorUpdates(t)
-	// Irama jauh (1 jam) dan irama jumlah besar: tanpa `forceHead`, tidak ada head.
 	fixture := newRunnerFixture(t, updates, 1_000_000, time.Hour)
 	if err := fixture.runner.loadState(); err != nil {
 		t.Fatalf("loadState: %v", err)
@@ -411,7 +388,6 @@ func TestRunnerMemintaBatchSejakPosisiTerakhir(t *testing.T) {
 	if _, err := fixture.runner.runOnce(context.Background()); err != nil {
 		t.Fatalf("runOnce: %v", err)
 	}
-	// Batch 4 dari 10 update → permintaan pada posisi 0, 4, dan 8.
 	want := []uint64{0, 4, 8}
 	if len(fixture.client.auditStarts) != len(want) {
 		t.Fatalf("Audit dipanggil %d kali (%v), ingin %v", len(fixture.client.auditStarts), fixture.client.auditStarts, want)

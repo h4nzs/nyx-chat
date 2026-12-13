@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 0.7 / 1.5 — D14] Redis sebagai artefak setara dump.
- *
- * Redis persisten (AOF) memuat banyak kolom yang dulu berupa **userId asli**:
- * `online_users`, `active_device:*`, `cache:keys:*`, key rate-limit, nilai
- * `linking_token:*`, dan member `burner:room:*`. Test ini mengunci dua janji:
- *
- *  (a) helper identitas — tag satu-arah untuk yang hanya dibandingkan, seal
- *      deterministik untuk yang harus dipulihkan (tanpa toleransi plaintext);
- *  (b) wiring — tidak ada jalur tulis Redis yang kembali memakai userId asli.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -107,18 +95,6 @@ test('sealIdentity tidak terbaca tanpa pepper yang benar (attacker A1)', async (
   });
 });
 
-// ============================================================================
-// [D6 2026-10-27] Wiring yang diuji lewat PERILAKU, bukan teks sumber
-// ============================================================================
-//
-// Dulu bagian ini mencocokkan literal seperti
-// ``sealedMember: await sealIdentity(userId)`` dan `sAdd(\`burner:room:${roomId}\`)`
-// di dalam sumber. Dua kelemahannya: refactor setara (mis. mengekstrak helper)
-// memerahkan test tanpa perubahan perilaku, dan perubahan perilaku lolos selama
-// potongan teks itu masih ada di suatu tempat. Sekarang jalur tulis yang nyata
-// dijalankan dengan Redis palsu yang mencatat setiap perintah, lalu nilai yang
-// ditulis dibuka kembali — buktinya bukan "kodenya berbunyi begini", melainkan
-// "dump Redis berisi ciphertext yang hanya bisa dipetakan dengan pepper".
 
 interface RedisWrite {
   op: string;
@@ -127,7 +103,6 @@ interface RedisWrite {
   opts?: unknown;
 }
 
-/** RealtimeContext minimal + Redis yang mencatat semua tulis. */
 function makeRecordingCtx(): { ctx: RealtimeContext; writes: RedisWrite[] } {
   const writes: RedisWrite[] = [];
   const sets = new Map<string, Set<string>>();
@@ -231,19 +206,6 @@ test('D14 perilaku: linking_token menyimpan {userId, deviceId} TER-SEAL', async 
   });
 });
 
-// ============================================================================
-// [statis] Invariant yang tidak bisa diamati dari perilaku
-// ============================================================================
-//
-// Tiga kelas di bawah ini tetap dipindai dari sumber, dan itu disengaja:
-//   • "tidak ada template literal userId di key identitas" — properti tentang
-//     SELURUH berkas, termasuk jalur yang tidak bisa dipanggil unit test (butuh
-//     Postgres/Redis nyata);
-//   • satu bug sejarah (`identityKey` tertutup oleh destructuring req.body)
-//     yang bentuk regresinya hanya terlihat di teks;
-//   • "disconnect tidak memindai keyspace" — properti absen.
-// Perilaku jalur tulisnya sendiri sudah diuji di atas dan di roomMembership.test.ts.
-
 test('D14 statis: key identitas memakai helper, bukan template literal userId', () => {
   const files = [
     '../src/network/redisBridge.ts',
@@ -270,11 +232,6 @@ test('D14 statis: key identitas memakai helper, bukan template literal userId', 
 });
 
 test('D14 statis: routes/keys.ts tidak menutupi helper identityKey + invalidasi memakai helper', () => {
-  // [BUGFIX 2026-10-09] `routes/keys.ts` pernah men-destructure `identityKey`
-  // dari `req.body` → MENUTUPI helper → `identityKey('cache:keys:…', userId)`
-  // melempar "identityKey is not a function" (tertangkap try/catch, hanya
-  // console.error) sehingga cache pre-key TIDAK pernah di-invalidate: peer
-  // menerima bundle basi sampai TTL 1 jam habis.
   const keys = read('../src/routes/keys.ts');
   assert.doesNotMatch(
     keys,

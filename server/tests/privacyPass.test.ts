@@ -2,10 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.4.1] Privacy Pass token acak + komitmen: issuance, binding
- * percakapan, double-spend, TTL, dan bentuk rusak. Tidak ada RSA.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -24,7 +20,6 @@ function commitmentOf (token: string): string {
   return createHash('sha256').update(Buffer.from(token, 'base64url')).digest('base64url');
 }
 
-/** Redis tiruan dengan `GET` + `SET { EX, NX }` — cukup untuk kedua fase. */
 function fakeRedis () {
   const store = new Map<string, string>();
   const sets: Array<{ key: string; ttl: number }> = [];

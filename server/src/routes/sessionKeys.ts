@@ -62,7 +62,6 @@ router.post('/:conversationId/ratchet', async (req, res, next) => {
       throw new ApiError(decision.status, decision.error)
     }
 
-    // Relay client-encrypted keys to the database
     await relaySessionKeys(conversationId, sessionId as string, decision.keys)
 
     res.status(201).json({

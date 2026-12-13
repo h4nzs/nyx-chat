@@ -39,16 +39,7 @@ export interface SweepDeps {
   log?: (message: string) => void;
 }
 
-/**
- * Delete ONE page of expired messages: notify, then remove the rows.
- *
- * Order: oldest `expiresAt` first (NULL rows are the ones past the 14-day cap,
- * so they lead instead of starving behind a long queue). Notifications are sent
- * before `deleteMany` — if the process dies after the delete, clients would
- * never learn the message is gone.
- *
- * @returns number of rows deleted in this page.
- */
+// Notify before deleteMany: if the process dies after the delete, no client ever learns the message is gone.
 export async function sweepExpiredBatch (
   deps: SweepDeps,
   now: Date,
@@ -131,10 +122,7 @@ export async function sweepExpiredBatch (
   return expiredMessages.length;
 }
 
-/**
- * [docs/44 M] Age of the oldest ciphertext the server still stores. One indexed
- * query per sweep; a floor that stops moving shows up here long before a dump.
- */
+// One indexed query per sweep: a floor that stops moving shows up long before a dump.
 export async function recordOldestCiphertextAge(
   db: SweeperDb,
   now: Date,

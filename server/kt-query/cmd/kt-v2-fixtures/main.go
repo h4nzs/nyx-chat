@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Command kt-v2-fixtures generates deterministic Key Transparency v2 fixtures
-// for the Rust verifier and the WASM wrapper.
-//
-// The fixtures are produced by the real v2 log (ML-DSA-65 tree heads, SHA-256
-// index, no VRF) and are verified independently by `libsignal-keytrans-v2` in
-// packages/keytrans-v2/tests and by the WASM module in
-// packages/keytrans-wasm-v2. Tree-head timestamps are pinned so the fixtures do
-// not expire.
-//
-// Usage (from server/kt-query):
-//
-//	go run ./cmd/kt-v2-fixtures -out ../../packages/keytrans-wasm-v2/testdata
 package main
 
 import (
@@ -34,8 +22,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// verifyNowMs is the fixed clock used for both tree-head signing and client
-// verification. 2026-10-25T00:00:00Z — keep in sync with the fixture readers.
 const verifyNowMs int64 = 1_793_000_000_000
 
 type fixtureConfig struct {
@@ -60,9 +46,6 @@ func key(seed byte) *mldsa.PrivateKey {
 	return k
 }
 
-// searchKey meniru bentuk yang benar-benar dipakai NYX: 0x75 (UsernameHashPrefix)
-// diikuti 32 byte usernameHash. Fixture 32-byte saja tidak bisa dipakai test
-// jalur bundle di web, yang menurunkan search key dari usernameHash.
 func searchKey(b byte) []byte {
 	out := make([]byte, 33)
 	out[0] = 0x75
@@ -72,9 +55,6 @@ func searchKey(b byte) []byte {
 	return out
 }
 
-// logValue: nilai log adalah opaque bagi lapisan KT; panjangnya mengikuti
-// format NYX `nyx-kt-value-v2` terkini (version|keyVersion|pqIdentityKey(1216)|
-// signingKeyV2(1952)|day = 3174 byte).
 func logValue(version byte) []byte {
 	out := make([]byte, 3174)
 	for i := range out {
@@ -120,9 +100,6 @@ func mustSearch(tree *transparency.Tree, sk []byte, last uint64) *pb.TreeSearchR
 	return res
 }
 
-// condensedFromResponse re-tags TreeSearchResponse{WIRE fields 2..5} into the
-// CondensedTreeSearchResponse{WIRE fields 1..4} the clients consume. v2 has no
-// VRF proof, so field 1 is omitted.
 func condensedFromResponse(res *pb.TreeSearchResponse) []byte {
 	search, err := proto.Marshal(res.Search)
 	if err != nil {
@@ -185,7 +162,6 @@ func main() {
 	alice := searchKey(0xa1)
 	bob := searchKey(0xb2)
 
-	// --- Contact monitoring (no auditor) -----------------------------------
 	store := db.NewMemoryTransparencyStore()
 	cfg := newConfig(transparency.ContactMonitoring, nil)
 	tree, err := transparency.NewTree(cfg, store)
@@ -220,7 +196,6 @@ func main() {
 		VerifyNowMs:  verifyNowMs,
 	})
 
-	// --- Third-party auditing (ML-DSA auditor head) ------------------------
 	auditorKey := key(0x31)
 	auditorName := "auditor-1"
 	auditedCfg := newConfig(transparency.ThirdPartyAuditing, map[string]*mldsa.PublicKey{

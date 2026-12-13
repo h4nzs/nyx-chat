@@ -2,21 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 0 / docs/43 §43.3.3] At-rest secrets — helper contract.
- *
- * What is locked here is the privacy promise against a DB dump (adversary A1):
- *  - a low-entropy identifier must be indexed with a pepper from env
- *    (not an unkeyed hash that can be enumerated),
- *  - a client-held token may only be stored as a hash (the adminSecretHash
- *    pattern) — there is no plaintext branch any more,
- *  - a value the server must read back (routing/push endpoint) is stored as a
- *    deterministic `ENC2:<keyId>:<body>` seal with AAD binding the key id.
- *
- * The old format (bare base64url / key id `0`) is NOT read any more: single
- * version, not a gradual migration.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -47,7 +32,6 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
-/** Set a pepper for the callback's duration (sync OR async), then restore cache/env. */
 async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<T> {
   const prev = process.env.NYX_AT_REST_PEPPER;
   process.env.NYX_AT_REST_PEPPER = pepper;
@@ -125,8 +109,6 @@ test('[docs/28 §R5] generateShareId: acak, berprefiks, dan tidak memakai pepper
   assert.equal(isShareId('s1_' + 'A'.repeat(44)), false);
   assert.equal(isShareId(undefined), false);
 
-  // The shareId is random: the same value stays identical under a different pepper
-  // (route search mem-branch ke kolom shareId, bukan ke blind index).
   const id = generateShareId();
   const a = await withPepper('p-satu', () => isShareId(id));
   const b = await withPepper('p-dua', () => isShareId(id));
@@ -134,7 +116,7 @@ test('[docs/28 §R5] generateShareId: acak, berprefiks, dan tidak memakai pepper
 });
 
 test('hashCredentialToken: SHA-256 hex (pola adminSecretHash)', () => {
-  const token = 'a'.repeat(64); // authSecret legacy = 64 hex, sama panjang dengan hash-nya
+  const token = 'a'.repeat(64);
   const expected = createHash('sha256').update(token).digest('hex');
   assert.equal(hashCredentialToken(token), expected);
   assert.match(hashCredentialToken('pendek'), /^[a-f0-9]{64}$/);
@@ -166,11 +148,9 @@ test('sealAtRest: ENC2 deterministik, AAD mengikat id kunci, format lama ditolak
 
     assert.equal(await openAtRest(sealedA), value, 'roundtrip dengan pepper yang sama');
 
-    // Tamper: one character changed → AEAD refuses (null, not a throw).
     const tampered = `${sealedA.slice(0, -1)}${sealedA.slice(-1) === 'A' ? 'B' : 'A'}`;
     assert.equal(await openAtRest(tampered), null, 'ciphertext diubah → null');
 
-    // The single-key era format (bare base64url) is not a valid envelope.
     const bare = Buffer.from('baris-lama-tanpa-prefiks').toString('base64url');
     assert.equal(sealedKeyId(bare), null, 'tanpa prefiks ENC2 = bukan envelope');
     assert.equal(await openAtRest(bare), null, 'baris lama tidak dibaca diam-diam');
@@ -178,18 +158,12 @@ test('sealAtRest: ENC2 deterministik, AAD mengikat id kunci, format lama ditolak
     assert.equal(await openAtRest(null), null);
   });
 
-  // Another pepper (an attacker without the key) cannot open it.
   const sealedProduksi = await withPepper('p-seal', () => sealAtRest(value));
   await withPepper('pepper-attacker', async () => {
     assert.equal(await openAtRest(sealedProduksi), null, 'tanpa pepper yang benar, sealed tidak terbaca');
   });
 });
 
-/**
- * Run the callback with a specific key ring. `undefined` = no key ring (only
- * key `p1`). Key material is deliberately short and different per test so a
- * wrong key shows up as a read failure, not a pass.
- */
 async function withKeyring<T>(keyring: string | undefined, fn: () => T | Promise<T>): Promise<T> {
   const prevKeyring = process.env.NYX_AT_REST_KEYRING;
   const prevFile = process.env.NYX_AT_REST_KEYRING_FILE;
@@ -272,16 +246,11 @@ test('rotasi key ring: baris kunci lama tetap bisa dibuka, lookup memakai kunci 
     const activeSealed = await sealAtRest('user-abc');
     assert.equal(sealedKeyId(activeSealed), 'k2026-11');
     assert.notEqual(activeSealed, oldSealed, 'tulisan baru selalu kunci aktif');
-    // Single-version consequence: a lookup uses only the active key. A row under
-    // an old key stays readable while that key id is known, but is not found via
-    // `sealAtRest()` — there is no re-seal job (docs/43).
   }));
 });
 
 test('fail-closed: key id tak dikenal / key ring rusak', async () => {
   await withPepper('p-fail', () => withKeyring(KEYRING_2026_11, async () => {
-    // An envelope from a key missing from the ring (e.g. an operator removed an
-    // old key) → null, never a guess or plaintext.
     const orphan = `${AT_REST_ENVELOPE_V2}:k-hilang:${Buffer.from('x'.repeat(40)).toString('base64url')}`;
     assert.equal(sealedKeyId(orphan), 'k-hilang');
     assert.equal(await openAtRest(orphan), null, 'key id tak dikenal = gagal baca terlihat');
@@ -339,11 +308,6 @@ test('contract: satu format ENC2, tanpa pembaca legacy, pepper produksi wajib en
   assert.doesNotMatch(src, /LEGACY_SEAL_KEY_ID|sealedLookupCandidates/, 'tidak ada jalur kunci/format lama');
   assert.match(src, /envelopeAad/, 'AAD mengikat id kunci');
 
-  // The asserted provider depends on the process mode — and that mode comes from
-  // the `.env` that `config.ts` loads (a self-host dev machine may use
-  // NODE_ENV=production yang terisi). Meng-assert cabang dev di lingkungan
-  // production' would be a lying test; what is locked is **the branch that is
-  // correct for the mode actually running**.
   const prev = process.env.NYX_AT_REST_PEPPER;
   delete process.env.NYX_AT_REST_PEPPER;
   clearAtRestSecretCacheForTests();

@@ -176,7 +176,6 @@ test('PIR refresh: rebuild tanpa token admin ditolak sebelum menyentuh sidecar',
   );
 });
 
-/** Redis palsu: cukup `incr`/`get`/`set` seperti yang dipakai penanda generasi. */
 class FakeRedis implements PirDirtyRedis {
   store = new Map<string, string>();
   failOnGet = false;
@@ -209,7 +208,6 @@ test('PIR dirty: penanda hanya aktif saat PIR hidup dan tidak pernah melempar', 
 
   const broken = new FakeRedis();
   broken.incr = async () => { throw new Error('redis down'); };
-  // Registrasi/login TIDAK boleh gagal hanya karena penanda tidak bisa ditulis.
   assert.equal(await markPirSnapshotDirty('register', { redis: broken, env: { PIR_ENABLED: '1' } }), false);
 });
 
@@ -227,7 +225,6 @@ test('PIR rebuild interval: bersih tanpa perubahan, sekali rebuild saat generasi
     signingKeys: signingKeys(),
   };
 
-  // Belum ada penanda sama sekali → tanpa rebuild (cron harian tetap jalan).
   assert.equal((await refreshPirSnapshotIfDirty(config(), deps)).status, 'clean');
   assert.equal(builds, 0);
 
@@ -238,7 +235,6 @@ test('PIR rebuild interval: bersih tanpa perubahan, sekali rebuild saat generasi
   assert.equal(builds, 2, 'satu rebuild = satu request per server');
   assert.equal(redis.store.get(PIR_SNAPSHOT_BUILT_KEY), '1');
 
-  // Generasi yang sudah tercakup tidak membangun ulang.
   assert.equal((await refreshPirSnapshotIfDirty(config(), deps)).status, 'clean');
   assert.equal(builds, 2);
 });
@@ -252,7 +248,6 @@ test('PIR rebuild interval: perubahan saat rebuild berjalan tidak hilang', async
       builds += 1;
       return new Response('{"status":"ok"}', { status: 200 });
     },
-    // Pendaftaran baru terjadi tepat saat shard sedang dibangun.
     collect: async () => {
       await markPirSnapshotDirty('register', { redis, env: { PIR_ENABLED: '1' } });
       return [source('u1', 'a'.repeat(64))];
@@ -261,14 +256,11 @@ test('PIR rebuild interval: perubahan saat rebuild berjalan tidak hilang', async
     signingKeys: signingKeys(),
   };
 
-  // Perubahan pertama (generasi 1) memicu rebuild; `collect` menambah generasi
-  // ke 2 saat build berjalan.
   await markPirSnapshotDirty('register', { redis, env: { PIR_ENABLED: '1' } });
   assert.equal((await refreshPirSnapshotIfDirty(config(), deps)).status, 'rebuilt');
   assert.equal(redis.store.get(PIR_SNAPSHOT_BUILT_KEY), '1');
   assert.equal(redis.store.get(PIR_SNAPSHOT_GEN_KEY), '2');
 
-  // Tick berikutnya melihat generasi 2 > 1 → rebuild lagi (tidak ada yang terlewat).
   assert.equal((await refreshPirSnapshotIfDirty(config(), deps)).status, 'rebuilt');
   assert.equal(redis.store.get(PIR_SNAPSHOT_BUILT_KEY), '2');
   assert.equal(builds, 4);

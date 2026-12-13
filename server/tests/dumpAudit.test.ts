@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 3.2] Unit test untuk logika analisis dump — memakai FIXTURE,
- * tanpa Postgres. Script nyata (`scripts/privacy-dump-audit.ts`) hanya
- * membungkus fungsi-fungsi ini: seed DB → `pg_dump` → `auditDumpForIdentityLeaks`.
- *
- * Dua kontrol wajib ada supaya guardrail tidak vakum:
- *  - dump "bersih" → audit LULUS (tidak ada false positive), dan
- *  - dump "bocor" (userId asli di kolom identitas) → audit GAGAL (benar-benar
- *    menangkap regresi, bukan sekadar hijau).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -43,7 +32,6 @@ const SEAL_ALICE = 'c2VhbGVkLWJ5dGVzLWZvci1hbGljZQ';
 const SEAL_MSG = 'c2VhbGVkLWJ5dGVzLWZvci1tZXNzYWdl';
 const HASH = 'a'.repeat(64);
 
-/** Dump "bersih": semua identitas sudah ter-seal/tag/hash. */
 const CLEAN_DUMP = `--
 -- PostgreSQL database dump
 --
@@ -96,7 +84,6 @@ push-1\t${SEAL_MSG}
 \\.
 `;
 
-/** Dump "bocor": regresi D2/D4/D10 mengembalikan identitas apa adanya. */
 const LEAKY_DUMP = CLEAN_DUMP
   .replace(`st-1\tconv-1\t${HASH}`, `st-1\tconv-1\t${ALICE}`)
   .replace(`m-1\t${SEAL_ALICE}`, `m-1\t${ALICE}`)
@@ -150,7 +137,6 @@ test('columnValues: lewati NULL, ambil nilai kolom yang ada', () => {
 test('audit dump BERSIH → LULUS (tidak ada false positive)', () => {
   const findings = auditDumpForIdentityLeaks(CLEAN_DUMP, CTX);
   assert.equal(auditPassed(findings), true, formatAuditReport(findings));
-  // 10 identity columns + 2 authority secrets.
   assert.equal(findings.length, 12);
 });
 
@@ -160,10 +146,10 @@ test('audit dump BOCOR → GAGAL, tepat pada kolom yang bocor', () => {
 
   const failed = findings.filter((f) => !f.ok).map((f) => f.rule).sort();
   assert.deepEqual(failed, [
-    'GroupState.authSecret-hashed', // plaintext-auth-secret
-    'Message.senderId',               // BOB apa adanya
-    'ReceiptBatch.readerTag',         // ALICE apa adanya
-    'UserHiddenConversation.userId',  // ALICE apa adanya
+    'GroupState.authSecret-hashed',
+    'Message.senderId',
+    'ReceiptBatch.readerTag',
+    'UserHiddenConversation.userId',
   ]);
 });
 
@@ -174,8 +160,6 @@ test('audit reply edge: replied_to_id ter-seal, bukan id pesan asli', () => {
   assert.equal(reply.ok, false, 'id pesan asli di reply edge harus ditangkap');
 });
 
-// REGRESI (dump nyata 2026-10-09): tabel KOSONG menelan blok tabel berikutnya,
-// sehingga kolom di tabel itu tidak pernah diaudit dan laporan tetap hijau.
 test('parseCopySections: tabel KOSONG tidak menelan tabel berikutnya', () => {
   const dump = `COPY public."Empty" (id) FROM stdin;
 \\.
@@ -219,7 +203,6 @@ test('audit anti-vakum: kolom target tidak ada di dump → GAGAL, bukan hijau', 
   const vacuous = findings.filter((f) => !f.ok);
   assert.deepEqual(vacuous, [], 'dump bersih tidak boleh punya finding gagal');
 
-  // Dump tanpa tabel Story/BlockedUser: kolomnya tidak bisa diverifikasi.
   const partial = CLEAN_DUMP
     .split('\n\n')
     .filter((block) => !block.includes('COPY public."Story"') && !block.includes('COPY public."BlockedUser"'))
@@ -262,15 +245,7 @@ test('auditRedisArtifacts: key & member SET tidak boleh memuat userId', () => {
   assert.deepEqual(leaky.filter((f) => !f.ok).map((f) => f.rule), ['redis.key-names', 'redis.set-members']);
 });
 
-// ---------------------------------------------------------------------------
-// [docs/43 §43.16.4 R9] Audit bucket waktu + edge residual.
-//
-// Klaim §43.16.3 ("semua kolom waktu sudah dikasar") sebelumnya hanya bisa
-// dipercaya lewat bacaan manual. Tes ini membuktikan auditnya benar-benar
-// membaca dump: nilai di batas bucket lulus, nilai berpresisi bocor gagal.
-// ---------------------------------------------------------------------------
 
-/** Dump dengan kolom waktu `Device` lengkap, semua di batas bucket 15 menit. */
 function deviceTimestampDump(overrides: Record<string, string> = {}): string {
   const fields = TEMPORAL_BUCKETS.Device!;
   const columns = fields.map(({ field }) => `"${field}"`).join(', ');
@@ -335,7 +310,6 @@ test('auditResidualPlaintextEdges: userId hanya boleh muncul di edge residual', 
   assert.match(bad[0]!.detail, /SessionKey\.userId/);
 });
 
-/** Dump kecil: satu tag per conversation (kontrol) atau tag yang dipakai ulang. */
 function scopedTagDump(rows: Array<[string, string, string]>): string {
   const body = rows.map(([id, conversationId, readerTag]) => `${id}\t${SEAL_ALICE}\t${conversationId}\t${HASH}\t0\t2026-01-01T00:00:00Z\t${readerTag}`).join('\n');
   return `
@@ -379,10 +353,6 @@ test('auditDumpComprehensive: menjalankan identitas + bucket waktu + edge residu
   assert.ok(rules.includes('Message.senderId'), 'pemeriksaan identitas ikut jalan');
   assert.ok(rules.some((rule) => rule.startsWith('Device.') && rule.endsWith('-bucket')), 'bucket waktu ikut jalan');
   assert.ok(rules.includes('residual-edges'), 'edge residual ikut jalan');
-  // `CLEAN_DUMP` sengaja hanya memuat sebagian kolom, jadi pemeriksaan bucket
-  // melaporkan "tidak bisa diverifikasi" — di sini yang dibuktikan adalah
-  // ketiga kelompok pemeriksaan benar-benar berjalan dan tidak ada kebocoran
-  // identitas pada kolom yang ADA di fixture.
   assert.deepEqual(
     findings.filter((f) => !f.ok && !f.rule.endsWith('-bucket')).map((f) => f.rule),
     []

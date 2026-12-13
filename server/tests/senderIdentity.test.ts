@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 4] Identitas pengirim & field at-rest lain — kontrak privasi.
- *
- * Latar: audit dump 2026-10-09 menemukan `Message.senderId` berisi **userId
- * asli** pada 6 pesan grup (jalur fallback `senderPseudonym ?? userId`), blob
- * metadata v2 memuat `senderId` penulis, dan 19 pesan SYSTEM menyimpan
- * `targetDeviceKey` (Device.id) apa adanya. Semua ditutup di sini; test ini
- * mengunci perilaku + jalur wiring-nya supaya tidak kembali.
- */
-
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,9 +32,6 @@ const OTHER_ID = '451b0e0a-aad7-4579-9442-6fe954513ecb';
 const PSEUDONYM = 'BK8geEuQewyx1aSEzEbVtA';
 const DEVICE_ID = '26d49b76-e7da-44cc-8a63-cf6de6b69d8b';
 
-// ---------------------------------------------------------------------------
-// senderId: penyimpanan
-// ---------------------------------------------------------------------------
 
 test('1:1 tetap NULL (sealed sender) walaupun klien mengirim pseudonym', async () => {
   assert.equal(await senderIdForStorage({ isGroup: false, userId: USER_ID, senderPseudonym: PSEUDONYM }), null);
@@ -69,7 +56,7 @@ test('grup: klien lama yang mengirim userId mentah tidak diizinkan tersimpan apa
   assert.notEqual(fromLegacyClient, USER_ID);
   assert.equal(await openSenderId(fromLegacyClient), USER_ID);
 
-  // UUID milik ORANG LAIN pun ditolak (tidak boleh jadi kanal spoof/petunjuk identitas).
+  // A foreign UUID is rejected: it must not become a spoof channel.
   const spoofed = await senderIdForStorage({ isGroup: true, userId: USER_ID, senderPseudonym: OTHER_ID });
   assert.notEqual(spoofed, OTHER_ID);
   assert.equal(await openSenderId(spoofed), USER_ID, 'yang tersimpan adalah identitas PENGIRIM yang terautentikasi');
@@ -92,9 +79,6 @@ test('openSenderId: baris legacy (plaintext) & kosong tetap terbaca', async () =
   assert.equal(await openSenderId(USER_ID), USER_ID, 'baris lama berisi userId tetap terbaca (migrasi mulus)');
 });
 
-// ---------------------------------------------------------------------------
-// Device id di content pesan SYSTEM
-// ---------------------------------------------------------------------------
 
 test('SYSTEM GROUP_KEY: targetDeviceKey tersegel saat disimpan, dibuka saat dibaca', async () => {
   const content = JSON.stringify({
@@ -124,9 +108,6 @@ test('content non-JSON / tanpa targetDeviceKey tidak disentuh (byte-identik)', a
   assert.equal(await sealSystemContentDeviceKeys(other), other);
 });
 
-// ---------------------------------------------------------------------------
-// Baris pesan → klien
-// ---------------------------------------------------------------------------
 
 test('openMessageForClient: senderId + sessionId + device key dibuka sekaligus', async () => {
   const row = {
@@ -149,9 +130,6 @@ test('openMessageForClient: baris 1:1/legacy tidak berubah bentuk', async () => 
   assert.deepEqual(opened, row);
 });
 
-// ---------------------------------------------------------------------------
-// Blob metadata grup
-// ---------------------------------------------------------------------------
 
 test('sanitize: wrapper metadata v2 kehilangan senderId, sisanya utuh', () => {
   const blob = JSON.stringify({
@@ -193,17 +171,11 @@ test('sanitize: idempoten (blob yang sudah bersih tetap sama)', () => {
   assert.equal(sanitizeGroupMetadataBlob(once), once);
 });
 
-// ---------------------------------------------------------------------------
-// Wiring: jalur tulis nyata + key Redis + bucket waktu
-// ---------------------------------------------------------------------------
 
 test('wiring: realtimeHandlers tidak menyimpan userId mentah ke kolom senderId', () => {
   const src = read('../src/network/realtimeHandlers.ts');
   assert.match(src, /senderIdForStorage\(/, 'penyimpanan wajib lewat helper');
-  // 2 jalur tulis realtime (GROUP_KEY, METADATA_UPDATED) — pesan now REST.
   assert.equal((src.match(/senderIdForStorage\(/g) || []).length, 2);
-  // Tidak ada lagi objek `data:` (yang di-persist) yang menulis fallback userId
-  // mentah; satu-satunya sisa adalah payload in-flight distribusi kunci.
   const storedFallbacks = src.match(/senderId: senderPseudonym \?\? userId/g) || [];
   assert.equal(storedFallbacks.length, 1, 'sisa fallback userId hanya boleh payload in-flight');
   assert.match(src, /emitPayload: Record<string, unknown> = \{ conversationId, encryptedKey, type: 'GROUP_KEY', senderId: senderPseudonym \?\? userId/);
@@ -216,8 +188,6 @@ test('wiring: realtimeHandlers tidak menyimpan userId mentah ke kolom senderId',
 test('wiring: routes/messages menyegel sessionId dan membukanya saat read', () => {
   const src = read('../src/routes/messages.ts');
   assert.match(src, /sessionId: sessionId \? await sealAtRest\(sessionId\) : null/);
-  // [C9] Tambah satu jalur: pemutaran ulang idempotensi mengembalikan pesan
-  // yang sudah tersimpan lewat `openMessageForClient` juga.
   assert.equal((src.match(/openMessageForClient\(/g) || []).length, 3, 'read list + replay idempotensi + respons POST');
 });
 

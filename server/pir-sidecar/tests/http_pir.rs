@@ -123,8 +123,6 @@ async fn manifest_endpoint_returns_signed_manifest() {
     assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
     assert_eq!(json_body(unknown).await["error"], "PIR_SHARD_UNKNOWN");
 
-    // Tanpa `shard`: ringkasan supaya klien tahu shardCount sebelum meminta
-    // manifest bertanda tangan per shard.
     let summary = app
         .oneshot(
             Request::builder()

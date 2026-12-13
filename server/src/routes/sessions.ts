@@ -38,7 +38,7 @@ router.get('/', requireAuth, async (req, res, next) => {
     const sessions = await prisma.refreshToken.findMany({
       where: {
         deviceId: { in: deviceIds },
-        revokedAt: null // Only show active sessions
+        revokedAt: null
       },
       orderBy: {
         lastUsedAt: 'desc'
@@ -68,7 +68,6 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 })
 
-// Revoke a specific session (remote logout)
 router.delete('/:jti', requireAuth, async (req, res, next) => {
   try {
     if (!req.user) throw new ApiError(401, 'Authentication required.')

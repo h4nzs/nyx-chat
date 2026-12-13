@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 M] Ack-cursor deletion policy, without Postgres or Redis.
- *
- * The property under test is the fail-closed floor: content is erased only when
- * every member has acknowledged a sequence number at or above it. A joiner, an
- * evicted ack, or a Redis failure must erase nothing.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -143,10 +135,6 @@ test('the advisory lock no-op path reports no deletion', async () => {
 });
 
 test('the reader set counts membership rows inside the grace window, not older ones', async () => {
-  // Deleting a payload before its reader could fetch it is worse than keeping
-  // it: an expired member re-enrolls and must still find the history. Inside
-  // `MEMBERSHIP_ROW_GRACE_MS` the row still counts; past it the row only blocks
-  // the floor, and `jobs/cleanup.ts` deletes exactly those rows.
   const queried: Array<Record<string, unknown>> = [];
   const db = prismaPayloadAckDb({
     conversation: { findUnique: async () => ({ messageSeq: 3 }) },

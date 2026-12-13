@@ -2,11 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [docs/42 WP4] Sidecar XOR-PIR: satu binary, role A atau B.
-//!
-//! Tidak ada kripto di sini — modul `pir`/`shard` murni dan diuji tanpa socket.
-//! `main.rs` hanya membaca env, memuat shard dari disk, dan melayani HTTP.
-
 use std::env;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -20,7 +15,6 @@ use tracing_subscriber::EnvFilter;
 
 const DEFAULT_SHARD_DIR: &str = "pir-shards";
 
-/// Kebijakan bind dipisah supaya bisa diuji tanpa membuka soket.
 fn ensure_bind_allowed(addr: SocketAddr, allow_non_loopback: bool) -> Result<()> {
     if addr.ip().is_loopback() || allow_non_loopback {
         return Ok(());
@@ -39,8 +33,7 @@ fn parse_role() -> Result<String> {
     }
 }
 
-/// Muat semua `shard-<n>.json` di direktori. Berkas shard yang cacat
-/// menggagalkan boot: lebih baik layanan mati daripada menyajikan data salah.
+// A corrupt shard fails boot: being down is better than serving wrong data.
 fn load_shards(state: &AppState, dir: &Path) -> Result<usize> {
     if !dir.exists() {
         warn!(dir = %dir.display(), "direktori shard tidak ada; layanan mulai kosong");
@@ -90,9 +83,7 @@ async fn main() -> Result<()> {
     let addr: SocketAddr = bind
         .parse()
         .with_context(|| format!("PIR_BIND bukan alamat valid: {bind}"))?;
-    // Default tetap fail-closed: bind non-loopback hanya boleh bila operator
-    // menyalakannya eksplisit. Di stack simulasi/compose, sidecar berada di
-    // jaringan internal Docker dan hanya API yang bisa menjangkaunya.
+    // Fail-closed: a non-loopback bind needs the explicit opt-in.
     ensure_bind_allowed(
         addr,
         env::var("PIR_ALLOW_NON_LOOPBACK_BIND").as_deref() == Ok("1"),

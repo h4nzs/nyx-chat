@@ -2,27 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 1.3 — D8 & D9] Story & BlockedUser.
- *
- * D8: `Story.senderId` dulu FK asli → dump DB memberi "siapa membuat story
- *     kapan". Kini penulis disimpan sebagai `authorTag` ter-seal.
- * D9: `BlockedUser(blockerId, blockedId)` dulu graph permusuhan eksplisit.
- *     Kini pasangan tag ter-seal.
- *
- * Aturan yang TIDAK boleh dilanggar (diuji di sini):
- *   1. Tag ter-seal tidak pernah keluar ke klien — kalau bocor, penyerang
- *      dengan dump bisa memetakan tag → user dan proteksi seluruh kolom
- *      ter-seal (UHC routing, block) runtuh.
- *   2. Kontrak API klien tidak berubah (`senderId`/`{id}[]` tetap dikirim,
- *      di-resolve server saat request).
- *   3. Karena FK cascade hilang, penghapusan akun & dead man's switch wajib
- *      membersihkan baris milik user secara eksplisit.
- *
- * [2026-10 legacy purge] `authorTag`/`blockerTag`/`blockedTag` kini NOT NULL;
- * jalur baca tidak lagi mengenali baris plaintext lama.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,7 +43,6 @@ test('D9: blockedUserTag dipakai untuk kedua sisi relasi (blokir/unblock/gating)
   assert.equal(await resolveRoutingUser(blocker), 'u-han');
   assert.equal(await resolveRoutingUser(blocked), 'u-ken');
 
-  // Simulasi penyimpanan + gating: "apakah u-ken diblokir oleh u-han?"
   const rows = [{ blockerTag: blocker, blockedTag: blocked, createdAt: new Date() }];
   const isBlocked = rows.some(r => r.blockerTag === blocker && r.blockedTag === blocked);
   const isBlockedReverse = rows.some(r => r.blockerTag === blocked && r.blockedTag === blocker);
@@ -75,8 +53,6 @@ test('D9: blockedUserTag dipakai untuk kedua sisi relasi (blokir/unblock/gating)
 test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUser tanpa FK cascade', async () => {
   const calls: Array<{ model: string; where: Record<string, unknown> }> = [];
   const fake: SealedOwnedRowsPrisma = {
-    // [BUGFIX 2026-10-09] UserHiddenConversation ikut dibersihkan eksplisit:
-    // kolom userId ter-seal → tidak ada FK ke User untuk di-cascade.
     userHiddenConversation: {
       deleteMany: async ({ where }) => {
         calls.push({ model: 'userHiddenConversation', where });
@@ -95,14 +71,12 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
         return { count: 3 };
       },
     },
-    // [AUDIT laporan] Detail laporan ter-seal ikut dibersihkan saat akun hilang.
     report: {
       deleteMany: async ({ where }) => {
         calls.push({ model: 'report', where });
         return { count: 4 };
       },
     },
-    // [docs/44 §44.23 N4] Message-request rows are owned by the recipient.
     messageRequest: {
       deleteMany: async ({ where }) => {
         calls.push({ model: 'messageRequest', where });
@@ -113,9 +87,6 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
 
   await purgeSealedUserRows(fake, 'u-han');
 
-  // [docs/37 §37.4 P6] Satu daftar kandidat (kunci seal aktif + legacy) dipakai
-  // untuk semua kolom ter-seal, supaya rotasi key ring tidak meninggalkan baris
-  // yatim yang tak terlihat.
   const candidates = await routingCandidates('u-han');
   assert.deepEqual(
     calls[0],
@@ -186,9 +157,6 @@ test('D8: tag ter-seal TIDAK pernah dikirim ke klien (whitelist respons)', () =>
 test('D9: endpoint block memakai pasangan tag & tetap mengembalikan identitas untuk UI', () => {
   const users = read('../src/routes/users.ts');
 
-  // [docs/37 §37.4 P6] Blokir tidak lagi `upsert` compound-unique: setelah
-  // rotasi key ring, pasangan yang sudah ada bisa memakai kunci seal lain, dan
-  // upsert akan membuat baris duplikat alih-alih menemukannya.
   assert.match(users, /blockedUser\.findFirst\(\{/, 'block = cek pasangan tag lebih dulu (dua format kunci)');
   assert.match(
     users,
@@ -200,16 +168,12 @@ test('D9: endpoint block memakai pasangan tag & tetap mengembalikan identitas un
   assert.match(users, /resolveRoutingUser\(r\.blockedTag\)/, 'identitas diblokir dibuka untuk respons (kontrak klien)');
   assert.match(users, /purgeSealedUserRows\(prisma as unknown as SealedOwnedRowsPrisma, userId\)/, 'hapus akun membersihkan baris tanpa FK');
 
-  // Unblock & gating story juga harus menerima kedua format kunci.
   assert.match(users, /blockedUser\.deleteMany\(\{[\s\S]*?tagCandidates\(blockerId\)/, 'unblock menghapus kedua format');
   const stories = read('../src/routes/stories.ts');
   assert.match(stories, /blockerTag: \{ in: await tagCandidates\(targetId\) \}/, 'gating story = kandidat tag');
 });
 
 test('D8/D9: dead man’s switch juga membersihkan baris milik user', () => {
-  // Kebijakan auto-destruct hidup di `jobs/cleanup.ts` (dipisah supaya cron dan
-  // `/api/admin/cleanup` menjalankan kode yang sama); pengikatan Prisma nyata
-  // (`purgeSealedUserRows`) ada di pemanggilnya.
   const cleanup = read('../src/jobs/cleanup.ts');
   assert.match(cleanup, /await purgeUser\(user\.id\)/, 'auto-destruct membersihkan baris ter-seal sebelum akun dihapus');
   assert.ok(
@@ -242,8 +206,6 @@ test('story: payload/kuota dibatasi dan media terikat ke ledger R2', () => {
 });
 
 test('D8/D9: nilai NULL/plaintext tidak melempar, tapi juga tidak dikenali', async () => {
-  // Baris baru: tag ter-seal (NOT NULL). Nilai lama (NULL/identitas mentah) tidak
-  // lagi punya jalur pembacaan — resolve mengembalikan null, bukan crash.
   assert.equal(await resolveRoutingUser(null), null, 'NULL → null, bukan crash');
   assert.equal(await resolveRoutingUser('u-lama'), null, 'identitas plaintext tidak lagi terbaca');
   assert.equal(await openAtRest('u-lama'), null, 'plaintext memang bukan ciphertext');

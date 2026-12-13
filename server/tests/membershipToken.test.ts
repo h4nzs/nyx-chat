@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 §44.16] Self-enrollment of a member-minted conversation token.
- *
- * `enrollMembershipToken` writes only the hash of the token the caller minted,
- * keeps the epoch (a group client must stay aligned with the epoch inside its
- * metadata), renews the expiry, and refuses callers without a membership row so
- * the route can answer 404 instead of creating a phantom member.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

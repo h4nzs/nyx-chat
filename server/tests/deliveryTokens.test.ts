@@ -2,21 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.1–§37.3.4] Kontrak token keanggotaan grup.
- *
- * Test ini mengunci hal-hal yang mudah "dikembalikan" tanpa sadar saat refactor:
- *   1. Schema: token mentah TIDAK ada kolomnya — hanya `tokenHash` (unique),
- *      `tokenEpoch`, `expiresAt`; `userId` tetap nullable routing-only.
- *   2. Token 256-bit (43-char base64url), sama di klien & schema payload.
- *   3. Sync anonim ada di `routes/groups.ts`, token di body, tanpa `requireAuth`
- *      dan tanpa menyentuh `userId`.
- *   4. Penyimpanan token di semua titik invite melewati `upsertMembership`
- *      (hash di dalam util).
- *   5. Revocation: kick menaikkan epoch + merotasi token grup + menghapus baris;
- *      leave menghapus baris.
- *   6. Klien tidak lagi memakai header `X-Delivery-Tokens`.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,7 +11,7 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
-const TOKEN = 'A'.repeat(43); // 43-char base64url (256-bit)
+const TOKEN = 'A'.repeat(43);
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 test('schema: hanya hash token yang disimpan, plus epoch & expiry', () => {
@@ -172,8 +157,6 @@ test('revocation: kick merotasi epoch + menghapus baris, leave menghapus baris',
 test('klien: sync anonim, bukan header X-Delivery-Tokens', () => {
   const store = read('../../web/src/store/conversation.ts');
   assert.doesNotMatch(store, /X-Delivery-Tokens/, 'header lama dihapus (hard cut)');
-  // [docs/37 §37.4 P3] Transport-nya kini di `lib/groupSync.ts` (OHTTP POST bila
-  // aktif, bukti Privacy Pass opsional); store hanya memanggil helper itu.
   assert.match(store, /syncGroupMemberships\(/, 'loadConversations memakai sync anonim');
   const groupSync = read('../../web/src/lib/groupSync.ts');
   assert.match(groupSync, /'\/api\/groups\/sync'/, 'endpoint anonim');

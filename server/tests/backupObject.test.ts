@@ -83,7 +83,6 @@ test('batas kuota FREE ditegakkan, SUBSCRIBER lebih longgar', () => {
   assert.equal(overFree.ok, false)
   if (!overFree.ok) assert.match(overFree.error, /too large/i)
 
-  // Ukuran yang sama di tier SUBSCRIBER masih diterima.
   const asSubscriber = validateBackupUpload(BACKUP_FREE_MAX_BYTES + 1, 300, 'SUBSCRIBER')
   assert.equal(asSubscriber.ok, true)
 
@@ -97,14 +96,6 @@ test('ukuran pecahan dipotong ke bilangan bulat', () => {
   if (decision.ok) assert.equal(decision.size, 1234)
 })
 
-/**
- * Wiring penghapusan objek backup. Kunci objek sengaja TIDAK memuat userId, jadi
- * filter lampiran yang berbasis prefix `${userId}-` (routes/users.ts) tidak
- * pernah bisa menyapu objek ini: tanpa pemanggilan eksplisit, salinan terenkripsi
- * tetap tinggal di R2 setelah akun/device dihapus. Test kontrak source (pola yang
- * sama dengan `deliveryTokens`/`redisIdentity`): murah, dan gagal kalau wiring-nya
- * dihapus saat refactor.
- */
 test('akun dihapus → objek backup awan ikut dihapus (sebelum baris user dihapus)', () => {
   const here = path.dirname(fileURLToPath(import.meta.url))
   const users = readFileSync(path.join(here, '../src/routes/users.ts'), 'utf8')
@@ -112,9 +103,6 @@ test('akun dihapus → objek backup awan ikut dihapus (sebelum baris user dihapu
   const ledger = readFileSync(path.join(here, '../src/utils/uploadsLedger.ts'), 'utf8')
   const backupRoute = readFileSync(path.join(here, '../src/routes/backup.ts'), 'utf8')
 
-  // Satu helper dipakai DELETE /me DAN dead-man switch: lampiran lewat ledger,
-  // backup lewat kunci HMAC. Kalau salah satu jalur lupa memanggilnya, jejak
-  // awan tetap ada setelah akun "dihancurkan".
   assert.match(
     users,
     /purgeUserCloudObjects\(prisma as unknown as UploadLedgerDb, userId\)/,
@@ -137,13 +125,11 @@ test('akun dihapus → objek backup awan ikut dihapus (sebelum baris user dihapu
   )
 
   const cleanupIndex = users.indexOf('await purgeUserCloudObjects(')
-  // [docs/44 E] The delete runs inside the tombstone transaction (`tx.user`).
   const deleteUserIndex = users.search(/\.user\.delete\(\{ where: \{ id: userId \} \}\)/)
   assert.match(users, /\.user\.delete\(\{ where: \{ id: userId \} \}\)/, 'user row is still deleted')
   assert.ok(cleanupIndex >= 0 && deleteUserIndex >= 0, 'kedua langkah harus ada')
   assert.ok(cleanupIndex < deleteUserIndex, 'hapus backup sebelum baris user dihapus')
 
-  // Route DELETE /api/backup memakai penurunan kunci yang sama (satu tempat).
   assert.match(backupRoute, /router\.delete\('\/', requireAuth, generalLimiter/)
   assert.match(backupRoute, /deriveBackupObjectKey\(env\.backupKeySecret, userId\)/)
   assert.match(backupRoute, /await deleteR2File\(key\)/)

@@ -2,31 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.5 WS-A / docs/32 §32.7 poin 2] Entri log KT untuk perubahan
- * kunci identitas di luar registrasi & pemulihan.
- *
- * Yang diuji adalah kontrak yang membuat jalur rotasi aman **dan** terlihat:
- *
- *   1. **Kepemilikan identifier diverifikasi.** Identifier datang dari klien;
- *      tanpa verifikasi, siapa pun yang login bisa menulis entri ke search key
- *      akun lain (log adalah ruang publik). Uji: identifier milik akun lain →
- *      tidak ada penulisan + metrik `identifier_mismatch` (fail-visible).
- *   2. **Klien lama tidak menulis entri salah.** Tanpa identifier → dilewati
- *      dengan alasan `KT_IDENTIFIER_MISSING` + metrik `no_identifier`, bukan
- *      menulis search key kosong.
- *   3. **Nilai yang ditulis benar.** keyVersion = label rotasi, kunci yang masuk
- *      = material yang di-upload klien, dan hanya material publik.
- *   4. **Bukan rotasi = bukan entri.** `identityKeysChanged` menyaring upload
- *      bundle berulang (auto-heal/login normal) supaya log tidak dibanjiri entri
- *      identik.
- *   5. **Jalur route benar-benar memanggilnya** (guard sumber untuk tiga jalur
- *      yang menimpa `Device.publicKey`).
- *
- * Semua test di sini bebas infra: pembacaan identifier disuntik lewat
- * `lookupStoredIdentifier`, transport KT palsu.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -50,15 +25,6 @@ import { renderMetricsText, resetMetricsForTests } from '../src/utils/metrics.js
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(join(here, p), 'utf8');
 
-/**
- * ⚠️ Test penulisan **live** hanya jalan dengan opt-in eksplisit.
- *
- * Jangan pernah kembali ke `skip: !process.env.KT_V2_SERVER_URL`: `server/.env`
- * SELALU mengisi variabel itu dan `src/config.ts` memuat dotenv, jadi gate itu
- * membuat `pnpm test` menulis entri sungguhan ke log yang sedang dikonfigurasi.
- * Itu bukan hipotesis — 2026-10-17 dua entri uji ini masuk ke log self-host saat
- * suite penuh dijalankan, dan log KT bersifat append-only (tidak bisa dihapus).
- */
 const KT_LIVE_WRITE =
   process.env.NYX_KT_LIVE_WRITE === '1' && Boolean(process.env.KT_V2_SERVER_URL);
 
@@ -67,7 +33,6 @@ const USERNAME_HASH_B64 = Buffer.from(USERNAME_HASH).toString('base64url');
 const SIGNING_KEY_V2 = new Uint8Array(ML_DSA_65_PUBLIC_KEY_BYTES).fill(0x44);
 const PQ_KEY = new Uint8Array(1216).fill(0x22);
 
-/** Transport KT palsu: hitung panggilan + kembalikan respons kosong. */
 function fakeTransport() {
   const state = { calls: 0, values: [] as Uint8Array[] };
   return {
@@ -75,7 +40,6 @@ function fakeTransport() {
     transport: {
       async update(request: Uint8Array) {
         state.calls++;
-        // Field 2 = value (lihat encodeKtUpdateRequest).
         state.values.push(request);
         return new Uint8Array(0);
       },
@@ -83,7 +47,6 @@ function fakeTransport() {
   };
 }
 
-/** Extract `value` dari protobuf UpdateRequest: field 2, length-delimited. */
 function valueFromRequest(request: Uint8Array): Uint8Array {
   const getVarint = (offset: number): { value: number; next: number } => {
     let value = 0;
@@ -168,9 +131,6 @@ test('rotasi: identifier cocok → entri keyVersion rotasi, material publik saja
     },
     {
       transport,
-      // Bentuk yang disimpan DB = ter-pepper (HMAC). [docs/35 Fase 4 — R5]
-      // Kandidat lookup tidak lagi memuat nilai mentah, jadi fake ini WAJIB
-      // mengembalikan bentuk tersimpan yang sebenarnya.
       lookupStoredIdentifier: async () => pepperedIdentifier(USERNAME_HASH_B64),
     }
   );
@@ -236,14 +196,6 @@ test('rotasi: tanpa KT_V2_SERVER_URL dan tanpa transport → no-op (bukan error)
   }
 });
 
-/**
- * [docs/38] Perangkat tanpa ML-DSA-65 tidak lagi ditulis sebagai nilai v1:
- * entri dilewati terlihat, bukan masuk ke format yang tidak bisa diverifikasi
- * siapa pun. Kunci hilang = material wajib tidak lengkap (`IDENTITY_KEYS_MISSING`);
- * kunci dengan panjang salah = bentuk nilai log ditolak (`KT_V2_SIGNING_KEY_INVALID`).
- * Dua alasan berbeda supaya metrik bisa membedakan "perangkat belum rotasi" dari
- * "input cacat".
- */
 test('rotasi: tanpa/keliru kunci ML-DSA-65 → invalid, bukan nilai v1', async () => {
   resetMetricsForTests();
   clearKtDedupeForTests();
@@ -302,15 +254,8 @@ test('identityKeysChanged: upload ulang yang sama bukan rotasi', () => {
   );
 });
 
-/**
- * Jalur hidup (opt-in): entri rotasi benar-benar masuk ke binary Go
- * `key-transparency-server`. Ini yang membuktikan "tercatat" bukan sekadar
- * "fungsi dipanggil": framing gRPC + nilai v1 + search key harus diterima
- * server upstream apa adanya.
- */
 test('live: entri rotasi masuk ke binary KT (opt-in NYX_KT_LIVE_WRITE=1)', { skip: !KT_LIVE_WRITE }, async () => {
   clearKtDedupeForTests();
-  // Search key acak per jalan (32 byte) supaya tiap run menambah entri baru.
   const hash = new Uint8Array(32);
   for (let i = 0; i < hash.length; i++) hash[i] = (i * 13 + (Date.now() % 251)) & 0xff;
   const usernameHash = Buffer.from(hash).toString('base64url');
@@ -330,16 +275,6 @@ test('live: entri rotasi masuk ke binary KT (opt-in NYX_KT_LIVE_WRITE=1)', { ski
   assert.ok(result.treeSize !== null && result.treeSize >= 1n, 'ukuran pohon bertambah');
 });
 
-/**
- * Guard sumber: dua jalur yang menimpa `Device.publicKey` harus memanggil
- * penulis rotasi (bukan hanya mencatat niat di dokumen), dan panggilannya
- * fire-and-forget (`void`) supaya log tidak menahan respons.
- */
-/**
- * Guard: tidak ada test penulisan live yang boleh ikut jalan hanya karena
- * `KT_SERVER_URL` ada. Gate-nya harus opt-in eksplisit (`NYX_KT_LIVE_WRITE`),
- * kalau tidak `pnpm test` akan menulis ke log yang dikonfigurasi di `.env`.
- */
 test('guard: penulisan live hanya dengan opt-in eksplisit', () => {
   for (const file of ['ktIdentityLog.test.ts', 'keyTransparency.test.ts'] as const) {
     const source = read(file);
@@ -373,12 +308,6 @@ test('wiring: dua jalur rotasi memanggil penulis log (fire-and-forget)', () => {
 
 
 
-/**
- * Jalur lama `backfillKtV2IdentityOnLogin` dihapus di pass-19 (pra-launch tanpa
- * akun pra-v2). Guard ini memastikan jalur itu tidak diam-diam kembali: tidak
- * ada fungsi maupun flag-nya, sehingga nilai log hanya ditulis dengan bentuk
- * baru oleh jalur registrasi/pemulihan/rotasi.
- */
 test('wiring: tidak ada jalur backfill login (dihapus di pass-19)', () => {
   const auth = read('../src/routes/auth.ts');
   assert.doesNotMatch(auth, /backfillKtV2IdentityOnLogin|KT_V2_BACKFILL_ON_LOGIN/);

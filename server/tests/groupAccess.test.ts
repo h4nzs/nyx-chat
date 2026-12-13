@@ -2,26 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-G(4) — sisa "jalur admin grup lain"; `docs/29` §5.8] Perilaku
- * otorisasi endpoint grup diuji dengan klien Prisma palsu, bukan regex atas
- * source:
- *
- *   POST   /:id/participants          → authorizeMemberMutation
- *   DELETE /:id/participants/:userId  → authorizeMemberRemoval (admin-only)
- *   DELETE /:id/leave                 → authorizeMemberLeave
- *   PUT    /:id/details               → authorizeDetailsWrite
- *   POST   /:id/key-rotation          → authorizeKeyRotation
- *   DELETE /:id/group                 → authorizeGroupPurge
- *
- * Yang dikunci di sini adalah **matriks keputusan + urutannya**: kode status,
- * pesan kontrak, bahwa tidak ada cabang fail-open, bahwa hitungan anggota
- * diperiksa sebelum `ok` (409 lebih dulu), dan bahwa pencarian keanggotaan
- * memakai nilai routing ter-seal (userId mentah tidak pernah jadi nilai query).
- *
- * Tidak butuh Postgres/Redis (`AGENTS.md`): semua query dilayani fake in-memory.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -46,17 +26,11 @@ const GROUP_TOKEN = 'group-secret-token-yang-panjang';
 const ADMIN_TOKEN = 'admin-secret-token-yang-panjang';
 
 interface FakeOptions {
-  /** Conversation ada? Default true. */
   exists?: boolean;
-  /** Nilai `isGroup` (dipakai guard purge). */
   isGroup?: boolean;
-  /** Jumlah baris keanggotaan tersisa (guard purge). */
   remainingMembers?: number;
-  /** Hash admin tersimpan; `null` = fail-closed (warisan pembersihan legacy). */
   adminSecretHash?: string | null;
-  /** Pemanggil punya baris delivery-token sendiri? (leave tanpa group token) */
   ownsDeliveryToken?: boolean;
-  /** Group token sudah lewat TTL? Default false (tanpa `groupTokenExpiresAt`). */
   groupTokenExpired?: boolean;
 }
 
@@ -88,7 +62,6 @@ function fakeDb(options: FakeOptions = {}): {
       async findUnique({ where, select }) {
         calls.conversationSelects.push(select);
         if (!exists || where.id === GHOST_CONVERSATION_ID || where.id !== CONVERSATION_ID) return null;
-        // [docs/44 J1] Group columns live on `groupState`; the row is the flag.
         return {
           groupState: isGroup
             ? {
@@ -117,16 +90,11 @@ function fakeDb(options: FakeOptions = {}): {
   return { db, calls };
 }
 
-/**
- * [docs/44 J1] `adminSecretHash` sits under `groupState.select`. A select that
- * omits the whole `groupState` relation reads no group column at all.
- */
 function readsAdminHash(select: Record<string, unknown>): boolean {
   const group = select.groupState as { select?: Record<string, unknown> } | undefined;
   return group?.select?.adminSecretHash === true;
 }
 
-/** Jalankan dengan pepper agar `sealAtRest` (nilai routing) bisa dipakai. */
 async function withPepper<T>(fn: () => Promise<T>): Promise<T> {
   const prev = process.env.NYX_AT_REST_PEPPER;
   process.env.NYX_AT_REST_PEPPER = 'test-pepper-group-access';
@@ -141,8 +109,6 @@ async function withPepper<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const headers = (extra: Record<string, string> = {}) => ({ 'x-group-token': GROUP_TOKEN, ...extra });
-
-// ─── Tambah/kick anggota ────────────────────────────────────────────────────
 
 test('tambah/kick anggota: conversation hilang → 404 (tanpa semantik izin)', async () => {
   const { db } = fakeDb({ exists: false });
@@ -176,12 +142,9 @@ test('tambah anggota: group token lewat TTL → 403 walau hash cocok', async () 
 test('tambah/kick anggota: X-Group-Token benar → ok', async () => {
   const { db, calls } = fakeDb();
   assert.deepEqual(await authorizeMemberMutation(db, CONVERSATION_ID, headers()), { ok: true });
-  // Jalur anggota tidak boleh menyentuh capability admin / hitungan anggota.
   assert.ok(calls.conversationSelects.every((s) => !readsAdminHash(s)), 'tidak membaca hash admin');
   assert.equal(calls.memberCounts.length, 0, 'tidak menghitung anggota');
 });
-
-// ─── Kick anggota (admin-only) ─────────────────────────────────────────────
 
 test('kick anggota: token grup saja ditolak; X-Admin-Token benar → ok', async () => {
   const { db } = fakeDb();
@@ -199,8 +162,6 @@ test('kick anggota: token grup saja ditolak; X-Admin-Token benar → ok', async 
     { ok: false, status: 404, error: 'Not found' }
   );
 });
-
-// ─── Leave ─────────────────────────────────────────────────────────────────
 
 test('leave: conversation hilang → tetap 404 (jalur kedua tidak boleh meloloskan)', async () => {
   const { db } = fakeDb({ exists: false, ownsDeliveryToken: true });
@@ -244,8 +205,6 @@ test('leave: tanpa token grup DAN tanpa baris keanggotaan → 403 fail-closed', 
     });
   });
 });
-
-// ─── Tulis metadata (details) ───────────────────────────────────────────────
 
 test('details: 403 untuk conversation hilang ATAU token salah (kontrak lama, bukan 404)', async () => {
   const { db } = fakeDb();
@@ -293,8 +252,6 @@ test('details: hash admin NULL (legacy) → fail-closed walau token apa pun', as
   });
 });
 
-// ─── Rotasi kunci ───────────────────────────────────────────────────────────
-
 test('rotasi kunci: admin-only (tanpa capability → 403, conversation hilang → 404)', async () => {
   const { db } = fakeDb();
   assert.deepEqual(await authorizeKeyRotation(db, CONVERSATION_ID, {}), {
@@ -309,8 +266,6 @@ test('rotasi kunci: admin-only (tanpa capability → 403, conversation hilang �
   });
   assert.deepEqual(await authorizeKeyRotation(db, CONVERSATION_ID, headers({ 'x-admin-token': ADMIN_TOKEN })), { ok: true });
 });
-
-// ─── Purge grup ─────────────────────────────────────────────────────────────
 
 test('purge: 404 conversation hilang, 400 bukan grup, 403 token salah', async () => {
   assert.deepEqual(

@@ -1,12 +1,3 @@
-/**
- * [R6 2026-10-15] Uji kebijakan otorisasi `POST /api/admin/cleanup`.
- *
- * Kenapa ini penting diuji tanpa Express/DB: endpoint itu **destruktif** (dulu
- * stub tak berbahaya, sekarang benar-benar menghancurkan akun dorman). Kesalahan
- * di sini bukan bug UI — ia menghapus data. Karena itu yang diuji adalah
- * keputusan murni: siapa boleh, siapa tidak, dan bentuk konfigurasi mana yang
- * harus DITOLAK walau operator mengira sudah benar.
- */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,8 +28,6 @@ test('resolveAdminCleanupSecret: rahasia khusus menang, fallback dipakai bila ko
     resolveAdminCleanupSecret({ cleanupSecret: 'khusus', chatSecret: 'umum' }),
     { secret: 'khusus', dedicated: true }
   );
-  // Spasi dianggap tidak diset — supaya `ADMIN_CLEANUP_SECRET=" "` di .env tidak
-  // menjadi kunci yang bisa ditebak.
   assert.deepEqual(
     resolveAdminCleanupSecret({ cleanupSecret: '   ', chatSecret: 'umum' }),
     { secret: 'umum', dedicated: false }
@@ -82,7 +71,6 @@ test('authorizeAdminCleanup: kunci salah / bukan string ditolak', () => {
     authorizeAdminCleanup({ providedKey: ['benar'] }, { cleanupSecret: 'benar' }).reason,
     'bad-key'
   );
-  // Prefix yang benar tapi lebih pendek TIDAK boleh lolos (bukan perbandingan prefix).
   assert.equal(
     authorizeAdminCleanup({ providedKey: 'benar' }, { cleanupSecret: 'benar-panjang' }).reason,
     'bad-key'
@@ -96,9 +84,7 @@ test('authorizeAdminCleanup: allow-list IP ditolak walau kuncinya benar', () => 
     authorizeAdminCleanup({ providedKey: 'k', clientIp: '203.0.113.9' }, env).reason,
     'ip-not-allowed'
   );
-  // IP tidak diketahui + allow-list aktif → tolak (jangan perlakukan "kosong" sebagai boleh).
   assert.equal(authorizeAdminCleanup({ providedKey: 'k' }, env).reason, 'ip-not-allowed');
-  // Allow-list kosong = tanpa batasan (perilaku lama, tidak breaking).
   assert.equal(
     authorizeAdminCleanup({ providedKey: 'k', clientIp: '203.0.113.9' }, { cleanupSecret: 'k', ipAllowlist: '' }).ok,
     true
@@ -124,8 +110,6 @@ test('adminCleanupConfigWarnings: menyebut risiko yang nyata, diam saat konfigur
 });
 
 test('R6: template env (root + server) mendokumentasikan kedua variabel pengaman', () => {
-  // Operator hanya membaca `.env.example`; env yang tidak ada di sana akan
-  // terlewat, dan endpoint destruktif ini diam-diam jatuh ke `CHAT_SECRET`.
   for (const p of ['../.env.example', '../../.env.example']) {
     const content = read(p);
     assert.match(content, /^ADMIN_CLEANUP_SECRET=/m, `${p} harus memuat ADMIN_CLEANUP_SECRET`);

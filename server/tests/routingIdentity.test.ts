@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 1.2 — D2 follow-up] Routing identity `UserHiddenConversation`.
- *
- * That column used to store each member's RAW userId (routing-only, but in a
- * dump it was a membership list: who is in which group). Now the value is sealed
- * (deterministic AEAD, key from the pepper), so:
- *   - the server can still open it for push/sweeper/broadcast,
- *   - a dump alone cannot read memberships,
- *   - lookup/upsert stays deterministic (the canonical value is the single seal).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -36,7 +25,6 @@ import {
 } from '../src/utils/routingIdentity.js';
 import { hashGroupToken } from '../src/utils/groupTokens.js';
 
-// 43-char test token (the util does not validate shape, but this is the real shape).
 const TOKEN_1 = 'A'.repeat(43);
 const TOKEN_2 = 'B'.repeat(43);
 
@@ -53,7 +41,6 @@ type UhcRow = {
   expiresAt: Date;
 };
 
-/** Minimal fake: keeps rows in memory so the upsert/delete flows can be tested. */
 function makeFake(rows: UhcRow[] = []): {
   prisma: MembershipBatchPrisma;
   rows: UhcRow[];
@@ -172,10 +159,6 @@ test('upsertMembership: a new row is stored sealed (not the raw userId)', async 
 });
 
 test('upsertMembership: an old plaintext row is not recognized → a new sealed row', async () => {
-  // No plaintext rows are left in the DB (reset + purge). Even if one existed,
-  // the canonical sealed value cannot match it, so it stays as a legacy leftover
-  // — it is not silently upgraded (FK/NOT NULL leave no path for that). What
-  // matters: new writes are always sealed.
   const { prisma, rows, log } = makeFake([
     { id: 'row-1', userId: 'u-han', conversationId: 'c1', tokenHash: 'old', tokenEpoch: 0, expiresAt: new Date() },
   ]);
@@ -337,8 +320,6 @@ test('removeMembershipAndNotify: delete fails → no removal event is sent', asy
 });
 
 test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', async () => {
-  // [BUGFIX 2026-10-09] UserHiddenConversation no longer has a FK to User
-  // (the column value is sealed), so cleanup on account deletion must be explicit.
   const tag = await routingIdentity('u-han');
   const rows: UhcRow[] = [
     { id: 'row-1', userId: tag, conversationId: 'c1', tokenHash: 'h1', tokenEpoch: 0, expiresAt: new Date() },
@@ -361,9 +342,6 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
     },
     story: {
       deleteMany: async ({ where }) => {
-        // [docs/37 §37.4 P6] stories are deleted with the WHOLE set of seal key
-        // candidates (active + legacy), so `in` is the correct shape — not a
-        // single value.
         const candidates = (where as { authorTag: { in: string[] } }).authorTag.in;
         assert.ok(candidates.includes(tag), 'candidates include the active key tag');
         calls.push('story');

@@ -2,40 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/29 quick win #6] Known-answer tests lintas-implementasi.
- *
- * Semua primitif NYX dijalankan lewat libsodium (X25519, Ed25519, XChaCha20-
- * Poly1305, BLAKE2b, X-Wing/ML-KEM-768). Tanpa vector dari luar, satu bug di
- * library (atau panggilan yang salah) baru ketahuan setelah ada peer yang tidak
- * bisa mendekripsi. Test ini mengunci nilai-nilai yang sudah dipublikasikan dan
- * membandingkannya dengan **implementasi kedua yang independen** (OpenSSL lewat
- * `node:crypto`), sehingga klaim "implementasi kita benar" tidak bergantung pada
- * library yang sama.
- *
- * Cakupan dan alasannya:
- *   - RFC 7748 §6.1 — X25519 (komponen klasik X-Wing di KEM hybrid).
- *   - RFC 8032 §7.1 — Ed25519 TEST 1/2 (signing pre-key & pesan grup).
- *   - RFC 7693 App. A — BLAKE2b-512 (KDF vault/at-rest).
- *   - RFC 8439 §2.8.2 — ChaCha20-Poly1305 (AEAD dasar).
- *   - XChaCha20-Poly1305 (draft IRTF) — konstruksi NYX: HChaCha20 yang dihitung
- *     ulang di JS + ChaCha20-Poly1305 OpenSSL harus menghasilkan envelope yang
- *     identik dengan libsodium. Ini menguji bahwa envelope NYX memang standar
- *     XChaCha (bukan varian internal libsodium).
- *   - X-Wing (ML-KEM-768): vector resmi draft-connolly-cfrg-xwing-kem-06
- *     Appendix C (seed keypair + deterministic encapsulation). Vector ini
- *     mencakup pk 1216 / ct 1120 / ss 32 dan mengunci derivasi seed → kunci,
- *     sehingga kesalahan di library tidak bisa lolos hanya dengan roundtrip.
- *     Kyber1024 milik libsignal BUKAN primitive yang sama, jadi vector
- *     libsignal tidak berlaku.
- *   - RFC 9106 §5.3 — Argon2id (vault unlock, blind index username di klien,
- *     hash password & PoW di server). Ini satu-satunya vektor di sini yang
- *     memakai secret (K) + associated data (X). `hash-wasm` (sisi klien) tidak
- *     mengekspos X, jadi tag RFC hanya bisa diikat di sini; nilai penengah A/B
- *     di bawah dikunci ulang oleh `web/src/lib/__tests__/argonKnownAnswer.test.ts`
- *     lewat `hash-wasm` → dua implementasi berbeda harus sepakat.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -59,17 +25,14 @@ test('KAT: X25519 RFC 7748 §6.1 — vektor, OpenSSL, dan libsodium sepakat', ()
   const bobPub = 'de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f';
   const expectedShared = '4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742';
 
-  // 1. Vektor RFC: kunci publik diturunkan dari private key.
   assert.equal(hex(sodium.crypto_scalarmult_base(bytes(alicePriv))), alicePub, 'libsodium: Alice pub');
   assert.equal(hex(sodium.crypto_scalarmult_base(bytes(bobPriv))), bobPub, 'libsodium: Bob pub');
 
-  // 2. OpenSSL (node:crypto) — implementasi kedua yang independen.
   const aliceKey = createPrivateKey({ key: Buffer.from(X25519_PKCS8_PREFIX + alicePriv, 'hex'), format: 'der', type: 'pkcs8' });
   const bobPublic = createPublicKey({ key: Buffer.from(X25519_SPKI_PREFIX + bobPub, 'hex'), format: 'der', type: 'spki' });
   const opensslShared = diffieHellman({ privateKey: aliceKey, publicKey: bobPublic });
   assert.equal(opensslShared.toString('hex'), expectedShared, 'OpenSSL: shared secret');
 
-  // 3. libsodium menghitung nilai yang sama.
   assert.equal(hex(sodium.crypto_scalarmult(bytes(alicePriv), bytes(bobPub))), expectedShared, 'libsodium: shared secret');
   assert.equal(
     hex(sodium.crypto_scalarmult(bytes(bobPriv), bytes(alicePub))),
@@ -99,14 +62,12 @@ test('KAT: Ed25519 RFC 8032 §7.1 TEST 1 & 2 — seed→pubkey, tanda tangan, ve
   ];
 
   for (const v of vectors) {
-    // libsodium: seed → keypair (pola NYX: kunci identitas diturunkan dari seed).
     const kp = sodium.crypto_sign_seed_keypair(bytes(v.seed));
     assert.equal(hex(kp.publicKey), v.publicKey, `libsodium: pubkey ${v.name}`);
     const sig = sodium.crypto_sign_detached(v.message, kp.privateKey);
     assert.equal(hex(sig), v.signature, `libsodium: signature ${v.name}`);
     assert.equal(sodium.crypto_sign_verify_detached(sig, v.message, kp.publicKey), true, `libsodium: verify ${v.name}`);
 
-    // OpenSSL: tanda tangan harus identik (Ed25519 deterministik).
     const key = createPrivateKey({
       key: Buffer.from(ED25519_PKCS8_PREFIX + v.seed, 'hex'),
       format: 'der',
@@ -130,7 +91,7 @@ test('KAT: BLAKE2b-512 RFC 7693 App. A — vektor, OpenSSL, dan libsodium sepaka
 
   for (const c of cases) {
     const msg = new TextEncoder().encode(c.input);
-    const blake = createHash('blake2b512').update(msg).digest('hex'); // OpenSSL
+    const blake = createHash('blake2b512').update(msg).digest('hex');
     assert.equal(blake, c.expected, `OpenSSL: BLAKE2b-512("${c.input}")`);
     assert.equal(hex(sodium.crypto_generichash(64, msg, null)), c.expected, `libsodium: BLAKE2b-512("${c.input}")`);
   }
@@ -155,11 +116,6 @@ test('KAT: ChaCha20-Poly1305 RFC 8439 §2.8.2 — OpenSSL cocok vektor', () => {
   assert.equal(cipher.getAuthTag().toString('hex'), expectedTag, 'OpenSSL: tag');
 });
 
-/**
- * HChaCha20 (draft-irtf-cfrg-xchacha20poly1305 §2.2) — implementasi independen
- * dari libsodium, dipakai untuk membuktikan envelope XChaCha NYX memang
- * konstruksi standar.
- */
 function hchacha20(key: Uint8Array, nonce16: Uint8Array): Uint8Array {
   const sigma = new TextEncoder().encode('expand 32-byte k');
   const state = new Uint32Array(16);
@@ -198,11 +154,9 @@ test('KAT: XChaCha20-Poly1305 NYX = HChaCha20+ChaCha20/Poly1305 standar (dua imp
   const aad = new TextEncoder().encode('nyx-aad');
   const message = new TextEncoder().encode('envelope at-rest NYX (ENC1:) diuji lintas-implementasi'.repeat(3));
 
-  // libsodium (implementasi yang dipakai NYX).
   const combined = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(message, aad, null, nonce, key);
   assert.equal(combined.length, message.length + 16, 'ciphertext + tag 16 byte');
 
-  // Implementasi kedua: HChaCha20 (JS di atas) + ChaCha20-Poly1305 (OpenSSL).
   const subkey = hchacha20(key, nonce.subarray(0, 16));
   const chachaNonce = new Uint8Array(12);
   chachaNonce.set(nonce.subarray(16, 24), 4);
@@ -213,14 +167,11 @@ test('KAT: XChaCha20-Poly1305 NYX = HChaCha20+ChaCha20/Poly1305 standar (dua imp
 
   assert.equal(nodeCombined.toString('hex'), Buffer.from(combined).toString('hex'), 'XChaCha20-Poly1305 lintas-implementasi identik');
 
-  // Dan sebaliknya: ciphertext OpenSSL dibuka oleh libsodium.
   const opened = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, new Uint8Array(nodeCombined), aad, nonce, key);
   assert.equal(Buffer.from(opened).toString('utf8'), Buffer.from(message).toString('utf8'), 'libsodium membuka envelope OpenSSL');
 });
 
 test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 cocok tag yang dipublikasikan', async () => {
-  // Vektor RFC 9106 §5.3: p=4 lanes, t=3, m=32 KiB, tag 32 byte,
-  // P = 32×0x01, S = 16×0x02, K (secret) = 8×0x03, X (associated data) = 12×0x04.
   const password = Buffer.alloc(32, 0x01);
   const salt = Buffer.alloc(16, 0x02);
   const secret = Buffer.alloc(8, 0x03);
@@ -231,20 +182,16 @@ test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 cocok tag yang dipublikasikan
     timeCost: 3,
     parallelism: 4,
     hashLength: 32,
-    version: 0x13, // Argon2 v1.3 — versi yang dipakai NYX.
+    version: 0x13,
     raw: true as const,
   };
 
-  // A: tanpa secret/AD — nilai ini identik dengan hasil `hash-wasm` di sisi klien
-  // (lihat argonKnownAnswer.test.ts). Baseline lintas-implementasi.
   const a = await argon2.hash(password, { ...base, salt });
   assert.equal(a.toString('hex'), '03aab965c12001c9d7d0d2de33192c0494b684bb148196d73c1df1acaf6d0c2e', 'A: tanpa secret/AD');
 
-  // B: dengan secret — menguji binding `secret` benar-benar sampai ke core.
   const b = await argon2.hash(password, { ...base, salt, secret });
   assert.equal(b.toString('hex'), '0034de3c8a75efc1148100eaf5ba9b1ce6d50ba5cdf6ae4018c54a4fc03ac10d', 'B: secret saja');
 
-  // C: vektor resmi RFC 9106 §5.3 (secret + associated data).
   const c = await argon2.hash(password, { ...base, salt, secret, associatedData });
   assert.equal(
     c.toString('hex'),
@@ -252,8 +199,6 @@ test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 cocok tag yang dipublikasikan
     'C: tag RFC 9106 §5.3'
   );
 
-  // Setiap parameter harus benar-benar mengubah hasil (tidak ada yang diam-diam
-  // diabaikan oleh binding): regresi di sini = hash lama tidak lagi tervalidasi.
   const variants = [
     await argon2.hash(password, { ...base, salt, memoryCost: 64 }),
     await argon2.hash(password, { ...base, salt, timeCost: 4 }),
@@ -267,8 +212,6 @@ test('KAT: Argon2id RFC 9106 §5.3 — node-argon2 cocok tag yang dipublikasikan
 });
 
 test('KAT: X-Wing draft-06 Appendix C — keypair, encapsulation, decapsulation', () => {
-  // Ukuran X-Wing: pk = ML-KEM-768 pk (1184) + X25519 (32) = 1216;
-  // ct = ML-KEM-768 ct (1088) + X25519 (32) = 1120; ss = 32 byte.
   assert.equal(sodium.crypto_kem_xwing_PUBLICKEYBYTES, 1216);
   assert.equal(sodium.crypto_kem_xwing_CIPHERTEXTBYTES, 1120);
   assert.equal(sodium.crypto_kem_xwing_SHAREDSECRETBYTES, 32);

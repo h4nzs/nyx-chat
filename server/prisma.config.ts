@@ -4,8 +4,7 @@ import { defineConfig } from 'prisma/config';
 
 export default defineConfig({
   datasource: {
-    // Kalau ada DIRECT_URL di .env, CLI bakal pakai ini buat nge-push schema.
-    // Kalau nggak ada, dia baru nengok ke DATABASE_URL.
+    // DIRECT_URL wins when set, so db push skips the pooler; otherwise DATABASE_URL is used.
     url: process.env.DIRECT_URL || process.env.DATABASE_URL,
   },
 });

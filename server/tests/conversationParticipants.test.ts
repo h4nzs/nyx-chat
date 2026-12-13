@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT PASS 2 — REG-2/N-02] Per-conversation participant proof.
- *
- * What is locked here is the production DATA shape, not a fake that "should"
- * exist: a 1:1 conversation has no `UserHiddenConversation` row (the client
- * sends no `targetDeliveryTokens` for 1:1), so proof must
- * come from a receipt batch (`ReceiptBatch.readerTag`, docs/44 A) or a device
- * session key. Without either, typing and 1:1 session-key recovery die.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -41,13 +31,9 @@ async function withPepper<T>(pepper: string, fn: () => T | Promise<T>): Promise<
 
 interface FakeOptions {
   conversationId?: string;
-  /** Rows the target proved by using its own token. */
   members?: string[];
-  /** Invite-created rows that the target never used. */
   unverifiedMembers?: string[];
-  /** Users with a receipt in this conversation (opaque tag). */
   receipts?: string[];
-  /** Users with a device session key in this conversation. */
   sessionKeys?: string[];
 }
 
@@ -85,7 +71,6 @@ async function makeDb (opts: FakeOptions = {}) {
       async findMany (args) {
         calls.receipt += 1;
         const where = args.where as { readerTag?: { in?: string[] }; conversationId?: string };
-        // [docs/44 A] A receipt batch is scoped to its conversation.
         if (where.conversationId !== conversationId) return [];
         return (where.readerTag?.in ?? [])
           .filter((tag) => receiptTags.has(tag))
@@ -120,7 +105,6 @@ test('an invite-created row is not proof until its target uses the token', async
     const { db } = await makeDb({ unverifiedMembers: ['u-invited'] });
     assert.equal(await isConversationParticipant(db, 'c1', 'u-invited'), false);
 
-    // The target used the token (or sent a receipt/key) → proven.
     const active = await makeDb({ members: ['u-invited'] });
     assert.equal(await isConversationParticipant(active.db, 'c1', 'u-invited'), true);
   });

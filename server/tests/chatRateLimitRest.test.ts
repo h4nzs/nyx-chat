@@ -2,21 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT message authz] Bucket for the REST `POST /api/messages` path.
- *
- * This route used to be guarded only by the per-IP limiter, so one account could
- * flood inserts + fan-out over REST at a rate the realtime path never allowed.
- * These tests pin the per-account bound (not per IP), bucket separation between
- * accounts, the HMAC tag in the Redis key, and the fail-open behaviour of the
- * availability-first callers.
- *
- * [Fix B3] They also pin the tri-state verdict: a dead Redis is reported as
- * `unavailable`, never as `allowed`, so the message route can fail closed for
- * accounts that are not verified. `consumeRestChatRateLimit` keeps the old
- * fail-open boolean for receipt/presence/history callers.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RedisClientType } from 'redis';
@@ -28,7 +13,6 @@ import {
   REST_RECEIPT_RATE_LIMIT,
 } from '../src/utils/chatRateLimit.js';
 
-/** Fake Redis: the INCR + EXPIRE semantics of the limiter script. */
 function fakeRedis() {
   const counters = new Map<string, number>();
   const state = { fail: false };
@@ -110,7 +94,5 @@ test('[Fix B3] a dead Redis is never reported as allowed (the send route fails c
   const { redis, state } = fakeRedis();
   state.fail = true;
   assert.equal(await checkRestChatRateLimit(redis, 'user-a'), 'unavailable');
-  // The availability-first wrapper still answers true, which is why only the
-  // message route may use the verdict.
   assert.equal(await consumeRestChatRateLimit(redis, 'user-a'), true);
 });

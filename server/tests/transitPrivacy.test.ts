@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.16.2 T4–T7] Disiplin transit P1.
- *
- * Aturannya sumber-level karena yang dijaga adalah KONFIGURASI, bukan hasil
- * satu request: header fingerprint yang tidak dipasang, log yang tidak memuat
- * userId, kompresi yang tidak menyentuh /api, dan urutan transport TURN.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

@@ -2,43 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Command nyx-kt-v2-check memverifikasi bukti log Key Transparency v2 **dari
-// luar** layanan — pengganti `nyx-kt-check` v1 yang dihapus bersama pensiunnya
-// log v1 (`docs/38` §38.2 baris 5).
-//
-// Kenapa alat ini ada: drill pemulihan (`scripts/kt-v2-restore-drill.sh`) harus
-// membuktikan bahwa bukti yang disajikan instance hasil pulih **lolos verifikasi
-// kriptografis**, bukan sekadar "layanan menjawab 200".
-//
-// Verifikasi di sini memakai `transparency.VerifySearch` — implementasi Go yang
-// independen. Yang diverifikasi adalah bukti yang SAMA dengan yang diperiksa
-// verifier klien (Rust → WASM, `packages/keytrans-wasm-v2`, `docs/34` §34.2):
-// format proof v2, AAD, dan root pohon. Kedua implementasi diperiksa terpisah;
-// cross-check byte-per-byte terhadap WASM klien belum dijalankan oleh drill ini,
-// jadi klaim "identik dengan verifier klien" tidak boleh dibuat.
-//
-// Alat ini juga menyimpan **anchor** klien (tree size + root terakhir yang
-// dipercaya) di satu berkas JSON. Anchor itulah yang membuat langkah
-// "log tumbuh tanpa percabangan" bisa diuji: klien yang selamat dari bencana
-// memegang anchor lama, dan bukti konsistensi harus bisa diverifikasi terhadap
-// anchor itu. Tanpa anchor, verifikasi hanya membuktikan "pohon ini sah",
-// bukan "pohon ini adalah lanjutan dari yang sudah saya lihat".
-//
-// Subcommand:
-//
-//	nyx-kt-v2-check config        -url http://127.0.0.1:18089 [-expect-abi 2]
-//	nyx-kt-v2-check head          -url … [-expect-size N] [-expect-root hex]
-//	nyx-kt-v2-check verify-search -url … (-hash b64url | -key b64url)
-//	                              [-expect-value hex] [-anchor file] [-config cfg.yaml]
-//	nyx-kt-v2-check tree-size     -addr 127.0.0.1:18087
-//	nyx-kt-v2-check audit         -addr 127.0.0.1:18087 -start 0 -limit 100
-//
-// Sumber kunci publik log: `-config` (berkas config kt-server yang sama dengan
-// yang dipakai layanan, hanya `api.signing-key`/`api.auditors` yang dibaca) atau
-// `-signature-key` (hex ML-DSA-65 langsung). Memberi kunci yang **berbeda** dari
-// kunci log adalah kontrol negatif yang disengaja: alat ini harus menolak tree
-// head yang ditandatangani kunci lain, karena itulah yang membuat snapshot
-// tanpa kunci tidak berguna.
 package main
 
 import (
@@ -118,17 +81,13 @@ func usage() {
 `)
 }
 
-// ---------------------------------------------------------------------------
-// HTTP: /config, /head, /search
-// ---------------------------------------------------------------------------
-
 type configResponse struct {
-	Mode           int      `json:"mode"`
-	SignatureKey   string   `json:"signatureKey"`
-	AuditorKeys    []string `json:"auditorKeys"`
-	ValueFormat    string   `json:"valueFormat"`
-	ABIVersion     int      `json:"abiVersion"`
-	SearchKeyPrefix string  `json:"searchKeyPrefix"`
+	Mode            int      `json:"mode"`
+	SignatureKey    string   `json:"signatureKey"`
+	AuditorKeys     []string `json:"auditorKeys"`
+	ValueFormat     string   `json:"valueFormat"`
+	ABIVersion      int      `json:"abiVersion"`
+	SearchKeyPrefix string   `json:"searchKeyPrefix"`
 }
 
 func fetchJSON(url string, out any) error {
@@ -200,8 +159,6 @@ func runHead(args []string) error {
 	return nil
 }
 
-// readFrames memecah body `u32 len || payload` berulang (bentuk yang ditulis
-// `query.go` untuk /search dan /distinguished).
 func readFrames(body []byte) ([][]byte, error) {
 	var frames [][]byte
 	offset := 0
@@ -219,11 +176,6 @@ func readFrames(body []byte) ([][]byte, error) {
 	}
 	return frames, nil
 }
-
-// ---------------------------------------------------------------------------
-// Anchor klien: satu-satunya bukti bahwa log ini LANJUTAN dari yang sudah
-// dilihat klien, bukan pohon lain dengan ukuran berapa pun.
-// ---------------------------------------------------------------------------
 
 type anchorFile struct {
 	TreeSize  uint64 `json:"treeSize"`
@@ -292,14 +244,6 @@ func (s *anchorStorage) GetData([]byte) (*transparency.MonitoringData, error) { 
 
 func (s *anchorStorage) SetData([]byte, *transparency.MonitoringData) error { return nil }
 
-// ---------------------------------------------------------------------------
-// Kunci publik log
-// ---------------------------------------------------------------------------
-
-// minimalConfig hanya membaca bagian yang menentukan kepercayaan: kunci tanda
-// tangan log dan kunci auditor. Pembacaan ini sengaja terpisah dari
-// `cmd/nyx-kt-query-v2/config.go` — alat verifikasi tidak boleh meminjam parser
-// yang sama dengan pihak yang diverifikasi.
 type minimalConfig struct {
 	API struct {
 		SigningKey string            `yaml:"signing-key"`
@@ -355,10 +299,6 @@ func publicConfigFromKey(hexKey string) (*transparency.PublicConfig, error) {
 	return &transparency.PublicConfig{Mode: transparency.ContactMonitoring, SigKey: key}, nil
 }
 
-// ---------------------------------------------------------------------------
-// verify-search
-// ---------------------------------------------------------------------------
-
 func runVerifySearch(args []string) error {
 	flags := flag.NewFlagSet("verify-search", flag.ContinueOnError)
 	url := flags.String("url", "http://127.0.0.1:18089", "basis URL layanan baca")
@@ -397,10 +337,6 @@ func runVerifySearch(args []string) error {
 		return err
 	}
 	if *consistentWith != 0 {
-		// Mode uji konsistensi tanpa anchor: klien "menyatakan" sudah melihat
-		// ukuran ini. Root-nya tidak diketahui, jadi hanya dipakai untuk
-		// memastikan server MENOLAK permintaan yang mustahil (mis. setelah
-		// rollback) — bukan untuk memverifikasi bukti.
 		storage.head = &db.TransparencyTreeHead{TreeSize: *consistentWith}
 		storage.root = nil
 	}
@@ -499,8 +435,6 @@ func resolveSearchKey(hash, key string) ([]byte, error) {
 	if len(decoded) != 32 {
 		return nil, fmt.Errorf("-hash harus 32 byte, dapat %d", len(decoded))
 	}
-	// 0x75 = `UsernameHashPrefix`, sama dengan `KT_USERNAME_HASH_PREFIX` di
-	// `server/src/utils/keyTransparency.ts`.
 	return append([]byte{0x75}, decoded...), nil
 }
 
@@ -519,10 +453,6 @@ func decodeBase64URL(value string) ([]byte, error) {
 func base64URL(value []byte) string {
 	return base64.RawURLEncoding.EncodeToString(value)
 }
-
-// ---------------------------------------------------------------------------
-// Layanan auditor (gRPC)
-// ---------------------------------------------------------------------------
 
 func dialAuditor(addr string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))

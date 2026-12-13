@@ -2,13 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.16.2 T3] Payload push tidak boleh memuat `conversationId` atau
- * `messageId`: provider push (dan operatornya) tidak boleh bisa mengorelasikan
- * perangkat, percakapan, dan irama pesan. Isi pesan tetap opaque di
- * `encryptedPushPayload`.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,7 +12,6 @@ test('[T3] payload push tanpa id percakapan/pesan (jalur terenkripsi)', () => {
   const payload = buildPushPayload(
     {
       type: 'ENCRYPTED_MESSAGE',
-      // Field server-only: harus TIDAK ikut terserialisasi.
       conversationId: 'conv-rahasia',
       data: { pushPayloadMap: { device1: 'opaque-cipher' } },
     },
@@ -40,10 +32,6 @@ test('[T3] payload push generik juga hanya sinyal "ada pesan"', () => {
   assert.doesNotMatch(JSON.stringify(payload), /conversationId|messageId/);
 });
 
-/**
- * [docs/44 G] The verification push must carry the challenge only: no identity,
- * no conversation, no message content, no deep link.
- */
 test('[G] verification push carries only the challenge', () => {
   const challenge = 'ab'.repeat(32);
   const payload = buildPushChallengePayload(challenge);
@@ -53,11 +41,6 @@ test('[G] verification push carries only the challenge', () => {
   assert.doesNotMatch(JSON.stringify(payload), /conversationId|messageId|pushToken|endpoint/i);
 });
 
-/**
- * [docs/44 G] DoD: an unverified endpoint never receives a message push. This
- * test needs no database, so it guards the query filter in place — the same
- * approach `temporalBucket.test.ts` uses for the sweeper call.
- */
 test('[G] message pushes read only verified subscriptions', () => {
   const source = readFileSync(
     new URL('../src/utils/sendPushNotification.ts', import.meta.url),

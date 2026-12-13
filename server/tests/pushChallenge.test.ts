@@ -2,13 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 G] A push subscription is verified only by answering a one-time
- * challenge. These tests lock the properties the server relies on: the Redis key
- * carries no endpoint and no raw device id, a wrong value never verifies, a match
- * burns the challenge so a replay fails, and a Redis failure fails closed.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -68,7 +61,6 @@ test('a wrong challenge never verifies and keeps the pending key', async () => {
   const wrong = challenge === 'a'.repeat(64) ? 'b'.repeat(64) : 'a'.repeat(64);
   assert.equal(await consumePushChallenge(store, { ...BINDING, challenge: wrong }), false);
   assert.equal(values.size, 1, 'a failed attempt does not burn the challenge');
-  // A different device cannot use the same value.
   assert.equal(await consumePushChallenge(store, {
     ...BINDING,
     deviceId: 'device-2',

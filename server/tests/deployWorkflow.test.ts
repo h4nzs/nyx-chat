@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [audit F-02/F-04] Kontrak `deploy.yml` diuji dari sumbernya.
- *
- * Dua kegagalan yang pernah terjadi dan mudah terulang karena tidak ada yang
- * membacanya:
- *   1. `NODE_ENV` tidak pernah `production` → cookie tanpa `Secure`, CSP dev,
- *      access log morgan mencetak URL+query.
- *   2. `prisma db push || true` → deploy hijau dengan skema DB lama (kolom
- *      wajib baru hilang, discovery grup mati setelah rilis).
- *
- * Test ini murni membaca berkas (tanpa DB/Redis), jadi aman di unit suite.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -55,10 +43,6 @@ test('deploy: action pemegang kunci SSH tidak memakai ref bergerak', () => {
 });
 
 test('deploy: memakai kunci SSH, bukan password', () => {
-  // [docs/43 §43.15.2 #9] Password auth ke VPS adalah target brute-force dan
-  // hanya bisa diganti dengan mengganti secret global. Dua langkah yang memegang
-  // akses VPS (scp + ssh) harus sama-sama memakai kunci, kalau tidak salah satu
-  // diam-diam masih membawa password.
   assert.doesNotMatch(deploy, /password:\s*\$\{\{\s*secrets\.VPS_PASSWORD/, 'deploy masih mengirim password VPS');
   assert.equal(
     (deploy.match(/key:\s*\$\{\{\s*secrets\.VPS_SSH_KEY/g) || []).length,

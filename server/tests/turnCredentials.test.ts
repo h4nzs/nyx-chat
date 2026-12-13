@@ -2,20 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.9 WS-E(1)] Kredensial coturn — diuji sebagai **perilaku**
- * (klok disuntik), bukan regex atas source.
- *
- * Properti yang dikunci:
- *   1. Username mengikuti konvensi coturn `<unixExpiry>:<userid>` dan credential
- *      = base64(HMAC-SHA1(secret, username)) — bisa diverifikasi ulang seperti
- *      yang dilakukan coturn.
- *   2. TTL dijepit ke rentang sah; nilai tak sah tidak melemahkan/memanjangkan.
- *   3. `TURN_URLS` hanya meloloskan skema `turn:`/`turns:` dan dideduplikasi.
- *   4. Identitas di username adalah tag yang diberikan (identityTag), sehingga
- *      userId mentah tidak pernah muncul.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -33,7 +19,6 @@ import {
 
 const SECRET = 'coturn-static-auth-secret-yang-panjang';
 
-/** Verifikasi ulang seperti coturn: base64(HMAC-SHA1(secret, username)). */
 function coturnExpectedCredential(secret: string, username: string): string {
   return createHmac('sha1', secret).update(username).digest('base64');
 }
@@ -71,7 +56,6 @@ test('clampTurnTtl menjepit ke rentang sah dan default untuk nilai tak sah', () 
   assert.equal(clampTurnTtl(10), MIN_TURN_TTL_SECONDS);
   assert.equal(clampTurnTtl(600), 600);
   assert.equal(clampTurnTtl(10 * MAX_TURN_TTL_SECONDS), MAX_TURN_TTL_SECONDS);
-  // TTL hasil jepitan inilah yang dipakai username.
   const cred = mintTurnCredential({ secret: SECRET, identityTag: 't', ttlSeconds: 5, nowSeconds: 0 });
   assert.equal(cred.expiresAt, MIN_TURN_TTL_SECONDS);
 });

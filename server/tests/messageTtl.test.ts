@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT TTL] Batas umur pesan di skema wire (dipakai jalur realtime WT/WSS).
- *
- * Default store-and-forward 14 hari; nilai di luar itu harus ditolak di
- * validasi, bukan tersimpan bertahun-tahun atau berubah menjadi `Invalid Date`
- * di handler.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_MESSAGE_TTL_SECONDS, MessageSendPayloadSchema } from '@nyx/shared';
@@ -37,8 +29,6 @@ test('expiresAt di luar 14 hari ditolak', () => {
 
 test('expiresAt tidak valid ditolak; tanggal lama tetap sah', () => {
   assert.throws(() => MessageSendPayloadSchema.parse({ ...base, expiresAt: 'not-a-date' }));
-  // Nilai sangat lama masih boleh (pesan yang langsung kedaluwarsa) asalkan
-  // bentuknya tanggal ISO — yang dilarang adalah TTL panjang & NaN.
   assert.ok(MessageSendPayloadSchema.parse({ ...base, expiresAt: '2000-01-01T00:00:00.000Z' }).expiresAt);
 });
 

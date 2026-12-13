@@ -2,11 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Bentuk update sisi auditor. Di referensi Java ini record `AuditorUpdate` (+
-// interface `AuditorProof` dengan tiga implementasi). Di Go bentuknya satu
-// struct dengan tag `kind` supaya saklar `switch` di pohon prefix bisa dibaca
-// berdampingan dengan referensinya.
-
 package main
 
 import (
@@ -16,9 +11,6 @@ import (
 	tpb "github.com/signalapp/keytransparency/tree/transparency/pb"
 )
 
-// errInvalidProof menandai bukti yang tidak konsisten dengan state auditor —
-// peristiwa yang membuat auditor berhenti mengirim tree head (panggilan itu
-// tidak pernah dijalankan setelah error ini).
 var errInvalidProof = errors.New("bukti audit tidak sah")
 
 func invalidProof(format string, args ...any) error {
@@ -47,24 +39,19 @@ func (k proofKind) String() string {
 	}
 }
 
-// auditorProof mengikuti tiga bentuk proof di protobuf upstream:
-//   - newTree      : update pertama ketika pohon masih kosong (hanya update nyata);
-//   - differentKey : update tidak menyentuh daun yang sudah ada (oldSeed + copath);
-//   - sameKey      : update menyentuh daun yang sudah ada (counter + position + copath).
 type auditorProof struct {
 	kind                 proofKind
 	copath               [][]byte
-	oldSeed              []byte // differentKey saja
-	counter              uint32 // sameKey saja
-	firstLogTreePosition uint64 // sameKey saja
+	oldSeed              []byte
+	counter              uint32
+	firstLogTreePosition uint64
 }
 
-// auditorUpdate adalah data yang dibutuhkan auditor untuk memverifikasi satu update.
 type auditorUpdate struct {
 	real            bool
-	commitmentIndex []byte // keluaran VRF (32 byte)
-	seed            []byte // 16 byte
-	commitment      []byte // 32 byte
+	commitmentIndex []byte
+	seed            []byte
+	commitment      []byte
 	proof           auditorProof
 }
 
@@ -73,9 +60,6 @@ func (u auditorUpdate) String() string {
 		u.real, u.commitmentIndex, u.seed, u.commitment, u.proof.kind, len(u.proof.copath))
 }
 
-// auditorUpdateFromProto mengubah update protobuf menjadi bentuk verifikasi.
-// Panjang field diperiksa (bean validation referensi: index 32, seed 16,
-// commitment 32) supaya update cacat ditolak sebelum menyentuh state.
 func auditorUpdateFromProto(raw *tpb.AuditorUpdate) (auditorUpdate, error) {
 	var out auditorUpdate
 	if raw == nil {

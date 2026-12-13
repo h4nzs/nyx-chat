@@ -9,8 +9,6 @@ import {
   type SocketRegistry,
 } from '../src/realtime/gateway.js';
 
-// Fake socket: cukup { id, emit spy } — helper registry hanya menyimpan
-// referensi dan mengiterasinya, tidak memanggil API socket.io nyata.
 function makeFakeSocket(id: string) {
   const emitted: Record<string, unknown[]> = {};
   return {
@@ -35,7 +33,6 @@ test('registerSocketInRegistry: dua tab dengan key sama tidak saling menimpa', (
   registerSocketInRegistry(registry, 'u1:d1', tabA);
   registerSocketInRegistry(registry, 'u1:d1', tabB);
 
-  // Kontrak multi-socket: collectTargets harus mengembalikan KEDUA socket.
   const targets = collectTargets(registry, 'u1', 'd1');
   assert.equal(targets.length, 2, 'kedua tab harus ada di registry (tidak ada yang ter-evict)');
   assert.ok(targets.includes(tabA), 'tab A masih terdaftar');
@@ -63,7 +60,6 @@ test('collectTargets: targeting device_id persis menjangkau kedua tab (bukti tid
   for (const sock of targets) {
     (sock as unknown as ReturnType<typeof makeFakeSocket>).emit('message:new', { id: 'm1' });
   }
-  // Kedua tab menerima downstream — tidak ada yang kelaparan.
   assert.equal((tabA as unknown as ReturnType<typeof makeFakeSocket>).emitted['message:new']?.length, 1);
   assert.equal((tabB as unknown as ReturnType<typeof makeFakeSocket>).emitted['message:new']?.length, 1);
 });

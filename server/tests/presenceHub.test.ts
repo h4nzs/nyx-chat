@@ -34,7 +34,6 @@ function fakeRedis(initial: Array<{ tag: string; score: number }> = []) {
         .map(([tag]) => tag);
     },
     zRem: async (_key, tag) => (members.delete(tag) ? 1 : 0),
-    // Range removal mirrors Redis: one call drops the whole expired window.
     zRemRangeByScore: async (_key, min, max) => {
       const low = min === '-inf' ? -Infinity : Number(min);
       const high = max === '+inf' ? Infinity : Number(max);
@@ -89,8 +88,6 @@ test('[audit] a mass expiry publishes at most PRESENCE_MAX_LEAVE_PUBLISHES leave
 
   const state = await touchPresenceWith(redis, 'c1', 'self-tag', 100);
 
-  // Every lease is still removed; only the fan-out is capped, because the
-  // roster travels with the new revision anyway.
   assert.deepEqual(state.online, ['self-tag']);
   assert.equal(members.size, 1);
   const leaves = published.filter((entry) => entry.event.type === 'leave');

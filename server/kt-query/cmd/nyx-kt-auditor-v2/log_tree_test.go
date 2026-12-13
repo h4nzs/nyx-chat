@@ -2,10 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Port test unit `CondensedLogTreeTest` (implementasi auditor referensi Signal)
-// ke Go. Kasus dengan ID negatif tidak diport: tipe `uint64` membuatnya mustahil
-// di Go (di Java itu `long`).
-
 package main
 
 import (
@@ -226,8 +222,8 @@ func TestVerifyLogTreeConsistentState(t *testing.T) {
 		{[]logTreeNode{node(1)}, 2, true},
 		{[]logTreeNode{node(1), node(4)}, 4, true},
 		{[]logTreeNode{node(3), node(9), node(12)}, 12, true},
-		{[]logTreeNode{node(3), node(9)}, 12, false},           // simpul kurang
-		{[]logTreeNode{node(3), node(12), node(9)}, 12, false}, // urutan salah
+		{[]logTreeNode{node(3), node(9)}, 12, false},
+		{[]logTreeNode{node(3), node(12), node(9)}, 12, false},
 	}
 	for index, testCase := range cases {
 		err := verifyLogTreeConsistentState(testCase.nodes, testCase.maxLeafNodeID)

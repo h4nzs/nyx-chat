@@ -2,19 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Command nyx-kt-v2-init menyiapkan pemasangan pertama log Key Transparency v2:
-// direktori, kunci ML-DSA log, kunci auditor, dan config YAML yang dipakai
-// bersama oleh layanan baca, penulis, dan auditor.
-//
-// Kenapa ada: `deploy.yml` sudah mengirim binary + unit, tetapi pemasangan
-// pertama sebelumnya menuntut operator membuat kunci secara manual di VPS.
-// Perintah ini membuat langkah itu idempoten dan bisa dijalankan deploy tanpa
-// menyalin rahasia dari CI. Kunci **selalu lahir di VPS**; tidak ada seed yang
-// melewati jaringan.
-//
-// Perintah ini tidak menyentuh LevelDB dan tidak mengubah config yang sudah ada
-// kecuali `-force` diberikan — log yang sudah berjalan tidak boleh berganti
-// kunci tanda tangan diam-diam (semua bukti lama akan ditolak).
 package main
 
 import (
@@ -70,8 +57,6 @@ type paths struct {
 	auditorName string
 }
 
-// initialize membuat seluruh artefak. Semua penulisan memakai file sementara +
-// rename supaya proses yang mati di tengah tidak meninggalkan config separuh.
 func initialize(opts options) (paths, error) {
 	if strings.TrimSpace(opts.configDir) == "" {
 		return paths{}, errors.New("config-dir kosong")
@@ -98,7 +83,6 @@ func initialize(opts options) (paths, error) {
 		return out, fmt.Errorf("periksa %s: %w", configPath, configErr)
 	}
 
-	// Database butuh direktori induk; config dir memuat kunci privat.
 	for _, dir := range []string{opts.configDir, filepath.Dir(opts.dbFile)} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return out, fmt.Errorf("buat direktori %s: %w", dir, err)
@@ -127,10 +111,9 @@ func initialize(opts options) (paths, error) {
 	}
 	auditorPublic := auditorPrivate.PublicKey().Bytes()
 
-	config := fmt.Sprintf(`# NYX Key Transparency v2 — dibuat oleh nyx-kt-v2-init.
-# Jangan diedit tangan kecuali mengganti kunci dengan prosedur yang terdokumentasi
-# (docs/35 §35.7): mengganti signing-key membuat semua bukti lama tidak dapat
-# diverifikasi klien.
+	config := fmt.Sprintf(`# NYX Key Transparency v2 — written by nyx-kt-v2-init.
+# Do not edit by hand except to change keys with the documented procedure
+# (docs/35 §35.7): changing the signing-key makes every old proof unverifiable.
 api:
   signing-key: %q
   prefix-key: %q

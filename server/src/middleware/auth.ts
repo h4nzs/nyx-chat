@@ -7,7 +7,8 @@ import { isOhttpScopeRequestAllowed, isOhttpScopedPayload } from '../utils/ohttp
 import { evaluateTokenGate, type TokenGateDb } from '../utils/authGate.js'
 
 export async function requireAuth (req: Request, res: Response, next: NextFunction) {
-  const token = req.cookies?.at || // access token from the HttpOnly cookie (normal session)
+  // Normal session: the HttpOnly cookie. Bearer is the fallback for non-browser clients.
+  const token = req.cookies?.at ||
     (req.headers.authorization?.startsWith('Bearer ')
       ? req.headers.authorization.split(' ')[1]
       : null)

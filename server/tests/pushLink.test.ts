@@ -2,12 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.16.2 T3] Token deep link push: opaque, acak, terikat ke
- * (user, subscription), dan hanya bisa ditukar oleh pemiliknya. Nilai token
- * tidak boleh memuat id percakapan.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -46,8 +40,7 @@ test('[T3] token acak, tersimpan dengan TTL, dan bemapping ke percakapan', async
   assert.equal(token.includes('conv-1'), false, 'token tidak memuat id percakapan');
   assert.equal(sets[0]!.options.EX, PUSH_LINK_TTL_SECONDS);
   assert.ok(rows.has(pushLinkKey(token!)));
-  // [audit] The stored value must not carry the raw account id: a Redis
-  // snapshot would then link a person to a conversation.
+  // The stored value must not carry the raw account id.
   const stored = rows.get(pushLinkKey(token!))!;
   assert.equal(stored.includes('user-1'), false, 'no raw userId in Redis');
   assert.equal(JSON.parse(stored).userTag, identityTag('user-1'));

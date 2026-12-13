@@ -8,23 +8,9 @@ import { getSodium } from '../lib/sodium.js'
 import { readCustodySecret, type KeyCustodyProvider } from './keyCustody.js'
 import { safeEqualStrings } from './validate.js'
 
-/**
- * At-rest secrets in one place: a database dump alone must not be enough
- * (docs/28 Tier 0, docs/43 §43.3.3).
- *
- * 1. `pepperedIdentifier()` — HMAC(pepper, value) for values that only need to be
- *    compared (username blind index, IP, device fingerprint). Their input has low
- *    entropy, so an unkeyed hash can be enumerated; the pepper lives in env.
- * 2. `hashCredentialToken()` — SHA-256 of a random client-held token, so the raw
- *    token never persists server-side.
- * 3. `sealAtRest()` — deterministic AEAD for values the server must read back.
- *    One on-disk shape only: `ENC2:<keyId>:<base64url(nonce||ct)>` with AAD
- *    `NYX_AT_REST_ENV_V2:<keyId>`; no prefix-less legacy form.
- *
- * The nonce is deterministic, so same value + same key gives the same ciphertext
- * and a lookup needs no candidate list. Blind-index HMACs are one-way and cannot
- * be rotated server-side (docs/37 §37.4 P6).
- */
+// A database dump alone must not be enough: low-entropy inputs get a peppered HMAC,
+// tokens get a one-way hash, and readable values get deterministic `ENC2:` AEAD.
+// Blind-index HMACs cannot be rotated server-side.
 
 const HEX64_RE = /^[a-f0-9]{64}$/
 

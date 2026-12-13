@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.12 WS-H] Peringatan boot untuk bundle root attestation.
- *
- * Yang diuji di sini adalah bagian yang justru mahal bila salah: bundle yang
- * basi TIDAK menghasilkan error apa pun di runtime — satu-satunya jejaknya
- * adalah peringatan boot dan gauge. Karena itu tanggal `nextUpdate`, sha256 yang
- * tidak cocok, dan root kedaluwarsa diuji sebagai perilaku, bukan diasumsikan.
- *
- * Root fixture (`tests/fixtures/webauthn/root-ca.der`) dipakai apa adanya; tidak
- * ada sertifikat yang dibangkitkan di sini supaya tes tidak butuh `openssl`.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, X509Certificate } from 'node:crypto';
@@ -97,7 +85,6 @@ test('peringatan: nextUpdate MDS sudah lewat', () => {
     const warnings = attestationRootsWarnings(health);
     const warning = warnings.find((w) => w.includes('melewati nextUpdate MDS'));
     assert.ok(warning, `peringatan nextUpdate tidak ada: ${warnings.join(' | ')}`);
-    // Pesan harus menyebut perintah perbaikan, bukan sekadar "basi".
     assert.match(warning, /attestation-roots\.mjs refresh/);
     assert.match(warning, /21 hari lalu/);
   });

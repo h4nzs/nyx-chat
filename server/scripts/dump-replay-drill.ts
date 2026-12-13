@@ -2,25 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 §44.19 K] Dump-replay drill: write through the real API, dump the
- * database, then audit the dump for raw identifiers and cross-conversation
- * links.
- *
- * Why a separate drill: `privacy-dump-audit.ts` seeds rows directly with
- * Prisma, so it proves the at-rest helpers. This drill proves the same property
- * for rows the real write path created: the conversation token, the proof, the
- * send route, the group release path, and the fetch route all run before the
- * dump is taken. If a new column starts storing an identifier, the audit fails.
- *
- * Usage (local DB + running API, never production):
- *   pnpm --filter nyx-server exec tsx scripts/dump-replay-drill.ts
- *   NYX_DRILL_BASE_URL=http://127.0.0.1:4000 ...   # default
- *
- * The drill creates only rows it can name (`runId`), and deletes them in the
- * `finally` block. It never runs `db push` and never touches existing data.
- */
-
 import * as dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -57,6 +38,7 @@ const MESSAGES_PER_CONVERSATION = 3;
 const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
 if (!connectionString) throw new Error('DATABASE_URL / DIRECT_URL is not set.');
 
+// The drill seeds rows and takes a dump, so it refuses anything but a local development DB.
 function assertLocalDatabase(url: string): void {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('Refused: NODE_ENV=production. The drill only touches a development database.');
@@ -66,11 +48,7 @@ function assertLocalDatabase(url: string): void {
   }
 }
 
-/**
- * libpq credentials as environment variables. Passing the URL as an argv entry
- * would expose the password in the process list; `pg_dump` reads these instead.
- * Prisma-only parameters (`?schema=public`) are not forwarded.
- */
+// libpq credentials via env: a URL argument would show the password in the process list.
 function pgEnvFromUrl(raw: string): NodeJS.ProcessEnv {
   const url = new URL(raw);
   const env: NodeJS.ProcessEnv = {
@@ -194,8 +172,6 @@ async function main(): Promise<number> {
           data: {
             userId: await routingIdentity(userId),
             conversationId: conversation.id,
-            // One member holds the token the API call uses; the other only needs
-            // a row so the dump has two sides to compare.
             tokenHash: hashCredentialToken(index === 0 ? conversation.token : randomBytes(32).toString('base64url')),
             tokenEpoch: 0,
             readerTag: conversationScopedTag(conversation.id, userId),
@@ -205,7 +181,6 @@ async function main(): Promise<number> {
       }
     }
 
-    // Write through the real API: token auth, proof, route, relay path.
     for (const conversation of seed.conversations) {
       for (let index = 0; index < MESSAGES_PER_CONVERSATION; index += 1) {
         seed.messageIds.push(await sendMessage(conversation, {
@@ -224,14 +199,14 @@ async function main(): Promise<number> {
       maxBuffer: 256 * 1024 * 1024,
       env: { ...process.env, ...pgEnvFromUrl(connectionString!) },
     });
-    // The dump holds seeded ciphertext and sealed rows: keep it owner-only.
+    // The dump holds seeded ciphertext: keep it owner-only.
     await writeFile(dumpFile, stdout, { encoding: 'utf8', mode: 0o600 });
     console.log(`dump: ${dumpFile} (${stdout.length} bytes)`);
 
     const ctx: DumpAuditContext = { userIds: seed.userIds, messageIds: seed.messageIds };
     const findings = auditDumpComprehensive(stdout, ctx);
 
-    // Positive control: rows must exist in sealed form, or the audit is vacuous.
+    // Positive control: rows must exist in sealed form, or the audit passes vacuously.
     const sections = parseCopySections(stdout);
     const sealedAlice = await sealAtRest(seed.userIds[0]!);
     const membershipValues = columnValues(sections, 'UserHiddenConversation', 'userId');
@@ -243,9 +218,7 @@ async function main(): Promise<number> {
         : 'membership rows are sealed, not raw user ids',
     });
 
-    // `Message.senderId` is only populated on the group path (a conversation
-    // scoped pseudonym); 1:1 token sends store NULL. A dump with no group
-    // message would pass the senderId scoping check vacuously.
+    // senderId is set only on the group path; without a group message the scoping check is vacuous.
     const senderValues = columnValues(sections, 'Message', 'senderId');
     findings.push({
       rule: 'positive-control.group-sender-pseudonym-present',

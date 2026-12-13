@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.16.3] Gerbang bucket temporal.
- *
- * DoD bagian ini bukan "kolom yang saya ingat sudah dipotong", melainkan
- * **enumerasi field**: setiap kolom DateTime pada model yang dipetakan harus
- * dipotong, didaftar sebagai pengecualian beralasan, atau tinggal di model yang
- * waktunya diturunkan di route (`Message`, `Story`). Model/kolom baru yang
- * menambah presisi waktu karenanya membuat tes ini gagal, bukan lolos diam-diam.
- */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -29,7 +20,6 @@ const SCHEMA = readFileSync(
   'utf8',
 );
 
-/** `model X { ... }` → peta nama model → daftar field DateTime. */
 function dateTimeFieldsByModel(schema: string): Map<string, string[]> {
   const result = new Map<string, string[]>();
   for (const match of schema.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)) {
@@ -108,7 +98,6 @@ describe('bucketTemporalArgs', () => {
     };
     assert.deepEqual(args.data.createdAt, bucketed);
     assert.deepEqual(args.data.updatedAt, bucketed);
-    // Field non-waktu tidak boleh tersentuh.
     assert.equal(args.data.usernameHash, 'h');
   });
 
@@ -167,7 +156,6 @@ describe('bucketTemporalArgs', () => {
     assert.deepEqual(args.create.createdAt, bucketed);
     assert.deepEqual(args.create.lastUsedAt, bucketed);
     assert.deepEqual(args.update.revokedAt, bucketed);
-    // `lastUsedAt` ikut disetel ulang pada update (TOUCHED), bukan dibiarkan.
     assert.deepEqual(args.update.lastUsedAt, bucketed);
   });
 

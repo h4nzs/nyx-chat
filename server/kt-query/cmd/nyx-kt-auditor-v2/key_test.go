@@ -2,10 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Pemuatan kunci auditor: berkas seed hex → kunci ML-DSA-65. Salah baca di sini
-// berarti auditor menandatangani dengan kunci yang tidak terdaftar (semua tree
-// head ditolak) atau, lebih buruk, kunci yang tidak sesuai harapan operator.
-
 package main
 
 import (
@@ -85,9 +81,6 @@ func TestLoadAuditorKey(t *testing.T) {
 }
 
 func TestFetchPublicConfigMenolakModeBukanTiga(t *testing.T) {
-	// Endpoint /config diuji dengan server HTTP tiruan: yang penting di sini
-	// adalah penolakan mode, karena menjalankan auditor pada mode 1 membuat
-	// `SetAuditorHead` selalu ditolak layanan (percuma, dan menyesatkan operator).
 	privateKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		t.Fatalf("buat kunci: %v", err)

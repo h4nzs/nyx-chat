@@ -17,30 +17,19 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// fileConfig memuat hanya bagian config kt-server yang dibutuhkan layanan baca.
-// Config yang sama dipakai penulis (`kt-server -config ...`), jadi operator
-// hanya punya satu berkas: kalau kunci log berbeda, pohon tidak akan terbaca dan
-// layanan menolak start (bukannya menyajikan bukti yang tidak bisa diverifikasi).
-//
-// v2 tidak punya `vrf-key`: indeks adalah SHA-256 publik (docs/35 §35.7), jadi
-// field itu tidak lagi dibaca — config v1 yang masih memuatnya tetap dapat
-// dipakai karena YAML mengabaikan field yang tidak dikenal.
 type fileConfig struct {
 	API struct {
-		SigningKey string            `yaml:"signing-key"`
-		PrefixKey  string            `yaml:"prefix-key"`
-		OpeningKey string            `yaml:"opening-key"`
-		Auditors   map[string]string `yaml:"auditors"`
-		// Interval kunci `distinguished` (mis. "1m"). Layanan ini yang
-		// memeliharanya, jadi nilainya dibaca dari config yang sama.
-		Distinguished time.Duration `yaml:"distinguished"`
+		SigningKey    string            `yaml:"signing-key"`
+		PrefixKey     string            `yaml:"prefix-key"`
+		OpeningKey    string            `yaml:"opening-key"`
+		Auditors      map[string]string `yaml:"auditors"`
+		Distinguished time.Duration     `yaml:"distinguished"`
 	} `yaml:"api"`
 	DB struct {
 		File string `yaml:"file"`
 	} `yaml:"db"`
 }
 
-// expandEnv meniru `envstr` upstream: nilai YAML boleh berisi `$VAR`/`${VAR}`.
 func expandEnv(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -63,10 +52,6 @@ func decodeHexKey(value string, size int, name string) ([]byte, error) {
 	return raw, nil
 }
 
-// loadConfig membaca config kt-server dan menurunkan `PrivateConfig` pohon.
-// Aturan mode tetap sama: auditor terkonfigurasi → ThirdPartyAuditing. Bedanya
-// hanya primitif: ML-DSA-65 (seed 32 byte) menggantikan Ed25519, dan kunci
-// auditor adalah encoding ML-DSA-65 (1952 byte), bukan Ed25519 (32 byte).
 func loadConfig(path string) (*transparency.PrivateConfig, *fileConfig, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

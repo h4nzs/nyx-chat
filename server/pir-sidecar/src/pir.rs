@@ -2,21 +2,13 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [docs/42 WP3] Primitive XOR-PIR.
-//!
-//! Satu shard = `S` slot, tiap slot `R` byte. Klien mengirim share berupa
-//! vektor bit `S` bit; server menjawab `⊕ { slot[j] : share[j] = 1 }`. Dua share
-//! yang XOR-nya `e_i` menghasilkan `slot[i]` saat jawabannya di-XOR.
-//!
-//! Urutan bit: **LSB-first dalam tiap byte** (bit `j` = `share[j/8] >> (j%8)`).
-//! Bit di luar `S` diabaikan, jadi klien boleh mengirim byte acak penuh tanpa
-//! membuat query ditolak.
+// Bit order is LSB-first within each byte (bit j = share[j/8] >> (j%8)); bits
+// beyond S are ignored so a client can send full random bytes.
 
 use anyhow::{Result, bail};
 
 pub const SUITE: &str = "xor-pir-v1";
 
-/// Panjang share untuk `slot_count` slot: `ceil(S/8)` byte.
 pub fn share_len(slot_count: usize) -> usize {
     slot_count.div_ceil(8)
 }
@@ -26,7 +18,6 @@ pub fn share_bit(share: &[u8], bit: usize) -> bool {
     share[bit / 8] & (1 << (bit % 8)) != 0
 }
 
-/// Jawab satu share. Panjang share harus sama dengan `share_len(slot_count)`.
 pub fn answer(slots: &[u8], record_bytes: usize, share: &[u8]) -> Result<Vec<u8>> {
     if record_bytes == 0 {
         bail!("PIR: record_bytes harus > 0");
@@ -60,7 +51,6 @@ fn xor_in_place(dst: &mut [u8], src: &[u8]) {
     }
 }
 
-/// `q2 = q1 ⊕ e_i` — dipakai tes dan (nanti) vektor lintas-implementasi.
 pub fn toggle(share: &mut [u8], slot: usize) {
     share[slot / 8] ^= 1 << (slot % 8);
 }
@@ -119,15 +109,11 @@ mod tests {
     fn bits_beyond_slot_count_are_ignored() {
         let records = slots(3, 256);
         let mut share = vec![0xffu8; share_len(3)];
-        // Bit 0..3 saja yang berarti; sisanya harus diabaikan, bukan ditolak.
         share[0] = 0b0000_0001;
         assert_eq!(answer(&records, 256, &share).unwrap(), &records[..256]);
     }
 
-    /// [docs/42 WP8] Fixture yang sama dibaca tes TypeScript
-    /// (`server/tests/pirVectors.test.ts`). Record di sini dibangun ulang dari
-    /// layout v2, bukan dari kode Rust produksi — yang diuji adalah apakah
-    /// urutan bit, XOR, dan padding kedua implementasi benar-benar sama.
+    // The same fixture is read by the TypeScript test; it proves bit order and XOR match.
     #[test]
     fn cross_impl_vectors_match_fixture() {
         use data_encoding::{BASE64URL_NOPAD, HEXLOWER_PERMISSIVE};

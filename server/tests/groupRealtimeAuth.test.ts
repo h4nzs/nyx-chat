@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-31 — F-02] Gate tulis baris SYSTEM lewat jalur realtime.
- *
- * Yang dikunci: penulis harus anggota grup (baris UserHiddenConversation) ATAU
- * pemegang admin capability token (kasus createGroup, saat pembuat belum punya
- * baris keanggotaan). Target notifikasi disaring ke anggota asli.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -30,18 +22,11 @@ interface FakeOptions {
   isGroup?: boolean;
   adminToken?: string;
   members?: string[];
-  /** Epoch grup (default 0). */
   groupEpoch?: number;
-  /** Epoch token anggota (default 0) — dipakai test kick/rotasi (N-03). */
   memberEpoch?: number;
-  /** Expiry token anggota (default 7 hari ke depan). */
   memberExpiresAt?: Date;
 }
 
-/**
- * Fake Prisma minimal. Kolom `userId` di dunia nyata TER-SEAL, jadi fake ini
- * memakai nilai `sealAtRest` yang sama supaya jalur kandidat ikut teruji.
- */
 async function makeDb (opts: FakeOptions): Promise<GroupRealtimeAuthDb> {
   const sealed = new Map<string, string>();
   for (const member of opts.members ?? []) {

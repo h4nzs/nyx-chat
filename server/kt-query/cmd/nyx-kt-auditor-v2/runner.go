@@ -2,22 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Runner auditor: menarik batch update dari layanan log, memverifikasi
-// satu-per-satu secara berurutan, lalu secara berkala menandatangani tree head
-// yang sudah ia verifikasi dan mengirimkannya balik (`SetAuditorHead`).
-//
-// Urutan langkah mengikuti `Auditor.auditKeyTransparencyService` di referensi
-// Java: verifikasi root prefix tree → tambahkan daun pohon log → naikkan
-// penghitung → (kalau jatuh tempo) kirim tree head + simpan state. Perbedaan
-// yang penting: **state hanya disimpan setelah `SetAuditorHead` sukses**, jadi
-// tanda tangan yang tidak sampai ke layanan log tidak pernah membuat auditor
-// "melompat" posisi saat restart.
-//
-// Bila verifikasi gagal, runner berhenti pada update itu: state in-memory tetap
-// konsisten sampai posisi terakhir yang sah, tree head tidak dikirim, dan
-// percobaan berikutnya gagal di titik yang sama (deterministik) sampai layanan
-// log menyajikan riwayat yang bisa diverifikasi. Inilah perilaku "auditor
-// berhenti menandatangani saat menemukan inkonsistensi".
+// State is saved only after SetAuditorHead succeeds, so an unsigned head never advances the auditor.
 
 package main
 
@@ -34,19 +19,14 @@ import (
 	transparency "github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 )
 
-// auditMaxBatchSize = batas upstream `Tree.Audit` (1000) — permintaan dengan
-// limit lebih besar ditolak `InvalidArgument`, jadi runner membatasinya lebih
-// awal dengan pesan yang jelas.
 const auditMaxBatchSize = 1000
 
 type auditorRunner struct {
 	name       string
 	privateKey *mldsa.PrivateKey
-	// config adalah PublicConfig v2 layanan log (mode 3 + kunci ML-DSA-65 log
-	// dan kunci auditor yang terkonfigurasi). Dipakai `transparency.SignNewAuditorHead`.
-	config *transparency.PublicConfig
-	client pb.KeyTransparencyAuditorServiceClient
-	state  stateStore
+	config     *transparency.PublicConfig
+	client     pb.KeyTransparencyAuditorServiceClient
+	state      stateStore
 
 	batchSize         uint64
 	interval          time.Duration
@@ -56,9 +36,6 @@ type auditorRunner struct {
 	now  func() time.Time
 	logf func(format string, args ...any)
 
-	// metrics adalah exporter loopback auditor (docs/30 WS-G, `metrics.go`).
-	// Instance selalu dibangun oleh `newAuditorRunner`; metodenya aman dipanggil
-	// pada receiver nil supaya runner yang disusun langsung di test tetap jalan.
 	metrics *auditorMetrics
 
 	prefix                condensedPrefixTree
@@ -110,18 +87,12 @@ func newAuditorRunner(
 		now:               now,
 		logf:              logf,
 		metrics:           newAuditorMetrics(),
-		// Seperti referensi: jam "tree head terakhir" dimulai dari sekarang, jadi
-		// tanda tangan pertama menunggu irama (atau jumlah update) tercapai.
-		lastHeadSent: now(),
+		lastHeadSent:      now(),
 	}
-	// Umur proses dicatat dari jam yang SAMA dengan `lastHeadSent`: itulah yang
-	// membuat alert "head basi" bisa membedakan proses baru (head pertama memang
-	// masih menunggu irama) dari proses lama yang tidak pernah menandatangani.
 	runner.metrics.markStarted(now())
 	return runner, nil
 }
 
-// loadState memuat state bertanda tangan dan memulihkan pohon auditor.
 func (a *auditorRunner) loadState() error {
 	stored, err := a.state.load()
 	if err != nil {
@@ -145,16 +116,10 @@ func (a *auditorRunner) loadState() error {
 	return nil
 }
 
-// runOnce memproses semua update yang tersedia lalu (bila jatuh tempo) mengirim
-// satu tree head. Mengembalikan jumlah update yang diverifikasi pada putaran ini.
 func (a *auditorRunner) runOnce(ctx context.Context) (int, error) {
 	return a.runOnceWith(ctx, false)
 }
 
-// runOnceForceHead sama dengan runOnce tetapi **selalu** mengirim tepat satu tree
-// head di akhir, tanpa menunggu irama. Dipakai mode `-once` (drill/verifikasi
-// pemasangan): tanpa ini, pengaturan irama 0 akan menandatangani setiap update —
-// yang berarti satu commit state per update ke log untuk audit 10 ribu entri.
 func (a *auditorRunner) runOnceForceHead(ctx context.Context) (int, error) {
 	return a.runOnceWith(ctx, true)
 }
@@ -189,7 +154,6 @@ func (a *auditorRunner) runOnceWith(ctx context.Context, forceHead bool) (int, e
 			break
 		}
 		if len(updates) == 0 {
-			// Layanan menjawab "masih ada" tanpa update: berhenti daripada berputar.
 			return processed, errors.New("layanan log menjawab more=true tanpa satu pun update")
 		}
 	}
@@ -198,15 +162,12 @@ func (a *auditorRunner) runOnceWith(ctx context.Context, forceHead bool) (int, e
 		return processed, a.sendHead(ctx)
 	}
 
-	// Tetap kirim tree head (dan simpan state) saat tidak ada update baru, bila
-	// irama waktu sudah tercapai — sama dengan referensi.
 	if err := a.maybeSendHead(ctx); err != nil {
 		return processed, err
 	}
 	return processed, nil
 }
 
-// applyUpdate memverifikasi satu update dan memasukkannya ke state auditor.
 func (a *auditorRunner) applyUpdate(raw *tpb.AuditorUpdate) error {
 	update, err := auditorUpdateFromProto(raw)
 	if err != nil {
@@ -231,7 +192,6 @@ func (a *auditorRunner) applyUpdate(raw *tpb.AuditorUpdate) error {
 	return nil
 }
 
-// maybeSendHead mengirim tree head bila irama waktu atau jumlah update tercapai.
 func (a *auditorRunner) maybeSendHead(ctx context.Context) error {
 	if a.now().Before(a.lastHeadSent.Add(a.signatureInterval)) && a.updatesSinceHead < a.signaturePageSize {
 		return nil
@@ -239,12 +199,8 @@ func (a *auditorRunner) maybeSendHead(ctx context.Context) error {
 	return a.sendHead(ctx)
 }
 
-// sendHead menandatangani tree head yang sudah diverifikasi dengan kunci auditor
-// (memakai `transparency.SignNewAuditorHead` upstream — bukan penyusunan ulang
-// format tanda tangan sendiri) lalu mengirimnya, dan baru setelah itu menyimpan state.
 func (a *auditorRunner) sendHead(ctx context.Context) error {
 	if a.totalUpdatesProcessed == 0 {
-		// Belum ada satu pun update terverifikasi: tidak ada yang bisa ditandatangani.
 		a.logf("tree head belum bisa dikirim: belum ada update terverifikasi")
 		return nil
 	}
@@ -264,13 +220,9 @@ func (a *auditorRunner) sendHead(ctx context.Context) error {
 		Timestamp: head.Timestamp,
 		Signature: head.Signature,
 	}); err != nil {
-		// Metrik dicatat SEBELUM state disimpan: head yang ditolak layanan log
-		// adalah peristiwa yang harus terlihat (alert NyxKtAuditorHeadRejected),
-		// sedangkan state sengaja tidak berubah (lihat catatan di atas sendHead).
 		a.metrics.recordHeadSent(a.now(), resultError, 0)
 		return fmt.Errorf("SetAuditorHead(treeSize=%d): %w", head.TreeSize, err)
 	}
-	// Head DITERIMA layanan log — inilah angka yang dipakai alert "head basi".
 	a.metrics.recordHeadSent(a.now(), resultOK, head.TreeSize)
 
 	if err := a.state.store(&auditorState{
@@ -288,7 +240,6 @@ func (a *auditorRunner) sendHead(ctx context.Context) error {
 	return nil
 }
 
-// run menjalankan putaran audit terus-menerus sampai konteks dibatalkan.
 func (a *auditorRunner) run(ctx context.Context) error {
 	if err := a.loadState(); err != nil {
 		return err
@@ -304,8 +255,6 @@ func (a *auditorRunner) run(ctx context.Context) error {
 			}
 			result := resultError
 			if errors.Is(err, errInvalidProof) {
-				// Ini peristiwa yang harus terlihat operator: layanan log menyajikan
-				// riwayat yang tidak konsisten dengan yang sudah diverifikasi auditor.
 				result = resultInconsistent
 				a.logf("TIDAK KONSISTEN — tree head tidak dikirim: %v", err)
 			} else {
@@ -313,7 +262,6 @@ func (a *auditorRunner) run(ctx context.Context) error {
 			}
 			a.metrics.recordRound(a.now(), result)
 		} else {
-			// Putaran bersih = pandangan auditor masih konsisten dengan layanan log.
 			a.metrics.recordRound(a.now(), resultOK)
 			if processed > 0 {
 				a.logf("putaran audit selesai: %d update diverifikasi, treeSize=%d", processed, a.totalUpdatesProcessed)
@@ -331,8 +279,6 @@ func (a *auditorRunner) run(ctx context.Context) error {
 	}
 }
 
-// shortHex meringkas nilai 32 byte jadi 12 byte pertama hex — cukup untuk
-// dibandingkan di log tanpa menyalin hash penuh.
 func shortHex(value []byte) string {
 	const limit = 12
 	if len(value) <= limit {

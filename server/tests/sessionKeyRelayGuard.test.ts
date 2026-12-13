@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT PASS 3 — N3-01] Gerbang tulis `SessionKey`.
- *
- * Yang dikunci: baris `SessionKey` adalah bukti keanggotaan di jalur lain, jadi
- * hanya peserta TERBUKTI (baris keanggotaan / receipt bertag, BUKAN SessionKey
- * itu sendiri) yang boleh menulisnya, dan hanya untuk perangkat nyata miliknya
- * atau milik peserta lain yang juga terbukti. Tanpa ini, siapa pun yang punya
- * akun bisa mencetak keanggotaan lalu memakai gate pass 2 (view-once, typing,
- * presence) terhadap percakapan orang lain.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -36,15 +25,10 @@ const CONV = 'conv-1';
 const KEY = 'a'.repeat(44);
 
 interface FakeOpts {
-  /** Anggota menurut baris keanggotaan server (nilai ter-seal). */
   members?: string[];
-  /** User yang sudah punya receipt di percakapan ini. */
   receipts?: string[];
-  /** deviceId → userId pemilik. */
   devices?: Record<string, string>;
-  /** deviceId yang punya baris `SessionKey` bertanda `issuedByServer` (dari pembuatan percakapan). */
   issuedByServerDeviceIds?: string[];
-  /** deviceId yang sudah terdaftar di percakapan (baris `SessionKey` apa pun). */
   enrolledDeviceIds?: string[];
 }
 
@@ -96,7 +80,6 @@ async function makeDb (opts: FakeOpts = {}) {
         const { where } = args;
         if (where.conversationId !== CONV) return [];
         if (where.issuedByServer === true) {
-          // Baris pembuatan percakapan: bukti peserta bootstrap.
           return (opts.issuedByServerDeviceIds ?? [])
             .filter((id) => typeof devices[id] === 'string')
             .map((id) => ({ device: { userId: devices[id]! } }));
@@ -157,7 +140,6 @@ test('N3-01: 1:1 boleh memakai bukti receipt (tanpa baris keanggotaan)', async (
   const { db } = await makeDb({
     receipts: ['u-a', 'u-b'],
     devices: { 'dev-a1': 'u-a', 'dev-b1': 'u-b' },
-    // Perangkat peer sudah terdaftar oleh pembuatan percakapan → ini rotasi.
     enrolledDeviceIds: ['dev-b1'],
   });
 
@@ -194,7 +176,6 @@ test('N3-01: perangkat terdaftar milik non-peserta tetap ditolak (baris warisan)
   const { db } = await makeDb({
     members: ['u-a', 'u-b'],
     devices: { 'dev-a1': 'u-a', 'dev-victim': 'u-victim' },
-    // Baris lama bisa saja ada untuk orang yang bukan peserta; itu bukan izin.
     enrolledDeviceIds: ['dev-victim'],
   });
 
@@ -211,8 +192,6 @@ test('N3-01: perangkat terdaftar milik non-peserta tetap ditolak (baris warisan)
 });
 
 test('N3-01: bukti bootstrap = baris SessionKey yang ditulis server saat pembuatan', async () => {
-  // 1:1 baru: belum ada receipt, belum ada baris keanggotaan — hanya baris
-  // pembuatan (`issuedByServer`) untuk perangkat pemanggil.
   const { db } = await makeDb({
     devices: { 'dev-a1': 'u-a' },
     issuedByServerDeviceIds: ['dev-a1'],
@@ -232,7 +211,6 @@ test('N3-01: bukti bootstrap = baris SessionKey yang ditulis server saat pembuat
 test('N3-01: perangkat pemanggil sendiri tidak butuh baris terdaftar, tapi pemanggil tetap harus terbukti', async () => {
   const { db } = await makeDb({ devices: { 'dev-a1': 'u-a' } });
 
-  // Tanpa bukti peserta apa pun: perangkat sendiri pun tidak cukup.
   const decision = await authorizeSessionKeyRelay(db, {
     conversationId: CONV,
     callerId: 'u-a',
@@ -287,9 +265,6 @@ test('N3-01: payload dibatasi dan divalidasi (cap, base64url, sessionId)', async
   assert.equal(notArray.ok, false);
 });
 
-// ============================================================================
-// N4-01 — validasi `initialSession` pada pembuatan percakapan
-// ============================================================================
 
 test('N4-01: initialSession menolak perangkat milik orang di luar percakapan', async () => {
   const { db } = await makeDb({ devices: { 'dev-a1': 'u-a', 'dev-victim': 'u-victim' } });

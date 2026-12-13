@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 2 — residual 2.2 / 2.3 / 2.4]
- *
- *  2.2 `Message.repliedToId` disimpan TER-SEAL, dibuka saat read; mapper tidak
- *      pernah mengirim nilai ter-seal ke klien.
- *  2.3 `Authenticator.counter` SENGAJA dipertahankan (deteksi kloning WebAuthn) —
- *      keputusan sadar, bukan kelalaian.
- *  2.4 `OneTimePreKey.createdAt` dihapus (tak ada riwayat waktu); urutan pakai
- *      `keyId`; baris dihapus atomik saat dipakai.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,8 +53,6 @@ test('2.2: mapper TIDAK pernah mengirim nilai repliedToId tersimpan ke klien', (
     content: 'x',
     createdAt: '2026-10-08T00:00:00.000Z',
   };
-  // Walau DB berisi nilai ter-seal, mapper mengosongkannya (pemanggil read yang
-  // mengisi ulang setelah unseal) — mencegah kebocoran tag ter-seal.
   assert.equal(toRawServerMessage({ ...base, repliedToId: 'SEALED_VALUE' }).repliedToId, undefined);
 });
 
@@ -90,8 +77,6 @@ test('2.4: prekey pages carry no timestamp column; claims are ordered by startKe
 });
 
 test('2.3: Authenticator.counter SENGAJA dipertahankan (deteksi kloning WebAuthn)', () => {
-  // Keputusan sadar: counter dibutuhkan verifikasi WebAuthn (clone detection).
-  // Test ini mengunci keberadaannya supaya penghapusan tak sengaja tertangkap.
   const auth = modelBody(read('../prisma/schema.prisma'), 'Authenticator');
   assert.match(auth, /counter\s+BigInt/, 'counter tetap ada');
 });

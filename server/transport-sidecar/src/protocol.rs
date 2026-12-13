@@ -2,49 +2,16 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-// ============================================================================
-// [docs/30 WS-G(5)] Protokol transport murni (tanpa I/O) — bisa diuji & di-fuzz
-// ============================================================================
-//
-// Sebelum ini, keputusan "frame ini apa dan boleh diteruskan atau tidak" ditulis
-// empat kali inline di handler WebTransport (bidi, uni, datagram, + balasan
-// HELLO). Akibatnya keputusan penting (CHAFF dibuang, opcode transport-local
-// tidak pernah bocor ke `nyx:upstream:*`, batas 32 KB) tidak bisa diuji tanpa
-// soket WebTransport nyata.
-//
-// Modul ini memindahkannya ke fungsi murni:
-//   - `classify_inbound`  : keputusan dari header saja (dipakai jalur bidi yang
-//                           membaca payload secara streaming),
-//   - `parse_inbound_frame`: keputusan 1:1 untuk buffer utuh (uni & datagram),
-//   - HELLO: parse + negosiasi kapabilitas + bentuk balasan.
-//
-// Kontrak numerik harus sinkron dengan `packages/shared/src/transport.ts`
-// (HELLO = 0x0B, versi protokol 1, CHAFF = 0x00, frame `[opcode][len:u32 BE][payload]`).
-
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// Opcode HELLO (negosiasi kapabilitas) — sinkron dengan klien TS.
+// Wire opcodes; keep in sync with packages/shared/src/transport.ts.
 pub const HELLO_OPCODE: u8 = 0x0B;
-/// Opcode CHAFF (traffic cover) — payload dibuang, TIDAK pernah diteruskan.
 pub const CHAFF_OPCODE: u8 = 0x00;
-/// Opcode HANDSHAKE (dibalas ACK langsung oleh jalur bidi).
 pub const HANDSHAKE_OPCODE: u8 = 0x0A;
-/// Opcode ACK.
 pub const ACK_OPCODE: u8 = 0x06;
-/// Opcode KICK (force-logout perangkat) — sinkron dengan klien TS.
-///
-/// [audit D5] Frame-nya dulu dibangun dua kali inline (target per-device dan
-/// broadcast) di jalur downstream; bentuk frame adalah kontrak wire, jadi ia
-/// harus ada di modul protokol bersama `hello_reply_frame`, bukan disalin.
 pub const KICK_OPCODE: u8 = 0x07;
-/// Penerima user untuk satu frame `nyx:downstream`.
-///
-/// [AUDIT group fan-out] Frame grup membawa `user_ids` (satu publish Redis),
-/// dan sidecar memecahnya ke sesi lokal. `user_id` tetap dipakai untuk frame
-/// lama/1:1; `user_ids` kosong tidak boleh berubah menjadi broadcast ke semua
-/// user. Urutan dipertahankan dan id ganda dibuang supaya satu sesi tidak
-/// menerima frame yang sama dua kali.
+// An empty user_ids list falls back to user_id; it must never become a broadcast.
 pub fn downstream_user_ids(user_id: &str, user_ids: Option<&[String]>) -> Vec<String> {
     let mut ids: Vec<&str> = match user_ids {
         Some(list) => {
@@ -66,28 +33,15 @@ pub fn downstream_user_ids(user_id: &str, user_ids: Option<&[String]>) -> Vec<St
         .collect()
 }
 
-/// Versi protokol transport yang dipahami sidecar ini.
 pub const TRANSPORT_PROTOCOL_VERSION: u32 = 1;
-/// Capabilities the sidecar advertises.
-///
-/// `spqr-ratchet` = deployment-level switch for the v2 ratchet path (SPQR
-/// braid, `docs/33`): the relay only forwards opaque payloads, so the flag
-/// states "v2 frames may pass", not any peer capability (peer proof arrives
-/// in-band in the sealed payload). Removing it from the list is the deployment
-/// kill switch.
-///
-/// `receipt-batches-v1` = the API stores and fetches opaque receipt batches
-/// (`docs/44 A`). It must stay identical to `SERVER_CAPABILITIES` in
-/// `packages/shared/src/transport.ts`; the web parity test (web/src/lib/__tests__/transportCapabilities.test.ts)
-/// fails otherwise.
+// SERVER_CAPABILITIES is the single source for both relays: removing a capability disables the feature.
 pub const SERVER_CAPABILITIES: [&str; 4] =
     ["hello-v1", "spqr-ratchet", "pq-v2", "receipt-batches-v1"];
 pub const HELLO_MAX_CAPS: usize = 32;
 pub const HELLO_MAX_CAP_LENGTH: usize = 64;
 pub const HELLO_MAX_VERSION: u32 = 65535;
-/// `[opcode][len:u32 BE][payload]`.
+// Hard payload cap for bidi and handshake frames.
 pub const FRAME_HEADER_BYTES: usize = 5;
-/// Batas keras payload jalur bidi/handshake (32 KB).
 pub const MAX_BIDI_PAYLOAD_BYTES: usize = 32768;
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -96,7 +50,6 @@ pub struct TransportHello {
     pub caps: Vec<String>,
 }
 
-/// Parse payload HELLO/ACK. `None` = bentuk tidak sah (diperlakukan legacy).
 pub fn parse_transport_hello(raw: &[u8]) -> Option<TransportHello> {
     if raw.is_empty() || raw.len() > 4096 {
         return None;
@@ -119,7 +72,6 @@ pub fn parse_transport_hello(raw: &[u8]) -> Option<TransportHello> {
     Some(parsed)
 }
 
-/// Irisan kapabilitas klien↔server, urut sesuai daftar klien (deterministik).
 pub fn negotiate_capabilities(client: &[String], server: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for cap in client {
@@ -130,11 +82,7 @@ pub fn negotiate_capabilities(client: &[String], server: &[&str]) -> Vec<String>
     out
 }
 
-/// Frame `[opcode][len:u32 BE][payload]` untuk balasan HELLO.
-///
-/// Memakai opcode HELLO (0x0B), BUKAN ACK (0x06): 0x06 dipakai klien untuk
-/// konfirmasi pesan (`resolve pendingAcks`) — mengirim JSON di sana akan
-/// merusak jalur ACK.
+// The reply is a HELLO frame (0x0B), not an ACK: 0x06 is the client's message ACK.
 pub fn hello_reply_frame(payload: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES + payload.len());
     frame.push(HELLO_OPCODE);
@@ -143,11 +91,7 @@ pub fn hello_reply_frame(payload: &[u8]) -> Vec<u8> {
     frame
 }
 
-/// Frame KICK `[0x07][len:u32 BE][payload]`.
-///
-/// Ditulis ke stream uni SEBELUM `close()`, supaya klien menerima alasan
-/// terstruktur (deviceId/reason) — kalau hanya `close`, alur force_logout tidak
-/// pernah jalan di jalur WebTransport.
+// Written to a uni stream before close(); the shape is a client wire contract.
 pub fn kick_frame(payload: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES + payload.len());
     frame.push(KICK_OPCODE);
@@ -156,7 +100,6 @@ pub fn kick_frame(payload: &[u8]) -> Vec<u8> {
     frame
 }
 
-/// Balasan standar: versi server + irisan kapabilitas.
 pub fn hello_reply_payload(client_caps: &[String]) -> Vec<u8> {
     let reply = TransportHello {
         v: TRANSPORT_PROTOCOL_VERSION,
@@ -165,26 +108,15 @@ pub fn hello_reply_payload(client_caps: &[String]) -> Vec<u8> {
     serde_json::to_vec(&reply).unwrap_or_else(|_| b"{\"v\":1,\"caps\":[]}".to_vec())
 }
 
-/// Keputusan dari **header saja** (dipakai jalur bidi yang membaca payload
-/// streaming: keputusan harus diambil sebelum payload masuk).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InboundHeader {
-    /// CHAFF (0x00) — dibuang tanpa diteruskan.
     Chaff,
-    /// Panjang payload melebihi batas → dibuang (pemanggil boleh mencatat log).
     TooLarge,
-    /// HELLO (0x0B) — negosiasi kapabilitas, tidak diteruskan ke Redis/Node.
     Hello,
-    /// Pesan biasa: payload diteruskan ke `nyx:upstream:<opcode>`.
     Message,
 }
 
-/// Klasifikasikan frame dari `(op_code, length)`. `max_payload` = batas keras
-/// panjang payload untuk jalur ini (`usize::MAX` = tanpa batas, mis. uni/datagram
-/// yang panjangnya memang hanya dibatasi ukuran buffer).
-///
-/// Urutan sengaja CHAFF → batas → HELLO/pesan: chaff dibuang paling murah
-/// (tanpa alokasi) dan panjang ekstrem ditolak sebelum payload dibaca.
+// CHAFF is checked first (cheapest), then size, then HELLO.
 pub fn classify_inbound(op_code: u8, length: usize, max_payload: usize) -> InboundHeader {
     if op_code == CHAFF_OPCODE {
         return InboundHeader::Chaff;
@@ -198,25 +130,17 @@ pub fn classify_inbound(op_code: u8, length: usize, max_payload: usize) -> Inbou
     InboundHeader::Message
 }
 
-/// Hasil pembacaan satu frame utuh dari buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InboundFrame<'a> {
-    /// Header belum lengkap (< 5 byte).
     Incomplete,
-    /// CHAFF — jangan diteruskan.
     Chaff,
-    /// Panjang di header melebihi `max_payload`.
     TooLarge,
-    /// Payload belum lengkap (atau panjang tidak masuk akal) di buffer.
     Truncated,
-    /// HELLO — dipakai untuk negosiasi, tidak diteruskan.
     Hello(&'a [u8]),
-    /// Pesan biasa: slice payload milik buffer (tanpa salinan).
     Forward { op_code: u8, payload: &'a [u8] },
 }
 
 impl<'a> InboundFrame<'a> {
-    /// Payload yang boleh diteruskan? (`None` = frame ini tidak diteruskan.)
     pub fn forward_payload(self) -> Option<(u8, &'a [u8])> {
         match self {
             InboundFrame::Forward { op_code, payload } => Some((op_code, payload)),
@@ -225,18 +149,7 @@ impl<'a> InboundFrame<'a> {
     }
 }
 
-/// Baca satu frame dari buffer utuh (uni stream & datagram).
-///
-/// `max_payload` = batas keras payload (`usize::MAX` bila tak ada batas khusus).
-/// Frame dengan panjang berlebih TIDAK pernah dipotong: hasilnya `TooLarge`
-/// atau `Truncated`, jadi pemanggil tidak akan pernah mengirim payload sebagian.
-/// Implementasi **referensi** untuk differential fuzzing (`fuzz.rs`): ditulis
-/// ulang langsung dari spesifikasi (tanpa memanggil `classify_inbound`) supaya
-/// dua implementasi yang berbeda bisa dibandingkan. Dua implementasi yang setuju
-/// atas jutaan input acak jauh lebih meyakinkan daripada satu implementasi yang
-/// diuji dengan contoh buatan tangan.
-///
-/// `None` = frame tidak boleh diteruskan (chaff/HELLO/terpotong/melebihi batas).
+// Second implementation for differential fuzzing; it must not reuse classify_inbound.
 pub fn reference_forward(buf: &[u8], max_payload: usize) -> Option<(u8, Vec<u8>)> {
     if buf.len() < FRAME_HEADER_BYTES {
         return None;
@@ -272,8 +185,7 @@ pub fn parse_inbound_frame(buf: &[u8], max_payload: usize) -> InboundFrame<'_> {
         InboundHeader::Hello | InboundHeader::Message => {}
     }
 
-    // `checked_add` (bukan `+`) supaya panjang u32 maksimum tidak overflow di
-    // target 32-bit: overflow = "tidak akan pernah lengkap" → Truncated.
+    // checked_add: a 32-bit overflow would mean the frame can never complete.
     let end = match FRAME_HEADER_BYTES.checked_add(length) {
         Some(end) => end,
         None => return InboundFrame::Truncated,
@@ -338,7 +250,6 @@ mod tests {
             parse_transport_hello(br#"{"v":1,"caps":[""]}"#).is_none(),
             "cap kosong"
         );
-        // Cap kepanjangan / kebanyakan = tolak (anti-DoS).
         let long_cap = format!(
             r#"{{"v":1,"caps":["{}"]}}"#,
             "a".repeat(HELLO_MAX_CAP_LENGTH + 1)
@@ -355,7 +266,6 @@ mod tests {
             parse_transport_hello(many_payload.as_bytes()).is_none(),
             "caps > batas"
         );
-        // Payload > 4096 byte ditolak lebih dulu (tanpa parse JSON).
         let huge = vec![b' '; 4097];
         assert!(parse_transport_hello(&huge).is_none(), "payload > batas");
     }
@@ -371,19 +281,15 @@ mod tests {
             negotiate_capabilities(&client, &SERVER_CAPABILITIES),
             vec!["hello-v1".to_string()]
         );
-        // Kapabilitas tak dikenal TIDAK pernah masuk hasil.
         assert!(negotiate_capabilities(&client, &SERVER_CAPABILITIES)
             .iter()
             .all(|c| c != "experimental"));
-        // Duplikat tidak menggandakan hasil.
         let dup = vec!["hello-v1".to_string(), "hello-v1".to_string()];
         assert_eq!(negotiate_capabilities(&dup, &SERVER_CAPABILITIES).len(), 1);
     }
 
     #[test]
     fn server_advertises_spqr_ratchet_as_deployment_switch() {
-        // Klien baru yang menawarkan jalur v2 mendapatkannya kembali (irisan),
-        // sementara klien lama (hanya hello-v1) tidak berubah perilakunya.
         let modern = vec!["hello-v1".to_string(), "spqr-ratchet".to_string()];
         assert_eq!(
             negotiate_capabilities(&modern, &SERVER_CAPABILITIES),
@@ -418,8 +324,6 @@ mod tests {
 
     #[test]
     fn kick_frame_shape_is_wire_contract() {
-        // Pembaca di klien (`transportClient`) mengharapkan opcode 0x07 lalu
-        // panjang u32 BE; frame yang salah bentuk berarti force_logout diam.
         let payload = br#"{"reason":"revoked"}"#;
         let frame = kick_frame(payload);
         assert_eq!(frame[0], KICK_OPCODE);
@@ -427,20 +331,15 @@ mod tests {
         assert_eq!(len, payload.len());
         assert_eq!(&frame[FRAME_HEADER_BYTES..], payload.as_slice());
         assert_eq!(FRAME_HEADER_BYTES + payload.len(), frame.len());
-        // Frame KICK tidak boleh diteruskan sebagai frame masuk (parser inbound
-        // menganggapnya pesan biasa milik kanal upstream) — yang dijaga di sini
-        // hanya bentuknya, bukan klasifikasi arah.
         assert_eq!(kick_frame(&[]).len(), FRAME_HEADER_BYTES);
     }
 
     #[test]
     fn classify_orders_chaff_before_size_and_hello() {
-        // CHAFF menang walau panjangnya ekstrem (dibuang paling murah).
         assert_eq!(
             classify_inbound(CHAFF_OPCODE, usize::MAX, 4096),
             InboundHeader::Chaff
         );
-        // Panjang ekstrem & bukan chaff → TooLarge (bukan Hello).
         assert_eq!(
             classify_inbound(HELLO_OPCODE, 4097, 4096),
             InboundHeader::TooLarge
@@ -453,7 +352,6 @@ mod tests {
             classify_inbound(HANDSHAKE_OPCODE, 0, 4096),
             InboundHeader::Message
         );
-        // Tanpa batas (uni/datagram): panjang u32 maksimum pun bukan TooLarge.
         assert_eq!(
             classify_inbound(0x11, u32::MAX as usize, usize::MAX),
             InboundHeader::Message
@@ -474,7 +372,6 @@ mod tests {
             parse_inbound_frame(&[CHAFF_OPCODE, 0, 0, 0, 0], usize::MAX),
             InboundFrame::Chaff
         );
-        // CHAFF walau payload belum lengkap → tetap Chaff (dibuang).
         assert_eq!(
             parse_inbound_frame(&[CHAFF_OPCODE, 0, 0, 1, 0], usize::MAX),
             InboundFrame::Chaff
@@ -498,12 +395,10 @@ mod tests {
             parse_inbound_frame(&frame(HELLO_OPCODE, b"{}"), usize::MAX),
             InboundFrame::Hello(b"{}")
         );
-        // Panjang header u32 maksimum tanpa payload → Truncated (tidak overflow/panic).
         assert_eq!(
             parse_inbound_frame(&[0x11, 0xff, 0xff, 0xff, 0xff], usize::MAX),
             InboundFrame::Truncated
         );
-        // Payload kosong tetap frame yang sah.
         assert_eq!(
             parse_inbound_frame(&frame(ACK_OPCODE, b""), usize::MAX),
             InboundFrame::Forward {

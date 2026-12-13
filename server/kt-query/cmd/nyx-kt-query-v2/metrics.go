@@ -2,35 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// [docs/30 WS-G(7)] Metrik proses **log** Key Transparency (`nyx-kt-query`).
-//
-// Sampai berkas ini ada, `nyx-kt-query` — satu-satunya proses yang memegang
-// riwayat kunci seluruh pengguna — tidak punya `/metrics` sama sekali. Yang
-// terlihat hanya auditor (proses lain) dan sisi server NYX, dan keduanya
-// **tidak** melihat hal-hal berikut:
-//
-//   - tulisan log yang GAGAL di dalam proses ini (sisi server hanya tahu
-//     kegagalan yang ia lihat di gRPC: `nyx_kt_writes_total{result="error"}`),
-//   - snapshot lokal yang berhenti dibuat (pemulihan log bergantung padanya,
-//     docs/10 §10.13),
-//   - kunci `distinguished` yang berhenti berputar — anchor satu-satunya bagi
-//     klien yang belum mengenal kontak mana pun (docs/34 §34.5),
-//   - laju baca per operasi (`/search`, `/distinguished`, `/monitor`).
-//
-// Aturan label mengikuti `server/src/utils/metrics.ts` dan auditor
-// (`cmd/nyx-kt-auditor/metrics.go`), tetapi ditegakkan dengan bentuk yang lebih
-// murah di sini: metrik WAJIB dideklarasikan lebih dulu, dan SETIAP nilai label
-// divalidasi terhadap tabel `allowedLabelValues` — nilai di luar tabel ditolak
-// dan dihitung di `nyx_kt_query_metrics_rejected_total`. Jadi menaruh
-// userId/IP/base64 ke metrik bukan cuma "tidak dilakukan", melainkan tidak bisa.
-//
-// Endpoint ini **bukan** pengganti liveness: `up{job="nyx-kt-query"}` sudah
-// menutupi proses yang mati. Yang diukur di sini adalah proses yang hidup tetapi
-// berhenti membuat kemajuan.
-//
-// Tanpa dependency baru: eksposisi teks Prometheus 0.0.4 ditulis di sini (modul
-// ini ter-vendor penuh dan tidak menambah library demi satu endpoint teks).
-
 package main
 
 import (
@@ -46,74 +17,44 @@ import (
 	"time"
 )
 
-// ============================================================================
-// Deklarasi metrik (docs/30 WS-G(7)). Semua nama label = enum pendek.
-//
-// Bentuk penulisannya sengaja `= defineCounter("nyx_…",` pada SATU baris:
-// `scripts/drill-alerts.sh` (lapis 3) membaca deklarasi dari berkas ini untuk
-// memastikan setiap metrik yang dirujuk `ops/prometheus/alerts.yml` benar-benar
-// ada. Nama yang pindah ke baris berikutnya akan terbaca sebagai "tidak
-// dideklarasikan" — dan aturan yang merujuk metrik tak dikenal tidak pernah
-// menyala tanpa mengeluarkan error apa pun.
-// ============================================================================
-
 var (
-	// Tulisan log: `ok` (entri baru masuk), `duplicate` (update yang sama diulang
-	// — idempoten, bukan kegagalan), `invalid` (permintaan klien salah, mis.
-	// consistency kosong), `error` (pohon/basis data gagal: kegagalan nyata).
 	metricWritesTotal = defineCounter("nyx_kt_query_writes_total",
 		"Penulisan entri log KT di proses log, per hasil",
 		"result",
 	)
 
-	// Operasi baca per hasil. `not_found` dipisah dari `invalid`: \"search key
-	// belum ada di log\" adalah jawaban sah (klien harus bisa membedakannya dari
-	// layanan mati, docs/34 §34.6), sedangkan `invalid`/`error` tidak.
 	metricReadsTotal = defineCounter("nyx_kt_query_reads_total",
 		"Operasi baca log KT, per operasi dan hasil",
 		"op", "result",
 	)
 
-	// Snapshot lokal: `ok` = arsip tersimpan DAN terverifikasi, `error` = langkah
-	// mana pun gagal (salinan, verifikasi tree head/root, arsip).
 	metricSnapshotTotal = defineCounter("nyx_kt_query_snapshot_total",
 		"Percobaan snapshot lokal basis data log KT, per hasil",
 		"result",
 	)
 
-	// Ukuran pohon menurut proses log itu sendiri (bukan auditor).
 	metricTreeSize = defineGauge("nyx_kt_query_tree_size",
 		"Ukuran pohon log KT menurut proses log (jumlah update)",
 	)
 
-	// Unix timestamp snapshot lokal terakhir yang berhasil Diverifikasi.
-	// Hanya lahir setelah snapshot pertama sukses → alert memakai
-	// `absent_over_time` (lihat ops/prometheus/alerts.yml).
 	metricSnapshotLastTimestamp = defineGauge("nyx_kt_query_snapshot_last_timestamp_seconds",
 		"Unix timestamp snapshot lokal terakhir yang tersimpan dan terverifikasi (tidak ada sebelum snapshot pertama)",
 	)
 
-	// Unix timestamp nilai kunci `distinguished` yang tersimpan. Dibaca dari log
-	// saat start (jadi tidak hilang saat restart) dan diperbarui setiap putaran
-	// `runDistinguished`: seri ini basi bila loop itu berhenti berputar.
 	metricDistinguishedTimestamp = defineGauge("nyx_kt_query_distinguished_timestamp_seconds",
 		"Unix timestamp kunci distinguished yang tersimpan di log (anchor klien tanpa kontak)",
 	)
 
-	// Umur proses log. Dipakai alert \"proses berulang kali restart\" untuk
-	// membedakan restart cepat dari proses yang memang baru hidup.
 	metricUptimeSeconds = defineGauge("nyx_kt_query_uptime_seconds",
 		"Umur proses log KT dalam detik (sejak proses start)",
 	)
 
-	// Penjaga privasi: label di luar enum yang dideklarasikan. Harus SELALU 0.
 	metricMetricsRejected = defineCounter("nyx_kt_query_metrics_rejected_total",
 		"Percobaan mencatat metrik log KT dengan label tidak sah (indikasi kebocoran identitas ke metrik)",
 		"reason",
 	)
 )
 
-// queryMetricDefs adalah urutan deklarasi (urutan render eksposisi).
 var queryMetricDefs = []metricDef{
 	metricWritesTotal,
 	metricReadsTotal,
@@ -125,11 +66,6 @@ var queryMetricDefs = []metricDef{
 	metricMetricsRejected,
 }
 
-// Nilai label yang sah — satu-satunya pintu masuk nilai ke time series.
-//
-// "result" dipakai beberapa metrik dengan himpunan hasil yang berbeda (tulis log
-// vs baca vs snapshot), jadi tabel ini gabungannya; setiap metrik tetap hanya
-// memakai subset yang masuk akal (dijaga oleh nama fungsi pemanggilnya).
 var allowedLabelValues = map[string]map[string]bool{
 	"result": {
 		"ok":        true,
@@ -154,36 +90,26 @@ var allowedLabelValues = map[string]map[string]bool{
 	},
 }
 
-// Hasil tulis log (nilai label `result` pada `nyx_kt_query_writes_total`).
 const (
 	writeResultOK        = "ok"
 	writeResultDuplicate = "duplicate"
 	writeResultInvalid   = "invalid"
-	// writeResultCancelled = konteks gRPC batal/deadline lewat SEBELUM menulis:
-	// bukan kegagalan pohon, jadi tidak boleh menaikkan `error` (yang berarti
-	// basis data/pohon bermasalah).
 	writeResultCancelled = "cancelled"
 	writeResultError     = "error"
 )
 
-// Hasil snapshot lokal (nilai label `result` pada `nyx_kt_query_snapshot_total`).
 const (
 	snapshotResultOK    = "ok"
 	snapshotResultError = "error"
 )
 
-// Hasil baca (nilai label `result` pada `nyx_kt_query_reads_total`).
 const (
-	readResultOK = "ok"
-	// readErrorNotFound = \"tidak ada di log\" — jawaban sah, bukan kegagalan.
+	readResultOK      = "ok"
 	readErrorNotFound = "not_found"
-	// readErrorInvalid = permintaan klien salah (400/405).
-	readErrorInvalid = "invalid"
-	// readErrorError = kegagalan layanan (5xx).
-	readErrorError = "error"
+	readErrorInvalid  = "invalid"
+	readErrorError    = "error"
 )
 
-// Operasi baca (nilai label `op`).
 const (
 	readOpSearch        = "search"
 	readOpDistinguished = "distinguished"
@@ -193,16 +119,11 @@ const (
 	readOpHealth        = "health"
 )
 
-// Alasan penolakan label — enum pendek.
 const (
 	rejectUnknownLabelValue = "unknown_label_value"
 	rejectUnknownMetric     = "unknown_metric"
 	rejectWrongKind         = "wrong_kind"
 )
-
-// ============================================================================
-// Jenis metrik + deklarasi
-// ============================================================================
 
 type metricKind string
 
@@ -238,16 +159,10 @@ func defineGauge(name, help string, labels ...string) metricDef {
 	return defineMetric(name, gaugeKind, help, labels...)
 }
 
-// ============================================================================
-// Nilai
-// ============================================================================
-
 type queryMetricsState struct {
 	started time.Time
 
-	mu sync.Mutex
-	// series: nama metrik → kunci label → nilai. Kunci label dibangun dari label
-	// yang sudah tervalidasi, jadi deret waktu tidak bisa lahir dari nilai runtime.
+	mu     sync.Mutex
 	series map[string]map[string]float64
 }
 
@@ -255,10 +170,6 @@ func newQueryMetrics() *queryMetricsState {
 	state := &queryMetricsState{started: time.Now(), series: map[string]map[string]float64{}}
 	for _, def := range queryMetricDefs {
 		state.series[def.name] = map[string]float64{}
-		// Semua kombinasi label yang sah lahir dengan nilai 0. Dashboard harus
-		// menampilkan 0 — bukan "No data" — untuk hasil yang belum pernah terjadi
-		// (mis. `result="error"`); pola yang sama dipakai sidecar WebTransport.
-		// Kardinalitasnya kecil karena setiap nilai label adalah enum.
 		for _, values := range labelCombinations(def.labels) {
 			state.series[def.name][seriesKey(values)] = 0
 		}
@@ -266,8 +177,6 @@ func newQueryMetrics() *queryMetricsState {
 	return state
 }
 
-// labelCombinations menghasilkan seluruh kombinasi nilai label yang sah untuk
-// satu metrik (urut sesuai deklarasi label).
 func labelCombinations(labels []string) [][]string {
 	acc := [][]string{{}}
 	for _, label := range labels {
@@ -284,16 +193,12 @@ func labelCombinations(labels []string) [][]string {
 	return acc
 }
 
-// queryMetrics adalah instans tunggal per proses (dipakai penulis, pembaca,
-// snapshotter, dan exporter).
 var queryMetrics = newQueryMetrics()
 
 func seriesKey(values []string) string {
 	return strings.Join(values, "\x00")
 }
 
-// add menambah (counter) atau menulis (gauge) nilai satu metrik. Nilai label
-// divalidasi terhadap `allowedLabelValues`; pelanggaran DITOLAK dan dihitung.
 func (m *queryMetricsState) add(def metricDef, delta float64, values ...string) {
 	if len(values) != len(def.labels) {
 		m.reject(rejectUnknownLabelValue)
@@ -333,8 +238,6 @@ func (m *queryMetricsState) rejectLocked(reason string) {
 	m.series[metricMetricsRejected.name][seriesKey([]string{reason})]++
 }
 
-// --- Pembungkus per peristiwa (dipakai pemanggil; tanpa nilai label bebas) ---
-
 func (m *queryMetricsState) write(result string) {
 	m.add(metricWritesTotal, 1, result)
 }
@@ -364,8 +267,6 @@ func (m *queryMetricsState) setDistinguishedTimestamp(at time.Time) {
 	m.add(metricDistinguishedTimestamp, float64(at.Unix()))
 }
 
-// render menghasilkan eksposisi teks Prometheus 0.0.4 (deterministik: seri
-// diurutkan, supaya test bisa membandingkan keluaran).
 func (m *queryMetricsState) render() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -401,14 +302,8 @@ func (m *queryMetricsState) render() string {
 	return out.String()
 }
 
-// ============================================================================
-// Listener loopback
-// ============================================================================
-
-// errMetricsAddrNotLoopback menandai alamat metrik yang bukan loopback.
 var errMetricsAddrNotLoopback = errors.New("alamat metrik harus loopback (127.0.0.1 / ::1)")
 
-// isLoopbackHost menerima "localhost", "::1", dan seluruh 127.0.0.0/8.
 func isLoopbackHost(host string) bool {
 	if host == "localhost" || host == "::1" {
 		return true
@@ -417,14 +312,6 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// startQueryMetrics menjalankan exporter di alamat loopback. Nilai kosong atau
-// "0" mematikan exporter (log tetap berjalan — hanya visibilitas yang hilang,
-// dan itu pilihan sadar operator).
-//
-// Host non-loopback DITOLAK, bukan diperingatkan: metrik ini memetakan
-// infrastruktur (ukuran log, irama snapshot, laju baca), dan satu alamat salah
-// tulis cukup untuk membocorkannya ke jaringan — pola yang sama dengan
-// `server/src/utils/metricsEndpoint.ts` dan auditor KT.
 func startQueryMetrics(ctx context.Context, addr string, metrics *queryMetricsState, logf func(string, ...any)) (net.Addr, error) {
 	if addr == "" || addr == "0" {
 		logf("metrik: dimatikan (alamat %q)", addr)
@@ -469,8 +356,6 @@ func startQueryMetrics(ctx context.Context, addr string, metrics *queryMetricsSt
 		}
 	}()
 
-	// Berhenti bersama proses log: port dilepas rapi supaya restart tidak
-	// bertabrakan dengan socket lama.
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

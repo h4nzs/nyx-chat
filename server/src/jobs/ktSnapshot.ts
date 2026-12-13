@@ -1,12 +1,8 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-/**
- * Uploads verified KT archives to R2 (30-day retention). Credentials stay in the
- * server process; an archive on the same VPS is not a backup. The job never
- * throws (a cron must not die on one failed upload) and reports `disabled`
- * without KT_SNAPSHOT_DIR instead of failing silently.
- */
+// Credentials stay in the server process; an archive on the same VPS is not a backup.
+// Never throws: one failed upload must not kill the cron.
 import cron from 'node-cron';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -89,7 +85,7 @@ export function expiredKtSnapshotKeys(
   const expired: string[] = [];
   for (const object of objects) {
     const stamp = object.lastModified?.getTime() ?? timestampFromKey(object.key);
-    if (stamp === null) continue; // tidak diketahui → jangan dihapus
+    if (stamp === null) continue; // unknown timestamp: never delete
     if (stamp < cutoff) expired.push(object.key);
   }
   return expired;
@@ -166,7 +162,6 @@ export async function uploadLatestKtSnapshot(deps: KtSnapshotDeps = {}): Promise
       outcome.uploaded = key;
       incCounter(KT_SNAPSHOT_UPLOAD, { result: 'ok' });
       log('[KtSnapshot] arsip diunggah', { key, treeSize: manifest.treeSize, bytes: body.byteLength });
-      // Objek baru harus ikut dipertimbangkan retensi berikutnya.
       remote = [...remote, { key, lastModified: now() }];
     }
 

@@ -2,12 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT push SSRF] Endpoint push harus tetap berada di host provider publik.
- * Tanpa pemeriksaan ini `webpush.sendNotification()` menjadi proxy HTTPS yang
- * bisa diarahkan ke host internal atau host milik penyerang.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 2 — B4] Bucket metadata temporal.
- *
- * Aturan:
- *   1. Bucket = floor deterministik (nilai sama selalu memetakan ke bucket sama).
- *   2. `deviceActivityBucket` = kelipatan 15 menit; `dayBucket` = tengah malam UTC.
- *   3. Skema: User tidak lagi punya `lastActiveAt` presisi (kini `lastActiveDay`).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,7 +31,6 @@ test('B4: truncateToBucket — floor deterministik', () => {
   const t = new Date('2026-10-08T12:34:56.789Z');
   const b = truncateToBucket(t, 60_000);
   assert.equal(b.toISOString(), '2026-10-08T12:34:00.000Z');
-  // Deterministik: dua waktu dalam bucket sama → nilai identik.
   assert.equal(
     truncateToBucket(new Date('2026-10-08T12:34:01.000Z'), 60_000).getTime(),
     truncateToBucket(new Date('2026-10-08T12:34:59.999Z'), 60_000).getTime()
@@ -52,7 +42,6 @@ test('B4: deviceActivityBucket — kelipatan 15 menit & tidak lebih presisi', ()
   const b = deviceActivityBucket(t);
   assert.equal(b.getTime() % DEVICE_ACTIVITY_BUCKET_MS, 0, 'kelipatan bucket');
   assert.equal(b.toISOString(), '2026-10-08T12:30:00.000Z');
-  // Tidak boleh membocorkan lebih dari bucket (≤15 menit dari aslinya).
   assert.ok(t.getTime() - b.getTime() < DEVICE_ACTIVITY_BUCKET_MS);
 });
 
@@ -70,9 +59,6 @@ test('B4 skema: User punya lastActiveDay (bucket harian), bukan lastActiveAt pre
 });
 
 test('B4 wiring: sweepers & auth memakai kolom/utility bucket', () => {
-  // Kebijakan pembersihan hidup di `jobs/cleanup.ts` (dipisah dari cron supaya
-  // jalur manual `/api/admin/cleanup` menjalankan kode yang sama) — jadi kolom
-  // bucket dicek di modul kebijakan, dan cron hanya dicek sebagai pemanggilnya.
   const cleanup = readFileSync(path.join(here, '../src/jobs/cleanup.ts'), 'utf8');
   assert.match(cleanup, /lastActiveDay/, 'dead man\'s switch memakai bucket harian');
   assert.doesNotMatch(cleanup, /lastActiveAt/, 'tidak lagi menyentuh kolom presisi');
@@ -91,8 +77,6 @@ test('B3: messageTimeBucket — kelipatan 15 menit & expiresAt turunan konsisten
   const b = messageTimeBucket(t);
   assert.equal(b.getTime() % MESSAGE_TIME_BUCKET_MS, 0);
   assert.equal(b.toISOString(), '2026-10-08T12:45:00.000Z');
-  // expiresAt diturunkan dari waktu kasar yang SAMA → expiresAt − TTL = createdAt
-  // kasar (presisi asli tidak bocor).
   const ttlMs = 14 * 24 * 60 * 60 * 1000;
   const expiresAt = new Date(b.getTime() + ttlMs);
   assert.equal(expiresAt.getTime() - ttlMs, b.getTime());
@@ -107,8 +91,6 @@ test('B5 skema: SEMUA id NON-time-ordered (uuid, tak ada cuid tersisa)', () => {
   const schema = readSchema();
   const message = modelBody(schema, 'Message');
   assert.match(message, /id\s+String\s+@id\s+@default\(uuid\(\)\)/, 'Message.id uuid');
-  // Model yang diminta tuntas: User/Conversation/Device + seluruh model lain.
-  // Model dengan PK ber-default (Authenticator punya PK eksplisit).
   for (const model of ['User', 'Conversation', 'Device', 'ReceiptBatch', 'SessionKey', 'RefreshToken', 'PushSubscription', 'PreKeyPage', 'UserHiddenConversation', 'BlockedUser']) {
     assert.match(modelBody(schema, model), /@default\(uuid\(\)\)/, `${model}.id uuid`);
   }

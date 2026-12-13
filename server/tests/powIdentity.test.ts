@@ -43,9 +43,6 @@ test('semua identitas kosong → null (route melempar 400)', () => {
   assert.equal(resolvePowIdentity({ userId: '', instId: [], fingerprint: [], ip: '' }), null)
 })
 
-// ============================================================================
-// [docs/30 §30.12 WS-H] Key counter Redis = HMAC pepper, BUKAN hash tanpa kunci.
-// ============================================================================
 
 test('powRateKey: HMAC pepper (IP berentropi rendah tidak bisa dienumerasi)', () => {
   const ipIdentity = { prefix: 'pow:ip', primaryId: '203.0.113.7' } as const
@@ -54,15 +51,10 @@ test('powRateKey: HMAC pepper (IP berentropi rendah tidak bisa dienumerasi)', ()
   assert.equal(key, pepperedIdentifier('pow:ip:203.0.113.7'))
   assert.match(key, /^[a-f0-9]{64}$/)
   assert.ok(!key.includes('203.0.113.7'), 'alamat klien tidak boleh ada di key')
-  // Bentuk lama: blake2b TANPA kunci dipotong 16 hex → ruang IPv4 (2^32) bisa
-  // dienumerasi dari snapshot Redis dan dicocokkan dengan hash-nya.
   assert.doesNotMatch(key, /^[a-f0-9]{16}$/, 'bukan pemotongan hash tanpa kunci')
 
-  // Deterministik → counter tetap idempoten; identitas berbeda → key berbeda.
   assert.equal(powRateKey(ipIdentity), key)
   assert.notEqual(powRateKey({ prefix: 'pow:ip', primaryId: '203.0.113.8' }), key)
-  // Domain-separated: prefix ikut masuk HMAC, jadi identitas sama dengan prefix
-  // berbeda tidak pernah bertabrakan counter.
   assert.notEqual(powRateKey({ prefix: 'pow:inst', primaryId: '203.0.113.7' }), key)
 })
 

@@ -1,4 +1,3 @@
-// Test ketahanan Redis — tanpa Redis/Postgres nyata (konvensi repo: fake client).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -9,20 +8,19 @@ import {
   type EvalLikeClient,
   type PublishLikeClient,
 } from '../src/utils/redisResilience.js';
-// [docs/28 Tier 1.5 / D14] key rate-limit memakai tag identitas, bukan userId asli.
 import { identityTag } from '../src/utils/redisIdentity.js';
 
 describe('checkRateLimit (fail-open saat Redis bermasalah)', () => {
   test('mengizinkan ketika hitungan <= limit', async () => {
     let n = 0;
     const client: EvalLikeClient = {
-      eval: async () => ++n, // 1, 2, 3, ...
+      eval: async () => ++n,
     };
     const check = createCheckRateLimit(client);
-    assert.equal(await check('u1', 'chat_message', 3, 60), true);  // 1
-    assert.equal(await check('u1', 'chat_message', 3, 60), true);  // 2
-    assert.equal(await check('u1', 'chat_message', 3, 60), true);  // 3
-    assert.equal(await check('u1', 'chat_message', 3, 60), false); // 4 > 3
+    assert.equal(await check('u1', 'chat_message', 3, 60), true);
+    assert.equal(await check('u1', 'chat_message', 3, 60), true);
+    assert.equal(await check('u1', 'chat_message', 3, 60), true);
+    assert.equal(await check('u1', 'chat_message', 3, 60), false);
   });
 
   test('Redis down (eval melempar) → FAIL-OPEN, tidak melempar', async () => {
@@ -48,8 +46,6 @@ describe('checkRateLimit (fail-open saat Redis bermasalah)', () => {
     };
     await createCheckRateLimit(client)('u4', 'presence_update', 30, 45);
     assert.ok(captured);
-    // [docs/28 Tier 1.5 / D14] sufiks key adalah HMAC(pepper, 'redis:v1:u4'),
-    // BUKAN userId asli — dump Redis tidak bisa memetakan key ke user.
     assert.deepEqual(captured!.keys, [`rate_limit:socket:${identityTag('u4')}:presence_update`]);
     assert.ok(
       !captured!.keys[0]!.includes('u4'),
@@ -61,7 +57,6 @@ describe('checkRateLimit (fail-open saat Redis bermasalah)', () => {
   test('skrip Lua TETAP pola atomic INCR+EXPIRE (regresi AGENTS)', () => {
     assert.match(RATE_LIMIT_LUA, /redis\.call\('INCR'/);
     assert.match(RATE_LIMIT_LUA, /redis\.call\('EXPIRE'/);
-    // EXPIRE harus berada di dalam `if current == 1` — bukan setelahnya.
     const expirePos = RATE_LIMIT_LUA.indexOf("redis.call('EXPIRE'");
     const incrIf = RATE_LIMIT_LUA.indexOf("if current == 1 then");
     const endifPos = RATE_LIMIT_LUA.indexOf('end', incrIf);

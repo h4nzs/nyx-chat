@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 H] View-once open is token-only.
- *
- * The account socket event was removed; these tests drive the real Express
- * route with a fake Prisma/Redis boundary. They lock the properties the socket
- * tests used to cover: a 1:1 open deletes the row, a group open survives until
- * every recorded recipient opened, and a member who was not a relay target
- * cannot consume somebody else's message.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -182,8 +172,7 @@ test('token open: a member who was not a relay target gets 403 and no delete', a
 });
 
 test('token open: a group message fails closed when the recipient set is gone', async () => {
-  // A Redis flush or TTL loss must not turn "addressed to someone else" into
-  // "any member may open it".
+  // A Redis flush must not turn "addressed to someone else" into an open.
   await withRoute({ isGroup: true, recipientsPresent: false }, async (request, deletes) => {
     const response = await request({ messageId: MESSAGE_ID });
     assert.equal(response.status, 403);

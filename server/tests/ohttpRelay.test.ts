@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.4 P7] Relay OHTTP proses terpisah — kontrak keamanan.
- *
- * Yang diuji (bukan sekadar "bisa meneruskan"):
- *  1. byte amplop diteruskan apa adanya beserta content-type yang benar;
- *  2. **tidak ada header klien** yang ikut ke gateway (cookie/authorization/
- *     x-forwarded-for/user-agent), karena itulah yang membuat relay berguna;
- *  3. target non-loopback ditolak saat start (bukan open proxy);
- *  4. body kosong = 400, upstream mati/timeout = 502 tanpa detail internal;
- *  5. status & body gateway dikembalikan apa adanya.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -75,7 +63,6 @@ test('relay: meneruskan byte amplop apa adanya + TIDAK meneruskan header klien',
           method: 'POST',
           headers: {
             'content-type': 'application/octet-stream',
-            // Semua header berikut HARUS hilang di gateway.
             cookie: 'at=rahasia; rt=rahasia',
             authorization: 'Bearer token-palsu',
             'x-forwarded-for': '203.0.113.99',
@@ -96,9 +83,6 @@ test('relay: meneruskan byte amplop apa adanya + TIDAK meneruskan header klien',
         for (const forbidden of ['cookie', 'authorization', 'x-forwarded-for']) {
           assert.equal(seen.headers[forbidden], undefined, `header ${forbidden} tidak boleh diteruskan`);
         }
-        // `fetch` Node menambahkan user-agent miliknya sendiri (`node`); yang
-        // penting UA KLIEN tidak ikut. Meng-assert `undefined` di sini akan
-        // menguji runtime, bukan relay.
         assert.notEqual(seen.headers['user-agent'], 'nyx-test-agent', 'UA klien tidak diteruskan');
       });
     }
@@ -135,7 +119,6 @@ test('relay: body kosong ditolak sebelum menyentuh gateway', async () => {
 });
 
 test('relay: upstream gagal = 502 tanpa membocorkan detail internal', async () => {
-  // Port yang tidak ada listener-nya: fetch gagal (bukan timeout, cepat).
   await withRelay('http://127.0.0.1:1', async (relayUrl) => {
     const response = await fetch(`${relayUrl}/relay`, { method: 'POST', body: Buffer.from([1, 2, 3]) });
     assert.equal(response.status, 502);
@@ -170,19 +153,15 @@ test('relay: target non-loopback ditolak saat start (bukan open proxy)', () => {
 });
 
 test('relay: host Docker dipercaya hanya bila disebut eksplisit', () => {
-  // Default: nama service container TIDAK otomatis dipercaya.
   assert.throws(() => assertLoopbackGateway('http://server:4000/api/ohttp/gateway'), /harus loopback/);
 
   assert.equal(
     assertLoopbackGateway('http://server:4000/api/ohttp/gateway', ['server']).hostname,
     'server'
   );
-  // Daftar tepercaya tidak menjadi wildcard: host lain tetap ditolak.
   assert.throws(
     () => assertLoopbackGateway('http://evil.internal:4000/gw', ['server']),
     /harus loopback/
   );
-  // Pencocokan nama tidak peka huruf besar/kecil, dan entri kosong diabaikan.
-  // `URL` menormalkan hostname ke huruf kecil; pencocokan juga case-insensitive.
   assert.equal(assertLoopbackGateway('http://SERVER:4000/gw', ['  ', 'Server']).hostname, 'server');
 });

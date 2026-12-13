@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [audit F-07] Kunci job cron: satu pemegang, TTL selalu ada, pelepasan
- * compare-and-delete, dan fail-closed saat Redis tidak bisa dihubungi.
- *
- * Fake Redis di sini **hanya** mengenal `SET key value { NX, EX }` dan
- * `EVAL` compare-and-delete — bentuk posisional (`'EX', ttl, 'NX'`) gagal di
- * sini, sama seperti di server nyata.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runWithJobLock, type JobLockRedis } from '../src/utils/jobLock.js';
@@ -46,8 +38,6 @@ test('job lock: worker pertama menjalankan, worker kedua dilewati', async () => 
   const first = await runWithJobLock('message-sweeper', 120, async () => { runs += 1; }, { redis, log: () => {} });
   assert.equal(first, 'ran');
 
-  // Pemegang kedua mencoba SELAGI kunci masih ada (job pertama belum selesai):
-  // simulasikan dengan kunci yang dipegang token lain.
   const held = fakeRedis();
   await held.redis.set('job:message-sweeper', 'token-lain', { NX: true, EX: 120 });
   const second = await runWithJobLock('message-sweeper', 120, async () => { runs += 1; }, { redis: held.redis, log: () => {} });
@@ -69,7 +59,6 @@ test('job lock: pelepasan tidak menghapus kunci milik worker lain', async () => 
   const { redis, store } = fakeRedis();
   store.set('job:kt-snapshot', 'token-worker-lain');
 
-  // Kunci dipegang worker lain → job ini tidak jalan dan tidak menyentuh kuncinya.
   const outcome = await runWithJobLock('kt-snapshot', 3600, async () => {
     assert.fail('job tidak boleh berjalan tanpa kunci');
   }, { redis });

@@ -12,33 +12,23 @@ import (
 	"sync"
 	"time"
 
+	"github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 	"github.com/signalapp/keytransparency/cmd/kt-server/pb"
 	commonerrors "github.com/signalapp/keytransparency/common-errors"
 	"github.com/signalapp/keytransparency/db"
 	tr "github.com/signalapp/keytransparency/tree"
-	"github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 	tpb "github.com/signalapp/keytransparency/tree/transparency/pb"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// updateService menyajikan test-update service upstream agar penulis log NYX
-// yang sudah ada (`server/src/utils/keyTransparency.ts` → `KT_SERVER_URL`,
-// protobuf `transparency.UpdateRequest` di atas gRPC h2c) **tidak berubah**.
-//
-// Semua penulisan diserialkan satu mutex: pohon KT memasukkan entri ke struktur
-// prefix/log yang tidak aman untuk penulisan paralel, dan upstream juga
-// menyerialkannya (lewat satu goroutine `updater`). Skala NYX (registrasi +
-// pemulihan + satu entri distinguished per menit) jauh di bawah kapasitas itu.
 type updateService struct {
 	pb.UnimplementedKeyTransparencyTestServiceServer
 
 	cfg   *transparency.PrivateConfig
 	store db.TransparencyStore
-	// mu dibagi dengan `auditorService` (lihat audit.go): `SetAuditorHead` juga
-	// menulis state pohon, jadi keduanya harus antre di kunci yang sama.
-	mu *sync.Mutex
+	mu    *sync.Mutex
 }
 
 func (s *updateService) Update(ctx context.Context, req *tpb.UpdateRequest) (*tpb.UpdateResponse, error) {
@@ -66,8 +56,6 @@ func (s *updateService) Update(ctx context.Context, req *tpb.UpdateRequest) (*tp
 
 	response, err := tree.UpdateSimple(req)
 	if err != nil {
-		// Upstream menjawab `(nil, nil)` untuk update duplikat: penulis yang
-		// mengulang entri (mis. setelah restart) harus idempoten, bukan error.
 		if errors.Is(err, tr.ErrDuplicateUpdate) {
 			queryMetrics.write(writeResultDuplicate)
 			return nil, nil
@@ -82,26 +70,17 @@ func (s *updateService) Update(ctx context.Context, req *tpb.UpdateRequest) (*tp
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
-	// Ukuran pohon setelah tulisan sukses — dibaca dari head, bukan dari respons:
-	// respons hanya dibuat bila klien memintanya (`ReturnUpdateResponse`).
 	queryMetrics.write(writeResultOK)
 	if head := tree.GetTransparencyTreeHead(); head != nil {
 		queryMetrics.setTreeSize(head.TreeSize)
 	}
 
-	// Sama seperti upstream: respons bukti hanya dibuat bila diminta.
 	if !req.ReturnUpdateResponse {
 		return nil, nil
 	}
 	return response, nil
 }
 
-// ---------------------------------------------------------------------------
-// Kunci `distinguished`
-// ---------------------------------------------------------------------------
-
-// distinguishedTimestamp membaca timestamp tersimpan (nilai kunci
-// `distinguished` adalah string Unix detik — lihat upstream `distinguished.go`).
 func (s *updateService) distinguishedTimestamp() (time.Time, bool) {
 	tree, err := transparency.NewTree(s.cfg, s.store)
 	if err != nil {
@@ -112,7 +91,6 @@ func (s *updateService) distinguishedTimestamp() (time.Time, bool) {
 		Consistency: &tpb.Consistency{},
 	})
 	if err != nil {
-		// ErrNotFound/ErrEmptyTree = belum ada kunci distinguished.
 		return time.Time{}, false
 	}
 	seconds, err := strconv.ParseInt(string(response.Value.Value), 10, 64)
@@ -122,15 +100,6 @@ func (s *updateService) distinguishedTimestamp() (time.Time, bool) {
 	return time.Unix(seconds, 0), true
 }
 
-// updateDistinguished menulis ulang kunci `distinguished` dengan waktu sekarang.
-//
-// Nilai yang ditulis juga dipublikasikan ke
-// `nyx_kt_query_distinguished_timestamp_seconds`. Ini bukan hiasan: kalau gauge
-// itu hanya di-set sekali saat start, alert "anchor basi" akan menyala PALSU
-// setelah setiap restart (seri lama tertinggal di jendela evaluasi) sekaligus
-// tetap buta terhadap loop yang benar-benar berhenti — kelas kesalahan yang sama
-// dengan yang sudah pernah terjadi di sisi TS (lihat aturan NyxKtSnapshot-
-// NotUploaded di ops/prometheus/alerts.yml).
 func (s *updateService) updateDistinguished(ctx context.Context) error {
 	now := time.Now()
 	_, err := s.Update(ctx, &tpb.UpdateRequest{
@@ -141,15 +110,10 @@ func (s *updateService) updateDistinguished(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Duplikat juga sampai di sini (`Update` mengembalikan nil untuk
-	// `ErrDuplicateUpdate`): nilainya memang sudah tersimpan, jadi seri ini tetap
-	// jujur tentang apa yang ada di log.
 	queryMetrics.setDistinguishedTimestamp(now)
 	return nil
 }
 
-// nextDistinguishedDelay meniru `distinguished()` upstream: kalau belum ada
-// nilai, tulis segera; kalau sudah ada, tunggu sampai interval berikutnya.
 func (s *updateService) nextDistinguishedDelay(interval time.Duration) time.Duration {
 	timestamp, ok := s.distinguishedTimestamp()
 	if !ok {
@@ -162,9 +126,6 @@ func (s *updateService) nextDistinguishedDelay(interval time.Duration) time.Dura
 	return interval - elapsed
 }
 
-// runDistinguished menjaga kunci distinguished tetap segar. Kunci ini penting
-// untuk keamanan, bukan sekadar operasional: ia satu-satunya anchor yang bisa
-// dipakai klien sebelum mengenal kontak mana pun (docs/34 §34.5).
 func (s *updateService) runDistinguished(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		log.Printf("[kt-query-v2] kunci distinguished nonaktif (interval %s)", interval)

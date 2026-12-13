@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT PASS 6 — N6-02] Id guest Burner harus cukup entropi.
- *
- * `guest_<8 hex>` = 32 bit. Id itu adalah `sub` JWT sekaligus kunci routing
- * relay, dan guest tidak punya baris User/Device sehingga tidak ada uniqueness
- * check di DB. Tabrakan = dua guest berbagi kanal relay (isi tetap E2EE,
- * metadata tidak). Tes ini menjaga agar potongan 8 karakter tidak kembali.
- */
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

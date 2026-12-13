@@ -2,30 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.12 WS-H] Generator fixture attestation perangkat keras untuk test.
- *
- * Kenapa fixture, bukan authentikator: attestation TPM/packed dengan `x5c` hanya
- * bisa dibangkitkan oleh perangkat keras sungguhan (TPM/SE/Titan), dan itu tidak
- * ada di CI. Yang **bisa** dibangkitkan di sini adalah bagian yang menentukan
- * keputusan keamanan — sertifikat X.509 sungguhan (rantai root→leaf, EKU AIK TPM
- * `2.23.133.8.3`, `basicConstraints`, masa berlaku) dan tanda tangan ECDSA
- * sungguhan atas `authenticatorData || clientDataHash`. Test kemudian menandatangani
- * respons registrasi WebAuthn `packed` yang **asli secara format** dengan kunci
- * leaf ini, dan `@simplewebauthn/server` memverifikasinya seperti perangkat nyata.
- *
- * Yang **tidak** dibuktikan fixture ini (tetap residual jujur, `docs/30` §30.20):
- * kunci privat benar-benar berada di dalam silikon, dan rantai benar-benar
- * berakhir di root FIDO/TPM yang di-pin produksi (di sini root-nya root uji yang
- * dibuat skrip ini, dan fingerprint-nya dipakai test untuk jalur "root dipin").
- *
- * Kunci di direktori fixture adalah **kunci uji** — jelas terpisah dari kunci
- * produksi dan tidak berguna di luar test.
- *
- * Pemakaian (butuh `openssl` di PATH):
- *   pnpm --filter nyx-server exec tsx scripts/webauthn-attestation-fixtures.ts
- */
-
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -33,26 +9,18 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const OUT_DIR = resolve(process.cwd(), 'tests/fixtures/webauthn');
-/** EKU AIK TPM (`id-tcg-kp-AIKCertificate`). */
+// id-tcg-kp-AIKCertificate.
 const TPM_AIK_EKU_OID = '2.23.133.8.3';
 
 const openssl = (args: string[], cwd: string): void => {
   execFileSync('openssl', args, { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
 };
 
-
 interface CertSpec {
   name: string;
   cn: string;
-  /** EKU tambahan; kosong = tidak ada EKU sama sekali. */
   eku?: string;
-  /** Sertifikat ini CA (untuk root) atau leaf. */
   ca?: boolean;
-  /**
-   * OU sertifikat. Attestation `packed` **wajib** ber-OU `Authenticator
-   * Attestation` (spec FIDO): tanpa itu `@simplewebauthn/server` menolak sebelum
-   * sempat memeriksa tanda tangan — jadi fixture tanpa OU bukan fixture packed.
-   */
   ou?: string;
 }
 
@@ -62,9 +30,7 @@ function makeCert(cwd: string, spec: CertSpec, issuer?: { cert: string; key: str
   const crtPath = `${spec.name}.crt`;
   const derPath = `${spec.name}.der`;
 
-  // Bentuk subject yang dituntut spec FIDO untuk attestation `packed`/`full`:
-  // `OU=Authenticator Attestation`, `O` dan `CN` tidak kosong, dan `C` dua huruf
-  // (ISO 3166). Tanpa salah satunya, pustaka menolak sebelum memeriksa tanda tangan.
+  // FIDO packed requires OU=Authenticator Attestation, a non-empty O/CN and a two-letter C, or the library rejects before checking the signature.
   const subject = spec.ou
     ? `/C=US/O=NYX Test Only/OU=${spec.ou}/CN=${spec.cn}`
     : `/C=US/O=NYX Test Only/CN=${spec.cn}`;
@@ -75,15 +41,13 @@ function makeCert(cwd: string, spec: CertSpec, issuer?: { cert: string; key: str
   const extensions = [`basicConstraints=critical,CA:${spec.ca ? 'TRUE' : 'FALSE'}`];
   extensions.push(spec.ca ? 'keyUsage=critical,keyCertSign,cRLSign' : 'keyUsage=critical,digitalSignature');
   if (spec.eku) extensions.push(`extendedKeyUsage=${spec.eku}`);
-  // SAN dirName adalah bentuk yang dipakai attestation TPM (nama AIK); menambahkannya
-  // membuat fixture lebih mirip sertifikat nyata, bukan hanya struktur minimal.
+  // SAN dirName matches how a real TPM AIK certificate looks.
   extensions.push('subjectAltName=dirName:dir_sect', '[dir_sect]', `CN=${spec.cn}`);
   const extPath = `${spec.name}.ext`;
   writeFileSync(join(cwd, extPath), `${extensions.join('\n')}\n`);
 
+  // openssl req -x509 does not accept -extfile; the root gets its extensions via -addext.
   if (!issuer) {
-    // `openssl req -x509` tidak menerima `-extfile`; ekstensi root diberi lewat
-    // `-addext` (root tidak butuh SAN).
     openssl(
       [
         'req', '-new', '-x509', '-key', keyPath, '-out', crtPath, '-days', '3650',
@@ -106,12 +70,10 @@ function makeCert(cwd: string, spec: CertSpec, issuer?: { cert: string; key: str
 function main(): void {
   const work = mkdtempSync(join(tmpdir(), 'nyx-attest-fixtures-'));
   try {
-    // Root CA uji (meniru root TPM/FIDO yang di-pin operator).
     const root = makeCert(work, { name: 'root-ca', cn: 'NYX Test Attestation Root', ca: true });
     const issuer = { cert: join(work, root.der.replace(/\.der$/, '.crt')), key: join(work, root.key) };
 
-    // Intermediate CA: rantai perangkat nyata (Android/YubiKey/Apple/TPM) sering
-    // dikirim sebagai leaf + intermediate, dengan root TIDAK ikut di `x5c`.
+    // Real device chains often ship leaf + intermediate only, without the root in x5c.
     const intermediate = makeCert(
       work,
       { name: 'intermediate-ca', cn: 'NYX Test Attestation Intermediate', ca: true },
@@ -122,22 +84,21 @@ function main(): void {
       key: join(work, intermediate.key),
     };
 
-    // Leaf ber-EKU AIK TPM: bentuk yang dipakai attestation `tpm` (dan `packed` TPM).
     makeCert(
       work,
+      // TPM AIK leaf: the shape a `tpm` (and packed TPM) attestation uses.
       { name: 'leaf-aik', cn: 'NYX Test AIK', ou: 'Authenticator Attestation', eku: TPM_AIK_EKU_OID },
       issuer
     );
 
-    // Leaf yang ditandatangani intermediate — dipakai test jalur 3 tingkat.
     makeCert(
       work,
       { name: 'leaf-chained', cn: 'NYX Test Chained Leaf', ou: 'Authenticator Attestation', eku: TPM_AIK_EKU_OID },
       intermediateIssuer
     );
-    // Leaf tanpa EKU: dipakai test negatif "fmt tpm tanpa EKU AIK".
     makeCert(
       work,
+      // No EKU: negative case for "fmt tpm without an AIK EKU".
       { name: 'leaf-plain', cn: 'NYX Test Plain', ou: 'Authenticator Attestation' },
       issuer
     );
@@ -146,12 +107,12 @@ function main(): void {
     for (const name of ['root-ca', 'intermediate-ca', 'leaf-aik', 'leaf-plain', 'leaf-chained']) {
       writeFileSync(join(OUT_DIR, `${name}.der`), readFileSync(join(work, `${name}.der`)));
     }
+    // These private keys are test-only and useless outside the tests.
     writeFileSync(join(OUT_DIR, 'leaf-aik.key.pem'), readFileSync(join(work, 'leaf-aik.key')));
     writeFileSync(join(OUT_DIR, 'leaf-plain.key.pem'), readFileSync(join(work, 'leaf-plain.key')));
     writeFileSync(join(OUT_DIR, 'leaf-chained.key.pem'), readFileSync(join(work, 'leaf-chained.key')));
 
-    // Fingerprint dihitung Node (API yang sama dengan verifikasi di produksi),
-    // bukan dari keluaran teks openssl.
+    // Fingerprint from Node, the same API production verification uses.
     const fingerprint = new X509Certificate(readFileSync(join(OUT_DIR, 'root-ca.der'))).fingerprint256;
     writeFileSync(
       join(OUT_DIR, 'README.md'),

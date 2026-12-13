@@ -2,23 +2,11 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Diagnostik read-only (tanpa menulis apa pun): ambil SATU kredensial WebAuthn
- * dari DB, lalu jalankan `generateRegistrationOptions` dengan bentuk
- * `excludeCredentials` yang dipakai rute `/api/auth/webauthn/register/options`.
- *
- * Dipakai untuk memastikan bug 2026-10-18 (`TypeError: input.replace is not a
- * function` → 500) benar-benar hilang pada data NYATA, bukan hanya pada vektor
- * uji. Kembaran "sebelum" (Buffer) ikut dijalankan sebagai pembanding.
- *
- *   npx tsx scripts/webauthn-exclude-check.ts
- *
- * Exit 0 = bentuk baru lolos dan bentuk lama gagal (sesuai harapan).
- */
 import { prisma } from '../src/lib/prisma.js';
 import { generateRegistrationOptions } from '@simplewebauthn/server';
 import { parseCredentialTransports, toBase64UrlCredentialId } from '../src/utils/webauthnCredentials.js';
 
+// Read-only check of the 2026-10-18 bug (TypeError: input.replace is not a function → 500) on real rows.
 const credentials = await prisma.authenticator.findMany({
   select: { credentialID: true, transports: true },
   take: 3,
@@ -38,7 +26,7 @@ for (const row of credentials) {
 
   if (!id) continue;
 
-  // Jalur BARU (yang dipakai rute sekarang).
+  // The shape the register/options route uses now.
   const options = await generateRegistrationOptions({
     rpName: 'NYX',
     rpID: 'localhost',
@@ -54,7 +42,7 @@ for (const row of credentials) {
   });
   console.log(`BARU  → exclude=${options.excludeCredentials?.length} id utuh=${options.excludeCredentials?.[0]?.id === id}`);
 
-  // Jalur LAMA (Buffer) — harus melempar TypeError; kalau tidak, asumsi kita salah.
+  // The old Buffer shape must still throw, or the root-cause assumption is wrong.
   let oldFailed = false;
   try {
     await generateRegistrationOptions({

@@ -2,19 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Verifikasi port auditor terhadap **vektor uji resmi Signal**
-// (`testdata/katie_test_vectors.pb`, lihat testdata/README.md):
-//
-//   - `should_succeed`: 10 update berurutan harus diterima, dan root hash pohon
-//     log setelah **setiap** update harus sama dengan yang diharapkan vektor;
-//   - `should_fail`: lima rangkaian update yang harus ditolak (proof pertama bukan
-//     newTree, newTree untuk pohon tidak kosong, differentKey/sameKey tidak cocok
-//     dengan root lama, sameKey untuk update palsu);
-// Bagian `signature` vektor resmi **tidak** dipakai: vektor itu menandatangani
-// format tree head v1 (Ed25519 + VRF). Untuk v2, test terakhir menyusun ulang
-// byte TBS v2 (ML-DSA-65, tanpa VRF) dan mengikatnya ke
-// `transparency.SignNewAuditorHead` — fungsi yang benar-benar dipakai runner.
-
 package main
 
 import (
@@ -55,10 +42,6 @@ type protoField struct {
 	isVarint bool
 }
 
-// walkFields menelusuri field protobuf secara dangkal. Vektor uji hanya berisi
-// field panjang-tetap dan varint, jadi tidak perlu mesin protobuf penuh — tapi
-// pesan `kt.AuditorUpdate` di dalamnya tetap diurai protobuf asli
-// supaya test tidak "menafsirkan" bentuk bukti dengan caranya sendiri.
 func walkFields(t *testing.T, raw []byte, visit func(field protoField)) {
 	t.Helper()
 	for len(raw) > 0 {
@@ -261,9 +244,6 @@ func TestV2TreeHeadSignature(t *testing.T) {
 		t.Fatalf("panjang tanda tangan = %d, ingin %d", len(head.Signature), transparency.MLDSA65SignatureSize)
 	}
 
-	// TBS v2: u16 cipher suite, u8 mode, kunci log, kunci auditor, tree size,
-	// timestamp, root. Disusun di test (bukan memanggil Marshal) supaya layout
-	// yang disepakati terkunci di sini.
 	buffer := &bytes.Buffer{}
 	_ = binary.Write(buffer, binary.BigEndian, transparency.CiphersuiteV2)
 	buffer.Write([]byte{byte(transparency.ThirdPartyAuditing)})
@@ -284,7 +264,6 @@ func TestV2TreeHeadSignature(t *testing.T) {
 		t.Fatalf("tanda tangan auditor tidak bisa diverifikasi: %v", err)
 	}
 
-	// Root yang diubah harus menolak tanda tangan yang sama.
 	tampered := append([]byte(nil), raw...)
 	tampered[len(tampered)-1] ^= 0xff
 	if err := mldsa.Verify(auditorKey.PublicKey(), tampered, head.Signature, &mldsa.Options{Context: transparency.AuditorContext}); err == nil {

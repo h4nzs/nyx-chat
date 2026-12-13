@@ -17,7 +17,7 @@ import { signPirManifest, type PirSigningKey } from './manifest.js';
 import { pirRecordBody, type PirRecordSource } from './snapshot.js';
 
 export const PIR_SLOT_TARGET_DEFAULT = 4096;
-/** Beban maksimum per shard; cuckoo 3-pilihan aman di bawah 0.5. */
+// 3-choice cuckoo stays safe below 0.5 load.
 const MAX_LOAD = 0.5;
 const MAX_KICKS_FACTOR = 64;
 

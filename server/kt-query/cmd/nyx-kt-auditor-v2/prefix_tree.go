@@ -2,20 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Port Go dari `org.signal.keytransparency.audit.CondensedPrefixTree` di
-// `signalapp/key-transparency-auditor` (AGPL-3.0, Copyright 2024 Signal
-// Messenger, LLC).
-//
-// Inilah bagian yang membuat auditor "pihak ketiga" benar-benar memverifikasi:
-// setiap update membawa bukti (`newTree`/`differentKey`/`sameKey`) yang harus
-// membangun kembali **root hash prefix tree lama** yang disimpan auditor. Kalau
-// layanan log mencoba mengubah riwayat (mengganti nilai, menyisipkan, atau
-// memindahkan entri), root lama tidak akan cocok dan update ditolak.
-//
-// Prefix tree adalah Merkle tree biner 256 level yang ditelusuri memakai
-// commitment index (keluaran VRF 256 bit). Berbeda dengan pohon log, di sini
-// **root = level 0 dan daun = level 256**. Auditor hanya menyimpan root hash-nya;
-// sisanya dihitung dari bukti + `standInHashSeed` (cabang yang belum "dijelajahi").
+// Ported from signalapp/key-transparency-auditor (AGPL-3.0, Copyright 2024 Signal Messenger, LLC).
 
 package main
 
@@ -37,12 +24,9 @@ const (
 )
 
 type condensedPrefixTree struct {
-	// rootHash nil = auditor belum pernah melihat update (pohon kosong).
 	rootHash []byte
 }
 
-// apply memverifikasi root hash awal update terhadap state auditor, lalu
-// menyimpan root hash baru.
 func (t *condensedPrefixTree) apply(update auditorUpdate, numLogEntries uint64) error {
 	if err := t.verifyStartingRootHash(update, numLogEntries); err != nil {
 		return err
@@ -62,8 +46,6 @@ func (t *condensedPrefixTree) apply(update auditorUpdate, numLogEntries uint64) 
 	return nil
 }
 
-// verifyStartingRootHash memeriksa bahwa update berangkat dari root hash yang
-// sama dengan yang dipegang auditor.
 func (t *condensedPrefixTree) verifyStartingRootHash(update auditorUpdate, numLogEntries uint64) error {
 	if update.proof.kind == proofNewTree {
 		if numLogEntries != 0 || len(t.rootHash) != 0 {
@@ -76,15 +58,12 @@ func (t *condensedPrefixTree) verifyStartingRootHash(update auditorUpdate, numLo
 		if numLogEntries == 0 {
 			return invalidProof("proof pertama harus bertipe newTree")
 		}
-		// Tidak seharusnya terjadi: hanya NewTree yang boleh diproses tanpa root.
 		return invalidProof("tidak ada root hash tersimpan untuk proof ini")
 	}
 
 	var rootHashFromProof []byte
 	switch update.proof.kind {
 	case proofDifferentKey:
-		// Seed lama menghitung stand-in hash di ujung copath, lalu kita naik ke root
-		// dari level nilai copath terakhir. Seed lama hanya dipakai di sini.
 		startingHash, err := calculateStandInHash(update.proof.oldSeed, len(update.proof.copath))
 		if err != nil {
 			return err
@@ -116,8 +95,6 @@ func (t *condensedPrefixTree) verifyStartingRootHash(update auditorUpdate, numLo
 	return nil
 }
 
-// calculateNewRootHashForRealUpdate menghitung root hash prefix tree setelah
-// update nyata: hash daun baru digabung dengan copath/stand-in hash sampai root.
 func calculateNewRootHashForRealUpdate(update auditorUpdate, numLogEntries uint64) ([]byte, error) {
 	var leafHash []byte
 	var copath [][]byte
@@ -143,8 +120,6 @@ func calculateNewRootHashForRealUpdate(update auditorUpdate, numLogEntries uint6
 	return calculateRootHash(leafHash, update.seed, update.commitmentIndex, copath, prefixLeafLevel)
 }
 
-// calculateNewRootHashForFakeUpdate menghitung root hash prefix tree setelah
-// update palsu: nilai barunya adalah stand-in hash (bukan daun berisi data).
 func calculateNewRootHashForFakeUpdate(update auditorUpdate) ([]byte, error) {
 	var standInHash []byte
 	var copath [][]byte
@@ -168,10 +143,6 @@ func calculateNewRootHashForFakeUpdate(update auditorUpdate) ([]byte, error) {
 	return calculateRootHash(standInHash, update.seed, update.commitmentIndex, copath, len(copath))
 }
 
-// calculateRootHash menaiki prefix tree dari `startingHash` (level
-// `startingLevel`) sampai level 0. Sibling di luar copath dihitung sebagai
-// stand-in hash dari `seed` — begitulah bagian pohon yang belum dijelajahi
-// direpresentasikan tanpa menyimpan seluruh pohon.
 func calculateRootHash(startingHash, seed, commitmentIndex []byte, copath [][]byte, startingLevel int) ([]byte, error) {
 	if len(startingHash) != 32 {
 		return nil, errors.New("starting hash harus 32 byte")
@@ -194,7 +165,6 @@ func calculateRootHash(startingHash, seed, commitmentIndex []byte, copath [][]by
 	hash := startingHash
 	var err error
 	for level := startingLevel; level > prefixRootLevel; level-- {
-		// Di bagian "padat" pakai nilai copath; di bagian kosong hitung stand-in.
 		var siblingHash []byte
 		if level <= len(copath) {
 			siblingHash = copath[level-1]
@@ -219,8 +189,6 @@ func calculateRootHash(startingHash, seed, commitmentIndex []byte, copath [][]by
 	return hash, nil
 }
 
-// isCommitmentBitSet melaporkan apakah bit pada `level` (1-based, big-endian)
-// bernilai 1.
 func isCommitmentBitSet(commitmentIndex []byte, level int) bool {
 	bitIndex := level - 1
 	nthByte := commitmentIndex[bitIndex/8]
@@ -228,8 +196,6 @@ func isCommitmentBitSet(commitmentIndex []byte, level int) bool {
 	return ((nthByte >> rightShift) & 1) == 1
 }
 
-// calculatePrefixLeafHash menghitung hash daun prefix tree:
-// SHA256(0x00 || commitmentIndex || BE32(updateCount) || BE64(logTreePosition)).
 func calculatePrefixLeafHash(commitmentIndex []byte, updateCount int32, logTreePosition uint64) ([]byte, error) {
 	if len(commitmentIndex) != 32 {
 		return nil, errors.New("commitment index harus 32 byte")
@@ -249,7 +215,6 @@ func calculatePrefixLeafHash(commitmentIndex []byte, updateCount int32, logTreeP
 	return digest.Sum(nil), nil
 }
 
-// calculatePrefixParentHash menghitung hash simpul dalam: SHA256(0x01 || left || right).
 func calculatePrefixParentHash(left, right []byte) ([]byte, error) {
 	if len(left) != 32 || len(right) != 32 {
 		return nil, errors.New("hash anak harus 32 byte")
@@ -261,8 +226,6 @@ func calculatePrefixParentHash(left, right []byte) ([]byte, error) {
 	return digest.Sum(nil), nil
 }
 
-// calculateStandInHash menghitung hash stand-in untuk level tertentu:
-// SHA256(0x02 || seed || byte(level-1)).
 func calculateStandInHash(seed []byte, level int) ([]byte, error) {
 	if len(seed) != 16 {
 		return nil, errors.New("seed harus 16 byte")
@@ -274,16 +237,11 @@ func calculateStandInHash(seed []byte, level int) ([]byte, error) {
 	digest := sha256.New()
 	digest.Write([]byte{prefixStandInNodeDomainIndicator})
 	digest.Write(seed)
-	// level-1 karena kita tidak pernah menghitung stand-in untuk level 0 (root),
-	// dan nilainya harus muat dalam satu byte.
 	digest.Write([]byte{byte(level - 1)})
 	return digest.Sum(nil), nil
 }
 
-// validateUpdateShape memeriksa panjang field update seperti bean validation di
-// referensi Java (@Size 32/16/32). Tanpa ini, layanan log yang rusak/jahat bisa
-// membuat auditor membandingkan hash dengan panjang salah dan "lolos" tanpa
-// verifikasi yang berarti.
+// Length checks must run first: a broken log must not pass a comparison with the wrong length.
 func validateUpdateShape(update auditorUpdate) error {
 	if len(update.commitmentIndex) != 32 {
 		return fmt.Errorf("index update harus 32 byte, dapat %d", len(update.commitmentIndex))

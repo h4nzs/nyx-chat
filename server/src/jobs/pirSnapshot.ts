@@ -134,8 +134,7 @@ export function startPirSnapshotRefresher(
   }
 
   const dirtyCron = pirDirtyRefreshCron(env);
-  // `running` guards this process only; the Redis job lock inside
-  // runWithJobLock guards the N pm2 workers, so one refresh runs at a time.
+  // `running` guards this process only; the Redis lock in runWithJobLock guards all pm2 workers.
   let running = false;
   const schedule = (cronExpr: string, run: () => Promise<void>) => {
     cron.schedule(cronExpr, () => runWithJobLock('pir-snapshot', 7200, async () => {

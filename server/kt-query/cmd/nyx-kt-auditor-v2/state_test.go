@@ -2,10 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// State auditor menyimpan posisi verifikasi. Kalau berkasnya bisa diubah tanpa
-// terdeteksi, auditor bisa dibuat "melanjutkan" dari posisi palsu — karena itu
-// state ditandatangani dan tanda tangannya diperiksa saat dimuat.
-
 package main
 
 import (
@@ -99,8 +95,6 @@ func TestStateStoreMenolakStateYangDiubah(t *testing.T) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatalf("urai: %v", err)
 	}
-	// Geser posisi auditor tanpa memperbarui tanda tangan: inilah serangan yang
-	// harus ditolak (auditor dipaksa "melompat" dari posisi yang belum diverifikasi).
 	file.TotalUpdatesProcessed = 100
 	tampered, err := json.Marshal(file)
 	if err != nil {
@@ -121,8 +115,6 @@ func TestStateStoreMenolakStateDariKunciLain(t *testing.T) {
 		t.Fatalf("store: %v", err)
 	}
 
-	// Auditor baru (kunci berbeda) membaca state auditor lama: tanda tangan sah
-	// tapi bukan untuk kunci ini, jadi harus ditolak.
 	otherKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		t.Fatalf("buat kunci lain: %v", err)
@@ -157,13 +149,11 @@ func TestStateStoreMenolakIsiTidakLengkap(t *testing.T) {
 		}
 	}
 
-	// Nol update tapi ada state: tidak masuk akal, ditolak.
 	write(statePayload{TotalUpdatesProcessed: 0, PrefixTreeRootHash: ""})
 	if _, err := store.load(); err == nil {
 		t.Fatal("state dengan nol update diterima")
 	}
 
-	// Root prefix tree bukan hex / panjang salah.
 	write(statePayload{TotalUpdatesProcessed: 1, PrefixTreeRootHash: "zz"})
 	if _, err := store.load(); err == nil {
 		t.Fatal("root prefix tree bukan hex diterima")

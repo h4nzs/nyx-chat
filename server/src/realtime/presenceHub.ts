@@ -8,9 +8,9 @@ import { redisClient } from '../lib/redis.js';
 export const PRESENCE_ONLINE_TTL_MS = 45_000;
 export const PRESENCE_POLL_HOLD_MS = 4_000;
 export const PRESENCE_EVENT_PAD = '0'.repeat(96);
-/** Parallel long polls one membership may keep open. */
+// Parallel long polls one membership may keep open.
 export const PRESENCE_MAX_WAITERS_PER_TAG = 2;
-/** Hard cap on parked polls for one conversation, across all members. */
+// Hard cap on parked polls for one conversation, across all members.
 export const PRESENCE_MAX_WAITERS_PER_CONVERSATION = 512;
 export const PRESENCE_MAX_LEAVE_PUBLISHES = 25;
 
@@ -111,11 +111,6 @@ export interface PresenceRedis {
   publish(channel: string, message: string): Promise<number>;
 }
 
-/**
- * Touch a member's online lease, expire stale leases, and publish the resulting
- * join/leave edges. Exported with injected redis/publish so the transition
- * logic is testable without a real Redis.
- */
 export async function touchPresenceWith(
   redis: PresenceRedis,
   conversationId: string,

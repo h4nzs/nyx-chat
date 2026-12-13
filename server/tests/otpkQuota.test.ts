@@ -7,8 +7,6 @@ import {
   makeOtpkQuotaGate
 } from '../src/utils/otpkQuota.js';
 
-// [docs/28 Tier 4] Kedua sisi key adalah TAG (HMAC pepper), bukan userId asli:
-// snapshot Redis/AOF tidak boleh memetakan "siapa meminta pre-key siapa".
 test('format kunci kuota OTPK memakai tag, bukan userId asli', () => {
   const key = otpkQuotaKey('user-1', 'user-2');
   assert.match(key, /^otpkq:[a-f0-9]{64}:[a-f0-9]{64}$/);
@@ -28,12 +26,12 @@ test('gate lolos saat semua pasangan masih di bawah batas', async () => {
   const gate = makeOtpkQuotaGate(async (key) => (counts.get(key) ?? 0) + 1);
 
   await assert.doesNotReject(() => gate('req', ['a', 'b']));
-  await assert.doesNotReject(() => gate('req', ['a'])); // pair sama, hitungan ke-2
+  await assert.doesNotReject(() => gate('req', ['a']));
 });
 
 test('gate gagal-tutup saat ada pasangan melebihi batas harian', async () => {
   const counts = new Map<string, number>();
-  counts.set(otpkQuotaKey('req', 'a'), OTPK_FETCH_DAILY_MAX); // stok hitungan habis
+  counts.set(otpkQuotaKey('req', 'a'), OTPK_FETCH_DAILY_MAX);
   const gate = makeOtpkQuotaGate(async (key) => (counts.get(key) ?? 0) + 1);
 
   await assert.rejects(() => gate('req', ['a']), /quota exceeded/i);

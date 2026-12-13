@@ -18,7 +18,6 @@ const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 const checkRateLimit = createCheckRateLimit(redisClient);
 export { checkRateLimit };
 
-// Unified connection management
 export const pubClient: RedisClientType = createClient({ url: redisUrl });
 export const subClient: RedisClientType = pubClient.duplicate();
 
@@ -79,9 +78,6 @@ export async function initializeRedisBridge() {
   });
 }
 
-/**
- * Sends a message to the Rust Sidecar to be delivered to a specific client.
- */
 export async function sendToUser(targetUserId: string, opCode: TransportOpCode, base64Payload: string, isDatagram = false, deviceId?: string) {
   const downstreamPayload = {
     user_id: targetUserId,
@@ -97,9 +93,6 @@ export async function sendToDevice(targetUserId: string, targetDeviceId: string,
   await sendToUser(targetUserId, opCode, base64Payload, isDatagram, targetDeviceId);
 }
 
-/**
- * Emits a named event to a specific user (legacy compatibility).
- */
 export async function emitEventToUser(userId: string, event: string, data: unknown, deviceId?: string) {
   await sendJsonToUser(userId, TransportOpCode.KEY_SYNC, { event, data }, false, deviceId);
 }
@@ -108,9 +101,6 @@ export async function emitEventToUsers(userIds: string[], event: string, data: u
   await broadcastToUsers(userIds, TransportOpCode.KEY_SYNC, { event, data });
 }
 
-/**
- * Utility to send JSON payload (encoded to Base64) to a user.
- */
 export async function sendJsonToUser(targetUserId: string, opCode: TransportOpCode, data: unknown, isDatagram = false, deviceId?: string) {
   const base64 = Buffer.from(JSON.stringify(data)).toString('base64');
   await sendToUser(targetUserId, opCode, base64, isDatagram, deviceId);

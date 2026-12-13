@@ -23,7 +23,7 @@ const REBUILD_TIMEOUT_MS = 60 * 60_000;
 
 export interface PirRebuildDeps {
   collect: () => Promise<PirRecordSource[]>;
-  /** Kunci per server; default dibaca dari `PIR_SIGNING_KEYS`. */
+  // Per-server keys; defaults to PIR_SIGNING_KEYS.
   signingKeys?: Map<string, PirSigningKey>;
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -102,7 +102,7 @@ export async function rebuildPirShards(
   deps: PirRebuildDeps,
 ): Promise<PirRebuildResult> {
   const startedAt = Date.now();
-  /** `true` hanya untuk dbRoot antar-server berbeda — alert desync terpisah. */
+  // True only when servers report different dbRoots; the desync alert is separate.
   let mismatch = false;
   try {
     if (!config.adminToken) {

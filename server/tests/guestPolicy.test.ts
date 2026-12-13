@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-24] Batas GUEST (`utils/guestPolicy.ts`).
- *
- * Identitas guest dibuat tanpa syarat oleh `POST /api/auth/burner`, jadi
- * pembatasan harus menempel pada DATA yang boleh dikirim, bukan hanya pada
- * bucket rate limit per-user (yang ikut dibuat ulang bersama identitasnya).
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

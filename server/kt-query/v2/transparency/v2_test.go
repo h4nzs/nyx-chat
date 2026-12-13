@@ -10,10 +10,10 @@ import (
 	"crypto/sha256"
 	"testing"
 
+	transparencyv2 "github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 	"github.com/signalapp/keytransparency/db"
 	"github.com/signalapp/keytransparency/tree/transparency/pb"
 	"google.golang.org/protobuf/proto"
-	transparencyv2 "github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 )
 
 func testKey(t *testing.T) *mldsa.PrivateKey {
@@ -130,7 +130,6 @@ func TestSearchProofVerifiesWithMLDSA(t *testing.T) {
 		t.Fatalf("verify search: %v", err)
 	}
 
-	// Tampering with the tree head signature must fail closed.
 	tampered := proto.Clone(res).(*pb.TreeSearchResponse)
 	tampered.TreeHead.TreeHead.Signatures[0].Signature[0] ^= 0xff
 
@@ -138,7 +137,6 @@ func TestSearchProofVerifiesWithMLDSA(t *testing.T) {
 		t.Fatal("tampered tree head signature must be rejected")
 	}
 
-	// A v1-style VRF proof in a v2 response must also be rejected.
 	withVRF := proto.Clone(res).(*pb.TreeSearchResponse)
 	withVRF.VrfProof = bytes.Repeat([]byte{0x01}, 80)
 	if err := transparencyv2.VerifySearch(newClientStorage(config.Public()), req, withVRF); err == nil {
@@ -201,7 +199,6 @@ func TestThirdPartyAuditorUsesMLDSA(t *testing.T) {
 		t.Fatalf("verify with auditor: %v", err)
 	}
 
-	// A corrupted auditor signature must be rejected.
 	bad := proto.Clone(res).(*pb.TreeSearchResponse)
 	bad.TreeHead.FullAuditorTreeHeads[0].TreeHead.Signature[0] ^= 0xff
 	if err := transparencyv2.VerifySearch(newClientStorage(config.Public()), req, bad); err == nil {

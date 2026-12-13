@@ -20,10 +20,10 @@ import type { AuthJwtPayload } from '@nyx/shared'
 
 const router = Router()
 
-/** Peer cap per request (a group mesh call has a hard size bound). */
+// Peer cap per request: a group mesh call has a hard size bound.
 export const MAX_CALL_TOKEN_PEERS = 32
 
-/** Cap on tokens that may be resolved in one request. */
+// Cap on tokens resolved in one request.
 export const MAX_CALL_TOKEN_RESOLVE = 64
 
 const issueSchema = z.object({

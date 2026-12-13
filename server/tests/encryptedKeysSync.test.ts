@@ -7,7 +7,7 @@ import {
 } from '../src/utils/encryptedKeysSync.js';
 
 test('payload valid (base64 bundle) diterima apa adanya', () => {
-  const bundle = 'eyJ2IjoxfQ=='; // bentuk bebas — validasi hanya cek tipe & panjang
+  const bundle = 'eyJ2IjoxfQ==';
   assert.equal(validateEncryptedPrivateKeysPayload(bundle), bundle);
 });
 

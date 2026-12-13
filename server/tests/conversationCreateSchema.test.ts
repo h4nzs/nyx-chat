@@ -2,20 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Skema pembuatan percakapan (`POST /api/conversations`) — unit tests.
- *
- * Regresi nyata (produksi 2026-10-16): route memakai skema lokal tanpa
- * `.passthrough()`, dan `zodValidate` mengganti `req.body` dengan hasil parse.
- * `adminSecretHash` tidak terdaftar di skema → dibuang zod → handler selalu
- * melihat `undefined` → SETIAP pembuatan grup dijawab
- * `400 adminSecretHash required for groups`, walau klien mengirimnya
- * (`web/src/store/conversation.ts#createGroup`).
- *
- * Yang dikunci di sini adalah PERILAKU skema (bukan teks sumber): key yang
- * dibaca handler harus selamat dari parse. Ditambah wiring route → modul
- * supaya definisi skema tidak bisa kembali ditulis inline tanpa uji.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,12 +17,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
 const PEER = '11111111-1111-1111-1111-111111111111';
-const DELIVERY_TOKEN = 'A'.repeat(43); // 43-char base64url (256-bit)
-const ADMIN_HASH = 'a'.repeat(64); // SHA-256 hex dari capability token
+const DELIVERY_TOKEN = 'A'.repeat(43);
+const ADMIN_HASH = 'a'.repeat(64);
 
-// Body yang PERSIS dikirim klien pada createGroup (lihat
-// web/src/store/conversation.ts: userIds, isGroup, encryptedMetadata: null,
-// deliveryTokens, adminSecretHash).
 const clientBody = {
   userIds: [PEER],
   isGroup: true,
@@ -60,8 +43,6 @@ test('POST /conversations: semua key yang dibaca handler terdaftar di skema', ()
 });
 
 test('POST /conversations: permintaan tanpa adminSecretHash tetap lolos skema', () => {
-  // Pesan "adminSecretHash required for groups" harus tetap datang dari handler
-  // (spesifik untuk grup), bukan dari zod.
   const parsed = createConversationBodySchema.parse({
     userIds: [PEER],
     isGroup: true,
@@ -70,7 +51,6 @@ test('POST /conversations: permintaan tanpa adminSecretHash tetap lolos skema', 
   assert.equal(parsed.adminSecretHash, undefined);
   assert.equal(parsed.isGroup, true);
 
-  // 1:1 (isGroup absent) juga tetap valid tanpa hash.
   const direct = createConversationBodySchema.parse({ userIds: [PEER] }) as Record<string, unknown>;
   assert.deepEqual(direct.userIds, [PEER]);
 });
@@ -78,7 +58,7 @@ test('POST /conversations: permintaan tanpa adminSecretHash tetap lolos skema', 
 test('POST /conversations: key asing & payload tidak sah tetap ditolak/dibuang', () => {
   const parsed = createConversationBodySchema.parse({
     ...clientBody,
-    adminSecret: ADMIN_HASH, // nama salah — tidak boleh ikut masuk
+    adminSecret: ADMIN_HASH,
   }) as Record<string, unknown>;
   assert.ok(!('adminSecret' in parsed), 'key tak dikenal dibuang (skema bukan passthrough)');
 
@@ -93,7 +73,7 @@ test('POST /conversations: key asing & payload tidak sah tetap ditolak/dibuang',
     deliveryTokens: { [PEER]: 123 },
   }), 'nilai token non-string ditolak');
 
-  // [AUDIT fan-out] Body 1 MB tidak boleh berubah menjadi ribuan upsert/event.
+  // A 1 MB body must not become thousands of upserts or events.
   assert.throws(() => createConversationBodySchema.parse({
     ...clientBody,
     userIds: Array.from({ length: 501 }, (_, i) => `user${i}`),

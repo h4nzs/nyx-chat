@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-24] Logika uang webhook NOWPayments (`utils/subscriptionWebhook.ts`).
- *
- * Yang dikunci:
- *   1. Kunci idempotensi selalu menunjuk SATU pembayaran (`payment_id` dulu,
- *      `order_id` sebagai cadangan) — dua kiriman IPN yang sama tidak boleh
- *      menaikkan tier dua kali.
- *   2. Periode baru dihitung dari sisa langganan (`max(now, expiry)`), jadi
- *      pembayaran kedua menumpuk, bukan menghapus hari yang tersisa.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/42 WP8] Vektor lintas-implementasi XOR-PIR.
- *
- * Fixture `fixtures/pirVectors.json` dihitung sekali dari kontrak
- * `packages/shared/src/pir.ts`; `server/pir-sidecar/src/pir.rs` membaca fixture
- * YANG SAMA dan harus menghasilkan `answerQ1Sha256`/`answerQ2Sha256` identik.
- * Kalau salah satu implementasi bergeser urutan bit, XOR, atau padding, salah
- * satu sisi gagal — itu tujuan vektornya.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -49,7 +39,6 @@ const fixture: PirVectorFixture = JSON.parse(
 const hexToBytes = (hex: string) => new Uint8Array(Buffer.from(hex, 'hex'));
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-/** Salinan independen dari `pir.rs::answer` (LSB-first, bit di luar S diabaikan). */
 function answer(slots: Uint8Array, slotCount: number, recordBytes: number, share: Uint8Array): Uint8Array {
   const out = new Uint8Array(recordBytes);
   for (let slot = 0; slot < slotCount; slot += 1) {

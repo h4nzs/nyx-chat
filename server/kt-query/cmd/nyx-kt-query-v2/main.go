@@ -27,8 +27,6 @@ import (
 	"google.golang.org/grpc"
 )
 
-// sortedKeys mengembalikan nama auditor terurut — hanya untuk log startup yang
-// deterministik (urutan map acak akan membuat log sulit dibandingkan).
 func sortedKeys(keys map[string]*mldsa.PublicKey) []string {
 	names := make([]string, 0, len(keys))
 	for name := range keys {
@@ -71,9 +69,6 @@ func envDuration(name string, fallback time.Duration) time.Duration {
 	return parsed
 }
 
-// verifyCheckExpectations membandingkan head hasil `-check` dengan yang
-// tersimpan di manifes snapshot. Dipisah supaya bisa diuji tanpa menjalankan
-// layanan (lihat service_test.go).
 func verifyCheckExpectations(treeSize uint64, rootHex string, wantSize uint64, wantRoot string) error {
 	if wantSize != 0 && treeSize != wantSize {
 		return fmt.Errorf("tree size hasil ekstrak %d, manifes %d", treeSize, wantSize)
@@ -105,11 +100,6 @@ func main() {
 	metricsAddr := flag.String("metrics-addr", envOr("NYX_KT_V2_METRICS_ADDR", "127.0.0.1:9468"),
 		"alamat exporter /metrics (loopback WAJIB; \"0\" = matikan)")
 	checkOnly := flag.Bool("check", false, "buka database + bangun pohon, lalu keluar (health check deploy)")
-	// Verifikasi arsip, bukan sekadar "bisa dibuka". LevelDB bisa MEMULIHKAN diri
-	// dari salinan sebagian (arsip yang dirusak satu byte), jadi `-check` exit 0
-	// tidak membuktikan arsip itu berisi log yang diharapkan. Dengan flag ini
-	// satu perintah bisa membandingkan head hasil ekstrak dengan `latest.json`
-	// (`docs/39` §39.5d temuan 2, §39.5b langkah 4).
 	checkExpectSize := flag.Uint64("expect-size", 0, "dengan -check: gagal bila tree size hasil ekstrak berbeda")
 	checkExpectRoot := flag.String("expect-root", "", "dengan -check: gagal bila root (hex) hasil ekstrak berbeda")
 	flag.Parse()
@@ -132,8 +122,6 @@ func main() {
 		interval = fileConfig.API.Distinguished
 	}
 
-	// Basis data dibuka **eksklusif**: proses ini pemilik tunggal (LevelDB
-	// menolak dibagi dua proses — lihat dokumentasi paket di store.go).
 	store, err := openStore(file)
 	if err != nil {
 		log.Fatalf("[kt-query-v2] %v", err)
@@ -163,40 +151,25 @@ func main() {
 		log.Printf("[kt-query-v2] -check cocok: treeSize=%d root=%s", head.TreeSize, rootHex)
 		return
 	} else if *checkExpectSize != 0 || *checkExpectRoot != "" {
-		// Menolak kombinasi yang membuang flag keamanan diam-diam.
 		log.Fatalf("[kt-query-v2] -expect-size/-expect-root hanya berlaku bersama -check")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// Satu kunci untuk semua penulis state pohon: update penulis NYX dan
-	// `SetAuditorHead` dari auditor tidak boleh berjalan bersamaan.
 	mu := &sync.Mutex{}
 	updates := &updateService{cfg: config, store: store, mu: mu}
 	go updates.runDistinguished(ctx, interval)
 
-	// [docs/30 WS-G(7)] Metrik proses log (loopback). Dinyalakan sebelum listener
-	// lain supaya kegagalan start-nya kelihatan sebagai `up == 0`, bukan senyap.
 	if _, err := startQueryMetrics(ctx, *metricsAddr, queryMetrics, log.Printf); err != nil {
-		// BUKAN alasan mematikan log: penulisan tetap fail-open (docs/32), dan
-		// alert `NyxKtQueryDown` (up == 0) yang menutup kasus ini.
 		log.Printf("[kt-query-v2] metrik TIDAK aktif: %v", err)
 	}
 
-	// Nilai awal dua metrik yang bisa dibaca langsung dari log: ukuran pohon dan
-	// umur anchor `distinguished`. Keduanya BERTAHAN setelah restart (dibaca dari
-	// basis data), jadi alert "anchor basi" tidak menyala hanya karena proses baru
-	// hidup — beda dengan metrik yang lahir dari peristiwa runtime.
 	queryMetrics.setTreeSize(head.TreeSize)
 	if timestamp, ok := updates.distinguishedTimestamp(); ok {
 		queryMetrics.setDistinguishedTimestamp(timestamp)
 	}
 
-	// [docs/10 §10.13] Salinan harian log KT: penulisan dijeda, direktori disalin,
-	// salinan diverifikasi terhadap tree head hidup, lalu diarsipkan. Pengunggahan
-	// ke R2 dilakukan proses lain (`server/src/jobs/ktSnapshot.ts`) — kredensial
-	// objek tidak dipasang di proses log.
 	if *snapshotDir != "" {
 		snapshotter := newSnapshotter(config, store, file, mu, *snapshotDir, *snapshotKeep)
 		go snapshotter.run(ctx, *snapshotInterval)
@@ -217,8 +190,6 @@ func main() {
 		}
 	}()
 
-	// Layanan auditor: listener terpisah supaya penulis log dan auditor tidak
-	// berbagi port (auditor adalah pihak ketiga; jalur penulis tetap tidak berubah).
 	var auditorServer *grpc.Server
 	var auditorListener net.Listener
 	if *auditorAddr != "" {

@@ -2,20 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Kontrak state machine QR device-linking (utils/deviceLinking.ts).
- *
- * Yang dikunci di sini adalah aturan yang, kalau salah, langsung menjadi celah
- * keamanan atau UX rusak:
- *   1. Token QR hanya sah bila berbentuk hex 64 karakter dan hanya bisa dipakai
- *      SEKALI (`consumeLinkToken` membakarnya).
- *   2. Tidak ada nilai identitas yang tersimpan mentah di Redis — semuanya
- *      lewat sealer (di test: prefix `sealed:`).
- *   3. Persetujuan hanya boleh dari user pemilik pending, dan approve kedua
- *      tidak boleh membuat device kedua.
- *   4. Perangkat baru tidak mungkin "complete" sebelum perangkat lama approve.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -85,10 +71,8 @@ const pending: PendingDeviceLink = {
   pqPublicKey: 'pq-new',
   signingKeyV2: 'sign-new',
   encryptedPrivateKey: 'enc-new',
-  // Binding hardware perangkat BARU (dikumpulkan saat claim, bukan saat approve).
   fingerprint: 'fp-new-device',
   installationTag: 'tag-new-device',
-  // [SEC 2026-12-03] MAC rahasia QR; server hanya menyimpan/meneruskannya.
   linkTag: 'A'.repeat(43),
 };
 
@@ -122,8 +106,6 @@ test('token QR: read tidak membakar, consume membakar (sekali pakai)', async () 
 test('token QR: dua claim berbarengan — hanya satu yang mendapat token (GETDEL)', async () => {
   const store = seededTokenStore();
 
-  // Tanpa GETDEL, GET+DEL berbarengan bisa sama-sama lolos. Sekarang hanya satu
-  // pemanggil yang menerima nilai; sisanya null.
   const results = await Promise.all([
     consumeLinkToken(store, sealer, TOKEN),
     consumeLinkToken(store, sealer, TOKEN),

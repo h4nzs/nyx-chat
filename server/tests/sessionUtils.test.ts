@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [BURNER GUEST / /drop] Refresh token guest ephemeral tidak pernah dipersist
- * (lihat `issueTokens`), jadi `POST /api/auth/refresh` untuk guest selalu
- * berakhir "token tidak ditemukan". Yang dikunci di sini:
- *
- *   1. Predikat subjek guest hanya mengenali prefix `guest_` (bukan user biasa).
- *   2. Guardrail wiring: route refresh memeriksa predikat itu SEBELUM
- *      `clearAuthCookies` — kalau urutannya dibalik, setiap bootstrap halaman
- *      `/drop` menghapus cookie `at` yang masih sah dan uplink burner tidak
- *      pernah naik (ESTABLISHING_UPLINK selamanya).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -35,11 +23,6 @@ test('isEphemeralGuestSubject: hanya subjek `guest_*` yang ephemeral', () => {
   assert.equal(isEphemeralGuestSubject(42), false);
 });
 
-// [OPS 2026-10-25] Insiden realtime: cookie sesi host-only tidak dikirim ke
-// `api.nyx-app.my.id` (host socket.io) sehingga handshake ditolak `unauthorized`.
-// Test ini mengunci dua hal: COOKIE_DOMAIN benar-benar masuk ke opsi cookie, dan
-// set/clear memakai SATU sumber opsi (kalau `domain` hanya ada saat set, logout
-// meninggalkan cookie yang tak pernah terhapus).
 test('authCookieOptions: COOKIE_DOMAIN ikut ke cookie sesi; kosong = host-only', () => {
   const original = env.cookieDomain;
   try {
@@ -82,8 +65,6 @@ test('guardrail: /api/auth/refresh menolak guest TANPA clearAuthCookies', () => 
   const guestBranch = src.indexOf('isEphemeralGuestSubject(payload.sub)');
   assert.ok(guestBranch > 0, 'route refresh harus memakai isEphemeralGuestSubject');
 
-  // Satu-satunya clearAuthCookies di blok "token tidak ditemukan" harus berada
-  // SETELAH cabang guest (cookie `at` guest tetap hidup).
   const afterGuestBranch = src.slice(guestBranch);
   const nextClear = afterGuestBranch.indexOf('clearAuthCookies(res)');
   const guestThrow = afterGuestBranch.indexOf("Guest sessions are ephemeral");

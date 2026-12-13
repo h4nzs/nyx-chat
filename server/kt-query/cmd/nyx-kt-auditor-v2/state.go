@@ -2,16 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// State auditor: cukup untuk melanjutkan verifikasi setelah restart — jumlah
-// update yang sudah diterima, root hash prefix tree terakhir, dan simpul pohon
-// log yang dibutuhkan untuk merekonstruksi root hash-nya.
-//
-// Sama seperti referensi (`AuditorStateAndSignature`), state **ditandatangani
-// kunci privat auditor** dan tanda tangannya diperiksa saat dimuat: berkas state
-// yang diubah tangan (atau berasal dari kunci lain) ditolak, bukan diam-diam
-// dipakai untuk melanjutkan audit dari posisi palsu. Referensi memakai protobuf
-// untuk serialisasi; di sini JSON — keputusan gaya supaya operator bisa
-// membacanya, sedangkan jaminannya tetap dari tanda tangan ML-DSA-65.
+// State is signed and verified on load: a forged file cannot resume from a fake position.
 
 package main
 
@@ -33,7 +24,6 @@ type auditorState struct {
 }
 
 type stateStore interface {
-	// load mengembalikan nil (tanpa error) bila belum ada state tersimpan.
 	load() (*auditorState, error)
 	store(state *auditorState) error
 }
@@ -43,8 +33,6 @@ type stateNodeFile struct {
 	Hash string `json:"hash"`
 }
 
-// statePayload adalah bagian yang ditandatangani; `Signature` tidak ikut karena
-// tidak mungkin menandatangani tanda tangannya sendiri.
 type statePayload struct {
 	TotalUpdatesProcessed uint64          `json:"totalUpdatesProcessed"`
 	PrefixTreeRootHash    string          `json:"prefixTreeRootHash"`
@@ -70,9 +58,6 @@ func newFileStateStore(path string, privateKey *mldsa.PrivateKey) *fileStateStor
 	}
 }
 
-// Tanda tangan state memakai konteks kosong (pure ML-DSA-65). Konteks ini lokal
-// untuk berkas state auditor — tidak pernah dikirim ke log, jadi tidak terikat
-// ke `AuditorContext` milik protokol.
 func signState(key *mldsa.PrivateKey, message []byte) ([]byte, error) {
 	return key.Sign(nil, message, &mldsa.Options{})
 }
@@ -166,9 +151,6 @@ func (s *fileStateStore) store(state *auditorState) error {
 		return err
 	}
 
-	// Tulis-lalu-rename: state setengah tertulis tidak boleh terlihat sebagai
-	// state yang sah (auditor akan menolaknya karena tanda tangan, tapi berkas
-	// rusak juga membuat restart berikutnya bingung).
 	directory := filepath.Dir(s.path)
 	temporary, err := os.CreateTemp(directory, ".kt-auditor-state-*")
 	if err != nil {

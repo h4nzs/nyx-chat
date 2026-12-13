@@ -2,22 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Kontrak arsip riwayat perangkat hasil link (docs/40).
- *
- * Yang dikunci di sini adalah aturan yang, kalau salah, langsung menjadi celah
- * atau kehilangan data:
- *   1. `ready` hanya sah setelah presign dengan ukuran yang SAMA (presign 4 MB
- *      lalu PUT 40 MB harus ditolak, bukan diterima).
- *   2. `digest` wajib BLAKE2b-256 heksadesimal huruf kecil; `sealedKey` base64url
- *      dengan panjang wajar — bukan blob sembarang.
- *   3. State disimpan TER-SEAL: tidak ada digest/sealedKey yang bisa dibaca
- *      langsung dari Redis.
- *   4. `burnHistory` menghapus state + presign + intent sekaligus, idempoten.
- *   5. Kunci objek R2 deterministik, tanpa deviceId di nama, dan dipisahkan
- *      domain dari kunci backup (prefix + label HMAC berbeda).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -103,8 +87,6 @@ const validUpload = {
   signingKeyV2: SIGNER_KEY,
 };
 
-// ─── validasi isi ──────────────────────────────────────────────────────────
-
 test('validateHistoryUpload menerima isian yang sah', () => {
   const result = validateHistoryUpload(validUpload);
   assert.equal(result.ok, true);
@@ -146,8 +128,6 @@ test('pola digest yang dipakai route = 64 hex huruf kecil', () => {
   assert.equal(HISTORY_DIGEST_PATTERN.test('A1'.repeat(32)), false);
 });
 
-// ─── state machine ─────────────────────────────────────────────────────────
-
 test('ready tanpa presign ditolak', async () => {
   const store = makeStore();
   const result = await markHistoryReady(store, sealer, DEVICE, validUpload);
@@ -172,7 +152,6 @@ test('ready yang sah menyimpan state ter-seal + TTL 30 menit', async () => {
   assert.equal(store.ttl.get(historyStateKey(DEVICE)), LINK_HISTORY_TTL_SECONDS);
   assert.equal(store.ttl.get(historyPresignKey(DEVICE)), LINK_HISTORY_PRESIGN_TTL_SECONDS);
 
-  // Tidak ada nilai identitas yang tersimpan mentah.
   const raw = store.data.get(historyStateKey(DEVICE))!;
   assert.equal(raw.startsWith('sealed:'), true);
   assert.equal(raw.includes(DIGEST), false);
@@ -194,7 +173,6 @@ test('readHistoryState mengembalikan null untuk state rusak / tidak ada', async 
   store.data.set(historyStateKey(DEVICE), 'bukan-sealed');
   assert.equal(await readHistoryState(store, sealer, DEVICE), null);
 
-  // Bentuk sah tapi isinya tidak lolos validasi (digest rusak).
   store.data.set(
     historyStateKey(DEVICE),
     await sealer.seal(JSON.stringify({ size: 100, digest: 'x', sealedKey: 'A', at: 1 }))
@@ -229,8 +207,6 @@ test('intent memakai TTL sendiri dan hilang saat dibakar', async () => {
   assert.equal(await hasHistoryIntent(store, DEVICE), false);
 });
 
-// ─── kunci objek & kuota ───────────────────────────────────────────────────
-
 test('kunci objek deterministik, tanpa deviceId, domain terpisah dari backup', () => {
   const secret = 'test-secret';
   const key = deriveLinkHistoryObjectKey(secret, DEVICE);
@@ -249,9 +225,6 @@ test('kunci objek menolak deviceId/rahasia kosong', () => {
   assert.throws(() => deriveLinkHistoryObjectKey('', DEVICE));
 });
 
-// [docs/40 §40.6] `ready` memeriksa objek R2 dengan HEAD sebelum mendaftarkan
-// pointer. Tanpa ini, pointer bisa menunjuk objek yang tidak ada / berukuran
-// lain, dan perangkat baru baru tahu setelah sesi perangkat lama dicabut.
 test('checkHistoryObject menolak objek hilang atau berukuran lain', () => {
   assert.deepEqual(checkHistoryObject(null, 1024), {
     ok: false,
@@ -263,7 +236,6 @@ test('checkHistoryObject menolak objek hilang atau berukuran lain', () => {
     status: 409,
     error: 'HISTORY_OBJECT_SIZE_MISMATCH',
   });
-  // Objek kosong bukan "tidak ada" — ukuran 0 tetap harus cocok.
   assert.deepEqual(checkHistoryObject({ contentLength: 0 }, 0), { ok: true });
   assert.deepEqual(checkHistoryObject({ contentLength: 1024 }, 1024), { ok: true });
 });
@@ -274,9 +246,8 @@ test('validateHistorySize menegakkan minimum, kuota tier, dan menjepit TTL', () 
 
   const free = validateHistorySize(50 * 1024 * 1024, 999_999, verified);
   assert.equal(free.ok, true);
-  if (free.ok) assert.equal(free.urlTtl, 900); // dijepit ke batas atas
+  if (free.ok) assert.equal(free.urlTtl, 900);
 
-  // 200 MB: boleh untuk SUBSCRIBER, tidak untuk FREE.
   assert.equal(
     validateHistorySize(200 * 1024 * 1024, undefined, { tier: 'SUBSCRIBER', verified: true }).ok,
     true
@@ -289,8 +260,6 @@ test('validateHistorySize menegakkan minimum, kuota tier, dan menjepit TTL', () 
 });
 
 test('historySizeLimit satu sumber dengan penegakan presign', () => {
-  // Angka yang dikirim `GET /history/limits` harus sama dengan yang dipakai
-  // `validateHistorySize`; kalau tidak, klien memeriksa kuota yang salah.
   assert.equal(historySizeLimit({ tier: 'FREE', verified: true }), 100 * 1024 * 1024);
   assert.equal(historySizeLimit({ tier: 'SUBSCRIBER', verified: true }), 500 * 1024 * 1024);
   assert.equal(historySizeLimit({ tier: null, verified: true }), 100 * 1024 * 1024);
@@ -305,7 +274,6 @@ test('akun belum terverifikasi boleh, tetapi dibatasi 25 MB', () => {
   const sandbox = { tier: 'FREE', verified: false };
   assert.equal(validateHistorySize(20 * 1024 * 1024, undefined, sandbox).ok, true);
   assert.equal(validateHistorySize(30 * 1024 * 1024, undefined, sandbox).ok, false);
-  // Subscriber yang belum terverifikasi tetap tidak mendapat 500 MB.
   assert.equal(
     validateHistorySize(30 * 1024 * 1024, undefined, { tier: 'SUBSCRIBER', verified: false }).ok,
     false

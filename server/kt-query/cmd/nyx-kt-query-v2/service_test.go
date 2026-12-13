@@ -29,9 +29,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// nyxValueV2 membangun nilai log NYX v2. Isinya tidak ditafsirkan lapisan
-// transparansi (hanya dibungkus panjang), tetapi ukurannya harus sama dengan
-// nilai nyata supaya bukti yang diuji mewakili produksi.
 func nyxValueV2(keyVersion, identityKey byte) []byte {
 	value := make([]byte, 3238)
 	value[0] = 0x02
@@ -242,8 +239,6 @@ func TestSearchDanMonitorV2BisaDiverifikasi(t *testing.T) {
 		t.Error("nilai yang dikembalikan bukan nilai terbaru")
 	}
 
-	// v2: commitment index dihitung klien dari search key (SHA-256 berdomain),
-	// tidak lagi berasal dari keluaran VRF.
 	commitmentIndex := transparency.Index(searchKey)
 	consistency := &tpb.Consistency{}
 	if size := fullTreeHead.TreeHead.TreeSize; size > 0 {

@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-/**
- * [docs/30 §30.5 WS-A / docs/32 §32.8] Penerus query Key Transparency.
- *
- * Yang diuji perilakunya (bukan bentuk kode): framing byte dari layanan baca
- * (`nyx-kt-query`) diteruskan apa adanya, setiap kelas kegagalan dipetakan ke
- * kode yang berbeda — kegagalan layanan TIDAK boleh tampak seperti "tidak ada di
- * log" — dan semuanya terhitung di metrik. Sesuai aturan repo: test tidak butuh
- * Postgres/Redis; adapter tiruan adalah server HTTP lokal.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -41,7 +31,6 @@ interface FakeAdapter {
   close: () => Promise<void>;
 }
 
-/** Adapter tiruan: menentukan jawaban lewat handler yang diberikan test. */
 async function startFakeAdapter(
   handler: (req: http.IncomingMessage, res: http.ServerResponse, body: string) => void
 ): Promise<FakeAdapter> {
@@ -67,7 +56,6 @@ async function startFakeAdapter(
   };
 }
 
-/** Framing layanan baca: `u32 BE || payload` berurutan. */
 function frame(...payloads: Uint8Array[]): Buffer {
   const parts: Buffer[] = [];
   for (const payload of payloads) {
@@ -178,7 +166,7 @@ test('ktQuery: framing rusak ditolak, bukan diteruskan setengah', () => {
 test('ktQuery: frame berjumlah ganjil (bukan 2) ditolak', async (t) => {
   await withAdapter(t, (_req, res) => {
     res.writeHead(200);
-    res.end(frame(new Uint8Array([0x01]))); // hanya tree head
+    res.end(frame(new Uint8Array([0x01])));
   });
   await assert.rejects(
     () => fetchKtProof({ hash: 'A'.repeat(43) }),
@@ -241,9 +229,6 @@ test('ktQuery: head gossip divalidasi (angka + root 32 byte hex), bukan dipercay
   assert.equal(head.treeSize, 12);
   assert.equal(head.root, 'ab'.repeat(32));
 
-  // Bentuk yang tidak masuk akal ditolak sebagai respons rusak — jangkar gossip
-  // yang salah lebih buruk daripada tidak ada jangkar (klien akan "membuktikan"
-  // split-view terhadap angka yang tidak pernah ada).
   for (const bad of [
     { treeSize: 0, timestamp: 1, root: 'ab'.repeat(32) },
     { treeSize: 1.5, timestamp: 1, root: 'ab'.repeat(32) },
@@ -276,9 +261,6 @@ test('ktQuery: hasil terhitung di metrik, termasuk saat nonaktif', async (t) => 
 });
 
 test('ktQuery: proxy mengikat auth + limiter dan memetakan kode error yang terlihat', () => {
-  // [audit N7-01] Search bukti sengaja ANONIM: server tidak boleh menerima
-  // pasangan akun→hash. Route lain (monitor/config/head/distinguished, dan GET
-  // search lama) tetap terautentikasi.
   assert.match(
     routerSource,
     /router\.post\('\/search', ktProofLimiter, async/,
@@ -295,8 +277,6 @@ test('ktQuery: proxy mengikat auth + limiter dan memetakan kode error yang terli
   assert.match(routerSource, /KT_QUERY_DISABLED/, 'tanpa KT_QUERY_URL = 503 terlihat');
   assert.match(routerSource, /KT_NOT_FOUND/, 'tidak ada di log = 404 terpisah dari kegagalan layanan');
   assert.match(routerSource, /KT_UNAVAILABLE/, 'kegagalan layanan = error yang terlihat');
-  // Tidak ada parser protobuf di JS: parser ada di WASM, server hanya meneruskan
-  // byte apa adanya (base64url keluar-masuk).
   assert.doesNotMatch(
     routerSource,
     /protobufjs|google-protobuf|@bufbuild\/protobuf/,

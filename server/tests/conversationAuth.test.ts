@@ -95,9 +95,6 @@ test('accepts a correctly signed request and returns the membership, not an acco
 });
 
 test('never writes a membership proof: the inviter knows the invite token too', async () => {
-  // The row is a delivery address until the target enrolls with its own
-  // account session (`enrollMembershipToken`). Accepting a token request as
-  // proof would let the inviter mark its own invitee as a member.
   const { db } = makeDb(row);
   const context = await authenticateConversationRequest(db, {
     ...request,

@@ -2,20 +2,9 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx.app.my.id].
 
-/**
- * [docs/35 Fase 3 / docs/43 §43.12.4] Generate keypair gateway OHTTP.
- *
- *   pnpm --filter nyx-server run ohttp-key:generate
- *   pnpm --filter nyx-server run ohttp-key:generate -- --suite=xwing
- *
- * Output sengaja berupa dua baris env, bukan file: private key hanya boleh
- * hidup di `/root/nyx-app/.env` (0600) dan tidak boleh masuk repo. Slot hybrid
- * memakai nama env `OHTTP_XWING_*`; slot rotasi berikutnya ditambahkan manual
- * dengan nama `OHTTP_NEXT_*` / `OHTTP_XWING_NEXT_*`.
- */
-
 import { OHTTP_KEM_XWING, generateOhttpKeyPair } from '@nyx/shared';
 
+// Prints env lines only: the private key belongs in /root/nyx-app/.env (0600), never in the repo.
 const xwing = process.argv.includes('--suite=xwing');
 const { privateKey, publicKey } = await generateOhttpKeyPair(
   xwing ? OHTTP_KEM_XWING : undefined,

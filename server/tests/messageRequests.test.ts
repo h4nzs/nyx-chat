@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 §44.23 N4] Accept-before-deliver state for a 1:1 first contact.
- *
- * The fake db matches the Prisma `where` shapes the helper uses, so these tests
- * lock the behaviour the routes depend on: sealed recipient ids only, PENDING by
- * default, a final decision that is idempotent, and a delivery filter that keeps
- * accepted and ungated recipients.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -138,7 +129,6 @@ test('accept and decline move the row and report a miss instead of succeeding', 
 
     assert.equal(await setMessageRequestState(db, 'conv-1', 'recipient', 'ACCEPTED'), true);
     assert.equal(rows[0]!.status, 'ACCEPTED');
-    // Idempotent: the second call still matches the row.
     assert.equal(await setMessageRequestState(db, 'conv-1', 'recipient', 'DECLINED'), true);
     assert.equal(rows[0]!.status, 'DECLINED');
     assert.equal(await setMessageRequestState(db, 'conv-1', 'stranger', 'ACCEPTED'), false);

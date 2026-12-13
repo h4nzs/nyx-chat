@@ -2,16 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Test perilaku `jobs/ktSnapshot.ts` — kebijakan unggah arsip log KT tanpa
- * jaringan/R2.
- *
- * Yang dijaga: manifest tidak sah **tidak** membaca berkas apa pun (nama berkas
- * berasal dari manifest → jalur `../` harus tertutup), unggahan idempoten,
- * retensi memakai umur objek (atau stempel nama bila tidak ada), dan kegagalan
- * dijawab sebagai laporan — bukan lemparan yang mematikan cron.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -25,13 +15,6 @@ import {
 } from '../src/jobs/ktSnapshot.js';
 import { renderMetricsText, resetMetricsForTests } from '../src/utils/metrics.js';
 
-/**
- * Baca satu nilai dari eksposisi teks (0 bila serinya belum ada).
- *
- * Dipakai test kesegaran di bawah: yang dijaga bukan "kode memanggil setGauge"
- * melainkan "metrik yang dibaca alert berisi angka yang benar" — termasuk saat
- * unggahan dilewati dan saat daftar R2 gagal dibaca.
- */
 const metricValue = (name: string, labels: Record<string, string> = {}): number => {
   const wanted = Object.entries(labels).map(([key, value]) => `${key}="${value}"`);
   const line = renderMetricsText()
@@ -94,12 +77,6 @@ function harness(overrides: {
 
 test('tanpa KT_SNAPSHOT_DIR: dilewati tanpa menyentuh berkas/objek', async () => {
   const { state, deps } = harness();
-  // Jalur "fitur nonaktif": direktori tidak diatur → tidak ada I/O sama sekali.
-  //
-  // `process.env.KT_SNAPSHOT_DIR` dibersihkan selama test: implementasinya sengaja
-  // jatuh ke env bila `deps.dir` tidak diberikan, jadi mesin yang `.env`-nya
-  // terisi (self-host dengan snapshot KT aktif) dulu selalu melihat test ini
-  // merah — kegagalan lingkungan, bukan perilaku produk.
   const prev = process.env.KT_SNAPSHOT_DIR;
   delete process.env.KT_SNAPSHOT_DIR;
   try {
@@ -118,7 +95,6 @@ test('manifest tidak sah: tidak ada berkas yang dibaca dan tidak ada unggahan', 
     const { state, deps } = harness({ manifestText: text });
     const outcome = await uploadLatestKtSnapshot(deps);
     assert.equal(outcome.skipped, 'manifest-invalid');
-    // Hanya latest.json yang dibaca — tidak satu pun berkas arsip.
     assert.deepEqual(state.readPaths, ['/var/lib/nyx/kt-snapshots/latest.json']);
     assert.deepEqual(state.put, []);
   }
@@ -139,7 +115,6 @@ test('idempoten: arsip yang sudah ada di R2 tidak diunggah ulang', async () => {
   const outcome = await uploadLatestKtSnapshot(deps);
   assert.equal(outcome.skipped, 'already-uploaded');
   assert.deepEqual(state.put, []);
-  // Objek yang baru (masih segar) juga tidak dihapus.
   assert.deepEqual(state.deleted, []);
 });
 
@@ -167,10 +142,9 @@ test('expiredKtSnapshotKeys: umur dari lastModified, fallback stempel nama', () 
   const now = new Date('2026-10-14T00:00:00Z');
   const expired = expiredKtSnapshotKeys(
     [
-      { key: 'kt-snapshots/kt-snapshot-20260901T000000Z.tar.gz' }, // dari stempel nama
-      { key: 'kt-snapshots/kt-snapshot-20261013T000000Z.tar.gz' }, // baru
-      { key: 'kt-snapshots/tanpa-stempel.tar.gz' }, // tidak diketahui → jangan dihapus
-      // lastModified menang atas nama: objek tua yang baru diubah tidak dihapus.
+      { key: 'kt-snapshots/kt-snapshot-20260901T000000Z.tar.gz' },
+      { key: 'kt-snapshots/kt-snapshot-20261013T000000Z.tar.gz' },
+      { key: 'kt-snapshots/tanpa-stempel.tar.gz' },
       { key: 'kt-snapshots/kt-snapshot-20260902T000000Z.tar.gz', lastModified: new Date('2026-10-13T23:00:00Z') },
     ],
     now,
@@ -179,16 +153,6 @@ test('expiredKtSnapshotKeys: umur dari lastModified, fallback stempel nama', () 
   assert.deepEqual(expired, ['kt-snapshots/kt-snapshot-20260901T000000Z.tar.gz']);
 });
 
-// ============================================================================
-// [drill 2026-10-16] Kesegaran salinan di luar VPS
-//
-// Alert `NyxKtSnapshotNotUploaded` sekarang membaca
-// `nyx_kt_snapshot_remote_latest_timestamp_seconds`, bukan lagi
-// `increase(nyx_kt_snapshot_upload_total{result="ok"}[36h]) == 0` — pola lama itu
-// menyala palsu setelah restart nyx-api (label-child prom-client hilang) dan pada
-// hari yang dilewati karena arsipnya sudah ada di R2. Test di bawah mengunci tiga
-// keadaan yang dulu salah dibaca.
-// ============================================================================
 
 test('newestKtSnapshotRemoteSeconds: lastModified menang, stempel nama jadi cadangan', () => {
   assert.equal(newestKtSnapshotRemoteSeconds([]), null);
@@ -201,7 +165,6 @@ test('newestKtSnapshotRemoteSeconds: lastModified menang, stempel nama jadi cada
     ]),
     Math.floor(Date.parse('2026-10-14T03:05:00Z') / 1000)
   );
-  // Stempel yang tidak bisa dibaca bukan bukti kesegaran: dilewati, bukan 0.
   assert.equal(newestKtSnapshotRemoteSeconds([{ key: 'kt-snapshots/tanpa-stempel.tar.gz' }]), null);
 });
 
@@ -213,8 +176,6 @@ test('kesegaran di R2 tetap termutakhir walau unggahan hari ini DILEWATI (idempo
   const outcome = await uploadLatestKtSnapshot(deps);
 
   assert.equal(outcome.skipped, 'already-uploaded');
-  // Inilah yang dulu tidak terjadi: jalur dilewati kini terlihat dan kesegaran
-  // tetap dibaca dari isi R2, bukan dari memori proses.
   assert.equal(metricValue('nyx_kt_snapshot_upload_total', { result: 'skipped' }), 1);
   assert.equal(metricValue('nyx_kt_snapshot_upload_total', { result: 'ok' }), 0);
   assert.equal(
@@ -243,10 +204,6 @@ test('daftar R2 gagal dibaca + unggahan gagal: TIDAK ada klaim kesegaran', async
 
   assert.equal(outcome.uploaded, null);
   assert.equal(outcome.errors.length, 2);
-  // Vektor kosong = alert menyala setelah 36 jam (`absent_over_time`), bukan
-  // langsung. Mengarang nilai 0 akan membuat `time() - max(...)` meledak
-  // menjadi ~1,7 miliar detik dan alarm menyala seketika — persis pola yang
-  // sedang dihapus dari aturan ini.
   assert.equal(metricValue('nyx_kt_snapshot_remote_latest_timestamp_seconds'), 0);
   const gaugeSamples = renderMetricsText()
     .split('\n')

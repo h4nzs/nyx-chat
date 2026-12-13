@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 C] View-once state moved from Postgres to Redis. What is locked here:
- *  - only recipients that pass the server participant proof are recorded, the
- *    sender is dropped, and every tag is `conversationScopedTag` (never a userId);
- *  - a message counts as complete only when the opened set catches up with the
- *    recorded recipient set, so the first open in a group deletes nothing;
- *  - a message without a recipient set (legacy, or Redis lost the key) never
- *    completes by guessing — it waits for `expiresAt`;
- *  - keys always carry a TTL, including a bad `expiresAt`.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -42,11 +31,8 @@ const CONV = 'c1';
 const MESSAGE = 'm1';
 
 interface FakeOpts {
-  /** Members according to sealed membership rows. */
   members?: string[];
-  /** Users with a receipt in this conversation. */
   receipts?: string[];
-  /** Users with a device session key in this conversation. */
   sessionKeys?: string[];
 }
 
@@ -88,7 +74,6 @@ async function makeDb (opts: FakeOpts = {}) {
   };
 }
 
-/** Minimal Map-backed Redis: just the set commands this module uses. */
 function makeRedis () {
   const sets = new Map<string, Set<string>>();
   const expiries = new Map<string, number>();
@@ -104,7 +89,6 @@ function makeRedis () {
   const sIsMember = async (key: string, member: string) => (sets.get(key)?.has(member) ? 1 : 0);
   const sCard = async (key: string) => sets.get(key)?.size ?? 0;
   const expire = async (key: string, seconds: number) => { expiries.set(key, seconds); return 1; };
-  /** MULTI is applied on `exec`, in order, like the real client. */
   const multi = (): ViewOnceMulti => {
     const ops: Array<() => Promise<unknown>> = [];
     const chain: ViewOnceMulti = {
@@ -277,8 +261,6 @@ test('opened ids are scoped to the reader', async () => {
   const mine = await openedViewOnceIds(redis, { conversationId: CONV, userId: 'u2', messageIds: [MESSAGE, 'm2'] });
   assert.deepEqual([...mine], [MESSAGE]);
 
-  // [docs/44 H] The token history route has no userId; it must see the same
-  // opened record using the membership readerTag.
   const viaToken = await openedViewOnceIds(redis, {
     conversationId: CONV,
     readerTag: conversationScopedTag(CONV, 'u2'),

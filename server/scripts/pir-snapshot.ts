@@ -7,11 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-/**
- * Build manual: bangun shard PIR dari DB, tulis ke `PIR_SHARD_DIR`, dan kirim ke
- * kedua sidecar. Dipakai setelah restore/migrasi, atau saat ingin memastikan
- * isi shard tanpa menunggu cron 3 menit.
- */
+// Manual shard build for after a restore or migration, without waiting for the 3-minute cron.
 async function main(): Promise<void> {
   const config = loadPirRefreshConfig();
   if (!config) {

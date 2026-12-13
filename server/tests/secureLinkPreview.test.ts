@@ -2,15 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT PASS 16] Batas SSRF link-preview.
- *
- * Guard lama memakai daftar blokir range ipaddr.js yang tidak lengkap:
- * `ipv4Mapped` (`::ffff:127.0.0.1`), `uniqueLocal` (`fc00::/7`), dan
- * `carrierGradeNat` (`100.64.0.0/10`) lolos. Tes ini mengunci allowlist
- * `unicast` supaya kategori baru dari ipaddr.js tidak diam-diam terbuka.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -31,20 +22,20 @@ test('isPublicAddress: alamat publik lolos', () => {
 
 test('isPublicAddress: alamat internal dan khusus ditolak', () => {
   const blocked = [
-    '127.0.0.1',            // loopback
-    '10.0.0.1',             // private
-    '192.168.1.1',          // private
-    '169.254.169.254',      // linkLocal (metadata cloud)
-    '100.64.0.1',           // carrierGradeNat (dulu lolos)
-    '0.0.0.0',              // unspecified
-    '224.0.0.1',            // multicast
-    '::1',                  // loopback IPv6
-    'fc00::1',              // uniqueLocal (dulu lolos)
-    'fd12:3456::1',         // uniqueLocal (dulu lolos)
-    'fe80::1',              // linkLocal IPv6
-    '::ffff:127.0.0.1',     // ipv4Mapped loopback (dulu lolos)
-    '::ffff:10.0.0.1',      // ipv4Mapped private (dulu lolos)
-    '2001:db8::1',          // reserved (dokumentasi)
+    '127.0.0.1',
+    '10.0.0.1',
+    '192.168.1.1',
+    '169.254.169.254',
+    '100.64.0.1',
+    '0.0.0.0',
+    '224.0.0.1',
+    '::1',
+    'fc00::1',
+    'fd12:3456::1',
+    'fe80::1',
+    '::ffff:127.0.0.1',
+    '::ffff:10.0.0.1',
+    '2001:db8::1',
   ];
   for (const address of blocked) {
     assert.equal(isPublicAddress(address), false, address);
@@ -130,8 +121,6 @@ test('image proxy accepts raster types only and normalizes the header', () => {
 });
 
 test('fetchImagePinned: URL internal ditolak sebelum koneksi dibuka', async () => {
-  // Port 1 tidak mungkin melayani gambar; kegagalan harus datang dari guard
-  // alamat (bukan dari koneksi), supaya jalur ini tidak pernah menyentuh target.
   await assert.rejects(
     () => fetchImagePinned('http://127.0.0.1:1/secret.png'),
     /SSRF/

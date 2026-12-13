@@ -1,13 +1,3 @@
-/**
- * [R11 2026-10-15] Uji isyarat keadaan guard anti-abuse saat boot.
- *
- * Yang sedang dilindungi di sini bukan fitur, melainkan **cara kehilangan
- * perlindungan tanpa disadari**: `ABUSE_REGISTRATION_GUARD`/
- * `ABUSE_REQUIRE_ATTESTATION` default-nya `off`, jadi deployment produksi yang
- * lupa menyalakannya tidak menghasilkan satu pun error. Test ini mengunci
- * kombinasi env → gauge + peringatan, termasuk nilai env yang TIDAK dikenali
- * (harus diperlakukan `off`, bukan diam-diam "on").
- */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +17,6 @@ test('abuseGuardStates: on → 1, off/kosong/nilai tak dikenal → 0', () => {
     { guard: 'attestation', enabled: 0, mode: 'off' },
   ]);
 
-  // Nilai tak dikenal jangan "kebetulan" dianggap menyala.
   const bogus = abuseGuardStates({ ABUSE_REGISTRATION_GUARD: 'YES-REALLY' });
   assert.equal(bogus[0]?.enabled, 0);
 });
@@ -68,8 +57,6 @@ test('startupWarnings: nilai env tak dikenal dilaporkan sebagai env cacat', () =
 test('startupWarnings: di dev tidak berisik soal guard, tapi tetap soal rahasia cleanup', () => {
   const warnings = startupWarnings({ NODE_ENV: 'development' });
   assert.equal(warnings.some((w) => w.includes('tidak menyala di production')), false);
-  // Rahasia cleanup kosong = endpoint selalu 403 → itu masalah di environment
-  // mana pun, jadi peringatannya tidak digerbang NODE_ENV.
   assert.equal(warnings.some((w) => w.includes('SELALU menolak')), true);
 });
 
@@ -99,10 +86,6 @@ test('startupWarnings: attestation ketat tanpa root dipin diperingatkan (perangk
   });
   assert.equal(warnings.some((w) => w.includes('belum ada root yang dipin')), true);
 
-  // Fingerprint saja tetap dianggap "ada pin" (cukup untuk root yang ikut di
-  // x5c / sertifikat self-signed yang dipin persis); keterbatasannya untuk
-  // jalur tanpa root dijelaskan di ops/attestation/README.md, bukan diperingatkan
-  // sebagai konfigurasi kosong.
   const fpOnly = startupWarnings({
     NODE_ENV: 'production',
     ABUSE_REGISTRATION_GUARD: 'on',
@@ -130,8 +113,6 @@ test('startupWarnings: ALLOW_NONE diperingatkan sebagai gerbang tanpa bukti pera
   });
 
   assert.equal(warnings.some((w) => w.includes('ABUSE_ATTESTATION_ALLOW_NONE=on')), true);
-  // Peringatan ini tidak boleh menutupi/memicu peringatan rantai: root sudah dipin
-  // dan verifikasi rantai tetap menyala, yang dilonggarkan hanya tier `none`.
   assert.equal(warnings.some((w) => w.includes('belum ada root yang dipin')), false);
   assert.equal(warnings.some((w) => w.includes('DIMATIKAN')), false);
 });

@@ -114,7 +114,6 @@ test('PIR config: URL sidecar dibatasi (loopback http atau https)', () => {
   });
   assert.ok(loadPirConfig(envFor(remote)));
 
-  // Non-loopback HTTP hanya boleh dengan opt-in eksplisit (jaringan internal).
   const insecure = baseConfig({
     servers: [
       { id: 'a', url: 'http://pir-a:9470' },
@@ -215,8 +214,6 @@ test('PIR manifest: tanda tangan salah atau server tak dikenal ditolak', async (
   const app = await startRouter(
     baseConfig(),
     async () => {
-      // Manifest ditandatangani kunci B (keyId-nya cocok), tetapi kunci yang
-      // di-pin untuk server `a` adalah A: proxy harus menolak, bukan meneruskan.
       const forged = manifest({ keyId: KEY_B.keyId });
       return new Response(
         JSON.stringify({ manifest: forged, signature: signPirManifest(forged, KEY_B) }),
@@ -230,7 +227,6 @@ test('PIR manifest: tanda tangan salah atau server tak dikenal ditolak', async (
   assert.equal(forged.status, 502);
   assert.deepEqual(await forged.json(), { error: 'PIR_MANIFEST_INVALID' });
 
-  // Manifest shard lain dari server yang sama juga ditolak.
   const otherShard = await startRouter(
     baseConfig(),
     async () =>
@@ -249,7 +245,6 @@ test('PIR manifest: tanda tangan salah atau server tak dikenal ditolak', async (
   assert.equal(unknown.status, 404);
   assert.deepEqual(await unknown.json(), { error: 'PIR_SERVER_UNKNOWN' });
 
-  // Tanpa `shard` = ringkasan (shardCount/epoch), bukan manifest bertanda tangan.
   const summaryApp = await startRouter(
     baseConfig(),
     async () =>

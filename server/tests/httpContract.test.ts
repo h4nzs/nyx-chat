@@ -1,25 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/41 §7.2] Contract test HTTP.
-//
-// Kenapa opt-in (`NYX_HTTP_CONTRACT=1`), bukan jalan di suite unit default:
-// app nyata memasang limiter berbasis Redis dan route yang menyentuh Postgres.
-// Aturan repo (`AGENTS.md`) melarang suite unit butuh Redis/Postgres, jadi tes
-// ini dijalankan di job yang memang menyediakan service tersebut (nightly
-// `http-contract`) dan di lokal dengan `NYX_HTTP_CONTRACT=1` saat stack hidup.
-//
-// Yang dikunci adalah kontrak yang mudah rusak tanpa terlihat di tes util:
-//   1. header keamanan (helmet) tetap ada di respons mana pun;
-//   2. JSON rusak → 400 `Invalid JSON`, bukan 500;
-//   3. POST tanpa CSRF → 403, bukan 401/500 (urutan gate: CSRF sebelum route);
-//   4. body di atas 1 MB → 413 (batas nyata, bukan asumsi klien);
-//   5. `GET /api/csrf-token` menerbitkan token + cookie yang namanya dipakai
-//      klien (`x-csrf-token`) dan menghormati `x-nyx-installation-id`;
-//   6. origin asing tidak mendapat `Access-Control-Allow-Origin`.
-//
-// Tidak ada tes "login berhasil" di sini: itu butuh akun, Argon2, dan DB —
-// sudah dicakup E2E auth. Tes ini sengaja cepat dan tidak menulis data.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -29,8 +9,6 @@ test(
   'contract HTTP (opt-in: NYX_HTTP_CONTRACT=1, butuh Redis + Postgres)',
   { skip: enabled ? false : 'opt-in: jalankan dengan NYX_HTTP_CONTRACT=1 dan Redis/Postgres hidup' },
   async (t) => {
-    // Env harus diset SEBELUM `app` diimpor: config/prisma membaca env saat
-    // modul dimuat, dan mengubahnya setelahnya tidak berpengaruh.
     process.env.NODE_ENV ??= 'test';
     process.env.PORT ??= '0';
     process.env.DATABASE_URL ??= 'postgresql://nyx:nyx@127.0.0.1:5432/nyx_contract';
@@ -38,20 +16,10 @@ test(
     process.env.JWT_SECRET ??= 'contract-jwt-secret';
     process.env.CSRF_SECRET ??= 'contract-csrf-secret';
     process.env.CORS_ORIGIN ??= 'https://app.example.test';
-    // [docs/41 §7.2] Tes kontrak tidak boleh bergantung pada fitur opsional di
-    // `.env` lokal. Tanpa ini, `PIR_ENABLED=1` dengan `PIR_SERVERS` yang tidak
-    // lengkap menggagalkan import `app` sebelum satu asersi pun berjalan.
     process.env.PIR_ENABLED = '0';
     process.env.OHTTP_ENABLED = '0';
-    // [docs/41 §7.2] Cookie CSRF memakai opsi yang sama dengan cookie sesi.
-    // Nilai ini harus diset SEBELUM `app` diimpor (config membacanya saat modul
-    // dimuat); test di bawah membuktikan atribut `Domain` benar-benar keluar.
     process.env.COOKIE_DOMAIN = '.example.test';
 
-    // Redis HARUS tersambung SEBELUM `app` diimpor: limiter membuat store dan
-    // mencoba inisialisasi saat modul dimuat. Kalau urutannya dibalik, setiap
-    // request 500 dengan `ClientClosedError` dan tes kontrak justru menguji
-    // kesalahan setup-nya sendiri.
     const { connectRedis, redisClient } = await import('../src/lib/redis.js');
     await connectRedis();
 
@@ -119,10 +87,6 @@ test(
         assert.ok(body.csrfToken && body.csrfToken.length > 10, 'token tidak boleh kosong');
         const cookies = response.headers.get('set-cookie') ?? '';
         assert.match(cookies, /x-csrf-token=/);
-        // [docs/41 §7.2] COOKIE_DOMAIN adalah kontrak deployment multi-host:
-        // tanpa `Domain`, cookie hanya dikirim ke host REST dan handshake socket
-        // ke `api.*` ditolak (insiden 2026-10-25). Diuji lewat header nyata,
-        // bukan hanya fungsi normalisasi config.
         assert.match(cookies, /Domain=\.example\.test/i, `cookie CSRF harus membawa Domain: ${cookies}`);
       });
 
@@ -151,11 +115,6 @@ test(
         );
       });
 
-      // [docs/41 §7.2] 429 adalah kontrak, bukan detail implementasi: klien
-      // (dan k6) harus bisa membedakan "dibatasi" dari "rusak". Dijalankan
-      // TERAKHIR karena bucket-nya sengaja dipenuhi. `CF-Connecting-IP` dipakai
-      // sebagai kunci bucket unik (header ini yang dibaca `clientRateLimitTag`),
-      // sehingga limiter 127.0.0.1 milik tes/E2E lain tidak ikut termakan.
       await t.test('rate limit umum → 429 (bucket terpisah per IP)', async () => {
         let status = 0;
         for (let i = 0; i < 320; i++) {

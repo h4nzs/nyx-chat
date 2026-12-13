@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 B] `POST /api/keys/upload-otpk` over real HTTP.
- *
- * Proves the route stores one page per request, answers 200 when the same page
- * is uploaded again, answers 200 (not 500) when two uploads race on the unique
- * `(deviceId, startKeyId)`, and rejects a page whose ids are not consecutive.
- */
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -73,7 +65,6 @@ test('[B] upload-otpk stores one page and treats a retry as success', async () =
   app.use(express.json())
   const { default: keysRouter } = await import('../src/routes/keys.js')
   app.use('/api/keys', keysRouter)
-  // Same contract as the real ApiError middleware: `status` wins over 500.
   app.use((err: { status?: number; message?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     res.status(err.status ?? 500).json({ error: err.message })
   })
@@ -82,7 +73,6 @@ test('[B] upload-otpk stores one page and treats a retry as success', async () =
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as AddressInfo).port
 
-  // `typ: 'access'`: `requireAuth` rejects tokens without a token-type claim.
   const token = jwt.sign({ id: 'user-1', deviceId: DEVICE_ID, typ: 'access' }, env.jwtSecret, { expiresIn: '1h' })
   const upload = (body: unknown) => fetch(`http://127.0.0.1:${port}/api/keys/upload-otpk`, {
     method: 'POST',
@@ -100,7 +90,6 @@ test('[B] upload-otpk stores one page and treats a retry as success', async () =
     assert.equal(retry.status, 200)
     assert.equal(stored.length, 1, 'a retry must not create a second page')
 
-    // Race: both requests pass the overlap check before either insert lands.
     page.findFirst = async () => null
     const [a, b] = await Promise.all([upload(pageBody(11, 2)), upload(pageBody(11, 2))])
     assert.deepEqual([a.status, b.status].sort(), [200, 201], 'the unique loser answers 200, not 500')

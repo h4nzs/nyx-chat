@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 2 — B1] Urutan pesan berbasis sequence per-conversation.
- *
- * Aturan yang diuji:
- *   1. `reserveMessageSeq` menaikkan counter (atomik oleh DB; di sini diuji
- *      semantik increment-nya lewat fake).
- *   2. `parseMessageCursor` menerima seq saja; kursor ISO date (klien pra-B1)
- *      ditolak — urutan pesan kini murni seq.
- *   3. `toRawServerMessage` meneruskan seq yang ditetapkan server.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -56,7 +45,6 @@ test('B1: parseMessageCursor — seq numerik', () => {
 });
 
 test('B1: parseMessageCursor — seq 0 bukan kursor sah (halaman pertama, bukan halaman kosong)', () => {
-  // Dulu '0' lolos menjadi `seq < 0` → daftar kosong; seq dimulai dari 1.
   assert.deepEqual(parseMessageCursor('0'), { kind: 'none' });
   assert.deepEqual(parseMessageCursor('000'), { kind: 'none' });
 });
@@ -70,7 +58,6 @@ test('B1: parseMessageCursor — kosong / invalid', () => {
   assert.deepEqual(parseMessageCursor(''), { kind: 'none' });
   assert.deepEqual(parseMessageCursor(undefined), { kind: 'none' });
   assert.deepEqual(parseMessageCursor('bukan-kursor'), { kind: 'none' });
-  // Angka tidak aman secara integer → bukan seq, bukan date → none.
   assert.deepEqual(parseMessageCursor('99999999999999999999'), { kind: 'none' });
 });
 

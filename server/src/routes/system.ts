@@ -12,7 +12,7 @@ router.get('/status', async (req, res) => {
       banner: {
         active: false,
         message: "",
-        type: "info", // 'info' | 'warning' | 'error'
+        type: "info",
       }
     };
 

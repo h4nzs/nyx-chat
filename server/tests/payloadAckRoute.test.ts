@@ -2,13 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 M] The ack route, driven through the real Express router with a fake
- * Prisma/Redis boundary. Locks the contract the client depends on: the
- * conversation token is required, an ack above `messageSeq` is clamped, and a
- * member who never acked keeps every payload.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -85,8 +78,6 @@ async function withRoute (
   }));
   const { default: messagesRouter } = await import('../src/routes/messages.js');
   app.use('/api/messages', messagesRouter);
-  // Same shape the API's error handler produces, so the test reads the real
-  // status code instead of Express's default HTML page.
   app.use((error: { status?: number; statusCode?: number; message?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     res.status(error.status ?? error.statusCode ?? 500).json({ error: error.message ?? 'ERROR' });
   });

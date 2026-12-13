@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.4 P8] Jitter rilis pesan grup.
- *
- * Yang dikunci:
- *  - default MATI (tanpa env, tidak ada delay sama sekali);
- *  - hanya grup — pesan 1:1 tidak pernah ditunda;
- *  - delay selalu di dalam `[0, max]` walau `random()` mengembalikan 1;
- *  - nilai env kotor (negatif/NaN/raksasa) di-clip, bukan membuat relay diam;
- *  - metrik mencatat delay yang BENAR-BENAR dipakai (0 juga dicatat — tanpa itu
- *    histogram kosong terlihat sama dengan fitur yang mati).
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -108,14 +96,11 @@ test('wiring: jitter runs on the REST send path, groups only, after the response
   const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
   const rest = read('../src/routes/messages.ts');
-  // [docs/44 §44.23 N4] The body also carries `held`, so match the open call.
   const responseIndex = rest.indexOf('res.status(201).json({ ...safeMessage, held: heldForRecipients })');
   const restJitter = rest.indexOf('await applyGroupReleaseJitter(conversation.groupState != null)');
   assert.ok(responseIndex > 0 && restJitter > responseIndex, 'REST: jitter setelah respons 201');
   assert.match(rest, /select: \{ id: true, groupState: \{ select: \{ groupEpoch: true \} \} \}/, 'REST: status grup dibaca dari groupState (bukan ditebak)');
 
-  // Helper hanya menerima `isGroup` (bukan pesan), jadi ia secara struktural
-  // tidak bisa mengubah isi/padding — dijaga oleh signature-nya, bukan regex.
   const helper = read('../src/utils/releaseJitter.ts');
   assert.match(
     helper,

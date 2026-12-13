@@ -2,13 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.1] Unit test model token grup/anggota.
- *
- * Yang dikunci di sini adalah perilaku yang tidak boleh "longgar" saat refactor:
- * token mentah tidak pernah disimpan, epoch menentukan keabsahan, dan rotasi
- * menaikkan epoch secara atomik (bukan read-then-write).
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -79,7 +72,6 @@ test('evaluateMemberToken: epoch mismatch = stale, grace 24 jam, refresh di 25% 
   );
 });
 
-/** Fake konversation: `groupEpoch` di-increment seperti Prisma. */
 function makeDb (initialEpoch = 0): {
   db: GroupTokenDb;
   state: { authSecret: string; epoch: number; expiresAt: Date | null };

@@ -2,26 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Burner Chat regression (2026-10-18).
- *
- * Reported symptoms:
- *  1. A guest could not send: Enter/click did nothing at all.
- *  2. The host pressed destroy and the guest saw nothing; a guest page refresh
- *     still showed a room that should already be dead (flaky).
- *
- * The server contract locked here:
- *  • `burner:join` MUST answer an ACK carrying the room status — a guest that
- *    joins after destroy must know without waiting for a realtime event.
- *  • `burner:send`/`burner:reply` in a terminated room MUST answer an error ACK
- *    (`ROOM_TERMINATED`), not silence. Without an answer the client can only
- *    time out and the UI looks broken.
- *  • The sender is `sAdd`ed back to the room (self-heal membership) —
- *    `handleDisconnect` sweeps every `burner:room:*`, so without this a destroy
- *    after one reconnect never reaches the guest.
- *  • `burner:destroy` stores the status BEFORE broadcasting, broadcasts
- *    `burner:terminated` to every member, deletes the room set, and ACKs the host.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -52,7 +32,6 @@ interface FakeState {
   relays: { target: string; event: string; data: Record<string, unknown>; device?: string }[];
 }
 
-/** [PASS-16] Bundle host ditulis `POST /api/burner/rooms`; tes menyemainya langsung. */
 async function seedHost(
   state: FakeState,
   userId = 'host_1',
@@ -72,8 +51,6 @@ function makeCtx(state: FakeState = { keys: new Map(), sets: new Map(), acks: []
   const ctx: RealtimeContext = {
     sendToUser: async () => {},
     sendToDevice: async () => {},
-    // One multicast frame reaches every listed user; record it per recipient so
-    // assertions stay the same as with the old per-member publishes.
     broadcastToUsers: async (userIds: string[], _opCode: TransportOpCode, payload: unknown) => {
       const json = payload as { event?: string; data?: Record<string, unknown> };
       for (const target of userIds) {
@@ -137,7 +114,6 @@ function ackData(state: FakeState, msgId: string): Record<string, unknown> {
 test('isValidBurnerRoomId: hanya bentuk room yang dibuat klien yang diterima', () => {
   assert.equal(isValidBurnerRoomId('burner_0123456789abcdef'), true);
   assert.equal(isValidBurnerRoomId(ROOM), true);
-  // Fail-closed: bukan tempat memanggil key Redis sembarang.
   assert.equal(isValidBurnerRoomId('burner_'), false);
   assert.equal(isValidBurnerRoomId('burner_room'), true);
   assert.equal(isValidBurnerRoomId('burner_abc:def'), false);
@@ -268,7 +244,6 @@ test('burner:destroy → status disimpan, semua anggota diberi burner:terminated
   const guestA = await sealIdentity('guest_a');
   const guestB = await sealIdentity('guest_b');
   state.sets.set(`burner:room:${ROOM}`, new Set([guestA, guestB]));
-  // [PASS-16] The room is created through the API → the host row exists before destroy.
   await seedHost(state);
 
   await handleKeySync(ctx, 'host_1', 'hdev', { event: 'burner:destroy', msgId: 'd1', data: { roomId: ROOM } });

@@ -2,35 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-// Command nyx-kt-auditor-v2 menjalankan **auditor pihak ketiga** untuk log Key
-// Transparency NYX **v2**: ia menarik aliran update (`Audit`), memverifikasi
-// setiap bukti terhadap pandangannya sendiri, lalu menandatangani tree head
-// dengan **ML-DSA-65** dan mengirimkannya balik (`SetAuditorHead`). Tanpa proses
-// ini, log v2 hanya berjalan `ContactMonitoring` (mode 1) — byte tanda tangan
-// auditor tidak pernah diperiksa siapa pun (`docs/34` §34.5, `docs/35` §35.7).
-//
-// Proses ini **terpisah** dari `nyx-kt-auditor` (v1): kunci, state, port, dan
-// exporter metriknya sendiri. Verifikasi pohon prefix/log tidak berubah dari
-// v1 (protokol pohon sama); yang berbeda hanya keluarga tanda tangan, index
-// SHA-256 (tanpa VRF), dan ABI WASM.
-//
-// Verifikasi di sini **bukan** tafsiran kami: algoritmanya port baris-per-baris
-// dari implementasi auditor referensi Signal
-// (`signalapp/key-transparency-auditor`, Java, AGPL-3.0) — lihat `prefix_tree.go`
-// dan `log_tree.go`. Yang memakai kode upstream apa adanya: penyusunan tanda
-// tangan tree head (`transparency.SignNewAuditorHead` dari paket v2, fungsi yang
-// sama dengan verifier `SetAuditorHead` di `cmd/nyx-kt-query-v2`).
-//
-// Nama auditor dibawa di metadata gRPC `x-nyx-auditor-name` (deployment loopback
-// tanpa mTLS); kunci publiknya harus ada di `api.auditors` config log. Nama
-// sendirian tidak berguna — tanda tangan tetap diverifikasi terhadap kunci
-// publik di config.
-//
-// Di mode daemon, proses ini juga menyajikan `/metrics` (format teks Prometheus)
-// di alamat **loopback** (`-metrics-addr`, default 127.0.0.1:9469) supaya
-// kemacetan auditor terlihat tanpa membaca journal — lihat `metrics.go` dan
-// `ops/prometheus/{prometheus.yml,alerts.yml}`. Nama metrik sengaja sama dengan
-// auditor v1 karena exporter-nya terpisah; target scrape yang membedakan.
 package main
 
 import (
@@ -60,9 +31,6 @@ import (
 	transparency "github.com/h4nzs/nyx-chat/server/kt-query/v2/transparency"
 )
 
-// auditorNameMetadataKey harus sama dengan `auditorNameMetadataKey` di
-// `server/kt-query/audit.go`. Bila salah satu berubah, auditor akan ditolak
-// `InvalidArgument` — bukan diam-diam berjalan tanpa identitas.
 const auditorNameMetadataKey = "x-nyx-auditor-name"
 
 const httpTimeout = 15 * time.Second
@@ -169,9 +137,6 @@ func run(parsed options) error {
 	publicKey := privateKey.PublicKey()
 
 	if parsed.printPublicKey {
-		// Dipakai saat pemasangan: hasilnya adalah entri yang harus ada di
-		// `api.auditors` config log — supaya kunci publik tidak pernah disalin
-		// dengan tangan (salah salin = semua tanda tangan ditolak).
 		fmt.Printf("%x\n", publicKey.Bytes())
 		fmt.Printf("api.auditors:\n  %s: %x\n", parsed.name, publicKey.Bytes())
 		return nil
@@ -228,8 +193,6 @@ func run(parsed options) error {
 		return nil
 	}
 
-	// Exporter metrik hanya untuk mode daemon: `-once`/`-check` selesai dalam
-	// hitungan detik, jadi tidak ada deret waktu yang berguna untuk di-scrape.
 	if _, err := startAuditorMetrics(ctx, parsed.metricsAddr, runner.metrics, log.Printf); err != nil {
 		return err
 	}
@@ -237,16 +200,11 @@ func run(parsed options) error {
 	return runner.run(ctx)
 }
 
-// loadAuditorKey membaca seed ML-DSA-65 (hex) dari berkas dan membangun kunci privat.
-// Seed 32 byte menghasilkan kunci deterministik; berkas yang menyimpan kunci
-// publik/expanded key akan ditolak dengan pesan panjang yang jelas.
 func loadAuditorKey(path string) (*mldsa.PrivateKey, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("baca kunci auditor %s: %w", path, err)
 	}
-	// Mode longgar pada berkas kunci = siapa pun di host bisa menandatangani tree
-	// head atas nama auditor; diperingatkan, bukan ditolak (operator yang tahu).
 	if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o077 != 0 {
 		log.Printf("peringatan: %s bermode %04o — sebaiknya 0600", path, info.Mode().Perm())
 	}
@@ -266,9 +224,6 @@ func loadAuditorKey(path string) (*mldsa.PrivateKey, error) {
 	return key, nil
 }
 
-// configPayload adalah bentuk `/config` layanan baca NYX v2
-// (`cmd/nyx-kt-query-v2/query.go`): tidak ada `vrfKey`, kunci ML-DSA-65,
-// `abiVersion` 2.
 type configPayload struct {
 	Mode            int      `json:"mode"`
 	SignatureKey    string   `json:"signatureKey"`
@@ -278,15 +233,6 @@ type configPayload struct {
 	ABIVersion      int      `json:"abiVersion"`
 }
 
-// fetchPublicConfig membangun `transparency.PublicConfig` v2 dari `/config` dan
-// memastikan tiga hal yang menentukan apakah auditor ini berguna:
-//
-//  1. `abiVersion` 2 dan `valueFormat` v2 — auditor v2 tidak boleh menandatangani
-//     log v1 (format tanda tangan dan index berbeda);
-//  2. mode layanan **3** (`ThirdPartyAuditing`) — di mode lain `SetAuditorHead`
-//     ditolak, jadi menjalankan auditor hanya membuang waktu;
-//  3. kunci publik auditor ini benar-benar terdaftar — nama saja tidak cukup,
-//     dan salah kunci berarti tanda tangan akan ditolak `FailedPrecondition`.
 func fetchPublicConfig(base, name string, publicKey *mldsa.PublicKey) (*transparency.PublicConfig, error) {
 	client := &http.Client{Timeout: httpTimeout}
 	response, err := client.Get(strings.TrimRight(base, "/") + "/config")
@@ -324,8 +270,6 @@ func fetchPublicConfig(base, name string, publicKey *mldsa.PublicKey) (*transpar
 		if err != nil {
 			return nil, fmt.Errorf("auditorKeys[%d]: %w", index, err)
 		}
-		// Endpoint /config hanya mengirim kunci, bukan nama; kunci kita sendiri
-		// didaftarkan dengan nama auditor ini agar penanda-tanganan bisa memakainya.
 		if key.Equal(publicKey) {
 			found = true
 			auditors[name] = key
@@ -360,8 +304,6 @@ func parseMLDSAPublicKey(value string) (*mldsa.PublicKey, error) {
 	return key, nil
 }
 
-// dialAuditor menyambung layanan auditor log (loopback plaintext) dan menambahkan
-// nama auditor di setiap panggilan.
 func dialAuditor(addr, name string) (*grpc.ClientConn, error) {
 	conn, err := grpc.NewClient(addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),

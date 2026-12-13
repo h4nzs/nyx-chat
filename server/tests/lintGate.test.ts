@@ -1,18 +1,5 @@
-/**
- * [2026-10-15] The "oxlint is the only linter" contract.
- *
- * ESLint was removed because it could never run in this repo
- * (`typescript-eslint` rejects TypeScript 7), so there were **two sources of
- * truth** for a while: rules in `eslint.config.js` that never executed and
- * `oxlint`, which is what actually stopped regressions. After the cleanup,
- * ESLint must not come back without an explicit decision — and without this
- * test, "coming back" could happen in the easiest form to miss: one
- * devDependency added, or a new `eslint-disable` directive that suppresses
- * nothing (exactly the trap that once existed in `server/src/utils/logger.ts`).
- *
- * This test reads manifests + sources (it never runs lint), so it fails fast
- * and names the offending file.
- */
+// oxlint is the only linter: ESLint cannot run on TypeScript 7 and must not
+// come back without an explicit decision.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +10,6 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..', '..');
 
-/** Manifests that must stay free of ESLint packages (root + every workspace package). */
 const MANIFESTS = [
   'package.json',
   'web/package.json',
@@ -32,7 +18,7 @@ const MANIFESTS = [
   'marketing/package.json',
 ];
 
-/** Source directories that must not contain any `eslint-` directive. */
+// Source directories that must not contain any eslint- directive.
 const SOURCE_DIRS = [
   'web/src',
   'server/src',
@@ -40,11 +26,6 @@ const SOURCE_DIRS = [
   'marketing/src',
 ];
 
-/**
- * Exact `lint` script per package. The extra directories are deliberate: the
- * claim "0 warnings and 0 errors everywhere" only holds if tests, e2e specs and
- * scripts are linted too.
- */
 const LINT_SCRIPTS: Record<string, string> = {
   web: 'oxlint src e2e scripts',
   server: 'oxlint src tests scripts',
@@ -83,23 +64,20 @@ test('oxlint is the only linter: ESLint configs stay deleted, every `lint` scrip
     }
   }
 
-  // Each package's `lint` must be oxlint — not eslint, and not tsc disguised as lint.
+  // Each package's lint must be oxlint, not tsc disguised as lint.
   for (const [dir, expected] of Object.entries(LINT_SCRIPTS)) {
     const pkg = readJson(`${dir}/package.json`);
     const scripts = (pkg.scripts ?? {}) as Record<string, string>;
     assert.equal(scripts.lint, expected, `${dir}/package.json → scripts.lint must be "${expected}"`);
   }
 
-  // The root only forwards to the packages (`pnpm -r … run lint`); what matters
-  // is that it does not call another linter.
   const rootScripts = (readJson('package.json').scripts ?? {}) as Record<string, string>;
   assert.match(rootScripts.lint ?? '', /run lint/, 'root `lint` must forward to the packages');
   assert.doesNotMatch(rootScripts.lint ?? '', /eslint/, 'root `lint` must not call ESLint');
 });
 
 test('oxlint is the only linter: no dangling `eslint-disable` directives', () => {
-  // Only `eslint-disable` is searched for (not `oxlint-disable`): oxlint syntax
-  // is still valid and is in use in `server/src/utils/logger.ts`.
+  // Only eslint-disable is searched: oxlint syntax is the valid directive.
   const offenders: string[] = [];
 
   const walk = (absolute: string, relative: string) => {

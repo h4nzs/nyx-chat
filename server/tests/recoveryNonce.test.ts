@@ -2,12 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT recovery replay] `get` lalu `del` memberi dua request paralel
- * kesempatan membaca nonce yang sama. `consumeRecoveryNonce` memakai GETDEL,
- * jadi pemenang pertama menghapus nilai dan pemenang kedua mendapat null.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

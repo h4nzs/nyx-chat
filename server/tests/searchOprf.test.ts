@@ -1,9 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx.app.my.id].
-//
-// [docs/35 Fase 4a] OPRF ristretto255-SHA512: blind/evaluate/finalize dan
-// penurunan blind index 64-hex. Tidak ada kripto grup buatan sendiri.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

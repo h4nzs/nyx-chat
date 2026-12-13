@@ -2,14 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT media purge] Ledger objek R2.
- *
- * Yang dijaga: kepemilikan disimpan sebagai tag ter-seal (bukan userId), hapus
- * akun menghapus SEMUA objek (batch ≤1000), urutan objek-sebelum-ledger, dan
- * kegagalan R2 TIDAK menghapus baris ledger (supaya bisa di-retry).
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

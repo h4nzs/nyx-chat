@@ -5,8 +5,6 @@
 
 //go:generate protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative pb/transparency.proto
 
-// Package transparency implements a transparency tree that supports blinded
-// searches and efficient auditing.
 package transparency
 
 import (
@@ -33,7 +31,6 @@ import (
 	"github.com/signalapp/keytransparency/tree/transparency/pb"
 )
 
-// DeploymentMode specifies the way that a transparency log is deployed.
 type DeploymentMode uint8
 
 const (
@@ -42,17 +39,13 @@ const (
 	ThirdPartyAuditing
 )
 
-// PrivateConfig wraps all of the cryptographic keys needed to operate a
-// transparency tree.
 type PrivateConfig struct {
 	Mode         DeploymentMode
 	SigKey       *mldsa.PrivateKey
 	AuditorKeys  map[string]*mldsa.PublicKey
 	PrefixAesKey []byte
 	OpeningKey   []byte
-	// Now, when non-nil, supplies the tree-head timestamp in milliseconds.
-	// Production leaves it nil (wall clock); fixtures pin it for reproducibility.
-	Now func() int64
+	Now          func() int64
 }
 
 func (c *PrivateConfig) Public() *PublicConfig {
@@ -71,8 +64,6 @@ func (c *PrivateConfig) nowMillis() int64 {
 	return time.Now().UnixMilli()
 }
 
-// PublicConfig wraps the cryptographic keys needed to interact with a
-// transparency tree.
 type PublicConfig struct {
 	Mode        DeploymentMode
 	SigKey      *mldsa.PublicKey
@@ -87,8 +78,6 @@ func (c *PublicConfig) nowMillis() int64 {
 	return time.Now().UnixMilli()
 }
 
-// Tree is an implementation of a transparency tree that handles all state
-// management, the evaluation of a VRF, and generating/opening commitments.
 type Tree struct {
 	config     *PrivateConfig
 	tx         db.TransparencyStore
@@ -128,13 +117,6 @@ func (t *Tree) GetTransparencyTreeHead() *db.TransparencyTreeHead {
 func (t *Tree) GetLogTree() *log.Tree                   { return t.logTree }
 func (t *Tree) GetCacheControl() *db.PrefixCacheControl { return t.cacheControl }
 
-// AuditorHeads mengembalikan head auditor yang tersimpan, sebagai salinan.
-//
-// Dipakai pembuat snapshot untuk mencatat apakah arsip ini memuat head auditor.
-// Arsip yang dibuat saat auditor mati tetap SAH (log-nya utuh), tetapi instance
-// hasil pulih tidak bisa menyajikan bukti mode 3 sampai auditor menandatangani
-// head lagi — fakta yang ditemukan drill 2026-10-29 (`docs/39` §39.5d). Tanpa
-// pencatatan ini, satu-satunya cara mengetahuinya adalah mencoba memulihkan.
 func (t *Tree) AuditorHeads() map[string]*db.AuditorTreeHead {
 	heads := make(map[string]*db.AuditorTreeHead, len(t.auditors))
 	for name, head := range t.auditors {
@@ -144,7 +126,6 @@ func (t *Tree) AuditorHeads() map[string]*db.AuditorTreeHead {
 }
 
 func (t *Tree) fullTreeHead(req *pb.Consistency) (*pb.FullTreeHead, error) {
-	// Get consistency proof between last tree head and this one, if requested.
 	var (
 		last          [][]byte
 		distinguished [][]byte
@@ -179,7 +160,6 @@ func (t *Tree) fullTreeHead(req *pb.Consistency) (*pb.FullTreeHead, error) {
 		distinguished = temp
 	}
 
-	// Build the auditor tree head(s), if we're using third-party auditing.
 	var auditorTreeHeads []*pb.FullAuditorTreeHead
 	if len(t.auditors) > 0 {
 		for auditorName, auditorTreeHead := range t.auditors {
@@ -254,13 +234,11 @@ func (t *Tree) updatedAuditorHeads(treeSize uint64) (map[string]*db.AuditorTreeH
 }
 
 func (t *Tree) search(index [32]byte, firstUpdatePosition, latestUpdatePosition uint64) (*pb.SearchProof, error) {
-	// Determine the path of our binary search.
 	ids, err := searchPath(firstUpdatePosition, latestUpdatePosition, t.latest.TreeSize)
 	if err != nil {
 		return nil, err
 	}
 
-	// Batch search prefix trees along this path.
 	var searches []*prefix.Search
 	for _, id := range ids {
 		search, err := t.prefixTree.BatchSearch(id+1, index[:])
@@ -274,7 +252,6 @@ func (t *Tree) search(index [32]byte, firstUpdatePosition, latestUpdatePosition 
 		return nil, err
 	}
 
-	// Convert the search results into SearchStep structures.
 	var searchSteps []*pb.ProofStep
 	for i, res := range results {
 		commitment := res.Commitment
@@ -290,7 +267,6 @@ func (t *Tree) search(index [32]byte, firstUpdatePosition, latestUpdatePosition 
 		})
 	}
 
-	// Fetch batch inclusion proof.
 	inclusion, err := t.logTree.GetBatchProof(ids, t.latest.TreeSize)
 	if err != nil {
 		return nil, err
@@ -303,13 +279,9 @@ func (t *Tree) search(index [32]byte, firstUpdatePosition, latestUpdatePosition 
 	}, nil
 }
 
-// Search takes a TreeSearchRequest from a user as input that contains a search key
-// to search for. It returns a TreeSearchResponse with the key's value, and a cryptographic proof that the response is valid.
 func (t *Tree) Search(req *pb.TreeSearchRequest) (*pb.TreeSearchResponse, error) {
 	index := Index(req.SearchKey)
 
-	// Find the position of the first occurrence of the index in the log, and the
-	// position of the most recent occurrence of the index in the log.
 	res, err := t.prefixTree.Search(t.latest.TreeSize, index[:])
 	if err != nil {
 		return nil, err
@@ -317,7 +289,6 @@ func (t *Tree) Search(req *pb.TreeSearchRequest) (*pb.TreeSearchResponse, error)
 
 	firstUpdatePosition, latestUpdatePosition := res.FirstUpdatePosition, res.LatestUpdatePosition
 
-	// Fetch the search proof and the update value.
 	searchProof, err := t.search(index, firstUpdatePosition, latestUpdatePosition)
 	if err != nil {
 		return nil, err
@@ -331,7 +302,6 @@ func (t *Tree) Search(req *pb.TreeSearchRequest) (*pb.TreeSearchResponse, error)
 		return nil, err
 	}
 
-	// Build the final SearchResponse to return.
 	fth, err := t.fullTreeHead(req.Consistency)
 	if err != nil {
 		return nil, err
@@ -359,8 +329,6 @@ type PreUpdateState struct {
 	prev  *previousValue
 }
 
-// PreUpdate does any calculations required for an Update operation that can be
-// performed ahead of entering the critical path.
 func (t *Tree) PreUpdate(req *pb.UpdateRequest) (*PreUpdateState, error) {
 	index := Index(req.SearchKey)
 	currValue, err := marshalUpdateValue(&pb.UpdateValue{Value: req.Value})
@@ -368,8 +336,6 @@ func (t *Tree) PreUpdate(req *pb.UpdateRequest) (*PreUpdateState, error) {
 		return nil, err
 	}
 
-	// Lookup this index in the prefix tree to build a cache of what prefix tree entries will
-	// be needed.
 	t.cacheControl.StartTracking()
 
 	pos, err := t.prefixTree.Trace(t.latest.TreeSize, [][]byte{index[:]})
@@ -379,7 +345,6 @@ func (t *Tree) PreUpdate(req *pb.UpdateRequest) (*PreUpdateState, error) {
 		return nil, err
 	}
 
-	// If this index exists in the log, load its current value into cache.
 	var prev *previousValue
 	if pos[0] != stdmath.MaxUint64 {
 		value, err := t.tx.Get(pos[0])
@@ -392,10 +357,6 @@ func (t *Tree) PreUpdate(req *pb.UpdateRequest) (*PreUpdateState, error) {
 	}
 
 	cache := t.cacheControl.ExportCache()
-	// t.cacheControl.StopTracking() -- This is called in PostUpdate because
-	// it's helpful to keep the cache around until then. This may need to be
-	// called explicitly if there are more methods being called on the tree
-	// between PreUpdate and PostUpdate.
 
 	return &PreUpdateState{Req: req, Index: index, Value: currValue, cache: cache, prev: prev}, nil
 }
@@ -413,8 +374,6 @@ func (p *PostUpdateState) Err() error {
 	return p.err
 }
 
-// PostUpdate does any calculations required to finish an Update operation that
-// can be performed after exiting the critical path.
 func (t *Tree) PostUpdate(state *PostUpdateState) (*pb.UpdateResponse, error) {
 	if state.err != nil {
 		return nil, state.err
@@ -422,14 +381,12 @@ func (t *Tree) PostUpdate(state *PostUpdateState) (*pb.UpdateResponse, error) {
 
 	t.latest = state.head
 
-	// Build a search proof for the newly-added value.
 	searchProof, err := t.search(state.pre.Index, state.sr.FirstUpdatePosition, state.sr.LatestUpdatePosition)
 	if err != nil {
 		return nil, err
 	}
 	t.cacheControl.StopTracking()
 
-	// Build the final UpdateResponse to return.
 	fth, err := t.fullTreeHead(state.pre.Req.Consistency)
 	if err != nil {
 		return nil, err
@@ -442,12 +399,9 @@ func (t *Tree) PostUpdate(state *PostUpdateState) (*pb.UpdateResponse, error) {
 	}, nil
 }
 
-// BatchUpdate takes in a batch of PreUpdateStates, each containing a search key
-// and the key's new value, and applies the updates to the log.
 func (t *Tree) BatchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error) {
 	out := make([]*PostUpdateState, len(states))
 
-	// Collate the prefix tree data cached by each update.
 	for _, state := range states {
 		err := t.cacheControl.ImportCache(state.cache)
 		if err != nil {
@@ -456,8 +410,6 @@ func (t *Tree) BatchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 	}
 	defer t.cacheControl.StopTracking()
 
-	// Collate all of the provided values for the different indices for easier
-	// access later.
 	logEntryToVal := make(map[uint64][]byte)
 	for _, state := range states {
 		if state.prev != nil {
@@ -469,15 +421,8 @@ func (t *Tree) BatchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 		}
 	}
 
-	// Our goal in the entire remainder of this function is to filter out update
-	// requests that would set an index to the same value that it already has.
-	// While not strictly required for the integrity of the log, these updates
-	// would make it impossible for clients to monitor a key for unexpected changes.
-
-	// First, check if we can find `states` elements that duplicate a
-	// previous element. Filter them out if so.
-	firstUpdate := make(map[[32]byte]int) // First observed update for an index.
-	lastUpdate := make(map[[32]byte]int)  // Last observed update for an index.
+	firstUpdate := make(map[[32]byte]int)
+	lastUpdate := make(map[[32]byte]int)
 
 	for i, state := range states {
 		if _, ok := firstUpdate[state.Index]; !ok {
@@ -491,28 +436,20 @@ func (t *Tree) BatchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 		lastUpdate[state.Index] = i
 	}
 
-	// The `firstUpdate` map maps every index that we're updating to the
-	// position of the first update request for that index in `states`. Check if
-	// these update requests duplicate the currently stored value in the
-	// database.
 	indices := make([][]byte, 0, len(firstUpdate))
 	statesPos := make([]int, 0, len(firstUpdate))
 	for index, i := range firstUpdate {
 		indices = append(indices, index[:])
 		statesPos = append(statesPos, i)
 	}
-	// Search the prefix tree again to ensure that we have the most up-to-date
-	// log entry for each index.
 	logEntries, err := t.prefixTree.Trace(t.latest.TreeSize, indices)
 	if err != nil {
 		return nil, err
 	}
 	for i, pos := range logEntries {
-		if pos == stdmath.MaxUint64 { // The index doesn't exist yet.
+		if pos == stdmath.MaxUint64 {
 			continue
 		}
-		// If the log entry we need was provided as part of the request cache,
-		// check the new value against the cache.
 		prevVal, ok := logEntryToVal[pos]
 		if ok {
 			if bytes.Equal(states[statesPos[i]].Value, prevVal) {
@@ -520,9 +457,6 @@ func (t *Tree) BatchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 			}
 			continue
 		}
-		// The log entry we need wasn't provided, which means the index was
-		// updated between when the update request was generated and this point.
-		// It's likely still cached -- we'll see a performance hit if not.
 		val, err := t.tx.Get(pos)
 		if err != nil {
 			return nil, err
@@ -531,8 +465,6 @@ func (t *Tree) BatchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 		}
 	}
 
-	// Now we need to call batchUpdate with the remaining update requests that
-	// are not duplicate and weave the results back into our full `out` slice.
 	remainingStates := make([]*PreUpdateState, 0, len(states))
 	nilIndices := make([]int, 0, len(states))
 	for i, post := range out {
@@ -556,13 +488,11 @@ func (t *Tree) batchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 		return nil, nil
 	}
 
-	// Prepare the commitment opening and prefix tree entry for each change.
 	openings := make([][]byte, len(states))
 	entries := make([]prefix.Entry, len(states))
 	for i, state := range states {
 		treeSize := t.latest.TreeSize + uint64(i)
 
-		// Compute the commitment opening and the commitment itself.
 		opening := computeOpening(t.config.OpeningKey, treeSize)
 		commitment, err := commitments.Commit(state.Req.SearchKey, state.Value, opening)
 		if err != nil {
@@ -572,17 +502,14 @@ func (t *Tree) batchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 		openings[i] = opening
 		entries[i] = prefix.Entry{Index: state.Index[:], Commitment: commitment}
 
-		// Add journal entry.
 		t.tx.Put(treeSize, state.Value)
 	}
 
-	// Update indexes in the prefix tree.
 	roots, srs, err := t.prefixTree.BatchInsert(t.latest.TreeSize, entries, false)
 	if err != nil {
 		return nil, err
 	}
 
-	// Insert into the log tree.
 	values := make([][]byte, len(states))
 	for i := range states {
 		values[i] = leafHash(roots[i], entries[i].Commitment)
@@ -592,13 +519,11 @@ func (t *Tree) batchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 		return nil, err
 	}
 
-	// Produce new signed tree head.
 	head, err := signNewHead(t.config, t.latest.TreeSize+uint64(len(states)), logRoot)
 	if err != nil {
 		return nil, err
 	}
 
-	// Store the new tree head and commit all pending changes.
 	var auditors map[string]*db.AuditorTreeHead
 	if auditors, err = t.updatedAuditorHeads(head.TreeSize); err != nil {
 		return nil, err
@@ -608,7 +533,6 @@ func (t *Tree) batchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 	t.latest = head
 	t.auditors = auditors
 
-	// Build output and return.
 	out := make([]*PostUpdateState, len(states))
 	for i, state := range states {
 		out[i] = &PostUpdateState{state, openings[i], srs[i], head, nil}
@@ -616,7 +540,6 @@ func (t *Tree) batchUpdate(states []*PreUpdateState) ([]*PostUpdateState, error)
 	return out, nil
 }
 
-// UpdateSimple does a full Update operation in a simple one-shot API call.
 func (t *Tree) UpdateSimple(req *pb.UpdateRequest) (*pb.UpdateResponse, error) {
 	pre, err := t.PreUpdate(req)
 	if err != nil {
@@ -631,9 +554,7 @@ func (t *Tree) UpdateSimple(req *pb.UpdateRequest) (*pb.UpdateResponse, error) {
 
 func (t *Tree) CanFakeUpdate() bool { return t.latest.TreeSize > 0 }
 
-// BatchUpdateFake inserts the specified number of fake updates into the log.
 func (t *Tree) BatchUpdateFake(numUpdates int) error {
-	// Generate fake log entries
 	fakeEntries := make([]prefix.Entry, numUpdates)
 
 	for i := 0; i < numUpdates; i++ {
@@ -649,13 +570,11 @@ func (t *Tree) BatchUpdateFake(numUpdates int) error {
 		fakeEntries[i] = prefix.Entry{Index: index[:], Commitment: commitment}
 	}
 
-	// Update indexes in the prefix tree.
 	roots, _, err := t.prefixTree.BatchInsert(t.latest.TreeSize, fakeEntries, true)
 	if err != nil {
 		return err
 	}
 
-	// Insert into the log tree.
 	values := make([][]byte, numUpdates)
 	for i := 0; i < numUpdates; i++ {
 		values[i] = leafHash(roots[i], fakeEntries[i].Commitment)
@@ -666,12 +585,10 @@ func (t *Tree) BatchUpdateFake(numUpdates int) error {
 		return err
 	}
 
-	// Produce new signed tree head.
 	head, err := signNewHead(t.config, t.latest.TreeSize+uint64(numUpdates), logRoot)
 	if err != nil {
 		return err
 	}
-	// Store the new tree head and commit all pending changes.
 	var auditors map[string]*db.AuditorTreeHead
 	if auditors, err = t.updatedAuditorHeads(head.TreeSize); err != nil {
 		return err
@@ -683,15 +600,10 @@ func (t *Tree) BatchUpdateFake(numUpdates int) error {
 	return nil
 }
 
-// Monitor takes a MonitorRequest from a user as input, containing a list of
-// search keys that the user would like to monitor. It returns a MonitorResponse
-// proving that the requested keys are still properly included in the log.
 func (t *Tree) Monitor(req *pb.MonitorRequest) (*pb.MonitorResponse, error) {
 
-	// Do as much verification on the monitoring request as we can, and prepare
-	// a batch database request to resolve the rest of the verification.
 	var verifySearches []*prefix.Search
-	vrfOutput := make(map[string][32]byte) // Both detects duplicates and stores the VRF output of each key.
+	vrfOutput := make(map[string][32]byte)
 
 	for _, key := range req.Keys {
 		search, err := t.verifyMonitorKey(vrfOutput, key)
@@ -706,7 +618,6 @@ func (t *Tree) Monitor(req *pb.MonitorRequest) (*pb.MonitorResponse, error) {
 		return nil, err
 	}
 
-	// Determine which database lookups are required to build the monitor response.
 	var monitorSearches []*prefix.Search
 	var monitorSizes []int
 	var monitorEntries []uint64
@@ -751,7 +662,6 @@ func (t *Tree) Monitor(req *pb.MonitorRequest) (*pb.MonitorResponse, error) {
 		start = end
 	}
 
-	// Get an inclusion proof for all of the entries accessed.
 	dedup := make(map[uint64]struct{})
 	for _, entry := range monitorEntries {
 		dedup[entry] = struct{}{}
@@ -765,7 +675,6 @@ func (t *Tree) Monitor(req *pb.MonitorRequest) (*pb.MonitorResponse, error) {
 		return nil, err
 	}
 
-	// Build the final MonitorResponse structure to return.
 	fth, err := t.fullTreeHead(req.Consistency)
 	if err != nil {
 		return nil, err
@@ -777,16 +686,11 @@ func (t *Tree) Monitor(req *pb.MonitorRequest) (*pb.MonitorResponse, error) {
 	}, nil
 }
 
-// verifyMonitorKey does offline verification of a MonitorKey structure. It
-// stores the VRF-output of the requested search key in `vrfOutput`, and returns
-// the slice of database searches that will be required to finish verification.
 func (t *Tree) verifyMonitorKey(vrfOutput map[string][32]byte, key *pb.MonitorKey) (*prefix.Search, error) {
-	// Check if this key is a duplicate of a previous one.
 	if _, ok := vrfOutput[string(key.SearchKey)]; ok {
 		return nil, &commonerrors.ErrInvalidArgument{Field: "key.SearchKey", Message: "cannot monitor duplicate keys"}
 	}
 
-	// Verify the commitment index matches
 	if 32 != len(key.CommitmentIndex) {
 		return nil, &commonerrors.ErrInvalidArgument{Field: "key.CommitmentIndex", Message: "commitment index must be 32 bytes"}
 	}
@@ -799,12 +703,7 @@ func (t *Tree) verifyMonitorKey(vrfOutput map[string][32]byte, key *pb.MonitorKe
 	if key.EntryPosition >= t.latest.TreeSize {
 		return nil, &commonerrors.ErrInvalidArgument{Field: "key.EntryPosition", Message: "monitoring request is malformed: entry is past end of tree"}
 	}
-	// Note: The spec also says to check if any entries are less than the
-	// first occurrence of the key in the log. If this happens, the batch
-	// search will fail.
 
-	// Lookup the search key in the specified prefix tree to ensure that the entry
-	// is in its monitoring path
 	search, err := t.prefixTree.BatchSearch(key.EntryPosition+1, index[:])
 	if err != nil {
 		return nil, err
@@ -813,12 +712,7 @@ func (t *Tree) verifyMonitorKey(vrfOutput map[string][32]byte, key *pb.MonitorKe
 	return search, nil
 }
 
-// finishMonitoring does the remaining verification of a MonitorKey structure
-// with the database output `res`. It returns the slice of database searches
-// that will be required to build the MonitorResponse, and the slice of entry
-// ids used (which will be used to compute a log inclusion proof).
 func (t *Tree) finishMonitoring(index [32]byte, key *pb.MonitorKey, res *prefix.SearchResult) ([]*prefix.Search, []uint64, error) {
-	// Verify that the entry is on the monitoring path of a "version" (counter value) of the key.
 	if key.EntryPosition != res.LatestUpdatePosition {
 		path := math.MonitoringPath(res.LatestUpdatePosition, res.FirstUpdatePosition, t.latest.TreeSize)
 		if ok := slices.Contains(path, key.EntryPosition); !ok {
@@ -829,8 +723,6 @@ func (t *Tree) finishMonitoring(index [32]byte, key *pb.MonitorKey, res *prefix.
 	var searches []*prefix.Search
 	var entries []uint64
 
-	// Return proofs for new nodes on the direct path of the provided entry, and
-	// required entries on the frontier.
 	for _, x := range math.FullMonitoringPath(key.EntryPosition, res.FirstUpdatePosition, t.latest.TreeSize) {
 		search, err := t.prefixTree.BatchSearch(x+1, index[:])
 		if err != nil {
@@ -843,8 +735,6 @@ func (t *Tree) finishMonitoring(index [32]byte, key *pb.MonitorKey, res *prefix.
 	return searches, entries, nil
 }
 
-// Audit returns the set of AuditorUpdate structures that would need to be
-// provided to a third-party auditor.
 func (t *Tree) Audit(start, limit uint64) ([]*pb.AuditorUpdate, bool, error) {
 	if start > t.latest.TreeSize {
 		return nil, false, tree.ErrOutOfRange
@@ -862,7 +752,6 @@ func (t *Tree) Audit(start, limit uint64) ([]*pb.AuditorUpdate, bool, error) {
 		return nil, false, err
 	}
 
-	// Construct auditor proofs.
 	var proofs []*pb.AuditorProof
 	for i, log := range logs {
 		if start == 0 && i == 0 {
@@ -914,7 +803,7 @@ func (t *Tree) Audit(start, limit uint64) ([]*pb.AuditorUpdate, bool, error) {
 			commitment = log.Leaf.Commitment
 		}
 
-		index := make([]byte, 32) // Pad log.Index to 32 bytes if it's truncated.
+		index := make([]byte, 32)
 		copy(index, log.Index)
 
 		out = append(out, &pb.AuditorUpdate{
@@ -936,17 +825,13 @@ func simpleCopath(copath []*prefixpb.ParentNode) [][]byte {
 	return out
 }
 
-// SetAuditorHead is called when the third-party auditor (if using third-party
-// auditing) submits a new version of its tree head.
 func (t *Tree) SetAuditorHead(head *pb.AuditorTreeHead, auditorName string) error {
 	if t.config.Mode != ThirdPartyAuditing {
 		return &tree.ErrInvalidTreeConfiguration{Field: "tree mode", Message: "tree is not in third-party auditing mode"}
 	} else if head == nil {
 		return &commonerrors.ErrInvalidArgument{Field: "request", Message: "auditor tree head may not be nil"}
 	}
-	// Note: The below code mirrors the relevant section of verifyFullTreeHead.
 
-	// Verify tree size.
 	if head.TreeSize > t.latest.TreeSize {
 		return &commonerrors.ErrInvalidArgument{Field: "TreeSize", Message: "auditor tree head may not be further along than service tree head"}
 	} else if t.latest.TreeSize-head.TreeSize > entriesMaxBehind {
@@ -954,7 +839,6 @@ func (t *Tree) SetAuditorHead(head *pb.AuditorTreeHead, auditorName string) erro
 	} else if t.auditors[auditorName] != nil && head.TreeSize < t.auditors[auditorName].TreeSize {
 		return &commonerrors.ErrInvalidArgument{Field: "TreeSize", Message: "auditor tree head can not be less than before"}
 	}
-	// Verify timestamp.
 	now, then := t.config.nowMillis(), head.Timestamp
 	if now > then && now-then > timeAuditorMaxBehind.Milliseconds() {
 		return &commonerrors.ErrInvalidArgument{Field: "Timestamp", Message: "auditor timestamp is too far behind current time"}
@@ -964,7 +848,6 @@ func (t *Tree) SetAuditorHead(head *pb.AuditorTreeHead, auditorName string) erro
 		return &commonerrors.ErrInvalidArgument{Field: "Timestamp", Message: "auditor timestamp can not be less than before"}
 	}
 
-	// Verify signature
 	root, err := t.logTree.GetRoot(head.TreeSize)
 	if err != nil {
 		return err
@@ -976,7 +859,6 @@ func (t *Tree) SetAuditorHead(head *pb.AuditorTreeHead, auditorName string) erro
 		return err
 	}
 
-	// Build full AuditorTreeHead structure.
 	var consistency [][]byte
 	if head.TreeSize < t.latest.TreeSize {
 		consistency, err = t.logTree.GetConsistencyProof(head.TreeSize, t.latest.TreeSize)
@@ -994,7 +876,6 @@ func (t *Tree) SetAuditorHead(head *pb.AuditorTreeHead, auditorName string) erro
 		Consistency: consistency,
 	}
 
-	// Save the old value in case the database commit fails
 	old, exists := t.auditors[auditorName]
 	t.auditors[auditorName] = auditor
 
@@ -1014,11 +895,6 @@ func (t *Tree) SetAuditorHead(head *pb.AuditorTreeHead, auditorName string) erro
 	return nil
 }
 
-// searchPath returns the set of ids that will be accessed by a binary search
-// through the transparency tree for the entry associated with `latestUpdatePosition`.
-// `firstUpdatePosition` is the position of the first occurrence of the index in the tree,
-// `latestUpdatePosition` is the position of the most recent occurrence of the index in the tree, and
-// `treeSize` is the current size of the tree.
 func searchPath(firstUpdatePosition, latestUpdatePosition, treeSize uint64) ([]uint64, error) {
 	var ids []uint64
 
