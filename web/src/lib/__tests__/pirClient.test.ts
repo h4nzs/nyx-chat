@@ -70,7 +70,6 @@ function record(payload: Record<string, unknown> = {
   return encodePirRecord({ oprfIndex: indexBytes(), body, recordBytes: RECORD_BYTES });
 }
 
-/** Jawaban jujur: XOR record yang bit share-nya 1. */
 function answer(slots: Uint8Array[], share: Uint8Array): Uint8Array {
   const out = new Uint8Array(RECORD_BYTES);
   for (let slot = 0; slot < slots.length; slot += 1) {
@@ -115,8 +114,6 @@ function install(harness: Harness): void {
     }
     const share = new Uint8Array(init?.body as Uint8Array);
     const bytes = answer(harness.slots, share);
-    // Dusta satu server saja: menambal byte yang sama di kedua jawaban akan
-    // saling meniadakan saat XOR, jadi tamper harus asimetris.
     if (harness.tamper && server === 'b') bytes[0]! ^= 0xff;
     return { status: 200, headers: [], body: bytes };
   });
@@ -153,7 +150,6 @@ describe('pirSearch (xor-pir-v1)', () => {
     install({ slots: slotsWithRecord(), manifestFor: (server) => manifest(`nyx-${server}`) });
     const hit = await pirSearch(INDEX_HEX);
     expect(hit).toEqual({ id: 'user-1', encryptedProfile: 'cipher', isVerified: true });
-    // 2 ringkasan + 2 manifest + 2 kandidat (slot kedua yang berisi record) × 2 server.
     expect(vi.mocked(ohttpFetch)).toHaveBeenCalledTimes(2 + 2 + 2 * 2);
   });
 
@@ -185,7 +181,6 @@ describe('pirSearch (xor-pir-v1)', () => {
       body,
       recordBytes: RECORD_BYTES,
     });
-    // Slot kandidat pertama milik kunci lain; slot kedua milik kunci yang dicari.
     slots[pirRecordCandidates(indexBytes(), SLOT_COUNT)[0]!] = foreign;
     install({ slots, manifestFor: (server) => manifest(`nyx-${server}`) });
     expect(await pirSearch(INDEX_HEX)).toMatchObject({ id: 'user-1' });

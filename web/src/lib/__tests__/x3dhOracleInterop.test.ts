@@ -1,20 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-//
-// [docs/30 WS-G(6)] INTEROP dua arah: NYX → oracle.
-//
-// `x3dhOracleVectors.test.ts` membuktikan arah oracle → NYX (vektor tetap).
-// Berkas ini menutup arah sebaliknya, yang tidak bisa diuji dengan vektor statis
-// karena NYX membangkitkan kunci efemeral & nonce secara acak:
-//
-//   1. NYX (`dr_init_alice` + `dr_ratchet_encrypt`) membuat ciphertext AEAD →
-//      oracle menurunkan RK/CKs dari ct KEM NYX, menurunkan message key, MEMBUKA
-//      ciphertext NYX, lalu mengembalikan ciphertext buatan oracle dengan kunci
-//      yang sama → NYX membukanya. Dua implementasi berbeda harus saling paham.
-//
-// Test di-skip dengan pesan jelas bila toolchain Go tidak tersedia (CI utama
-// aslinya menjalankannya di job `dr-oracle`).
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -23,8 +8,6 @@ import vectors from './fixtures/x3dhOracleVectors.json';
 import { trimPaddedPlaintext } from '../drProtocol';
 import { b64uToBytes, bytesToB64u, callWorker, toHex } from './helpers/workerHarness';
 
-// Vitest dijalankan dari `web/` (lihat `pnpm --filter nyx-web test`), jadi oracle
-// berada satu tingkat di atas. Bisa di-override lewat env untuk pemanggilan lain.
 const ORACLE_DIR = process.env.NYX_DR_ORACLE_DIR ?? path.resolve(process.cwd(), '../tools/dr-oracle');
 
 interface OracleReply {
@@ -36,8 +19,6 @@ interface OracleReply {
   plaintext?: string;
 }
 
-// Deteksi toolchain di scope modul: `describe.skipIf` dievaluasi saat koleksi,
-// jadi nilai yang diisi di `beforeAll` sudah terlambat (test akan selalu skip).
 const goAvailable = ((): boolean => {
   try {
     execFileSync('go', ['version'], { stdio: 'ignore' });
@@ -48,9 +29,6 @@ const goAvailable = ((): boolean => {
   }
 })();
 
-// [audit N11-06] `go run .` mengompilasi oracle; pada mesin dengan cache Go
-// dingin kompilasi itu saja bisa melewati batas bawaan 60 dtk, sehingga suite
-// tampak merah tanpa sebab kode (cache hangat ≈ 11 dtk).
 const INTEROP_TIMEOUT_MS = 180_000;
 
 function runOracle(mode: '-recipient' | '-ratchet', request: unknown): OracleReply {
@@ -62,7 +40,6 @@ function runOracle(mode: '-recipient' | '-ratchet', request: unknown): OracleRep
   return JSON.parse(stdout) as OracleReply;
 }
 
-/** Sama seperti runOracle, tetapi mengembalikan balasan meski exit code != 0. */
 function runOracleExpectingFailure(mode: '-recipient' | '-ratchet', request: unknown): OracleReply {
   try {
     return runOracle(mode, request);
@@ -72,17 +49,9 @@ function runOracleExpectingFailure(mode: '-recipient' | '-ratchet', request: unk
   }
 }
 
-const vector = (vectors.x3dh as unknown as Record<string, unknown>[])[1]!; // ber-OTPK: jalur terpanjang
+const vector = (vectors.x3dh as unknown as Record<string, unknown>[])[1]!;
 const bob = vector.bob as Record<string, { publicKey: string; privateKey: string }>;
 
-/**
- * Plaintext dikirim sebagai byte, bukan string. Alasannya SPECIFIK LINGKUNGAN
- * TEST: di vitest+jsdom, `new TextEncoder().encode()` menghasilkan Uint8Array
- * dari realm yang berbeda dari realm libsodium, sehingga `sodium.memzero()`
- * (yang memeriksa `instanceof Uint8Array`) menolak membersihkannya dan worker
- * melempar sebelum hasil dikirim. Di browser/Worker realm-nya satu (jalur ini
- * juga dipakai E2E chat), jadi ini artefak harness — bukan perilaku produksi.
- */
 const plaintextBytes = (text: string) => new Uint8Array(Array.from(text, (c) => c.charCodeAt(0)));
 
 describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', () => {
@@ -91,7 +60,6 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
     const plaintext = 'interop-nyx-frozen-ratchet-v1';
     const plaintextInput = plaintextBytes(plaintext);
 
-    // 1. NYX: inisialisasi DR (Alice) dari rahasia X3DH.
     const initialState = await callWorker<Record<string, unknown>>('dr_init_alice', {
       sk: sessionKey,
       theirPqSignedPreKeyPublic: b64uToBytes(bob.pqSignedPreKey!.publicKey),
@@ -99,7 +67,6 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
     const ckSPreStepState = initialState.CKs as string;
     const savedCt = initialState.savedCt as string;
 
-    // 2. NYX: enkripsi satu pesan (rantai + AEAD + traffic-cover padding).
     const encrypted = await callWorker<{
       state: Record<string, unknown>;
       header: { n: number };
@@ -107,7 +74,6 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
       mk: Uint8Array;
     }>('dr_ratchet_encrypt', { serializedState: initialState, plaintext: plaintextInput });
 
-    // 3. Oracle: turunkan RK/CKs dari ct KEM NYX, turunkan mk, buka ciphertext.
     const reply = runOracle('-ratchet', {
       sk: bytesToB64u(sessionKey),
       bobPqSpkPrivateKey: bob.pqSignedPreKey!.privateKey,
@@ -122,7 +88,6 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
     expect(reply.plaintext).toBe(plaintext);
     expect(reply.ciphertextBack).toBeTruthy();
 
-    // 4. NYX: buka ciphertext buatan oracle dengan mk yang sama.
     const back = b64uToBytes(reply.ciphertextBack as string);
     const openedByNyx = await callWorker<Uint8Array>('crypto_secretbox_xchacha20poly1305_open_easy', {
       ciphertext: back.slice(24),
@@ -156,7 +121,6 @@ describe.skipIf(!goAvailable)('interop NYX → oracle (Go: circl + x/crypto)', (
     });
     expect(reply.ok).toBe(false);
 
-    // Bukti bahwa nilai yang diuji benar-benar berbeda (bukan sekadar error lain).
     expect(toHex(wrongKey)).not.toBe(toHex(encrypted.mk));
   }, INTEROP_TIMEOUT_MS);
 });

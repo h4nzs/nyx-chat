@@ -16,10 +16,6 @@ import { useTranslation } from 'react-i18next';
 
 const UserStoryRing = memo(function UserStoryRing({ userId, onClick }: { userId: UserId; onClick: () => void }) {
   const { t } = useTranslation(['common']);
-  // Find the actual user object from conversations to get encryptedProfile
-  // [P2 NORMALISASI + CONTACT FALLBACK] getParticipantUserId (dulu p.id buta —
-  // bentuk userId terlewat) + fallback ContactRecord dari contact store bila
-  // conversation cache sudah tidak memuat participant ini.
   const user = useConversationStore(state => {
     for (const c of state.conversations) {
       if (!c.isGroup) {
@@ -32,7 +28,7 @@ const UserStoryRing = memo(function UserStoryRing({ userId, onClick }: { userId:
 
   const [contactFallback, setContactFallback] = useState<{ id: string; encryptedProfile?: string | null } | null>(null);
   useEffect(() => {
-    if (user.encryptedProfile) return; // conversation cache cukup
+    if (user.encryptedProfile) return;
     let cancelled = false;
     import('@lib/contactStore').then(({ getContact }) => getContact(String(userId))).then(rec => {
       if (!cancelled && rec?.encryptedProfile) setContactFallback({ id: rec.userId, encryptedProfile: rec.encryptedProfile });
@@ -46,7 +42,6 @@ const UserStoryRing = memo(function UserStoryRing({ userId, onClick }: { userId:
   
   if (stories.length === 0) return null;
 
-  // Ideally, we'd track "unseen" state, but for now we just show a ring if they have stories.
   const hasUnseen = true;
 
   return (
@@ -91,9 +86,6 @@ export default function StoryTray() {
     fetchActiveStories(me.id);
     
     const userIds = new Set<UserId>();
-    // [P3 2026-10-05] Normalisasi via getParticipantUserId (bukan p.id buta)
-    // + JANGAN fetch story peer yang diblokir — dulu blocked user tetap
-    // muncul di tray (audit temuan #6 sisi tampilan).
     const blocked = new Set(useAuthStore.getState().blockedUserIds);
     conversations.forEach(c => {
       if (!c.isGroup) {
@@ -105,8 +97,6 @@ export default function StoryTray() {
       }
     });
 
-    // [CONTACT STORE 2026-10-05] Peer 1:1 yang kontaknya masih ada tapi
-    // conversation cache hilang/terhapus → story-nya tetap ditampilkan.
     import('@lib/contactStore').then(({ getActiveContacts }) => getActiveContacts()).then(contacts => {
       for (const c of contacts) {
         if (c.conversationId && c.userId !== String(me.id)) userIds.add(asUserId(c.userId));
@@ -132,14 +122,11 @@ export default function StoryTray() {
       <div className="w-full overflow-x-auto no-scrollbar py-4 px-4 border-b border-text-secondary/10 bg-bg-main">
         <div className="flex items-start gap-4">
           
-          {/* Add Story Button (Self) */}
           <div className="relative flex flex-col items-center gap-1 min-w-[70px] shrink-0">
             <button 
               onClick={() => myStories.length > 0 ? setViewingUserId(me!.id) : setShowCreateModal(true)}
               className="group focus:outline-none"
             >
-              {/* Nama aksesibel dari konten (inisial avatar tidak bisa dipakai);
-                  aria-label akan memicu label-content-name-mismatch. */}
               <span className="sr-only">{t('chat:stories.your_story')}</span>
               <div className={clsx(
                 "relative w-14 h-14 rounded-full p-[2px] transition-all duration-300 shadow-neu-flat dark:shadow-neu-flat-dark group-active:scale-95",
@@ -159,7 +146,6 @@ export default function StoryTray() {
               </div>
             </button>
 
-            {/* Persistent Plus Button for creating NEW stories */}
             <button 
               onClick={(e) => {
                 e.stopPropagation();
@@ -176,7 +162,6 @@ export default function StoryTray() {
             </span>
           </div>
 
-          {/* Friends' Stories */}
           {usersWithStories.map(userId => (
             <UserStoryRing key={userId} userId={userId} onClick={() => setViewingUserId(userId)} />
           ))}

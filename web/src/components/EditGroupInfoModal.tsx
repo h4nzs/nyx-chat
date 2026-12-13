@@ -5,7 +5,6 @@ import { Spinner } from './Spinner';
 import ModalBase from './ui/ModalBase';
 import type { ConversationId } from '@nyx/shared';
 import { useTranslation } from 'react-i18next';
-// [2026-10-27] 403 ADMIN_AUTH_REQUIRED / MEMBERS_REMAIN adalah kode mesin.
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 
 interface EditGroupInfoModalProps {
@@ -32,7 +31,6 @@ export default function EditGroupInfoModal({ conversationId, currentTitle, curre
       const conversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);
       if (!conversation) throw new Error("Conversation not found");
 
-      // Ensure session exists
       const distributionKeys = await ensureGroupSession(conversationId, conversation.participants);
       if (distributionKeys && distributionKeys.length > 0) {
         await emitGroupKeyDistribution(conversationId, distributionKeys as { userId: string; key: string }[]);
@@ -52,10 +50,6 @@ export default function EditGroupInfoModal({ conversationId, currentTitle, curre
       const meId = useAuthStore.getState().user?.id;
       const editRecipients = conversation.participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
 
-      // [BUGFIX 2026-10-10] PUT /:id/details = operasi admin (mutasi roster/
-      // metadata) — server memverifikasi X-Admin-Token terhadap
-      // Conversation.adminSecretHash. Tanpa header ini edit judul/deskripsi
-      // ditolak 403 dan perubahan tidak pernah sampai ke anggota lain.
       const { getMyAdminToken } = await import('@lib/groupPseudonyms');
       await api(`/api/conversations/${conversationId}/details`, {
         method: 'PUT',

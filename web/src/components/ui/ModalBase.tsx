@@ -9,7 +9,6 @@ interface ModalBaseProps {
   title: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  /** Penanda stabil untuk E2E; jangan dipakai untuk styling. */
   testId?: string;
 }
 
@@ -22,6 +21,7 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (isOpen && !dialog.open) {
+      // closedby lets the browser close the dialog; React state must follow or the parent thinks it is open.
       if (typeof dialog.showModal === 'function') {
         dialog.showModal();
       } else {
@@ -36,11 +36,6 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
     }
   }, [isOpen]);
 
-  // `closedby="any"` menutup dialog native saat backdrop diklik, tetapi state
-  // React tetap harus ikut turun; tanpa listener ini parent mengira modal masih
-  // terbuka. Fallback pointerdown/up dipakai hanya di browser yang belum punya
-  // `closedBy` (Safari), dan sengaja mengecek koordinat: klik pada padding
-  // dialog bukan klik backdrop.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -87,8 +82,7 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
       {...({ closedby: 'any' } as Record<string, string>)}
       className="nyx-modal m-auto w-[calc(100%_-_2rem)] max-w-md max-h-[90vh] overflow-hidden rounded-2xl border border-black/10 bg-bg-main p-0 text-text-primary shadow-neu-flat-light dark:border-white/10 dark:shadow-neu-flat-dark"
       onCancel={(event) => {
-        // Dialog tetap dikendalikan state React: jangan biarkan browser menutup
-        // sendiri lalu state isOpen tertinggal true.
+        // React owns closing: a native cancel would close the element while isOpen stays true.
         event.preventDefault();
         onClose();
       }}
@@ -97,7 +91,6 @@ const ModalBase: React.FC<ModalBaseProps> = ({ isOpen, onClose, title, children,
         <div className="flex flex-shrink-0 items-center justify-between border-b border-black/5 bg-bg-main px-6 py-4 dark:border-white/5">
           <div className="flex items-center gap-3">
             <div className="h-4 w-1.5 rounded-full bg-accent shadow-neu-icon" />
-            {/* h2: the page keeps its own h1; a dialog title must not create a second top-level heading. */}
             <h2 id={titleId} className="text-sm font-black uppercase tracking-widest text-text-primary">
               {title}
             </h2>

@@ -1,21 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/30 §30.8 WS-D gate (5)] Harness benchmark ratchet SPQR: **ukuran pesan
- * dan CPU per langkah ratchet** harus diukur dan dicatat, bukan diasumsikan.
- *
- * Yang diukur adalah lapisan ABI (`packages/spqr-wasm/dist/spqr.wasm`) apa
- * adanya: `send` = satu langkah ratchet penuh (ML-KEM Braid + chain simetris),
- * `recv` = membuka satu pesan peer. Modul WASM-nya sendiri yang mengalokasikan
- * memori Rust-nya; di sini kita mengukur biaya dari sisi JS (termasuk salinan
- * scratch buffer), karena itulah yang dibayar aplikasi.
- *
- * **Batasannya jujur:** ini bukan benchmark enkripsi XChaCha (itu di
- * `backupBench`) dan bukan benchmark transport. Fixture entropi deterministik
- * (xorshift32, tanpa `Math.random`) supaya dua eksekusi bisa dibandingkan.
- */
 
 import type { SpqrRatchet } from './spqrRatchet';
 
@@ -28,25 +12,19 @@ export interface SpqrStepTiming {
 export interface SpqrBenchResult {
   wasmBytes: number;
   steps: number;
-  /** Pesan pertama (masih negosiasi versi). */
   firstMessage: { msgBytes: number; stateBytes: number };
-  /** Pesan mapan (setelah negosiasi selesai). */
   steadyMessage: { msgBytes: number; stateBytes: number; keyBytes: number };
   send: SpqrStepTiming;
   recv: SpqrStepTiming;
-  /** Rata-rata byte per langkah (pesan + state yang harus disimpan). */
   bytesPerStep: { msg: number; state: number };
-  /** Puncak heap selama pengukuran (informasi, bukan gate). */
   peakHeapBytes: number;
 }
 
-/** Ambang longgar untuk mesin dev (VPS 4c lebih lambat; angka sebenarnya dicetak). */
 export const SPQR_BENCH_BUDGET = {
   sendMsPerStep: 25,
   recvMsPerStep: 25,
 } as const;
 
-/** PRNG deterministik (xorshift32) — sama semangatnya dengan fixture bench lain. */
 export function seededRandomBytes(seed: number): (length: number) => Uint8Array {
   let state = seed >>> 0 || 0x12345678;
   return (length: number) =>
@@ -85,22 +63,12 @@ function summarize(samples: number[]): SpqrStepTiming {
 }
 
 export interface SpqrBenchOptions {
-  /** Isi `packages/spqr-wasm/dist/spqr.wasm`. */
   wasmBytes: Uint8Array<ArrayBuffer>;
-  /**
-   * Pabrik instance (disuntik supaya harness tidak menyentuh `WebAssembly`
-   * global secara implisit dan tetap bisa dipakai dari test mana pun).
-   */
   instantiate: (bytes: Uint8Array<ArrayBuffer>, randomBytes: (length: number) => Uint8Array) => SpqrRatchet;
-  /** Jumlah langkah ratchet per arah. Default 200. */
   steps?: number;
   authKey?: Uint8Array;
 }
 
-/**
- * Menjalankan dua instance (Alice/Bob) yang bertukar pesan `steps` kali ke arah
- * Alice→Bob dan `steps` kali Bob→Alice, sambil mencatat waktu tiap operasi.
- */
 export function runSpqrBenchmark(options: SpqrBenchOptions): SpqrBenchResult {
   const { wasmBytes, instantiate, steps = 200 } = options;
   const authKey = options.authKey ?? new Uint8Array(32).fill(0x7c);
@@ -130,7 +98,6 @@ export function runSpqrBenchmark(options: SpqrBenchOptions): SpqrBenchResult {
   let msgBytes = 0;
   let stateBytes = 0;
 
-  // Satu arah per iterasi: Alice→Bob lalu Bob→Alice, jadi kedua sisi terukur.
   for (let i = 0; i < steps; i++) {
     const sendStart = nowMs();
     const sent = alice.send(aliceState);
@@ -145,7 +112,6 @@ export function runSpqrBenchmark(options: SpqrBenchOptions): SpqrBenchResult {
     if (sent.key && received.key && sent.key.length !== received.key.length) {
       throw new Error(`spqr bench: panjang key tidak cocok pada langkah ${i}`);
     }
-    // Yang benar-benar dibayar aplikasi: pesan di wire + state yang disimpan.
     msgBytes += sent.msg.length;
     stateBytes += sent.state.length;
     peakHeapBytes = Math.max(peakHeapBytes, peakHeap());
@@ -166,7 +132,6 @@ export function runSpqrBenchmark(options: SpqrBenchOptions): SpqrBenchResult {
   };
 }
 
-/** Laporan yang bisa ditempel apa adanya ke `docs/30`/`docs/33`. */
 export function formatSpqrBenchmark(result: SpqrBenchResult): string {
   const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KiB`;
   const ms = (value: number) => `${value.toFixed(3)} ms`;

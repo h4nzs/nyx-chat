@@ -1,15 +1,8 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { describe, expect, it } from 'vitest';
 import { PQ_V2_DOMAINS, mlDsaKeygen, mlDsaSign, mlDsaVerify } from '@nyx/shared';
-
-// [PQ v2 Fase 1.5 langkah 9] Mengunci kontrak tanda tangan pemulihan akun:
-// worker menandatangani `messageString` yang SAMA dengan jalur v1
-// (identifier:timestamp:nonce:newPassword:keys:pubEnc:pubPq:pubSign), tetapi
-// dengan ML-DSA-65 dan context `PQ_V2_DOMAINS.RECOVERY`. Server memverifikasi
-// terhadap `Device.signingKeyV2`. Test ini meniru byte yang sama tanpa worker.
 
 const SEED = new Uint8Array(32).fill(0x2b);
 

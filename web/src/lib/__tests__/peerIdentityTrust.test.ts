@@ -1,19 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/29 §7.2] Pin identitas peer (TOFU) — unit tests.
- *
- * Regresi yang dikunci: dulu setiap jalur TOFU menimpa pin setelah memunculkan
- * peringatan (`savePeerIdentityKey`), sehingga peringatan hanya muncul SEKALI
- * dan `safety number` yang sudah diverifikasi user berhenti cocok diam-diam.
- * Sekarang `trustedKey` hanya berubah lewat penerimaan eksplisit user, dan
- * perubahan yang belum diterima memblokir pengiriman pesan 1:1.
- *
- * DB & keychain di-stub: kontrak yang diuji adalah LOGIKA pin + bentuk
- * penyimpanan terenkripsi (`ENC1:`), bukan IndexedDB mentah.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const kvStore = new Map<string, { key: string; value: unknown }>();
@@ -34,8 +21,6 @@ vi.mock('@lib/storage/sqliteMessages', () => ({
 }));
 
 vi.mock('@lib/keychainDb', () => ({
-    // Bentuk nyata: `ENC1:` + base64. Cukup untuk memastikan nilai TIDAK
-    // tersimpan plaintext di kvStore.
     encryptValueAtRest: vi.fn(async (value: string) => 'ENC1:' + Buffer.from(value, 'utf8').toString('base64')),
     decryptValueAtRest: vi.fn(async (stored: string) =>
         stored.startsWith('ENC1:') ? Buffer.from(stored.slice(5), 'base64').toString('utf8') : null
@@ -54,9 +39,6 @@ vi.mock('@nyx/shared', () => ({
     getParticipantUserId: (p: { userId?: string; id?: string }) => p.userId ?? p.id ?? '',
 }));
 
-// Penurunan username peer (profil E2EE) di-stub: yang diuji di sini adalah
-// keputusan pin, bukan cara mencari username. Default: tidak diketahui →
-// verifikasi KT dilewati (TOFU).
 vi.mock('@lib/ktSubject', () => ({
     resolvePeerUsername: vi.fn(async () => undefined),
     clearKtSubjectCache: vi.fn(),
@@ -108,7 +90,7 @@ describe('pin identitas peer (TOFU)', () => {
         expect(observation).toMatchObject({ status: 'changed', trustedKey: KEY_A, pendingKey: KEY_B });
 
         const record = await getPeerIdentityTrust(PEER);
-        expect(record?.trustedKey).toBe(KEY_A); // pin lama utuh
+        expect(record?.trustedKey).toBe(KEY_A);
         expect(record?.pendingKey).toBe(KEY_B);
         expect(record?.changedAt).toBeGreaterThan(0);
     });
@@ -116,7 +98,6 @@ describe('pin identitas peer (TOFU)', () => {
     it('perubahan BERULANG tetap terdeteksi (dulu peringatan hanya sekali)', async () => {
         await observePeerIdentityKey(PEER, KEY_A);
         await observePeerIdentityKey(PEER, KEY_B);
-        // Penyerang mengamati lagi kunci ketiga → masih 'changed' terhadap pin A.
         expect((await observePeerIdentityKey(PEER, 'identity-key-C')).status).toBe('changed');
         expect((await getPeerIdentityTrust(PEER))?.trustedKey).toBe(KEY_A);
     });
@@ -143,7 +124,7 @@ describe('pin identitas peer (TOFU)', () => {
         expect(record?.previousKey).toBe(KEY_A);
         expect(record?.pendingKey).toBeUndefined();
         expect(await hasPendingPeerIdentityChange(PEER)).toBe(false);
-        expect(await acceptPendingPeerIdentity(PEER)).toBeNull(); // idempoten
+        expect(await acceptPendingPeerIdentity(PEER)).toBeNull();
     });
 
     it('kunci kembali cocok dengan pin = pending dibersihkan (tak ada gate palsu)', async () => {
@@ -169,13 +150,6 @@ describe('pin identitas peer (TOFU)', () => {
     });
 });
 
-/**
- * [docs/34 §34.6 poin 1] Verifikasi log Key Transparency di jalur TOFU.
- *
- * Yang dikunci: `mismatch` dari log yang buktinya SAH tidak boleh menjadi pin
- * biasa — termasuk pada kontak PERTAMA, kasus yang dulu tak terdeteksi siapa pun
- * (pin pertama selalu dipercaya).
- */
 describe('pin identitas peer vs log Key Transparency', () => {
     const LOG_KEY = 'aa'.repeat(32);
     const mismatchCheck = vi.fn(async () => ({
@@ -202,8 +176,6 @@ describe('pin identitas peer vs log Key Transparency', () => {
         expect(record?.ktMismatch).toEqual({ servedKey: KEY_A, logKey: LOG_KEY, at: 1_000 });
         expect(record?.ktVerifiedAt).toBeUndefined();
 
-        // Gate kirim & banner memakai `pendingKey !== trustedKey` — mismatch harus
-        // tetap terlihat walau pin belum pernah berganti.
         expect(await hasPendingPeerIdentityChange(PEER)).toBe(true);
         const pending = await listPendingPeerIdentityChanges();
         expect(pending).toHaveLength(1);
@@ -231,7 +203,6 @@ describe('pin identitas peer vs log Key Transparency', () => {
         expect((await getPeerIdentityTrust(PEER))?.ktVerifiedAt).toBe(1_000);
         expect(confirmed).toHaveBeenCalledTimes(1);
 
-        // Pengamatan berikutnya (kunci sama, dalam TTL) tidak memanggil log.
         await observePeerIdentityKey(PEER, KEY_A, {
             username: 'alice',
             checkKeyTransparency: confirmed,
@@ -239,7 +210,6 @@ describe('pin identitas peer vs log Key Transparency', () => {
         });
         expect(confirmed).toHaveBeenCalledTimes(1);
 
-        // Lewat TTL → diperiksa lagi.
         await observePeerIdentityKey(PEER, KEY_A, {
             username: 'alice',
             checkKeyTransparency: confirmed,
@@ -253,8 +223,6 @@ describe('pin identitas peer vs log Key Transparency', () => {
         const record = await getPeerIdentityTrust(PEER);
         expect(record?.trustedKey).toBe(KEY_A);
 
-        // Log kini sepakat dengan kunci baru → mismatch lama selesai sendiri dan
-        // perubahan berikutnya kembali ber-sumber TOFU.
         const confirmed = vi.fn(async () => ({ status: 'confirmed', keyVersion: 3 }));
         const observation = await observePeerIdentityKey(PEER, KEY_B, {
             username: 'alice',

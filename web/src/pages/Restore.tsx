@@ -15,7 +15,6 @@ export default function RestorePage() {
   const location = useLocation();
   const { user, accessToken, login, bootstrap, setHasRestoredKeys, setAccessToken } = useAuthStore();
   
-  // Detect if we are in Verification mode (logged in but need keys for new device)
   const isVerifyMode = !!accessToken && location.state?.mode === 'verify';
 
   const [identifier, setIdentifier] = useState(user?.usernameHash || '');
@@ -27,7 +26,6 @@ export default function RestorePage() {
   const handleRestore = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    // Validation
     if ((!isVerifyMode && !identifier) || !phrase.trim() || !password) {
       toast.error(t('auth:restore.error_fill'));
       return;
@@ -38,21 +36,14 @@ export default function RestorePage() {
       const trimmedPhrase = phrase.trim().toLowerCase();
       
       if (isVerifyMode) {
-          // --- MODE B: IDENTITY VERIFICATION (LOGGED IN / MIGRATION) ---
-          // 1. Locally generate new encrypted keys from phrase using CURRENT password
           const { encryptedPrivateKeys } = await restoreFromPhrase(trimmedPhrase, password);
           
           if (!encryptedPrivateKeys) {
             throw new Error(t('auth:restore.error_payload'));
           }
 
-          // 2. Save keys to local storage (IndexedDB)
           await saveEncryptedKeys(encryptedPrivateKeys);
           
-          // 3. Register these keys with the server to finalize bootstrapping.
-          // We use the existing 'login' method with restoredNotSynced: true.
-          // This performs a POST /api/auth/login with the new public keys, 
-          // which registers this device and revokes all other sessions (Single-Active-Device).
           const currentUsernameHash = user?.usernameHash || identifier;
           if (!currentUsernameHash) throw new Error("Username hash missing.");
           
@@ -61,24 +52,16 @@ export default function RestorePage() {
           toast.success(t('auth:restore.verify.success', 'Identity verified! Device unique keys generated.'));
           navigate('/chat');
       } else {
-          // --- MODE A: ACCOUNT RECOVERY (FORGOT PASSWORD / NOT LOGGED IN) ---
           const timestamp = Date.now();
 
-          // 0. Bentuk identifier yang dikirim ke server HARUS kanonik:
-          //    hash ID dikirim apa adanya, username di-hash Argon2id dulu.
-          //    Selain memperbaiki lookup, ini yang membuat server bisa menulis
-          //    entri Key Transparency pemulihan (log berkunci Argon2id 32 byte;
-          //    hash ID ter-pepper 64 hex membuat entri DILEWATI — `docs/32`).
           const parsedIdentifier = resolveRecoveryIdentifierInput(identifier);
           const effectiveIdentifier = parsedIdentifier.kind === 'hash-id'
             ? parsedIdentifier.value
             : await hashUsername(parsedIdentifier.value);
 
-          // 1. Fetch Server-side Nonce Challenge
           const challengeRes = await api<{ nonce: string }>(`/api/auth/recover/challenge?identifier=${encodeURIComponent(effectiveIdentifier)}`, { method: 'GET' });
           const nonce = challengeRes.nonce;
 
-          // 2. Generate keys & Sign Payload locally
           const {
             pqEncryptionPublicKeyB64,
             signingPublicKeyV2B64,
@@ -90,7 +73,6 @@ export default function RestorePage() {
             throw new Error(t('auth:restore.error_payload'));
           }
 
-          // 3. Send Cryptographic Proof to Server
           const { getFullDeviceIdentity } = await import('@utils/fingerprint');
           const { fingerprint, installationId } = await getFullDeviceIdentity();
           
@@ -112,14 +94,13 @@ export default function RestorePage() {
             })
           });
 
-          // 4. Save to local storage & finalize login
           await saveEncryptedKeys(encryptedPrivateKeys);
           setHasRestoredKeys(true);
           
           if (res.accessToken) {
               setAccessToken(res.accessToken);
               try {
-                await bootstrap(true); // Force fetch user profile
+                await bootstrap(true);
               } catch {
                 toast.error(t('auth:restore.error_generic'));
                 return;
@@ -164,7 +145,6 @@ export default function RestorePage() {
         </div>
         
         <form onSubmit={handleRestore} className="bg-bg-surface p-8 rounded-2xl shadow-neumorphic-convex border border-text-secondary/10 relative overflow-hidden">
-          {/* Visual Indicator for Mode */}
           <div className={`absolute top-0 left-0 w-full h-1 ${isVerifyMode ? 'bg-accent' : 'bg-orange-500'} opacity-50`}></div>
 
           <div className="space-y-6">

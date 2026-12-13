@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.11.6 B2] Tabel keychain residual di KeyStore SQLite.
- *
- * Semua tabel residual (preKeys, identityKeys, pendingHeaders, messageKeys,
- * state grup, cache partisipan, sesi PQ-DR) harus berhenti di KeyStore SQLite —
- * tidak ada backend kedua. Kunci biner harus round-trip sebagai byte, bukan
- * JSON `Uint8Array`.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { rows } = vi.hoisted(() => ({ rows: new Map<string, Uint8Array>() }));

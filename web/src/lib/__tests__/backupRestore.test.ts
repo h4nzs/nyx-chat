@@ -1,20 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-C fase 4 / docs/31 §31.6c] Orkestrasi restore `.nyxbak`.
- *
- * Kripto yang dipakai SUNGGUHAN (libsodium + arsip ber-frame); hanya
- * *penyimpanan* yang dipalsukan — unit test tidak boleh butuh IndexedDB/Worker.
- *
- * Properti yang dikunci:
- *   1. Roundtrip build → restore mempertahankan nilai biner/Date/at-rest.
- *   2. Progres dilaporkan per frame (jumlah panggilan = frameCount).
- *   3. Kunci salah / phrase salah ditolak sebelum database disentuh.
- *   4. Tabel kosong → arsip kosong ditolak (bukan restore "sukses" senyap).
- *   5. Arsip klien pra-SQLite ditolak, bukan restore "sukses" tanpa data.
- */
 import { describe, it, expect, beforeAll } from 'vitest';
 import sodium from 'libsodium-wrappers';
 
@@ -39,7 +25,6 @@ import {
   type BackupStore,
 } from '../backupRestore';
 
-/** Param KDF kecil supaya test cepat; parameter produksi dipin di `backupFormat.test.ts`. */
 const TEST_KDF = { ...BACKUP_KDF_PARAMS, memorySize: 64, iterations: 2 } as const;
 const PHRASE = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 
@@ -73,7 +58,6 @@ const sampleRecords = () => ({
   kvStore: [{ key: 'locale', value: 'id' }],
 });
 
-/** Store in-memory: hanya penyimpanan yang dipalsukan, kripto tetap nyata. */
 function memoryStore(seed: Record<string, unknown[]> = {}): BackupStore & { data: Record<string, unknown[]> } {
   const data: Record<string, unknown[]> = {};
   for (const [table, rows] of Object.entries(seed)) data[table] = rows.slice();
@@ -90,7 +74,6 @@ function memoryStore(seed: Record<string, unknown[]> = {}): BackupStore & { data
   };
 }
 
-/** Bandingkan isi backup tanpa peduli urutan (build mengurutkan menurut kunci primer). */
 function sortedBy(rows: unknown[], keyPath: string): string[] {
   return (normalize(rows) as Array<Record<string, unknown>>)
     .map((row) => JSON.stringify(row[keyPath]) + '|' + JSON.stringify(row))
@@ -141,7 +124,6 @@ describe('backupRestore: roundtrip arsip ber-frame', () => {
     expect(calls).toHaveLength(built.frameCount);
     expect(calls[0]).toEqual([1, built.frameCount]);
     expect(calls[calls.length - 1]).toEqual([built.frameCount, built.frameCount]);
-    // Progres monotonik.
     for (let i = 1; i < calls.length; i++) expect(calls[i]![0]).toBeGreaterThan(calls[i - 1]![0]);
   });
 
@@ -182,8 +164,6 @@ describe('backupRestore: jalur berkas manual (recovery phrase)', () => {
       salt,
     });
 
-    // Jalur berkas memakai kunci dari phrase, bukan `key` acak: emulasikan dengan
-    // membangun arsip ber-kunci phrase.
     const phraseKey = await (await import('../backupFormat')).deriveBackupKey(PHRASE, salt, TEST_KDF);
     const builtFromPhrase = await createFramedBackup({
       store: memoryStore(sampleRecords()),
@@ -216,18 +196,9 @@ describe('backupRestore: jalur berkas manual (recovery phrase)', () => {
       })
     ).rejects.toThrow(/Autentikasi frame gagal/);
 
-    // `built` (kunci acak) tetap valid sebagai arsip — hanya jalur kuncinya beda.
     expect(built.size).toBeGreaterThan(0);
   });
 
-  /**
-   * [docs/31 §31.6b] Kontrak yang membuat tombol "Buat Backup" dan modal restore
-   * saling cocok: jalur export menurunkan kunci dari `normalizeBackupPhrase(phrase)`
-   * dan menulis salt-nya ke header; jalur restore menormalkan phrase dengan aturan
-   * yang SAMA. Test ini memakai phrase yang belum rapi (huruf besar + spasi) di
-   * kedua sisi — kalau salah satu sisi berhenti menormalkan, arsip yang sah akan
-   * ditolak "Autentikasi frame gagal".
-   */
   it('export (phrase dinormalkan) → restore dengan phrase yang belum rapi tetap terbuka', async () => {
     const messyPhrase = `  ${PHRASE.toUpperCase()}  `;
     const salt = sodium.randombytes_buf(16);
@@ -249,7 +220,7 @@ describe('backupRestore: jalur berkas manual (recovery phrase)', () => {
     const report = await openFramedBackupWithPhrase({
       store: target,
       bytes: builtFromExport.bytes,
-      phrase: messyPhrase, // sengaja TIDAK rapi — normalisasi harus terjadi di dalam
+      phrase: messyPhrase,
       crypto: cryptoBackend,
       codec,
       params: TEST_KDF,

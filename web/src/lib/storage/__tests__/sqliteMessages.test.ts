@@ -1,10 +1,3 @@
-/**
- * [docs/43 §43.11.6 B3] Orkestrasi pembaca SQLite: mirror tulis/hapus, baca
- * per percakapan/id, dan close worker. Tidak ada hidrasi dari Dexie.
- *
- * Driver worker diganti `node:sqlite` supaya tes ini tidak membutuhkan OPFS,
- * COOP/COEP, atau browser. VFS SQLite3MC sudah diuji terpisah di harness B1.
- */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 

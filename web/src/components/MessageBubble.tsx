@@ -12,8 +12,6 @@ import { useSettingsStore } from '@store/settings';
 import { useMessageStore } from "@store/message";
 import { useTranslation } from 'react-i18next';
 
-// Lampiran & pemutar voice (~pdfjs + wavesurfer) hanya dibutuhkan saat bubble
-// benar-benar berisi berkas, jadi jangan ikut graf awal (lihat bundle budget).
 const FileAttachment = lazy(() => import("./FileAttachment"));
 const VoiceMessagePlayer = lazy(() => import("./VoiceMessagePlayer"));
 
@@ -46,7 +44,6 @@ interface Props {
   isLastInSequence?: boolean;
 }
 
-// ✅ OPTIMASI: Hapus 'participants' dari props jika tidak digunakan
 function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }: Props) {
   const { t } = useTranslation('chat');
   const privacyCloak = useSettingsStore(s => s.privacyCloak);
@@ -60,11 +57,6 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
 
   const cloakClass = privacyCloak ? "blur-[6px] opacity-75 hover:blur-none hover:opacity-100 active:blur-none active:opacity-100 transition-all duration-300 select-none" : "";
 
-  // ✅ OPTIMASI TIMER: Hitung mundur dengan sangat pelan (setiap 60 detik) 
-  // atau biarkan backend / efek global yang menghapus pesannya.
-  // [BUGFIX 2026-10-18] `expiresAt` pada 1:1 SELALU terisi (TTL store-and-forward
-  // server). Timer hanya boleh tampil bila pengirim benar-benar memilih
-  // auto-delete — penanda itu datang dari ciphertext (`autoDelete`).
   useEffect(() => {
     if (!message.autoDelete || !message.expiresAt || message.deletedAt) {
       setTimeLeft(null);
@@ -77,14 +69,12 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
       const diff = expireTime - now;
 
       if (diff <= 0) {
-        // Jika sudah habis, minta store untuk menghapusnya
         useMessageStore.getState().removeMessage(message.conversationId, message.id);
         setTimeLeft(null);
       } else {
         const hours = Math.floor(diff / 3600000);
         const minutes = Math.floor((diff % 3600000) / 60000);
         
-        // Jangan render detik untuk menghemat CPU
         if (hours > 0) {
            setTimeLeft(`${hours}h ${minutes}m`);
         } else if (minutes > 0) {
@@ -95,9 +85,8 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
       }
     };
 
-    checkExpiration(); // Jalankan sekali saat render
+    checkExpiration();
     
-    // Perbarui hanya setiap 1 Menit (60.000 ms), bukan setiap 1 detik (1.000 ms)!
     const interval = setInterval(checkExpiration, 30000); 
     return () => clearInterval(interval);
   }, [message.autoDelete, message.expiresAt, message.deletedAt, message.id, message.conversationId]);
@@ -132,7 +121,6 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
           </span>
         ) : (
           <>
-            {/* ✅ FIX LOGIKA VIEW ONCE: Tidak perlu mensyaratkan message.fileUrl! */}
             {message.isViewOnce ? (
               <div className="p-3 bg-black/20 rounded-xl flex items-center justify-center min-w-[160px] my-1 mx-2 border border-text-secondary/10">
                 {message.isViewed ? (
@@ -154,7 +142,6 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
               </div>
             ) : (
               <>
-                {/* Rendering Konten Biasa */}
                 {isVoiceMessage && message.fileUrl && (
                   <div className="p-2 w-full max-w-[280px]">
                     <Suspense fallback={null}>
@@ -179,13 +166,12 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
                   </Suspense>
                 )}
 
-                {/* Text Content */}
                 {!!content && (
                   <div className={message.fileUrl ? "mt-2" : ""}>
                     {isPlaceholder ? (
                       <p className="text-base whitespace-pre-wrap break-words italic text-text-secondary">
                         {isDecryptionFailure 
-                            ? "Menunggu kunci pesan ini. Pesan akan muncul saat pengirim terhubung." // [BUGFIX: SENDER KEY OFFLINE SYNC]
+                            ? "Menunggu kunci pesan ini. Pesan akan muncul saat pengirim terhubung."
                             : content}
                       </p>
                     ) : (
@@ -219,7 +205,6 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
             )}
 
 
-            {/* Link Preview (Berlaku untuk semua tipe pesan) */}
             {message.linkPreview && !message.fileUrl && !message.isViewOnce && (
               <div className="mt-2">
                 <LinkPreviewCard preview={message.linkPreview as { url: string; title: string; description: string; image: string; siteName: string }} />
@@ -229,7 +214,6 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
         )}
       </div>
 
-      {/* Metadata Footer */}
       <div className={clsx("text-xs mt-1.5 flex items-center gap-1.5 select-none", {
         "absolute bottom-2 right-2 bg-black/40 backdrop-blur-sm px-1.5 py-0.5 rounded text-white shadow-sm": isImage && !message.content && !message.isViewOnce,
         "justify-end": !isImage || message.content || message.isViewOnce,
@@ -243,7 +227,6 @@ function MessageBubble({ message, isOwn, onImageClick, isLastInSequence = true }
             <FiClock size={10} /> {timeLeft}
           </span>
         )}
-        {/* [docs/28 Tier 2 — B2] utamakan waktu presisi dari ciphertext (sentAt). */}
         <time
           className="text-2xs font-medium tracking-wide opacity-90"
           dateTime={message.sentAt ? new Date(message.sentAt).toISOString() : message.createdAt}

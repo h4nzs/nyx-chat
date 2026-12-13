@@ -1,26 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.8 WS-D poin 2 / docs/33 §33.7 poin 1] Orkestrasi langkah ratchet
- * v2 di atas modul WASM hasil build **sungguhan**.
- *
- * Yang dikunci:
- *   1. Kesepakatan message key lewat API langkah (`spqrSendStep`/`spqrRecvStep`)
- *      — bentuk yang benar-benar dipakai jalur pesan, bukan `send`/`recv` mentah.
- *   2. **Satu pesan pengguna = satu pesan wire** walau state machine crate
- *      melewati keadaan tanpa key: frame dikumpulkan, dan penerima mendapatkan
- *      key dari frame terakhir.
- *   3. **Fail-closed**: sisi yang belum menerima apa pun tidak pernah
- *      "menghasilkan" pesan tanpa key; ia melempar `SpqrSessionError` sehingga
- *      pemanggil jatuh ke jalur v1 (bukan mengirim pesan yang tak bisa dibuka).
- *   4. Pesan hilang/keluar urutan tetap membuka pesan berikutnya (braid).
- *   5. Entropi dari host: sumber tetap → frame & key identik, jadi modul tidak
- *      punya RNG sendiri (klaim yang sama dengan `spqrRatchet.test`).
- *
- * Bila `dist/spqr.wasm` belum dibangun, suite di-skip (bukan gagal).
- */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -60,11 +40,6 @@ function freshPair(seed = 0x5eed): { alice: SpqrRatchet; bob: SpqrRatchet; a: Ui
   };
 }
 
-// [AUDIT PASS 5 — N5-03] Artefak WASM yang hilang TIDAK boleh membuat suite ini
-// hijau tanpa berjalan. `describe.skip` tetap dipakai supaya mesin tanpa
-// artefak bisa menjalankan sisa suite, tetapi ketiadaannya kini menjadi tes yang
-// GAGAL — dulu seluruh tes kripto v2 dilewati diam-diam (pola "hijau palsu" yang
-// sama dengan `transport.spec` sebelum pass 1).
 const withSkip = HAS_WASM ? describe : describe.skip;
 if (!HAS_WASM) {
   describe('artefak spqr.wasm', () => {
@@ -81,7 +56,6 @@ withSkip('initSpqrSession', () => {
     expect(first.a).toEqual(second.a);
     expect(first.b).toEqual(second.b);
 
-    // Peran berbeda → arah braid berbeda (state tidak identik).
     expect(first.a).not.toEqual(first.b);
   });
 
@@ -107,34 +81,26 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     expect(received.key).toEqual(sent.key);
     expect(received.state).not.toEqual(b);
 
-    // Arah balik.
     const reply = spqrSendStep(bob, received.state);
     const replyRecv = spqrRecvStep(alice, { state: sent.state, frames: reply.frames });
     expect(replyRecv.key).toEqual(reply.key);
 
-    // Key berubah tiap pesan (chain berjalan).
     const next = spqrSendStep(alice, replyRecv.state);
     expect(next.key).not.toEqual(sent.key);
   });
 
   it('kedua peran bisa memulai sendiri (epoch-0 key dari akar braid)', () => {
-    // Perilaku crate ter-pin: pesan pertama kedua arah langsung membawa key
-    // (`A2B` 37 B, `B2A` 4 B frame) — jadi tidak ada "sisi yang menunggu" yang
-    // membuat percakapan macet pada pertukaran pertama.
     const { alice, bob, a, b } = freshPair();
     const fromAlice = spqrSendStep(alice, a);
     const fromBob = spqrSendStep(bob, b);
     expect(fromAlice.key.length).toBeGreaterThan(0);
     expect(fromBob.key.length).toBeGreaterThan(0);
     expect(fromAlice.key).not.toEqual(fromBob.key);
-    // Silang: masing-masing bisa membuka pesan pertama pihak lain.
     expect(spqrRecvStep(bob, { state: b, frames: fromAlice.frames }).key).toEqual(fromAlice.key);
     expect(spqrRecvStep(alice, { state: a, frames: fromBob.frames }).key).toEqual(fromBob.key);
   });
 
   it('urutan nyata jalur pesan: peer (B2A) yang mengirim v2 pertama', () => {
-    // Penerima (B2A) bisa saja mengirim pesan v2 pertama — braid kedua sisi
-    // sama-sama masih di state awal.
     const { alice, bob, a, b } = freshPair(0x8f2a);
 
     const fromBob = spqrSendStep(bob, b);
@@ -145,7 +111,6 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     const bobRecv = spqrRecvStep(bob, { state: fromBob.state, frames: fromAlice.frames });
     expect(bobRecv.key).toEqual(fromAlice.key);
 
-    // Balasan berikutnya tetap sepakat (rantai tidak rusak oleh urutan itu).
     const again = spqrSendStep(bob, bobRecv.state);
     expect(spqrRecvStep(alice, { state: fromAlice.state, frames: again.frames }).key).toEqual(again.key);
   });
@@ -157,7 +122,6 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     const bobAfterFirst = spqrRecvStep(bob, { state: b, frames: first.frames });
     expect(bobAfterFirst.key).toEqual(first.key);
 
-    // Alice mengirim 4 pesan, tiga di antaranya hilang.
     let aliceState = first.state;
     const survivors: { frames: Uint8Array[]; key: Uint8Array }[] = [];
     for (let i = 0; i < 4; i++) {
@@ -166,13 +130,10 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
       survivors.push({ frames: sent.frames, key: sent.key });
     }
 
-    // Hanya pesan terakhir yang sampai — ia tetap harus terbuka.
     const last = survivors[3]!;
     const received = spqrRecvStep(bob, { state: bobAfterFirst.state, frames: last.frames });
     expect(received.key).toEqual(last.key);
 
-    // Keluar urutan: pesan yang datang terlambat tetap membuka dengan key-nya
-    // sendiri (skipped key hidup di state braid, bukan peta klien).
     const outOfOrder = spqrRecvStep(bob, { state: bobAfterFirst.state, frames: survivors[1]!.frames });
     expect(outOfOrder.key).toEqual(survivors[1]!.key);
   });
@@ -191,9 +152,6 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
   });
 
   it('frame yang diulang ditolak crate (duplikat harus dicegah SEBELUM ratchet)', () => {
-    // Konsekuensi desain yang penting: jalur pesan wajib mengecek MK cache per
-    // messageId lebih dulu (`utils/crypto.ts`), karena menerapkan frame yang
-    // sama dua kali bukan "sukses tanpa isi" melainkan error dari crate.
     const { alice, bob, a, b } = freshPair(0xfeed);
     const sent = spqrSendStep(alice, a);
     const first = spqrRecvStep(bob, { state: b, frames: sent.frames });
@@ -209,16 +167,6 @@ withSkip('spqrSendStep / spqrRecvStep', () => {
     ).toThrow(/terlalu banyak frame/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Perilaku loop langkah — diuji dengan ratchet palsu yang bisa diskrip.
-// ---------------------------------------------------------------------------
-//
-// Crate ter-pin hampir selalu menghasilkan key pada langkah pertama, jadi jalur
-// "beberapa frame tanpa key" tidak bisa dipicu dari modul sungguhan. Yang bisa
-// diuji deterministik adalah logikanya: frame dikumpulkan sampai key ada, dan
-// rangkaian yang tidak pernah menghasilkan key GAGAL (tidak ada pesan tanpa key
-// yang lolos ke wire).
 
 type ScriptedStep = { msg: Uint8Array; key: Uint8Array | null };
 

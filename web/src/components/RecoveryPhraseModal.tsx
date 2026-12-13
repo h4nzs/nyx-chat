@@ -9,7 +9,6 @@ interface RecoveryPhraseModalProps {
   onClose: () => void;
 }
 
-// Helper to shuffle an array
 const shuffle = <T,>(array: T[]): T[] => {
   let currentIndex = array.length, randomIndex;
   while (currentIndex !== 0) {
@@ -24,7 +23,6 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
   const { t } = useTranslation(['modals', 'common']);
   const [step, setStep] = useState(1);
   const [showPhrase, setShowPhrase] = useState(false);
-  // ✅ FIX: Track selected indices instead of word text to handle duplicate words
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
 
   const words = useMemo(() => {
@@ -32,7 +30,6 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
       return phrase.trim().split(/\s+/).filter(w => w.length > 0);
   }, [phrase]);
 
-  // ✅ FIX: Shuffle with original indices so duplicates can be distinguished
   const verificationWords = useMemo(() => {
       const indexed = words.map((word, index) => ({ word, originalIndex: index }));
       return shuffle(indexed);
@@ -108,7 +105,6 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
       <p className="text-xs text-text-secondary text-center mb-6 font-mono">{t('modals:recovery.step2_desc')}</p>
       
       <div className="relative bg-bg-main p-6 rounded-2xl shadow-neumorphic-concave mb-6 border border-text-secondary/10 min-h-[200px]">
-        {/* Content Layer */}
         <div className={`grid grid-cols-3 gap-3 transition-all duration-300 ${!showPhrase ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
           {words.length === 0 && showPhrase && (
              <div className="col-span-3 text-center text-red-500 font-mono text-xs p-4 border border-red-500/20 rounded bg-red-500/10 break-all">
@@ -123,7 +119,6 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
           ))}
         </div>
         
-        {/* Mask Layer */}
         {!showPhrase && (
           <div className="absolute inset-0 flex flex-col items-center justify-center z-10 bg-bg-main/95 backdrop-blur-sm rounded-2xl transition-all">
             <FiShield size={48} className="text-text-secondary mb-4" />
@@ -164,7 +159,6 @@ export default function RecoveryPhraseModal({ phrase, onClose }: RecoveryPhraseM
       
       <button
         onClick={() => {
-          // ✅ FIX: Prevent advancing with empty phrase
           if (words.length === 0) return;
           setStep(3);
         }}

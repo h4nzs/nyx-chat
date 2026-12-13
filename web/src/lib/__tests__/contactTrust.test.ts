@@ -1,7 +1,3 @@
-/**
- * [CONTACT TRUST — P4 2026-10-05] Unit test helper pure trust level.
- * Tanpa dependency eksternal — pure functions.
- */
 import { describe, it, expect } from 'vitest';
 import {
     computeContactTrust,

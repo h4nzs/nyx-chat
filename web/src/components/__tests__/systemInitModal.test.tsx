@@ -5,7 +5,6 @@ import SystemInitModal from '../SystemInitModal';
 import { useAuthStore, type User } from '@store/auth';
 
 beforeAll(() => {
-  // jsdom tidak punya metode top-layer; komponen hanya butuh flag `open`.
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
   };
@@ -41,9 +40,6 @@ describe('SystemInitModal', () => {
   });
 
   it('tidak pernah menutupi percakapan burner di /drop', () => {
-    // Regresi: dialog izin adalah `<dialog>` native, jadi membukanya di halaman
-    // burner membuat seluruh halaman inert dan composer guest tidak bisa
-    // difokuskan — pesan tamu tidak pernah terkirim.
     useAuthStore.setState({ user: makeUser({}) });
     renderAt('/drop/#burner_abc:host:device:pq:classic:2');
 

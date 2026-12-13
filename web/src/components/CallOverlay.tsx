@@ -136,7 +136,6 @@ export default function CallOverlay() {
   }, [callState]);
 
   useEffect(() => {
-    // Initialize audio only once
     if (!ringtoneRef.current) {
       ringtoneRef.current = new Audio('/sounds/ringing.mp3');
       ringtoneRef.current.loop = true;
@@ -153,7 +152,6 @@ export default function CallOverlay() {
       audio.currentTime = 0;
     }
 
-    // Cleanup on unmount
     return () => {
       audio.pause();
       audio.currentTime = 0;
@@ -180,21 +178,17 @@ export default function CallOverlay() {
     try {
       const newMode = facingMode === 'user' ? 'environment' : 'user';
       
-      // CRITICAL FIX FOR MOBILE: Stop existing camera before requesting the new one
       const oldStream = localVideoRef.current?.srcObject as MediaStream;
       if (oldStream) {
         oldStream.getVideoTracks().forEach(t => t.stop());
       }
 
-      // Request new camera
       const newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: newMode } });
       const newVideoTrack = newStream.getVideoTracks()[0];
       if (!newVideoTrack) throw new Error('Camera track unavailable');
 
-      // Call WebRTC helper to send the new track to the peer
       await replaceVideoTrack(newVideoTrack);
 
-      // Update local video element.
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = new MediaStream([newVideoTrack]);
       }
@@ -215,13 +209,11 @@ export default function CallOverlay() {
 
     try {
       if (isScreenSharing) {
-        // --- STOP SCREEN SHARING ---
         if (screenTrackRef.current) {
           screenTrackRef.current.stop();
           screenTrackRef.current = null;
         }
 
-        // Revert to original camera track
         if (originalVideoTrackRef.current) {
           await replaceVideoTrack(originalVideoTrackRef.current);
           if (localVideoRef.current) {
@@ -232,13 +224,11 @@ export default function CallOverlay() {
         toast.success(t('chat:calls.screen_share_stopped'));
 
       } else {
-        // --- START SCREEN SHARING ---
         const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
         const screenTrack = displayStream.getVideoTracks()[0];
         if (!screenTrack) throw new Error('Screen track unavailable');
         screenTrackRef.current = screenTrack;
 
-        // Save the current camera track WITHOUT stopping or cloning it
         if (localVideoRef.current) {
             const currentStream = localVideoRef.current.srcObject as MediaStream;
             const camTrack = currentStream?.getVideoTracks()[0];
@@ -247,10 +237,8 @@ export default function CallOverlay() {
             }
         }
 
-        // Send screen track to peer
         await replaceVideoTrack(screenTrack);
 
-        // Show screen track on local preview
         if (localVideoRef.current) {
             localVideoRef.current.srcObject = new MediaStream([screenTrack]);
         }
@@ -258,7 +246,6 @@ export default function CallOverlay() {
         setIsScreenSharing(true);
         toast.success(t('chat:calls.screen_share_started'));
 
-        // Handle native browser "Stop Sharing" button
         screenTrack.onended = async () => {
             setIsScreenSharing(false);
             screenTrackRef.current = null;
@@ -362,14 +349,12 @@ export default function CallOverlay() {
         >
         <motion.div 
           initial={{ opacity: 0 }} 
-          // Animate x and y back to 0 when full-screen to prevent off-center maximization
           animate={{ opacity: 1, x: isMinimized ? undefined : 0, y: isMinimized ? undefined : 0 }} 
           exit={{ opacity: 0 }}
           drag={isMinimized}
           dragMomentum={false}
           onDragStart={() => setIsDragging(true)}
           onDragEnd={() => {
-            // Small delay to prevent onClick from firing immediately after dropping
             setTimeout(() => setIsDragging(false), 150);
           }}
           onClick={(e) => { 
@@ -444,7 +429,6 @@ export default function CallOverlay() {
               </div>
             )}
             
-            {/* Local Preview (Floating) */}
             {!isMinimized && isVideoCall && (
               <div className="absolute bottom-24 right-6 w-32 h-48 md:w-48 md:h-72 bg-gray-900 rounded-2xl overflow-hidden shadow-2xl border border-black/10 dark:border-white/10 z-30">
                 <video 
@@ -464,7 +448,6 @@ export default function CallOverlay() {
                </div>
             )}
             
-            {/* Overlay Gradient for controls */}
             {!isMinimized && (
                <div className="absolute bottom-0 left-0 right-0 h-40 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
             )}
@@ -472,7 +455,6 @@ export default function CallOverlay() {
 
           {!isMinimized && (
             <div className="absolute bottom-0 left-0 right-0 p-8 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] flex justify-center gap-4 sm:gap-6 z-40">
-              {/* Flip Camera (Only if Video Call) */}
               {isVideoCall && (
                 <button 
                   onClick={handleFlipCamera} 
@@ -483,7 +465,6 @@ export default function CallOverlay() {
                 </button>
               )}
               
-              {/* Screen Share Toggle (Only for Video Calls & Non-Mobile) */}
               {isVideoCall && !isMobile && (
                 <button 
                   onClick={handleToggleScreenShare} 
@@ -513,7 +494,6 @@ export default function CallOverlay() {
                 </button>
               )}
 
-              {/* Loudspeaker Toggle */}
               <button 
                 onClick={handleToggleSpeaker} 
                 aria-label={isSpeakerphone ? t('chat:calls.actions.earpiece') : t('chat:calls.actions.speaker')}

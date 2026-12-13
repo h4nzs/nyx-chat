@@ -1,11 +1,5 @@
 import { getSodium } from '@lib/sodiumInitializer';
 
-/**
- * [PQ-only 2026-12-04] Safety number = identitas perangkat X-Wing (1.216 B) +
- * kunci verifikasi ML-DSA-65 (1.952 B). Tidak ada komponen X25519/Ed25519:
- * identitas klasik sudah tidak ada di bundle, jadi tidak ada bentuk transcript
- * kedua yang perlu dinormalisasi.
- */
 export interface PeerSecurityInfo {
   pqPublicKey?: string;
   signingKeyV2?: string | null;

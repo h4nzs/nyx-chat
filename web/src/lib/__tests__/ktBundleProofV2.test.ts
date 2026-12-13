@@ -1,23 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/35 §35.7 Fase 7] Jalur bundle terhadap log KT **v2**.
- *
- * `ktBundleProof` memilih ABI verifier dari `GET /api/keys/kt/config`
- * (`abiVersion`), lalu memakai bukti yang sama bentuknya dari layanan v2.
- * Test ini memakai fixture Go v2 sungguhan (`cmd/kt-v2-fixtures`) dan modul
- * WASM v2, bukan verifier tiruan:
- *
- *   1. Bukti v2 sah → `confirmed`, state tersimpan, pin ABI 2 ditulis.
- *   2. Kunci bundle berbeda dari log v2 → `mismatch`.
- *   3. Pin ABI 1 lama **tidak** dinaikkan diam-diam: bentuknya tidak bisa
- *      diparse lagi, jadi verifikasi berhenti `unverifiable` dan klien harus
- *      melepas pin secara eksplisit (TOFU ulang).
- *   4. Bukti/konfigurasi yang tidak cocok tidak mengganti pin (fail-closed).
- *   5. Downgrade ABI 2 → ABI 1 ditolak (`unverifiable`, tanpa panggilan bukti).
- */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -25,17 +7,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pinStore = vi.hoisted(() => ({ current: undefined as unknown }));
 
-// Pin disimpan di modul terpisah; yang dipalsukan hanya penyimpanannya supaya
-// test tidak bergantung pada masterSeed/IndexedDB (modul asli menelan error tulis
-// saat vault terkunci, jadi pin tidak akan pernah terlihat).
 vi.mock('../ktConfigPin', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../ktConfigPin')>();
   return {
     ...actual,
     loadKtConfigPin: async () => pinStore.current,
-    // [audit N9-02] `resolveConfig` kini membedakan "belum di-pin" dari "pin
-    // tidak bisa dibaca". Test ini menguji jalur config/verifikasi, bukan state
-    // akun, jadi pin palsu ini selalu berarti `empty` atau `pin`.
     resolveKtConfigPin: async () =>
       pinStore.current
         ? { status: 'pin' as const, pin: pinStore.current }
@@ -121,11 +97,6 @@ const configOf = (json: FixtureJson): KtRemoteConfig => ({
   valueFormat: 'nyx-kt-value-v2',
 });
 
-/**
- * Baris pin yang ditulis klien lama: ABI 1 (Ed25519 32 B + ECVRF 32 B).
- * [docs/43 §43.3.2] `parseKtConfigPin` tidak lagi menerima bentuk ini, jadi
- * objeknya hanya bisa muncul sebagai baris tersimpan dari versi sebelumnya.
- */
 const LEGACY_PIN = {
   abiVersion: 1,
   mode: 1,
@@ -155,7 +126,6 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
     const fetchProof = vi.fn(async () => fixture.proof);
     const deps: KtBundleDeps = {
       verifier,
-      // `0xa1 × 32` adalah usernameHash fixture; search key log = 0x75 || hash.
       hashUsername: async () => bytesToBase64Url(new Uint8Array(32).fill(0xa1)),
       fetchConfig: async () => configOf(fixture.json),
       fetchProof,
@@ -218,8 +188,6 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
 
   it('config ABI 1 (layanan baca v1) ditolak sebagai unavailable, bukan diverifikasi', async () => {
     const { deps } = makeDeps({
-      // Bentuk config yang dilayani `nyx-kt-query` v1: Ed25519 + VRF, tanpa
-      // `abiVersion` dan `valueFormat`.
       fetchConfig: async () => ({ mode: 1, signatureKey: 'e'.repeat(64) }),
     });
 
@@ -235,7 +203,6 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
 
     expect(verdict.status).toBe('unavailable');
     expect(verdict.reason).toContain('sudah dipensiunkan');
-    // Config lama tidak boleh menghasilkan pin apa pun.
     expect(pinStore.current).toBeUndefined();
   });
 
@@ -253,8 +220,6 @@ withSkip('ktBundleProof v2: verifikasi bundle terhadap log ML-DSA', () => {
       deps
     );
 
-    // [docs/43 §43.3.2] Tidak ada jalur upgrade: pin tak dikenal tetap tidak
-    // cocok dengan config ABI 2, dan bukti tidak perlu diambil untuk itu.
     expect(verdict.status).toBe('unverifiable');
     expect(verdict.reason).toContain('berubah dari pin');
     expect(fetchProof).not.toHaveBeenCalled();

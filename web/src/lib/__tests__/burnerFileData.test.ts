@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { extractBurnerFileData } from '../burnerFileData'
 
-// Schema A: dikirim oleh Guest (halaman /drop BurnerChat)
 const guestSchema = {
   type: 'file',
   text: '',
@@ -12,7 +11,6 @@ const guestSchema = {
   fileKey: 'JwZRo6PWJs3DXGX-9fIhnUfrKJsNjiBKWqP_BIYiRWM',
 }
 
-// Schema B: dikirim oleh Host (ChatWindow -> MessageInput/coreSendMessage)
 const hostSchema = {
   type: 'file',
   url: 'https://storage.nyx-app.my.id/burner/abc.png',

@@ -1,29 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [BUGFIX 2026-10-18] Penanda AUTO-DELETE.
- *
- * Gejala yang dilaporkan: timer hitung-mundur muncul di SETIAP pesan 1:1
- * walaupun pengirim tidak pernah memilih auto-delete. Penyebabnya `expiresAt`
- * selalu terisi di jalur 1:1 (TTL store-and-forward server 14 hari, lalu
- * disingkat jadi 24 jam begitu pesan di-READ), jadi "ada expiresAt" bukan bukti
- * pesan menghapus diri.
- *
- * Perbaikannya: pengirim menandai pilihannya di dalam ciphertext (`autoDelete`),
- * penerima mengambilnya saat dekripsi, dan vault menyimpannya ter-seal supaya
- * tidak hilang saat berpindah percakapan / reload.
- *
- * Kontrak yang dikunci:
- *   1. `captureAutoDelete` menerima `true` (boolean dari JSON) dan `'true'`
- *      (representasi string), lalu WAJIB menghapus field-nya dari `parsed`
- *      (field tersisa merusak collapse payload teks → bubble JSON mentah).
- *   2. Vault menyimpan penanda TER-SEAL; baris lama tanpa kolom = bukan
- *      auto-delete.
- *   3. Salinan yang tidak membawa penanda (server / tombstone parsial)
- *      mempertahankan nilai lama, bukan menghapusnya.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { captureAutoDelete } from '../messagePipeline';
@@ -60,10 +36,6 @@ describe('captureAutoDelete', () => {
     expect(String(parsed.text)).toBe('halo');
   });
 });
-
-// ---------------------------------------------------------------------------
-// Persistensi vault
-// ---------------------------------------------------------------------------
 
 function makeMessagesTable() {
   const rows = new Map<string, Record<string, unknown>>();
@@ -121,10 +93,6 @@ function makeMessagesTable() {
   };
 }
 
-// `vi.hoisted` wajib di sini: file ini juga meng-import `messagePipeline`
-// secara statis, sehingga modul di-evaluasi SEBELUM baris `const` di bawah —
-// mock factory yang menutup variabel top-level akan meledak seperti
-// "Cannot access 'db' before initialization".
 const { fakeMessages } = vi.hoisted(() => ({ fakeMessages: makeMessagesTable() }));
 
 vi.mock('@lib/storage/sqliteMessages', async () => {

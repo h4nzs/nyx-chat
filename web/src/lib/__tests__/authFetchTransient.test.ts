@@ -1,21 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Regresi bug 2026-10-18: logout sendiri saat idle + `/login?reason=revoked`.
- *
- * `authFetch` dulu memanggil handler logout (yang mem-POST `/api/auth/logout` →
- * revoke SELURUH family) untuk kegagalan refresh APA PUN. Satu gangguan jaringan
- * saat tab resume cukup untuk mematikan sesi di semua tab; tab yang tertinggal
- * lalu memicu deteksi "reuse" + `force_logout` → `/login?reason=revoked`.
- *
- * Kontrak yang dikunci di sini:
- *   1. `getLastRefreshFailureKind() === 'transient'` → handler logout TIDAK
- *      dipanggil, sesi dibiarkan hidup.
- *   2. `'auth'` (401/403) → handler logout dipanggil (sesi memang mati).
- *   3. Refresh sukses → request asli diulang dan hasilnya dikembalikan.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const silentRefreshMock = vi.fn()

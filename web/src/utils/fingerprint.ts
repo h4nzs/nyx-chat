@@ -2,11 +2,6 @@ import { keyVault } from '../lib/storage/idbKv';
 
 const uuidv4 = () => crypto.randomUUID();
 
-/**
- * Generates a consistent browser fingerprint based on hardware and browser signals.
- * This is a lightweight implementation that doesn't track users across sites, 
- * but provides a stable ID for anti-spam in NYX.
- */
 export async function getBrowserFingerprint(): Promise<string> {
   const signals = [
     navigator.userAgent,
@@ -17,20 +12,15 @@ export async function getBrowserFingerprint(): Promise<string> {
     navigator.hardwareConcurrency || 'unknown',
     navigator.deviceMemory || 'unknown',
     navigator.maxTouchPoints || 0,
-    // Kita gunakan resolusi layar yang tersedia (mengabaikan taskbar/dock) untuk stabilitas lebih tinggi
     screen.availWidth + 'x' + screen.availHeight,
   ].join('|');
 
-  // Hash the signals using SHA-256 for a fixed-length ID.
-  // Guard: crypto.subtle bisa melempar (mis. konteks tidak aman / proteksi
-  // fingerprint browser) — rejection tak ter-tangani akan memutus flow koneksi.
   const msgUint8 = new TextEncoder().encode(signals);
   try {
     const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
     const hashArray = Array.from(new Uint8Array(hashBuffer));
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   } catch (_e) {
-    // Fallback stabil (djb2) bila crypto.subtle diblokir environment
     let hash = 5381;
     for (let i = 0; i < msgUint8.length; i++) {
       hash = ((hash << 5) + hash + msgUint8[i]!) | 0;
@@ -39,11 +29,6 @@ export async function getBrowserFingerprint(): Promise<string> {
   }
 }
 
-/**
- * Gets or creates a persistent installation ID stored in the raw IDB vault.
- * It must be readable before the SQLite vault is unlocked (API/CSRF headers),
- * so it cannot live in the SQLite-backed `kvStore`.
- */
 export async function getPersistentInstallationId(): Promise<string> {
   try {
     const existing = await keyVault.get<string>('installation_id');
@@ -51,13 +36,11 @@ export async function getPersistentInstallationId(): Promise<string> {
       return existing;
     }
     
-    // Create a new one if it doesn't exist
     const newId = `nyx_inst_${uuidv4()}`;
     await keyVault.put({ key: 'installation_id', value: newId });
     return newId;
   } catch (e) {
     console.warn("[Fingerprint] Failed to access IndexedDB, falling back to LocalStorage:", e);
-    // Fallback to LocalStorage
     let lsId = localStorage.getItem('nyx_installation_id');
     if (!lsId) {
       lsId = `nyx_ls_${uuidv4()}`;
@@ -67,10 +50,6 @@ export async function getPersistentInstallationId(): Promise<string> {
   }
 }
 
-/**
- * Combines browser fingerprint and installation ID for maximum security binding.
- * Returns both separately so the server can decide how to handle mismatches.
- */
 export async function getFullDeviceIdentity(): Promise<{ fingerprint: string, installationId: string }> {
   const [fingerprint, installationId] = await Promise.all([
     getBrowserFingerprint(),

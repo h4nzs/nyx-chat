@@ -25,17 +25,6 @@ const QRCode = (
   QRCodeRaw
 ) as typeof QRCodeRaw;
 
-/**
- * [LINK 2026-10-18] Sisi PERANGKAT LAMA: tampilkan QR untuk ditautkan, lalu
- * setujui/tolak perangkat yang memindainya.
- *
- * Dua event yang didengarkan berasal dari server (bukan dari jalur WT/WSS
- * khusus, jadi keduanya berjalan di dua transport):
- *   - `auth:linking_qr_ready`  → token QR (5 menit, sekali pakai)
- *   - `auth:linking_request`   → ada perangkat baru menunggu persetujuan
- * Keputusan diambil lewat REST supaya tetap bisa dilakukan walaupun relay
- * sedang putus; event hanya memberi tahu ada apa.
- */
 interface Props {
   onClose: () => void;
 }
@@ -43,22 +32,10 @@ interface Props {
 interface PendingLink {
   pendingId: string;
   deviceName: string;
-  /**
-   * [docs/40] X-Wing public key perangkat baru (dari `auth:linking_request`).
-   * Arsip riwayat diseal ke kunci ini — tanpa field ini arsip tidak bisa
-   * dialamatkan dan opsi riwayat harus disembunyikan, bukan gagal diam-diam.
-   */
   pqPublicKey?: string;
   signingKeyV2?: string;
-  /** Token QR yang dipakai claim — kunci pencarian rahasia `s`. */
   token?: string;
-  /**
-   * [SEC 2026-12-03] Hasil verifikasi MAC rahasia QR atas kunci publik di atas.
-   * `false`/tidak ada = kunci tidak terbukti berasal dari pemindai QR yang sah
-   * (mis. server menukar kunci) → approve terkunci.
-   */
   tagOk?: boolean;
-  /** MAC asli dari perangkat baru, diverifikasi ulang oleh exporter arsip. */
   tag?: string;
 }
 
@@ -66,15 +43,10 @@ const QR_REQUEST_TIMEOUT_MS = 8000;
 
 export default function LinkDeviceModal({ onClose }: Props) {
   const { t } = useTranslation(['settings', 'common']);
-  // [SEC 2026-12-03] Token QR + rahasia `s` yang ditanam di fragmen URL.
-  // Rahasia hanya hidup di perangkat ini; server tidak pernah menerimanya.
   const [link, setLink] = useState<{ token: string; secret: string; signerPin?: string } | null>(null);
   const secretsRef = useRef(new Map<string, string>());
   const [pending, setPending] = useState<PendingLink[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
-  // [docs/40] Opsi "sertakan riwayat": hanya ditawarkan bila memang ada yang
-  // bisa dipindah. `readHistoryTables` memakai pembaca yang mendekripsi, jadi
-  // jumlahnya nyata (bukan tebakan dari baris Dexie).
   const [includeHistory, setIncludeHistory] = useState(true);
   const [historyCount, setHistoryCount] = useState<number | null>(null);
   const [historyPhase, setHistoryPhase] = useState<'exporting' | 'uploading' | null>(null);
@@ -108,12 +80,8 @@ export default function LinkDeviceModal({ onClose }: Props) {
       toast.error(t('settings:sessions_page.link_offline'));
       return;
     }
-    // Token diikat server ke sesi ini (userId + deviceId perangkat), bukan ke
-    // payload — tidak ada kunci yang perlu dikirim.
     transportClient.sendEvent('auth:request_linking_qr', {});
     requestTimer.current = setTimeout(() => {
-      // Relay putus / server menolak (rate limit 5/menit) → tanpa timer ini
-      // modal hanya menampilkan spinner selamanya.
       setLink((current) => {
         if (!current) toast.error(t('settings:sessions_page.link_qr_failed'));
         return current;
@@ -122,8 +90,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
   }, [t]);
 
   useEffect(() => {
-    // `transportClient.on` menerima handler `(...args: unknown[])`, jadi payload
-    // dinarrow di dalam handler (bukan di tipe parameter).
     const onQrReady = (raw: unknown) => {
       const data = (raw ?? {}) as { linkingToken?: unknown };
       if (typeof data.linkingToken !== 'string' || !data.linkingToken) return;
@@ -133,9 +99,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
         try {
           const secret = await createLinkSecret();
           secretsRef.current.set(token, secret);
-          // [SEC 2026-12-03] Hash kunci penanda tangan arsip ikut di fragmen.
-          // Tanpa kunci V2, tautan tetap bisa (tanpa riwayat); server tidak
-          // akan pernah bisa membuktikan pembuat arsip untuk tautan ini.
           let signerPin: string | undefined;
           try {
             const signingV2 = await useAuthStore.getState().getSigningV2KeyPair();
@@ -177,9 +140,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
       const linkTag = str(data.linkTag);
       toast(t('settings:sessions_page.link_incoming', { device: deviceName }), { icon: '🔗' });
       void (async () => {
-        // Fail-closed: token/rahasia/tag yang hilang atau rusak = tidak cocok.
-        // Hanya perangkat yang memindai QR (memegang `s`) yang bisa membuat tag
-        // sah; server yang menukar kunci menghasilkan tag yang tidak cocok.
         const secret = token ? secretsRef.current.get(token) : undefined;
         const tagOk = Boolean(
           secret &&
@@ -220,11 +180,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
   }, [requestQr, t]);
 
   const handleApprove = async (item: PendingLink) => {
-    // [docs/40 §40.4] `expectHistory` memberi tahu perangkat baru untuk menunggu
-    // arsip sebelum `complete` — kalau tidak, login-nya mencabut sesi perangkat
-    // ini di tengah unggahan. Hanya diklaim bila arsipnya memang mungkin dibuat.
-    // [SEC 2026-12-03] Kunci perangkat baru WAJIB terbukti memegang rahasia QR
-    // (`tagOk`); tanpa itu approve tidak pernah dijalankan.
     const wantsHistory =
       includeHistory &&
       item.tagOk === true &&
@@ -246,9 +201,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
           const result = await sendHistoryArchive({
             deviceId,
             pqPublicKeyB64: item.pqPublicKey!,
-            // [SEC 2026-12-03] Verifikasi tag diulang tepat sebelum menyegel `K`,
-            // dengan kunci yang benar-benar akan dipakai — defense in depth bila
-            // state berubah antara approve dan unggah.
             linkSecret: item.token ? secretsRef.current.get(item.token) : undefined,
             transcript: {
               token: item.token ?? '',
@@ -262,13 +214,9 @@ export default function LinkDeviceModal({ onClose }: Props) {
             toast.success(t('settings:sessions_page.link_history_uploaded'));
           }
         } catch (e) {
-          // Arsip gagal TIDAK membatalkan tautan: perangkat baru sudah disetujui
-          // dan akan lanjut tanpa riwayat (intent dibersihkan oleh exporter).
           console.error('[Link] Arsip riwayat gagal dikirim:', e);
           const tooLarge = parseHistoryTooLarge(e);
           if (tooLarge) {
-            // [docs/40 §40.7 langkah 8] Kelebihan kuota dilaporkan dengan angka
-            // nyata; tanpa ini pesannya hanya "gagal mengirim arsip".
             const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
             toast.error(
               t('settings:sessions_page.link_history_too_large', {
@@ -394,8 +342,6 @@ export default function LinkDeviceModal({ onClose }: Props) {
             </p>
           ) : (
             pending.map((item) => {
-              // [SEC 2026-12-03] Approve hanya untuk permintaan yang tag-nya
-              // cocok dengan rahasia QR. Tidak ada perbandingan manual lagi.
               const tagOk = item.tagOk === true;
               return (
               <div

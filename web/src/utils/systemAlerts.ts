@@ -11,12 +11,10 @@ export async function processSystemAlert(user: User) {
   if (alert.type === 'subscription_expiring') {
     const todayStr = new Date().toDateString();
     
-    // --- PERBAIKAN 1: CEK LOCAL STORAGE UNTUK BANNER ---
     const dismissedKey = `nyx_dismissed_${alert.type}`;
     const lastDismissed = localStorage.getItem(dismissedKey);
 
     if (lastDismissed !== todayStr) {
-      // 1. Implementation of Option 3: Global Banner
       useSystemStore.getState().setBanner({
         active: true,
         type: 'warning',
@@ -27,14 +25,12 @@ export async function processSystemAlert(user: User) {
       });
     }
 
-    // 2. Implementation of Option 1: Virtual System Message
     const conversationStore = useConversationStore.getState();
     const messageStore = useMessageStore.getState();
 
     const SYSTEM_CONV_ID = asConversationId('nyx_system_bot');
     const SYSTEM_USER_ID = asUserId('nyx_system_id');
 
-    // Ensure the conversation exists in the list
     const existing = conversationStore.conversations.find(c => c.id === SYSTEM_CONV_ID);
     
     if (!existing) {
@@ -46,7 +42,7 @@ export async function processSystemAlert(user: User) {
             id: SYSTEM_USER_ID, 
             username: 'nyx_billing', 
             name: 'NYX Billing',
-            role: 'ADMIN' // Pastikan UI memberikan badge/tanda khusus untuk role ADMIN
+            role: 'ADMIN'
           }
         ],
         updatedAt: new Date().toISOString(),
@@ -62,15 +58,10 @@ export async function processSystemAlert(user: User) {
     
     const messages = messageStore.messages[SYSTEM_CONV_ID] || [];
     
-    // --- PERBAIKAN 2: CEK DUPLIKASI BERDASARKAN KONTEN & HARI ---
-    // Karena konten memiliki variabel ${alert.daysLeft}, pesan ini akan disuntikkan
-    // SATU KALI SETIAP HARI selama 7 hari berturut-turut. Ini adalah strategi
-    // reminder yang sangat bagus!
     const alreadyExists = messages.some(m => m.content === content);
 
     if (!alreadyExists) {
       const systemMessage: Message = {
-        // ID ini sudah sangat bagus karena deterministik per hari
         id: asMessageId(`sys_${alert.type}_${alert.daysLeft}_${todayStr}`),
         conversationId: SYSTEM_CONV_ID,
         senderId: SYSTEM_USER_ID,
@@ -80,11 +71,9 @@ export async function processSystemAlert(user: User) {
         status: 'SENT'
       };
 
-      // 1. Persist to IndexedDB so it's visible in history
       const { shadowVault } = await import('@lib/shadowVaultDb');
       await shadowVault.upsertMessages([systemMessage]);
 
-      // 2. Inject into the store
       await messageStore.addIncomingMessage(SYSTEM_CONV_ID, systemMessage);
     }
   }

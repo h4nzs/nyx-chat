@@ -1,35 +1,10 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/35 §35.7 Fase 7] Verifier Key Transparency **v2** di klien.
- *
- * Membungkus `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm` (kompilasi
- * fork NYX `libsignal-keytrans-v2`: ML-DSA-65 tree head, indeks SHA-256
- * terdomanisir, tanpa EC-VRF). Modul itu **raw WASM tanpa import**
- * dan ABI-nya primitif: host menulis satu frame ke scratch, memanggil `kt_run`,
- * lalu membaca frame hasil. Protobuf di-encode/decode di dalam Rust, jadi file
- * ini tidak butuh parser protobuf sama sekali.
- *
- * Kenapa penting: sebelum ini NYX hanya **menulis** log KT (`server/src/utils/keyTransparency.ts`).
- * Tanpa verifier, server masih bisa menyajikan bundle kunci palsu yang konsisten
- * dengan dirinya sendiri. Verifier ini menutup itu: `search proof`, `monitor
- * proof`, dan konsistensi `distinguished` tree head diperiksa terhadap kunci
- * publik log — server tidak bisa berbohong tanpa membuktikan dirinya sendiri
- * bersalah.
- *
- * ABI v2 (lihat `packages/keytrans-wasm-v2/src/lib.rs`): byte versi setelah op,
- * kunci ML-DSA **length-prefixed**, dan tidak ada kunci VRF. Frame v1 ditolak
- * oleh modul, jadi klien v1 dan v2 tidak bisa tertukar.
- */
-
-/** Kode status frame hasil (harus sama dengan `packages/keytrans-wasm-v2/src/lib.rs`). */
 const ABI_VERSION = 2;
 export const KT_OK = 0;
 export const KT_ERR = 1;
 
-/** Mode deployment log (sama dengan `DeploymentMode` di libsignal). */
 export const KT_MODE_CONTACT_MONITORING = 1;
 export const KT_MODE_THIRD_PARTY_MANAGEMENT = 2;
 export const KT_MODE_THIRD_PARTY_AUDITING = 3;
@@ -46,23 +21,17 @@ const OP_MONITOR_NEXT = 4;
 const OP_CONDENSE_UPDATE = 5;
 const OP_MONITOR_BUILD = 6;
 
-/** `SlimSearchRequest.version` = tanpa batas versi. */
 const NO_VERSION = 0xffffffff;
 
-/** Ukuran scratch buffer di modul WASM (byte). */
 export const KT_SCRATCH_BYTES = 512 * 1024;
 
 export interface KtConfig {
   mode: KtMode;
-  /** Kunci publik ML-DSA-65 operator log (1952 byte). */
   signatureKey: Uint8Array;
-  /** Kunci publik ML-DSA-65 auditor (1952 byte masing-masing) untuk mode 2/3. */
   auditorKeys?: Uint8Array[];
 }
 
-/** Monitoring data ter-seal (protobuf `StoredMonitoringData`) yang dipakai ulang. */
 export type KtMonitoringData = Uint8Array;
-/** Tree head tersimpan (protobuf `StoredTreeHead`). */
 export type KtStoredTreeHead = Uint8Array;
 
 export interface KtSearchContext {
@@ -74,21 +43,15 @@ export interface KtSearchContext {
 export interface KtVerifySearchInput {
   config: KtConfig;
   searchKey: Uint8Array;
-  /** Batas versi minimum yang diminta (opsional). */
   version?: number;
-  /** `CondensedTreeSearchResponse` (protobuf) dari server/penulis log. */
   condensedResponse: Uint8Array;
-  /** `FullTreeHead` (protobuf) dari server/penulis log. */
   fullTreeHead: Uint8Array;
   context?: KtSearchContext;
-  /** Paksa langkah monitor (mis. saat menaikkan versi kunci). */
   forceMonitor?: boolean;
-  /** Jam host; default `Date.now()`. */
   now?: Date | number;
 }
 
 export interface KtVerifySearchResult {
-  /** Nilai log yang sudah terverifikasi — hanya boleh dipakai setelah ini. */
   value: Uint8Array;
   treeHead: KtStoredTreeHead;
   monitoringData?: KtMonitoringData;
@@ -96,9 +59,7 @@ export interface KtVerifySearchResult {
 
 export interface KtMonitorContext {
   lastTreeHead?: KtStoredTreeHead;
-  /** Wajib: tree head distinguished terakhir yang sudah diverifikasi. */
   lastDistinguishedTreeHead: KtStoredTreeHead;
-  /** Monitoring data per search key (search_key → data). */
   data?: Map<Uint8Array | string, KtMonitoringData>;
 }
 
@@ -116,11 +77,8 @@ export interface KtVerifyMonitorResult {
 }
 
 export interface KtBuildMonitorRequestInput {
-  /** Monitoring data tersimpan (`StoredMonitoringData` protobuf), satu per kunci. */
   monitoringData: KtMonitoringData[];
-  /** Tree head distinguished terakhir yang dipercaya — anchor monitoring (wajib). */
   distinguishedTreeHead: KtStoredTreeHead;
-  /** Tree head terakhir yang dipercaya (opsional; menyalakan bukti konsistensi). */
   lastTreeHead?: KtStoredTreeHead;
 }
 
@@ -132,7 +90,6 @@ export class KtVerificationError extends Error {
 }
 
 export interface KtMonitorStep {
-  /** Posisi berikutnya yang layak dimonitor. */
   nextMonitor: bigint;
   latestLogPosition: bigint;
   greatestVersion: number;
@@ -140,7 +97,6 @@ export interface KtMonitorStep {
 }
 
 export interface KeyTransparencyVerifier {
-  /** `UpdateResponse` + nilai yang ditulis → (FullTreeHead, CondensedTreeSearchResponse). */
   condenseUpdate(updateResponse: Uint8Array, value: Uint8Array): {
     fullTreeHead: Uint8Array;
     condensedResponse: Uint8Array;
@@ -153,13 +109,7 @@ export interface KeyTransparencyVerifier {
     lastTreeHead?: KtStoredTreeHead;
     lastDistinguishedTreeHead: KtStoredTreeHead;
   }): void;
-  /** `next_monitor`/entries/versi terbesar dari monitoring data tersimpan. */
   monitorStep(monitoringData: KtMonitoringData): KtMonitorStep;
-  /**
-   * Susun `transparency.MonitorRequest` (protobuf) dari monitoring data + tree
-   * head yang sudah dimiliki klien. Permintaan dirakit di Rust, jadi klien tidak
-   * butuh parser protobuf (`docs/34` §34.6 poin 2).
-   */
   buildMonitorRequest(input: KtBuildMonitorRequestInput): Uint8Array;
 }
 
@@ -252,18 +202,12 @@ const toMillis = (now: Date | number | undefined): bigint => {
   return BigInt(Math.trunc(value));
 };
 
-/**
- * Instansiasi modul verifier. `bytes` = isi `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm`.
- */
 export function instantiateKeyTransparencyVerifier(
-  // `Uint8Array<ArrayBuffer>` karena `WebAssembly.Module` menolak buffer yang
-  // mungkin `SharedArrayBuffer`.
   bytes: Uint8Array<ArrayBuffer>
 ): KeyTransparencyVerifier {
   const module = new WebAssembly.Module(bytes);
   const imports = WebAssembly.Module.imports(module);
   if (imports.length > 0) {
-    // Guardrail: modul yang kita bangun tidak boleh menarik host function apa pun.
     throw new KtVerificationError(`kt: modul WASM punya ${imports.length} import (diharapkan 0)`);
   }
 
@@ -273,10 +217,6 @@ export function instantiateKeyTransparencyVerifier(
     throw new KtVerificationError('kt: modul WASM tidak mengekspor ABI yang diharapkan');
   }
 
-  // `kt_in_ptr()` / `kt_out_ptr()` dulu, `memory.buffer` paling akhir: alokasi
-  // pertama di Rust (dan kenaikan heap berikutnya) memicu `memory.grow`, dan grow
-  // MELEPAS ArrayBuffer yang sudah dipegang. Baca buffer sebelum getter → error
-  // "detached ArrayBuffer" (bug yang sama pernah terjadi di pembungkus SPQR).
   const inputView = (length: number) => {
     const pointer = wasm.kt_in_ptr();
     return new Uint8Array(wasm.memory.buffer, pointer, length);
@@ -286,11 +226,6 @@ export function instantiateKeyTransparencyVerifier(
     return new Uint8Array(wasm.memory.buffer, pointer, KT_SCRATCH_BYTES).slice();
   };
 
-  /**
-   * Jalankan satu operasi. Reader yang dikembalikan sudah berada tepat setelah
-   * byte status, jadi pemanggil membaca slot hasil **berikut panjangnya**
-   * (sesuai framing di Rust).
-   */
   const run = (frame: Uint8Array): FrameReader => {
     if (frame.length > KT_SCRATCH_BYTES) {
       throw new KtVerificationError('kt: frame masukan melebihi scratch buffer');
@@ -302,7 +237,6 @@ export function instantiateKeyTransparencyVerifier(
     const status = reader.u8();
     if (status === KT_OK) return reader;
 
-    // Frame error tetap punya empat slot (kosong) sebelum pesan error.
     for (let slot = 0; slot < 4; slot++) reader.bytes();
     const message = new TextDecoder().decode(reader.bytes());
     throw new KtVerificationError(message || `kt: verifikasi gagal (status ${status})`);

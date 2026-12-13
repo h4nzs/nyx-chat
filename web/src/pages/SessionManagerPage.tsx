@@ -5,11 +5,8 @@ import { Spinner } from '@components/Spinner';
 import { Link } from 'react-router-dom';
 import { FiMonitor, FiSmartphone, FiLogOut, FiChevronLeft, FiServer, FiLink } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
-// [2026-10-27] 401/403/429 dari sesi perangkat punya sebab spesifik.
 import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText';
-// [LINK 2026-10-18] Pairing perangkat baru lewat QR (token + persetujuan).
 import LinkDeviceModal from '@components/LinkDeviceModal';
-// [docs/40 §40.8] Percobaan ulang impor arsip riwayat setelah link.
 import { hasPendingHistoryImport, retryLinkedHistory } from '@lib/linkHistoryRetry';
 
 type Session = {
@@ -23,11 +20,6 @@ type Session = {
   [key: string]: unknown;
 };
 
-/**
- * [docs/28 Tier 0 — D5] Server tidak lagi menyimpan userAgent/IP per sesi.
- * Label sesi = nama perangkat yang di-set klien (Device.name); hanya bentuk
- * ikon (mobile/desktop) yang diturunkan dari label itu.
- */
 const isMobileLabel = (label: string) => /android|iphone|ipad|ios|mobile/i.test(label);
 
 const SessionBlade = ({ session, onLogout, isCurrent }: { session: Session, onLogout: (jti: string) => void, isCurrent: boolean }) => {
@@ -45,7 +37,6 @@ const SessionBlade = ({ session, onLogout, isCurrent }: { session: Session, onLo
       border border-black/10 dark:border-white/10 dark:border-black/20
       ${isCurrent ? 'ring-1 ring-green-500/50' : ''}
     `}>
-      {/* LED Indicator */}
       <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-12 bg-bg-main rounded-r-md flex flex-col justify-center gap-1">
          <div className={`w-1 h-8 rounded-r-sm mx-auto ${isCurrent ? 'bg-green-500 shadow-[0_0_8px_lime]' : 'bg-gray-400'}`}></div>
       </div>
@@ -97,10 +88,7 @@ export default function SessionManagerPage() {
   const { t } = useTranslation(['settings', 'common']);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
-  // [LINK 2026-10-18] Modal QR pairing — dirender on-demand (bukan di App).
   const [showLinkDevice, setShowLinkDevice] = useState(false);
-  // [docs/40 §40.8] Arsip riwayat yang impornya gagal masih ada di server
-  // sampai TTL 30 menit — tawarkan percobaan ulang hanya bila penandanya ada.
   const [pendingHistory, setPendingHistory] = useState(false);
   const [retryingHistory, setRetryingHistory] = useState(false);
   const [retryMessages, setRetryMessages] = useState(0);
@@ -120,7 +108,6 @@ export default function SessionManagerPage() {
       try {
         const data = await api<{ sessions: Session[] }>('/api/sessions');
 
-        // Dedupe per perangkat (dulu per userAgent — kolom itu sudah tidak ada).
         const uniqueSessions = new Map<string, Session>();
         for (const session of data.sessions) {
           const key = session.deviceId || session.jti;
@@ -136,8 +123,6 @@ export default function SessionManagerPage() {
         setSessions(processedSessions);
 
       } catch (error: unknown) {
-        // 401 (sesi berakhir) / 429 tidak sama dengan gangguan jaringan; kalau
-        // servernya memang tak terjangkau, kalimat jaringan yang dipakai.
         toast.error(formatApiErrorOr(error, apiErrorTranslator(t), t('common:errors.network')));
       } finally {
         setLoading(false);
@@ -157,7 +142,6 @@ export default function SessionManagerPage() {
         toast.success(t('settings:sessions_page.history_retry_done', { count: outcome.records }));
         setPendingHistory(false);
       } else if (outcome.status === 'expired') {
-        // TTL habis / sudah dikonsumsi: tidak ada lagi yang bisa diulang.
         toast(t('settings:sessions_page.history_retry_expired'), { icon: 'ℹ️' });
         setPendingHistory(false);
       } else if (outcome.status === 'failed') {
@@ -177,7 +161,6 @@ export default function SessionManagerPage() {
       setSessions(prev => prev.filter(s => s.jti !== jti));
       toast.success(t('settings:messages.terminated'), { id: toastId });
     } catch (error: unknown) {
-      // 403/404 dari DELETE /api/sessions/:jti dijelaskan apa adanya.
       toast.error(formatApiErrorOr(error, apiErrorTranslator(t), t('settings:messages.eject_failed')), { id: toastId });
     }
   };
@@ -185,7 +168,6 @@ export default function SessionManagerPage() {
   return (
     <div className="min-h-dvh bg-bg-main flex flex-col items-center p-4">
       
-      {/* Header */}
       <div className="w-full max-w-3xl mb-8 mt-4 flex items-center justify-between">
          <Link 
             to="/settings" 
@@ -247,7 +229,6 @@ export default function SessionManagerPage() {
           </div>
         ) : (
           <div className="space-y-6">
-             {/* Rack Mount Rails - Visual Decoration */}
              <div className="hidden md:block fixed left-4 top-0 bottom-0 w-2 bg-[repeating-linear-gradient(0deg,transparent,transparent_20px,rgba(0,0,0,0.1)_20px,rgba(0,0,0,0.1)_21px)]"></div>
              <div className="hidden md:block fixed right-4 top-0 bottom-0 w-2 bg-[repeating-linear-gradient(0deg,transparent,transparent_20px,rgba(0,0,0,0.1)_20px,rgba(0,0,0,0.1)_21px)]"></div>
 

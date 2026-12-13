@@ -1,15 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/42 WP6] Manifest PIR di sisi klien: konfigurasi, pengambilan lewat
- * OHTTP, verifikasi tanda tangan, dan penjaga epoch.
- *
- * Klien tidak mempercayai proxy API maupun sidecar. Yang mengikat jawaban ke
- * database adalah `dbRoot` di manifest yang ditandatangani ML-DSA-65 dengan
- * kunci yang di-pin saat build; semua pemeriksaan di sini fail-closed.
- */
 
 import {
   PIR_MANIFEST_DOMAIN,
@@ -45,7 +35,6 @@ export class PirError extends Error {
 
 export interface PirClientServer {
   id: string;
-  /** Relay OHTTP khusus server ini (dua relay berbeda = salah satu syarat privasi). */
   relayUrl?: string;
   publicKey: Uint8Array;
 }
@@ -90,11 +79,6 @@ function parseJsonEnv(raw: string | undefined, label: string): Record<string, un
   return parsed as Record<string, unknown>;
 }
 
-/**
- * `VITE_PIR_MANIFEST_KEYS` = `{ "a": "<base64url pubkey>", "b": "..." }`,
- * `VITE_PIR_RELAYS` = `{ "a": "/api/ohttp/relay-a", "b": "/api/ohttp/relay-b" }`
- * (opsional; tanpa itu kedua request memakai relay default).
- */
 export function loadPirClientConfig(
   env: Record<string, string | undefined> = import.meta.env as Record<string, string | undefined>,
 ): PirClientConfig {
@@ -161,9 +145,6 @@ export async function fetchPirSummary(server: PirClientServer): Promise<PirSumma
     response = await pirFetch(manifestUrl(server.id), server.relayUrl);
   } catch (error) {
     if (error instanceof PirError) throw error;
-    // Sebab asli ikut dicetak: `OHTTP config: HTTP 404` / `OHTTP_HTTP_503` /
-    // worker error adalah tiga kegagalan yang sangat berbeda, dan pesan
-    // "tidak terjangkau" saja membuat semuanya tampak sama.
     const cause = error instanceof Error ? error.message : String(error);
     throw new PirError('PIR_UNAVAILABLE', `manifest ringkasan tidak terjangkau: ${cause}`);
   }
@@ -236,7 +217,6 @@ export async function fetchPirManifest(
   return { manifest, signature };
 }
 
-/** Epoch tidak boleh turun; disimpan lokal per shard (bukan per server). */
 export function checkPirEpoch(manifest: PirManifest): void {
   const key = `${EPOCH_PREFIX}${manifest.shard}`;
   let stored: number | null = null;
@@ -255,9 +235,6 @@ export function checkPirEpoch(manifest: PirManifest): void {
       globalThis.localStorage?.setItem(key, String(manifest.epoch));
     }
   } catch {
-    // localStorage penuh/diblokir: tanpa state, pemeriksaan rollback dilewati
-    // sampai penulisan berhasil lagi. Kegagalan menyimpan tidak boleh
-    // menggagalkan pencarian yang sudah valid.
   }
 }
 

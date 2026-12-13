@@ -1,11 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Regresi bug 2026-10-18: `force_logout` tanpa scope device me-logout perangkat
- * lain (`/login?reason=revoked` di perangkat yang sesinya masih sah).
- */
 import { describe, it, expect } from 'vitest'
 import { isForceLogoutForThisDevice, classifyKickPayload } from '../forceLogout'
 
@@ -31,11 +26,6 @@ describe('isForceLogoutForThisDevice', () => {
   })
 })
 
-/**
- * [PARITY 2026-10-18] KICK (opcode 0x07) kini dipetakan di SATU tempat untuk jalur
- * WT maupun WSS. Sebelumnya jalur WT hanya menerima penutupan koneksi sehingga
- * revoke sesi/kick device tidak pernah me-logout perangkat itu secara instan.
- */
 describe('classifyKickPayload', () => {
   it('kick device ini (revoke sesi) → force_logout dengan payload utuh', () => {
     const payload = { reason: 'SESSION_REVOKED', deviceId: 'dev-a', message: 'logged in elsewhere' }

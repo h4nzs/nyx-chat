@@ -64,7 +64,6 @@ export default function ImageCropperModal({
         </div>
 
         <div className="p-4 bg-bg-surface flex flex-col gap-4">
-          {/* Controls */}
           <div className="flex items-center gap-4 px-2">
             <span className="text-xs text-text-secondary font-bold">{t('modals:editor.zoom', 'ZOOM')}</span>
             <input 
@@ -79,7 +78,6 @@ export default function ImageCropperModal({
             />
           </div>
 
-          {/* Actions */}
           <div className="flex items-center justify-between gap-4">
             <button 
               onClick={onClose} 

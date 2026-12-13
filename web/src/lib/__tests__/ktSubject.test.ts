@@ -1,13 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/34 §34.6 poin 1] Penurunan username peer untuk search key log KT.
- *
- * Semua sumber disuntik: yang diuji adalah urutan/prioritas dan sifat
- * fail-open-nya (tanpa username → `undefined`, bukan lempar).
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { KT_SUBJECT_MISS_RETRY_MS, clearKtSubjectCache, resolvePeerUsername } from '../ktSubject';
 
@@ -44,7 +37,6 @@ describe('resolvePeerUsername', () => {
     });
 
     expect(username).toBe('bob');
-    // Profil RAM (alias komposit) sudah cukup — dekripsi tidak perlu.
     expect(decryptProfile).not.toHaveBeenCalled();
   });
 
@@ -105,15 +97,11 @@ describe('resolvePeerUsername', () => {
 
     expect(await resolvePeerUsername(PEER, deps, 1_000)).toBeUndefined();
 
-    // Dalam jendela tahan: TIDAK ada percobaan ulang (jalur pesan tidak boleh
-    // membayar dekripsi setiap pesan).
     expect(await resolvePeerUsername(PEER, deps, 2_000)).toBeUndefined();
     expect(decryptProfile).toHaveBeenCalledTimes(1);
 
-    // Setelah jendela lewat: dicoba lagi dan berhasil.
     expect(await resolvePeerUsername(PEER, deps, 1_000 + KT_SUBJECT_MISS_RETRY_MS + 1)).toBe('erin');
 
-    // Hasil positif kini di-cache → tidak ada dekripsi tambahan.
     expect(await resolvePeerUsername(PEER, deps, 10_000_000)).toBe('erin');
     expect(decryptProfile).toHaveBeenCalledTimes(2);
   });

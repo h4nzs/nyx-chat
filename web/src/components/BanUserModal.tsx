@@ -8,7 +8,7 @@ import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  targetUserId?: string; // Optional, if banning from list or profile directly
+  targetUserId?: string;
   onSuccess: () => void;
 }
 
@@ -63,7 +63,7 @@ export default function BanUserModal({ isOpen, onClose, targetUserId, onSuccess 
             onChange={(e) => setUserId(e.target.value)}
             placeholder={t('modals:ban.id_placeholder')}
             className="w-full p-3 rounded-xl bg-bg-main text-text-primary border border-text-secondary/10 outline-none focus:border-red-500/50 font-mono"
-            disabled={!!targetUserId} // Lock if ID passed via props
+            disabled={!!targetUserId}
           />
         </div>
         

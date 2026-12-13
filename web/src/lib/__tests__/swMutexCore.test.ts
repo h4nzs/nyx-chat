@@ -9,8 +9,6 @@ import {
   type MutexRequest,
 } from '../swMutexCore';
 
-// Semantik registry mutex SW — semua sinkron & murni (tanpa DOM/SW nyata).
-
 const REQ = <T extends MutexRequest['type']>(
   type: T,
   lockName: string,
@@ -45,7 +43,6 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-A', t0));
     heartbeatLock(reg, REQ('HEARTBEAT', 'L', 'tab-A', t0 + 3000));
 
-    // Tanpa heartbeat sejak t0+3000; di t0+6000 (< 3000+4000) masih fresh.
     const b = acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-B', t0 + 6000));
     expect(b.granted).toBe(false);
   });
@@ -55,7 +52,6 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     const t0 = 1000;
 
     acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-A', t0));
-    // Tab-A crash — tidak pernah heartbeat lagi.
     const b = acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-B', t0 + LOCK_STALE_MS + 1));
     expect(b).toEqual({ granted: true, holder: 'you' });
   });
@@ -68,7 +64,6 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
     const evil = releaseLock(reg, REQ('RELEASE', 'L', 'tab-evil', t0 + 100));
     expect(evil).toEqual({ granted: false, holder: 'other' });
 
-    // Lock masih dipegang tab-A.
     expect(acquireLock(reg, REQ('ACQUIRE', 'L', 'tab-B', t0 + 200)).granted).toBe(false);
   });
 
@@ -87,7 +82,6 @@ describe('swMutexCore — exclusion sejati lintas-tab', () => {
 
     acquireLock(reg, REQ('ACQUIRE', 'L-fresh', 'tab-A', t0 + 9000));
     acquireLock(reg, REQ('ACQUIRE', 'L-stale', 'tab-A', t0));
-    // Operasi di t0+10000: L-stale basi, L-fresh (beat t0+9000) masih hidup.
     const res = handleMutexRequest(reg, REQ('ACQUIRE', 'L-fresh', 'tab-B', t0 + 10000));
     expect(res.granted).toBe(false);
     expect(handleMutexRequest(reg, REQ('ACQUIRE', 'L-stale', 'tab-B', t0 + 10000)).granted).toBe(true);

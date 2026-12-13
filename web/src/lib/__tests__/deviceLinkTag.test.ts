@@ -1,14 +1,3 @@
-/**
- * [SEC 2026-12-03] Tag rahasia QR untuk tautan perangkat.
- *
- * Yang dikunci di sini:
- *   - bentuk transkrip kanonik (domain + versi + token + semua kunci publik),
- *     karena dua perangkat di build berbeda harus menghasilkan byte yang sama;
- *   - tag deterministik, 32 byte base64url, dan berubah bila rahasia, token,
- *     atau salah satu kunci berubah;
- *   - verifikasi waktu-konstan yang MENOLAK tag kosong/rusak/asing (fail-closed),
- *     termasuk kasus server menukar kunci perangkat baru.
- */
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -20,8 +9,6 @@ import {
   type DeviceLinkTranscript,
 } from '../deviceLinkTag';
 
-// base64url 32 byte yang valid (bukan sekadar 43 karakter acak: libsodium
-// menolak sisa bit padding yang tidak nol).
 const SECRET = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const OTHER_SECRET = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE';
 const TRANSCRIPT: DeviceLinkTranscript = {
@@ -66,7 +53,6 @@ describe('computeLinkTag / verifyLinkTag', () => {
     const tag = await computeLinkTag(SECRET, TRANSCRIPT);
     expect(await computeLinkTag(OTHER_SECRET, TRANSCRIPT)).not.toBe(tag);
     expect(await computeLinkTag(SECRET, { ...TRANSCRIPT, token: 'b'.repeat(64) })).not.toBe(tag);
-    // Kunci perangkat baru ditukar server → tag tidak lagi cocok.
     expect(
       await computeLinkTag(SECRET, { ...TRANSCRIPT, pqPublicKey: 'a2V5LWxhaW4' }),
     ).not.toBe(tag);
@@ -77,7 +63,6 @@ describe('computeLinkTag / verifyLinkTag', () => {
     await expect(verifyLinkTag(OTHER_SECRET, TRANSCRIPT, tag)).resolves.toBe(false);
     await expect(verifyLinkTag(SECRET, TRANSCRIPT, '')).resolves.toBe(false);
     await expect(verifyLinkTag(SECRET, TRANSCRIPT, 'not-a-tag')).resolves.toBe(false);
-    // Transkrip berbeda (server mengirim kunci lain) → tag yang sama ditolak.
     await expect(
       verifyLinkTag(SECRET, { ...TRANSCRIPT, signingKeyV2: 'bGFpbg' }, tag),
     ).resolves.toBe(false);

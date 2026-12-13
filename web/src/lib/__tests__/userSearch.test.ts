@@ -1,12 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
-
-/**
- * [docs/35 Fase 4] Padding query pencarian: panjang path harus SERAGAM untuk
- * hash 43-char (klien) dan 64-hex (hash-ID lama), supaya bentuk identifier
- * tidak terbaca dari panjang URL oleh relay/edge log.
- */
 
 import { describe, expect, it } from 'vitest';
 import { SEARCH_QUERY_SLOT_CHARS, paddedSearchPath } from '../userSearch';

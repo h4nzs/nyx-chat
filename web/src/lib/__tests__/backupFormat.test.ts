@@ -1,21 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-C fase 1 / docs/31] Format backup ber-frame — properti yang
- * dikunci, semuanya dengan kripto SUNGGUHAN (libsodium XChaCha20-Poly1305 +
- * hash-wasm Argon2id), bukan stub:
- *
- *   1. Roundtrip: build → parse mengembalikan frame identik.
- *   2. Tamper (satu byte di ciphertext) → gagal keras.
- *   3. Reorder (tukar dua frame) → gagal keras (AAD mengikat index).
- *   4. Truncate (buang frame terakhir ATAU potong byte) → gagal keras.
- *   5. Kunci salah / salt berbeda → gagal keras.
- *   6. Padding: payload 10 byte dan 1000 byte menghasilkan frame SAMA panjang
- *      (bentuk backup tidak membocorkan ukuran data).
- *   7. KDF: parameter produksi dipin (128 MB/t=4/p=1) dan benar-benar dipakai.
- */
 import { describe, it, expect, beforeAll } from 'vitest';
 import sodium from 'libsodium-wrappers';
 
@@ -37,7 +22,6 @@ import {
   unpadBackupPayload,
 } from '../backupFormat';
 
-/** Param KDF kecil supaya test cepat; produksi tetap 128 MB (diuji terpisah). */
 const TEST_KDF = { ...BACKUP_KDF_PARAMS, memorySize: 64, iterations: 2 } as const;
 
 let cryptoBackend: ReturnType<typeof libsodiumBackupCrypto>;
@@ -108,12 +92,11 @@ describe('backupFormat: roundtrip & validasi keras', () => {
       BackupFormatError
     );
 
-    // Buang frame terakhir, tapi header masih menyatakan 3 frame → terpotong.
     const twoFrames = buildBackupArchive({ frames: frames.slice(0, 2), key, crypto: cryptoBackend, salt });
     const frankenstein = new Uint8Array(archive.bytes.length);
     frankenstein.set(twoFrames.bytes, 0);
     frankenstein[6] = 0;
-    frankenstein[7] = 3; // paksa count = 3
+    frankenstein[7] = 3;
     expect(() => parseBackupArchive(frankenstein, key, cryptoBackend)).toThrow(BackupFormatError);
   });
 
@@ -139,7 +122,7 @@ describe('backupFormat: roundtrip & validasi keras', () => {
     const archive = buildBackupArchive({ frames: sampleFrames(), key, crypto: cryptoBackend, salt });
 
     const wrongMagic = archive.bytes.slice();
-    wrongMagic[0] = 0x58; // 'X'
+    wrongMagic[0] = 0x58;
     expect(() => readBackupHeader(wrongMagic)).toThrow(/Bukan berkas backup NYX/);
 
     const wrongVersion = archive.bytes.slice();
@@ -184,7 +167,7 @@ describe('backupFormat: padding menyembunyikan ukuran', () => {
     expect(Array.from(unpadBackupPayload(padBackupPayload(bigger)))).toEqual(Array.from(bigger));
 
     const broken = padBackupPayload(bytes('halo'));
-    broken[broken.length - 1] = 1; // padding harus nol
+    broken[broken.length - 1] = 1;
     expect(() => unpadBackupPayload(broken)).toThrow(/Padding frame tidak nol/);
   });
 });

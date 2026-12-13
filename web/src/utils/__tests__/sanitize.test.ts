@@ -36,9 +36,8 @@ describe('sanitizeErrorLog (anti kebocoran secret)', () => {
     expect(out).toContain('[REDACTED_KEY_OR_B64]')
   })
   it('memotong output > 200 karakter', () => {
-    // Pakai teks dengan spasi agar tidak ikut ter-redaksi regex base64
     const out = sanitizeErrorLog('ab '.repeat(200))
-    expect(out.length).toBeLessThanOrEqual(215) // 200 + '... [TRUNCATED]'
+    expect(out.length).toBeLessThanOrEqual(215)
     expect(out).toContain('[TRUNCATED]')
   })
   it('error kosong → Unknown Error', () => {

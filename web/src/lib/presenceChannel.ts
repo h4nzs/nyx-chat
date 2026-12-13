@@ -1,15 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * Conversation-scoped presence/typing channel.
- *
- * One channel per conversation, authenticated by that conversation's membership
- * token. It carries no account credential and no userId: the server speaks in
- * opaque `readerTag`s, and the local store maps them to names for the UI. The
- * long poll may be wrapped in OHTTP when `VITE_OHTTP_ENABLED=1`.
- */
 
 import { conversationFetch } from './conversationAuth';
 import { ApiError } from './api';
@@ -49,8 +39,6 @@ function pathFor(conversationId: string, suffix = ''): string {
 }
 
 async function runLoop(conversationId: string, entry: ChannelEntry): Promise<void> {
-  // Revision of the roster this channel already applied. `null` requests a full
-  // snapshot (first run, or after a failure where an event may have been lost).
   let lastRev: number | null = null;
   let failures = 0;
 
@@ -95,10 +83,6 @@ async function runLoop(conversationId: string, entry: ChannelEntry): Promise<voi
   }
 }
 
-/**
- * Acquire a channel. Returns a release function; the channel stops and sends an
- * explicit `away` only when the last consumer releases it.
- */
 export function subscribeConversationPresence(conversationId: string): () => void {
   if (!conversationId || conversationId.startsWith('burner_')) return () => {};
 
@@ -135,7 +119,6 @@ export function subscribeConversationPresence(conversationId: string): () => voi
   };
 }
 
-/** Best-effort typing signal; no recipient list and no account identity. */
 export function sendConversationTyping(conversationId: string, isTyping: boolean): void {
   if (!entries.has(conversationId)) return;
   void conversationFetch(conversationId, pathFor(conversationId, '/typing'), {

@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.6] Rotasi era: urutan panggilan dan pemulihan kegagalan.
- *
- * Yang dikunci:
- *   1. Bukan admin → tidak ada request sama sekali.
- *   2. Belum jatuh tempo → tidak ada POST /epoch.
- *   3. Jatuh tempo → POST /epoch lalu metadata ditulis ulang dengan token BARU.
- *   4. Rotasi manual melewati kebijakan.
- *   5. Kalau metadata gagal ditulis, percobaan ulang MEMAKAI token yang sama
- *      (tidak merotasi dua kali dan meninggalkan anggota dengan token basi).
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const NOW = Date.parse('2026-10-24T12:00:00.000Z');
@@ -130,8 +118,6 @@ describe('maybeRotateGroupEpoch', () => {
     const postsAfterFailure = authFetchMock.mock.calls.filter(([, options]) => options?.method === 'POST');
     expect(postsAfterFailure).toHaveLength(1);
 
-    // Status server sekarang sudah era 4, tetapi klien masih memegang token era
-    // baru yang belum tertulis ke metadata: jangan minta token KEDUA.
     statusRoute({ epoch: 4, rotatedAt: new Date(NOW).toISOString(), createdAt: null, messageSeq: 10 });
     expect(await maybeRotateGroupEpoch('conv-1', { now: NOW, force: true })).toBe('rotated');
     const postsAfterRecovery = authFetchMock.mock.calls.filter(([, options]) => options?.method === 'POST');
@@ -146,9 +132,6 @@ describe('maybeRotateGroupEpoch', () => {
     expect(rotateGroupKeyMock).not.toHaveBeenCalled();
   });
 
-  // [BUG 2026-11-15] Setelah reload di tengah rotasi, era di server baru saja
-  // berputar sehingga kebijakan berkata `skipped` — padahal metadata kita masih
-  // memakai token lama (mailbox pull 403). Rotasi tertunda wajib diselesaikan.
   it('rotasi tertunda diselesaikan walau kebijakan bilang skipped', async () => {
     statusRoute({ epoch: 3, rotatedAt: new Date(NOW - 48 * 3_600_000).toISOString(), createdAt: null, messageSeq: 10 });
     rotateGroupKeyMock.mockRejectedValueOnce(new Error('reload di tengah rotasi'));

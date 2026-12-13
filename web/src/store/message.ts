@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 import type {UserId, ConversationId, MessageSendPayload, SystemMessagePayload} from '@nyx/shared';
 import { asUserId, asConversationId, asMessageId, getParticipantUserId } from '@nyx/shared';
 import { createWithEqualityFn } from "zustand/traditional";
@@ -42,11 +41,6 @@ import { coverTargetAllowed } from '@lib/coverTraffic';
 import { isEphemeralReceipts, scheduleEphemeralReceipt, RECEIPT_JITTER_MAX_MS, getDeliveryTokenMap } from '@lib/groupPseudonyms';
 import i18n from '../i18n';
 
-/**
- * [docs/44 H] Normal UI sends go through the conversation token, never the
- * account-authenticated socket. The callback shape stays the same so the
- * optimistic-message handling below does not fork into a second pipeline.
- */
 function sendConversationMessage(
   conversationId: string,
   payload: MessageSendPayload,
@@ -54,8 +48,6 @@ function sendConversationMessage(
 ): void {
   const body = JSON.stringify({
     ...payload,
-    // Stable across retries: the REST route returns the already-stored row
-    // instead of creating a second message.
     idempotencyKey: `${conversationId}:${payload.tempId}`,
   });
   void conversationFetch<RawServerMessage>(conversationId, '/api/messages', {
@@ -107,7 +99,6 @@ function enrichMessagesWithSenderProfile(conversationId: string, messages: Messa
         const resolvedAvatar = globalProfile?.avatarUrl || pInfo?.avatarUrl;
         const encryptedProfile = pInfo?.encryptedProfile || (m.sender?.encryptedProfile);
 
-        // If we found any real name, apply it and preserve metadata
         if (resolvedName && resolvedName !== 'Unknown' && resolvedName !== 'Encrypted User') {
             return {
                 ...m,
@@ -121,7 +112,6 @@ function enrichMessagesWithSenderProfile(conversationId: string, messages: Messa
             };
         }
         
-        // Ensure encryptedProfile is at least present for the UI hook to attempt decryption
         if (encryptedProfile && !(m.sender?.encryptedProfile)) {
             return {
                 ...m,
@@ -136,11 +126,6 @@ function enrichMessagesWithSenderProfile(conversationId: string, messages: Messa
     });
 }
 
-/**
- * Reconstruct 1-1 conversation participants from message sender info.
- * Used in Opaque Mailbox when the server doesn't store participant lists.
- * Safe to call even if participants already exist (guarded by length check).
- */
 function reconstructDirectParticipants(conversationId: string, messages: Message[]): void {
     const currentUser = useAuthStore.getState().user;
     if (!currentUser || messages.length === 0) return;
@@ -177,8 +162,6 @@ type State = {
   hasMore: Record<string, boolean>;
   serverHasMore: Record<string, boolean>;
   hasLoadedHistory: Record<string, boolean>;
-  // [docs/44 §44.23 N4] A 1:1 first contact is held until accepted. PENDING or
-  // DECLINED means the server returns no content for this conversation.
   messageRequests: Record<string, 'PENDING' | 'ACCEPTED' | 'DECLINED'>;
   selectedMessageIds: string[];
 };
@@ -200,21 +183,8 @@ type Actions = {
   removeLocalReaction: (conversationId: string, messageId: string, reactionId: string) => void;
   replaceOptimisticReaction: (conversationId: string, messageId: string, tempId: string, finalReaction: { id: string; emoji: string; userId: string; isMessage?: boolean }) => void;
   updateSenderDetails: (user: Partial<User>) => void;
-  /**
-   * [docs/44 A + §44.13 item 3] Aggregate receipt from a batch opened for a
-   * message I sent: DELIVERED/READ once at least one recipient acknowledged.
-   */
   applyReceivedReceipts: (conversationId: string, messageIds: string[], receipt: MessageReceipt) => void;
-  /** [docs/44 A] I acknowledged these messages; stops a repeated READ batch. */
   markMessagesReadByMe: (conversationId: string, messageIds: string[]) => void;
-  /**
-   * `preserveVault` keeps the Shadow Vault rows and the crypto state on purpose
-   * (a kicked group member must still read history if added back).
-   */
-  /**
-   * `preserveVault` keeps the Shadow Vault rows and the crypto state on purpose
-   * (a kicked group member must still read history if added back).
-   */
   clearMessagesForConversation: (conversationId: string, opts?: { preserveVault?: boolean }) => void;
   retrySendMessage: (message: Message) => void;
   addSystemMessage: (conversationId: string, content: string) => Promise<void>;
@@ -222,7 +192,6 @@ type Actions = {
   failPendingMessages: (conversationId: string, reason: string) => void;
   processOfflineQueue: () => Promise<void>;
   reset: () => void;
-  /** [docs/44 §44.23 N4] Apply this account's accept/decline decision locally. */
   resolveMessageRequest: (conversationId: string, status: 'ACCEPTED' | 'DECLINED') => void;
   resendPendingMessages: () => void;
   sendMessage: (conversationId: string, data: Partial<Message>, tempId?: number, isSilent?: boolean) => Promise<void>;
@@ -249,12 +218,11 @@ const initialState: State = {
   selectedMessageIds: [],
 };
 
-// [docs/44 A] A batch can arrive before the optimistic row gets its real id.
 const pendingReceipts: Record<string, MessageReceipt> = {};
 
 const RECEIPT_RANK: Record<MessageReceipt, number> = { DELIVERED: 1, READ: 2 };
 
-/** Monotonic: a receipt never goes backwards (READ then DELIVERED = READ). */
+// Receipts only move forward: DELIVERED after READ must not downgrade the check.
 function higherReceipt(current: Message['receipt'], next: MessageReceipt): MessageReceipt {
   if (!current) return next;
   return RECEIPT_RANK[next] > RECEIPT_RANK[current] ? next : current;
@@ -317,7 +285,6 @@ export async function deleteMessageOnServer(
       const key = new URL(targetUrl).pathname.substring(1);
       if (key) {
         query = `?r2Key=${encodeURIComponent(key)}`;
-        // [docs/43 T2] kepemilikan key dibuktikan token dari presign.
         if (keyToken) query += `&r2KeyToken=${encodeURIComponent(keyToken)}`;
       }
     } catch (_e) {
@@ -373,10 +340,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const currentMessages = get().messages[conversationId] || [];
     const selectedMessages = currentMessages.filter(m => messageIds.includes(m.id));
     
-    // Check if all selected messages are mine
     const allMine = user && selectedMessages.every(m => m.senderId === user.id);
 
-    // 1. Delete from Server (only if all are mine)
     if (allMine) {
         selectedMessages.forEach(message => {
             deleteMessageOnServer(message).catch((error) => {
@@ -385,12 +350,10 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         });
     }
 
-    // 2. TOMBSTONE in local vault & Wipe MK (Always)
     const tombstones: Message[] = [];
     for (const id of messageIds) {
         const existing = selectedMessages.find(m => m.id === id);
         if (existing) {
-            // Soft delete: Keep record but strip content
             tombstones.push({ ...existing, content: null, fileUrl: undefined, isDeletedLocal: true });
         } else {
             tombstones.push({ id, conversationId, isDeletedLocal: true, createdAt: new Date().toISOString(), senderId: 'unknown' } as Message);
@@ -399,12 +362,11 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     }
     shadowVault.upsertMessages(tombstones).catch(captureAndLog);
 
-    // 3. Remove from active state
     set(state => {
         const current = state.messages[conversationId] || [];
         return { 
           messages: { ...state.messages, [conversationId]: current.filter(m => !messageIds.includes(m.id)) },
-          selectedMessageIds: [] // Clear selection after deletion
+          selectedMessageIds: []
         };
     });
   },
@@ -511,7 +473,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         
         transportClient.sendEvent('burner:reply', { roomId: conversationId, ciphertext: JSON.stringify(payload) });
         
-        // Update local status to SENT
         get().updateMessage(conversationId, `temp_${actualTempId}`, { status: 'SENT' });
       } catch (e) {
         console.error('Burner encrypt failed:', e);
@@ -532,8 +493,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       return;
     }
 
-    // [OPAQUE MAILBOX FIX] Populate participants from IndexedDB cache if empty,
-    // so non-creator members can send messages before metadata is re-decrypted.
     if (conversation.isGroup && (!conversation.participants || conversation.participants.length === 0)) {
         const { getCachedGroupParticipants } = await import('@lib/keychainDb');
         const cachedUserIds = await getCachedGroupParticipants(conversationId);
@@ -542,7 +501,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const reconstructedParticipants = cachedUserIds.map(id => ({
                 id, name: id === currentUser?.id ? currentUser.name || '' : '', role: 'MEMBER' as const
             })) as Participant[];
-            // Update the store so both ensureGroupSession and targetRecipients use the correct list
             await useConversationStore.getState().updateConversation(conversationId, { participants: reconstructedParticipants });
             conversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);
         } else {
@@ -593,7 +551,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     const silentPayload = parseSilent(data.content);
     const isEditPayload = !!parseEdit(data.content);
     
-    // [FIX] Detect CALL_INIT or GHOST_SYNC and force silence to prevent empty bubble
     const isCallInit = silentPayload?.type === 'CALL_INIT';
     const isGhostSync = silentPayload?.type === 'GHOST_SYNC';
     const isUnsend = silentPayload?.type === 'UNSEND';
@@ -652,15 +609,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             status: 'SENDING',
             repliedTo: data.repliedTo,
             isSilent: isOptimisticSilent || data.isSilent,
-            deleteSecret // Persist locally for blind deletion auth
+            deleteSecret
         };
 
-        // Parse optimistic content for special message types
         if (silentPayload) {
             optimisticMessage.isSilent = true;
         }
 
-        // Handle story_reply type - parse and set proper content + repliedTo
         if (optimisticContent && typeof optimisticContent === 'string' && optimisticContent.startsWith('{') && optimisticContent.includes('"type":"story_reply"')) {
             try {
                 const metadata = JSON.parse(optimisticContent) as { type?: string, text?: string, storyAuthorId?: string, storyText?: string, hasMedia?: boolean };
@@ -686,7 +641,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
         get().addOptimisticMessage(conversationId, optimisticMessage);
 
-        // Update conversation last message with proper preview
         let lastMsgPreview = optimisticMessage.content;
         try {
            if (lastMsgPreview?.startsWith('{') && lastMsgPreview.includes('"type":"file"')) {
@@ -746,8 +700,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             console.error("Failed to inject profile key", e);
         }
 
-        // Save sender state before silent group message encryption to prevent
-        // SYSTEM/GHOST messages from ratcheting the state used for user messages.
         const isSilentGroupMsg = conversation.isGroup && shouldBeSilent;
         let savedSenderState: any = null;
         if (isSilentGroupMsg) {
@@ -761,7 +713,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         }
         ciphertext = result.ciphertext;
         
-        // [FIX PERSISTENCE] Store MK for ALL chats (Group + 1on1)
         if (result.mk) {
              mkToStore = result.mk;
              await import('@utils/crypto').then(({ storeMessageKeySecurely }) => 
@@ -781,7 +732,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         if (myAuthUser?.encryptedProfile) {
            try {
               const profileStore = (await import('@store/profile')).useProfileStore.getState();
-              // We pass null for profileKey fallback internally inside decryptAndCache
               const myDecrypted = await profileStore.decryptAndCache(myAuthUser.id, myAuthUser.encryptedProfile);
               if (myDecrypted && myDecrypted.name !== "Encrypted User") {
                   myName = myDecrypted.name;
@@ -791,15 +741,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
            }
         }
 
-        // DO NOT generate push payload for silent messages (STORY_KEY, CALL_INIT, GHOST_SYNC, etc.)
         const silentPayload = parseSilent(data.content);
         const isSilentMessage = data.isSilent || silentPayload !== null;
         
         if (!isSilentMessage) {
-            // Prepare the push content securely
             let pushBody: string;
             
-            // Check for story_reply type and extract the text
             if (typeof data.content === 'string' && data.content.startsWith('{') && data.content.includes('"type":"story_reply"')) {
                 try {
                     const metadata = JSON.parse(data.content) as { type?: string, text?: string };
@@ -827,14 +774,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             const pushData = JSON.stringify({ title: myName, body: pushBody, conversationId });
             const pushDataBytes = new TextEncoder().encode(pushData);
 
-            // Encrypt for each recipient using Web Worker
             type PublicKeyInput = string | Uint8Array | { type: 'Buffer'; data: number[] } | ArrayBufferView;
             type DeviceData = { id: string, pqPublicKey?: PublicKeyInput | null };
             type ParticipantData = { 
                 id: string, 
                 userId?: string, 
                 user?: { 
-                    id?: string, // [P2] agar kompatibel dgn getParticipantUserId (weak-type)
+                    id?: string,
                     devices?: DeviceData[], 
                     pqPublicKey?: PublicKeyInput | null
                 }, 
@@ -925,8 +871,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
         pushPayloads: payload.pushPayloads ?? undefined,
         repliedToId: payload.repliedToId ?? undefined,
         isViewOnce: payload.isViewOnce ?? false,
-        // [P2 NORMALIZATION] (was p.userId||p.id). Never send to yourself: the
-        // token server has no senderId to drop you from the list.
         targetRecipients: conversation.participants
           .map(getParticipantUserId)
           .filter((id) => id !== myUserId),
@@ -1063,7 +1007,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             };
 
             get().replaceOptimisticMessage(conversationId, actualTempId, updatedMsg);
-            // The message is stored but nobody new received it: say so instead of showing a normal "sent" bubble.
             if (res.held && !shouldBeSilent) {
               toast(i18n.t('chat:status.message_held', 'Waiting for the recipient to accept this chat.'));
             }
@@ -1154,7 +1097,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             .map(getParticipantUserId)
             .filter((id) => id !== myUserId);
       } else if (conv?.isGroup) {
-          // Group with empty participants: fallback to cache (Opaque Mailbox)
           const { getCachedGroupParticipants } = await import('@lib/keychainDb');
           const cachedUserIds = await getCachedGroupParticipants(conversationId);
           if (cachedUserIds && cachedUserIds.length > 0) {
@@ -1395,8 +1337,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           
           xhr.onload = () => {
               if (xhr.status === 200) resolve();
-              // [2026-10-27] Simpan status HTTP: R2 menolak dengan 413/403, dan
-              // tanpa status itu toast hanya bisa bilang "gagal upload" generik.
               else reject(new ApiError(xhr.status, 'Upload failed'));
           };
           
@@ -1486,8 +1426,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           id,
           `/api/messages/${id}?limit=250${cursorParam}`,
         );
-        // [docs/44 §44.23 N4] The server sends no content until this account
-        // accepts. Store the state; the window renders the request instead.
         const requestStatus = res.messageRequest;
         if (requestStatus) {
           set(state => ({
@@ -1681,8 +1619,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               continue;
             }
 
-            // Only a successfully decrypted message is receipted: a failed one must
-            // not consume the only copy the peer still holds.
             const decrypted = await decryptMessageObject(message, undefined, 0, { skipRetries: true });
             if (!decrypted) continue;
 
@@ -1693,7 +1629,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             processedMessages.push(decrypted);
           } catch (err) {
             console.error(`[Decrypt] Error decrypting message ${message.id}:`, err);
-            // Error Boundary pada Dekripsi
             processedMessages.push({
               ...message,
               content: '<Decryption Failed>',
@@ -1793,8 +1728,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           );
           const receiptIsGroup = useConversationStore.getState().conversations
             .find((conversation) => conversation.id === id)?.isGroup === true;
-          // Arrival means DELIVERED, never READ: READ is the user opening the chat,
-          // and receipts travel as encrypted batches, not per-recipient rows.
           const sendReceiptBatch = () => {
             void sendDeliveryReceipts(
               id,
@@ -1906,7 +1839,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                       });
                       useKeychainStore.getState().keysUpdated();
                       break;
-                    } catch { /* device lain, coba dist berikutnya */ }
+                    } catch {  }
                   }
                 } else if (payload.encryptedKey || payload.key) {
                   try {
@@ -1943,16 +1876,12 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               continue;
             }
 
-            // Only a successfully decrypted message is receipted: a failed one must
-            // not consume the only copy the peer still holds.
             const decrypted = await decryptMessageObject(message, undefined, 0, { skipRetries: true });
             if (!decrypted) continue;
             if (await evaluateControlMessage(decrypted, conversationId)) continue;
             processed.push(decrypted);
           }
 
-          // Persist before render: a successful re-decrypt must reach the Shadow
-          // Vault, not only Zustand, or the plaintext is lost on reload.
           if (processed.length > 0) {
             await shadowVault.upsertMessages(processed);
             set(state => {
@@ -1967,7 +1896,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                 : enrichedMessages;
               return {
                 messages: { ...state.messages, [conversationId]: prunedMessages },
-                hasMore: { ...state.hasMore, [conversationId]: true }, // server masih punya / baru sebagian terload
+                hasMore: { ...state.hasMore, [conversationId]: true },
               };
             });
           }
@@ -2092,7 +2021,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           return null; 
       }
 
-      // 1. ALWAYS decrypt to ensure cryptographic integrity
       let decrypted = await decryptMessageObject(message);
       if (!decrypted) return null;
       const decryptedMsg = decrypted;
@@ -2127,7 +2055,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
       })();
 
-      // Opaque Mailbox: reconstruct group participants from encrypted metadata if empty
       if (currentUser) {
           const groupConv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
           if (groupConv?.isGroup && groupConv.participants.length === 0) {
@@ -2138,7 +2065,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
       if (currentUser && decrypted.senderId === currentUser.id && message.tempId) {
           const optimistic = get().messages[conversationId]?.find(m => m.tempId && String(m.tempId) === String(message.tempId));
           if (optimistic) {
-              // 2. Do NOT copy optimistic.content. Only merge the receipt state.
               decrypted = {
                   ...decrypted,
                   id: message.id,
@@ -2219,7 +2145,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
 
           const isTooOld = decrypted.content === '[Message too old to decrypt]';
 
-          if (!isTooOld && now - lastRepair > 15000) { // Limit permintaan perbaikan agar tidak spam (15 detik)
+          if (!isTooOld && now - lastRepair > 15000) {
               window[repairKey as keyof Window] = now as never;
               const newFailCount = currentFailCount + 1;
               sessionStorage.setItem(failCountKey, newFailCount.toString());
@@ -2228,7 +2154,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   console.error(`[Auto-Heal] Kritis! Dekripsi gagal >3x untuk percakapan ${conversationId}. Memicu PROTOCOL_RESET penuh...`);
                   sessionStorage.setItem(failCountKey, '0');
 
-                  // Force a hard rotation of keys and trigger an upgrade/reset
                   get().sendMessage(conversationId, {
                       content: JSON.stringify({ type: "PROTOCOL_RESET" }),
                       isSilent: true
@@ -2253,7 +2178,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               }
           }
           } else {
-          // Reset fail count on successful decryption
           sessionStorage.setItem(`fail_count_${conversationId}`, '0');
           }
 
@@ -2275,7 +2199,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
                   }
               }));
               
-              // Hapus nisan sementaranya dari IndexedDB
               import('@lib/shadowVaultDb').then(({ shadowVault }) => {
                   shadowVault.deleteMessage(tempIdStr).catch(() => {});
                   shadowVault.deleteMessage(tempIdDashStr).catch(() => {});
@@ -2287,13 +2210,13 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           decrypted.isSilent = true;
 
           if (silentPayload.type === 'STORY_KEY' && silentPayload.key && silentPayload.storyId) {
-             cleanUpOptimisticBubble(); // ✅ Bersihkan
+             cleanUpOptimisticBubble();
              saveStoryKey(silentPayload.storyId, silentPayload.key).catch(e => console.error("Failed to save story key live", e));
              return null; 
           }
 
           if (silentPayload.type === 'CALL_INIT' && silentPayload.key) {
-             cleanUpOptimisticBubble(); // ✅ Bersihkan
+             cleanUpOptimisticBubble();
              import('@store/callStore').then(m => {
                 m.useCallStore.getState().setCallKey(silentPayload.key!);
              });
@@ -2301,7 +2224,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
           
           if (silentPayload.type === 'GHOST_SYNC') {
-              cleanUpOptimisticBubble(); // ✅ Bersihkan
+              cleanUpOptimisticBubble();
               console.debug(`[Ghost Sync] Received sync from ${decrypted.senderId}. Settle ratchet state silently.`);
               return decrypted; 
           }
@@ -2332,7 +2255,7 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           }
 
           if (silentPayload.type === 'GROUP_KEY' && silentPayload.groupKey) {
-              cleanUpOptimisticBubble(); // ✅ Bersihkan
+              cleanUpOptimisticBubble();
               try {
                   const gk = silentPayload.groupKey;
                   const { getMyPqIdentityKeyB64, storeReceivedSessionKey } = await import('@utils/crypto');
@@ -2420,7 +2343,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               shadowVault.getMessage(targetId).then(targetMsg => {
                   if (targetMsg) {
                       const existingReactions = targetMsg.reactions || [];
-                      // Timpa reaksi dari user yang sama jika ada, lalu tambahkan reaksi baru
                       const updatedReactions = [...existingReactions.filter(r => r.userId !== reaction.userId), reaction];
                       shadowVault.upsertMessages([{ ...targetMsg, reactions: updatedReactions }]);
                   }
@@ -2768,7 +2690,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               return { messages: { ...state.messages, [conversationId]: result.messages } };
             });
             persistReceiptRows(changed);
-            // A batch can arrive before the optimistic row got its real id.
             const known = new Set<string>((get().messages[conversationId] ?? []).map(m => String(m.id)));
             for (const id of messageIds) {
               if (!known.has(id)) pendingReceipts[conversationId + ":" + id] = status;
@@ -2831,7 +2752,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
             reactions: []
         };
 
-        // Persistent save
         const { shadowVault } = await import('@lib/shadowVaultDb');
         await shadowVault.upsertMessages([systemMessage]);
 
@@ -2844,7 +2764,6 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
     },
             
   reDecryptPendingMessages: async (conversationId: string) => {
-    // Process without delay as we are called strictly after key is stored
     const state = get();
     const conversationMessages = state.messages[conversationId] || [];
 

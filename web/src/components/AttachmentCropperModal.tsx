@@ -35,7 +35,6 @@ export default function AttachmentCropperModal({
 
     canvas.toBlob((blob) => {
       if (blob) {
-        // Create a new file with the original name and type
         const croppedFile = new File([blob], file.name, { type: file.type });
         onSave(croppedFile);
       } else {
@@ -52,7 +51,6 @@ export default function AttachmentCropperModal({
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95 backdrop-blur-xl md:p-4 overscroll-none"
     >
       <div className="relative w-full h-full md:max-w-5xl md:h-[90vh] flex flex-col bg-bg-main md:rounded-3xl overflow-hidden shadow-[0_30px_100px_rgba(0,0,0,0.8)] border border-text-secondary/10">
-        {/* Dynamic Image Area */}
         <div className="flex-1 w-full bg-black relative flex items-center justify-center overflow-hidden">
           <Cropper
             ref={cropperRef}
@@ -67,7 +65,6 @@ export default function AttachmentCropperModal({
           />
         </div>
         
-        {/* Responsive Control Bar */}
         <div className="p-6 bg-bg-surface flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-text-secondary/10 pb-safe">
           <div className="flex items-center gap-3 w-full sm:w-auto">
             <button 

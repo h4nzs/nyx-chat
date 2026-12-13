@@ -6,7 +6,7 @@
          composer (h-dvh) dan elemen bottom-pinned tetap terlihat. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>NYX - Secure Message</title>
-    
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
@@ -25,15 +25,13 @@
     <!-- No third-party font request: NYX uses the system UI stack. -->
 
     <style>
-      /* Warna awal mengikuti tema tersimpan (dipasang boot-theme.js); media
-         query hanya fallback bila JS diblokir. */
+
       body { background-color: #f0f2f5; margin: 0; padding: 0; }
       html[data-boot-theme='dark'] body { background-color: #0f172a; }
       @media (prefers-color-scheme: dark) {
         html:not([data-boot-theme]) body { background-color: #0f172a; }
       }
-      
-      /* Loader Styles */
+
       #initial-loader {
         position: fixed;
         top: 0;
@@ -59,12 +57,12 @@
         margin-top: 16px;
         font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
         font-size: 14px;
-        color: #64748b; /* Slate-500 */
+        color: #64748b;
         font-weight: 600;
         letter-spacing: 0.05em;
         animation: pulse 2s infinite;
       }
-      html[data-boot-theme='dark'] .loading-text { color: #94a3b8; } /* Slate-400 */
+      html[data-boot-theme='dark'] .loading-text { color: #94a3b8; }
       @media (prefers-color-scheme: dark) {
         html:not([data-boot-theme]) .loading-text { color: #94a3b8; }
       }
@@ -82,9 +80,9 @@
         <div class="loading-text">INITIALIZING NYX SECURE ENCLAVE...</div>
       </div>
     </div>
-    
+
     <script type="module" src="/src/main.tsx"></script>
-    
+
     <noscript>
       <div style="padding: 2rem; text-align: center; color: #8ab4f9;">
         NYX requires JavaScript to provide end-to-end encryption. Please enable it to continue.

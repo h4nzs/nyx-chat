@@ -1,21 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/35 Fase 8] Benchmark primitif PQ yang dipakai jalur aplikasi:
- * ML-DSA-65 (tanda tangan) dan X-Wing (KEM).
- *
- * Yang diukur adalah biaya dari sisi JS apa adanya — termasuk ekspansi FIPS 204
- * di noble dan panggilan libsodium WASM — karena itulah yang dibayar worker.
- * Fixture entropi deterministik (xorshift32, tanpa `Math.random`) supaya dua
- * eksekusi bisa dibandingkan. Angka dicetak apa adanya; ambang gate ada di
- * `PQ_BENCH_BUDGET`.
- *
- * **Batasannya jujur:** ini bukan benchmark worker penuh (tidak mengukur
- * serialisasi pesan/IndexedDB) dan bukan benchmark baterai perangkat rendah.
- * Ukuran pesan dilaporkan dari panjang output nyata primitif.
- */
 
 import {
   mlDsaKeygen,

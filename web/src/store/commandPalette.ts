@@ -5,9 +5,9 @@ export interface Command {
   id: string;
   name: string;
   action: () => void;
-  section?: string; // e.g., 'Navigation', 'Conversation'
+  section?: string;
   icon?: React.ReactNode;
-  keywords?: string; // For better search matching
+  keywords?: string;
 }
 
 interface CommandPaletteState {
@@ -16,7 +16,6 @@ interface CommandPaletteState {
   open: () => void;
   close: () => void;
   toggle: () => void;
-  // Using a Map for efficient additions/removals and to prevent duplicates
   addCommands: (commands: Command[]) => void;
   removeCommands: (commandIds: string[]) => void;
 }

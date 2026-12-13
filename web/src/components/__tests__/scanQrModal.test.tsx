@@ -1,26 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.13 WS-I] Jalur masuk QR.
- *
- * Link pendek `/u/<hashId>` hanya berguna kalau pemindai benar-benar
- * mengurainya: sebelum perbaikan ini QR berisi `/u/<hashId>` diabaikan (hanya
- * `/connect?u=…&i=…&p=…` yang diterima), sehingga tautan WS-I yang dibagikan
- * dari modal profil tidak pernah bisa dipakai lewat kamera.
- *
- * Yang dikunci test ini:
- *  1. QR `/u/<hashId>` → `onScanSuccess('?u=<hashId>')` (hanya hashId yang
- *     diteruskan) dan kamera dihentikan;
- *  2. QR lama `/connect?u=…&i=…&p=…` → query diteruskan APA ADANYA (QR yang
- *     sudah beredar tetap bekerja);
- *  3. QR bukan tautan NYX / segmen hash tak sah → tanpa callback, kamera tetap
- *     memindai (tidak ada navigasi salah).
- *
- * `html5-qrcode` palsu: yang diuji adalah wiring URL → query `/connect`, bukan
- * dekoder QR-nya.
- */
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -40,7 +20,6 @@ vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-/** Callback sukses + panggilan stop dari instance scanner palsu. */
 const scannerCalls: {
   onDecoded: ((text: string) => Promise<void>) | null;
   stop: Mock;
@@ -79,7 +58,6 @@ function renderScanner() {
   return onScanSuccess;
 }
 
-/** Tunggu scanner palsu siap (komponen menunda start 200 ms). */
 async function decodedCallback() {
   await waitFor(() => expect(scannerCalls.onDecoded).toBeTruthy(), { timeout: 3000 });
   return scannerCalls.onDecoded!;

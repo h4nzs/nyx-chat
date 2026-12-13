@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Mock seluruh store yang diimpor socketListeners agar modul dapat dimuat
-// tanpa mengeksekusi kode produksi yang berat (transportClient, auth, dll).
 const loadMessagesForConversation = vi.fn()
 const processOfflineQueue = vi.fn()
 
@@ -53,7 +51,6 @@ describe('doSyncMessages (reconnect offline sync)', () => {
 
     expect(loadMessagesForConversation).toHaveBeenCalledWith('g1')
     expect(loadMessagesForConversation).toHaveBeenCalledWith('c1')
-    // Burner di-skip
     expect(loadMessagesForConversation).not.toHaveBeenCalledWith('burner_x')
     expect(processOfflineQueue).toHaveBeenCalledTimes(1)
   })

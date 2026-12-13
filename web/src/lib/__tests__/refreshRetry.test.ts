@@ -53,9 +53,6 @@ describe('classifyRefreshFailure (BUGFIX 2026-10-18)', () => {
   })
 
   it('401/403 = final: satu percobaan saja, tidak di-retry', async () => {
-    // [PERF 2026-12-07] Server sudah menjawab "sesi ini ditolak" — mengulang
-    // POST /refresh hanya menambah round trip yang pasti gagal (terukur di
-    // stack sim: 3 POST + 6 probe /users/me untuk pengunjung tanpa sesi).
     const kinds: string[] = []
     const fn = vi.fn().mockRejectedValue(Object.assign(new Error('unauthorized'), { status: 401 }))
     const res = await refreshWithRetry(fn, 3, 1, (kind) => kinds.push(kind))

@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-F §30.10 poin 3] Test perilaku store pencarian setelah indeks
- * in-memory dipasang.
- *
- * Yang dikunci: (a) hasil pencarian identik dengan pencarian substring lama,
- * (b) baris yang tidak berubah TIDAK didekripsi ulang di pencarian berikutnya
- * (inilah yang menghapus O(n) XChaCha-open per ketikan), (c) tombstone/unsend
- * ikut keluar dari hasil.
- *
- * Dexie + crypto di-stub (konvensi repo: tanpa Postgres/Redis/IndexedDB).
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 type Row = {
@@ -91,7 +79,6 @@ describe('messageSearch + indeks in-memory', () => {
     await search('o wor');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
 
-    // Hasil diurutkan lama→baru seperti sebelumnya.
     await search('world');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1', 'm3']);
   });
@@ -102,10 +89,10 @@ describe('messageSearch + indeks in-memory', () => {
 
     await search('alpha');
     const afterFirst = decryptCalls.length;
-    expect(afterFirst).toBe(2); // dua baris didekripsi sekali untuk membangun indeks
+    expect(afterFirst).toBe(2);
 
     await search('beta');
-    expect(decryptCalls.length - afterFirst).toBe(0); // indeks dipakai ulang
+    expect(decryptCalls.length - afterFirst).toBe(0);
 
     await search('alpha');
     expect(decryptCalls.length - afterFirst).toBe(0);
@@ -118,7 +105,6 @@ describe('messageSearch + indeks in-memory', () => {
 
     rows.set('m2', message('m2', 'rahasia proyek gamma'));
     await search('gamma');
-    // Hanya baris baru yang didekripsi untuk indeks; baris lama tetap di cache.
     expect(decryptCalls.length - baseline).toBe(1);
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m2']);
   });
@@ -128,7 +114,6 @@ describe('messageSearch + indeks in-memory', () => {
     await search('terhapus');
     expect(useMessageSearchStore.getState().searchResults.map((m) => m.id)).toEqual(['m1']);
 
-    // Unsend local: content dikosongkan + tombstone (sidik jari berubah).
     rows.set('m1', message('m1', null, { isDeletedLocal: true }));
     await search('terhapus');
     expect(useMessageSearchStore.getState().searchResults).toEqual([]);

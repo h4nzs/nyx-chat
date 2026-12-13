@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { describe, expect, it } from 'vitest';
 import { ktConfigPinMatches, parseKtConfigPin } from '../ktConfigPin';
@@ -9,7 +8,6 @@ const MLDSA_A = 'a'.repeat(3904);
 const MLDSA_B = 'b'.repeat(3904);
 const MLDSA_AUDITOR_1 = 'c'.repeat(3904);
 const MLDSA_AUDITOR_2 = 'd'.repeat(3904);
-/** Panjang kunci ABI 1 (Ed25519, 32 byte) — harus ditolak. */
 const ED25519_A = 'a'.repeat(64);
 const ED25519_B = 'b'.repeat(64);
 
@@ -30,11 +28,9 @@ describe('ktConfigPin — validasi bentuk', () => {
   });
 
   it('menolak pin ABI 1 (tidak ada lagi jalur inferensi)', () => {
-    // Kunci 32 byte + vrfKey: bentuk pin lama. [docs/43 §43.3.2]
     expect(
       parseKtConfigPin({ abiVersion: 1, mode: 1, signatureKey: ED25519_A, vrfKey: ED25519_B })
     ).toBeUndefined();
-    // Pin lama tanpa `abiVersion` juga tidak diinferensikan lagi.
     expect(
       parseKtConfigPin({ mode: 1, signatureKey: ED25519_A, vrfKey: ED25519_B })
     ).toBeUndefined();

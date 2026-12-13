@@ -1,21 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/35 Fase 8 residual] E2E tautan perangkat (device linking) di browser.
-//
-// Membuktikan rantai nyata yang tidak tercakup unit test:
-//   1. Perangkat lama meminta token tautan lewat relay (`auth:request_linking_qr`)
-//      dan menampilkan URL `/link?t=…` (QR + teks manual).
-//   2. Perangkat baru membuka URL itu, membuat kunci device baru, dan mengklaim
-//      token (POST /api/auth/link/claim).
-//   3. Perangkat lama menerima event permintaan lalu menyetujui
-//      (POST /api/auth/link/approve).
-//   4. Perangkat baru menyelesaikan tautan (POST /api/auth/link/complete),
-//      menyimpan kunci, lalu login lewat jalur sesi yang sama dan mendarat di
-//      /chat. Satu akun satu device aktif: perangkat lama akan keluar.
-//
-// Butuh relay WSS/WebTransport aktif (`transportClient.connected`), karena
-// token QR dikirim sebagai event — sama seperti produksi.
 import { test, expect, Page } from '@playwright/test';
 import { registerUser } from './helpers/registration';
 import { openSettingsSection } from './helpers/navigation';
@@ -47,11 +31,6 @@ test.describe('Tautan perangkat (QR)', () => {
     await registerUser(page, 'Link Owner', username);
     await waitForTransport(page);
 
-    // [OPS 2026-11-03] Arsip riwayat butuh kredensial R2. Tanpa itu presign
-    // dijawab 503 `LINK_HISTORY_UNAVAILABLE` dan tidak ada byte yang dikirim —
-    // jadi asersi arsip TIDAK bisa diverifikasi di lingkungan ini (CI tidak
-    // punya R2). Alur tautan itu sendiri (QR → SAS → approve → login) tetap
-    // diuji penuh; bagian arsip ditandai sebagai dilewati, bukan gagal palsu.
     const historyAvailable = await page.evaluate(async () => {
       // @ts-ignore — path absolut Vite dev server (runtime-only)
       const { authFetch } = await import('/src/lib/api.ts');
@@ -67,13 +46,7 @@ test.describe('Tautan perangkat (QR)', () => {
         : 'R2 tidak dikonfigurasi (LINK_HISTORY_UNAVAILABLE): asersi arsip riwayat dilewati, alur tautan tetap diuji.',
     });
 
-    // [LINK 2026-10-29] Simulasi blob kontak yang disegel identitas LAMA (byte
-    // apa pun yang bukan milik perangkat baru). Setelah link, perangkat baru
-    // WAJIB menggantinya dengan blob identitasnya sendiri — kalau tidak,
-    // restore kontak di perangkat baru selalu gagal dengan "Bundle korup".
     const OLD_IDENTITY_BLOB = 'SEALED-WITH-OLD-IDENTITY';
-    // [docs/40] Satu kontak nyata di perangkat lama supaya opsi "sertakan
-    // riwayat" aktif dan pipeline ekspor→R2→impor benar-benar berjalan.
     const HISTORY_PEER = 'peer-history-e2e';
     const HISTORY_CONV = 'conv-history-e2e';
     await page.evaluate(async ({ peerId, conversationId }) => {
@@ -81,9 +54,6 @@ test.describe('Tautan perangkat (QR)', () => {
       const { upsertContact } = await import('/src/lib/contactStore.ts');
       await upsertContact({ userId: peerId, conversationId });
 
-      // [docs/40 §40.7] Tiga pesan nyata di vault perangkat lama (disegel kunci
-      // identitas LAMA). Arsip harus membawanya sebagai objek terdekripsi dan
-      // menyegel ulang dengan kunci identitas BARU di perangkat baru.
       // @ts-ignore — path absolut Vite dev server (runtime-only)
       const { shadowVault } = await import('/src/lib/shadowVaultDb.ts');
       await shadowVault.saveConversation({
@@ -116,7 +86,6 @@ test.describe('Tautan perangkat (QR)', () => {
         method: 'PUT',
         body: JSON.stringify({ encryptedBundle: blob, version: 123 }),
       });
-      // Tanpa type-arg: import dinamis tidak bertipe (TS2347).
       const back = (await authFetch('/api/users/me/contact-bundle')) as {
         encryptedBundle: string | null;
       };
@@ -132,8 +101,6 @@ test.describe('Tautan perangkat (QR)', () => {
     await expect(linkCode).toBeVisible({ timeout: 30000 });
     const linkUrl = (await linkCode.innerText()).trim();
     expect(linkUrl).toContain('/link?t=');
-    // [SEC 2026-12-03] Rahasia QR ada di fragmen; tanpa ini perangkat baru tidak
-    // bisa membuat tag dan tautan tidak akan pernah disetujui.
     expect(linkUrl).toContain('#s=');
 
     const newDeviceContext = await browser.newContext();
@@ -144,9 +111,6 @@ test.describe('Tautan perangkat (QR)', () => {
     await newDevice.locator('#link-password-confirm').fill(PASSWORD);
     await newDevice.getByRole('button', { name: /^Link device$/i }).click();
 
-    // [SEC 2026-12-03] Perangkat lama memverifikasi tag rahasia QR secara
-    // otomatis. Permintaan yang tidak berasal dari QR (mis. server menukar
-    // kunci) tampil gagal dan tombol approve tetap terkunci.
     const tagStatus = page.getByTestId('link-tag-status');
     await expect(tagStatus).toBeVisible({ timeout: 90000 });
     await expect(tagStatus).toHaveText(/verified from the QR secret/i);
@@ -155,15 +119,11 @@ test.describe('Tautan perangkat (QR)', () => {
     await expect(approveButton).toBeEnabled();
     await approveButton.click();
 
-    // Perangkat baru menyelesaikan tautan lalu login (polling status 2 dtk).
     await expect(newDevice).toHaveURL(/\/chat/, { timeout: 150000 });
     await expect(
       newDevice.getByRole('textbox', { name: /search/i }).first()
     ).toBeVisible({ timeout: 30000 });
 
-    // Blob identitas lama sudah diganti oleh push identitas BARU. `version`
-    // 123 sengaja dipakai sebagai nilai yang mustahil dihasilkan klien (ia hash
-    // 31-bit isi bundle), jadi berubahnya version = benar-benar PUT baru.
     const afterLink = await newDevice.evaluate(async () => {
       // @ts-ignore — path absolut Vite dev server (runtime-only)
       const { authFetch } = await import('/src/lib/api.ts');
@@ -175,12 +135,8 @@ test.describe('Tautan perangkat (QR)', () => {
     expect(afterLink?.encryptedBundle).toBeTruthy();
     expect(afterLink?.encryptedBundle).not.toBe(OLD_IDENTITY_BLOB);
     expect(afterLink?.version).not.toBe(123);
-    // Envelope `encryptVaultText` = base64url(nonce‖ct), bukan teks biasa.
     expect(afterLink?.encryptedBundle).toMatch(/^[A-Za-z0-9_-]{40,}$/);
 
-    // [docs/40] Arsip riwayat benar-benar sampai: kontak yang diekspor perangkat
-    // lama terbaca di perangkat baru (berarti sudah disegel ulang dengan kunci
-    // vault identitas baru), dan state server sudah dikonsumsi (sekali pakai).
     const historyAfterLink = await newDevice.evaluate(async ({ peerId, conversationId }) => {
       // @ts-ignore — path absolut Vite dev server (runtime-only)
       const { getAllContacts } = await import('/src/lib/contactStore.ts');
@@ -190,9 +146,6 @@ test.describe('Tautan perangkat (QR)', () => {
       const { shadowVault } = await import('/src/lib/shadowVaultDb.ts');
       const contacts = (await getAllContacts()) as Array<{ userId: string }>;
       const status = (await authFetch('/api/auth/link/history')) as { state: string };
-      // Dibaca lewat pembaca chat yang sama: kalau penyegelan ulang salah,
-      // `content` kembali `null` (dekripsi gagal senyap) dan assertion di bawah
-      // menangkapnya.
       const messages = (await shadowVault.getMessagesByConversation(conversationId, 10)) as Array<{
         content: string | null;
         seq?: number;
@@ -211,7 +164,6 @@ test.describe('Tautan perangkat (QR)', () => {
       expect(historyAfterLink.hasConversation).toBe(true);
       expect(historyAfterLink.contents).toEqual(['halo lama 1', 'halo lama 2', 'halo lama 3']);
     } else {
-      // Kebalikannya yang dibuktikan: tanpa R2 tidak ada arsip yang menyeberang.
       console.warn('[deviceLinking] arsip riwayat dilewati: R2 tidak dikonfigurasi');
       expect(historyAfterLink.hasPeer).toBe(false);
       expect(historyAfterLink.hasConversation).toBe(false);

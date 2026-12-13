@@ -1,24 +1,12 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Burner v2 (PQ-only) — kontrak derivasi root key.
- *
- * Mengunci jalur kritis langkah 8: pada sesi v2 root key HANYA diturunkan dari
- * shared secret X-Wing (`generichash(64, ss)`), tanpa mencampur X25519. Test
- * mereproduksi byte-for-byte formula di `crypto.worker.ts`
- * `burner_dr_init_guest/host` (blok `pqOnly`) memakai primitif asli, sehingga
- * ketidaksepakatan guest/host (mis. salah satu masih mencampur classical)
- * langsung tertangkap tanpa menjalankan worker.
- */
 import { describe, it, expect } from 'vitest';
 import { getSodium } from '../sodiumInitializer';
 
 async function pqOnlyGuestRootKey(hostPqPk: Uint8Array) {
   const sodium = await getSodium();
   const pqResult = sodium.crypto_kem_xwing_enc(hostPqPk);
-  // pqOnly: combinedSecret = pqResult.sharedSecret (tanpa classicalShared).
   const combined = new Uint8Array(pqResult.sharedSecret.length);
   combined.set(pqResult.sharedSecret, 0);
   const KDF = sodium.crypto_generichash(64, combined, null);
@@ -58,7 +46,6 @@ describe('burner v2 — root key PQ-only', () => {
 
     const guest = await pqOnlyGuestRootKey(hostKeypair.publicKey);
 
-    // Simulasikan hybrid v1: classicalShared(32) || pqSharedSecret.
     const pqSharedSecret = sodium.crypto_kem_xwing_dec(guest.savedCt, hostKeypair.privateKey);
     const classicalShared = sodium.randombytes_buf(32);
     const hybridSecret = new Uint8Array(classicalShared.length + pqSharedSecret.length);

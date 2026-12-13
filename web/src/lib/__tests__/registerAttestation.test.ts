@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.12 WS-H] Helper attestation pendaftaran — `api` dan
- * `@simplewebauthn/browser` di-stub (tanpa jaringan/authenticator nyata).
- *
- * Properti yang dikunci:
- *   1. Hanya 428 (atau pesan ATTESTATION_REQUIRED) yang memicu upacara WebAuthn;
- *      error lain dilewatkan apa adanya (tidak diam-diam mencoba attestation).
- *   2. Opsi diambil dari endpoint server dan upacara dijalankan dengan opsi itu.
- *   3. Perangkat tanpa authenticator platform → kegagalan jelas, bukan dilewati.
- *   4. Penolakan server dipetakan ke kunci i18n yang tepat.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { apiMock, startRegistrationMock } = vi.hoisted(() => ({
@@ -49,7 +37,6 @@ const CHALLENGE = 'Y2hhbGxlbmdlLWJhc2U2NHVybC1jaGFsbGVuZ2U';
 beforeEach(() => {
   apiMock.mockReset();
   startRegistrationMock.mockReset();
-  // jsdom tidak punya WebAuthn; sediakan objek minimal supaya jalur sukses teruji.
   Object.defineProperty(navigator, 'credentials', { value: {}, configurable: true });
 });
 
@@ -94,7 +81,6 @@ describe('createRegistrationAttestation', () => {
   });
 
   it('kebijakan platform tanpa authenticator platform → gagal sebelum upacara', async () => {
-    // jsdom tidak punya PublicKeyCredential sama sekali — setara Firefox di Linux.
     Object.defineProperty(globalThis, 'PublicKeyCredential', { value: undefined, configurable: true });
     apiMock.mockResolvedValueOnce({
       challenge: CHALLENGE,
@@ -143,7 +129,6 @@ describe('isDeviceUnattestableError', () => {
     expect(isDeviceUnattestableError(new Error(ATTESTATION_UNSUPPORTED_DEVICE))).toBe(true);
     expect(isDeviceUnattestableError(new Error('WebAuthn is not supported in this browser'))).toBe(true);
 
-    // User menutup dialog / timeout: harus mengulang, bukan jatuh ke akun tanpa verifikasi.
     const cancelled = new Error('The operation either timed out or was not allowed.');
     cancelled.name = 'NotAllowedError';
     expect(isDeviceUnattestableError(cancelled)).toBe(false);

@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { create } from 'zustand';
 import { Conversation } from './conversation';
@@ -16,25 +15,6 @@ import {
   type IdentityChangeSource,
 } from '@lib/peerIdentityTrust';
 
-/**
- * [docs/29 §7.2] State verifikasi percakapan.
- *
- * Dulu `verified_conversation_*` disimpan di **localStorage**: tidak
- * ditandatangani, tidak terikat masterSeed, dan bisa ditulis skrip/console mana
- * pun (atau hilang tanpa jejak saat wipe). Sekarang fingerprint safety number
- * hidup di `db.kvStore` sebagai blob **ENC1:** (masterSeed-bound) — sama seperti
- * admin token grup & pin identitas peer. Status format lama di localStorage
- * tidak dibaca lagi (`docs/38`): pengguna cukup memverifikasi ulang.
- *
- * Store ini juga memuat `identityAlerts` — daftar perubahan kunci identitas peer
- * yang belum diterima user. UI memakainya untuk memblokir kirim (hard gate
- * §7.2); menerima = memverifikasi safety number baru (`setVerified`).
- *
- * [docs/34 §34.6 poin 1] Sejak verifikasi log KT masuk jalur bundle, alert juga
- * membawa `source`: `kt` berarti kunci bertentangan dengan **log publik**
- * (indikasi MITM terarah), `tofu` berarti rotasi kunci biasa.
- */
-
 const KV_KEY = 'nyx_conversation_verification_v1';
 
 export interface IdentityAlert {
@@ -42,30 +22,18 @@ export interface IdentityAlert {
   previousKey: string;
   pendingKey: string;
   changedAt: number;
-  /**
-   * [docs/34 §34.6 poin 1] `kt` = kunci yang disajikan bertentangan dengan
-   * **log Key Transparency** (bukti sah), bukan sekadar rotasi kunci biasa.
-   * UI memakai ini untuk menampilkan peringatan yang lebih kuat.
-   */
   source: IdentityChangeSource;
 }
 
 type VerificationState = {
   verifiedStatus: Record<string, boolean>;
-  /** conversationId → perubahan kunci yang belum diterima (hard gate kirim). */
   identityAlerts: Record<string, IdentityAlert>;
-  /**
-   * [audit F-09] conversationId → pemeriksaan log KT peer TERAKHIR gagal
-   * (`unavailable`). Bukan ancaman dan bukan gate kirim: hanya indikator bahwa
-   * kunci peer belum dibuktikan log publik (TOFU apa adanya).
-   */
   identityKtUnavailable: Record<string, boolean>;
   loadInitialStatus: (conversations: Conversation[]) => Promise<void>;
   setVerified: (conversationId: string, peerPublicKey: string, peerUserId?: string) => void;
   unsetVerified: (conversationId: string) => void;
 };
 
-// Helper to compute fingerprint for safety number
 export const computeFingerprint = async (peer: PeerSecurityInfo) => {
   try {
       const { generateSafetyNumber } = await import('@lib/crypto-worker-proxy');
@@ -89,7 +57,6 @@ export const computeFingerprint = async (peer: PeerSecurityInfo) => {
   }
 };
 
-/** Baca fingerprint terverifikasi dari kvStore (ENC1). */
 async function loadStoredVerifications(): Promise<Record<string, string>> {
   try {
     const stored = await (await getKvStore()).get<string>(KV_KEY);
@@ -117,10 +84,6 @@ async function persistStoredVerifications(map: Record<string, string>): Promise<
   }
 }
 
-/**
- * [audit F-09] Percakapan 1:1 yang peer-nya punya verdict KT `unavailable`.
- * Satu pembacaan blob untuk semua peer, bukan satu per percakapan.
- */
 async function collectKtUnavailable(conversations: Conversation[]): Promise<Record<string, boolean>> {
   const unavailable: Record<string, boolean> = {};
   try {
@@ -140,7 +103,6 @@ async function collectKtUnavailable(conversations: Conversation[]): Promise<Reco
   return unavailable;
 }
 
-/** Alert perubahan kunci untuk percakapan yang ada di daftar (1:1 saja). */
 async function collectIdentityAlerts(conversations: Conversation[]): Promise<Record<string, IdentityAlert>> {
   const alerts: Record<string, IdentityAlert> = {};
   try {
@@ -171,8 +133,6 @@ export const useVerificationStore = create<VerificationState>((set) => ({
     const stored = await loadStoredVerifications();
 
     for (const convo of conversations) {
-      // [P2 NORMALISASI] getParticipantUserId (dulu p.id && p.userId ganda —
-      // bentuk pseudonym terlewat).
       const myId = useAuthStore.getState().user?.id;
       const participant = convo.participants.find(p => getParticipantUserId(p) !== myId);
       const peer = participant?.user;
@@ -199,8 +159,6 @@ export const useVerificationStore = create<VerificationState>((set) => ({
       identityAlerts: Object.fromEntries(
         Object.entries(state.identityAlerts).filter(([id]) => id !== conversationId)
       ),
-      // Verifikasi manual safety number menggantikan indikator "belum terbukti
-      // log": user sudah membandingkan kunci lewat kanal lain.
       identityKtUnavailable: Object.fromEntries(
         Object.entries(state.identityKtUnavailable).filter(([id]) => id !== conversationId)
       ),
@@ -209,7 +167,6 @@ export const useVerificationStore = create<VerificationState>((set) => ({
       const stored = await loadStoredVerifications();
       stored[conversationId] = fingerprint;
       await persistStoredVerifications(stored);
-      // Verifikasi safety number = user menerima kunci baru → pin berubah.
       if (peerUserId) {
         const accepted = await acceptPendingPeerIdentity(peerUserId);
         if (accepted) {
@@ -233,10 +190,6 @@ export const useVerificationStore = create<VerificationState>((set) => ({
   },
 }));
 
-/**
- * Apakah ada perubahan kunci yang belum diterima untuk percakapan ini?
- * Dipakai composer/gate kirim (hard gate docs/29 §7.2).
- */
 export function hasIdentityAlert(conversationId: string): boolean {
   return !!useVerificationStore.getState().identityAlerts[conversationId];
 }

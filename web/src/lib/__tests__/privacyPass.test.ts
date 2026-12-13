@@ -1,11 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.4.1] Privacy Pass sisi klien: token acak 256-bit, komitmen
- * `SHA-256(token)` yang dikirim ke server, dan redemption sekali pakai.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiMock = vi.fn<(path: string, options?: { method?: string; body?: string }) => Promise<unknown>>();

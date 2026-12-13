@@ -1,10 +1,3 @@
-/**
- * [docs/43 §43.11.6 B3] Tabel aplikasi non-pesan di `KvStore` SQLite.
- *
- * Nilai disimpan sebagai JSON baris utuh di bawah prefix per tabel, sehingga
- * backup/restore dan pembaca tidak perlu tahu detail kolom. Tidak ada backend
- * kedua: kegagalan membuka SQLite diteruskan ke pemanggil.
- */
 import { openSqliteKvStore } from './sqliteMessages';
 import type { KvStore } from './types';
 
@@ -65,12 +58,10 @@ export async function clearAppTable(table: AppTable): Promise<void> {
   await kv.deleteByPrefix(PREFIX[table]);
 }
 
-/** Baris mentah untuk backup (tanpa dekripsi). */
 export async function readAppTableRows(table: AppTable): Promise<unknown[]> {
   return listAppRows<unknown>(table);
 }
 
-/** Tulis baris backup ke backend aktif, mengganti isi tabel. */
 export async function replaceAppTableRows(table: AppTable, rows: unknown[]): Promise<void> {
   await clearAppTable(table);
   await putAppRows(table, rows);

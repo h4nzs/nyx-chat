@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-F §30.10 poin 3] Unit test indeks pencarian in-memory.
- *
- * Yang dijaga di sini bukan sekadar "bisa mencari", tetapi bahwa semantiknya
- * tetap sama dengan pencarian substring lama (`plainText.includes(query)`) —
- * termasuk query yang memotong batas kata — supaya percepatan indeks tidak
- * mengubah hasil yang dilihat user.
- */
 import { describe, it, expect } from 'vitest';
 import {
   MessageSearchIndex,
@@ -18,7 +9,6 @@ import {
   tokenizeSearchText,
 } from '../searchIndex';
 
-/** Cek kandidat benar-benar superset dari hasil pencarian substring lama. */
 function matchesSubstring(index: MessageSearchIndex, conversationId: string, query: string, texts: Record<string, string>): void {
   const legacy = Object.entries(texts)
     .filter(([, text]) => text.toLowerCase().includes(query.toLowerCase()))
@@ -79,9 +69,6 @@ describe('MessageSearchIndex', () => {
 
   it('tetap cocok untuk query yang memotong batas kata (semantik substring lama)', () => {
     const index = build();
-    // "o wor" ada di "Hello world"; token querynya ('o', 'wor') bukan prefix dari
-    // token teks mana pun secara utuh → pencocokan substring antar token, dan
-    // hasil akhirnya dipersempit oleh verifikasi `includes` di store.
     for (const query of ['o wor', 'llo wo', 'LO WO']) {
       matchesSubstring(index, 'c1', query, texts);
       const verified = index
@@ -135,12 +122,10 @@ describe('MessageSearchIndex', () => {
     index.add('b1', 'c2', 'beta one');
     expect(index.size).toBe(3);
 
-    // c1 dipakai lagi → c2 jadi paling lama tidak dipakai; satu pesan baru
-    // (percakapan c3) melewati batas dan memaksa eviksi c2.
     index.candidates('c1', 'alpha');
     index.add('c1x', 'c3', 'gamma one');
 
-    expect(index.candidates('c2', 'beta')).toEqual([]); // c2 dibuang
+    expect(index.candidates('c2', 'beta')).toEqual([]);
     expect(index.candidates('c1', 'alpha').sort()).toEqual(['a1', 'a2']);
     expect(index.size).toBeLessThanOrEqual(3);
   });

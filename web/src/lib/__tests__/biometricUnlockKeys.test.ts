@@ -27,9 +27,6 @@ describe('unlockFromRecoveryPhrase (biometric → RAM only)', () => {
     expect(deps.retrievePrivateKeys).toHaveBeenCalledWith('enc-bundle', 'test-session-pass')
     expect(deps.setDecryptedKeys).toHaveBeenCalledWith(fakeKeys)
 
-    // KONTRAK: tidak ada dependensi penyimpanan IDB (saveEncryptedKeys /
-    // saveDeviceAutoUnlockKey) — jika fungsionalitas itu dibutuhkan ulang, ia
-    // harus dimasukkan sebagai dep eksplisit; kontrak helper ini hanya 3 aksi.
     const depsKeys = Object.keys(deps)
     expect(depsKeys).not.toContain('saveEncryptedKeys')
     expect(depsKeys).not.toContain('saveDeviceAutoUnlockKey')

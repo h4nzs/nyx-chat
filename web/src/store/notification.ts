@@ -7,7 +7,7 @@ export type AppNotification = {
   message: string;
   timestamp: number;
   read: boolean;
-  link?: string; // Optional link to navigate to
+  link?: string;
   sender?: Partial<User>;
 };
 
@@ -26,7 +26,7 @@ const useNotificationStore = create<NotificationState>((set) => ({
 
   addNotification: (notification) => {
     const newNotification: AppNotification = {
-      id: Date.now().toString(), // Simple unique ID
+      id: Date.now().toString(),
       timestamp: Date.now(),
       read: false,
       ...notification,
@@ -36,7 +36,6 @@ const useNotificationStore = create<NotificationState>((set) => ({
       unreadCount: state.unreadCount + 1,
     }));
 
-    // Integrate with Dynamic Island
     if (newNotification.sender && newNotification.link) {
       const activity: Omit<NotificationActivity, 'id'> = {
         type: 'notification',
@@ -44,7 +43,7 @@ const useNotificationStore = create<NotificationState>((set) => ({
         message: newNotification.message,
         link: newNotification.link,
       };
-      useDynamicIslandStore.getState().addActivity(activity, 5000); // Auto-hide after 5 seconds
+      useDynamicIslandStore.getState().addActivity(activity, 5000);
     }
   },
 

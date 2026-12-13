@@ -1,14 +1,9 @@
 #!/usr/bin/env node
-// [docs/41 §8] Budget ukuran bundle produksi. Bukan runtime perf, tetapi
-// kenaikan satu dependency besar langsung terlihat di sini tanpa menambah
-// tooling. Jalankan setelah `vite build` (dist/ sudah ada).
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const DIST_ASSETS = path.resolve(process.cwd(), 'dist/assets');
 const LIMITS = {
-  // Baseline 26 Nov 2026: 6,22 MB total, file terbesar 1,28 MB. Beri ruang
-  // untuk perubahan normal, tetapi gagalkan lompatan dependency yang besar.
   totalJsBytes: 7 * 1024 * 1024,
   largestJsBytes: 1.5 * 1024 * 1024,
 };

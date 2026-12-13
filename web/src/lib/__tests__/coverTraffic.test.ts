@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [T4] Cover traffic (doc 26.10) — unit tests.
- *
- * Kunci desain yang diuji:
- *  - Poisson sampling: interval acak deterministik via injected rng, clamp
- *    [10s, 15min] sesuai desain 26.10.3.
- *  - Memoryless resampling: scheduler fire → interval berikutnya beda.
- *  - Fire eligibility: master switch, per-group opt-in, visibility, transport.
- *  - Rate-limit backoff (26.10.4): cover YIELD ke real send, tidak sebaliknya.
- *  - Client-local privacy: tidak ada API call; onSendCover adalah injectable.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   samplePoissonInterval,
@@ -49,7 +37,6 @@ describe('samplePoissonInterval', () => {
 
   it('deterministik terhadap rng yang disuntik', () => {
     expect(samplePoissonInterval(0.5, () => 0.5)).toBe(samplePoissonInterval(0.5, () => 0.5))
-    // λ lebih tinggi → interval lebih pendek (u sama).
     expect(samplePoissonInterval(2, () => 0.5)).toBeLessThanOrEqual(samplePoissonInterval(0.5, () => 0.5))
   })
 })
@@ -73,18 +60,14 @@ describe('coverShouldYield (rate-limit backoff 26.10.4)', () => {
 
   it('tidak yield di bawah soft cap (100 real send dalam window 60s)', () => {
     const now = Date.now()
-    // Spread 100 send di seluruh window (spacing 600ms) — semuanya > now-60s.
     for (let i = 0; i < 100; i++) notifyRealSend(now - i * 600)
     expect(coverShouldYield(now)).toBe(false)
   })
 
   it('real send yang lebih tua dari 60s tidak dihitung', () => {
     const now = Date.now()
-    // Baris pertama juga mem-prune sisa state test sebelumnya (semuanya
-    // lebih tua dari now-60s karena fake timers maju). Setelah prune,
-    // tambahkan real send 61s lalu — semuanya di luar window.
     for (let i = 0; i < 118; i++) notifyRealSend(now - 61_000)
-    notifyRealSend(now - 120_000) // trigger prune
+    notifyRealSend(now - 120_000)
     expect(coverShouldYield(now)).toBe(false)
   })
 })
@@ -109,14 +92,13 @@ describe('CoverTrafficScheduler', () => {
   it('fire cover untuk grup yang opted-in', () => {
     const { scheduler, sentTo } = makeScheduler()
     scheduler.start('g1')
-    // Interval max 15min — advance lebih dari itu memastikan ≥1 fire.
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)
     expect(sentTo).toContain('g1')
   })
 
   it('TIDAK fire untuk grup yang tidak opted-in (client-local opt-in)', () => {
     const { scheduler, sentTo } = makeScheduler()
-    scheduler.start('g2') // tidak ada di maximumGroups
+    scheduler.start('g2')
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)
     expect(sentTo).not.toContain('g2')
   })
@@ -133,8 +115,7 @@ describe('CoverTrafficScheduler', () => {
     const { scheduler, sentTo } = makeScheduler({ isTransportConnected: () => false })
     scheduler.start('g1')
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)
-    expect(sentTo).toEqual([]) // skipped, bukan queued
-    // Koneksi pulih → tick berikutnya bisa fire.
+    expect(sentTo).toEqual([])
     scheduler.updatePreferences({ isTransportConnected: () => true })
     vi.advanceTimersByTime(COVER_MAX_INTERVAL_MS + 1000)
     expect(sentTo).toContain('g1')
@@ -171,7 +152,7 @@ describe('[26.10.5 Q5] burner default Maximum', () => {
     const sentTo: string[] = []
     const scheduler = new CoverTrafficScheduler({
       masterEnabled: true,
-      maximumGroups: new Set<string>(), // TIDAK ada burner di sini
+      maximumGroups: new Set<string>(),
       isVisible: () => true,
       isTransportConnected: () => true,
       onSendCover: (id) => sentTo.push(id),
@@ -201,7 +182,6 @@ describe('[26.10.5 Q5] burner default Maximum', () => {
       [{ id: 'burner_a' }, { id: 'conv-x' }, { id: 'g1' }, { id: 'burner_b' }],
     )
     expect(armed).toEqual(['g1', 'g2', 'burner_a', 'burner_b'])
-    // burners tanpa conversation store entry tetap ter-unggulkan dari daftar Maximum
     expect(collectCoverArmedIds(['burner_a'], [{ id: 'burner_a' }])).toEqual(['burner_a'])
   })
 

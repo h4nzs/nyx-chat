@@ -2,7 +2,6 @@
 export default function MessageSkeleton() {
   return (
     <div className="w-full flex flex-col gap-6 p-4 opacity-70">
-      {/* Incoming Message Skeleton */}
       <div className="flex items-end gap-3 justify-start">
         <div className="w-8 h-8 rounded-full bg-black/10 dark:bg-white/10 animate-pulse flex-shrink-0"></div>
         <div className="flex flex-col gap-1 w-full max-w-[60%]">
@@ -11,7 +10,6 @@ export default function MessageSkeleton() {
         </div>
       </div>
       
-      {/* Outgoing Message Skeleton */}
       <div className="flex items-end gap-3 justify-end">
         <div className="flex flex-col gap-1 items-end w-full max-w-[50%]">
            <div className="w-full h-10 rounded-2xl rounded-tr-none bg-accent/10 animate-pulse"></div>
@@ -19,7 +17,6 @@ export default function MessageSkeleton() {
         </div>
       </div>
 
-      {/* Incoming Long Message Skeleton */}
       <div className="flex items-end gap-3 justify-start">
         <div className="w-8 h-8 rounded-full bg-black/10 dark:bg-white/10 animate-pulse flex-shrink-0"></div>
         <div className="flex flex-col gap-1 w-full max-w-[75%]">
@@ -28,7 +25,6 @@ export default function MessageSkeleton() {
         </div>
       </div>
       
-      {/* Outgoing Short Skeleton */}
       <div className="flex items-end gap-3 justify-end">
         <div className="flex flex-col gap-1 items-end w-full max-w-[30%]">
            <div className="w-full h-10 rounded-2xl rounded-tr-none bg-accent/10 animate-pulse"></div>

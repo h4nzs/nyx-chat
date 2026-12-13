@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [PQ v4 Fase 1.5 — AUDIT 2026-10-20] Regression guard for the class of bug
- * where "crypto fields silently disappear in the persistence layer".
- *
- * `keychainDb` stores the group ratchet state with a field-by-field mapper.
- * `signingKeyV2`/`senderKeyId` were once missing from that list, so the ML-DSA
- * verification key bound at distribution time was lost on every state read →
- * `sigV:2` group messages/metadata failed with "Missing sender signing key v2".
- * These tests lock the full round-trip for the receiver AND sender state
- * (including the multi-era archive), plus the v5 verified `senderUserId`.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 type Row = { id?: string; conversationId?: string; state: Record<string, unknown> };
@@ -29,15 +17,10 @@ const { keyRows, keyStore } = vi.hoisted(() => {
   return { keyRows, keyStore };
 });
 
-// `keychainDb` writes straight to the SQLite KeyStore; there is no Dexie path.
 vi.mock('../storage/sqliteMessages', () => ({
   openSqliteKeyStore: async () => keyStore,
 }));
 
-// [audit D7] At-rest writes are fail-closed: without a masterSeed
-// `encryptValueAtRest` THROWS (values used to be stored in plaintext). This test
-// therefore supplies a seed and a crypto stub so the field mapper is exercised
-// on the real path.
 vi.mock('@store/auth', () => ({
   useAuthStore: {
     getState: () => ({ getMasterSeedIfUnlocked: () => new Uint8Array(32).fill(3) }),
@@ -45,14 +28,12 @@ vi.mock('@store/auth', () => ({
 }));
 
 vi.mock('@lib/crypto-worker-proxy', () => ({
-  // Symmetric: seal reverses the bytes, open reverses them back → easy round-trip.
   worker_encrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
   worker_decrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
 }));
 
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: async () => ({
-    // The test environment has no 'base64url'; the URL-safe form is built manually.
     to_base64: (bytes: Uint8Array) =>
       Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''),
     from_base64: (value: string) =>
@@ -155,7 +136,6 @@ describe('GroupReceiverState persistence', () => {
     expect(String(state.CK).startsWith('ENC1:')).toBe(true);
     expect(String(state.CK)).not.toContain(RECEIVER_STATE.CK);
     expect(String(state.metadataKey).startsWith('ENC1:')).toBe(true);
-    // The real account id is identity-shaped, so it is sealed too.
     expect(String(state.senderUserId).startsWith('ENC1:')).toBe(true);
     expect(String(state.senderUserId)).not.toContain(RECEIVER_STATE.senderUserId);
   });

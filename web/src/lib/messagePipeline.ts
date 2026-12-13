@@ -1,13 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-// web/src/lib/messagePipeline.ts
-//
-// PIPELINE DEKRIPSI & EVALUASI CONTROL MESSAGE (diekstrak dari store/message.ts).
-// Berisi decryptMessageObject (single source of truth dekripsi) dan
-// evaluateControlMessage (penanganan pesan kontrol E2EE).
-// Semua akses ke store lain dilakukan via import dinamis agar tidak ada
-// circular dependency dengan store/message.
 import { useAuthStore } from '@store/auth';
 import { useConversationStore } from '@store/conversation';
 import { asMessageId, asConversationId, asUserId } from '@nyx/shared';
@@ -16,13 +8,6 @@ import { getSodium } from '@lib/sodiumInitializer';
 import { shadowVault } from '@lib/shadowVaultDb';
 import { isPlainObject, isFileMetadata, isStoryReplyPayload, isSystemMessagePayload } from '@utils/typeGuards';
 
-// [UI AUDIT 2026-10-05] Identitas PROFIL harus userId kanonik: profileKey di
-// keychain & profileCache keyed by REAL userId. Di grup v2 `parsed.senderId`
-// pada payload terenkripsi = PSEUDONYM — dulu langsung dipakai menyimpan
-// profileKey & decryptAndCache → getProfileKey(pseudonym) selalu kosong →
-// nama/avatar pengirim grup v2 jatuh ke "Encrypted User"/Anonymous.
-// senderId WIRE pesan TIDAK diubah (receipt server keyed pseudonym);
-// hanya `sender.id` + penyimpanan kunci profil yang diarahkan ke real userId.
 export async function resolveCanonicalProfileIdentity(conversationId: string, rawId: string): Promise<string> {
     try {
         const { resolvePseudonymToUserId } = await import('@lib/groupPseudonyms');
@@ -39,7 +24,6 @@ import {
   retrieveRatchetStateSecurely
 } from '@utils/crypto';
 
-// Helper story_reply repliedTo (dipindah dari store/message agar pipeline mandiri)
 export function createRepliedToForStoryReply(
   conversationId: string,
   storyAuthorId: string,
@@ -57,16 +41,6 @@ export function createRepliedToForStoryReply(
   } as Message;
 }
 
-/**
- * [docs/28 Tier 2 — B2] Ambil waktu kirim PRESISI (`sentAt`) dari plaintext
- * hasil dekripsi, lalu HAPUS dari objek.
- *
- * Waktu presisi sengaja dikirim di dalam ciphertext supaya server tak pernah
- * melihatnya (DB hanya menyimpan `createdAt` kasar). Penghapusan field WAJIB:
- * logika lanjutan memakai `Object.keys(parsed).length === 1` untuk "collapse"
- * payload teks menjadi string; field yang tersisa membuat pesan tampil sebagai
- * JSON mentah. Helper ini menormalkan (number | string numerik) → number.
- */
 export function captureSentAt(parsed: Record<string, unknown>, target: { sentAt?: number }): void {
   const raw = parsed.sentAt;
   const value = typeof raw === 'number'
@@ -76,26 +50,12 @@ export function captureSentAt(parsed: Record<string, unknown>, target: { sentAt?
   delete parsed.sentAt;
 }
 
-/**
- * [BUGFIX 2026-10-18] Ambil penanda AUTO-DELETE dari plaintext hasil dekripsi,
- * lalu HAPUS dari objek.
- *
- * Sama seperti `captureSentAt`: field baru yang "asing" bagi baris lama akan
- * membuat payload teks gagal di-collapse (`Object.keys(parsed).length === 1`)
- * sehingga bubble menampilkan JSON mentah — jadi field-nya wajib dibuang setelah
- * dibaca. Penerima perlu penanda ini karena `expiresAt` pada 1:1 juga dipakai
- * server untuk TTL store-and-forward dan grace setelah READ.
- */
 export function captureAutoDelete(parsed: Record<string, unknown>, target: { autoDelete?: boolean }): void {
   const raw = parsed.autoDelete;
   if (raw === true || raw === 'true') target.autoDelete = true;
   delete parsed.autoDelete;
 }
 
-/**
- * Logika Dekripsi Terpusat (Single Source of Truth)
- * Menangani dekripsi teks biasa DAN kunci file.
- */
 export async function decryptMessageObject(
   rawMsg: RawServerMessage | Message,
   seenIds = new Set<string>(),
@@ -104,7 +64,6 @@ export async function decryptMessageObject(
 ): Promise<Message | null> {
   const currentUser = useAuthStore.getState().user;
 
-  // ✅ FIX: Parse tempId agar selalu menjadi number | undefined
   let parsedTempId: number | undefined = undefined;
   if (typeof rawMsg.tempId === 'number' && Number.isSafeInteger(rawMsg.tempId)) {
       parsedTempId = rawMsg.tempId;
@@ -113,7 +72,6 @@ export async function decryptMessageObject(
       if (Number.isSafeInteger(num)) parsedTempId = num;
   }
 
-  // ✅ FIX: Konversi string mentah menjadi Branded Types
   let finalMessage: Message = {
     id: asMessageId(rawMsg.id),
     tempId: parsedTempId,
@@ -122,9 +80,8 @@ export async function decryptMessageObject(
     senderId: asUserId(rawMsg.senderId),
     sender: rawMsg.sender ? {
         ...rawMsg.sender,
-        id: asUserId(rawMsg.sender.id) // Lindungi ID di dalam objek sender
+        id: asUserId(rawMsg.sender.id)
     } : undefined,
-    // [docs/28 Tier 2 — B1] continue seq (urutan berbasis sequence).
     seq: rawMsg.seq,
     createdAt: rawMsg.createdAt,
     content: rawMsg.content,
@@ -151,7 +108,6 @@ export async function decryptMessageObject(
   const isGroup = conversation?.isGroup || false;
 
   try {
-    // 1. SELF-MESSAGE DECRYPTION (skip for group — uses sender key ratchet, not secretbox)
     if (currentUser && !isGroup && (rawMsg.senderId === currentUser.id || !rawMsg.senderId)) {
         const { retrieveMessageKeySecurely } = await import('@utils/crypto');
         let mk = await retrieveMessageKeySecurely(rawMsg.id);
@@ -159,7 +115,6 @@ export async function decryptMessageObject(
             mk = await retrieveMessageKeySecurely(`temp_${rawMsg.tempId}`);
         }
 
-        // Self-message: decrypt with stored MK first, fallback to DR ratchet for own multi-device
         if (mk) {
             const { worker_crypto_secretbox_xchacha20poly1305_open_easy } = await import('@lib/crypto-worker-proxy');
             const sodium = await getSodium();
@@ -185,12 +140,6 @@ export async function decryptMessageObject(
                     const nonce = combined.slice(0, 24);
                     const encrypted = combined.slice(24);
                     const decryptedBytes = await worker_crypto_secretbox_xchacha20poly1305_open_easy(encrypted, nonce, mk);
-                    // [ECHO FIX 2026-10-05] Ciphertext DR = plaintext PADDED
-                    // (marker 0x80 + zero-fill, lihat padBuffer worker).
-                    // sodium.to_string (TextDecoder fatal) melempar pada byte
-                    // 0x80 → SEMUA echo pesan sendiri gagal self-decrypt dan
-                    // jatuh ke jalur DR (own-chain mismatch → [Decrypt]
-                    // Failed; log 15:34). Pangkas padding sebelum decode.
                     const { trimPaddedPlaintext } = await import('@lib/drProtocol');
                     let plainText = sodium.to_string(trimPaddedPlaintext(decryptedBytes));
                     
@@ -198,9 +147,7 @@ export async function decryptMessageObject(
                         try {
                             const parsed = JSON.parse(plainText);
                             if (!isPlainObject(parsed)) return finalMessage;
-                            // [docs/28 Tier 2 — B2] ambil waktu presisi lalu buang.
                             captureSentAt(parsed as Record<string, unknown>, finalMessage);
-                            // [BUGFIX 2026-10-18] penanda auto-delete pengirim.
                             captureAutoDelete(parsed as Record<string, unknown>, finalMessage);
                             if (parsed.senderId) {
                                 finalMessage.senderId = asUserId(String(parsed.senderId));
@@ -210,12 +157,7 @@ export async function decryptMessageObject(
                 if (parsed.profileKey) {
                     const { saveProfileKey } = await import('@lib/keychainDb');
                     const profileKeyToSave = String(parsed.profileKey);
-                    // [UI AUDIT 2026-10-05] Keyed REAL userId (dulu pseudonym di
-                    // grup v2 → profileKey tak pernah ketemu saat dekripsi profil).
                     const canonicalId = await resolveCanonicalProfileIdentity(String(finalMessage.conversationId), String(finalMessage.senderId || ''));
-                    // [AUDIT 2026-12-06] Best-effort, tapi jangan tanpa jejak: dulu
-                    // `catch(() => {})` membuat pesan berakhir `waiting_for_key`
-                    // tanpa satu pun alasan yang bisa dilacak.
                     await saveProfileKey(canonicalId, profileKeyToSave).catch((e: unknown) =>
                         console.warn('[pipeline] simpan kunci profil gagal', e));
                     delete parsed.profileKey;
@@ -225,7 +167,6 @@ export async function decryptMessageObject(
                             const innerValue = parsed.content !== undefined ? String(parsed.content) : (parsed.text !== undefined ? String(parsed.text) : null);
                             if (innerValue !== null && Object.keys(parsed).length === 1) {
                                 plainText = innerValue;
-                                // Recursively strip profileKey from inner value
                                 try {
                                     const innerParsed = JSON.parse(plainText);
                                     if (isPlainObject(innerParsed) && innerParsed.profileKey) {
@@ -302,8 +243,6 @@ export async function decryptMessageObject(
                 }
             }
         }
-        // Self-message without stored MK: skip DR ratchet only for known senderId
-        // (optimistic update handles it); sealed sender falls through to DR path
         if (rawMsg.senderId === currentUser.id) {
             return finalMessage;
         }
@@ -336,8 +275,6 @@ export async function decryptMessageObject(
         return finalMessage;
     }
 
-    // Skip X3DH re-processing if we already have a ratchet state
-    // (prevents DR state corruption from sealed sender self-messages)
     if (!isGroup && contentToDecrypt.startsWith('{') && contentToDecrypt.includes('"x3dh":')) {
         const existingState = await retrieveRatchetStateSecurely(rawMsg.conversationId);
         if (!existingState) {
@@ -351,7 +288,6 @@ export async function decryptMessageObject(
                 } else if (payload.x3dh && payload.ciphertext) {
                     const { initiatorCiphertexts, otpkId, handshakeVersion, initiatorSigningKeyV2 } = payload.x3dh;
 
-                    // [SECURITY] Fetch peer's PreKeyBundle to verify identity and update keychain
                     let initiatorV2KeyMismatch = false;
                     try {
                         const { fetchPreKeyBundle } = await import('@utils/crypto');
@@ -361,15 +297,10 @@ export async function decryptMessageObject(
 
                         if (peerId) {
                             const bundle = await fetchPreKeyBundle(peerId);
-                            // [docs/35 Fase 1.4] Handshake v2: kunci verifikasi yang
-                            // menempel di payload HARUS sama dengan `signingKeyV2`
-                            // bundle peer (yang sudah dicek terhadap KT) — kalau tidak,
-                            // penyerang mengirim transkrip yang ditandatangani kunci lain.
                             if (handshakeVersion === 2 && bundle.signingKeyV2 && initiatorSigningKeyV2
                                 && bundle.signingKeyV2 !== initiatorSigningKeyV2) {
                                 initiatorV2KeyMismatch = true;
                             }
-                            // [docs/29 §7.2] observasi pin — pin yang dipercaya tidak ditimpa.
                             const { observePeerIdentityKey } = await import('@lib/peerIdentityTrust');
                             const observation = await observePeerIdentityKey(peerId, bundle.pqIdentityKey ?? '', {
                                 signingKeyV2: bundle.signingKeyV2,
@@ -421,15 +352,7 @@ export async function decryptMessageObject(
                         myPqSignedPreKey: myPqSignedPreKeyPair
                     });
 
-                    // [docs/33 §33.7 — jalur versi paralel] Sesi baru → braid baru:
-                    // akar braid v2 = rahasia X3DH yang sama (peran penerima =
-                    // `B2A`). State braid-nya sendiri lahir malas saat v2 pertama
-                    // dipakai; yang disimpan di sini hanya akarnya, ter-seal
-                    // bersama baris state DR yang lain (`ENC1:`).
                     const { attachClientProtocolFields } = await import('@lib/drProtocol');
-                    // [audit N5-01] Era braid lama diarsipkan (bukan dihapus), sesuai
-                    // pola tiga slot arsip DR v1: pesan v2 yang tertunda melewati
-                    // rotasi sesi tetap bisa dibuka dari state era-nya sendiri.
                     const { rotateSpqrStateForNewSession } = await import('@lib/spqrState');
                     await rotateSpqrStateForNewSession(rawMsg.conversationId);
                     const sodiumForBraid = await getSodium();
@@ -486,17 +409,11 @@ export async function decryptMessageObject(
                 const parsed = JSON.parse(text);
             if (!isPlainObject(parsed)) return text;
 
-                // [docs/28 Tier 2 — B2] ambil waktu presisi lalu buang (wajib —
-                // lihat catatan captureSentAt soal collapse payload teks).
                 captureSentAt(parsed as Record<string, unknown>, finalMessage);
-                // [BUGFIX 2026-10-18] penanda auto-delete pengirim (wajib dibuang
-                // juga, alasan collapse yang sama).
                 captureAutoDelete(parsed as Record<string, unknown>, finalMessage);
 
                 if (parsed.senderId) {
                     finalMessage.senderId = asUserId(String(parsed.senderId));
-                    // [UI AUDIT 2026-10-05] sender.id = userId kanonik (bisa
-                    // pseudonym di grup v2); senderId wire tetap.
                     const canonicalId = await resolveCanonicalProfileIdentity(String(finalMessage.conversationId), String(parsed.senderId));
                     if (!finalMessage.sender) finalMessage.sender = { id: asUserId(canonicalId) };
                     else finalMessage.sender.id = asUserId(canonicalId);
@@ -505,8 +422,6 @@ export async function decryptMessageObject(
                 if (parsed.profileKey) {
                     const { saveProfileKey } = await import('@lib/keychainDb');
                     const { useProfileStore } = await import('@store/profile');
-                    // [UI AUDIT 2026-10-05] Keyed REAL userId + dekripsi profil
-                    // dengan id kanonik (dulu pseudonym → fallback "Encrypted User").
                     const canonicalId = await resolveCanonicalProfileIdentity(String(finalMessage.conversationId), String(finalMessage.senderId));
                     await saveProfileKey(canonicalId, String(parsed.profileKey));
                     const ep = typeof parsed.encryptedProfile === 'string' ? parsed.encryptedProfile : rawMsg.sender?.encryptedProfile || null;
@@ -579,6 +494,7 @@ export async function decryptMessageObject(
         } catch (_e) { }
       }      
     } else if (result?.status === 'pending') {
+      // An own message that will not decrypt shows waiting_for_key; it never throws.
       finalMessage.content = result.reason || 'waiting_for_key';
     } else {
       console.warn(`[Decrypt] Failed for msg ${rawMsg.id}:`, result?.error);
@@ -587,12 +503,8 @@ export async function decryptMessageObject(
             finalMessage.content = 'waiting_for_key';
         } else if (errMsg.includes('Ratchet Advanced!') || errMsg.includes('ciphertext cannot be decrypted')) {
             if (rawMsg.type !== 'USER') {
-                return null; // Drop system messages that fail decryption
+                return null;
             }
-            // BUGFIX: echo pesan MILIK SENDIRI yang gagal self-decrypt (mis. MK belum
-            // termigrasi / desync) jangan ditampilkan sebagai bubble "Pesan gagal
-            // didekripsi" — tandai waiting_for_key (retryable). Shield di store akan
-            // memakai salinan optimistik yang valid bila ada.
             if (currentUser && rawMsg.senderId === currentUser.id) {
                 finalMessage.content = 'waiting_for_key';
             } else {
@@ -601,13 +513,13 @@ export async function decryptMessageObject(
             }
         } else if (errMsg.includes('older than current state')) {
             if (rawMsg.type !== 'USER') {
-                return null; // Drop system messages that are too old
+                return null;
             }
             finalMessage.content = '[Message too old to decrypt]';
             finalMessage.error = true;
         } else {
             if (rawMsg.type !== 'USER') {
-                return null; // Drop system messages that fail decryption
+                return null;
             }
             finalMessage.content = '[Decryption Failed: Key out of sync]';
             finalMessage.error = true;
@@ -631,7 +543,6 @@ export async function decryptMessageObject(
   }
 }
 
-// Helper for evaluating control messages
 export const evaluateControlMessage = async (decrypted: Message, conversationId: string): Promise<boolean> => {
       if ((decrypted as Record<string, unknown>).type === 'STORY_KEY' || (decrypted.content && decrypted.content.startsWith('STORY_KEY:'))) {
           try {
@@ -655,9 +566,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
         const data = parsed;
               
               if (data.type === 'SYSTEM_KEY_REQUEST' && data.targetUserId) {
-                  // [BUGFIX: PERSISTENT OFFLINE KEY REQUEST]
-                  // Alice menerima pesan ini (yang sudah masuk database jika dia offline sebelumnya)
-                  // dan secara diam-diam membagikan kembali kuncinya kepada peminta
                   const authStore = (await import('@store/auth')).useAuthStore.getState();
                   if (authStore.user?.id === data.targetUserId) {
                       const requestorId = decrypted.senderId || data.senderId;
@@ -670,11 +578,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                       }
                       window[rateLimitKey] = Date.now() as never;
 
-                      // [V2 — RENCANA #4] Satu jalur distribusi: reply key-request
-                      // memanggil fulfillGroupKeyRequest (yang kini memakai jalur
-                      // distribusi tunggal — envelope v2 dengan chainId +
-                      // metadataKey). Salinan seal manual di sini DIHAPUS — dulu
-                      // dua format berbeda, sumber desinkron state.
                       import('@utils/crypto').then(async ({ fulfillGroupKeyRequest }) => {
                            try {
                                await fulfillGroupKeyRequest({
@@ -686,7 +589,7 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                            }
                       });
                   }
-                  return true; // Cegah pesan ini masuk ke UI
+                  return true;
               }
               
               if (data.type === 'PROTOCOL_RESET') {
@@ -694,13 +597,9 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                   const { useConversationStore } = await import('@store/conversation');
                   useConversationStore.getState().markKeyRotationNeeded(conversationId, true);
                   
-                  // Clear local receiver state for this sender to ensure fresh keys are requested
                   const senderId = decrypted.senderId || data.senderId;
                   if (senderId) {
                       try {
-                          // [AUDIT FIX 2026-10-05] Index komposit [conversationId+senderId]
-                          // TIDAK ADA di schema (hanya 'id') → scan via id-prefix +
-                          // filter senderId di state (id kini device-keyed).
                           const { listGroupReceiverStates, deleteGroupReceiverState, deleteRatchetSession } = await import('@lib/keychainDb');
                           const staleStates = (await listGroupReceiverStates(conversationId))
                               .filter(s => s.senderId === senderId)
@@ -708,9 +607,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                           for (const id of staleStates) await deleteGroupReceiverState(id);
                           await deleteRatchetSession(conversationId);
                           
-                          // [AUDIT F-12] `getSodiumLib` dan `useAuthStore` diimpor
-                          // di sini tetapi tidak dipakai — sisa refactor. Dibuang
-                          // supaya sinyal `no-unused-vars` di jalur kripto bersih.
                           const { fetchPreKeyBundle, establishSessionFromPreKeyBundle } = await import('@utils/crypto');
                           const { getPeerIdentityTrust } = await import('@lib/peerIdentityTrust');
                           const { t } = await import('i18next');
@@ -718,18 +614,14 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                           const useDynamicIslandStore = (await import('@store/dynamicIsland')).default;
                           const { useMessageStore } = await import('@store/message');
                           
-                          // Pin yang dipercaya (bukan kunci yang baru di-commit) — poll
-                          // di bawah menunggu bundle baru sampai cocok dengan pin.
                           const existingKey = (await getPeerIdentityTrust(senderId))?.trustedKey;
-                          let retries = 6; // Max 6 attempts (9 seconds total)
+                          let retries = 6;
                           
                           const pollForNewBundle = async () => {
                               try {
                                   const bundle = await fetchPreKeyBundle(senderId);
                                   
                                   if (existingKey && bundle.pqIdentityKey !== existingKey) {
-                                      // The sender has finished uploading their new keys!
-                                      // Establish a new session proactively so we have their new identity key cached
                                       await establishSessionFromPreKeyBundle(bundle, senderId);
                                       
                                       const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
@@ -747,12 +639,11 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                                           link: `/chat/${conversationId}`
                                       }, 6000);
                                       
-                                      // Proactively ask for their new group key if it's a group
                                       const { emitGroupKeyRequest } = await import('@lib/transportClient');
                                       emitGroupKeyRequest(conversationId);
                                   } else if (retries > 0) {
                                       retries--;
-                                      setTimeout(pollForNewBundle, 1500); // Check again
+                                      setTimeout(pollForNewBundle, 1500);
                                   } else {
                                       console.warn("[Protocol Reset] Polling timed out waiting for the new PreKeyBundle.");
                                   }
@@ -761,7 +652,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                               }
                           };
                           
-                          // Wait 1 second before first poll to give sender time to upload
                           setTimeout(pollForNewBundle, 1000);
                           
                       } catch (e) {
@@ -776,7 +666,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                       const { getMyPqIdentityKeyB64, storeReceivedSessionKey } = await import('@utils/crypto');
                       const myIdentityKeyB64 = await getMyPqIdentityKeyB64();
 
-                      // Abaikan paket distribusi jika secara eksplisit ditujukan untuk perangkat lain
                       if (data.targetDeviceKey && data.targetDeviceKey !== myIdentityKeyB64) {
                               return true;
                       }
@@ -784,7 +673,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                       const authStore = (await import('@store/auth')).useAuthStore.getState();
                       const myId = authStore.user?.id;
                       
-                      // Filter aman untuk distribusi batch dengan strict check
                       const myDistributions = data.distributions?.filter((d: { targetUserId?: string; userId: string; targetDeviceKey?: string; encryptedKey?: string; key?: string }) => 
                           (d.targetUserId === myId || d.userId === myId) &&
                           (!d.targetDeviceKey || d.targetDeviceKey === myIdentityKeyB64)
@@ -802,13 +690,11 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                                       type: 'GROUP_KEY',
                                       senderId: decrypted.senderId || data.senderId || "",
                                       senderDeviceKey: dist.senderDeviceKey || data.senderDeviceKey,
-                                      // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim.
                                       senderSigningKeyV2: (dist as { senderSigningKeyV2?: string }).senderSigningKeyV2 || (data as { senderSigningKeyV2?: string }).senderSigningKeyV2
                                   });
                                   success = true;
                                   break;
                               } catch {
-                                  // Fail over gracefully: distribusi batch berikutnya dicoba.
                               }
                           }
                       } else if (data.encryptedKey || data.key) {
@@ -818,7 +704,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
                               type: 'GROUP_KEY',
                               senderId: decrypted.senderId || data.senderId || "",
                               senderDeviceKey: data.senderDeviceKey,
-                              // [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA pengirim.
                               senderSigningKeyV2: (data as { senderSigningKeyV2?: string }).senderSigningKeyV2
                            });
                            success = true;
@@ -826,14 +711,6 @@ export const evaluateControlMessage = async (decrypted: Message, conversationId:
 
                       if (success) {
                                   (await import('@store/message')).useMessageStore.getState().reDecryptPendingMessages(data.conversationId || conversationId);
-                                  // [BUGFIX 2026-10-18] Metadata bisa tiba SEBELUM era key
-                                  // (jalur offline sync): `conversation:new/updated`
-                                  // lalu gagal dekripsi karena metadataKey belum
-                                  // terikat, dan tidak ada yang mencoba ulang setelah
-                                  // distribusi key ini tersimpan → grup tampak
-                                  // "Unknown Group" sampai reload. Coba sekali di
-                                  // sini; addOrUpdateConversation sudah punya guard
-                                  // anti-rewind + anti-ratchet.
                                   try {
                                       const { useConversationStore } = await import('@store/conversation');
                                       const convId = data.conversationId || conversationId;

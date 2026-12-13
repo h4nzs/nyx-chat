@@ -1,16 +1,5 @@
 import type { SqlDriver } from './types';
 
-/**
- * [docs/43 §43.11.4] Satu skema idempoten, bukan rantai versi Dexie.
- *
- * `PRAGMA key` (SQLite3MC) HARUS dijalankan sebelum `initializeStorageSchema`
- * pada database file. Skema ini sengaja tidak membuka file sendiri supaya
- * driver OPFS/worker yang memegang kunci.
- *
- * `journal_mode=WAL` dipertahankan untuk database file biasa. VFS OPFS tidak
- * mendukung WAL: `PRAGMA` itu jatuh ke `delete` (diukur 2026-11-18), jadi WAL
- * bukan jaminan di browser. `synchronous=FULL` tetap berlaku.
- */
 export const STORAGE_SCHEMA_VERSION = 1;
 
 export const STORAGE_SCHEMA_SQL = `

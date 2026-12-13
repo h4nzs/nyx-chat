@@ -63,7 +63,6 @@ describe('selectOldestMessages', () => {
       { ...row('newer'), createdAt: '2026-11-26T10:00:00.000Z' },
       { ...row('older'), createdAt: '2026-11-25T10:00:00.000Z' },
     ];
-    // keepNewest 0 supaya semua baris bisa dibandingkan tanpa 500 baris dummy.
     expect(selectOldestMessages(rows, 10, 0).map((item) => item.id)).toEqual([
       'without-time',
       'older',

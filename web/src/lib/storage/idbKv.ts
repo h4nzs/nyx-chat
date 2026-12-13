@@ -1,11 +1,3 @@
-/**
- * [docs/43 §43.11.6 B3] IndexedDB mentah untuk bootstrap vault.
- *
- * Isinya harus bisa dibaca **sebelum** SQLite terbuka: kunci DB (ter-seal
- * `ENC1:`), blob encrypted private keys (sudah terenkripsi password), dan
- * installation ID (pengenal publik). Menaruhnya di SQLite menciptakan siklus
- * karena kunci SQLite sendiri butuh masterSeed dari blob encrypted keys.
- */
 import type { KvItem, KvStore } from './types';
 
 const DB_NAME = 'nyx-key-vault';
@@ -53,16 +45,6 @@ async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore
   return result;
 }
 
-/**
- * Tutup koneksi vault supaya `indexedDB.deleteDatabase('nyx-key-vault')` tidak
- * terblokir.
- *
- * `deleteDatabase` menunggu SEMUA koneksi tertutup. Wipe dulu tidak menutup
- * koneksi ini; `onblocked` memicu `window.location.reload()`, dan boot halaman
- * baru langsung membuka vault lagi (`getPersistentInstallationId`) sehingga
- * penghapusan bisa tertahan selamanya — vault lama (panic hash, installation
- * id, kunci ter-seal) selamat dan panic wipe tampak tidak berjalan.
- */
 export async function closeKeyVault(): Promise<void> {
   const pending = opening;
   opening = null;

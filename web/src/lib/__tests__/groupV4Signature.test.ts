@@ -1,15 +1,8 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { describe, expect, it } from 'vitest';
 import { PQ_V2_DOMAINS, mlDsaKeygen, mlDsaSign, mlDsaVerify } from '@nyx/shared';
-
-// [PQ v4 Fase 1.5] Mengunci framing persis yang dipakai `crypto.worker.ts`
-// untuk `group_ratchet_encrypt`/`group_ratchet_decrypt`/`group_decrypt_skipped`:
-// data tanda tangan = u32(n) big-endian || (nonce(24) || ciphertext).
-// Test ini tidak memanggil worker (butuh WebWorker) — ia meniru byte yang sama
-// agar perubahan framing/domain terdeteksi.
 
 const SEED = new Uint8Array(32).fill(0x17);
 

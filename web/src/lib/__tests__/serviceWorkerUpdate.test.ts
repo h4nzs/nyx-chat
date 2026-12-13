@@ -6,12 +6,6 @@ import {
   writeReloadMarker,
 } from '../serviceWorkerRegistration'
 
-// [R2 2026-10-15] Tanpa reload, halaman terus menjalankan bundel lama walau
-// service worker baru sudah mengambil alih — dan bundel lama itu yang menolak
-// envelope grup v2 secara diam-diam. Karena itu yang diuji di sini: reload
-// TERJADI saat SW baru aktif, HANYA SEKALI per tab per sesi (tidak loop), dan
-// data tetap di-resync walau reload ditahan.
-
 function effects(overrides: Partial<Parameters<typeof handleServiceWorkerUpdate>[0]> = {}) {
   return {
     isUpdate: false,

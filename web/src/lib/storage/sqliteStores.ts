@@ -60,7 +60,6 @@ export function createSqliteKvStore(driver: SqlDriver): KvStore {
     },
 
     async deleteByPrefix(prefix: string): Promise<void> {
-      // `%`/`_` di dalam prefix adalah karakter biasa, bukan wildcard.
       const escaped = prefix.replace(/[\\%_]/g, '\\$&');
       await driver.run("DELETE FROM kvStore WHERE key LIKE ? ESCAPE '\\'", [`${escaped}%`]);
     },
@@ -131,7 +130,6 @@ export function createSqliteMessageStore(driver: SqlDriver): MessageStore {
 
       const rows = await driver.all<{ payload: string }>(sql, params);
 
-      // Query mengambil yang terbaru dulu; kontrak mengembalikan lama → baru.
       return rows.reverse().map((row) => decode<MessageRow>(row.payload));
     },
 
@@ -146,7 +144,6 @@ export function createSqliteMessageStore(driver: SqlDriver): MessageStore {
     async getMany(ids: string[]): Promise<MessageRow[]> {
       if (ids.length === 0) return [];
       const rows: MessageRow[] = [];
-      // SQLite membatasi jumlah parameter per statement; chunk konservatif.
       for (let offset = 0; offset < ids.length; offset += 400) {
         const chunk = ids.slice(offset, offset + 400);
         const placeholders = chunk.map(() => '?').join(', ');

@@ -1,19 +1,14 @@
 @import "tailwindcss";
 
-/* Dark variant follows the app's theme toggle (html.light / html.dark),
-   NOT the OS preference — otherwise `dark:*` utilities desync from the
-   palette when the user overrides the theme. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* Screens */
+
   --breakpoint-md: 768px;
   --breakpoint-lg: 1024px;
   --breakpoint-xl: 1280px;
   --breakpoint-2xl: 1920px;
 
-  /* Colors - In v4, we reference the variables directly. 
-     Tailwind v4 handles opacity automatically when using variables that resolve to colors. */
   --color-border: hsl(var(--border));
   --color-ring: hsl(var(--ring));
   --color-background: hsl(var(--bg-main));
@@ -38,11 +33,10 @@
   --color-neumorph-light: #e0e5ec;
   --color-neumorph-dark: #1a1b1e;
 
-  /* Box Shadows */
   --shadow-neu-flat: 6px 6px 12px hsl(var(--shadow-dark)), -6px -6px 12px hsl(var(--shadow-light));
   --shadow-neu-pressed: inset 6px 6px 10px hsl(var(--shadow-dark)), inset -6px -6px 10px hsl(var(--shadow-light));
   --shadow-neu-icon: 3px 3px 6px hsl(var(--shadow-dark)), -3px -3px 6px hsl(var(--shadow-light));
-  
+
   --shadow-neu-flat-dark: 5px 5px 10px hsl(var(--shadow-dark)), -5px -5px 10px hsl(var(--shadow-light));
   --shadow-neu-pressed-dark: inset 5px 5px 10px hsl(var(--shadow-dark)), inset -5px -5px 10px hsl(var(--shadow-light));
   --shadow-neu-icon-dark: 3px 3px 6px hsl(var(--shadow-dark)), -3px -3px 6px hsl(var(--shadow-light));
@@ -56,31 +50,27 @@
   --shadow-neumorphic-concave-sm: inset 2px 2px 5px hsl(var(--shadow-dark)), inset -2px -2px 5px hsl(var(--shadow-light));
   --shadow-neumorphic-pressed: inset 2px 2px 5px hsl(var(--shadow-dark)), inset -2px -2px 5px hsl(var(--shadow-light));
   --shadow-neumorphic-pressed-sm: inset 1px 1px 3px hsl(var(--shadow-dark)), inset -1px -1px 3px hsl(var(--shadow-light));
-  
+
   --shadow-soft: 0 1px 3px 0 hsl(var(--shadow-color) / 0.1), 0 1px 2px 0 hsl(var(--shadow-color) / 0.06);
   --shadow-card: 0 4px 12px hsl(var(--shadow-color) / 0.15);
-  
+
   --shadow-neu-flat-light: 9px 9px 16px hsl(var(--shadow-dark)), -9px -9px 16px hsl(var(--shadow-light));
   --shadow-neu-pressed-light: inset 6px 6px 10px hsl(var(--shadow-dark)), inset -6px -6px 10px hsl(var(--shadow-light));
   --shadow-neu-convex-light: 5px 5px 10px hsl(var(--shadow-dark)), -5px -5px 10px hsl(var(--shadow-light));
-  
+
   --shadow-neu-convex-dark: 3px 3px 6px hsl(var(--shadow-dark)), -3px -3px 6px hsl(var(--shadow-light));
 
-  /* Background Images */
   --background-image-aurora-gradient: linear-gradient(to right, hsl(var(--grad-start)), hsl(var(--grad-end)));
 
-  /* Fonts — system stack: no third-party font request, no missing Inter. */
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-display: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
-  /* Teks mikro memakai rem, bukan px, supaya ikut OS text scale
-     (respect-os-text-scale). 0.6875rem = 11px, 0.5rem = 8px pada root 16px. */
+  /* rem, not px, so micro text follows the OS text scale. */
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1.35;
   --text-3xs: 0.5rem;
   --text-3xs--line-height: 1.2;
 
-  /* Animations & Keyframes */
   --animate-fade-in: fadeIn 0.3s ease-out;
   --animate-fade-in-up: fadeInUp 0.3s ease-out;
 
@@ -136,21 +126,21 @@
 }
 
 @layer base {
-  /* New Professional Color Palette (Dark Mode Default) */
+
   :root {
     color-scheme: dark;
-    --bg-main: 0 0% 10%;          /* Neutral Dark Gray */
-    --bg-surface: 0 0% 13%;    /* Slightly Lighter Gray */
-    --border: 0 0% 20%;       /* Brighter Gray for borders */
-    --ring: 217 91% 60%;         /* Blue 500 */
+    --bg-main: 0 0% 10%;
+    --bg-surface: 0 0% 13%;
+    --border: 0 0% 20%;
+    --ring: 217 91% 60%;
 
-    --text-primary: 210 40% 98%;   /* Slate 50 */
-    --text-secondary: 215 20% 70%; /* Slate 400 */
+    --text-primary: 210 40% 98%;
+    --text-secondary: 215 20% 70%;
 
     --primary: 210 40% 98%;
     --primary-foreground: 222 47% 11%;
 
-    --secondary: 0 0% 20%;       /* Match border color */
+    --secondary: 0 0% 20%;
     --secondary-foreground: 210 40% 98%;
 
     --destructive: 0 72% 51%;
@@ -158,24 +148,22 @@
 
     --shadow-color: 222 47% 5%;
 
-    /* New Aurora Gradient */
-    --grad-start: 180 100% 33%; /* Teal */
-    --grad-end: 263 100% 37%;   /* Deep Indigo */
+    --grad-start: 180 100% 33%;
+    --grad-end: 263 100% 37%;
 
-    /* Neumorphism Shadows */
-    --shadow-light: 0 0% 25%; /* Subtle brighter gray for highlight */
-    --shadow-dark: 0 0% 4%;   /* Near-black for deep shadow */
+    --shadow-light: 0 0% 25%;
+    --shadow-dark: 0 0% 4%;
   }
 
   .light {
     color-scheme: light;
-    --bg-main: 220 16% 90%;      /* Slate 200 - Softer Gray */
-    --bg-surface: 220 16% 90%;    /* Slate 200 - Same as main for soft UI */
-    --border: 215 20% 65%;       /* Slate 400 - Much darker for contrast */
-    --ring: 217 91% 60%;         /* Blue 500 */
+    --bg-main: 220 16% 90%;
+    --bg-surface: 220 16% 90%;
+    --border: 215 20% 65%;
+    --ring: 217 91% 60%;
 
-    --text-primary: 222 47% 11%;   /* Slate 900 */
-    --text-secondary: 215 25% 40%; /* Darker than Slate 500: 4.96:1 on the light gray surface */
+    --text-primary: 222 47% 11%;
+    --text-secondary: 215 25% 40%;
 
     --primary: 222 47% 11%;
     --primary-foreground: 210 40% 98%;
@@ -188,17 +176,13 @@
 
     --shadow-color: 220 20% 80%;
 
-    /* New Aurora Gradient */
-    --grad-start: 180 100% 33%; /* Teal */
-    --grad-end: 263 100% 37%;   /* Deep Indigo */
+    --grad-start: 180 100% 33%;
+    --grad-end: 263 100% 37%;
 
-    /* Neumorphism Shadows */
-    --shadow-light: 0 0% 100%;    /* White */
-    --shadow-dark: 220 10% 82%;   /* Darker gray for soft shadow */
+    --shadow-light: 0 0% 100%;
+    --shadow-dark: 220 10% 82%;
   }
 
-  /* Accent Color Themes */
-  /* Blue (Default) */
   :root[data-accent='blue'] {
     --accent: 217 91% 60%;
     --accent-foreground: 210 40% 98%;
@@ -208,7 +192,6 @@
     --accent-foreground: 222 47% 11%;
   }
 
-  /* Green */
   :root[data-accent='green'] {
     --accent: 142 76% 36%;
     --accent-foreground: 210 40% 98%;
@@ -218,7 +201,6 @@
     --accent-foreground: 210 40% 98%;
   }
 
-  /* Purple */
   :root[data-accent='purple'] {
     --accent: 262 80% 58%;
     --accent-foreground: 210 40% 98%;
@@ -228,7 +210,6 @@
     --accent-foreground: 222 47% 11%;
   }
 
-  /* Orange */
   :root[data-accent='orange'] {
     --accent: 25 95% 53%;
     --accent-foreground: 210 40% 98%;
@@ -238,7 +219,6 @@
     --accent-foreground: 222 47% 11%;
   }
 
-  /* Red */
   :root[data-accent='red'] {
     --accent: 0 92% 29%;
     --accent-foreground: 210 40% 98%;
@@ -257,15 +237,12 @@
     font-family: var(--font-sans);
   }
 
-  /* --- Dasar rasa native di mobile (mobile-native) --- */
   html {
-    /* Chrome/Safari mengecat kotak abu/biru di atas elemen yang di-tap.
-       Paling menonjol sebagai "ini website", dan menutupi feedback :active. */
+
     -webkit-tap-highlight-color: transparent;
-    /* Jangan menggembungkan font saat landscape. */
+
     -webkit-text-size-adjust: 100%;
-    /* Pull-to-refresh tidak boleh merebut gulir: app punya scroll container
-       sendiri. Container dalam tetap `contain` supaya bounce-nya terasa. */
+
     overscroll-behavior: none;
   }
 
@@ -273,43 +250,31 @@
     overscroll-behavior: none;
   }
 
-  /* iOS Safari menunda click ~300ms untuk mendeteksi double-tap zoom.
-     `manipulation` menyatakan elemen ini tidak perlu double-tap zoom. */
   button, a, [role="button"] {
     touch-action: manipulation;
   }
 
-  /* Teks pada kontrol tidak boleh terseleksi / memicu callout long-press.
-     Jangan pasang di body: isi pesan dan pesan error harus tetap bisa disalin. */
   button, [role="button"] {
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
 
-  /* Standard scrollbar first; legacy WebKit styling only as a fallback. */
   html {
     scrollbar-color: hsl(var(--border)) transparent;
     scrollbar-width: thin;
   }
 
-  /* Desktop: scrollbar yang muncul/hilang tidak boleh menggeser tata letak.
-     Mobile memakai overlay scrollbar, jadi gutter tidak perlu. */
   @media (min-width: 768px) {
     html {
       scrollbar-gutter: stable;
     }
   }
 
-  /* Heading pendek lebih enak dibaca dengan baris seimbang. Jangan pakai
-     `* { text-wrap: balance }`: algoritmanya binary search dan mahal. */
   h1, h2, h3, h4, h5, h6 {
     text-wrap: balance;
   }
 
-  /* Paragraf panjang: cegah satu kata menggantung di baris terakhir.
-     Aman untuk daftar chat karena mesin hanya meninjau beberapa baris
-     terakhir, dan bubble pesan jarang lebih dari tiga baris. */
   p, blockquote, li {
     text-wrap: pretty;
   }
@@ -331,12 +296,10 @@
     }
   }
 
-  /* Touch Target Improvements for PWA */
   .touch-target {
     @apply min-h-[44px] min-w-[44px] flex items-center justify-center;
   }
 
-  /* Enhanced Typography */
   .text-display {
     @apply text-4xl font-bold leading-tight;
   }
@@ -357,7 +320,6 @@
     @apply text-sm leading-relaxed text-text-secondary;
   }
 
-  /* Global Focus-Visible Styles for Accessibility */
   button,
   a,
   input[type="text"],
@@ -369,7 +331,6 @@
   }
 }
 
-/* Custom utility for user name colors */
 .user-color-name {
   color: var(--user-color);
 }
@@ -377,7 +338,6 @@
   filter: brightness(1.5);
 }
 
-/* Custom Toast Styling */
 .glass-toast {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -385,7 +345,6 @@
   box-shadow: 5px 5px 10px hsl(var(--shadow-dark)), -5px -5px 10px hsl(var(--shadow-light)) !important;
 }
 
-/* Custom Neumorphic Shadow for small elements */
 .shadow-neumorphic-convex-sm {
   box-shadow: 2px 2px 4px hsl(var(--shadow-dark));
 }
@@ -393,7 +352,6 @@
   box-shadow: inset 1px 1px 2px hsl(var(--shadow-dark));
 }
 
-/* Custom Neumorphic Shadow for message bubbles */
 .shadow-neumorphic-bubble {
   box-shadow: 3px 3px 6px hsl(var(--shadow-dark)), -3px -3px 6px hsl(var(--shadow-light));
 }
@@ -424,15 +382,6 @@
   display: none;
 }
 
-/* Feedback invalid setelah interaksi user (bukan saat halaman dimuat);
-   pasangkan dengan pesan error/aria-describedby di komponen form. */
-/* iOS Safari memperbesar halaman saat fokus ke input ber-font <16px dan tidak
-   mengembalikannya. Perbaiki ukurannya, bukan dengan user-scalable=no.
-   Sengaja DI LUAR `@layer base`: utility seperti `text-sm` ada di layer
-   utilities dan menang atas base, jadi input yang memakai utility ukuran teks
-   (mis. kotak cari pesan) tetap 14px dan tetap memicu zoom. Aturan tanpa layer
-   mengalahkan layer utilities. Hanya di pointer kasar: desktop tetap memakai
-   ukuran desain. */
 @media (pointer: coarse) {
   input, textarea, select {
     font-size: 16px;
@@ -444,11 +393,6 @@
   outline-color: hsl(var(--destructive));
 }
 
-/* Chrome/Safari mengecat latar field yang di-autofill dengan warna sistem
-   (pale kuning di light, putih di dark). Di input neumorfik ini membuat satu
-   field terlihat beda jenis dari field lain — mis. "Name" yang diisi dari
-   profil browser. `box-shadow` inset 1000px satu-satunya cara menimpanya;
-   bayangan neumorfik kembali sendiri begitu nilai tidak lagi dari autofill. */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
@@ -457,7 +401,6 @@ input:-webkit-autofill:focus {
   caret-color: hsl(var(--text-primary));
 }
 
-/* Native modal: browser handles focus containment, inert background and top layer. */
 dialog.nyx-modal {
   position: fixed;
   inset: 0;
@@ -465,7 +408,6 @@ dialog.nyx-modal {
   padding: 0;
 }
 
-/* Also applies to any future native dialog, not just .nyx-modal. */
 dialog:modal {
   overscroll-behavior: contain;
 }
@@ -474,9 +416,6 @@ dialog.nyx-modal:not([open]) {
   display: none;
 }
 
-/* Full-viewport overlays keep their own layout classes; reset only the UA
-   dialog geometry. The closed selector must not be overridden by display
-   utilities on the same element. */
 :where(dialog.nyx-overlay) {
   position: fixed;
   inset: auto;
@@ -493,9 +432,7 @@ dialog.nyx-overlay:not([open]) {
 
 dialog.nyx-overlay::backdrop {
   background: transparent;
-  /* ::backdrop default `overflow: visible` bukan scroll container, jadi
-     `overscroll-behavior` diabaikan dan gestur gulir menembus ke halaman
-     di belakang dialog layar penuh. */
+
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -507,8 +444,6 @@ dialog.nyx-modal::backdrop {
   overscroll-behavior: contain;
 }
 
-/* Blur latar mahal di GPU lemah, dan tidak berguna bila user meminta
-   transparansi dikurangi atau berada di mode kontras paksa. */
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   dialog.nyx-modal::backdrop {
     backdrop-filter: none;
@@ -544,7 +479,6 @@ dialog.nyx-modal[open] {
     scroll-behavior: auto;
   }
 
-  /* Disable looping/entry motion; keep colour transitions and the final state. */
   .animate-spin,
   .animate-pulse,
   .animate-bounce,
@@ -555,7 +489,6 @@ dialog.nyx-modal[open] {
     animation: none !important;
   }
 
-  /* Keep a slow visual cue instead of freezing a loading indicator. */
   .nyx-spinner {
     animation-duration: 4s;
   }

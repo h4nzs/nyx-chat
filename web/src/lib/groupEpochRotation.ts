@@ -1,30 +1,10 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/37 §37.3.6] Rotasi era terjadwal + rotasi manual admin.
- *
- * Urutan yang dijaga (penting, pernah menjadi bug kelas "kunci hilang"):
- *   1. `GET /api/groups/:id/epoch` → umur era + `messageSeq` (admin capability);
- *   2. keputusan dari `groupEpochPolicy` (murni, teruji);
- *   3. `POST /api/groups/:id/epoch` → token grup era baru (hanya admin);
- *   4. token tersebut **ditulis dulu ke state lokal** (`pendingToken`) sebelum
- *      metadata di-re-encrypt, supaya percobaan ulang memakai token yang sama
- *      alih-alih merotasi dua kali dan meninggalkan anggota dengan token basi;
- *   5. `rotateGroupKey(..., 'periodic_rotation', true, token)` menulis token
- *      baru ke metadata v3 dan mendistribusikan era kunci baru (mailbox).
- *
- * Tanpa langkah 4, kegagalan PUT metadata membuat anggota memegang token lama
- * yang sudah ditolak server (mailbox pull 403) sampai admin kebetulan merotasi
- * lagi.
- */
 
 import { authFetch } from '@lib/api';
 import { decideEpochRotation, type LocalEpochState } from '@lib/groupEpochPolicy';
 
 export const GROUP_EPOCH_ROTATION_INTERVAL_MS = 15 * 60 * 1000;
-/** Jeda awal: biarkan app shell + mailbox loop selesai lebih dulu. */
 export const GROUP_EPOCH_ROTATION_INITIAL_DELAY_MS = 2 * 60 * 1000;
 
 const KV_KEY = 'nyx_group_epoch_state';
@@ -90,14 +70,9 @@ async function writeState (conversationId: string, state: StoredEpochState | nul
     else delete sealed[conversationId];
     await (await getKvStore()).put({ key: KV_KEY, value: sealed });
   } catch {
-    // Vault terkunci: state tetap di memori, cukup untuk sesi ini.
   }
 }
 
-/**
- * Rotasi bila kebijakan mengizinkan (`force` = rotasi manual admin).
- * `skipped` berarti belum jatuh tempo, bukan error.
- */
 export async function maybeRotateGroupEpoch (
   conversationId: string,
   options: { force?: boolean; now?: number } = {},
@@ -117,11 +92,6 @@ export async function maybeRotateGroupEpoch (
   }
 
   const local = await readState(conversationId);
-  // [BUG 2026-11-15] `pendingToken` berarti rotasi sebelumnya sudah meminta
-  // token baru ke server tapi belum sempat menulis metadata (reload/mati di
-  // tengah). Itu pekerjaan yang HARUS diselesaikan, bukan rotasi baru: token
-  // lama sudah ditolak server (mailbox pull 403 tiap ~10 dtk) sampai metadata
-  // memakai token yang sama. Karena itu cek kebijakan dilewati.
   const mustFinish = !!local?.pendingToken;
   if (!options.force && !mustFinish) {
     const decision = decideEpochRotation({
@@ -153,8 +123,6 @@ export async function maybeRotateGroupEpoch (
   }
 
   const now = Date.now();
-  // Simpan SEBELUM metadata ditulis: kalau langkah berikutnya gagal, percobaan
-  // ulang memakai token yang sudah dirotasi server.
   await writeState(conversationId, {
     epoch,
     rotatedAt: now,
@@ -174,7 +142,6 @@ export async function maybeRotateGroupEpoch (
   return 'rotated';
 }
 
-/** Rotasi manual admin (tombol di Group Info): tanpa cek kebijakan. */
 export async function rotateGroupEpochNow (conversationId: string): Promise<EpochRotationOutcome> {
   return maybeRotateGroupEpoch(conversationId, { force: true });
 }
@@ -188,15 +155,6 @@ async function defaultListGroups (): Promise<string[]> {
     .map((conversation) => conversation.id);
 }
 
-/**
- * [BUG 2026-11-15] Selesaikan rotasi yang terputus (reload/mati setelah token
- * baru diminta tapi sebelum metadata ditulis). Dipanggil sekali saat app shell
- * siap: tanpa ini grup menunggu tick terjadwal (jeda awal 2 menit, lalu tiap
- * 15 menit) sementara mailbox pull ditolak 403 terus-menerus.
- *
- * Hanya grup dengan `pendingToken` yang disentuh — tidak ada rotasi baru, dan
- * hanya admin yang bisa menyelesaikannya (dicek di `maybeRotateGroupEpoch`).
- */
 export async function resumePendingGroupRotations (
   listGroups: () => string[] | Promise<string[]> = defaultListGroups,
 ): Promise<void> {
@@ -218,11 +176,6 @@ export interface GroupEpochLoopOptions {
   rotate?: (conversationId: string) => Promise<unknown>;
 }
 
-/**
- * Loop rotasi terjadwal. Hanya grup tempat kita admin yang diproses (dicek di
- * `maybeRotateGroupEpoch`); satu tick pada satu waktu, gagal satu grup tidak
- * menghentikan yang lain, `stop()` idempoten.
- */
 export function startGroupEpochLoop (options: GroupEpochLoopOptions = {}): () => void {
   const intervalMs = Math.max(60_000, options.intervalMs ?? GROUP_EPOCH_ROTATION_INTERVAL_MS);
   const initialDelayMs = Math.max(0, options.initialDelayMs ?? GROUP_EPOCH_ROTATION_INITIAL_DELAY_MS);
@@ -265,7 +218,6 @@ export function startGroupEpochLoop (options: GroupEpochLoopOptions = {}): () =>
   };
 }
 
-/** Test-only. */
 export function resetGroupEpochStateForTests (): void {
   memory.clear();
 }

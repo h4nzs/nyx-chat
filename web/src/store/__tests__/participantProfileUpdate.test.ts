@@ -1,25 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [BUGFIX 2026-10-18] `user:updated` → participant snapshot.
- *
- * Bug: ketika peer mengganti nama/avatar, bubble chat & modal info ikut berubah
- * (profil diambil dari pesan / fetch langsung) tetapi daftar chat dan story tray
- * tetap memakai avatar lama. Penyebabnya participant 1:1 hanya hidup di klien
- * (Opaque Mailbox: server tak mengirim roster) dan tidak pernah diperbarui:
- *   - penulisan hanya cocok untuk `p.id === user.id` (participant pseudonym grup
- *     v2 dilewati), dan
- *   - hasilnya tidak dipersist ke ShadowVault sehingga hilang lagi saat reload.
- *
- * Kontrak yang dikunci di sini:
- *  1. 1:1: `encryptedProfile` participant diganti + dekripsi + contact store.
- *  2. Grup v2: participant pseudonym ikut diperbarui TANPA menimpa pseudonym
- *     dengan userId asli.
- *  3. Perubahan dipersist ke ShadowVault (bertahan setelah reload).
- *  4. User yang tidak ada di conversation mana pun tidak menyentuh apa pun.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { saveConversationMock, decryptAndCacheMock, upsertContactMock, pseudonymMaps } = vi.hoisted(() => ({
@@ -74,7 +55,6 @@ import { asConversationId, asUserId } from '@nyx/shared'
 const directId = asConversationId('conv-direct')
 const groupId = asConversationId('conv-group')
 
-/** Biarkan rantai dynamic import + promise di dalam aksi selesai. */
 async function flushAsync(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0))
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -127,7 +107,6 @@ describe('updateParticipantDetails — profil peer sampai ke daftar chat/story t
     expect(persisted.id).toBe(directId)
     expect(persisted.participants.find(p => p.id === 'peer')!.encryptedProfile).toBe('NEW-DIRECT')
 
-    // Percakapan lain tidak tersentuh.
     expect(findConv(groupId).participants[0]!.encryptedProfile).toBe('OLD-GROUP')
   })
 
@@ -138,7 +117,7 @@ describe('updateParticipantDetails — profil peer sampai ke daftar chat/story t
     await flushAsync()
 
     const member = findConv(groupId).participants[0]!
-    expect(member.id).toBe('pseudo-peer') // pseudonym TIDAK diganti userId asli
+    expect(member.id).toBe('pseudo-peer')
     expect(member.encryptedProfile).toBe('NEW-GROUP')
     expect(decryptAndCacheMock).toHaveBeenCalledWith('peer', 'NEW-GROUP')
   })

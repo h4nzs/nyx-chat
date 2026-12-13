@@ -1,9 +1,3 @@
-/**
- * [docs/43 §43.11.6 B1/P7] Kontrak store dijalankan terhadap SQLite, satu-satunya
- * backend sejak Dexie dihapus. Sisi SQLite memakai `node:sqlite` in-memory
- * sebagai driver; yang diuji adalah skema + semantik store, bukan VFS OPFS atau
- * SQLite3MC.
- */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 

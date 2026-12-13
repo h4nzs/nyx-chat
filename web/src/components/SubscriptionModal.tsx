@@ -5,8 +5,6 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '@store/auth';
 import { FiStar, FiShield, FiZap, FiUsers, FiFile, FiLock } from 'react-icons/fi';
 import {useTranslation} from 'react-i18next';
-// [2026-10-27] Kegagalan ini 4xx (401/403/429) — tampilkan kalimat yang bisa
-// ditindaklanjuti, bukan kode mesin atau teks Inggris hardcoded.
 import { apiErrorTranslator, formatApiError } from '@lib/apiErrorText';
 
 export default function SubscriptionModal({ onClose }: { onClose: () => void }) {
@@ -14,8 +12,6 @@ export default function SubscriptionModal({ onClose }: { onClose: () => void }) 
   const [isLoading, setIsLoading] = useState(false);
   const user = useAuthStore(s => s.user);
 
-  // [PAYMENTS CRYPTO-ONLY] Jalur fiat (Tripay/Midtrans) dihapus total —
-  // hanya NOWPayments. Selector metode pembayaran tidak diperlukan lagi.
   const handleCryptoUpgrade = async () => {
     setIsLoading(true);
     try {
@@ -32,7 +28,6 @@ export default function SubscriptionModal({ onClose }: { onClose: () => void }) 
   return (
     <ModalBase isOpen={true} onClose={onClose} title={t('modals:subscription.title')}>
       <div className="p-6 md:p-8 space-y-6">
-        {/* Header */}
         <div className="text-center space-y-2">
           <div className="w-16 h-16 mx-auto rounded-full bg-accent/20 flex items-center justify-center border border-accent/30 shadow-neu-icon">
             <FiStar className="text-accent text-3xl" />
@@ -45,7 +40,6 @@ export default function SubscriptionModal({ onClose }: { onClose: () => void }) 
 
         {(
           <>
-            {/* Features Comparison */}
             <div className="bg-bg-surface border border-text-secondary/10 rounded-xl p-5 space-y-4">
               <h3 className="text-sm font-semibold text-text-secondary uppercase tracking-wider mb-2">{t('modals:subscription.pro_limits')}</h3>
               
@@ -90,7 +84,6 @@ export default function SubscriptionModal({ onClose }: { onClose: () => void }) 
               </div>
             </div>
 
-            {/* Price & CTA */}
             <div className="text-center space-y-4 pt-2">
               <div className="flex items-baseline justify-center gap-1">
                 <span className="text-3xl font-bold text-text-primary">{t('modals:subscription.pricing.amount')}</span>
@@ -124,13 +117,10 @@ export default function SubscriptionModal({ onClose }: { onClose: () => void }) 
           </>
         )}
 
-        {/* Privacy Disclaimer */}
         <div className="bg-bg-surface/50 border border-yellow-500/20 rounded-lg p-3 flex items-start gap-3">
           <FiLock className="text-yellow-500 shrink-0 mt-0.5" />
           <p className="text-xs text-text-secondary leading-relaxed">
             <strong className="text-yellow-500/90 font-medium">{t('modals:subscription.disclaimer.guarantee')}</strong>{' '}
-            {/* [PAYMENTS CRYPTO-ONLY] Disclaimer fiat (Midtrans alias) dihapus —
-                pembayaran hanya kripto: tidak ada email, tidak ada jejak keuangan fiat. */}
             Payments are processed 100% anonymously via Cryptocurrency. We don't even
             have your email — we only verify that you paid the invoice amount, without
             any personal info.

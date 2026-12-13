@@ -1,20 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.2] Mailbox grup — kontrak klien.
- *
- * Yang dikunci di sini:
- *   1. Tag alamat = HMAC-SHA256(member token) → 43 char base64url (regex server),
- *      deterministik dan berbeda per token.
- *   2. Envelope dikirim per penerima dengan tag-nya + hint perangkat (satu user,
- *      beberapa device → tag sama, envelope berbeda).
- *   3. Batch yang hanya tertulis sebagian TIDAK dianggap terkirim (pemanggil
- *      harus fallback, kalau tidak kunci hilang tanpa gejala).
- *   4. Penerima hanya memproses item ber-tag miliknya dan meneruskannya ke
- *      `storeReceivedSessionKey` dengan field yang benar.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const groupToken = { value: 'GROUP_TOKEN' as string | undefined };
@@ -37,8 +23,6 @@ const storeReceivedSessionKey = vi.fn<(...args: unknown[]) => Promise<void>>(asy
 
 vi.mock('@utils/crypto', () => ({
   storeReceivedSessionKey: (...args: unknown[]) => storeReceivedSessionKey(...args),
-  // Filter hint perangkat di `processGroupMailbox` membandingkan `envelope.t`
-  // dengan identity key perangkat ini.
   getMyPqIdentityKeyB64: async () => 'MY_DEVICE_KEY',
 }));
 
@@ -222,13 +206,6 @@ describe('processGroupMailbox', () => {
   });
 
   it('kunci era baru diterima walau metadata era itu belum ada (key-before-metadata)', async () => {
-    // [docs/41 §6.4 · fault injection 4] Sisi penerima TIDAK boleh menunggu
-    // `metadata:updated`: envelope kunci dan metadata datang lewat jalur
-    // berbeda (mailbox vs socket) dan urutannya tidak dijamin. Di sini mailbox
-    // hanya berisi envelope kunci — tanpa item META, tanpa metadata apa pun —
-    // dan kunci tetap harus masuk store supaya pesan era baru bisa didekripsi
-    // begitu metadatanya tiba (storeReceivedSessionKey menjadwalkan ulang
-    // dekripsi sendiri; lihat socketListeners.ts `session:new_key`).
     apiMock.mockResolvedValue({
       epoch: 3,
       items: [{
@@ -300,7 +277,6 @@ describe('processGroupMailbox', () => {
     apiMock.mockRejectedValue(Object.assign(new Error('GROUP_AUTH_REQUIRED'), { status: 403 }));
     expect(await processGroupMailbox('conv-1')).toBe(0);
 
-    // Kegagalan lain tetap naik supaya loop bisa mencatatnya.
     apiMock.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
     await expect(processGroupMailbox('conv-1')).rejects.toThrow('boom');
   });

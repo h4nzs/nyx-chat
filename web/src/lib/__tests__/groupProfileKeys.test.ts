@@ -1,16 +1,3 @@
-/**
- * [PROFILE KEY DISTRIBUTION 2026-10-05] Unit test distribusi kunci profil:
- *   • mergeMyProfileKeyIntoRoster — penulis metadata menyuntik kunci MILIKNYA
- *     sendiri ke entri roster (pola Signal sender-keys), bukan koleksi orang.
- *   • applyGroupProfileKeys — pembaca menyimpan kunci peer (first-wins) +
- *     trigger PROFILE_SYNC bila entri sendiri belum membawa kunci (kasus
- *     anggota pasif).
- *   • shouldFireProfileSync / maybeFireProfileSync — fallback sekali per
- *     (device, conversation).
- *
- * Semua dependency eksternal (keychain, store, sendMessage) di-stub — tanpa
- * Postgres/Redis (aturan repo).
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { profileKeys, rosterState, sendMessageMock } = vi.hoisted(() => ({
@@ -124,7 +111,6 @@ describe('applyGroupProfileKeys (pembaca metadata)', () => {
         expect(profileKeys.get('peer-a')).toBe('lama');
         expect(summary.withKeys).toBe(1);
         expect(summary.mine).toBe(true);
-        // Entri saya membawa kunci → TIDAK memicu PROFILE_SYNC
         expect(sendMessageMock).not.toHaveBeenCalled();
     });
 
@@ -135,7 +121,6 @@ describe('applyGroupProfileKeys (pembaca metadata)', () => {
         ];
         profileKeys.set('me-user', 'k-me');
         await applyGroupProfileKeys('conv1', rosterState.members);
-        // async void trigger — beri satu tick
         await new Promise(r => setTimeout(r, 0));
         expect(sendMessageMock).toHaveBeenCalledTimes(1);
         const [convId, payload] = sendMessageMock.mock.calls[0] as unknown as [string, { content: string; isSilent: boolean }];
@@ -162,7 +147,6 @@ describe('applyGroupProfileKeys (pembaca metadata)', () => {
 
     it('pengirim PROFILE_SYNC tanpa kunci di keychain → tidak mengirim', async () => {
         rosterState.members = [{ userId: 'me-user', role: 'MEMBER', joinedAtGeneration: 1 }];
-        // me-user TIDAK punya kunci
         expect(await maybeFireProfileSync('conv2')).toBe(false);
         expect(sendMessageMock).not.toHaveBeenCalled();
     });

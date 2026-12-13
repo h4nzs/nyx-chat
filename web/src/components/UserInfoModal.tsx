@@ -34,7 +34,6 @@ export default function UserInfoModal() {
   const onlineUsers = usePresenceStore(s => s.onlineUsers);
   const navigate = useNavigate();
   const [user, setUser] = useState<ProfileUser | null>(null);
-  // Presence is scoped to the open conversation channel, not a userId query.
   usePresenceChannel(activeId);
   const profile = useUserProfile(user);
   const [loading, setLoading] = useState(true);
@@ -43,7 +42,6 @@ export default function UserInfoModal() {
   const [safetyNumber, setSafetyNumber] = useState('');
   const [activeTab, setActiveTab] = useState('about');
 
-  // Subscribe to blockedUserIds changes to ensure UI updates when blocking/unblocking
   const blockedUserIds = useAuthStore(state => state.blockedUserIds);
 
   const tabs = [
@@ -130,8 +128,6 @@ export default function UserInfoModal() {
       });
       toast.success(t('modals:report.success'));
     } catch (e: unknown) {
-      // [2026-10-27] 4xx dari server = kode mesin (`RATE_LIMITED`); pakai
-      // kalimat konteks bila server tidak memberi detail yang bisa dibaca.
       toast.error(formatApiErrorOr(e, apiErrorTranslator(t), t('modals:report.failed')));
     }
   };
@@ -144,7 +140,6 @@ export default function UserInfoModal() {
       return (
         <div className="flex flex-col gap-6">
           <div className="flex items-start gap-6">
-            {/* Avatar: INSET (Pressed in) - Looks like a porthole */}
             <div className="relative w-24 h-24 rounded-full shadow-neu-pressed dark:shadow-neu-pressed-dark flex items-center justify-center p-1 bg-bg-main">
                {profile.avatarUrl ? (
                  <img width="96" height="96" loading="lazy" decoding="async"
@@ -162,10 +157,8 @@ export default function UserInfoModal() {
                <div className={`absolute bottom-1 right-1 w-4 h-4 border-2 border-bg-main rounded-full shadow-neu-flat dark:shadow-neu-flat-dark ${isOnline ? 'bg-green-500' : 'bg-gray-400'}`} />
             </div>
 
-            {/* Info: Left Aligned */}
             <div className="flex-1 pt-2">
               <h3 className="text-2xl font-bold tracking-tight text-text-primary">{profile.name}</h3>
-              {/* ID Badge: Extruded pill */}
               <div className="flex flex-col items-start gap-2 mt-2">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full shadow-neu-flat dark:shadow-neu-flat-dark bg-bg-main">
                    <span className="text-xs font-mono text-text-secondary uppercase">{t('modals:user_info.id_label')}</span>
@@ -318,7 +311,6 @@ export default function UserInfoModal() {
           onClose={() => setShowSafetyModal(false)}
           onVerify={() => {
             if (activeId && user.pqPublicKey) {
-              // [docs/29 §7.2] verifikasi = menerima kunci baru (hard gate kirim).
               setVerified(activeId, safetyNumber, String(user.id));
             }
             setShowSafetyModal(false);

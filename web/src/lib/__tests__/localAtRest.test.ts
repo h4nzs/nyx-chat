@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/29 §5.5 / §7.3] Metadata struktur lokal: bucket waktu + seal angka.
- *
- * Yang dikunci:
- *   1. `seq` tersimpan sebagai envelope `ENC1:`, tapi tetap terbaca sebagai
- *      angka (termasuk baris lama berbentuk plaintext).
- *   2. Vault benar-benar memakai helper ini (guardrail wiring).
- */
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@lib/keychainDb', () => ({

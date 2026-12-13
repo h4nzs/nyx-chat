@@ -1,16 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.10.2] Gate i18n: setiap namespace harus punya himpunan key yang
- * sama di keempat bahasa. `i18next` hanya menulis `missingKey` ke console —
- * tanpa gate ini, key yang ditambahkan ke `en` bisa hilang di `es`/`id`/`pt-BR`
- * sampai ada pengguna yang melihat teks mentah.
- *
- * Yang dibandingkan hanya struktur key (leaf), bukan terjemahan: nilai boleh
- * berbeda, termasuk plural/format, tetapi key tidak boleh.
- */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -73,8 +63,6 @@ describe('paritas key locale i18n', () => {
 
       for (const language of LANGUAGES) {
         if (language === BASE_LANGUAGE) continue;
-        // Pesan eksplisit: diff Vitest pada array panjang sulit dibaca tanpa
-        // nama bahasa + namespace.
         expect(
           keysFor(language, namespace),
           `key ${language}/${namespace} harus sama dengan ${BASE_LANGUAGE}/${namespace}`,

@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { runExclusive } from '../refreshLock'
 
-// jsdom tidak punya navigator.locks → test ini menutupi jalur fallback localStorage.
 describe('runExclusive (localStorage fallback)', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -51,8 +50,6 @@ describe('runExclusive (localStorage fallback)', () => {
   })
 
   it('hanya melepas lock yang masih miliknya (tidak menghapus milik tab lain)', async () => {
-    // Simulasi skenario TOCTOU: lock ditimpa pemilik lain SELAMA fn berjalan.
-    // finally harus membiarkan nilai itu utuh.
     let valueDuringFn: string | null = null
     await runExclusive(async () => {
       localStorage.setItem('nyx_refresh_lock', `tab-lain|${Date.now()}`)

@@ -1,19 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/30 WS-G(5)] Runner fuzz parser. Default-nya pendek (muat di CI/dev);
- * perpanjang lewat env tanpa mengubah kode:
- *
- *   NYX_FUZZ_ITERS=200000  npx vitest run src/lib/__tests__/fuzzParsers.test.ts
- *   NYX_FUZZ_SECONDS=3600  npx vitest run src/lib/__tests__/fuzzParsers.test.ts   # gate ≥1 jam
- *
- * (nya juga lewat `pnpm --filter nyx-web run fuzz:parsers` / `fuzz:parsers:nightly`.)
- *
- * Test ini gagal bila ada satu temuan, dan mencetak angka terukur
- * (iterasi/detik) supaya klaim "fuzz jalan" bisa diverifikasi, bukan diasumsikan.
- */
 
 import { describe, expect, it } from 'vitest';
 
@@ -28,9 +14,6 @@ function envInt(name: string): number | undefined {
 
 const ITERATIONS = envInt('NYX_FUZZ_ITERS') ?? 3000;
 const SECONDS = envInt('NYX_FUZZ_SECONDS') ?? 0;
-// Batas tes harus mengikuti durasi kampanye: nightly menjalankan 3600 detik,
-// sedangkan batas hard-coded 900 detik dulu membuat kampanye yang SUDAH selesai
-// (0 temuan) tetap dilaporkan gagal (`Test timed out in 900000ms`, run 42356420274).
 const CAMPAIGN_TIMEOUT_MS = SECONDS > 0 ? SECONDS * 1000 + 60_000 : 900_000;
 
 describe('fuzz parser input tak terpercaya (WS-G(5))', () => {
@@ -52,7 +35,6 @@ describe('fuzz parser input tak terpercaya (WS-G(5))', () => {
   });
 
   it('self-test: target yang sengaja rusak MEMANG dilaporkan sebagai temuan', () => {
-    // Tanpa ini, harness yang tidak pernah menyala akan terlihat "lulus".
     const broken: FuzzTarget = {
       name: 'broken-target',
       run: () => {
@@ -64,7 +46,6 @@ describe('fuzz parser input tak terpercaya (WS-G(5))', () => {
     const crash = report.targets[0]!.crashes[0]!;
     expect(crash.errorName).toBe('TypeError');
     expect(crash.errorMessage).toBe('bug yang disengaja');
-    // Laporan repro harus lengkap: seed + iterasi + input (hex & panjang).
     expect(typeof crash.inputHex).toBe('string');
     expect(Number.isInteger(crash.inputLength)).toBe(true);
     expect(crash.inputLength).toBeGreaterThanOrEqual(0);

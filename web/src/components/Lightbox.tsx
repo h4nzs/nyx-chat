@@ -33,8 +33,6 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
   const handleClose = useCallback(() => {
     if (message.isViewOnce && !message.isViewed) {
       useMessageStore.getState().updateMessage(message.conversationId, message.id, { isViewed: true });
-      // [docs/44 H] Opening a view-once message is token-authenticated too; the
-      // account socket is no longer told who opened it.
       void import('@lib/conversationAuth').then(({ conversationFetch }) =>
         conversationFetch(
           message.conversationId,
@@ -45,11 +43,8 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           },
         ),
       ).catch((error: unknown) => {
-        // The local copy is already consumed; a failed open report must not
-        // reopen it. The server row falls back to its expiry.
         console.warn('[ViewOnce] failed to report open:', error);
       });
-      // Optionally clean up the file object locally so it can't be re-opened:
       useMessageStore.getState().updateMessage(message.conversationId, message.id, { fileUrl: undefined, content: null });
     }
     onClose();
@@ -87,7 +82,6 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
       }
 
       try {
-        // 0. CHECK GLOBAL RAM CACHE (INSTANT)
         const { getCachedBlobUrl } = await import('@utils/blobCache');
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
@@ -102,7 +96,6 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
             return;
         }
 
-        // OPFS Caching
         const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage');
 
         let encryptedBlob = await getEncryptedFromOPFS(rawFileKey);
@@ -118,7 +111,6 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
             }
             encryptedBlob = await response.blob();
             
-            // Save to OPFS for future reads
             saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn);
         }
 
@@ -129,7 +121,6 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
         
         let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType);
 
-        // ✅ SECURITY: Sanitize SVG files to prevent XSS if opened directly
         if (originalType === 'image/svg+xml') {
             const svgText = await decryptedBlob.text();
             const DOMPurify = (await import('dompurify')).default;
@@ -143,8 +134,6 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
           const dims = await readImageDimensions(objectUrl);
           if (!isMounted) return;
 
-          // SAVE TO GLOBAL CACHE — setelah pengukuran, supaya cleanup yang
-          // berjalan selama await tidak me-revoke URL yang sudah ada di cache.
           const { setCachedBlobUrl } = await import('@utils/blobCache');
           if (!isMounted) return;
           setCachedBlobUrl(rawFileKey, objectUrl);
@@ -165,14 +154,11 @@ export default function Lightbox({ message, onClose }: LightboxProps) {
 
     return () => {
       isMounted = false;
-      // JANGAN REVOKE di sini jika sudah masuk cache global!
       if (objectUrl && !hasDecryptedSuccessfully.current) {
           try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
   }, [message, lastKeychainUpdate, t]);
-
-  // JANGAN REVOKE decryptedUrl di sini karena ia mungkin berasal dari cache global.
 
 
   const isVideo = message.fileType?.startsWith('video/');

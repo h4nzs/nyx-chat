@@ -1,13 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.11.6 B2] State KT di KvStore SQLite.
- *
- * Tidak ada backend kedua: state KT hanya boleh ditulis ke KvStore SQLite,
- * bukan ke modul `db`/Dexie yang sudah dihapus.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { kvRows, authState } = vi.hoisted(() => ({

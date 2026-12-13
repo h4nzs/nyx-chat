@@ -8,7 +8,6 @@ export default function PrivacyCloak() {
   const [isCloaked, setIsCloaked] = useState(false);
 
   useEffect(() => {
-    // Handler for tab visibility (switching tabs, minimizing browser)
     const handleVisibilityChange = () => {
       if (document.hidden || document.visibilityState === 'hidden') {
         setIsCloaked(true);
@@ -17,10 +16,8 @@ export default function PrivacyCloak() {
       }
     };
 
-    // Handler for window focus loss (opening Task Manager, clicking outside window)
     const handleBlur = () => setIsCloaked(true);
     const handleFocus = () => {
-      // Double check visibility before uncloaking on focus
       if (!document.hidden) {
         setIsCloaked(false);
       }
@@ -30,7 +27,6 @@ export default function PrivacyCloak() {
     window.addEventListener('blur', handleBlur);
     window.addEventListener('focus', handleFocus);
 
-    // Initial check
     if (document.hidden) setIsCloaked(true);
 
     return () => {
@@ -47,15 +43,13 @@ export default function PrivacyCloak() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.1 }} // Ultra-fast transition to beat the OS screenshot mechanism
+          transition={{ duration: 0.1 }}
           className="fixed inset-0 z-[999999] bg-bg-main flex flex-col items-center justify-center backdrop-blur-xl"
           style={{ 
-            // Ensures it covers literally everything, ignoring normal layout flows
             pointerEvents: 'none', 
             overscrollBehavior: 'none' 
           }}
         >
-          {/* Subtle hacker pattern background */}
           <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:20px_20px] pointer-events-none"></div>
 
           <motion.div 

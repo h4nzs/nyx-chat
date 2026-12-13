@@ -1,22 +1,3 @@
-/**
- * [docs/39 §39.6 / docs/43 §43.11.6 P8] Drill pemulihan klien `.nyxbak`
- * terhadap dump Postgres yang sudah direstore.
- *
- * Sejak B3 klien hanya punya satu backend (SQLite), jadi drill ini memakai
- * jalur produksi yang sebenarnya: `initializeStorageSchema`,
- * `createSqliteKvStore`, `createSqliteMessageStore`, `createFramedBackup`, dan
- * `openFramedBackupWithPhrase` dengan validasi arsip yang sama
- * (`assertRestorableBackupTables`). Bedanya hanya driver: `node:sqlite`
- * menggantikan worker OPFS, karena Node tidak punya OPFS/Worker. Tidak ada
- * tabel Dexie yang dipalsukan lagi — kalau format arsip berubah, drill ikut
- * gagal.
- *
- * Yang dibuktikan: arsip dibuat + dibaca lewat kodek produksi (argon2id,
- * XChaCha20-Poly1305), isi hasil restore identik byte-per-byte (termasuk semua
- * nilai `ENC1:` yang tidak boleh didekripsi/disegel ulang), ekspor ulang
- * menghasilkan frame yang sama, dan kontrol negatif (phrase salah, 1 byte
- * rusak) ditolak tanpa menulis apa pun.
- */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import sodium from 'libsodium-wrappers';
@@ -75,10 +56,8 @@ interface Fixture {
 
 const BUCKET_MS = 15 * 60 * 1000;
 
-/** Tabel yang benar-benar berisi di arsip era SQLite. */
 const SQLITE_TABLES = ['sqliteMeta', 'sqliteKv', 'sqliteMessages'] as const;
 
-// ── Pelaporan ───────────────────────────────────────────────────────────────
 let failures = 0;
 const ok = (msg: string) => console.log(`  OK   ${msg}`);
 const bad = (msg: string) => {
@@ -93,7 +72,6 @@ function check(condition: boolean, pass: string, fail: string): boolean {
   return condition;
 }
 
-/** Bentuk kanonik untuk perbandingan: byte → base64, Date → ISO, kunci urut. */
 function canon(value: unknown): unknown {
   if (value instanceof Uint8Array) return { $b: Buffer.from(value).toString('base64') };
   if (value instanceof Date) return { $d: value.toISOString() };
@@ -111,7 +89,6 @@ function canon(value: unknown): unknown {
 const stable = (value: unknown): string => JSON.stringify(canon(value));
 const sortedRows = (rows: unknown[]): string[] => rows.map(stable).sort();
 
-// ── Perangkat SQLite (driver node:sqlite, store produksi) ──────────────────
 interface DrillDevice {
   driver: SqlDriver;
   kv: KvStore;
@@ -127,12 +104,6 @@ async function openDevice(): Promise<DrillDevice> {
 const sealed = (plain: string) => `ENC1:${Buffer.from(plain, 'utf8').toString('base64')}`;
 const b64 = (text: string) => Uint8Array.from(Buffer.from(text, 'base64'));
 
-/**
- * Isi perangkat dari dump nyata. Baris mengikuti bentuk yang ditulis produksi:
- * pesan = record utuh di `payload`, tabel lain = record JSON di `kvStore`
- * dengan prefix `contacts:`/`conversation:`/`id:`/`pk:`, plus dua baris mentah
- * milik `appKv`/`keyStorage`.
- */
 async function seedDevice(device: DrillDevice, fixture: Fixture): Promise<void> {
   const bucket = (iso: string) => Math.floor(Date.parse(iso) / BUCKET_MS) * BUCKET_MS;
 
@@ -143,7 +114,6 @@ async function seedDevice(device: DrillDevice, fixture: Fixture): Promise<void> 
     seq: message.seq,
     type: message.type,
     status: 'sent',
-    // Kolom dump bisa NULL (tombstone / pesan kosong) — jangan dipaksa jadi string.
     content: message.content ?? null,
     senderId: message.senderId === null ? null : sealed(message.senderId),
     createdAt: null,
@@ -194,7 +164,6 @@ async function seedDevice(device: DrillDevice, fixture: Fixture): Promise<void> 
   await device.kv.put({ key: 'nyx_encrypted_keys', value: sealed('drill-keychain-blob') });
 }
 
-/** Padanan `liveBackupStore().readTables` tanpa OPFS/Worker. */
 async function readDeviceTables(
   device: DrillDevice,
   dbKey: Uint8Array,
@@ -215,10 +184,6 @@ async function readDeviceTables(
   return out;
 }
 
-/**
- * Padanan `liveBackupStore().writeTables` tanpa OPFS/Worker: memvalidasi arsip
- * dengan fungsi produksi, lalu menulis lewat store produksi ke database kosong.
- */
 async function writeDeviceTables(
   device: DrillDevice,
   tables: Record<string, unknown[]>,
@@ -259,7 +224,6 @@ async function main(): Promise<void> {
   }
   const dump = JSON.parse(readFileSync(fixturePath, 'utf8')) as Fixture;
 
-  // ── 0. Fixture + cakupan tabel ────────────────────────────────────────────
   hdr('0. Fixture dump dan cakupan tabel arsip');
   const fixtureOk = check(
     dump.messages.length > 0 && dump.conversations.length > 0,
@@ -281,7 +245,6 @@ async function main(): Promise<void> {
   const crypto = libsodiumBackupCrypto(sodium);
   const codec = libsodiumBackupValueCodec(sodium);
 
-  // ── 1. Bangun perangkat sumber dari dump ──────────────────────────────────
   hdr('1. Perangkat sumber (SQLite + store produksi)');
   const dbKey = crypto.randomBytes(32);
   const source = await openDevice();
@@ -307,7 +270,6 @@ async function main(): Promise<void> {
     'sumber tidak punya baris untuk diarsipkan',
   );
 
-  // ── 2. Ekspor .nyxbak lewat jalur produksi ────────────────────────────────
   hdr('2. Ekspor .nyxbak (createFramedBackup)');
   const phrase = Array.from({ length: 12 }, () =>
     Buffer.from(crypto.randomBytes(24)).toString('base64url'),
@@ -341,7 +303,6 @@ async function main(): Promise<void> {
     `${archive.records} catatan terarsip ≠ ${expectedTotal}`,
   );
 
-  // ── 3. Restore ke perangkat pengganti ─────────────────────────────────────
   hdr('3. Restore arsip (openFramedBackupWithPhrase)');
   const target = await openDevice();
   const store: BackupStore = {
@@ -383,7 +344,6 @@ async function main(): Promise<void> {
     `jumlah per tabel berbeda: ${JSON.stringify(report.tables)}`,
   );
 
-  // ── 4. Isi hasil restore identik dengan sumber ────────────────────────────
   hdr('4. Isi hasil restore identik dengan sumber');
   const restored = await readDeviceTables(target, dbKey, BACKUP_TABLE_ORDER);
   for (const table of BACKUP_TABLE_ORDER) {
@@ -407,7 +367,6 @@ async function main(): Promise<void> {
     `ada nilai \`ENC1:\` yang berubah atau hilang (${sealedBefore.filter((value) => !sealedAfter.has(value)).length})`,
   );
 
-  // ── 5. Keterkaitan dengan dump: id dan ciphertext ─────────────────────────
   hdr('5. Silang-cek dengan dump yang sudah direstore');
   const restoredMessages = (restored.sqliteMessages ?? []) as MessageRow[];
   const restoredKv = (restored.sqliteKv ?? []) as Array<{ key: string; value: unknown }>;
@@ -432,7 +391,6 @@ async function main(): Promise<void> {
     'ciphertext pesan berbeda dari dump',
   );
 
-  // ── 6. Ekspor ulang dari state hasil restore ──────────────────────────────
   hdr('6. Ekspor ulang dari perangkat pengganti');
   const reexport = await createFramedBackup({
     tables: BACKUP_TABLE_ORDER,
@@ -463,7 +421,6 @@ async function main(): Promise<void> {
     `ekspor ulang berbeda: ${secondSequence.length} frame vs ${firstSequence.length}, ukuran ${reexport.size} vs ${archive.size}`,
   );
 
-  // ── 7. Kontrol negatif ────────────────────────────────────────────────────
   hdr('7. Kontrol negatif (harus ditolak, tanpa menulis apa pun)');
   const negWrongPhrase = await openDevice();
   let wrongPhraseRejected = false;
@@ -493,7 +450,6 @@ async function main(): Promise<void> {
 
   const negTampered = await openDevice();
   const tampered = archive.bytes.slice();
-  // Rusak satu byte di dalam ciphertext frame pertama (setelah header).
   tampered[BACKUP_HEADER_BYTES + 24 + 4] = ((tampered[BACKUP_HEADER_BYTES + 24 + 4] ?? 0) ^ 0xff) & 0xff;
   let tamperRejected = false;
   try {

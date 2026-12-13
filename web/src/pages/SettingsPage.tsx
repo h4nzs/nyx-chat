@@ -36,12 +36,7 @@ import ImageCropperModal from '../components/ImageCropperModal';
 import SubscriptionModal from '../components/SubscriptionModal';
 import { estimateDailyCoverBytes } from '@lib/coverTraffic';
 import clsx from 'clsx';
-// [2026-10-27] `parseApiError` lokal mengembalikan `error.message` apa adanya —
-// untuk 4xx itu kode mesin (`PP_TOKEN_REJECTED`, `RATE_LIMITED`). Satu pemetaan
-// bersama: kode dikenal → kalimat, tidak dikenal → fallback status.
 import { apiErrorTranslator, formatApiError, formatApiOrLocalError } from '@lib/apiErrorText';
-
-/* --- MICRO-COMPONENTS --- */
 
 const RockerSwitch = ({ checked, onChange, disabled, label, ariaLabel }: { checked: boolean; onChange: () => void; disabled?: boolean; label?: string; ariaLabel?: string }) => (
   <button
@@ -59,13 +54,11 @@ const RockerSwitch = ({ checked, onChange, disabled, label, ariaLabel }: { check
   >
     <span className="font-bold text-sm tracking-wide text-text-primary uppercase">{label}</span>
     
-    {/* The Track */}
     <div className={`
       w-12 h-6 rounded-full transition-colors duration-300 flex items-center px-1
       shadow-neu-pressed dark:shadow-neu-pressed-dark
       ${checked ? 'bg-accent/10' : 'bg-transparent'}
     `}>
-      {/* The Knob */}
       <div className={`
         w-4 h-4 rounded-full shadow-neu-flat dark:shadow-neu-flat-dark bg-bg-main
         transform transition-transform duration-300
@@ -82,13 +75,11 @@ const ControlModule = ({ title, children, className = '', icon: Icon }: { title:
     border-t border-white/40 dark:border-white/5
     ${className}
   `}>
-    {/* VISUAL ANCHORS (The "Rivets") */}
     <div className="absolute top-3 left-3 w-1.5 h-1.5 rounded-full bg-text-secondary/20 shadow-neu-pressed dark:shadow-neu-pressed-dark" />
     <div className="absolute top-3 right-3 w-1.5 h-1.5 rounded-full bg-text-secondary/20 shadow-neu-pressed dark:shadow-neu-pressed-dark" />
     <div className="absolute bottom-3 left-3 w-1.5 h-1.5 rounded-full bg-text-secondary/20 shadow-neu-pressed dark:shadow-neu-pressed-dark" />
     <div className="absolute bottom-3 right-3 w-1.5 h-1.5 rounded-full bg-text-secondary/20 shadow-neu-pressed dark:shadow-neu-pressed-dark" />
 
-    {/* Header with "Groove" line */}
     <div className="flex items-center gap-4 mb-6 pl-2">
       <div className="p-2 rounded-lg bg-bg-main shadow-neu-icon dark:shadow-neu-icon-dark text-accent">
         {Icon && <Icon size={16} />}
@@ -122,11 +113,8 @@ const ActionButton = ({ onClick, label, icon: Icon, danger = false }: { onClick?
   </button>
 );
 
-/* --- PAGE COMPONENT --- */
-
 export default function SettingsPage() {
   const navigate = useNavigate();
-  // Menambahkan namespace 'auth' agar bisa mengakses label untuk keamanan
   const { t, i18n } = useTranslation(['settings', 'common', 'auth']);
   const { user, updateProfile, updateAvatar, sendReadReceipts, setReadReceipts, setUser } = useAuthStore(useShallow(s => ({
     user: s.user, updateProfile: s.updateProfile, updateAvatar: s.updateAvatar, sendReadReceipts: s.sendReadReceipts, setReadReceipts: s.setReadReceipts, setUser: s.setUser
@@ -168,8 +156,6 @@ export default function SettingsPage() {
   
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showRestoreModal, setShowRestoreModal] = useState(false);
-  // [docs/31 §31.6b] Ekspor arsip ber-frame ber-kunci recovery phrase — jalur
-  // manual yang dulu tidak punya pintu masuk UI (hanya ada fungsi transport-nya).
   const [showExportModal, setShowExportModal] = useState(false);
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
@@ -178,9 +164,6 @@ export default function SettingsPage() {
     
     setIsDeleting(true);
     try {
-        // [AUDIT media purge] Server menghapus lampiran berdasarkan ledger
-        // kepemilikan objek, bukan daftar dari klien (`fileKey` adalah kunci
-        // dekripsi, bukan key objek R2).
         await api('/api/users/me', {
             method: 'DELETE',
             body: JSON.stringify({ password: deletePassword })
@@ -219,7 +202,6 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const checkBioVault = () => {
-        // [FIX SILENT-VAULT-OVERWRITE] cek map v2 ATAU legacy — bukan satu key tunggal.
         setHasBioVault(hasAnyBioVault());
     };
     checkBioVault();
@@ -247,8 +229,6 @@ export default function SettingsPage() {
     e.preventDefault();
     setIsLoading(true);
     try {
-      // [PRIVACY 2026-12-01] Simpan URL CIPHERTEXT + kunci avatar, bukan object
-      // URL hasil dekripsi yang hanya hidup di tab ini.
       const uploadedAvatar = avatarFile ? await updateAvatar(avatarFile) : null;
       const currentAvatarUrl = uploadedAvatar?.url
         ?? profile?.avatarCipherUrl
@@ -314,9 +294,6 @@ export default function SettingsPage() {
 
       toast.loading(t('settings:messages.biometric_initializing'), { id: 'passkey' });
 
-      // [2026-10-18] Pakai credential yang SUDAH ada lebih dulu — akun yang
-      // mendaftar dengan attestation sudah punya passkey; membuat passkey baru
-      // di sini menghasilkan dua kredensial tersinkron dan dua prompt.
       const registered = await api<{
         rpID: string;
         credentials: Array<{ id: string; transports?: string[]; deviceType?: string; backedUp?: boolean }>;
@@ -325,18 +302,13 @@ export default function SettingsPage() {
       const existing = registered.credentials ?? [];
       if (existing.length > 0) {
         toast.loading(t('settings:messages.biometric_scan_now'), { id: 'passkey' });
+        // Enrolling PRF on an existing passkey never raises isVerified; only the server decides that.
         await setupBiometricUnlockWithExistingCredentials(
           { rpID: registered.rpID, credentials: existing },
           phraseToLock
         );
         setShowUpgradeModal(false);
         setHasBioVault(true);
-        // [2026-10-18] Enroll PRF di credential LAMA tidak menyentuh server:
-        // `isVerified` hanya naik lewat `/webauthn/register/verify` (registrasi
-        // baru) atau Proof of Trust. Jadi jangan klaim "terverifikasi" di sini —
-        // satu-satunya sumber kebenaran status itu adalah `user.isVerified`.
-        // Klaim palsu inilah yang sebelumnya menutupi penolakan 403 saat unggah
-        // backup ke awan ("biometric-nya sukses, kenapa awan tetap menolak?").
         toast.success(
           user?.isVerified === true
             ? t('settings:messages.biometric_success')
@@ -346,9 +318,6 @@ export default function SettingsPage() {
         return;
       }
 
-      // Akun tanpa authenticator (mendaftar lewat jalur unattested): buat satu
-      // credential, lalu tandai status verifikasi sesuai jawaban server —
-      // passkey tersinkron tidak lagi otomatis dianggap terverifikasi.
       const options = await api<unknown>("/api/auth/webauthn/register/options?force=true");
 
       toast.loading(t('settings:messages.biometric_scan_now'), { id: 'passkey' });
@@ -369,9 +338,6 @@ export default function SettingsPage() {
         if (verificationResp.isVerified === true) {
           toast.success(t('settings:messages.biometric_success'), { id: 'passkey' });
         } else {
-          // Kredensial tersinkron (Google/Apple PM): biometric aktif, tapi
-          // sandbox tetap berlaku sampai user menambahkan authenticator
-          // device-bound.
           toast.success(t('settings:messages.biometric_enabled_not_verified'), { id: 'passkey' });
         }
       } else {
@@ -381,9 +347,6 @@ export default function SettingsPage() {
       if ((error as Error).name === 'NotAllowedError') {
         toast.error(t('common:actions.cancel'), { id: 'passkey' });
       } else {
-        // [2026-10-18] Jangan telan penyebabnya. Sebelumnya semua kegagalan
-        // (termasuk 500 dari `/webauthn/register/options`) tampil sebagai
-        // "Unknown error", sehingga bug server tak bisa dilaporkan pengguna.
         console.error('[Settings] biometric setup failed:', error);
         toast.error(formatApiError(error, apiErrorTranslator(t)), { id: 'passkey' });
       }
@@ -417,7 +380,6 @@ export default function SettingsPage() {
       
     } catch (error: unknown) {
       console.error(sanitizeErrorLog(error));
-      // PoW verify bisa menjawab 4xx berkode (`RATE_LIMITED`, `INVALID_PROOF`).
       const errorMsg = formatApiOrLocalError(error, apiErrorTranslator(t), t('common:errors.unknown'));
       toast.error(t('settings:messages.mining_failed', { error: errorMsg }), { id: toastId });
     } finally {
@@ -426,7 +388,6 @@ export default function SettingsPage() {
   };
 
   const handleLogout = async () => {
-    // Memanggil teks peringatan dari JSON agar dinamis terjemahannya
     showConfirm(
       t('settings:emergency.eject'),
       t('settings:emergency.logout_desc', 'This will log you out and clear your device data.'),
@@ -456,7 +417,6 @@ export default function SettingsPage() {
   return (
     <div className="w-full bg-bg-main text-text-primary p-4 md:p-8 font-sans selection:bg-accent selection:text-white pb-32">
       
-      {/* HEADER */}
       <header className="max-w-7xl mx-auto mb-10 flex items-center gap-6">
         <Link
           to="/chat"
@@ -475,15 +435,12 @@ export default function SettingsPage() {
         </div>
       </header>
 
-      {/* BENTO GRID LAYOUT */}
       <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-12 gap-4">
         
-        {/* 1. IDENTITY SLOT (Profile) */}
         <div className="col-span-1 md:col-span-12 lg:col-span-8">
           <form onSubmit={handleProfileSubmit} className="h-full">
             <ControlModule title={t('settings:modules.identity')} className="h-full relative group">
               <div className="flex flex-col md:flex-row items-center gap-8">
-                {/* Avatar Slot - Concave Recess */}
                 <div className="relative flex-shrink-0">
                   <div className="
                     w-40 h-40 rounded-full
@@ -520,9 +477,7 @@ export default function SettingsPage() {
                   <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" />
                 </div>
 
-                {/* Info Fields */}
                 <div className="flex-1 w-full space-y-6">
-                  {/* ID (Read Only) */}
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
                        <p className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-2">{t('settings:identity.anonymous_id')}</p>
@@ -531,17 +486,7 @@ export default function SettingsPage() {
                            <FiShield size={10} /> {t('settings:identity.verified')}
                          </span>
                        ) : (
-                         /* [a11y 2026-11-13] `text-yellow-500` di atas tint 10% cuma ~1,4:1 pada
-                            tema terang; axe (nightly `Smoke Firefox + WebKit`) menandainya
-                            `color-contrast` serious. yellow-800 / dark:yellow-300 lolos 4,5:1
-                            di kedua tema tanpa mengubah tata letak.
 
-                            [a11y 2026-11-16] Jangan pasang `animate-pulse` pada elemen
-                            ber-teks ini: animasi itu menurunkan `opacity` ke 0,5, sehingga
-                            axe kadang membaca kontras setengahnya dan nightly gagal acak
-                            (run `43694895316` merah, `43433660755` hijau dengan kode yang
-                            sama). Perhatian tetap didapat dari hover; yang diuji adalah
-                            kontras, bukan animasi. */
                          <button 
                            type="button"
                            onClick={() => setShowUpgradeModal(true)}
@@ -620,7 +565,6 @@ export default function SettingsPage() {
           </form>
         </div>
 
-        {/* 2. POWER CELL (Donation) */}
         <div className="col-span-1 md:col-span-6 lg:col-span-4 flex flex-col">
           <a 
             href="https://sociabuzz.com/h4nzs/tribe" 
@@ -628,7 +572,6 @@ export default function SettingsPage() {
             rel="noopener noreferrer"
             className="flex-1 group relative overflow-hidden rounded-3xl bg-bg-main shadow-neu-flat-light dark:shadow-neu-flat-dark border border-accent/20 transition-all hover:scale-[1.02]"
           >
-            {/* Battery Level Indicator */}
             <div className="absolute inset-0 bg-gradient-to-br from-accent/5 to-transparent opacity-50"></div>
             <div className="absolute top-0 right-0 p-4 opacity-20 group-hover:opacity-100 transition-opacity">
               <FiActivity size={40} className="text-accent animate-pulse" />
@@ -653,12 +596,10 @@ export default function SettingsPage() {
               </div>
             </div>
             
-            {/* Glowing Bottom Bar */}
             <div className="absolute bottom-0 left-0 w-full h-1 bg-accent shadow-neu-icon"></div>
           </a>
         </div>
 
-        {/* 2B. NYX PRO (Subscription) */}
         <div className="col-span-1 md:col-span-6 lg:col-span-4 flex flex-col">
           <button 
             onClick={() => setShowProModal(true)}
@@ -692,7 +633,6 @@ export default function SettingsPage() {
           </button>
         </div>
 
-        {/* 3. VISUAL INTERFACE (Theme) */}
         <div className="col-span-1 md:col-span-6 lg:col-span-4">
           <ControlModule title={t('settings:modules.visual')} icon={theme === 'dark' ? FiMoon : FiSun}>
             <div className="space-y-6">
@@ -728,7 +668,6 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Language Switcher */}
               <div className="space-y-3 pt-4 border-t border-text-secondary/10 mt-4">
                 <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary pl-1">
                   {t('settings:visual.language', 'Language')}
@@ -759,7 +698,6 @@ export default function SettingsPage() {
           </ControlModule>
         </div>
 
-        {/* 4. PRIVACY SHIELD (Privacy) */}
         <div className="col-span-1 md:col-span-6 lg:col-span-4">
           <ControlModule title={t('settings:modules.privacy')} icon={FiShield}>
             <div className="space-y-4">
@@ -771,7 +709,6 @@ export default function SettingsPage() {
                   setReadReceipts(!readReceipts);
                 }} 
               />
-              {/* [T4] Cover traffic master kill-switch (26.10.5) — client-local, server tak boleh tahu */}
               <div className="pt-4 border-t border-text-secondary/10 space-y-3 mt-4">
                 <RockerSwitch
                   label={t('settings:privacy.cover_traffic_master')}
@@ -786,7 +723,6 @@ export default function SettingsPage() {
                         masterEnabled: next,
                         maximumGroups: new Set(settings.coverTrafficMaximumGroups),
                       });
-                      // off → stopAll (dilakukan updatePreferences); on → re-arm timer grup Maximum
                       scheduler.sync(settings.coverTrafficMaximumGroups);
                     }).catch(() => {});
                     toast.success(next
@@ -841,7 +777,6 @@ export default function SettingsPage() {
                 </button>
               )}
 
-            {/* PANIC PASSWORD */}
             <div className="pt-4 border-t border-text-secondary/10 space-y-3 mt-4">
               <div>
                 <h4 className="text-sm font-bold text-text-primary flex items-center gap-2">
@@ -878,7 +813,6 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* DEAD MAN'S SWITCH */}
             <div className="pt-4 border-t border-text-secondary/10 space-y-3 mt-4">
              <div>
                <h4 className="text-sm font-bold text-text-primary flex items-center gap-2">
@@ -915,7 +849,6 @@ export default function SettingsPage() {
           </ControlModule>
         </div>
 
-        {/* 5. DATA PORT (Sessions & Keys) */}
         <div className="col-span-1 md:col-span-6 lg:col-span-4">
           <ControlModule title={t('settings:modules.data')} icon={FiKey}>
             <div className="space-y-3">
@@ -929,15 +862,12 @@ export default function SettingsPage() {
                 icon={FiSmartphone} 
                 onClick={() => navigate('/settings/sessions')} 
               />
-              {/* [docs/34 §34.6 · docs/38] Panel bukti: lapisan privasi mana yang
-                  benar-benar berjalan di perangkat ini (bukan daftar fitur). */}
               <ActionButton
                 label={t('settings:privacy_status.title')}
                 icon={FiShield}
                 onClick={() => navigate('/settings/privacy')}
               />
               
-              {/* VAULT ACTIONS */}
               <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-text-secondary/10">
                  <button 
                    onClick={() => setShowRestoreModal(true)}
@@ -972,7 +902,6 @@ export default function SettingsPage() {
           </ControlModule>
         </div>
 
-        {/* 7. SUPPORT MODULE */}
         <div className="col-span-1 md:col-span-12 lg:col-span-12">
           <ControlModule title={t('settings:modules.support')} className="flex flex-col md:flex-row gap-6">
             <div className="flex-1 space-y-4">
@@ -983,16 +912,12 @@ export default function SettingsPage() {
                   disabled={pushLoading}
                 />
 
-                {/* [docs/44 G] The endpoint receives nothing until it answers the
-                    challenge push. Saying "on" while that is pending is what made
-                    users report dead notifications with no clue. */}
                 {isSubscribed && verificationPending && (
                   <p className="px-3 text-xs text-yellow-800 dark:text-yellow-300">
                     {t('settings:support.push_pending_verification')}
                   </p>
                 )}
 
-                {/* Background Execution Guide - Only show if push is enabled */}
                 {isSubscribed && (
                   <div className="mt-3 p-4 bg-accent/10 border border-accent/20 rounded-2xl flex items-start gap-3 transition-all animate-in fade-in slide-in-from-top-2">
                     <FiInfo className="text-accent shrink-0 mt-0.5" size={20} />
@@ -1025,7 +950,6 @@ export default function SettingsPage() {
           </ControlModule>
         </div>
 
-        {/* 8. EMERGENCY EJECT (Logout) */}
         <div className="col-span-1 md:col-span-12 mt-8 mb-10 space-y-4">
           <button
             type="button"
@@ -1038,7 +962,6 @@ export default function SettingsPage() {
               transition-all duration-200
             "
           >
-            {/* Warning Stripes Pattern */}
             <div className="absolute inset-0 opacity-5 bg-[repeating-linear-gradient(45deg,transparent,transparent_10px,rgba(249,115,22,0.05)_10px,rgba(249,115,22,0.05)_20px)]"></div>
             
             <div className="relative z-10 flex flex-col items-center justify-center gap-2 text-orange-500 group-hover:text-orange-600">
@@ -1072,12 +995,10 @@ export default function SettingsPage() {
 
       </div>
 
-      {/* PRO MODAL */}
       {showProModal && (
         <SubscriptionModal onClose={() => setShowProModal(false)} />
       )}
 
-      {/* UPGRADE MODAL */}
       <ModalBase isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} title={t('settings:modals.upgrade_title')}>
         <div className="space-y-6">
            <p className="text-sm text-text-secondary text-center">
@@ -1088,7 +1009,6 @@ export default function SettingsPage() {
            </p>
            
            <div className="grid grid-cols-1 gap-4">
-             {/* Option 1: Biometric */}
              <button
                onClick={handleRegisterPasskey}
                className="p-4 bg-bg-surface rounded-xl border border-text-secondary/10 shadow-neu-flat hover:border-accent/50 transition-all text-left flex items-start gap-4 group"
@@ -1102,7 +1022,6 @@ export default function SettingsPage() {
                </div>
              </button>
 
-             {/* Option 2: Proof of Work */}
              <button
                onClick={handleProofOfWork}
                disabled={miningStatus !== 'idle'}
@@ -1123,7 +1042,6 @@ export default function SettingsPage() {
         </div>
       </ModalBase>
 
-      {/* DELETE ACCOUNT MODAL */}
       <ModalBase isOpen={showDeleteConfirm} onClose={() => { setShowDeleteConfirm(false); setDeletePassword(''); }} title={t('settings:modals.delete_confirm_title')}>
         <form onSubmit={handleDeleteAccount} className="space-y-6">
             <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-xl flex items-start gap-3">
@@ -1181,7 +1099,6 @@ export default function SettingsPage() {
         </form>
       </ModalBase>
 
-      {/* MODALS */}
       {showReportModal && <ReportBugModal onClose={() => setShowReportModal(false)} />}
       <BackupRestoreModal isOpen={showRestoreModal} onClose={() => setShowRestoreModal(false)} />
       <BackupExportModal isOpen={showExportModal} onClose={() => setShowExportModal(false)} />
@@ -1190,7 +1107,7 @@ export default function SettingsPage() {
         <ImageCropperModal
           file={avatarCropTarget.file}
           url={avatarCropTarget.url}
-          aspect={1} // Force square for avatars
+          aspect={1}
           onClose={() => setAvatarCropTarget(null)}
           onSave={(croppedFile) => {
             setAvatarFile(croppedFile);

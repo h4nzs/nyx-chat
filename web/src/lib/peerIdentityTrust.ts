@@ -1,37 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/29 §7.2] Pin identitas peer (TOFU) yang tidak bisa "diam-diam" tergantikan.
- *
- * Masalah sebelumnya: empat jalur (X3DH initiator, bulk prekey fetch, X3DH
- * recipient, protokol-reset poll) membandingkan kunci identitas peer dengan
- * `ID_PUB_<userId>` lalu **langsung menimpanya**:
- *
- *     if (existing && existing !== bundle.pqIdentityKey) { warning(...) }
- *     // lalu pin langsung ditimpa tanpa persetujuan user   // ← pin hilang
- *
- * Konsekuensinya: setelah peringatan pertama, pin sudah jadi kunci penyerang,
- * sehingga perubahan berikutnya tidak lagi memicu warning dan `safety number`
- * yang pernah diverifikasi user berhenti mencocokkan tanpa penjelasan. Ini
- * justru perilaku yang menguntungkan MITM terarah (docs/29 §5.1).
- *
- * Aturan sekarang:
- *   - `trustedKey` = kunci yang DIPERCAYA; hanya berubah bila user menerima
- *     (`acceptPendingPeerIdentity`) — yang di UI dilakukan dengan memverifikasi
- *     safety number baru.
- *   - perubahan kunci dicatat sebagai `pendingKey` + `changedAt` + `previousKey`
- *     (riwayat pin tidak hilang), dan pengiriman pesan user diblokir selama
- *     perubahan itu belum diterima (gate di `store/message.ts`).
- *
- * Penyimpanan: satu blob JSON terenkripsi at-rest (`ENC1:`, masterSeed-bound)
- * di `db.kvStore` — bukan localStorage (dulu verifikasi tidak ditandatangani dan
- * gampang dibersihkan skrip/konsol), dan bukan tabel `identityKeys` plaintext
- * (dump profil browser tidak boleh memuat daftar "siapa bicara dengan siapa").
- * Tidak ada jalur baca pin lama `ID_PUB_*`: pra-launch tanpa pin yang pernah
- * dibuat, jadi blob ini satu-satunya sumber pin.
- */
 
 import { getKvStore } from './storage/appKv';
 import { decryptValueAtRest, encryptValueAtRest } from './keychainDb';
@@ -39,15 +7,9 @@ import { KT_CONFIRMATION_TTL_MS } from './ktBundleProof';
 
 const KV_KEY = 'nyx_peer_identity_v1';
 
-/**
- * [audit F-09] Verdict KT ditulis di modul ini, tetapi banner membaca state
- * store verifikasi. Tanpa notifikasi, perubahan (unavailable → confirmed atau
- * sebaliknya) baru terlihat pada sync percakapan berikutnya.
- */
 type KtVerdictListener = (peerId: string) => void;
 const ktVerdictListeners = new Set<KtVerdictListener>();
 
-/** Daftarkan listener; kembalikan fungsi unsubscribe. */
 export function onKtVerdictChange(listener: KtVerdictListener): () => void {
   ktVerdictListeners.add(listener);
   return () => ktVerdictListeners.delete(listener);
@@ -64,36 +26,18 @@ function emitKtVerdict(peerId: string): void {
 }
 
 export interface PeerIdentityTrust {
-  /** Kunci identitas yang dipercaya (pin aktif). */
   trustedKey: string;
-  /** Kapan pin pertama dibuat (ms). */
   firstSeenAt: number;
-  /** Pin sebelumnya, bila pin pernah berganti (diterima user). */
   previousKey?: string;
-  /** Kapan perubahan kunci terakhir terlihat (ms). */
   changedAt?: number;
-  /** Kunci baru yang MENUNGGU penerimaan user; selama ada, kirim diblokir. */
   pendingKey?: string;
-  /**
-   * [docs/34 §34.6 poin 1] Kapan kunci ini terakhir dikonfirmasi **log Key
-   * Transparency** (ms). `trustedKey` yang punya cap ini sudah dibuktikan ada
-   * di log publik, bukan cuma hasil TOFU.
-   */
   ktVerifiedAt?: number;
-  /** `keyVersion` log saat konfirmasi terakhir. */
   ktKeyVersion?: number;
-  /**
-   * Log KT menyajikan kunci yang BERBEDA dari bundle (bukti sah) — indikasi
-   * MITM terarah. Selama ada, kirim diblokir sampai user menerima kunci baru
-   * (`acceptPendingPeerIdentity`) setelah memverifikasi safety number.
-   */
   ktMismatch?: { servedKey: string; logKey: string; at: number };
-  /** Verdict KT terakhir yang bukan `confirmed` (untuk banner/diagnostik). */
   ktLastVerdict?: string;
   ktCheckedAt?: number;
 }
 
-/** Asal sebuah perubahan kunci: TOFU biasa, atau pertentangan dengan log KT. */
 export type IdentityChangeSource = 'tofu' | 'kt';
 
 export type IdentityObservation =
@@ -102,33 +46,18 @@ export type IdentityObservation =
   | { status: 'changed'; trustedKey: string; pendingKey: string; source: IdentityChangeSource };
 
 export interface ObserveOptions {
-  /**
-   * Username peer (login name) — dibutuhkan untuk menurunkan search key log KT
-   * (`0x75 || Argon2id(username)`). Bila tidak diberikan, `ktSubject`
-   * menurunkannya dari profil E2EE peer; kalau tetap tidak ketemu, verifikasi
-   * dilewati (`unknown-subject`) dan pin tetap TOFU.
-   */
   username?: string | null;
-  /**
-   * `signingKeyV2` (ML-DSA-65) peer dari bundle (base64url). Bila nilai log v2
-   * dan bundle menyediakannya, kunci tanda tangan PQ ikut dibandingkan.
-   */
   signingKeyV2?: string | null;
-  /** Hook test: ganti cara menurunkan username peer. */
   resolveUsername?: (userId: string) => Promise<string | undefined>;
-  /** Hook test: ganti pemeriksa log KT. */
   checkKeyTransparency?: (input: {
     userId: string;
     username?: string | null;
     pqIdentityKey: string;
     signingKeyV2?: string | null;
   }) => Promise<{ status: string; keyVersion?: number; logPqIdentityKey?: string; reason?: string }>;
-  /** Hook test: waktu sekarang. */
   now?: number;
 }
 
-// Rantai serialisasi: kvStore read-modify-write untuk satu blob, jadi dua
-// observasi paralel tidak boleh saling menimpa.
 let chain: Promise<unknown> = Promise.resolve();
 
 function enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -160,25 +89,10 @@ async function saveMap(map: Record<string, PeerIdentityTrust>): Promise<void> {
   }
 }
 
-/** Pin identitas peer; `undefined` = belum pernah melihat peer ini. */
 export async function getPeerIdentityTrust(peerId: string): Promise<PeerIdentityTrust | undefined> {
   return (await loadMap())[peerId];
 }
 
-/**
- * Catat kunci identitas yang diamati untuk peer. Kunci yang DIPERCAYA hanya
- * dibuat saat pertama kali; perubahan hanya menjadi `pendingKey`.
- *
- * [docs/34 §34.6 poin 1] Bila `username` peer diketahui, kunci yang akan dipin
- * diperiksa dulu terhadap **log Key Transparency**. Dua konsekuensi yang
- * mengubah perilaku:
- *
- *   - `mismatch` (bukti log sah tapi berisi kunci lain) menandai perubahan
- *     kunci **ber-sumber `kt`** walau pin belum pernah ada — inilah kasus MITM
- *     kontak-pertama yang dulu tak terdeteksi TOFU, dan gate kirim ikut menutup.
- *   - `confirmed` mencatat `ktVerifiedAt`, sehingga pengamatan berikutnya dalam
- *     TTL tidak perlu memanggil log lagi.
- */
 export async function observePeerIdentityKey(
   peerId: string,
   pqIdentityKey: string,
@@ -206,7 +120,6 @@ export async function observePeerIdentityKey(
 
   if (!existing) {
     if (kt.verdict === 'mismatch') {
-      // Kunci yang disajikan BUKAN yang ada di log → jangan pernah jadi pin.
       await enqueue(async () => {
         const map = await loadMap();
         if (map[peerId]) return;
@@ -234,9 +147,6 @@ export async function observePeerIdentityKey(
         ...(kt.verdict === 'confirmed'
           ? { ktVerifiedAt: now, ktKeyVersion: kt.keyVersion, ktCheckedAt: now }
           : {}),
-        // [audit F-09] Peer baru yang pemeriksaan log-nya gagal harus membawa
-        // jejaknya, kalau tidak indikator "belum terbukti" hilang justru pada
-        // kontak pertama (kasus yang paling perlu terlihat).
         ...(kt.verdict === 'unavailable' ? { ktLastVerdict: 'unavailable', ktCheckedAt: now } : {}),
       };
       await saveMap(map);
@@ -251,10 +161,6 @@ export async function observePeerIdentityKey(
         const map = await loadMap();
         const rec = map[peerId];
         if (!rec || rec.trustedKey !== pqIdentityKey) return;
-        // Pertentangan KT TIDAK hilang sendiri: user harus menerimanya lewat
-        // `acceptPendingPeerIdentity` — kecuali log kini sudah MENGONFIRMASI
-        // kunci itu (`confirmed`), artinya pertentangannya selesai sendiri.
-        // `pendingKey` TOFU biasa tetap dibersihkan seperti sebelumnya.
         if (rec.ktMismatch && kt.verdict !== 'confirmed') return;
         delete rec.pendingKey;
         delete rec.changedAt;
@@ -270,16 +176,12 @@ export async function observePeerIdentityKey(
   await enqueue(async () => {
     const map = await loadMap();
     const rec = map[peerId] ?? { trustedKey, firstSeenAt: now };
-    // Pin lama tetap utuh — hanya pendingKey yang bergerak.
     rec.trustedKey = trustedKey;
     rec.pendingKey = pqIdentityKey;
     rec.changedAt = now;
     if (fromKt) {
       rec.ktMismatch = { servedKey: pqIdentityKey, logKey: kt.logPqIdentityKey ?? '', at: now };
     } else if (kt.verdict === 'confirmed') {
-      // Log kini mengonfirmasi kunci yang sedang menunggu penerimaan: tidak ada
-      // lagi pertentangan, jadi tandanya dibuang. Gate kirim TIDAK ikut terbuka —
-      // `pendingKey !== trustedKey` tetap menahannya sampai user menerima.
       delete rec.ktMismatch;
     }
     map[peerId] = rec;
@@ -288,11 +190,6 @@ export async function observePeerIdentityKey(
   return { status: 'changed', trustedKey, pendingKey: pqIdentityKey, source: fromKt ? 'kt' : 'tofu' };
 }
 
-/**
- * Jalankan pemeriksaan log KT bila masuk akal: ada username (diberikan atau
- * diturunkan dari profil E2EE peer), dan belum dikonfirmasi untuk kunci yang
- * sama dalam TTL. Verdict `null` = tidak ada pemeriksaan (TOFU apa adanya).
- */
 async function checkLog(input: {
   peerId: string;
   pqIdentityKey: string;
@@ -303,8 +200,6 @@ async function checkLog(input: {
   now: number;
   check?: ObserveOptions['checkKeyTransparency'];
 }): Promise<{ verdict: string | null; keyVersion?: number; logPqIdentityKey?: string }> {
-  // Sudah dikonfirmasi log untuk kunci yang sama dan masih segar → tak perlu
-  // memanggil log lagi (verifikasi adalah operasi jaringan + WASM + Argon2id).
   const fresh =
     input.existing?.trustedKey === input.pqIdentityKey &&
     typeof input.existing?.ktVerifiedAt === 'number' &&
@@ -312,8 +207,6 @@ async function checkLog(input: {
   if (fresh) return { verdict: null };
 
   const username = await resolveUsernameFor(input);
-  // Bukan error: tanpa username peer, search key log tak bisa diturunkan sama
-  // sekali (`docs/34` batas #1). Pin tetap TOFU dan verdict ini tidak ditulis.
   if (!username) return { verdict: 'unknown-subject' };
 
   try {
@@ -332,17 +225,11 @@ async function checkLog(input: {
       logPqIdentityKey: verdict.logPqIdentityKey,
     };
   } catch (error) {
-    // Verifikasi tidak boleh memblokir pengiriman karena bug lokal.
-    // [audit F-09] Dulu hasilnya `null` — sama dengan "tidak diperiksa", jadi
-    // log KT yang mati/tak terjangkau tidak pernah terlihat user. Sekarang
-    // dicatat sebagai `unavailable`: pin tetap TOFU, pengiriman tidak diblokir,
-    // tetapi banner memberi tahu bahwa kunci ini BELUM dibuktikan log.
     console.warn('[PeerIdentityTrust] Pemeriksaan log KT gagal:', error);
     return { verdict: 'unavailable' };
   }
 }
 
-/** Username dari pemanggil, kalau tidak ada turunkan dari profil E2EE peer. */
 async function resolveUsernameFor(input: {
   peerId: string;
   username?: string | null;
@@ -359,7 +246,6 @@ async function resolveUsernameFor(input: {
   }
 }
 
-/** Catat verdict terakhir + cap konfirmasi (bila ada) untuk baris peer. */
 async function rememberVerdict(
   peerId: string,
   verdict: string,
@@ -370,8 +256,6 @@ async function rememberVerdict(
     const map = await loadMap();
     const rec = map[peerId];
     if (!rec) return;
-    // Verdict non-konfirmasi yang sama berulang tidak menambah apa pun — hindari
-    // menulis ulang blob hanya karena satu pesan masuk.
     if (rec.ktLastVerdict === verdict && verdict !== 'confirmed') return;
     const changed = rec.ktLastVerdict !== verdict;
     rec.ktLastVerdict = verdict;
@@ -385,17 +269,13 @@ async function rememberVerdict(
   });
 }
 
-/** Apakah ada perubahan kunci yang belum diterima user? */
 export async function hasPendingPeerIdentityChange(peerId: string): Promise<boolean> {
   const record = await getPeerIdentityTrust(peerId);
   if (!record) return false;
-  // Pertentangan log KT memblokir walau pin-nya belum pernah berganti: pada
-  // kontak pertama, kunci yang disajikan server tidak ada di log publik.
   if (record.ktMismatch) return true;
   return !!record.pendingKey && record.pendingKey !== record.trustedKey;
 }
 
-/** Daftar kunci baru yang menunggu penerimaan user (untuk banner/alert UI). */
 export async function listPendingPeerIdentityChanges(): Promise<Array<{ peerId: string; previousKey: string; pendingKey: string; changedAt: number; source: IdentityChangeSource }>> {
   const map = await loadMap();
   return Object.entries(map)
@@ -408,16 +288,10 @@ export async function listPendingPeerIdentityChanges(): Promise<Array<{ peerId: 
       previousKey: rec.trustedKey,
       pendingKey: rec.pendingKey ?? rec.trustedKey,
       changedAt: rec.changedAt ?? rec.ktMismatch?.at ?? 0,
-      // [docs/34 §34.6 poin 1] Pertentangan dengan log KT lebih kuat daripada TOFU.
       source: rec.ktMismatch ? ('kt' as const) : ('tofu' as const),
     }));
 }
 
-/**
- * [audit F-09] Peer yang pemeriksaan log TERAKHIR-nya gagal (`unavailable`),
- * bukan `mismatch`. Dibaca sekali dari satu blob, bukan per peer, karena
- * pemanggilnya adalah pemuatan daftar percakapan.
- */
 export async function listKtUnavailablePeers(): Promise<Array<{ peerId: string; checkedAt: number }>> {
   const map = await loadMap();
   return Object.entries(map)
@@ -425,11 +299,6 @@ export async function listKtUnavailablePeers(): Promise<Array<{ peerId: string; 
     .map(([peerId, rec]) => ({ peerId, checkedAt: rec.ktCheckedAt ?? 0 }));
 }
 
-/**
- * Apakah pin peer ini pernah bertentangan dengan log Key Transparency?
- * Dipakai UI untuk menandai "kunci tidak cocok dengan log publik" (lebih kuat
- * daripada sekadar "kunci berubah").
- */
 export async function getKtMismatch(
   peerId: string
 ): Promise<{ servedKey: string; logKey: string; at: number } | undefined> {
@@ -437,18 +306,12 @@ export async function getKtMismatch(
   return record?.ktMismatch;
 }
 
-/**
- * Terima kunci baru sebagai pin yang dipercaya (dipanggil HANYA setelah user
- * memverifikasi safety number baru). Mengembalikan kunci yang diterima.
- */
 export async function acceptPendingPeerIdentity(peerId: string): Promise<string | null> {
   return await enqueue(async () => {
     const map = await loadMap();
     const rec = map[peerId];
     if (!rec) return null;
     const hasPending = !!rec.pendingKey && rec.pendingKey !== rec.trustedKey;
-    // Mismatch pada kontak pertama tidak punya `pendingKey` yang berbeda, tapi
-    // tetap butuh penerimaan user supaya gate kirim bisa dibuka.
     if (!hasPending && !rec.ktMismatch) return null;
     const accepted = hasPending ? rec.pendingKey! : rec.trustedKey;
     map[peerId] = {
@@ -456,8 +319,6 @@ export async function acceptPendingPeerIdentity(peerId: string): Promise<string 
       firstSeenAt: rec.firstSeenAt || Date.now(),
       previousKey: rec.trustedKey,
       changedAt: rec.changedAt ?? Date.now(),
-      // Kunci lama sudah dilihat sebagai pertentangan log; kunci baru belum
-      // diverifikasi log (itu tugas `observePeerIdentityKey` berikutnya).
       ktLastVerdict: rec.ktMismatch ? 'mismatch-acknowledged' : rec.ktLastVerdict,
       ktCheckedAt: rec.ktCheckedAt,
     };
@@ -466,10 +327,6 @@ export async function acceptPendingPeerIdentity(peerId: string): Promise<string 
   });
 }
 
-/**
- * Perubahan kunci untuk peer pada percakapan 1:1 ini? Dipakai gate kirim
- * (pesan user tidak dikirim sampai user menerima kunci baru).
- */
 export async function hasPendingIdentityChangeForConversation(conversationId: string): Promise<boolean> {
   try {
     const { useConversationStore } = await import('@store/conversation');
@@ -486,7 +343,6 @@ export async function hasPendingIdentityChangeForConversation(conversationId: st
   }
 }
 
-/** Hapus semua pin (dipakai wipe/panic — lihat nukeProtocol). */
 export async function clearPeerIdentityTrust(): Promise<void> {
   await enqueue(async () => {
     try {

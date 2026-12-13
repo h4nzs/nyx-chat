@@ -1,49 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/41 §6.5] Gate "tes wajib" E2E: suite tidak boleh hijau karena
-// tesnya tidak jalan.
-//
-// Kenapa perlu: dengan reporter dot, `test.skip(...)` yang salah (guard yang
-// salah menilai environment, spec yang tidak lagi dikumpulkan, `testIgnore`
-// baru) menghasilkan baris hijau yang identik dengan "lulus". Contoh nyata:
-// `supportsWebTransport` di `about:blank` melihat `isSecureContext === false`
-// sehingga spec WebTransport ter-skip SENYAP di job yang justru dibangun untuk
-// menjalankannya (docs/11 §11.5). Exit code Playwright tidak bisa membedakan
-// "4 skipped" yang sah dari "21 skipped" yang berarti suite tidak menguji apa
-// pun.
-//
-// Gate ini membaca report JSON Playwright (bukan output teks) dan memeriksa
-// tiga hal per project:
-//   1. `minTotal`  — jumlah tes yang terkumpul tidak menyusut (spec hilang /
-//                    testIgnore / config salah akan mengurangi angka ini).
-//   2. `mustPass`  — tes yang wajib ADA dan benar-benar dijalankan; skip pada
-//                    tes ini selalu pelanggaran, sekalipun alasannya "masuk akal".
-//   3. alasan skip — setiap skip harus punya alasan tertulis yang cocok dengan
-//                    daftar `allowedSkipReasons` project itu. Skip tanpa alasan
-//                    atau dengan alasan baru = pelanggaran, jadi menambah skip
-//                    baru harus lewat manifest (terlihat di review).
-//   4. snapshot     — himpunan `file::title` sama persis dengan snapshot yang
-//                    di-commit. Tanpa ini, jumlah 27 bisa tetap 27 sementara
-//                    isinya diganti tes lain yang judulnya tidak diperiksa.
-//
-// Pemakaian:
-//   node e2e/verify-required-tests.mjs --project chromium
-//   node e2e/verify-required-tests.mjs --project chrome --report playwright-report/results.json
-//   node e2e/verify-required-tests.mjs --self-test
-//
-// Opsi:
-//   --project <name>    project Playwright yang diperiksa (wajib kecuali --self-test)
-//   --report <path>     report JSON (default: playwright-report/results.json)
-//   --manifest <path>   manifest (default: e2e/required-tests.json)
-//   --quarantine <path> daftar karantina flake (default: e2e/quarantine.json)
-//   --snapshot <path>   snapshot judul tes (default: e2e/required-tests.snapshot.json)
-//   --core              periksa hanya berkas suite inti (default: e2e/core-specs.json),
-//                        dipakai untuk report gabungan shard inti
-//   --core-specs <path> daftar spec inti (default: e2e/core-specs.json)
-//   --self-test         buktikan gate ini bisa gagal, dengan report sintetis
-//
-// Keluar 0 bila lolos, 1 bila ada pelanggaran, 2 bila argumen/berkas salah.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -60,22 +16,9 @@ function arg(name, fallback) {
   return value;
 }
 
-/**
- * Ratakan pohon suite report Playwright menjadi daftar tes.
- *
- * Bentuk report (diverifikasi terhadap @playwright/test di repo ini):
- * `suites[] -> suites[] -> specs[] -> tests[] -> results[]`; `spec.file` relatif
- * terhadap `testDir`, `test.status` = expected|unexpected|flaky|skipped, alasan
- * skip ada di `test.annotations[]` dengan `type: 'skip'`.
- */
 export function flattenTests(report) {
   const rows = [];
   const walk = (suite, ancestors, depth) => {
-    // Suite kedalaman 0 selalu mewakili satu berkas (judulnya nama berkas) dan
-    // TIDAK ikut jadi bagian judul tes. Kedalaman harus dilacak terpisah dari
-    // `ancestors`: setelah suite berkas, `ancestors` masih kosong, sehingga
-    // memakai panjangnya membuat suite `describe` ikut dibuang dan setiap tes
-    // wajib terlihat "hilang" (gate merah palsu — terukur 2026-11-06).
     const isFileSuite = depth === 0;
     const titles = isFileSuite ? ancestors : [...ancestors, suite.title];
     for (const spec of suite.specs ?? []) {
@@ -109,14 +52,6 @@ function reasonAllowed(reason, patterns) {
   });
 }
 
-/**
- * Fungsi murni: (report, manifest, project, snapshot, coreFiles) → daftar pelanggaran.
- *
- * `coreFiles` ([docs/43 §43.10.3]) membatasi pemeriksaan ke berkas suite inti:
- * report hasil shard inti memang hanya memuat sebagian suite, jadi `minTotal`
- * diganti jumlah tes inti di snapshot dan `mustPass` disaring ke berkas inti.
- * Tanpa penyaringan, gate akan menuduh tes non-inti "hilang" di setiap PR.
- */
 export function evaluate(report, manifest, project, snapshot = null, coreFiles = null) {
   const config = manifest.projects?.[project];
   if (!config) return [`manifest tidak punya project "${project}"`];
@@ -127,8 +62,6 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
   const tests = all.filter((t) => t.projectName === project);
   const violations = [];
 
-  // 0. Himpunan tes harus sama dengan snapshot: tes tidak bisa diganti tes lain
-  //    yang kebetulan menjaga jumlah, dan tes baru harus terlihat di review.
   const snapshotExpected = snapshot?.projects?.[project];
   if (snapshot && !Array.isArray(snapshotExpected)) {
     violations.push(`snapshot tidak memuat project "${project}"`);
@@ -149,8 +82,6 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
         );
       }
     }
-    // Pada mode inti tidak ada `minTotal` sendiri: jumlah yang diharapkan
-    // adalah jumlah tes inti di snapshot (dihitung di bawah).
     if (!core && (config.minTotal ?? 0) !== expectedKeys.length) {
       violations.push(
         `minTotal ${config.minTotal ?? 0} tidak sama dengan jumlah tes di snapshot (${expectedKeys.length}); ` +
@@ -159,7 +90,6 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
     }
   }
 
-  // 1. Jumlah tes tidak boleh menyusut.
   const expectedTotal = core
     ? (snapshotExpected ?? []).filter((key) => inCore(key.split('::')[0])).length
     : (config.minTotal ?? 0);
@@ -170,7 +100,6 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
     );
   }
 
-  // 2. Tes wajib harus ada dan dijalankan.
   for (const required of (config.mustPass ?? []).filter((r) => inCore(r.file))) {
     const match = tests.find((t) => t.file === required.file && t.title === required.title);
     if (!match) {
@@ -185,7 +114,6 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
     }
   }
 
-  // 3. Setiap skip harus beralasan DAN alasannya sudah diizinkan manifest.
   const allowedReasons = config.allowedSkipReasons ?? [];
   for (const test of tests.filter((t) => inCore(t.file))) {
     if (test.status !== 'skipped') continue;
@@ -204,21 +132,6 @@ export function evaluate(report, manifest, project, snapshot = null, coreFiles =
   return violations;
 }
 
-/**
- * [docs/41 §7.4] Karantina flake.
- *
- * Sebuah tes boleh berhenti menahan merge untuk sementara, tetapi hanya dengan
- * kontrak yang bisa kedaluwarsa: owner, alasan, dan tanggal. Entri yang lewat
- * tanggal, menunjuk tes yang sudah tidak ada, atau menunjuk tes yang ternyata
- * masih dijalankan adalah pelanggaran — karantina yang tidak pernah dibersihkan
- * lebih buruk daripada tidak ada karantina, karena tesnya berhenti memberi
- * sinyal tanpa ada yang menyadarinya.
- *
- * Tes karantina harus di-skip di spec dengan alasan yang memuat kata
- * "karantina" (mis. `test.skip('karantina: @han — flaky saat rotasi', ...)`).
- * Dengan begitu report tetap menunjukkan tes itu ada, tetapi gate tahu ia tidak
- * dijalankan dan mengapa.
- */
 export function evaluateQuarantine(report, quarantine, today = new Date()) {
   const violations = [];
   const tests = flattenTests(report);
@@ -259,11 +172,6 @@ function summarize(report, project) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// --self-test: report sintetis, satu skenario per perilaku gate. Tanpa ini,
-// "gate hijau" tidak membedakan gate yang bekerja dari gate yang tidak pernah
-// memeriksa apa pun.
-// ---------------------------------------------------------------------------
 function selfTest() {
   const manifest = {
     projects: {
@@ -347,9 +255,6 @@ function selfTest() {
       expectFail: true,
     },
     {
-      // Bentuk report Playwright yang sebenarnya: suite berkas → suite
-      // `describe` → spec. Judul `describe` HARUS ikut, kalau tidak setiap
-      // mustPass dilaporkan "hilang" padahal lulus (bug 2026-11-06).
       name: 'judul describe dari report asli ikut dihitung',
       report: {
         suites: [
@@ -411,9 +316,6 @@ function selfTest() {
       manifest: { projects: { demo: { minTotal: 3, mustPass: [], allowedSkipReasons: [] } } },
       expectFail: true,
     },
-    // [docs/43 §43.10.3] Mode inti: snapshot tetap yang penuh, tetapi report
-    // shard hanya memuat spec inti. Tes non-inti yang tidak ada di report BUKAN
-    // pelanggaran; tes inti yang hilang tetap pelanggaran.
     {
       name: 'mode inti: hanya tes inti di report, lolos',
       report: makeReport([{ file: 'inti.spec.ts', title: 'inti' }]),
@@ -461,8 +363,6 @@ function selfTest() {
     console.log(`${ok ? '✓' : '✗'} self-test: ${testCase.name} → ${got ? 'menolak' : 'lolos'}`);
     if (!ok) console.log(`   pelanggaran: ${JSON.stringify(violations)}`);
   }
-  // [docs/41 §7.4] Karantina: buktikan keempat arahnya (valid, kedaluwarsa,
-  // tes hilang, tes masih jalan). Tanpa ini, gate karantina hanya dokumen.
   const today = new Date('2026-11-05T00:00:00Z');
   const quarantineBase = {
     file: 'wajib.spec.ts',
@@ -552,7 +452,7 @@ function selfTest() {
 const isCli =
   Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (!isCli) {
-  // Diimpor sebagai modul (mis. writer snapshot): jangan jalankan CLI.
+  // Imported as a module (snapshot writer): do not run the CLI.
 } else if (process.argv.includes('--self-test')) {
   selfTest();
 } else {
@@ -587,7 +487,6 @@ if (!isCli) {
     process.exit(2);
   }
 
-  // [docs/43 §43.10.3] Report gabungan shard inti hanya memuat spec inti.
   let coreFiles = null;
   if (process.argv.includes('--core')) {
     const corePath = path.resolve(arg('core-specs', 'e2e/core-specs.json'));
@@ -606,8 +505,6 @@ if (!isCli) {
   summarize(report, project);
   let violations = evaluate(report, manifest, project, snapshot, coreFiles);
 
-  // [docs/41 §7.4] Karantina dijalankan pada report yang sama: entri yang
-  // kedaluwarsa/menunjuk tes hilang/masih dijalankan menggagalkan job.
   const quarantinePath = path.resolve(arg('quarantine', 'e2e/quarantine.json'));
   let quarantine = { entries: [] };
   try {

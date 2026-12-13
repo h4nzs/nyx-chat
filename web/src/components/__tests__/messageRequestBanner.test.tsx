@@ -3,8 +3,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import enChat from '../../../public/locales/en/chat.json';
 
-// Keep the real module (i18n.ts imports `initReactI18next` from it) and only
-// replace the hook, so the test never waits for a locale JSON fetch.
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>();
   return { ...actual, useTranslation: () => ({ t: (key: string) => key }) };
@@ -13,7 +11,6 @@ vi.mock('react-i18next', async (importOriginal) => {
 import MessageRequestBanner from '../MessageRequestBanner';
 
 beforeAll(() => {
-  // The keys must exist (language parity is checked by its own test).
   expect(enChat.banners.message_request).toBeTruthy();
   expect(enChat.banners.message_request_accept).toBeTruthy();
   expect(enChat.banners.message_request_decline).toBeTruthy();

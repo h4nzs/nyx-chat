@@ -11,13 +11,6 @@ function isStoredKey(value: unknown): value is StoredKey {
     && typeof (value as { v?: unknown }).v === 'string';
 }
 
-/**
- * [docs/43 §43.11.6 B1/B2] Material kunci biner di atas `KvStore`.
- *
- * Nilai di-encode base64url karena `KvStore` hanya menjamin JSON; kontrak ini
- * tidak melakukan enkripsi. Pemanggil wajib menyegel byte dengan masterSeed
- * sebelum menulis (lihat `storage/dbKey.ts`).
- */
 export function createKeyStore(kv: KvStore): KeyStore {
   return {
     async get(key: string): Promise<Uint8Array | undefined> {

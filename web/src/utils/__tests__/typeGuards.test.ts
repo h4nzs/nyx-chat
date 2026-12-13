@@ -12,7 +12,6 @@ import {
   isCiphertextWrapper
 } from '../typeGuards'
 
-// NOTE: type guards menerima OBJECT hasil JSON.parse, bukan string mentah.
 const parse = (s: string) => JSON.parse(s)
 
 describe('isReactionPayload', () => {

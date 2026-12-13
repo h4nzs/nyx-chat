@@ -1,10 +1,5 @@
 import type { KvStore } from './types';
 
-/**
- * [docs/43 §43.11.6 B3] State KT memakai `KvStore` SQLite yang sama dengan
- * pesan/keychain. Prefix memisahkan tiga tabel; marker lama dipertahankan
- * sebagai nama kunci biasa.
- */
 export const KT_MONITORING_PREFIX = 'kt:mon:';
 export const KT_MONITORING_MARKER = 'meta:kt:monitoring:hydrated:v1';
 export const KT_GOSSIP_PREFIX = 'kt:gossip:';
@@ -12,7 +7,6 @@ export const KT_GOSSIP_MARKER = 'meta:kt:gossip:hydrated:v1';
 export const KT_CONFIG_PREFIX = 'kt:config:';
 export const KT_CONFIG_MARKER = 'meta:kt:config:hydrated:v1';
 
-/** KvStore SQLite bersama untuk state KT. Kegagalan diteruskan ke pemanggil. */
 export async function openKtSqliteKv(): Promise<KvStore> {
   const { openSqliteKvStore } = await import('./sqliteMessages');
   return openSqliteKvStore();

@@ -1,25 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/42 WP6] Klien XOR-PIR dua server.
- *
- * Alur satu pencarian:
- *   1. ringkasan manifest A dan B → `shardCount` harus sama;
- *   2. `shard = pirShardFor(oprfIndex, shardCount)`;
- *   3. manifest shard dari A dan B → verifikasi tanda tangan + harus identik
- *      selain `operator` (`PIR_DESYNC`), epoch tidak boleh turun
- *      (`PIR_ROLLBACK`);
- *   4. tiga slot kandidat; tiap slot dikirim sebagai dua share ke dua server
- *      lewat dua relay OHTTP; jawabannya di-XOR;
- *   5. record dibaca dengan `decodePirRecord`: `ix` cocok = hit, slot milik
- *      kunci lain dilewati, checksum/versi salah = `PIR_TAMPERED`.
- *
- * Tidak ada WASM dan tidak ada fallback ke `/api/users/search`: satu server
- * yang gagal membuat seluruh pencarian gagal, karena jawaban satu server tidak
- * berarti apa pun sendiri.
- */
 
 import {
   decodePirRecord,
@@ -46,7 +26,6 @@ export { PirError };
 
 const INDEX_HEX = /^[0-9a-f]{64}$/;
 
-/** PIR hidup hanya bila build menyalakannya DAN OHTTP tersedia (fail-closed). */
 export function pirEnabled(): boolean {
   return import.meta.env.VITE_PIR_ENABLED === '1' && ohttpEnabled();
 }
@@ -134,8 +113,6 @@ async function pairedManifests(
     fetchPirManifest(first, shard),
     fetchPirManifest(second, shard),
   ]);
-  // Rebuild bisa terjadi di antara ringkasan dan manifest; shard yang dihitung
-  // dari ringkasan lama lalu tidak sah. Gagal tertutup, jangan menebak.
   if (a.manifest.shardCount !== shardCount || b.manifest.shardCount !== shardCount) {
     throw new PirError('PIR_DESYNC', 'shardCount berubah antar-request');
   }
@@ -146,10 +123,6 @@ async function pairedManifests(
   return a.manifest;
 }
 
-/**
- * Cari satu `oprfIndex`; `null` = tidak ada (ketiga slot kosong/milik kunci
- * lain). Kegagalan integritas melempar `PirError`, tidak pernah `null`.
- */
 export async function pirSearch(oprfIndexHex: string): Promise<UserSearchHit | null> {
   if (!pirEnabled()) throw new PirError('PIR_DISABLED');
   const index = toIndex(oprfIndexHex);
@@ -193,7 +166,6 @@ export async function pirSearch(oprfIndexHex: string): Promise<UserSearchHit | n
   return null;
 }
 
-/** Bukti untuk panel Privacy Self-Check; kegagalan impor tidak pernah fatal. */
 function notePirRoundTrip(): void {
   void import('./privacyEvidence')
     .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('pir'))

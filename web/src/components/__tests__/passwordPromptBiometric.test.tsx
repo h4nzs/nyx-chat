@@ -1,21 +1,7 @@
-// Kontrak [FIX PASSWORD-BECOMES-INVALID]:
-//
-// PasswordPromptModal.handleBiometricUnlock HARUS:
-//   1. TIDAK menimpa `nyx_encrypted_keys` di IndexedDB (bundle milik password
-//      user harus tetap utuh — kalau tidak, login password berikutnya gagal
-//      dengan "kunci salah/korup").
-//   2. TIDAK menyimpan sessionPassword acak sebagai auto-unlock key.
-//   3. Memanggil setDecryptedKeys (kunci masuk RAM via auth store).
-//   4. Mengirim sinyal `null` ke onPasswordSubmit (bukan password acak) agar
-//      caller tahu vault sudah terbuka via biometric.
-//
-// Regresi yang dijaga: setelah unlock biometric, retrievePrivateKeys(bundle
-// IDB, passwordUser) tetap harus berhasil — keduanya hidup berdampingan.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import React from 'react'
 
-// --- Mock modul berat sebelum import komponen ---
 const unlockFromRecoveryPhrase = vi.fn()
 vi.mock('@lib/biometricUnlockKeys', () => ({
   unlockFromRecoveryPhrase: (...args: unknown[]) => unlockFromRecoveryPhrase(...args),
@@ -41,10 +27,6 @@ vi.mock('@lib/keyStorage', () => ({
   saveEncryptedKeys: (...args: unknown[]) => saveEncryptedKeys(...args),
   saveDeviceAutoUnlockKey: (...args: unknown[]) => saveDeviceAutoUnlockKey(...args),
   setDeviceAutoUnlockReady: vi.fn(),
-  // [JAGA KONTRAK] auth store mengimpor ini secara statis — tanpa stub di sini,
-  // pemanggilan di jalur register (yang diuji test lain) crash dengan
-  // "undefined is not a function". Stub flat mencegah mock rapuh saat
-  // keyStorage menambah export baru.
   setAutoUnlockIdentity: vi.fn(),
   getEncryptedKeys: vi.fn(),
   clearKeys: vi.fn(),
@@ -59,7 +41,6 @@ vi.mock('@store/auth', () => ({
   useAuthStore: { getState: () => authState },
 }))
 
-// hasAnyBioVault: true (bio vault ada) agar tombol biometric dirender.
 const hasAnyBioVault = vi.fn(() => true)
 vi.mock('@lib/biometricUnlock', () => ({
   hasAnyBioVault: () => hasAnyBioVault(),
@@ -92,7 +73,6 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
     vi.clearAllMocks()
     hasAnyBioVault.mockReturnValue(true)
     modalState.isPasswordPromptOpen = true
-    // localStorage: ada bio vault → tombol biometric tampil
     vi.stubGlobal('localStorage', {
       getItem: vi.fn(() => '{"ciphertext":"x","iv":"y"}'),
       setItem: vi.fn(),
@@ -106,7 +86,6 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
   })
 
   function findBiometricButton(): HTMLButtonElement {
-    // Tombol biometric satu-satunya dengan kelas bg-accent/10 di modal ini.
     const btn = screen.getAllByRole('button').find(
       (b) => b.className.includes('bg-accent/10')
     ) as HTMLButtonElement | undefined
@@ -114,10 +93,6 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
     return btn
   }
 
-  // Batas default `waitFor` (1 s) terlalu ketat saat suite penuh jalan paralel:
-  // alur klik biometric menunggu import dinamis + mock crypto, dan sudah terukur
-  // ~1,2 s di mesin dev (pernah flake 1× dalam run paralel). Timeout besar =
-  // konvensi repo untuk assertion lambat (lihat AGENTS.md).
   const SLOW = { timeout: 5_000 } as const;
 
   async function openAndClickBiometric() {
@@ -138,7 +113,6 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
 
     await openAndClickBiometric()
 
-    // Kontrak 3: kunci masuk RAM lewat auth store (deps berisi fungsi mock yang sama)
     expect(unlockFromRecoveryPhrase).toHaveBeenCalledTimes(1)
     const firstCall = unlockFromRecoveryPhrase.mock.calls[0]!
     const [phraseArg, depsArg] = firstCall as [string, { setDecryptedKeys: (k: unknown) => unknown; restoreFromPhrase: unknown; retrievePrivateKeys: unknown }]
@@ -148,16 +122,11 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
       retrievePrivateKeys: expect.any(Function),
       setDecryptedKeys: expect.any(Function),
     }))
-    // Deps di-wire dari modul yang sama (identitas fungsi lewat vi.mock bisa
-    // berbeda referensinya antara modul test dan modul komponen) — cukup pastikan
-    // dipanggil dengan 3 dep dan perilakunya benar.
     expect(typeof depsArg.restoreFromPhrase).toBe('function')
     expect(typeof depsArg.retrievePrivateKeys).toBe('function')
-    // Simulasi pemanggilan dep setDecryptedKeys oleh helper → harus diteruskan ke auth store
     depsArg.setDecryptedKeys({ masterSeed: new Uint8Array(32) })
     expect(setDecryptedKeysAuth).toHaveBeenCalledTimes(1)
 
-    // Kontrak 4: sinyal null ke caller (bukan password acak!)
     expect(modalState.onPasswordSubmit).toHaveBeenCalledWith(null)
     expect(modalState.hidePasswordPrompt).toHaveBeenCalled()
   })
@@ -168,7 +137,6 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
 
     await openAndClickBiometric()
 
-    // Kontrak 1 & 2 — inilah yang dulu menyebabkan login password gagal:
     expect(saveEncryptedKeys).not.toHaveBeenCalled()
     expect(saveDeviceAutoUnlockKey).not.toHaveBeenCalled()
   })
@@ -203,16 +171,13 @@ describe('PasswordPromptModal biometric unlock (kontrak RAM-only)', () => {
   })
 })
 
-// Kontrak pemanggil (auth.ts promptForPassword): null + cache terisi = resolve.
 describe('promptForPassword kontrak sinyal null', () => {
   it('null + privateKeysCache terisi → resolve dengan cache (bukan reject)', async () => {
-    // Simulasi logika di auth.ts tanpa mengimpor store penuh:
     const privateKeysCache = { masterSeed: new Uint8Array(32) } as Record<string, unknown>
     const resolve = vi.fn()
     const reject = vi.fn()
     const cleanup = vi.fn()
 
-    // Replikasi guard baru di promptForPassword:
     const password: string | null = null
     if (password === null || password === undefined) {
       if (privateKeysCache) {

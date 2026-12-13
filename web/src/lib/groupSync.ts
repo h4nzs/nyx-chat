@@ -1,22 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/37 §37.3.3 + §37.4 P3] Sync grup anonim.
- *
- * Satu jalur, dua transport:
- *  - **OHTTP POST** (default on; `VITE_OHTTP_ENABLED=0` turns it off): the request
- *    enters the envelope, so
- *    relay melihat IP tanpa isi dan gateway melihat isi tanpa IP. Sync tidak
- *    memakai cookie/JWT, jadi tidak butuh token carriage (`withToken: false`).
- *  - **Direct** to the API only when the build turns OHTTP off
- *    (`VITE_OHTTP_ENABLED=0`). A failed envelope throws; it is never retried
- *    outside the envelope.
- *
- * Bukti Privacy Pass ikut di body bila tersedia: satu token = satu sync, dan
- * token yang diterima server dibuang dari stok lokal agar tidak dikirim ulang.
- */
 
 import type { Conversation } from '@nyx/shared';
 import { getApiBaseUrl } from '@lib/api';
@@ -40,24 +23,12 @@ export interface GroupSyncMembership {
 export interface GroupSyncResponse {
   conversations: Conversation[];
   memberships: GroupSyncMembership[];
-  /** Jumlah token yang tidak dikenali server (bukan daftar token). */
   unknown?: number;
-  /** Server hanya memproses 200 token pertama (`MAX_SYNC_TOKENS`). */
   truncated?: boolean;
 }
 
-/**
- * [audit F-10] Batas server per request (`server/src/utils/groupSync.ts`).
- * Klien memecah token menjadi batch sebesar ini; jangan kirim semuanya lalu
- * berharap server memproses sisanya.
- */
 export const MAX_SYNC_TOKENS = 200;
 
-/**
- * Batch pertama yang dicoba pada sync berikutnya. Bila satu batch gagal (mis.
- * bukti Privacy Pass habis), batch itu didahulukan agar grup di luar 200
- * pertama tidak kelaparan selamanya.
- */
 let nextBatchCursor = 0;
 
 function warnIfTruncated (response: GroupSyncResponse): void {
@@ -67,7 +38,6 @@ function warnIfTruncated (response: GroupSyncResponse): void {
 }
 
 export interface GroupSyncOptions {
-  /** Grup yang metadata-nya sudah ter-dekripsi — sumber bukti Privacy Pass. */
   conversationId?: string;
 }
 
@@ -75,11 +45,6 @@ function parseSyncBody (bytes: Uint8Array): GroupSyncResponse {
   return JSON.parse(new TextDecoder().decode(bytes)) as GroupSyncResponse;
 }
 
-/**
- * POST tanpa cookie: fallback langsung tetap anonim (route `/api/groups` tidak
- * memakai sesi/CSRF). Jangan kembali ke `api()` di sini — itu melampirkan
- * cookie akun dan mematahkan klaim anonymous sync saat OHTTP mati.
- */
 async function anonymousPost<T> (path: string, body: string): Promise<T> {
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     method: 'POST',
@@ -105,7 +70,6 @@ async function anonymousPost<T> (path: string, body: string): Promise<T> {
   return parsed as T;
 }
 
-/** Perpanjang token anggota yang mendekati/melewati TTL (grace) — tanpa sesi. */
 async function refreshDueMemberships (tokens: string[], memberships: GroupSyncMembership[]): Promise<void> {
   const due = memberships.filter((membership) =>
     membership.status === 'refresh' && typeof tokens[membership.index] === 'string'
@@ -118,15 +82,10 @@ async function refreshDueMemberships (tokens: string[], memberships: GroupSyncMe
   }));
 }
 
-/** Server menolak karena tidak ada bukti Privacy Pass yang sah. */
 function isProofRequired (error: unknown): boolean {
   return error instanceof Error && error.message.includes('PP_PROOF_REQUIRED');
 }
 
-/**
- * Satu percobaan sync dengan bukti yang sudah dipilih. Bukti hanya dibuang dari
- * stok lokal kalau server benar-benar menerimanya (2xx).
- */
 async function syncOnce (
   tokens: string[],
   conversationId: string | undefined,
@@ -135,15 +94,12 @@ async function syncOnce (
   const body = JSON.stringify({ tokens, ...(proof ? { proofs: [proof] } : {}) });
 
   if (await ohttpServerAvailable()) {
-    // [docs/44 §44.17] Fail-closed: a failed envelope is an error, never a
-    // retry that sends the same tokens outside OHTTP.
     let result: Awaited<ReturnType<typeof ohttpFetch>>;
     try {
       result = await ohttpFetch('/api/groups/sync', {
         method: 'POST',
         headers: [['content-type', 'application/json']],
         body: new TextEncoder().encode(body),
-        // Sync does not carry an account, so no OHTTP bearer token is requested.
         withToken: false,
       });
     } catch (error) {
@@ -160,9 +116,6 @@ async function syncOnce (
     if (result.status === 403 && conversationId) {
       const text = new TextDecoder().decode(result.body);
       if (text.includes('PP_PROOF_REQUIRED')) {
-        // Stale/empty proof stock: drop it so the caller issues a fresh proof
-        // and retries once (the direct path would answer the same while
-        // `PP_SYNC_REQUIRED=1` is on).
         await dropPrivacyPassTokens(conversationId);
         throw new Error('PP_PROOF_REQUIRED');
       }
@@ -194,9 +147,6 @@ async function syncBatch (
   } catch (error) {
     if (!conversationId || !isProofRequired(error)) throw error;
 
-    // [PP aktif] `PP_SYNC_REQUIRED=1`: stok bukti kosong/kedaluwarsa menjawab
-    // 403. Terbitkan satu bukti secara sinkron lalu ulangi SEKALI — tanpa ini
-    // gate itu mematikan discovery untuk klien yang baru login / perangkat baru.
     await dropPrivacyPassTokens(conversationId);
     const fresh = await ensurePrivacyPassProof(conversationId);
     if (!fresh) throw error;

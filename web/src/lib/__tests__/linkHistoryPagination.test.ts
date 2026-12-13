@@ -1,23 +1,3 @@
-/**
- * [docs/40 §40.13 poin 2] Paginasi "muat pesan lama" SETELAH impor arsip riwayat.
- *
- * Pertanyaan yang dikunci di sini: perangkat baru mulai dari pesan tertua hasil
- * impor, lalu meminta halaman berikutnya ke server dengan `?before=<seq>`. Bila
- * kursor memakai pesan TERBARU (atau `createdAt` yang sudah dikasar ke bucket),
- * halaman berikutnya menduplikasi pesan atau melompati sebagian riwayat.
- *
- * Alur nyata yang direproduksi:
- *   1. perangkat lama → `createHistoryArchive` (kunci acak) → byte,
- *   2. perangkat baru → `importHistoryArchive` → baris `Message` hasil tulis,
- *   3. `olderPageCursor` memilih kursor dari pesan tertua hasil impor,
- *   4. halaman server diambil berulang sampai `hasMore=false`.
- *
- * Halaman server di sini menirukan kontrak `server/src/routes/messages.ts`
- * (filter `seq < before`, `orderBy seq desc`, ambil `take + 1` untuk `hasMore`,
- * `nextCursor` = seq pesan tertua di halaman). Kalau kontrak server berubah,
- * test ini harus ikut berubah — nilainya adalah menjaga invariant klien:
- * **tidak ada duplikat, tidak ada lompatan**.
- */
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../contactStore', () => ({
@@ -68,7 +48,6 @@ const CONV = 'conv-paging';
 const IMPORTED_FROM = 900;
 const IMPORTED_TO = 909;
 
-/** Riwayat perangkat lama: 10 pesan terakhir yang tersimpan di arsip. */
 function historyTables(): HistoryTables {
   const base = Date.parse('2026-10-01T00:00:00.000Z');
   return {
@@ -90,11 +69,6 @@ function historyTables(): HistoryTables {
 
 type Paged = { items: { id: string; seq: number }[]; hasMore: boolean; nextCursor: string | null };
 
-/**
- * Cermin query `GET /api/messages/:conversationId?before=<seq>&limit=<n>`.
- * `all` sudah termasuk baris yang diimpor (server menyimpan riwayat akun yang
- * sama — itu alasan `seq` tetap valid setelah link).
- */
 function takePage(all: { id: string; seq: number }[], before: string | null, limit: number): Paged {
   const beforeSeq = before && /^\d+$/.test(before) ? Number(before) : Number.POSITIVE_INFINITY;
   const descending = all
@@ -127,7 +101,6 @@ async function importBackToVault(): Promise<Message[]> {
       },
     },
   });
-  // Urutan yang dipakai vault & UI (oldest → newest).
   return imported.sort(compareMessagesByOrder);
 }
 
@@ -138,8 +111,6 @@ describe('paginasi setelah impor arsip riwayat', () => {
     expect(local).toHaveLength(IMPORTED_TO - IMPORTED_FROM + 1);
     expect(local[0]!.id).toBe(`msg-${IMPORTED_FROM}`);
     expect(olderPageCursor(local[0])).toBe(String(IMPORTED_FROM));
-    // Regresi yang dijaga: memakai pesan terbaru mengunduh ulang seluruh
-    // halaman impor dan menyisipkan duplikat.
     expect(olderPageCursor(local[local.length - 1])).not.toBe(String(IMPORTED_FROM));
   });
 
@@ -147,7 +118,6 @@ describe('paginasi setelah impor arsip riwayat', () => {
     const local = await importBackToVault();
     const importedIds = new Set(local.map((m) => String(m.id)));
 
-    // Server punya 60 pesan lebih lama (seq 840..899) di bawah riwayat impor.
     const serverRows = Array.from({ length: 60 }, (_, i) => ({
       id: `msg-${840 + i}`,
       seq: 840 + i,
@@ -161,23 +131,19 @@ describe('paginasi setelah impor arsip riwayat', () => {
     while (cursor && pages < 10) {
       const page = takePage(serverRows, cursor, 10);
       for (const item of page.items) {
-        // Tidak ada baris server yang menduplikasi pesan hasil impor.
         expect(importedIds.has(String(item.id))).toBe(false);
         expect(fetchedIds.has(item.id)).toBe(false);
         fetchedIds.add(item.id);
         seen.push(item.seq);
       }
       pages += 1;
-      // `nextCursor` null pada halaman terakhir — itulah kondisi berhenti.
       cursor = page.nextCursor;
       if (!page.hasMore) break;
     }
 
-    // Enam halaman × 10 pesan, berhenti karena server tidak punya stok lagi.
     expect(pages).toBe(6);
     expect(cursor).toBeNull();
 
-    // Tanpa lompatan: gabungan impor + hasil paginasi = 840..909 berurutan.
     const all = [...new Set([...local.map((m) => m.seq!), ...seen])].sort((a, b) => a - b);
     expect(all).toEqual(Array.from({ length: 70 }, (_, i) => 840 + i));
     expect(new Set(seen).size).toBe(seen.length);

@@ -1,12 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/43 §43.11.3] Kanal antar-tab: bentuk payload, penyaringan, dan
- * ketiadaan kanal. Yang dikunci di sini adalah janji privasi (payload hanya id
- * lokal) dan perilaku aman di lingkungan tanpa `BroadcastChannel`.
- */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,7 +37,6 @@ class FakeChannel {
     this.closed = true;
   }
 
-  /** Simulasi pesan dari tab lain. */
   emit(data: unknown): void {
     for (const listener of this.listeners) listener({ data } as MessageEvent);
   }

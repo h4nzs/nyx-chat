@@ -1,17 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * QR device-linking: bentuk URL/token yang diterima.
- *
- * Yang dikunci:
- *   1. QR yang dibuat perangkat lama dan yang dibaca perangkat baru memakai
- *      parameter yang SAMA (`t`) — kalau salah, tautan hanya "tidak sah".
- *   2. Perangkat baru menerima URL penuh (hasil scan) MAUPUN token mentah
- *      (input manual), tanpa membuang karakter penting.
- *   3. Input kosong/sampah tidak pernah menghasilkan token palsu.
- */
 
 import { describe, expect, it } from 'vitest';
 
@@ -43,7 +31,6 @@ describe('buildDeviceLinkUrl', () => {
     expect(buildDeviceLinkUrl('https://nyx.example', TOKEN, SECRET, SIGNER_PIN)).toBe(
       `https://nyx.example/link?${LINK_TOKEN_QUERY_PARAM}=${TOKEN}#${LINK_SECRET_HASH_PARAM}=${SECRET}&${LINK_SIGNER_PIN_HASH_PARAM}=${SIGNER_PIN}`,
     );
-    // Tanpa kunci V2 (tidak bisa menandatangani arsip) URL tetap sah.
     expect(buildDeviceLinkUrl('https://nyx.example', TOKEN, SECRET)).not.toContain('&k=');
   });
 
@@ -80,7 +67,6 @@ describe('parseDeviceLinkSecret', () => {
     expect(parseDeviceLinkSecret(`#s=${'!'.repeat(43)}`)).toBeNull();
     expect(parseDeviceLinkSecret('')).toBeNull();
     expect(parseDeviceLinkSecret(null)).toBeNull();
-    // Token (64 hex) bukan rahasia; input mentah tanpa kunci `s=` ditolak.
     expect(parseDeviceLinkSecret(TOKEN)).toBeNull();
   });
 });

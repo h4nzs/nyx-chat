@@ -1,23 +1,6 @@
-/**
- * [docs/40] Arsip riwayat perangkat hasil link.
- *
- * Yang dikunci di sini:
- *   1. Arsip membawa objek DOMAIN (kontak + percakapan hasil pembaca yang
- *      mendekripsi), bukan baris Dexie — itulah yang membuat riwayat bisa
- *      dibaca identitas baru.
- *   2. Setiap chunk membawa penanda `k: 'history'` sehingga arsip ini TIDAK
- *      mungkin direstore sebagai `.nyxbak` (dan sebaliknya).
- *   3. Impor menulis lewat penulis yang disuntik (produksi: penulis domain yang
- *      menyegel ulang dengan kunci identitas baru).
- *
- * Database & transport di-stub; kripto arsip NYATA (libsodium + AEAD + frame)
- * supaya yang diuji adalah byte sungguhan, bukan tiruan.
- */
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import type { ContactRecord, Conversation } from '@nyx/shared';
 
-// [SEC 2026-12-03] `sendHistoryArchive` menandatangani manifest dengan kunci
-// identitas ML-DSA perangkat lama. Tes memakai keypair deterministik nyata.
 vi.mock('@store/auth', async () => {
   const { mlDsaKeygen } = await import('@nyx/shared');
   const keypair = mlDsaKeygen(new Uint8Array(32).fill(7));
@@ -42,9 +25,6 @@ vi.mock('../contactStore', () => ({
   pushContactBundle: vi.fn(),
 }));
 
-// [docs/40 §40.7] Pesan dibaca lewat `decodeMessageRecord` (yang diuji terpisah
-// di `linkHistoryMessages.test.ts`); di sini mock-nya hanya perlu bentuk
-// `Message` yang sah, termasuk `seq` yang harus bertahan.
 const HISTORY_MESSAGES = Array.from({ length: 5 }, (_, i) => ({
   id: `msg-${i}`,
   conversationId: 'conv-a',
@@ -56,8 +36,6 @@ const HISTORY_MESSAGES = Array.from({ length: 5 }, (_, i) => ({
   seq: 100 + i,
 }));
 
-// [docs/40 §40.7] Cache partisipan grup ikut (id saja, bukan rahasia): tanpa
-// ini grup hasil impor tampil tanpa anggota sampai server mengirim ulang.
 vi.mock('../keychainDb', () => ({
   listCachedGroupParticipants: async () => [
     { conversationId: 'conv-g', userIds: ['peer-a', 'peer-b'] },
@@ -83,8 +61,6 @@ vi.mock('../shadowVaultDb', () => ({
   },
 }));
 
-// Transport tidak dipakai di tes ini; `digestArchive` dibuat nyata agar ukuran
-// hash yang diuji sama dengan produksi.
 vi.mock('../linkHistoryClient', async () => {
   const mod = await import('libsodium-wrappers');
   const sodium = (mod as unknown as { default?: typeof mod }).default ?? mod;
@@ -93,7 +69,6 @@ vi.mock('../linkHistoryClient', async () => {
     digestArchive: async (bytes: Uint8Array) =>
       sodium.to_hex(sodium.crypto_generichash(32, bytes)),
     generateArchiveKey: async () => sodium.randombytes_buf(32),
-    // [docs/40 §40.7 langkah 8] Kuota dibaca sebelum unggah; default "cukup".
     getHistoryLimits: vi.fn(async () => ({ maxBytes: 500 * 1024 * 1024, verified: true, available: true })),
     markHistoryReady: vi.fn(),
     presignHistoryUpload: vi.fn(),
@@ -247,7 +222,6 @@ describe('arsip riwayat: impor', () => {
       conversationId: 'conv-g',
       userIds: ['peer-a', 'peer-b'],
     });
-    // `seq` ikut supaya kursor paginasi server tetap presisi.
     expect(written.messages.map((m) => m.seq)).toEqual([100, 101, 102, 103, 104]);
   });
 
@@ -299,9 +273,6 @@ describe('arsip riwayat: impor', () => {
     );
   });
 
-  // [docs/40 §40.8] Impor memvalidasi SEMUA frame sebelum menulis apa pun.
-  // Kasus nyata: frame pesan valid di depan, frame terakhir bermarker salah —
-  // versi lama sudah menulis pesan per batch sebelum sampai ke frame itu.
   it('tidak menulis apa pun bila frame terakhir bermarker salah', async () => {
     const { crypto, codec } = await adapters();
     const sodium = await getSodium();
@@ -344,7 +315,6 @@ describe('arsip riwayat: impor', () => {
         crypto,
         codec,
         writers: { messages: writeMessages, contacts: writeContacts },
-        // batch 1 = frame pesan akan langsung ditulis kalau validasi tidak di depan.
         batchSize: 1,
       })
     ).rejects.toThrow(/HISTORY_MARKER_MISSING/);
@@ -373,13 +343,11 @@ describe('arsip riwayat: impor', () => {
   });
 });
 
-/** Kunci X-Wing uji deterministik (base64url tanpa padding). */
 const TEST_PQ_KEY = Buffer.from(new Uint8Array(1216).fill(7)).toString('base64')
   .replace(/\+/g, '-')
   .replace(/\//g, '_')
   .replace(/=+$/, '');
 
-/** [SEC 2026-12-03] Rahasia QR + transkrip uji untuk verifikasi tag arsip. */
 const LINK_SECRET = 'A'.repeat(43);
 const transcriptFor = (pqPublicKey: string): DeviceLinkTranscript => ({
   token: 'a'.repeat(64),
@@ -389,7 +357,6 @@ const transcriptFor = (pqPublicKey: string): DeviceLinkTranscript => ({
 const tagFor = (pqPublicKey: string) => computeLinkTag(LINK_SECRET, transcriptFor(pqPublicKey));
 
 describe('arsip riwayat: kuota', () => {
-  // Call-count dari kasus di atas tidak boleh bocor ke asersi "tidak dipanggil".
   beforeEach(() => {
     vi.mocked(abortHistoryUpload).mockClear();
     vi.mocked(presignHistoryUpload).mockClear();
@@ -409,16 +376,11 @@ describe('arsip riwayat: kuota', () => {
       })
     ).rejects.toThrow(/^HISTORY_TOO_LARGE:/);
 
-    // Intent dibersihkan supaya perangkat baru tidak menunggu 60 detik, dan
-    // tidak ada byte yang dikirim ke R2.
     expect(abortHistoryUpload).toHaveBeenCalledWith('device-quota');
     expect(presignHistoryUpload).not.toHaveBeenCalled();
     expect(uploadHistoryArchive).not.toHaveBeenCalled();
   });
 
-  // [SEC 2026-10-30] Autentikasi kunci perangkat baru: kode SAS yang
-  // dikonfirmasi pengguna harus sama dengan kunci yang akan dipakai menyegel
-  // `K`. Server yang menukar kunci = kode berbeda = tidak ada presign/ready.
   it('menolak menyegel ke kunci yang berbeda dari kode yang dikonfirmasi', async () => {
     const genuineKey = TEST_PQ_KEY;
     const swappedKey = Buffer.from(new Uint8Array(1216).fill(9)).toString('base64')
@@ -432,8 +394,6 @@ describe('arsip riwayat: kuota', () => {
         deviceId: 'device-swap',
         pqPublicKeyB64: swappedKey,
         linkSecret: LINK_SECRET,
-        // Transkrip masih menyebut kunci asli; kunci yang akan dipakai disegel
-        // sudah ditukar → tag tidak mengikatnya lagi.
         transcript: transcriptFor(genuineKey),
         linkTag,
       })
@@ -441,7 +401,6 @@ describe('arsip riwayat: kuota', () => {
 
     expect(presignHistoryUpload).not.toHaveBeenCalled();
     expect(uploadHistoryArchive).not.toHaveBeenCalled();
-    // Tidak ada intent yang perlu dibatalkan: gagal sebelum menyentuh server.
     expect(abortHistoryUpload).not.toHaveBeenCalled();
   });
 

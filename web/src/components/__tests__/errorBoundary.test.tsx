@@ -1,11 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * ErrorBoundary adalah satu-satunya jaring terakhir saat render React gagal.
- * Tanpa tes, regresi pada boundary berarti halaman putih, bukan layar pemulihan.
- */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import i18n from '../../i18n';

@@ -1,9 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-// Unit test INVARIANT 2: idempotent receive — replay distribusi era sama
-// TIDAK boleh dianggap era baru (bug rewind 2026-10-02). Pola acuan:
-// libsignal process_sender_key_distribution_message (sender_keys.rs).
 
 import { describe, it, expect } from 'vitest';
 import { isSameEraDistribution, isArchivedEraReplay, pickChainState } from '../groupEra';
@@ -18,9 +14,7 @@ describe('isSameEraDistribution', () => {
   });
 
   it('BUG 2026-10-02: replay envelope (initialCK, N=0) pada state yang sudah maju TIDAK dianggap era baru', () => {
-    // State penerima sudah maju: CK posisi terkini, N=5, anchor era A.
     const state = { CK: ERA_A_CURRENT, N: 5, eraCK: ERA_A_INITIAL };
-    // Envelope fulfillment tersisten di server → diproses ulang tiap reload.
     expect(isSameEraDistribution(state, ERA_A_INITIAL, 0)).toBe(true);
   });
 

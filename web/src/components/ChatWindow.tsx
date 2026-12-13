@@ -30,7 +30,6 @@ import MessageRequestBanner from './MessageRequestBanner';
 import { useUserProfile } from '@hooks/useUserProfile';
 import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar';
 import { useEdgeSwipe } from '@hooks/useEdgeSwipe';
-// [docs/28 Tier 1.5 / D14] presence lazy (langganan per-kontak).
 import { usePresenceChannel } from '@hooks/usePresenceChannel';
 import { sendConversationTyping } from '@lib/presenceChannel';
 import { useSettingsStore } from '@store/settings';
@@ -38,7 +37,6 @@ import { getParticipantUserId } from '@nyx/shared';
 import type { MinimalProfile } from '@store/callStore';
 import { asConversationId } from '@nyx/shared';
 
-// ✅ 1. DYNAMIC IMPORTS: Komponen berat tidak perlu didownload di awal
 const SearchMessages = lazy(() => import('./SearchMessages'));
 const Lightbox = lazy(() => import('./Lightbox'));
 const GroupInfoPanel = lazy(() => import('./GroupInfoPanel'));
@@ -58,14 +56,6 @@ const KeyRotationBanner = () => {
   );
 };
 
-/**
- * [audit F-09] Indikator "kunci belum dibuktikan log".
- *
- * Pemeriksaan Key Transparency bisa gagal (log mati/tak terjangkau, WASM menolak,
- * atau username peer belum bisa diturunkan). Dulu kegagalan itu = tanpa jejak,
- * sehingga user mengira kunci sudah dibuktikan padahal belum. Banner ini TIDAK
- * memblokir kirim — hanya jujur soal statusnya (TOFU apa adanya).
- */
 const KtUnavailableBanner = () => {
   const { t } = useTranslation(['chat']);
   return (
@@ -81,8 +71,6 @@ const KtUnavailableBanner = () => {
   );
 };
 
-// [docs/29 §7.2] Hard gate identitas: perubahan kunci peer yang belum diterima
-// user memblokir pengiriman sampai user memverifikasi safety number baru.
 const IdentityChangeBanner = ({
   peerId,
   source,
@@ -91,9 +79,6 @@ const IdentityChangeBanner = ({
   source?: 'tofu' | 'kt';
 }) => {
   const { t } = useTranslation(['chat']);
-  // [docs/34 §34.6 poin 1] `kt` = kunci bertentangan dengan log publik
-  // (Key Transparency), bukan sekadar rotasi kunci biasa — copy-nya dibedakan
-  // supaya user tahu bukti mana yang menolak kunci itu.
   const fromLog = source === 'kt';
   return (
     <div className="bg-red-500/10 border-y border-red-500/20 px-4 py-3 text-red-600 dark:text-red-400">
@@ -148,22 +133,17 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
   
   const cloakClass = privacyCloak ? "blur-[6px] opacity-70 group-hover:blur-none group-hover:opacity-100 group-active:blur-none group-active:opacity-100 transition-all duration-300 select-none" : "";
 
-  // [UI AUDIT 2026-10-05] getParticipantUserId (dulu p.id buta — 1:1 aman, tapi
-  // konsisten dengan sisa codebase).
   const peerUser = !conversation.isGroup ? conversation.participants?.find((p) => getParticipantUserId(p) !== meId) : null;
   const peerProfile = useUserProfile(peerUser as { id: string; encryptedProfile?: string | null });
   const title = conversation.isGroup 
     ? (conversation.decryptedMetadata?.title || t('common:defaults.group_unknown', 'Unknown Group'))
     : peerProfile.name;
-  // [PRIVACY 2026-12-01] Avatar grup berupa ciphertext + kunci di metadata;
-  // dekripsi ke object URL sebelum dipakai <img>.
   const groupAvatarUrl = useDecryptedAvatar(
     conversation.isGroup ? conversation.decryptedMetadata?.avatarUrl : undefined,
     conversation.isGroup ? conversation.decryptedMetadata?.avatarKey : undefined,
     conversation.isGroup ? conversation.decryptedMetadata?.avatarType : undefined,
   );
   const avatarUrl = conversation.isGroup ? groupAvatarUrl : peerProfile.avatarUrl;
-  // Presence/typing are scoped to this conversation's membership token.
   usePresenceChannel(conversation.id);
 
   const isOnline = peerUser ? onlineUsers.has(peerUser.id) : false;
@@ -216,7 +196,6 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
       relative
     ">
       <div className="flex items-center gap-4">
-        {/* Mobile Back Button */}
         <button 
           onClick={onMenuClick} 
           aria-label={t('common:actions.menu', 'Menu')} 
@@ -232,7 +211,6 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
           <FiArrowLeft size={20} />
         </button>
 
-        {/* Identity Plate */}
         <button
           type="button"
           onClick={handleHeaderClick}
@@ -269,7 +247,6 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
         </button>
       </div>
 
-      {/* Action Module */}
       <div className="flex items-center gap-2 md:gap-3">
         {isBurner && (
           <button
@@ -300,7 +277,6 @@ const ChatHeader = ({ conversation, onBack, onInfoToggle, onMenuClick }: { conve
           </>
         )}
         
-        {/* ✅ SUSPENSE: Jaring pengaman saat fitur Search dimuat */}
         <Suspense fallback={<div className="w-9 h-9"></div>}>
             <SearchMessages conversationId={conversation.id} />
         </Suspense>
@@ -359,10 +335,7 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
   const handleStopRecording = useMessageInputStore(state => state.handleStopRecording);
   
   const typingIndicators = usePresenceStore(state => state.typingIndicators);
-  // [docs/29 §7.2] Perubahan kunci identitas peer yang belum diterima user:
-  // banner + hard gate kirim (composer dinonaktifkan; lihat MessageInput).
   const identityAlert = useVerificationStore(s => s.identityAlerts[id]);
-  // [audit F-09] Peer ini pernah gagal diperiksa di log KT (informasi, bukan gate).
   const ktUnavailable = useVerificationStore(s => s.identityKtUnavailable[id]);
   const gatePeerId = conversation && !conversation.isGroup
     ? conversation.participants?.find(p => getParticipantUserId(p) !== meId)
@@ -384,49 +357,33 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
 
   useEffect(() => {
     if (id) {
-        // Muat riwayat dan sinkronisasi pesan tertunda DARI SERVER
         loadMessagesForConversation(id);
     }
-    // Bersihkan mode seleksi setiap kali pindah ruang chat
     clearMessageSelection();
   }, [id, loadMessagesForConversation, clearMessageSelection]);
 
 
-  // 2. MARK AS READ: Hanya ACK pesan yang benar-benar terlihat di viewport
-  // Menggunakan IntersectionObserver dari MessageItem.tsx yang sudah ada
-  // untuk menghindari ACK pesan off-screen
   const visibleMessageIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!id || !messages || !meId) return;
 
     const markUnreadAsRead = async () => {
-         // Beri sedikit jeda agar pesan selesai di-render ke DOM (Virtuoso)
          await new Promise(r => setTimeout(r, 300));
 
          const socket = transportClient;
          if (!socket?.connected) return;
 
-         // [T3a] Pseudonym saya untuk grup metadata v2 — dipakai untuk (a)
-         // mendeteksi pesan sendiri (senderId = pseudonym, bukan meId) dan (b)
-         // cek own-read (receipt sendiri tersimpan dengan pseudonym).
          const myPseudonym = await getMyPseudonym(id);
-         // Hanya ACK pesan yang terlihat di viewport DAN belum READ
          const visibleMessageIds = visibleMessageIdsRef.current;
          const isMine = (senderId: string) =>
              senderId === meId || (myPseudonym !== undefined && senderId === myPseudonym);
-         // [docs/44 A + §44.13 item 3] Aggregate receipt: `receipt: 'READ'` on a
-         // message I received means my own READ batch already covered it.
          const unreadVisible = messages.filter(m =>
              !isMine(m.senderId) &&
              visibleMessageIds.has(m.id) &&
              m.receipt !== 'READ'
          );
 
-         // [docs/44 A] READ is one sealed receipt batch per (sender, session).
-         // The batch carries only message IDs and status inside the ciphertext;
-         // the server stores it opaque. A failed batch is logged and dropped,
-         // never retried in a loop.
          const msgsToAck = unreadVisible.slice(-20);
          if (msgsToAck.length === 0) return;
          const { sendDeliveryReceipts } = await import('@lib/deliveryReceipts');
@@ -442,7 +399,6 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
     markUnreadAsRead();
   }, [id, meId, messages.length]);
 
-  // Expose visibility tracking ref untuk MessageItem
   const trackMessageVisibility = useCallback((messageId: string, visible: boolean) => {
     if (visible) {
       visibleMessageIdsRef.current.add(messageId);
@@ -500,7 +456,6 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
     };
 
     handleJump();
-  // ✅ 2. FIX DEPENDENCY: Hapus `messages` agar tidak re-render saat pesan baru masuk
   }, [highlightedMessageId, loadMessageContext, setHighlightedMessageId]);
 
   const typingUsersInThisConvo = typingIndicators.filter(i => i.conversationId === id && i.id !== meId && i.isTyping);
@@ -539,15 +494,11 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
   const participants = useMemo(() => conversation?.participants || [], [conversation?.participants]);
   const isGroup = conversation?.isGroup || false;
 
-  // ✅ 3. FIX RE-RENDER MASSAL: itemContent STABIL — tidak lagi bergantung pada `messages`.
-  // Daftar pesan dibaca dari ref "latest value" sehingga callback tidak pernah berubah
-  // identitasnya saat pesan baru masuk. Baris Virtuoso hanya re-render bila data itemnya
-  // berubah (computeItemKey + memo(MessageItem)).
   const messagesRef = useRef<Message[]>([]);
-  messagesRef.current = messages; // Latest-value ref (synchronous — mencegah bubble-shape flicker 1 frame)
+  // Latest-value ref keeps itemContent stable; otherwise every new message re-renders the list.
+  messagesRef.current = messages;
 
   const itemContent = useCallback((index: number, message: Message) => {
-      // Cek pesan sebelum dan sesudahnya untuk menentukan bentuk gelembung chat
       const currentMessages = messagesRef.current;
       const prevMessage = currentMessages[index - 1];
       const nextMessage = currentMessages[index + 1];
@@ -563,8 +514,8 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
             participants={participants}
             isHighlighted={message.id === highlightedMessageId}
             onImageClick={handleImageClick}
-            isFirstInSequence={isFirstInSequence} // 👈 Props ini wajib ada
-            isLastInSequence={isLastInSequence}   // 👈 Props ini wajib ada
+            isFirstInSequence={isFirstInSequence}
+            isLastInSequence={isLastInSequence}
             onVisibilityChange={trackMessageVisibility}
           />
         </div>
@@ -655,7 +606,6 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                 </div>
               )}
 
-              {/* Main Display Screen */}
               <div className="flex-1 min-h-0 relative z-0 shadow-neu-pressed dark:shadow-neu-pressed-dark mx-2 md:mx-4 my-2 rounded-2xl bg-bg-main overflow-hidden">
                 <div className="h-full px-4 md:px-6 pt-6 pb-2">
                   <Virtuoso
@@ -667,12 +617,11 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                     itemContent={itemContent}
                     followOutput="auto"
                     atBottomStateChange={(bottom) => setIsAtBottom(bottom)}
-                    increaseViewportBy={200} // 🔥 Optimasi scroll cepat
-                    computeItemKey={(index, item) => item.tempId ? `virtuoso-t-${item.tempId}` : `virtuoso-r-${item.id}`} // 🔥 Ini menghilangkan kedip/glitch dari framework list
+                    increaseViewportBy={200}
+                    computeItemKey={(index, item) => item.tempId ? `virtuoso-t-${item.tempId}` : `virtuoso-r-${item.id}`}
                   />
                 </div>
 
-                {/* Typing Indicator Overlay */}
                 <AnimatePresence>
                   {typingUsersInThisConvo.length > 0 && (
                     <motion.div 
@@ -698,7 +647,6 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                   )}
                 </AnimatePresence>
                 
-                {/* Scroll to Bottom Button */}
                 <AnimatePresence>
                   {!isAtBottom && (
                     <motion.button
@@ -730,7 +678,6 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                 />
               )}
 
-              {/* ✅ SUSPENSE: Jaring pengaman saat Lightbox atau Info Grup dipanggil */}
               <Suspense fallback={null}>
                 {lightboxMessage && <Lightbox message={lightboxMessage} onClose={() => setLightboxMessage(null)} />}
                 {isGroupInfoOpen && <GroupInfoPanel conversationId={asConversationId(id)} onClose={() => setIsGroupInfoOpen(false)} />}

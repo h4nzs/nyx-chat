@@ -1,36 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/34 §34.6 poin 2] Loop monitor Key Transparency di klien.
- *
- * Verifier (`web/src/lib/keyTransparencyV2.ts`, ABI 2 — satu-satunya yang
- * dipakai sejak `docs/38`) sudah bisa memverifikasi bukti,
- * dan op `monitor_build` (op 6 WASM) sudah bisa merakit `MonitorRequest` dari
- * state yang dimiliki klien. Yang belum ada — dan yang modul ini isi — adalah
- * **tempat menyimpan state itu** dan **satu langkah monitor** yang bisa
- * dijadwalkan:
- *
- *   1. `saveKtState` / `loadKtStates` — tree head + monitoring data per search
- *      key, disimpan di tabel `ktMonitoring` (NyxUnifiedDB) dengan nilai
- *      ter-seal `ENC1:` (masterSeed). Tree head mengungkap kontak mana yang
- *      dimonitor, jadi tidak boleh plaintext.
- *   2. `planKtMonitor` — pilih baris yang siap dimonitor (punya monitoring data
- *      + anchor distinguished) dan tentukan tree head terakhir.
- *   3. `runKtMonitorOnce` — rakit permintaan, ambil bukti, verifikasi, lalu
- *      simpan state baru. **State hanya ditulis setelah verifikasi berhasil**,
- *      jadi kegagalan jaringan/bukti palsu tidak merusak state (fail-closed).
- *
- * Kenapa ini penting (bukan nice-to-have): `docs/34` §34.5 menunjukkan bahwa
- * tanpa anchor yang tersimpan, perubahan `search`/tree head **tidak terdeteksi**
- * — keamanan KT bergantung pada loop ini.
- *
- * Loop ini sudah dipasang di produksi: `App.tsx` memanggil
- * `startKtMonitorLoop` setelah 30 detik lalu setiap 6 jam (`docs/34` §34.6
- * poin 2). Notifikasi ke user saat `keyVersion` berubah tetap diserahkan ke
- * pemanggil (`KtMonitorOutcome.changed`) supaya modul ini bebas UI/toast.
- */
 
 import type { KtMonitoringRecord } from './storage/types';
 import { decryptValueAtRest, deriveKtSearchIndexKey, encryptValueAtRest } from './keychainDb';
@@ -48,14 +17,12 @@ import type {
   KtStoredTreeHead,
 } from './keyTransparencyV2';
 
-/** State per search key yang dihidupkan kembali dari penyimpanan. */
 export interface KtStoredState {
   searchKey: Uint8Array;
   treeHead?: KtStoredTreeHead;
   monitoringData?: KtMonitoringData;
   distinguishedTreeHead?: KtStoredTreeHead;
   keyVersion?: number;
-  /** Ukuran pohon saat bukti terakhir diterima (dipakai sebagai `last`). */
   treeSize?: number;
 }
 
@@ -69,11 +36,8 @@ export interface KtStateUpdate {
 }
 
 export interface KtMonitorPlan {
-  /** Anchor distinguished (wajib) — konsistensi diverifikasi terhadap ini. */
   distinguishedTreeHead: KtStoredTreeHead;
-  /** Tree head terakhir yang dipercaya (menyalakan bukti konsistensi). */
   lastTreeHead?: KtStoredTreeHead;
-  /** Baris yang benar-benar ikut dimonitor (punya monitoring data). */
   states: KtStoredState[];
 }
 
@@ -84,15 +48,9 @@ export interface KtMonitorChange {
 }
 
 export interface KtMonitorOutcome {
-  /** Jumlah kunci yang ikut dalam satu langkah monitor. */
   checked: number;
-  /** Kunci yang `keyVersion`-nya berubah (kandidat notifikasi ke user). */
   changed: KtMonitorChange[];
 }
-
-// ---------------------------------------------------------------------------
-// Kodek (tanpa Buffer — modul ini ikut ke bundel browser)
-// ---------------------------------------------------------------------------
 
 export const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -112,14 +70,8 @@ const base64UrlToBytes = (value: string): Uint8Array => {
   return out;
 };
 
-/** Kunci baris = hex search key mentah; hanya untuk pencocokan di memori. */
 export const ktSearchKeyHex = (searchKey: Uint8Array): string => bytesToHex(searchKey);
 
-/**
- * [audit N7-02] Primary key baris = HMAC(masterSeed, searchKey), bukan search
- * key mentah. Deterministik (lookup O(1)), tetapi tidak bisa dipakai untuk
- * mengenumerasi kontak dari dump IndexedDB tanpa vault yang terbuka.
- */
 export async function ktSearchKeyRowId(searchKey: Uint8Array): Promise<string> {
   const key = await deriveKtSearchIndexKey();
   const sodium = await import('@lib/sodiumInitializer').then((m) => m.getSodium());
@@ -141,10 +93,6 @@ async function openBytes(sealed: string | null | undefined): Promise<Uint8Array 
     return undefined;
   }
 }
-
-// ---------------------------------------------------------------------------
-// Backend penyimpanan (Dexie saat flag mati, KvStore SQLite saat aktif)
-// ---------------------------------------------------------------------------
 
 interface KtMonitoringBackend {
   get(id: string): Promise<KtMonitoringRecord | undefined>;
@@ -170,25 +118,13 @@ async function getKtMonitoringBackend(): Promise<KtMonitoringBackend> {
   return sqliteKtMonitoring(await openKtSqliteKv());
 }
 
-/** Baris mentah untuk panel privasi (nilai tetap ter-seal). */
 export async function listKtMonitoringRows(): Promise<KtMonitoringRecord[]> {
   return (await getKtMonitoringBackend()).all();
 }
 
-// ---------------------------------------------------------------------------
-// Simpan / muat
-// ---------------------------------------------------------------------------
-
-/**
- * Simpan (atau perbarui) state satu search key. Field yang tidak dikirim
- * mempertahankan nilai lama — panggilan verifikasi search tidak perlu mengirim
- * ulang tree head distinguished.
- */
 export async function saveKtState(update: KtStateUpdate): Promise<void> {
   const searchKeyHex = await ktSearchKeyRowId(update.searchKey);
   const legacyKeyHex = ktSearchKeyHex(update.searchKey);
-  // Baris lama memakai search key mentah sebagai PK; ambil isinya sekali agar
-  // pembaruan parsial tidak menghapus bukti yang sudah ada saat migrasi.
   const backend = await getKtMonitoringBackend();
   const legacyRow =
     legacyKeyHex === searchKeyHex ? undefined : await backend.get(legacyKeyHex);
@@ -216,7 +152,6 @@ export async function saveKtState(update: KtStateUpdate): Promise<void> {
   if (legacyRow) await backend.delete(legacyKeyHex);
 }
 
-/** Baca semua state; nilai yang tidak bisa dibuka (vault terkunci) dilewati. */
 export async function loadKtStates(): Promise<KtStoredState[]> {
   const backend = await getKtMonitoringBackend();
   const records = await backend.all();
@@ -226,12 +161,8 @@ export async function loadKtStates(): Promise<KtStoredState[]> {
 
     if (record.searchKey) {
       searchKey = await openBytes(record.searchKey);
-      // Baris baru: tanpa vault terbuka search key tidak bisa dipulihkan —
-      // jangan menebak dari PK (itu HMAC, bukan search key).
       if (!searchKey) continue;
     } else {
-      // [audit N7-02] Baris legacy: PK masih search key mentah. Baca sekali,
-      // lalu pindahkan ke PK HMAC + search key ter-seal bila vault tersedia.
       try {
         searchKey = hexToBytes(record.searchKeyHex);
       } catch {
@@ -253,7 +184,6 @@ export async function loadKtStates(): Promise<KtStoredState[]> {
           }
         }
       } catch {
-        // Vault terkunci: biarkan baris legacy apa adanya sampai unlock.
       }
     }
 
@@ -282,11 +212,6 @@ export function hexToBytes(hex: string): Uint8Array {
   return out;
 }
 
-/**
- * Pilih baris yang layak dimonitor. Anchor diambil dari baris pertama yang
- * punya distinguished tree head; tree head "terakhir" diambil dari baris mana
- * pun yang sudah punya (semuanya berasal dari verifikasi search yang sama).
- */
 export function planKtMonitor(states: KtStoredState[]): KtMonitorPlan | null {
   const ready = states.filter((state) => state.monitoringData && state.distinguishedTreeHead);
   if (ready.length === 0) return null;
@@ -297,18 +222,10 @@ export function planKtMonitor(states: KtStoredState[]): KtMonitorPlan | null {
   return { distinguishedTreeHead: anchor, lastTreeHead, states: ready };
 }
 
-/**
- * Satu langkah monitor: rakit permintaan, ambil bukti, verifikasi, simpan.
- *
- * Fail-closed: bila `fetchMonitor` atau `verifyMonitor` gagal, tidak ada yang
- * ditulis dan error diteruskan ke pemanggil (yang memutuskan cara menampilkannya).
- */
 export async function runKtMonitorOnce(deps: {
   verifier: KeyTransparencyVerifier;
   config: KtConfig;
-  /** Pengambil bukti (mis. `POST /api/keys/kt/monitor` → byte respons). */
   fetchMonitor: (request: Uint8Array) => Promise<Uint8Array>;
-  /** State yang dimuat; default `loadKtStates()` (disuntik di test). */
   states?: KtStoredState[];
   now?: Date | number;
 }): Promise<KtMonitorOutcome> {
@@ -342,7 +259,6 @@ export async function runKtMonitorOnce(deps: {
     const updated = result.monitoringData.get(key);
     if (!updated) continue;
 
-    // Versi terbesar dari monitoring data baru — dasar deteksi rotasi kunci.
     const version = deps.verifier.monitorStep(updated).greatestVersion;
     if (state.keyVersion !== undefined && version > state.keyVersion) {
       changed.push({ searchKey: state.searchKey, previousVersion: state.keyVersion, newVersion: version });
@@ -359,51 +275,24 @@ export async function runKtMonitorOnce(deps: {
   return { checked: plan.states.length, changed };
 }
 
-/** Hapus semua state monitoring (logout/wipe). */
 export async function clearKtStates(): Promise<void> {
   await (await getKtMonitoringBackend()).clear();
 }
 
-// ---------------------------------------------------------------------------
-// Penjadwal (loop monitor)
-// ---------------------------------------------------------------------------
-
-/**
- * Jeda antar langkah monitor. `docs/34` §34.5 menunjukkan keamanan KT bergantung
- * pada loop ini (tanpa langkah monitor, perubahan tree head/search tidak
- * terdeteksi), dan `docs/32` menetapkan bahwa entri log bisa berubah kapan saja
- * — Tree head adalah satu-satunya cara membuktikan "server yang sama" dari waktu
- * ke waktu. Enam jam adalah kompromi: cukup rapat untuk menangkap rotasi kunci
- * pada sesi kerja normal, cukup jarang untuk tidak memanggil layanan KT terus
- * menerus dari klien yang tidak aktif.
- */
 export const KT_MONITOR_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-/** Jeda langkah PERTAMA setelah app siap (beri ruang untuk unlock & sync). */
 export const KT_MONITOR_INITIAL_DELAY_MS = 30 * 1000;
 
 export interface KtMonitorLoopOptions {
-  /** Satu langkah monitor (biasanya `monitorKeyTransparency()` dari `ktBundleProof`). */
   run: () => Promise<KtMonitorOutcome>;
-  /** Perubahan `keyVersion` yang terlihat (kandidat notifikasi). */
   onChanged?: (changes: KtMonitorChange[]) => void;
-  /** Kegagalan satu langkah: loop TIDAK berhenti. */
   onError?: (error: unknown) => void;
   intervalMs?: number;
   initialDelayMs?: number;
-  /** Hook test: pemasang timer. */
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimer?: (handle: ReturnType<typeof setTimeout>) => void;
 }
 
-/**
- * Jalankan loop monitor. Mengembalikan fungsi `stop()`.
- *
- * Sifat yang dijaga: satu langkah pada satu waktu (timer yang menyala saat
- * langkah sebelumnya belum selesai hanya dilewati — bukan menumpuk), kegagalan
- * tidak mematikan loop, dan `stop()` selalu aman dipanggil ganda (unmount ganda
- * di React StrictMode).
- */
 export function startKtMonitorLoop(options: KtMonitorLoopOptions): () => void {
   const intervalMs = options.intervalMs ?? KT_MONITOR_INTERVAL_MS;
   const initialDelayMs = options.initialDelayMs ?? KT_MONITOR_INITIAL_DELAY_MS;
@@ -425,7 +314,6 @@ export function startKtMonitorLoop(options: KtMonitorLoopOptions): () => void {
   const tick = async () => {
     if (stopped) return;
     if (running) {
-      // Langkah sebelumnya masih berjalan (jaringan lambat) → jangan menumpuk.
       schedule(intervalMs);
       return;
     }
@@ -434,7 +322,6 @@ export function startKtMonitorLoop(options: KtMonitorLoopOptions): () => void {
       const outcome = await options.run();
       if (!stopped && outcome.changed.length > 0) options.onChanged?.(outcome.changed);
     } catch (error) {
-      // Fail-open: KT tidak tersedia bukan alasan menghentikan loop.
       options.onError?.(error);
     } finally {
       running = false;

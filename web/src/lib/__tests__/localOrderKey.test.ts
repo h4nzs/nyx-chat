@@ -1,13 +1,5 @@
-/**
- * [docs/30 WS-F] Unit test skema urutan terenkripsi lokal.
- *
- * Crypto at-rest di-stub (pola repo: tidak butuh masterSeed/Postgres/Redis) —
- * yang diuji adalah logika murni: bucket plaintext, rantai fallback saat
- * membaca, dan pemangkasan halaman pada batas bucket.
- */
 import { describe, it, expect, vi } from 'vitest';
 
-// Stub lapis at-rest: envelope `ENC1:` + base64 angka (mirror bentuk nyata).
 vi.mock('../localAtRest', () => ({
   LOCAL_TIME_BUCKET_MS: 15 * 60 * 1000,
   sealLocalNumber: vi.fn(async (value: number | null | undefined) =>
@@ -20,7 +12,6 @@ vi.mock('../localAtRest', () => ({
     if (typeof raw !== 'string' || raw.length === 0) return null;
     if (!raw.startsWith('ENC1:')) return null;
     const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8');
-    // Dekripsi gagal/kosong → null (mirror `openLocalNumber` nyata, bukan 0).
     if (payload.length === 0) return null;
     const parsed = Number(payload);
     return Number.isFinite(parsed) ? parsed : null;
@@ -42,7 +33,6 @@ import {
 
 const MIN = 60 * 1000;
 const BUCKET = LOCAL_TIME_BUCKET_MS;
-/** Awal sebuah bucket, supaya aritmetika test eksplisit. */
 const B0 = Math.floor(Date.now() / BUCKET) * BUCKET - 10 * BUCKET;
 
 describe('orderBucketOf', () => {
@@ -51,7 +41,6 @@ describe('orderBucketOf', () => {
     expect(orderBucketOf(ms)).toBe(B0);
     expect(orderBucketOf(new Date(ms))).toBe(B0);
     expect(orderBucketOf(new Date(ms).toISOString())).toBe(B0);
-    // Baris tepat di batas bucket tetap di bucket itu (floor, bukan ceil).
     expect(orderBucketOf(B0)).toBe(B0);
     expect(orderBucketOf(B0 - 1)).toBe(B0 - BUCKET);
   });
@@ -71,7 +60,6 @@ describe('sealOrderFields / openOrderInstant', () => {
     const fields = await sealOrderFields(ms);
     expect(fields.orderBucketMs).toBe(B0);
     expect(fields.createdAtSealed).toMatch(/^ENC1:/);
-    // Ciphertext tidak boleh memuat waktu plaintext apa pun.
     expect(fields.createdAtSealed).not.toContain(String(ms));
   });
 
@@ -84,21 +72,16 @@ describe('sealOrderFields / openOrderInstant', () => {
     const precise = B0 + 5 * MIN;
     const sealed = await sealOrderFields(precise);
 
-    // Baris baru: presisi dari envelope.
     await expect(openOrderInstant(sealed)).resolves.toBe(precise);
 
-    // Baris lama (belum di-upgrade): ISO plaintext.
     await expect(openOrderInstant({ createdAt: new Date(precise).toISOString() })).resolves.toBe(precise);
 
-    // Baris lama yang hanya punya bucket → jatuh ke bucket (kasar).
     await expect(openOrderInstant({ orderBucketMs: B0 })).resolves.toBe(B0);
 
-    // Envelope rusak/kosong → jatuh ke bentuk lama, bukan null.
     await expect(
       openOrderInstant({ createdAtSealed: 'ENC1:!!!', createdAt: new Date(precise).toISOString() })
     ).resolves.toBe(precise);
 
-    // Tidak ada informasi waktu sama sekali.
     await expect(openOrderInstant({})).resolves.toBeNull();
     await expect(openOrderInstant({ createdAt: 'bukan-tanggal' })).resolves.toBeNull();
   });
@@ -111,7 +94,6 @@ describe('sealOrderFields / openOrderInstant', () => {
 });
 
 describe('pickOlderPage', () => {
-  /** Kandidat seperti hasil indeks bucket: apa pun urutannya, presisi ter-seal. */
   async function candidates(offsetsMinutes: number[], base = B0): Promise<SealedOrderRow[]> {
     const rows: SealedOrderRow[] = [];
     for (const off of offsetsMinutes) rows.push(await sealOrderFields(base + off * MIN));
@@ -124,14 +106,11 @@ describe('pickOlderPage', () => {
     const before = B0 + 3 * MIN;
 
     const { page } = pickOlderPage(rows, instants, 2, before);
-    // Diambil dari ujung TERBARU rentang yang memenuhi `<= before`, lalu
-    // dikembalikan lama→baru (sama seperti `.reverse().limit().reverse()`).
     expect(page).toHaveLength(2);
     expect(page.map((r) => r.createdAtSealed && openOrderInstant(r))).toHaveLength(2);
     const pageInstants = await resolveOrderInstants(page);
     expect(pageInstants).toEqual([B0 + 2 * MIN, B0 + 3 * MIN]);
 
-    // `before` inklusif: baris tepat di kursor ikut masuk.
     const inclusive = pickOlderPage(rows, instants, 10, B0 + 3 * MIN);
     await expect(resolveOrderInstants(inclusive.page)).resolves.toEqual([
       B0,
@@ -148,7 +127,6 @@ describe('pickOlderPage', () => {
     expect(page).toHaveLength(2);
     expect(boundaryBucketMs).toBe(B0);
     expect(boundaryInstantMs).toBe(B0);
-    // Kursor bucket dipakai penyedia data untuk meminta bucket yang lebih lama.
     expect(orderBucketOf(boundaryInstantMs)).toBe(boundaryBucketMs);
   });
 
@@ -216,8 +194,6 @@ describe('ensureOrderFields', () => {
     const ms = B0 + 3 * MIN;
     vi.mocked(sealLocalNumber).mockResolvedValueOnce(null);
     const row = await ensureOrderFields({ createdAt: new Date(ms).toISOString() });
-    // Plaintext dipertahankan justru supaya waktunya tidak hilang;
-    // bucket tetap terisi sehingga baris tetap muncul di query.
     expect(row.createdAtSealed).toBeUndefined();
     expect(row.createdAt).toBe(new Date(ms).toISOString());
     expect(row.orderBucketMs).toBe(B0);
@@ -226,16 +202,12 @@ describe('ensureOrderFields', () => {
 
 describe('integrasi penyedia data (simulasi, tanpa IndexedDB)', () => {
   it('halaman fetch-older tidak melewatkan baris di dalam bucket batas', async () => {
-    // 4 pesan dalam SATU bucket; cursor di tengah; limit 2.
     const all = await Promise.all([0, 4, 4.5, 10].map((off) => sealOrderFields(B0 + off * MIN)));
     const instants = await resolveOrderInstants(all);
     const byInstant = new Map(all.map((row, i) => [instants[i] as number, row]));
 
-    // Kursor = pesan ke-3 secara kronologis (B0 + 4.5 menit).
     const cursor = B0 + 4.5 * MIN;
 
-    // Penyedia data meniru pembaca indeks: ambil bucket UTUH (`.equals([conv, b])`),
-    // mundur satu bucket selama halaman belum penuh.
     const fetched: SealedOrderRow[] = [];
     let fetchedInstants: (number | null)[] = [];
     for (let bucket: number | null = orderBucketOf(cursor); bucket !== null; bucket = previousOrderBucket(bucket)) {
@@ -247,10 +219,9 @@ describe('integrasi penyedia data (simulasi, tanpa IndexedDB)', () => {
       }
       if (fetched.length >= 2) break;
     }
-    expect(fetched).toHaveLength(4); // seluruh bucket terambil, bukan hanya 2 baris
+    expect(fetched).toHaveLength(4);
 
     const { page } = pickOlderPage(fetched, fetchedInstants, 2, cursor);
-    // Dua pesan TERBARU yang ≤ kursor (bukan dua yang kebetulan terambil dulu).
     await expect(resolveOrderInstants(page)).resolves.toEqual([B0 + 4 * MIN, B0 + 4.5 * MIN]);
   });
 
@@ -262,8 +233,6 @@ describe('integrasi penyedia data (simulasi, tanpa IndexedDB)', () => {
 
     const second = pickOlderPage(all, instants, 2, first.boundaryInstantMs);
     const secondInstants = await resolveOrderInstants(second.page);
-    // Kursor inklusif = perilaku lama: baris batas muncul lagi di halaman
-    // berikutnya (store menggabung berdasarkan id), bukan ada yang terlewat.
     expect(secondInstants).toEqual([B0, B0 + 4 * MIN]);
     expect(second.boundaryInstantMs).toBe(B0);
   });

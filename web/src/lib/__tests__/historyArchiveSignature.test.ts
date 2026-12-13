@@ -1,13 +1,3 @@
-/**
- * [SEC 2026-12-03] Tanda tangan pembuat arsip riwayat.
- *
- * Yang dikunci di sini:
- *   - bentuk manifest kanonik (domain + versi + deviceId + size + records + digest);
- *   - tanda tangan nyata ML-DSA-65 diterima untuk manifest yang sama;
- *   - manifest yang berbeda (digest, ukuran, jumlah catatan, atau perangkat
- *     penerima) dan kunci yang berbeda selalu ditolak — termasuk signature/kunci
- *     yang panjangnya salah (fail-closed, bukan exception yang lolos).
- */
 import { describe, expect, it } from 'vitest';
 import { mlDsaKeygen, PQ_V2_DOMAINS, mlDsaSign } from '@nyx/shared';
 
@@ -76,7 +66,6 @@ describe('signHistoryManifest / verifyHistoryManifest', () => {
   });
 
   it('menolak domain yang salah (tanda tangan dipakai ulang untuk konteks lain)', async () => {
-    // Signature sah untuk konteks lain (bukan HISTORY) tidak boleh lolos.
     const wrongDomain = mlDsaSign(
       encodeHistoryManifest(MANIFEST),
       KEYPAIR.secretKey,
@@ -95,8 +84,6 @@ describe('signHistoryManifest / verifyHistoryManifest', () => {
       verifyHistoryManifest(MANIFEST, signature, PUBLIC_KEY_B64, pin)
     ).resolves.toBe(true);
 
-    // Server menyajikan kunci buatannya sendiri (tanda tangan cocok dengan kunci
-    // itu) → pin dari QR tidak cocok, arsip ditolak.
     const forgedSignature = await signHistoryManifest(MANIFEST, OTHER_KEYPAIR.secretKey);
     await expect(
       verifyHistoryManifest(MANIFEST, forgedSignature, OTHER_PUBLIC_KEY_B64, pin)

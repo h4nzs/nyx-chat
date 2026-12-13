@@ -1,22 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [R2 2026-10-15 · 2026-10-27] Layar penuh saat server menolak versi klien (426).
- *
- * Kenapa bukan toast: penolakan ini tidak selesai sendiri. Pada `CLIENT_TOO_OLD`
- * SETIAP request gagal, dan pengguna akan terus kehilangan pesan grup sampai ia
- * memperbarui — toast yang bisa tertutup/tertimpa toast lain adalah cara paling
- * halus untuk menyembunyikan kegagalan total. Pada `CLIENT_VERSION_REQUIRED`
- * hanya mutasi yang gagal; layar ini menjelaskan bedanya dan memberi jalan
- * keluar (muat ulang) atau lanjut membaca tanpa mengirim.
- *
- * Dirender sebagai overlay di atas app yang tetap ter-mount (pola yang sama
- * dengan `ServerDownPage`), jadi state & koneksi tidak hilang setelah reload
- * gagal. Import statis: layar ini harus bisa tampil ketika request API sedang
- * ditolak, bukan diunduh lewat chunk lazy.
- */
 
 import React from 'react';
 import { FiArrowUpCircle, FiRefreshCw, FiShieldOff, FiX } from 'react-icons/fi';
@@ -26,11 +9,6 @@ import { CLIENT_VERSION_VALUE } from '@lib/clientVersion';
 import { useClientVersionGateStore } from '@store/clientVersionGate';
 import FullScreenDialog from '@components/ui/FullScreenDialog';
 
-/**
- * `onReload` ada supaya tombol utamanya bisa diuji tanpa memicu navigasi jsdom
- * (`window.location.reload` tidak bisa di-stub dengan andal); di produksi
- * prop ini tidak diisi.
- */
 export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({ onReload }) => {
   const { t } = useTranslation('errors');
   const rejection = useClientVersionGateStore((state) => state.rejection);
@@ -38,7 +16,6 @@ export const ClientVersionRequiredPage: React.FC<{ onReload?: () => void }> = ({
   const dismiss = useClientVersionGateStore((state) => state.dismiss);
 
   if (!rejection) return null;
-  // Hanya mode yang masih bisa membaca yang boleh ditutup.
   if (rejection.kind === 'version-required' && dismissed) return null;
 
   const tooOld = rejection.kind === 'too-old';

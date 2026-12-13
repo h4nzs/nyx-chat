@@ -7,8 +7,6 @@ vi.mock('react-i18next', () => ({
 }));
 
 beforeAll(() => {
-  // jsdom does not implement the top-layer methods. The component only needs
-  // the open flag for these assertions; real browsers provide the rest.
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
   };

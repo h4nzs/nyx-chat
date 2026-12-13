@@ -1,12 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
-
-/**
- * [docs/35 Fase 3] Pin key config OHTTP harus TAHAN ROTASI tanpa kehilangan
- * sifat fail-closed: kunci yang sudah dipin tidak boleh berubah diam-diam,
- * tapi kunci baru boleh masuk setelah kunci lama pensiun.
- */
 
 import { describe, expect, it } from 'vitest';
 import {

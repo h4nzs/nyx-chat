@@ -11,11 +11,9 @@ import RecoveryPhraseModal from '@components/RecoveryPhraseModal';
 import { getRecoveryPhrase, generateNewKeys } from '@lib/crypto-worker-proxy';
 import { getEncryptedKeys, saveEncryptedKeys } from '@lib/keyStorage';
 import { useTranslation, Trans } from 'react-i18next';
-// [2026-10-27] Rotasi kunci bisa ditolak 4xx (`RATE_LIMITED`); jangan tampil mentah.
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 
 export default function KeyManagementPage() {
-  // Tambahkan 'auth' untuk meminjam pesan error kriptografi
   const { t } = useTranslation(['settings', 'common', 'auth']);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
@@ -58,7 +56,6 @@ export default function KeyManagementPage() {
           if (!password) return;
           setIsProcessing(true);
           try {
-            // 1. Notify active conversations about identity change using the OLD keys and sessions first.
             try {
               const { useConversationStore } = await import('@store/conversation');
               const { useMessageStore } = await import('@store/message');
@@ -72,31 +69,22 @@ export default function KeyManagementPage() {
               );
               await Promise.allSettled(promises);
               
-              // Wait a brief moment to ensure all messages are flushed through the WebTransport socket
               await new Promise(resolve => setTimeout(resolve, 500));
             } catch (e) {
               console.error("Failed to broadcast security update", e);
             }
 
-            // 2. Generate New Keys
             const { encryptedPrivateKeys } = await generateNewKeys(password);
             
-            // 3. Save the new keys locally
             await saveEncryptedKeys(encryptedPrivateKeys);
 
-            // 4. Load New Keys into RAM so the bundle uploader uses them
             const { retrievePrivateKeys } = await import('@lib/crypto-worker-proxy');
             const result = await retrievePrivateKeys(encryptedPrivateKeys, password);
             if (result.success) {
-                 // `RetrieveKeysResult` adalah union bertanda, jadi `result.keys`
-                 // sudah menyempit ke `RetrievedKeys` di cabang ini.
                  useAuthStore.getState().setDecryptedKeys(result.keys);
-                 // Upload the newly minted keys to the server IMMEDIATELY to prevent race conditions
                  await setupAndUploadPreKeyBundle();
             }
             
-            // 5. Wipe only sessions tied to the old identity (initiator/sender state). 
-            // We PRESERVE groupReceiverStates so we can still read group metadata and incoming messages!
             try {
               const { clearIdentitySessions } = await import('@lib/keychainDb');
               await clearIdentitySessions();
@@ -104,7 +92,6 @@ export default function KeyManagementPage() {
               console.error("Failed to clear old sessions", e);
             }
 
-            // 6. Success and Reload to load new keys cleanly
             toast.success(t('settings:messages.keys_rotated'));
             setTimeout(() => {
               window.location.reload();
@@ -123,7 +110,6 @@ export default function KeyManagementPage() {
   return (
     <div className="min-h-dvh bg-bg-main flex flex-col items-center justify-center p-4 sm:p-8">
       
-      {/* Back Button */}
       <div className="w-full max-w-2xl mb-8">
         <Link 
           to="/settings" 
@@ -146,7 +132,6 @@ export default function KeyManagementPage() {
         shadow-neu-flat-light dark:shadow-neu-flat-dark
         border border-black/10 dark:border-white/10 dark:border-black/20
       ">
-        {/* Vault Header */}
         <div className="bg-bg-surface p-8 border-b border-black/5 dark:border-white/5 relative">
           <div className="flex items-center gap-6">
             <div className="p-4 rounded-full bg-bg-main shadow-neu-pressed-light dark:shadow-neu-pressed-dark text-accent">
@@ -158,7 +143,6 @@ export default function KeyManagementPage() {
             </div>
           </div>
           
-          {/* Decorative Bolts */}
           <div className="absolute top-4 right-4 w-3 h-3 rounded-full bg-text-secondary/20 shadow-inner"></div>
           <div className="absolute bottom-4 right-4 w-3 h-3 rounded-full bg-text-secondary/20 shadow-inner"></div>
         </div>
@@ -172,7 +156,6 @@ export default function KeyManagementPage() {
           </p>
 
           <div className="space-y-6">
-            {/* Recovery Option */}
             <div className="p-6 rounded-2xl bg-bg-main shadow-neu-pressed-light dark:shadow-neu-pressed-dark border border-text-secondary/10">
               <div className="flex items-start gap-4 mb-4">
                  <FiShield className="text-green-500 mt-1" size={20} />
@@ -196,9 +179,7 @@ export default function KeyManagementPage() {
               </button>
             </div>
 
-            {/* Danger Zone */}
             <div className="relative p-6 rounded-2xl bg-red-500/5 border border-red-500/20 overflow-hidden">
-              {/* Warning Stripes */}
               <div className="absolute top-0 left-0 w-full h-1 bg-[repeating-linear-gradient(45deg,transparent,transparent_10px,#ef4444_10px,#ef4444_20px)] opacity-50"></div>
               
               <div className="flex items-start gap-4 mb-4">

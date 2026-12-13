@@ -1,37 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/30 WS-G(5)] Fuzz deterministik untuk **parser yang menerima input tak
- * terpercaya**. Gate `docs/30` §30.11 butir (4) meminta "fuzz jalan ≥1 jam tanpa
- * crash"; harness ini yang menjalankannya, dengan dua keputusan sadar:
- *
- *  1. **Tanpa `cargo-fuzz`/nightly untuk parser TS.** Targetnya adalah kode TS
- *     (`parseTransportHello`, `readBackupHeader`, `parseBackupArchive`,
- *     `readBackupChunk`, `unpadBackupPayload`), jadi runner-nya vitest: tidak ada
- *     toolchain baru, jalan di CI maupun dev, dan bisa diperpanjang lewat env
- *     (`NYX_FUZZ_ITERS` / `NYX_FUZZ_SECONDS`) — lihat `package.json`
- *     `fuzz:parsers` / `fuzz:parsers:hour`.
- *  2. **Deterministik (xorshift32 + seed tetap).** Tanpa `Math.random`: temuan
- *     selalu bisa direproduksi dari `seed + iterasi + inputHex` yang dilaporkan,
- *     dan dua eksekusi dengan seed sama memberi hasil identik (dijaga test).
- *
- * Invariant yang diperiksa (yang membuat fuzz ini berguna, bukan sekadar jalan):
- *
- *  - Parser **tidak boleh melempar error tipe lain** untuk input sampah. Kontrak
- *    `BackupFormatError` adalah cara UI membedakan "berkas rusak" dari bug, jadi
- *    `TypeError`/`RangeError` di sini = regresi nyata.
- *  - `parseTransportHello` (jalur peer, tanpa auth) **tidak boleh melempar sama
- *    sekali** — hasilnya hanya `null` atau hello yang sah.
- *  - Nilai balik yang diterima tetap harus **invarian bentuknya** (mis. salt
- *    header = 16 byte, `frameCount ≥ 1`), bukan hanya "tidak meledak".
- *
- * Fixture kripto: `BackupCryptoBackend` palsu yang **meniru kontrak produksi**
- * (`aeadOpen` mengembalikan `null` saat gagal, tidak melempar) dan sengaja
- * mengembalikan plaintext berukuran/berisi sembarang — inilah cara menguji
- * tahap setelah AEAD tanpa kunci nyata.
- */
 
 import {
   BACKUP_SALT_BYTES,
@@ -50,9 +18,6 @@ import {
 } from './backupPayload';
 import { parseTransportHello } from '@nyx/shared';
 
-// ─── PRNG deterministik ─────────────────────────────────────────────────────
-
-/** xorshift32 — kecil, deterministik, cukup untuk mutasi byte. */
 export class FuzzRng {
   private state: number;
 
@@ -71,7 +36,6 @@ export class FuzzRng {
     return x;
   }
 
-  /** Bilangan bulat di [0, maxExclusive). */
   below(maxExclusive: number): number {
     return maxExclusive <= 0 ? 0 : this.next() % maxExclusive;
   }
@@ -83,32 +47,28 @@ export class FuzzRng {
   }
 }
 
-// ─── Mutator & korpus awal ──────────────────────────────────────────────────
-
-/** Arsip "berbentuk sah" minimal (header saja) sebagai titik awal mutasi. */
 function seedArchiveHeader(): Uint8Array {
   const out = new Uint8Array(32);
-  out[0] = 0x4e; // N
-  out[1] = 0x59; // Y
-  out[2] = 0x58; // X
-  out[3] = 0x42; // B
-  out[4] = 1; // versi format
-  out[6] = 0; // frameCount hi
-  out[7] = 2; // frameCount = 2
+  out[0] = 0x4e;
+  out[1] = 0x59;
+  out[2] = 0x58;
+  out[3] = 0x42;
+  out[4] = 1;
+  out[6] = 0;
+  out[7] = 2;
   for (let i = 8; i < 8 + BACKUP_SALT_BYTES; i++) out[i] = (i * 7) & 0xff;
   return out;
 }
 
-/** Frame "berbentuk sah" minimal tanpa isi terenkripsi (untuk mutasi). */
 function seedFrameBytes(): Uint8Array {
   const out = new Uint8Array(32 + 1 + 4 + 24 + 4 + 16);
   out.set(seedArchiveHeader(), 0);
   let offset = 32;
   out[offset] = BACKUP_TABLE_FRAME_TYPE['messages']!;
   offset += 5;
-  offset += 24; // nonce
+  offset += 24;
   const view = new DataView(out.buffer);
-  view.setUint32(offset, 16, false); // ciphertextLength = tag minimal
+  view.setUint32(offset, 16, false);
   return out;
 }
 
@@ -120,35 +80,26 @@ export const FUZZ_SEEDS: ReadonlyArray<Uint8Array> = [
   new TextEncoder().encode('{"v":1,"caps":[]}'),
 ];
 
-/**
- * Satu langkah mutasi byte. Strategi dipilih acak-deterministik; semuanya
- * "merusak" benih dengan cara yang berbeda supaya cabang parser yang berbeda
- * terlatih (panjang, magic, index, tipe frame, panjang ciphertext).
- */
 export function mutateBytes(rng: FuzzRng, input: Uint8Array): Uint8Array {
   const out = input.slice();
   const strategy = rng.below(8);
 
   switch (strategy) {
     case 0: {
-      // Bit flip.
       if (out.length === 0) return out;
       const at = rng.below(out.length);
       out[at] = (out[at]! ^ (1 << rng.below(8))) & 0xff;
       return out;
     }
     case 1: {
-      // Byte acak.
       if (out.length === 0) return out;
       out[rng.below(out.length)] = rng.next() & 0xff;
       return out;
     }
     case 2: {
-      // Potong (latih "terpotong"/truncate).
       return out.slice(0, rng.below(out.length + 1));
     }
     case 3: {
-      // Tambah byte acak (latih panjang tak terduga).
       const extra = rng.bytes(1 + rng.below(64));
       const merged = new Uint8Array(out.length + extra.length);
       merged.set(out, 0);
@@ -156,7 +107,6 @@ export function mutateBytes(rng: FuzzRng, input: Uint8Array): Uint8Array {
       return merged;
     }
     case 4: {
-      // Duplikasi sepotong di posisi acak (latih index/AAD).
       if (out.length === 0) return out;
       const start = rng.below(out.length);
       const end = Math.min(out.length, start + 1 + rng.below(32));
@@ -168,17 +118,14 @@ export function mutateBytes(rng: FuzzRng, input: Uint8Array): Uint8Array {
       return merged;
     }
     case 5: {
-      // Panjang acak penuh (bukan mutasi benih).
       return rng.bytes(rng.below(96));
     }
     case 6: {
-      // Tukar dua potongan (latih reorder).
       if (out.length < 2) return out;
       const cut = rng.below(out.length);
       return Uint8Array.from([...out.slice(cut), ...out.slice(0, cut)]);
     }
     default: {
-      // Nol-kan sebuah rentang (latih padding non-nol & panjang 0).
       if (out.length === 0) return out;
       const start = rng.below(out.length);
       const len = 1 + rng.below(Math.max(1, out.length - start));
@@ -188,41 +135,27 @@ export function mutateBytes(rng: FuzzRng, input: Uint8Array): Uint8Array {
   }
 }
 
-// ─── Fixture kripto/kodek (tanpa kunci nyata) ───────────────────────────────
-
-/**
- * Backend kripto palsu yang kontraknya = produksi: `aeadOpen` mengembalikan
- * `null` saat autentikasi gagal (tidak melempar). Plaintext yang dikembalikan
- * saat "berhasil" sengaja acak → melatih `unpadBackupPayload`.
- */
 export function makeFuzzCrypto(rng: FuzzRng): BackupCryptoBackend {
   return {
     randomBytes: (length) => rng.bytes(length),
     aeadSeal: () => rng.bytes(16),
     aeadOpen: ({ ciphertext }) => {
-      // 3 dari 4 frame "gagal autentikasi" (pola normal untuk input sampah),
-      // sisanya mengembalikan plaintext sembarang = kasus yang paling sulit.
       if (rng.below(4) !== 0) return null;
       return rng.bytes(rng.below(1 + (ciphertext.length % 97)));
     },
   };
 }
 
-/** Kodek identitas: fuzz ini menguji container, bukan base64 libsodium. */
 export const identityCodec: BackupValueCodec = {
   encodeBytes: (bytes) => Array.from(bytes).join(','),
   decodeBytes: (text) => Uint8Array.from(text.length === 0 ? [] : text.split(',').map((n) => Number(n) & 0xff)),
 };
 
-// ─── Target & invariant ─────────────────────────────────────────────────────
-
 export interface FuzzCrash {
   target: string;
   seed: number;
   iteration: number;
-  /** Hex input (dipotong 256 byte). Bisa kosong untuk input 0 byte. */
   inputHex: string;
-  /** Panjang input asli — `inputHex` kosong tetap bisa direproduksi. */
   inputLength: number;
   errorName: string;
   errorMessage: string;
@@ -244,11 +177,8 @@ export interface FuzzReport {
 
 export interface FuzzOptions {
   seed?: number;
-  /** Iterasi per target. Diabaikan bila `seconds` diisi. */
   iterations?: number;
-  /** Batas waktu (detik); 0/undefined = pakai `iterations`. */
   seconds?: number;
-  /** Cetak progres tiap N iterasi (0 = senyap). */
   progressEvery?: number;
 }
 
@@ -267,7 +197,6 @@ function asHex(value: unknown): string {
 
 export interface FuzzTarget {
   name: string;
-  /** Jalankan parser + invariant bentuknya. */
   run(input: Uint8Array, rng: FuzzRng): void;
 }
 
@@ -286,7 +215,6 @@ function assertOnlyBackupFormatError(target: string, fn: () => void): void {
 export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
   {
     name: 'parseTransportHello',
-    // Jalur peer tanpa auth: TIDAK boleh melempar sama sekali.
     run: (input) => {
       const fromBytes = parseTransportHello(input);
       const text = new TextDecoder().decode(input);
@@ -353,14 +281,6 @@ export const FUZZ_TARGETS: ReadonlyArray<FuzzTarget> = [
   },
 ];
 
-/**
- * Jalankan kampanye fuzz.
- *
- * - Deterministik untuk `(seed, iterations)` yang sama.
- * - `targetsOverride` dipakai **self-test harness** (lihat `fuzzParsers.test.ts`):
- *   membuktikan pelaporan crash benar-benar bekerja, bukan selalu hijau karena
- *   invariant-nya tidak pernah menyala.
- */
 export function runParserFuzz(
   options: FuzzOptions = {},
   targetsOverride?: ReadonlyArray<FuzzTarget>
@@ -371,20 +291,17 @@ export function runParserFuzz(
   const iterations = Math.max(1, options.iterations ?? 3000);
   const started = Date.now();
   const targets: FuzzTargetReport[] = [];
-  // Anggaran waktu dibagi rata antar-target (`NYX_FUZZ_SECONDS=3600` = ~1 jam total).
   const perTargetMs = seconds > 0 ? (seconds * 1000) / targetList.length : Number.POSITIVE_INFINITY;
 
   for (const target of targetList) {
     const report: FuzzTargetReport = { name: target.name, iterations: 0, crashes: [] };
     const deadline = Date.now() + perTargetMs;
 
-    // Batas iterasi per target; `seconds > 0` mengalahkan `iterations`.
     const limit = seconds > 0 ? Number.POSITIVE_INFINITY : iterations;
     for (let i = 0; i < limit; i++) {
       if (seconds > 0 && Date.now() >= deadline) break;
       report.iterations = i + 1;
 
-      // Seed per-iterasi diturunkan dari seed kampanye → repro satu baris.
       const iterationSeed = (seed + Math.imul(i + 1, 0x9e3779b1)) >>> 0;
       const rng = new FuzzRng(iterationSeed);
       const seedBytes = FUZZ_SEEDS[i % FUZZ_SEEDS.length]!;
@@ -402,8 +319,6 @@ export function runParserFuzz(
           errorName: (error as Error)?.name ?? typeof error,
           errorMessage: (error as Error)?.message ?? String(error),
         });
-        // Satu temuan per target cukup untuk dilaporkan; lanjut mencari yang lain
-        // hanya akan mengulang crash yang sama.
         break;
       }
 
@@ -425,7 +340,6 @@ export function runParserFuzz(
   };
 }
 
-/** Ringkasan satu baris per target — dipakai test agar angka terlihat di log. */
 export function formatFuzzReport(report: FuzzReport): string {
   const lines = [
     `[fuzz] parsers: ${report.iterationsPerTarget} iterasi/target dalam ${report.ms} ms (seed 0x${report.seed.toString(16)})`,

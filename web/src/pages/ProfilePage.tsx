@@ -75,7 +75,7 @@ export default function ProfilePage() {
     },
     { 
       label: t('common:profile.home_server'), 
-      value: 'ap-southeast-1', // Nama region server biasanya tidak diterjemahkan
+      value: 'ap-southeast-1',
       color: 'text-blue-500', 
       icon: FiGlobe 
     },
@@ -94,7 +94,6 @@ export default function ProfilePage() {
     <div className="h-full overflow-y-auto bg-bg-main p-4 md:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
         
-        {/* HEADER: Operator Status */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 border-b border-black/5 dark:border-white/5 pb-6">
           <div className="flex items-center gap-4">
             <button 
@@ -129,10 +128,8 @@ export default function ProfilePage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
-          {/* COLUMN 1: Visual ID Card */}
           <div className="lg:col-span-1 space-y-6">
             <div className="bg-bg-main rounded-2xl p-6 shadow-neu-flat dark:shadow-neu-flat-dark border border-text-secondary/10 dark:border-white/5 text-center relative overflow-hidden group">
-              {/* ID Badge Aesthetics */}
               <div className="absolute top-0 left-0 w-full h-1 bg-accent/50" />
               <div className="absolute top-4 right-4 w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_10px_#10b981]" />
               
@@ -162,7 +159,6 @@ export default function ProfilePage() {
               )}
             </div>
 
-            {/* Technical Stats Widget */}
             <div className="bg-bg-main rounded-xl p-5 shadow-neu-flat dark:shadow-neu-flat-dark border border-text-secondary/10 dark:border-white/5">
               <h3 className="text-xs font-black uppercase tracking-widest text-text-secondary mb-4 flex items-center gap-2">
                 <FiCpu /> {t('common:profile.system_telemetry')}
@@ -183,7 +179,6 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* COLUMN 2: Data Entry */}
           <div className="lg:col-span-2 space-y-6">
             <div className="bg-bg-main rounded-2xl p-8 shadow-neu-flat dark:shadow-neu-flat-dark border border-text-secondary/10 dark:border-white/5">
               <h3 className="text-xs font-black uppercase tracking-widest text-text-secondary mb-6 border-b border-black/5 dark:border-white/5 pb-2">
@@ -220,7 +215,6 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {/* Advanced: Public Key Visualization */}
             <div className="bg-bg-main rounded-2xl p-8 shadow-neu-flat dark:shadow-neu-flat-dark border border-text-secondary/10 dark:border-white/5 overflow-hidden relative">
               <div className="absolute top-0 right-0 p-4 opacity-10">
                 <FiKey size={100} />

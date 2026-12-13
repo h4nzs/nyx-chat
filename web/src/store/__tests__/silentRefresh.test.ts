@@ -1,11 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest'
 
-// silentRefresh lives inside the auth zustand store, which statically imports a
-// large graph (transportClient, message, keyStorage, crypto, nukeProtocol, i18n,
-// prefetch, ...). To unit-test it we mock every static import so the store can be
-// created in isolation; only the refresh-relevant helpers are given real behavior.
-
-// --- refresh-relevant helpers (real-ish behavior) ---
 const apiMock = vi.fn()
 const runExclusiveMock = vi.fn(async (fn: () => Promise<unknown>) => fn())
 const refreshWithRetryMock = vi.fn(async (refreshOnce: () => Promise<unknown>) => {
@@ -24,16 +18,8 @@ vi.mock('@lib/refreshRetry', () => ({
   refreshWithRetry: (...a: unknown[]) => (refreshWithRetryMock as (...args: unknown[]) => Promise<unknown>)(...a),
 }))
 
-// --- everything else: trivial no-op mocks so the store module loads ---
 vi.mock('@lib/transportClient', () => ({ disconnectSocket: vi.fn(), connectSocket: vi.fn() }))
 vi.mock('@lib/tokenStorage', () => ({ clearAuthCookies: vi.fn() }))
-// CATATAN PATH MOCK: file test ini ada di src/store/__tests__/, sehingga
-// specifier relatif di-resolve RELATIF TERHADAP FOLDER INI, bukan terhadap
-// src/store/ tempat auth.ts berada. Mock '../modal' dsb. menunjuk ke
-// src/store/modal.ts (module yang di-import auth.ts); mock '../../i18n'
-// menunjuk ke src/i18n.ts. Specifier yang salah ('./modal', '../i18n') tidak
-// pernah match — module ASLI ikut termuat (i18n asli memicu HttpBackend fetch
-// /locales/*.json di jsdom) dan membuat teardown environment flaky.
 vi.mock('../modal', () => ({ useModalStore: { getState: () => ({}) } }))
 vi.mock('../conversation', () => ({ useConversationStore: { getState: () => ({}) } }))
 vi.mock('../message', () => ({ useMessageStore: { getState: () => ({}) } }))
@@ -48,9 +34,7 @@ vi.mock('@utils/crypto', () => ({ checkAndRefillOneTimePreKeys: vi.fn(), resetOn
 vi.mock('@lib/nukeProtocol', () => ({ executeLocalWipe: vi.fn() }))
 vi.mock('../../i18n', () => ({ default: { t: (k: string) => k } }))
 vi.mock('@lib/prefetch', () => ({ prefetchAppChunks: vi.fn() }))
-// @nyx/shared MinimalUserSchema is imported for real (pure schema, no side effects).
 
-// navigator.locks mock: acquire immediately and run the callback.
 const lockRequest = vi.fn(async (_name: string, cb: () => Promise<unknown>) => cb())
 
 beforeEach(() => {
@@ -63,7 +47,6 @@ beforeEach(() => {
 
 async function loadStore() {
   const mod = await import('../auth')
-  // Reset store auth state between tests.
   mod.useAuthStore.setState({ accessToken: null, user: { id: 'u1' } as never })
   return mod
 }
@@ -72,13 +55,11 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
   it('second caller skips its own POST /refresh when the probe succeeds (session already refreshed)', async () => {
     const { useAuthStore } = await loadStore()
 
-    // Model: first GET /api/users/me 401s (not yet refreshed); after a successful
-    // POST /api/auth/refresh, subsequent GETs succeed (cookie rotated by other tab).
     let refreshed = false
     apiMock.mockImplementation(async (path: string, opts?: { method?: string }) => {
       if (path === '/api/users/me') {
         if (refreshed) return { id: 'u1' }
-        throw new Error('401') // stand-in for ApiError 401
+        throw new Error('401')
       }
       if (path === '/api/auth/refresh' && opts?.method === 'POST') {
         refreshed = true
@@ -92,7 +73,6 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
 
     expect(r1).toBe(true)
     expect(r2).toBe(true)
-    // Only the FIRST caller actually performed the POST /refresh.
     const refreshPosts = apiMock.mock.calls.filter(
       (c) => c[0] === '/api/auth/refresh'
     )
@@ -103,7 +83,6 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
   it('fires POST /refresh when the probe 401s (genuinely expired session)', async () => {
     const { useAuthStore } = await loadStore()
 
-    // Probe always 401s → must proceed to refresh.
     apiMock.mockImplementation(async (path: string, opts?: { method?: string }) => {
       if (path === '/api/users/me') throw new Error('401')
       if (path === '/api/auth/refresh' && opts?.method === 'POST') {
@@ -148,7 +127,6 @@ describe('silentRefresh cross-tab single-flight (FIX)', () => {
     const { useAuthStore } = await loadStore()
     ;(navigator as unknown as { locks: unknown }).locks = undefined
 
-    // Probe sukses (cookie `at` sudah dirotasi tab lain) → tidak perlu refresh.
     apiMock.mockImplementation(async (path: string) => {
       if (path === '/api/users/me') return { id: 'u1' }
       throw new Error('unexpected')

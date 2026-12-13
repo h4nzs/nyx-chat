@@ -1,11 +1,3 @@
-/**
- * [docs/35 §35.11 residual] Runner "jalur nyata": pipeline worker.
- *
- * Crypto worker di-stub — Vite `?worker` tidak bisa dijalankan di jsdom — jadi
- * yang diuji di sini adalah pembukuan harness (persentil, batas concurrency,
- * round-trip cocok). Tidak ada bagian storage: sejak Dexie dilepas, aplikasi
- * menulis SQLite lewat worker dan itu diuji suite storage, bukan di sini.
- */
 import { describe, expect, it, vi } from 'vitest';
 
 const inflight = { current: 0, peak: 0 };
@@ -47,7 +39,6 @@ describe('runWorkerPipelineBench', () => {
     ]);
 
     for (const run of result.runs) {
-      // Envelope base64url selalu lebih panjang dari plaintext-nya.
       expect(run.ciphertextBytes).toBeGreaterThan(run.payloadBytes);
       for (const timing of [run.encrypt, run.decrypt]) {
         expect(timing.meanMs).toBeGreaterThanOrEqual(0);

@@ -1,15 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * Regresi UX 2026-10-18: `/login?reason=revoked|kicked|banned` dirender kosong.
- *
- * Tiga jalur redirect punya arti berbeda dan tidak boleh tertukar:
- *   - revoked → sesi dicabut (perangkat ini masih sah, hanya perlu masuk lagi)
- *   - kicked  → putus karena login di perangkat lain
- *   - banned  → akun diblokir; `msg` dari admin ikut ditampilkan
- */
 
 import { describe, expect, it } from 'vitest';
 

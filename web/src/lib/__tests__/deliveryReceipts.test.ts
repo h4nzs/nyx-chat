@@ -1,24 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/44 A] `sendDeliveryReceipts` — encrypted batch contract.
- *
- * Pinned here:
- *   1. one batch per (sender, session) so every batch opens with one key;
- *   2. messages without an id or a real sender target are skipped;
- *   3. a batch never exceeds `RECEIPT_CHUNK_SIZE` message IDs;
- *   4. duplicate IDs are counted once;
- *   5. nothing eligible → no seal, no POST;
- *   6. a 1:1 batch without a session id still seals (conversation session key);
- *   7. the payload carries no reader identity (docs/44 §44.13 item 3);
- *   8. my own READ is applied locally, my own DELIVERED is not;
- *   9. the offline sync cursor moves past the last fetched batch.
- *
- * Encryption and HTTP are injected in most cases. The keychain, the worker and
- * the message store are mocked so the real `sealBatch` path can be checked too.
- */
 
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import {
@@ -108,7 +89,6 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
     expect(sent).toBe(1);
     expect(sealed).toHaveLength(1);
     expect(sealed[0]!.payload).toMatchObject({ status: 'DELIVERED', ids: ['m1', 'm2'] });
-    // §44.13 item 3: aggregate only — no reader identity inside the batch.
     expect(sealed[0]!.payload).not.toHaveProperty('reader');
     expect(posted).toEqual([{ ciphertext: 'sealed-1', target: 'u1' }]);
   });
@@ -183,7 +163,6 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
       undefined, post,
     );
 
-    // Stored 1:1 messages carry no session id (`sessionId: undefined` on send).
     expect(sent).toBe(1);
     expect(posted).toEqual(['sealed-real']);
     expect(mocks.seal).toHaveBeenCalledTimes(1);
@@ -237,8 +216,6 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
     queueReadReceipt('c1', msg('m1', 'u1'), 'u1', false);
     queueReadReceipt('c1', msg('m2', 'u1'), 'u1', false);
     queueReadReceipt('c1', msg('m3', 'u1'), 'u1', false);
-    // Nothing is posted before the flush: one request per bubble would spend the
-    // shared REST budget on receipts.
     expect(mocks.conversationFetch).not.toHaveBeenCalled();
 
     await flushReadQueue();
@@ -253,7 +230,6 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
       batches: [{ seq: '7', ciphertext: 'ct' }],
       nextCursor: null,
     });
-    // Count only the calls of this test: the mock is shared by the whole file.
     mocks.conversationFetch.mockClear();
 
     await syncReceipts('cursor-conv', false);
@@ -261,8 +237,6 @@ describe('sendDeliveryReceipts (encrypted batch, docs/44 A)', () => {
 
     const urls = mocks.conversationFetch.mock.calls.map((call) => String(call[1]));
     expect(urls[0]).not.toContain('after=');
-    // The final page is short, so a cursor taken only from `nextCursor` would
-    // leave it unread and re-decrypt it on every conversation open.
     expect(urls[1]).toContain('after=7');
   });
 });

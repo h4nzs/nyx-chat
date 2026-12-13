@@ -1,7 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Nama unik per run: database OPFS bertahan di profil browser, dan init skema
-// tidak boleh mewarisi baris dari run sebelumnya.
 const DB_NAME = `/nyx-e2e-sqlite-${Date.now()}-${Math.random().toString(36).slice(2)}.sqlite3`;
 const KEY = Array.from({ length: 32 }, (_, index) => index + 1);
 const CONVERSATION = 'e2e-sqlite-c1';
@@ -14,15 +12,6 @@ type Row = {
 };
 
 async function openHandle(page: Page): Promise<void> {
-  // Fixture statis: halaman aplikasi bisa redirect ke /login setelah bootstrap,
-  // dan navigasi itu menghancurkan handle yang baru dipasang di `window`.
-  //
-  // [Vite dep optimizer] Impor dinamis pertama memaksa Vite mengoptimalkan
-  // dependensi baru lalu mengirim full-reload. `evaluate` yang sedang berjalan
-  // mati dengan "Execution context was destroyed" — selalu terjadi saat cache
-  // `.vite` dingin (CI / checkout baru). Memasang ulang handle sesudah reload
-  // bukan melemahkan assertion: yang diuji tetap tab kedua melihat baris tab
-  // pertama.
   for (let attempt = 1; ; attempt += 1) {
     await page.goto('/e2e/fixtures/storage.html');
     try {
@@ -45,15 +34,12 @@ async function openHandle(page: Page): Promise<void> {
         };
       }, { dbName: DB_NAME, key: KEY });
     } catch (error) {
-      // Hanya kegagalan navigasi/reload yang diulang; error lain tetap naik.
       if (attempt >= 3 || !/Execution context was destroyed|navigat/i.test(String(error))) {
         throw error;
       }
       continue;
     }
 
-    // Reload dari optimizer bisa mendarat SETELAH mount selesai, jadi tunggu
-    // jaringan tenang dulu lalu pastikan handle masih ada.
     await page.waitForLoadState('networkidle');
     const mounted = await page.evaluate(
       () => Boolean((window as unknown as { __nyxSqlite?: unknown }).__nyxSqlite),
@@ -124,7 +110,6 @@ test.describe('SQLite OPFS lintas tab', () => {
         content: 'dari tab pertama',
       });
 
-      // Tab kedua membuka database yang sama; kunci dan baris harus terlihat.
       await expect.poll(() => readContents(second, CONVERSATION)).toEqual([
         'dari tab pertama',
       ]);
@@ -137,7 +122,6 @@ test.describe('SQLite OPFS lintas tab', () => {
       });
       await closeHandle(second);
 
-      // Koneksi tab pertama tetap terbuka; tulisan tab kedua harus terlihat.
       await expect.poll(() => readContents(page, CONVERSATION)).toEqual([
         'dari tab pertama',
         'dari tab kedua',

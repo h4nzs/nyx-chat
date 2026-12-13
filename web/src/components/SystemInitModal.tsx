@@ -17,33 +17,24 @@ export default function SystemInitModal() {
   const location = useLocation();
 
   useEffect(() => {
-    // Only prompt for permissions if the user is actively logged in
     if (!user) {
       setIsVisible(false);
       return;
     }
 
-    // Don't show during registration flow (user just registered, still setting up)
     const justRegistered = sessionStorage.getItem('nyx_just_registered');
     if (justRegistered === 'true') {
-      // Clear the flag defensively - if user is logged in but flag persists, it's stale
       sessionStorage.removeItem('nyx_just_registered');
       setIsVisible(false);
       return;
     }
 
-    // Don't show on public routes
     const publicRoutes = ['/login', '/register', '/restore', '/help', '/privacy'];
     if (publicRoutes.some(route => location.pathname.startsWith(route))) {
       setIsVisible(false);
       return;
     }
 
-    // Tautan burner (`/drop`) membuka identitas guest yang ephemeral: izin
-    // notifikasi/kamera tidak berlaku, dan karena `ModalBase` kini `<dialog>`
-    // native (`showModal()`), dialog ini membuat seluruh halaman inert —
-    // composer guest tidak bisa difokuskan sehingga pesan tamu tidak pernah
-    // terkirim. Jangan pernah menutupi percakapan burner.
     if (location.pathname.startsWith('/drop') || user.role === 'GUEST' || user.id.startsWith('guest_')) {
       setIsVisible(false);
       return;
@@ -59,7 +50,6 @@ export default function SystemInitModal() {
   };
 
   const requestPermissions = async () => {
-    // 1. Request Notifications
     setNotifStatus('loading');
     try {
       const nPerm = await Notification.requestPermission();
@@ -68,18 +58,15 @@ export default function SystemInitModal() {
       setNotifStatus('denied');
     }
 
-    // 2. Request Camera & Mic
     setMediaStatus('loading');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      // IMPORTANT: Stop tracks immediately. We only want the permission.
       stream.getTracks().forEach(track => track.stop());
       setMediaStatus('granted');
     } catch {
       setMediaStatus('denied');
     }
 
-    // Give user 1.5s to see the final status, then close
     setTimeout(close, 1500);
   };
 

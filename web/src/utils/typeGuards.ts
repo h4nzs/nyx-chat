@@ -1,11 +1,6 @@
-/**
- * Shared type guard functions for validating parsed JSON payloads.
- * Use these instead of inline `as` assertions on JSON.parse results.
- */
 
 import type { SystemMessagePayload } from '@nyx/shared';
 
-// ─── Reaction Payload ────────────────────────────────────────────
 export interface ReactionPayload {
   type: 'reaction';
   targetMessageId: string;
@@ -22,7 +17,6 @@ export function isReactionPayload(data: unknown): data is ReactionPayload {
   );
 }
 
-// ─── Edit Payload ────────────────────────────────────────────────
 export interface EditPayload {
   type: 'edit';
   targetMessageId: string;
@@ -39,7 +33,6 @@ export function isEditPayload(data: unknown): data is EditPayload {
   );
 }
 
-// ─── Silent / System Payload Types ───────────────────────────────
 export type SilentType =
   | 'silent'
   | 'CALL_INIT'
@@ -48,14 +41,8 @@ export type SilentType =
   | 'UNSEND'
   | 'reaction_remove'
   | 'SYSTEM_KEY_REQUEST'
-  // [T2] Sender-key distribution via pairwise session (doc 26.2): kunci grup
-  // dikirim sebagai pesan kontrol 1:1, tak lagi lewat messages:distribute_keys.
   | 'GROUP_KEY'
-  // [T4] Application-level cover traffic (doc 26.10): pesan pengisi yang
-  // melewati pipeline penuh lalu di-drop klien setelah dekripsi.
   | 'COVER'
-  // [PROFILE KEY DISTRIBUTION 2026-10-05] Fallback distribusi kunci profil
-  // (roster metadata v3 adalah kanal utama) — sekali per (device, conversation).
   | 'PROFILE_SYNC';
 
 export interface SilentPayload {
@@ -66,16 +53,11 @@ export interface SilentPayload {
   targetMessageId?: string;
   emoji?: string;
   url?: string;
-  /** [PROFILE KEY DISTRIBUTION] Kunci dekripsi profil PENGIRIM (base64). */
   profileKey?: string;
-  /** [T2] GROUP_KEY distribution payload — sealed sender key + routing metadata. */
   groupKey?: {
-    /** Sealed sender-key envelope (inner pq_box_seal, dipertahankan dari jalur lama). */
     key: string;
-    /** Pseudonym pengirim distribusi (metadata v2) — di-resolve penerima via peta. */
     senderId?: string;
     senderDeviceKey?: string;
-    /** Device filtering: envelope ditolak bila identity key device penerima tidak cocok. */
     targetDeviceId?: string;
     targetDeviceKey?: string;
   };
@@ -94,7 +76,6 @@ export function isSilentPayload(data: unknown): data is SilentPayload {
   return true;
 }
 
-// ─── File Metadata ────────────────────────────────────────────────
 export interface FileMetadata {
   type: 'file';
   url?: string;
@@ -109,7 +90,6 @@ export function isFileMetadata(data: unknown): data is FileMetadata {
   if (!isPlainObject(data)) return false;
   const d = data;
   if (d.type !== 'file') return false;
-  // Validate optional field types if present
   if (d.url !== undefined && typeof d.url !== 'string') return false;
   if (d.key !== undefined && typeof d.key !== 'string') return false;
   if (d.name !== undefined && typeof d.name !== 'string') return false;
@@ -119,7 +99,6 @@ export function isFileMetadata(data: unknown): data is FileMetadata {
   return true;
 }
 
-// ─── Story Reply ─────────────────────────────────────────────────
 export interface StoryReplyPayload {
   type: 'story_reply';
   text?: string;
@@ -133,7 +112,6 @@ export function isStoryReplyPayload(data: unknown): data is StoryReplyPayload {
   if (!isPlainObject(data)) return false;
   const d = data;
   if (d.type !== 'story_reply') return false;
-  // Validate optional field types if present
   if (d.text !== undefined && typeof d.text !== 'string') return false;
   if (d.storyAuthorId !== undefined && typeof d.storyAuthorId !== 'string') return false;
   if (d.isReply !== undefined && typeof d.isReply !== 'boolean') return false;
@@ -142,7 +120,6 @@ export function isStoryReplyPayload(data: unknown): data is StoryReplyPayload {
   return true;
 }
 
-// ─── X3DH Header ─────────────────────────────────────────────────
 export interface X3dhHeader {
   ciphertext?: string;
   x3dh?: {
@@ -169,21 +146,18 @@ export function isX3dhHeader(data: unknown): data is X3dhHeader {
   return true;
 }
 
-// ─── System Message Payload ──────────────────────────────────────
 export function isSystemMessagePayload(data: unknown): data is SystemMessagePayload {
   if (!isPlainObject(data)) return false;
   const d = data;
   return typeof d.type === 'string';
 }
 
-// ─── Generic Object with participants ────────────────────────────
 export function hasParticipantsArray(data: unknown): data is { participants: string[] } {
   if (!isPlainObject(data)) return false;
   const d = data;
   return Array.isArray(d.participants) && d.participants.every(p => typeof p === 'string');
 }
 
-// ─── Ciphertext Wrapper ──────────────────────────────────────────
 export interface CiphertextWrapper {
   ciphertext?: string;
 }
@@ -194,7 +168,6 @@ export function isCiphertextWrapper(data: unknown): data is CiphertextWrapper {
   return d.ciphertext === undefined || typeof d.ciphertext === 'string';
 }
 
-// ─── Conversation Metadata (decrypted) ────────────────────────────
 export interface DecryptedGroupMetadata {
   title?: string;
   description?: string;
@@ -207,7 +180,6 @@ export interface DecryptedGroupMetadata {
 
 export function isDecryptedGroupMetadata(data: unknown): data is DecryptedGroupMetadata {
   if (!isPlainObject(data)) return false;
-  // All fields are optional, but validate types if present
   const d = data;
   if (d.title !== undefined && typeof d.title !== 'string') return false;
   if (d.description !== undefined && typeof d.description !== 'string') return false;
@@ -222,7 +194,6 @@ export function isDecryptedGroupMetadata(data: unknown): data is DecryptedGroupM
   return true;
 }
 
-// ─── Story Key Payload ────────────────────────────────────────────
 export interface StoryKeyPayload {
   type: 'STORY_KEY';
   storyId?: string;
@@ -235,7 +206,6 @@ export function isStoryKeyPayload(data: unknown): data is StoryKeyPayload {
   return d.type === 'STORY_KEY';
 }
 
-// ─── GHOST_SYNC Payload ────────────────────────────────────────────
 export interface GhostSyncPayload {
   type: 'GHOST_SYNC';
 }
@@ -246,11 +216,8 @@ export function isGhostSyncPayload(data: unknown): data is GhostSyncPayload {
   return d.type === 'GHOST_SYNC';
 }
 
-// ─── PROFILE_SYNC Payload ────────────────────────────────────────
-/** [PROFILE KEY DISTRIBUTION] Silent fallback distribusi kunci profil. */
 export interface ProfileSyncPayload {
   type: 'PROFILE_SYNC';
-  /** Kunci dekripsi profil PENGIRIM (base64) — kunci milik pengirim sendiri. */
   profileKey?: string;
 }
 
@@ -260,7 +227,6 @@ export function isProfileSyncPayload(data: unknown): data is ProfileSyncPayload 
   return d.type === 'PROFILE_SYNC';
 }
 
-// ─── Upgraded Account Payload ──────────────────────────────────────
 export interface ProtocolResetPayload {
   type: 'PROTOCOL_RESET';
   conversationId?: string;
@@ -273,13 +239,10 @@ export function isProtocolResetPayload(data: unknown): data is ProtocolResetPayl
   return d.type === 'PROTOCOL_RESET';
 }
 
-// ─── Plain Object (for Record<string, unknown> patterns) ───────────
-/** Checks if value is a non-null object (not array). Use for JSON.parse results. */
 export function isPlainObject(data: unknown): data is Record<string, unknown> {
   return data !== null && typeof data === 'object' && !Array.isArray(data);
 }
 
-// ─── Link Preview ─────────────────────────────────────────────────
 export interface LinkPreviewPayload {
   url?: string;
   title?: string;

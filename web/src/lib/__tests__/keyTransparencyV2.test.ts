@@ -1,15 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/35 §35.7 Fase 7] Verifier Key Transparency v2 (WASM) terhadap fixture
- * yang dihasilkan log Go v2 (`server/kt-query/cmd/kt-v2-fixtures`).
- *
- * Ini pasangan JS dari oracle Rust (`packages/keytrans-v2/tests/v2_fixtures.rs`):
- * bukti yang sama harus diterima oleh modul WASM yang benar-benar dikirim ke
- * browser. Kunci yang salah dan bukti yang dimodifikasi harus ditolak.
- */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

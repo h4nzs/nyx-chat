@@ -1,14 +1,3 @@
-/**
- * [FIX UI ANONYMOUS 2026-10-05] Profile store — dual-write alias plain-id.
- *
- * Bug: decryptAndCache/getCacheOnly hanya menulis/membaca key komposit
- * `${id}_${ep.slice(0,32)}` sedangkan UI (useUserProfile participant tanpa ep,
- * ContactRow kontak tanpa ep) membaca key polos `${id}` → profil sukses
- * didekripsi TETAP tak terlihat → "Anonymous" senyap di picker/panel grup.
- *
- * Semua dependency eksternal (worker dekripsi, keychain, appStorage) di-stub —
- * tidak butuh Postgres/Redis (aturan repo).
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { ramProfiles, persistedProfiles, profileKeys, decryptProfileMock, resolveAvatarMock } = vi.hoisted(() => ({
@@ -28,15 +17,11 @@ vi.mock('@lib/crypto-worker-proxy', () => ({
 vi.mock('@lib/keychainDb', () => ({
     AT_REST_PREFIX: 'ENC1:',
     getProfileKey: async (userId: string) => profileKeys.get(userId),
-    // [docs/30 WS-F §30.10] `profileCache.updatedAt` ditulis ter-seal; mock harus
-    // menyediakan jalur at-rest yang sama dengan produksi.
     encryptValueAtRest: async (value: string) => 'ENC1:' + Buffer.from(value, 'utf8').toString('base64'),
     decryptValueAtRest: async (stored: string) =>
         stored.startsWith('ENC1:') ? Buffer.from(stored.slice(5), 'base64').toString('utf8') : null,
 }));
 
-// [docs/43 §43.11.6 B3] Cache profil dibaca/ditulis lewat appStorage (SQLite),
-// bukan tabel Dexie.
 vi.mock('@lib/storage/appStorage', () => ({
     getAppRow: async (_table: string, id: string) => persistedProfiles.get(id),
     putAppRow: async (_table: string, _id: string, row: { id: string; name: string; avatarUrl: string | null; avatarKey?: string | null; avatarType?: string | null; description: string | null; encryptedHash: string; updatedAt: number | string }) => {
@@ -88,16 +73,11 @@ describe('profileStore dual-write alias plain-id', () => {
         expect(parsed.name).toBe('Peer Name');
         const profiles = useProfileStore.getState().profiles;
         expect(profiles[`peer1_${EP.substring(0, 32)}`]).toBeDefined();
-        expect(profiles['peer1']).toBeDefined(); // alias — inilah yang dibaca UI
+        expect(profiles['peer1']).toBeDefined();
         expect(profiles['peer1']!.name).toBe('Peer Name');
     });
 
     it('getCacheOnly TIDAK memakai alias plain-id untuk ep yang berbeda (profil basi)', async () => {
-        // [BUGFIX 2026-10-18] Alias = hasil dekripsi ep LAMA. Pemanggil
-        // (`useUserProfile` untuk peer yang baru mengganti avatar) membawa ep
-        // BARU. Dulu alias dikembalikan sebagai "cache cepat" → dekripsi ep
-        // baru tak pernah jalan → nama/avatar di daftar chat & story tray beku,
-        // sementara bubble/modal info (jalur decryptAndCache eksplisit) berubah.
         const OLD_EP = 'ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ';
         useProfileStore.setState({
             profiles: {
@@ -107,9 +87,8 @@ describe('profileStore dual-write alias plain-id', () => {
         });
 
         const res = await useProfileStore.getState().getCacheOnly('peer2', EP);
-        expect(res).toBeNull(); // ep baru → wajib dekripsi, bukan pakai alias
+        expect(res).toBeNull();
 
-        // Alur yang sama seperti useUserProfile: dekripsi ep baru → profil segar
         profileKeys.set('peer2', 'k2');
         const fresh = await useProfileStore.getState().decryptAndCache('peer2', EP);
         expect(fresh.name).toBe('Peer Name');
@@ -132,15 +111,13 @@ describe('profileStore dual-write alias plain-id', () => {
     });
 
     it('decryptAndCache DENGAN ep TIDAK short-circuit di alias — profil basi diperbarui', async () => {
-        // Alias lama ada, tapi pemanggil membawa ep TERBARU → wajib decrypt,
-        // bukan menyematkan nama basi dari alias (dulu: alias selalu menang).
         useProfileStore.setState({ profiles: { peer3: { name: 'Old Name', avatarUrl: null, description: null } } });
         profileKeys.set('peer3', 'k3');
         const res = await useProfileStore.getState().decryptAndCache('peer3', EP);
-        expect(res?.name).toBe('Peer Name'); // hasil dekripsi ep baru
+        expect(res?.name).toBe('Peer Name');
         expect(decryptProfileMock).toHaveBeenCalledTimes(1);
         const profiles = useProfileStore.getState().profiles;
-        expect(profiles['peer3']!.name).toBe('Peer Name'); // alias ikut segar
+        expect(profiles['peer3']!.name).toBe('Peer Name');
         expect(profiles[`peer3_${EP.substring(0, 32)}`]).toBeDefined();
     });
 
@@ -167,15 +144,12 @@ describe('profileStore dual-write alias plain-id', () => {
     });
 
     it('hydrateProfileForPlainId: RAM → cache SQLite → decrypt (dengan ep) → null', async () => {
-        // 1) kosong semua tanpa ep → null (tidak melempar)
         expect(await hydrateProfileForPlainId('h1')).toBeNull();
 
-        // 2) cache SQLite hit → dihidrasi ke alias plain-id
         persistedProfiles.set('h2', { id: 'h2', name: 'From SQLite cache', avatarUrl: null, description: null, encryptedHash: EP, updatedAt: 1 });
         expect(await hydrateProfileForPlainId('h2')).toMatchObject({ name: 'From SQLite cache' });
         expect(useProfileStore.getState().profiles['h2']).toBeDefined();
 
-        // 3) tidak ada di RAM/cache SQLite tapi ep tersedia → dekripsi penuh
         profileKeys.set('h3', 'k3');
         expect(await hydrateProfileForPlainId('h3', EP)).toMatchObject({ name: 'Peer Name' });
         expect(useProfileStore.getState().profiles['h3']).toBeDefined();

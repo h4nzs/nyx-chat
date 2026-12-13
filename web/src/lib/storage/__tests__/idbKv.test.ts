@@ -1,13 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.11.6 B3] Vault IDB mentah untuk kunci database SQLite.
- *
- * Dibuat khusus supaya kunci DB tidak lagi bergantung pada Dexie. Tes memakai
- * `fake-indexeddb` dan mengunci operasi yang dipakai `dbKey`/wipe.
- */
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { closeKeyVault, keyVault } from '../idbKv';
@@ -40,11 +33,6 @@ describe('keyVault (IndexedDB mentah)', () => {
   });
 
   it('closeKeyVault membuat deleteDatabase berjalan, bukan terblokir', async () => {
-    // Wipe (`nukeProtocol`) menghapus seluruh database lewat
-    // `indexedDB.deleteDatabase`. Selama koneksi vault masih terbuka,
-    // permintaan itu hanya memicu `onblocked` — dan karena halaman login
-    // langsung membuka vault lagi saat boot, penghapusan bisa tertahan
-    // selamanya. Tes ini mengunci urutan yang benar: tutup dulu, baru hapus.
     await keyVault.put({ key: 'nyx_panic_hash', value: 'x' });
     await closeKeyVault();
 
@@ -56,7 +44,6 @@ describe('keyVault (IndexedDB mentah)', () => {
     });
     expect(outcome).toBe('success');
 
-    // Vault baru tidak lagi memuat record lama.
     expect(await keyVault.get('nyx_panic_hash')).toBeUndefined();
   });
 });

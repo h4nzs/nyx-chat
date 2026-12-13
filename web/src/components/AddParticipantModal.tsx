@@ -9,15 +9,8 @@ import ModalBase from './ui/ModalBase';
 import { useTranslation } from 'react-i18next';
 import type { MinimalProfile } from '@nyx/shared';
 import { ContactRow, usePickableContacts } from './ContactPicker';
-// [2026-10-27] 403 `ADMIN_AUTH_REQUIRED` / 409 dari server = kode mesin.
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 
-/**
- * [2026-11-26] Add Participant memakai contact store, bukan pencarian username.
- * Alasannya keamanan/privasi: pencarian blind-index bisa menemukan orang yang
- * belum pernah berinteraksi; anggota grup seharusnya berasal dari kontak yang
- * sudah ada. Picker yang sama dipakai Create Group.
- */
 const AddParticipantModal = ({ conversationId, onClose }: {
   conversationId: string;
   onClose: () => void;
@@ -75,10 +68,8 @@ const AddParticipantModal = ({ conversationId, onClose }: {
       const addRecipients = conversation?.participants
         ?.filter(participant => String(participant.id) !== String(me?.id))
         .map(participant => participant.id) ?? [];
-      // [T3b] The invite carries one delivery token per new member.
       const { generateDeliveryTokenMap } = await import('@lib/groupPseudonyms');
       const deliveryTokens = await generateDeliveryTokenMap(selectedUserIds);
-      // [26.8.1] Blind auth: add = mutasi grup, wajib X-Group-Token.
       const groupToken = (conversation?.decryptedMetadata as { authSecret?: string } | undefined)?.authSecret;
       if (!groupToken) throw new Error('Group token unavailable (metadata not decrypted)');
       await api(`/api/conversations/${conversationId}/participants`, {
@@ -90,15 +81,12 @@ const AddParticipantModal = ({ conversationId, onClose }: {
           deliveryTokens,
         }),
       });
-      // [T4 RACE FIX] Tambah ke store sebelum rotasi: metadata v3 baru harus
-      // sudah memuat anggota baru, kalau tidak kunci era baru terenkripsi tanpa dia.
       const { useConversationStore: store } = await import('@store/conversation');
       store.getState().addParticipants(
         conversationId,
         selectedUserIds.map(uid => ({ id: uid as never, name: '', role: 'MEMBER' as const })),
         { deliveryTokens },
       );
-      // [T1 FIX] Rotasi aktif untuk anggota baru; anggota lama sudah punya token.
       try {
         const { rotateGroupKey } = await import('@utils/crypto');
         await rotateGroupKey(conversationId, 'membership_change', true, undefined, new Set(selectedUserIds));

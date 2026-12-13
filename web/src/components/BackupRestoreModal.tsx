@@ -1,21 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-C fase 4 / docs/31 §31.6c] Restore berkas `.nyxbak` manual.
- *
- * Dua sumber arsip, satu jalur kunci (recovery phrase):
- *   - **Berkas** yang dipilih pengguna (`.nyxbak` hasil "Buat Backup" / transfer).
- *   - **Awan** (`downloadCloudBackup` → `/api/backup/download-url`), supaya
- *     perangkat pengganti tanpa perangkat lama tetap bisa menarik arsipnya.
- * Keduanya memakai kunci turunan phrase, jadi tidak ada kunci yang perlu
- * dikirim lewat kanal lain.
- *
- * Validasi header (`readBackupFile` / `readBackupHeader` di jalur awan)
- * dijalankan **sebelum** phrase disentuh, sehingga berkas asing/terpotong
- * ditolak lebih awal dan tidak memicu KDF mahal.
- */
 import { useEffect, useRef, useState } from 'react';
 import { FiCloud, FiFile, FiShield, FiUpload } from 'react-icons/fi';
 import toast from 'react-hot-toast';
@@ -52,7 +37,6 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
   const [progress, setProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Reset setiap kali modal dibuka supaya phrase/berkas lama tidak tertinggal.
   useEffect(() => {
     if (isOpen) {
       setFileName(null);
@@ -67,11 +51,10 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
 
   const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    event.target.value = ''; // izinkan memilih berkas yang sama lagi
+    event.target.value = '';
     if (!file) return;
 
     try {
-      // Validasi magic/versi/panjang sebelum menyentuh kunci.
       const read = await readBackupFile(file);
       setBytes(read);
       setFileName(file.name);
@@ -83,12 +66,6 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
     }
   };
 
-  /**
-   * Ambil arsip dari R2 (`/api/backup/download-url` → GET URL presigned). Header
-   * divalidasi di dalam `downloadCloudBackup`, jadi arsip rusak ditolak sebelum
-   * phrase/KDF. 404 = belum pernah ada backup awan — dibedakan dari error lain
-   * supaya pesannya tidak menyesatkan.
-   */
   const handleFetchCloud = async () => {
     if (isRestoring || isFetchingCloud) return;
     setIsFetchingCloud(true);
@@ -134,16 +111,12 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
       const report = await openFramedBackupWithPhrase({
         store,
         bytes,
-        // Aturan normalisasi yang SAMA dengan jalur export (`normalizeBackupPhrase`)
-        // supaya arsip buatan "Buat Backup" selalu bisa dibuka di sini.
         phrase: normalizeBackupPhrase(phrase),
         crypto,
         codec,
         onProgress: (done, total) => setProgress(Math.round((done / total) * 100)),
       });
 
-      // Selaraskan dengan alur "Import Vault" yang sudah ada: paksa bootstrap
-      // identitas baru untuk perangkat ini (deviceId + kunci identitas lokal).
       localStorage.removeItem('deviceId');
       const { clearIdentityKeys } = await import('@lib/keychainDb');
       await clearIdentityKeys();
@@ -183,7 +156,6 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
           {t('modals:backup_restore.warning', 'Memulihkan arsip akan menimpa data lokal di perangkat ini.')}
         </p>
 
-        {/* Pemilih berkas */}
         <div className="space-y-2">
           <span className="text-2xs font-bold uppercase tracking-widest text-text-secondary">
             {t('modals:backup_restore.file_label', 'Berkas .nyxbak')}
@@ -204,7 +176,6 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
               {fileName ?? t('modals:backup_restore.choose_file', 'Pilih berkas...')}
             </span>
           </button>
-          {/* Sumber alternatif: arsip yang diunggah ke R2 (satu objek per akun). */}
           <button
             type="button"
             onClick={handleFetchCloud}
@@ -236,7 +207,6 @@ export default function BackupRestoreModal({ isOpen, onClose }: BackupRestoreMod
           />
         </div>
 
-        {/* Recovery phrase */}
         <div className="space-y-2">
           <label htmlFor="backup-restore-phrase" className="text-2xs font-bold uppercase tracking-widest text-text-secondary flex items-center gap-2">
             <FiShield size={12} />

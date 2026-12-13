@@ -34,7 +34,6 @@ export default function OnboardingTour({ isOpen, onClose }: OnboardingTourProps)
   const handleFinish = async () => {
     try {
       await api('/api/users/me/complete-onboarding', { method: 'POST' });
-      // Update user state locally to reflect completion
       const user = useAuthStore.getState().user;
       if (user) {
         setUser({ ...user, hasCompletedOnboarding: true });

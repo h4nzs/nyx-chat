@@ -15,12 +15,8 @@ import { getGroupMembers, getMyAdminToken } from '@lib/groupPseudonyms';
 import { useEffect } from 'react';
 import { useProfileStore, hydrateProfileForPlainId } from '@store/profile';
 import { useTranslation } from 'react-i18next';
-// [2026-10-27] Error 4xx dari server berbentuk kode mesin — jangan tampil mentah.
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 
-// [FIX UI ANONYMOUS 2026-10-05] Anggota yang gagal di-resolve (tanpa
-// profileKey + remote tak membantu) ditandai sekali per sesi — jangan boros
-// GET /api/users/:id tiap kali panel grup dibuka.
 const prefetchFailed = new Set<string>();
 
 const ParticipantActions = ({ conversationId, participant, profile, amIAdmin, myRole }: { conversationId: ConversationId, participant: Participant, profile: DecryptedProfile, amIAdmin: boolean, myRole?: GroupRole }) => {
@@ -47,8 +43,6 @@ const ParticipantActions = ({ conversationId, participant, profile, amIAdmin, my
       if (!conv || !meta || meta.v !== 3 || !meta.authSecret) {
         throw new Error('Roster unavailable (metadata v3 not decrypted)');
       }
-      // [T4] Role change = mutasi roster di metadata (server hanya menerima
-      // blob terenkripsi + blind auth — tidak tahu role siapa pun).
       const members = parseGroupMembers(meta.members).map(m =>
         m.userId === participant.id ? { ...m, role: newRole } : m
       );
@@ -65,14 +59,11 @@ const ParticipantActions = ({ conversationId, participant, profile, amIAdmin, my
         method: 'PUT',
         headers: {
           'X-Group-Token': meta.authSecret,
-          // [26.9 RBAC] Mutasi roster = operasi admin (guard server-side).
           'X-Admin-Token': getMyAdminToken(conversationId) ?? '',
         },
         body: JSON.stringify({ encryptedMetadata, targetRecipients: targets }),
       });
       useConversationStore.getState().updateParticipantRole(conversationId, participant.id, newRole);
-      // [26.9 RBAC] Promosi MEMBER→ADMIN/OWNER → seal admin capability token
-      // ke penerima (pairwise opaque; server hanya relay). Fire-and-forget.
       if (newRole === 'ADMIN') {
         import('@utils/crypto').then(({ distributeAdminToken }) =>
           distributeAdminToken(conversationId, participant.id).catch(e =>
@@ -95,8 +86,6 @@ const ParticipantActions = ({ conversationId, participant, profile, amIAdmin, my
         try {
           const { useConversationStore } = await import('@store/conversation');
           const conv = useConversationStore.getState().conversations.find(c => c.id === conversationId);
-          // [26.9 RBAC] Kick = pencabutan akses: capability admin, bukan token
-          // grup bersama. Server merotasi authSecret dan mengembalikannya.
           const adminToken = getMyAdminToken(conversationId);
           if (!adminToken) throw new Error('Admin capability unavailable');
           const removeRecipients = conv?.participants?.filter(p => p.id !== participant.id)?.map(p => p.id) || [];
@@ -107,14 +96,7 @@ const ParticipantActions = ({ conversationId, participant, profile, amIAdmin, my
           });
           const newAuthSecret = kickResult?.authSecret;
           if (!newAuthSecret) throw new Error('Server did not rotate the group token');
-          // [T4 RACE FIX] Hapus dari store SEKARANG (jangan tunggu event socket
-          //): rotateGroupKey di bawah membaca participants store — kalau
-          // kicked member masih ada di store saat rotasi, metadata v3 baru
-          // terenkripsi DENGAN dia masih di roster (bug: kicked user tetap
-          // "Already a member" di modal add setelah kick).
           useConversationStore.getState().removeParticipant(conversationId, participant.id);
-          // Simpan token baru lebih dulu: kalau re-encrypt metadata gagal,
-          // admin masih bisa retry tanpa kehilangan token hasil rotasi.
           if (conv?.decryptedMetadata) {
             useConversationStore.getState().updateConversation(conversationId, {
               decryptedMetadata: {
@@ -123,10 +105,6 @@ const ParticipantActions = ({ conversationId, participant, profile, amIAdmin, my
               } as typeof conv.decryptedMetadata,
             });
           }
-          // [T1 FIX 2026-09-28] Rotasi AKTIF oleh admin: hapus kicked member
-          // dari metadata (peta baru, generation+1) + distribusikan kunci era
-          // baru SEKARANG — kicked member tak bisa mengikuti era kunci baru.
-          // (Sebelumnya hanya lazy: menunggu tiap member kirim pesan.)
           try {
             const { rotateGroupKey } = await import('@utils/crypto');
             await rotateGroupKey(conversationId, 'membership_change', true, newAuthSecret);
@@ -171,9 +149,6 @@ const ParticipantActions = ({ conversationId, participant, profile, amIAdmin, my
       {isOpen && (
         <div className="absolute right-0 mt-2 w-48 bg-bg-primary rounded-md shadow-lg z-10 border border-border">
           <ul className="py-1">
-            {/* [T4 v3] Hierarki: OWNER tak bisa diubah role-nya; ADMIN boleh
-                promote MEMBER→ADMIN & demote ADMIN→MEMBER; hanya OWNER yang
-                boleh kick admin lain. */}
             {amIAdmin && myRole !== 'ADMIN' && participant.role === 'MEMBER' && (
               <li><button onClick={() => handleRoleChange('ADMIN')} className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-bg-surface">{t('modals:participants.make_admin')}</button></li>
             )}
@@ -232,13 +207,6 @@ const ParticipantList = ({ conversationId, participants, amIAdmin }: { conversat
   const myId = useAuthStore.getState().user?.id;
   const myRole = getGroupMembers(conversationId)?.find(m => m.userId === myId)?.role;
 
-  // [T4] Prefetch profil anggota (GET /api/users/:id → encryptedProfile,
-  // didekripsi dengan profileKey dari pesan bila tersedia).
-  // [FIX UI ANONYMOUS 2026-10-05] Rantai hidrasi per anggota: RAM/IDB keyed
-  // polos → dekripsi ep lokal (bila ada) → remote → dekripsi ep remote →
-  // tandai gagal sekali per sesi. Dulu: hasil dekripsi TIDAK PERNAH terlihat
-  // oleh useUserProfile (mismatch key komposit vs polos) dan remote diulang
-  // tiap mount → "Anonymous" permanen tanpa error console.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -258,9 +226,9 @@ const ParticipantList = ({ conversationId, participants, amIAdmin }: { conversat
             const dec = await useProfileStore.getState().decryptAndCache(p.id, remote.encryptedProfile);
             if (dec?.name && dec.name !== 'Encrypted User') continue;
           }
-          prefetchFailed.add(uid); // remote tak membantu (profil terkunci kunci)
+          prefetchFailed.add(uid);
         } catch {
-          prefetchFailed.add(uid); // offline / 404 — jangan diulang sesi ini
+          prefetchFailed.add(uid);
         }
       }
     })();

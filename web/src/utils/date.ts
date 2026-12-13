@@ -1,7 +1,5 @@
 import i18n from '../i18n';
 
-// Formatter Intl dibuat sekali per locale: membuatnya di dalam render
-// memaksa mesin mem-parse locale/opsi setiap kali (biaya INP di daftar chat).
 const clockFormatters = new Map<string, Intl.DateTimeFormat>();
 const monthDayFormatters = new Map<string, Intl.DateTimeFormat>();
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -35,12 +33,10 @@ const dateFormatter = (locale: string): Intl.DateTimeFormat => {
   return fmt;
 };
 
-/** Jam:menit mengikuti bahasa aplikasi (bukan locale browser). */
 export function formatClock(date: Date, locale: string = currentLocale()): string {
   return clockFormatter(locale).format(date);
 }
 
-/** Tanggal singkat (mis. "15 Agu") mengikuti bahasa aplikasi. */
 export function formatMonthDay(date: Date, locale: string = currentLocale()): string {
   return monthDayFormatter(locale).format(date);
 }

@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-F §30.10 poin 4] Runner benchmark indeks pencarian.
- *
- * Selalu menjalankan benchmark kecil (500 pesan) sebagai uji integritas +
- * kewajaran harness. Benchmark 10k pesan (gate "pencarian < 100ms") hanya jalan
- * bila `NYX_BENCH=1`, supaya suite normal tetap cepat:
- *
- *   NYX_BENCH=1 pnpm --filter nyx-web run bench:search
- *
- * Angka dicetak apa adanya; ambang gate ada di `SEARCH_BENCH_BUDGET`.
- */
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -47,7 +35,6 @@ describe(`searchBench: indeks ${MESSAGE_COUNT} pesan`, () => {
     const result = runSearchBenchmark({ messageCount: MESSAGE_COUNT });
     console.log(formatSearchBenchmark(result));
 
-    // Angka apa adanya sudah dicetak di atas; asersi ini gate-nya.
     expect(result.selectiveCandidates).toBeGreaterThan(0);
     expect(result.coldSearch.ms).toBeLessThan(SEARCH_BENCH_BUDGET.searchMs);
     expect(result.warmSearchMsPerQuery).toBeLessThan(SEARCH_BENCH_BUDGET.searchMs);

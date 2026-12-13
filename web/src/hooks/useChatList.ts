@@ -10,7 +10,6 @@ import i18n from '../i18n';
 import { getParticipantUserId } from '@nyx/shared';
 import { useTranslation } from 'react-i18next';
 
-// Debounce minimal (pengganti lodash-es): panggilan terakhir yang menang
 function debounce<A extends unknown[]>(fn: (...args: A) => void, wait: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return (...args: A): void => {
@@ -68,11 +67,8 @@ export function useChatList() {
       setIsSearching(true);
       try {
         const hashedQuery = await hashUsername(rawQuery);
-        // [docs/35 Fase 3] OHTTP bila aktif; tanpa fallback diam-diam.
         const users = await searchUsersByHash(hashedQuery) as unknown as User[];
         
-        // Inject optimistic query as username/name since it was an exact hash match
-        // Guard: If we already know the user locally (friend/existing chat), use their real name.
         const knownUsers = useConversationStore.getState().conversations.flatMap(c => c.participants);
         
         const optimisticUsers = users.map(u => {
@@ -120,12 +116,8 @@ export function useChatList() {
     });  
     const showSearchResults = searchQuery.trim().length > 0;
 
-    // Presence is conversation-token scoped. Only the open chat long-polls
-    // (`ChatWindow`/`UserInfoModal`); drawing a dot for every inbox row would
-    // open one held request per chat and drain the shared API budget.
   
     return {
-      // State
       conversations: filteredConversations,
       searchResults,
       searchQuery,
@@ -134,10 +126,10 @@ export function useChatList() {
       isSearching,
       error,
       activeId,
+      // Presence is token-scoped and a held poll; a dot per inbox row would drain the shared API budget.
       presence: Array.from(onlineUsers),
       meId,
       blockedUserIds,
-      // Actions
       setSearchQuery,
       handleConversationClick,
       handleSelectUser,

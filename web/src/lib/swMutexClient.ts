@@ -1,37 +1,19 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-// Klien mutex lintas-tab via Service Worker (semantik registry: swMutexCore.ts).
-// Jalur: tab → postMessage SW → registry SW (tunggal per-origin) → balasan
-// via MessageChannel. Pemegang lock mengirim heartbeat berkala agar tidak
-// di-sweep sebagai basi (LOCK_STALE_MS). Bila SW tidak mengendalikan halaman
-// ini (jsdom, SW belum aktif, non-PWA), helper di sini no-op graceful →
-// pemanggil (refreshLock) jatuh ke mutex localStorage.
-//
-// KOREKSIAN ANTI-CLOBBER: setiap request membawa `id` unik dan balasan SW
-// men-echo id yang sama — beberapa request boleh in-flight sekaligus dalam
-// satu tab (mis. heartbeat yang belum selesai saat release dikirim) tanpa
-// saling menimpa resolver.
 
 import { LOCK_STALE_MS } from './swMutexCore';
 
-/** Heartbeat dikirim lebih cepat dari stale window (faktor aman 4×). */
 const HEARTBEAT_INTERVAL_MS = LOCK_STALE_MS / 4;
 
-/** Jeda antar percobaan acquire saat lock dipegang pihak lain. */
 const ACQUIRE_POLL_MS = 30;
 
-/** Batas total menunggu acquire — fallback localStorage selalu tersedia. */
 const ACQUIRE_TIMEOUT_MS = 10_000;
 
-/** Identifier uneg per-tab (randomUUID tersedia di semua target browser). */
 const TAB_ID: string = crypto.randomUUID();
 
 interface MutexResponse {
   granted: boolean;
   holder: 'you' | 'other' | 'none';
-  /** Echo id request — untuk mencocokkan balasan dengan resolver-nya. */
   id: number;
 }
 
@@ -41,7 +23,6 @@ type MutexRequestPayload = {
   holderId: string;
 };
 
-/** SW mengendalikan halaman ini? Bila tidak, tier mutex SW dilewati. */
 export function isSwMutexAvailable(): boolean {
   return (
     typeof navigator !== 'undefined' &&
@@ -49,7 +30,6 @@ export function isSwMutexAvailable(): boolean {
   );
 }
 
-/** Amplop pesan tab → SW. Field `__nyxMutex` membedakannya dari pesan push. */
 interface MutexEnvelope {
   __nyxMutex: true;
   id: number;
@@ -79,7 +59,6 @@ function ensurePort(): MessagePort | null {
   return port;
 }
 
-/** Kirim satu request ke SW. Resolve null bila SW tidak tersedia/gagal. */
 function requestMutex(req: MutexRequestPayload): Promise<MutexResponse | null> {
   const p = ensurePort();
   if (!p) return Promise.resolve(null);
@@ -96,19 +75,15 @@ function requestMutex(req: MutexRequestPayload): Promise<MutexResponse | null> {
   });
 }
 
-/** Coba pegang lock SEKALI. false bila SW tak tersedia / lock dipegang orang lain. */
 export async function tryAcquireSwMutex(lockName: string): Promise<boolean> {
   const res = await requestMutex({ type: 'ACQUIRE', lockName, holderId: TAB_ID });
   return res?.granted === true;
 }
 
-/** Loop acquire: poll tiap 30ms hingga granted / timeout / abort. */
 export async function acquireSwMutexWithRetry(
   lockName: string,
   opts: { timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<boolean> {
-  // Tanpa SW controller → jangan buang waktu polling 10s; fallback pemanggil
-  // (localStorage) harus segera mengambil alih.
   if (!isSwMutexAvailable()) return false;
   const deadline = Date.now() + (opts.timeoutMs ?? ACQUIRE_TIMEOUT_MS);
   while (true) {
@@ -120,14 +95,12 @@ export async function acquireSwMutexWithRetry(
   }
 }
 
-/** Heartbeat: tandai pemegang masih hidup (dipanggil interval saat memegang). */
 function sendHeartbeat(lockName: string): Promise<boolean> {
   return requestMutex({ type: 'HEARTBEAT', lockName, holderId: TAB_ID }).then(
     (res) => res?.granted === true
   );
 }
 
-/** Lepas lock (fire-and-forget) + hentikan heartbeat. */
 export function releaseSwMutex(lockName: string): void {
   stopHeartbeat();
   void requestMutex({ type: 'RELEASE', lockName, holderId: TAB_ID });
@@ -149,18 +122,8 @@ function stopHeartbeat(): void {
   }
 }
 
-/**
- * Hasil withSwMutex DIBUNGKUS: `false` polos ambigu karena fn (silentRefresh)
- * sendiri bisa bernilai false secara sah.
- */
 export type SwMutexResult<T> = { ok: true; value: T } | { ok: false };
 
-/**
- * Jalankan fn di bawah mutex SW: acquire ber-retry → heartbeat berkala →
- * release di finally. `{ ok: false }` artinya SW tak tersedia atau gagal
- * acquire dalam batas waktu (pemanggil memutuskan fallback); fn HANYA
- * dijalankan saat lock didapat.
- */
 export async function withSwMutex<T>(
   lockName: string,
   fn: () => Promise<T>,
@@ -176,12 +139,8 @@ export async function withSwMutex<T>(
   }
 }
 
-// Tab yang ditutup tanpa release tetap aman: heartbeat berhenti → registry SW
-// menyapu lock sebagai basi dalam LOCK_STALE_MS. pagehide mempercepatnya.
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
-    // Tidak tahu lock mana yang dipegang di modul ini — cukup hentikan
-    // heartbeat; sweep stale SW yang melepas lock.
     stopHeartbeat();
   });
 }

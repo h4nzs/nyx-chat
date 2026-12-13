@@ -1,11 +1,3 @@
-// Magic-unlock biometric: menurunkan kunci dari recovery phrase ke MEMORI saja.
-//
-// Di-extract dari `pages/Login.tsx` (handleBiometricLogin) agar kontrak penting
-// ini bisa diuji unit:
-//   - JANGAN menimpa `nyx_encrypted_keys` di IndexedDB (bug lama: password jadi
-//     "incorrect" setelah unlock biometric).
-//   - JANGAN menyimpan auto-unlock key session (bundle IDB tetap milik password).
-// Hanya decrypt → set ke RAM (setDecryptedKeys) → selesai.
 
 import type { RetrievedKeys } from './crypto-worker-proxy';
 

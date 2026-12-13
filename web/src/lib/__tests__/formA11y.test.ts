@@ -16,7 +16,6 @@ describe('formA11y', () => {
     applyFieldState(el, true);
 
     expect(el.getAttribute('aria-invalid')).toBe('true');
-    // Id lama dipertahankan, id error ditambahkan.
     expect(el.getAttribute('aria-describedby')).toBe('hint pw-error');
   });
 
@@ -30,7 +29,6 @@ describe('formA11y', () => {
   });
 
   it('tidak menyentuh aria-invalid="true" yang bukan berasal dari skrip', () => {
-    // jsdom belum mengenal :user-invalid → matchesUserInvalid() false.
     const el = field('<input id="pw" aria-invalid="true" />');
     syncFieldState(el);
     expect(el.getAttribute('aria-invalid')).toBe('true');

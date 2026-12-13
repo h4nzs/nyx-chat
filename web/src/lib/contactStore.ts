@@ -1,28 +1,3 @@
-// ============================================================================
-// [CONTACT STORE — P1 2026-10-05]
-// Daftar "user yang pernah bertukar pesan dengan saya" — entitas PERSISTEN.
-//
-// Sebelumnya kontak murni derivasi runtime dari `conversations.participants`
-// (Opaque Mailbox: server menyimpan participants kosong), dengan tiga akibat:
-//   1. Reinstall / device baru → daftar kosong sampai pesan baru datang.
-//   2. Pesan TTL 14 hari habis → identitas peer hilang permanen.
-//   3. Tiga rumusan derive Participant (id | userId | user.id) tersebar di UI.
-//
-// Solusi (mengadopsi pola Signal — Storage Service + Contact model):
-//   • Lokal  : `KvStore` SQLite (prefix `contacts:`). Tabel ini tidak punya
-//              jalur cadangan Dexie lagi.
-//              Kolom `data` berisi JSON ContactRecord TERENKRIPSI via
-//              encryptVaultText (kunci deterministik dari identity private key
-//              → bisa didekripsi kembali di device mana pun yang me-restore
-//              identity key).
-//   • Server : SATU blob opaque per user (users.encryptedContactBundle).
-//              Server tidak bisa membaca isinya (zero-knowledge tetap utuh);
-//              kolom plain hanya version + updatedAt untuk fetch kondisional.
-//              Format bundle dibekukan: shared ContactBundle v1.
-//
-// Prinsip kegagalan: fail-open ke data lokal. Bundle korup/parse gagal TIDAK
-// boleh menghapus kontak lokal.
-// ============================================================================
 
 import type { ContactRow } from './storage/types';
 import {
@@ -35,23 +10,12 @@ import {
     type UserId,
 } from '@nyx/shared';
 import { encryptVaultText, decryptVaultText } from './shadowVaultDb';
-// [docs/30 WS-F §30.10] `ContactRow.updatedAt` di-seal (pola `seq`): nilai
-// presisi hanya bocor lewat indeks — kolom ini tidak diindeks, jadi cukup
-// envelope `ENC1:` + pembacaan toleran baris lama (`openLocalNumber`).
 import { openLocalNumber, sealLocalNumber } from './localAtRest';
 import { openSqliteKvStore } from './storage/sqliteMessages';
 import type { KvStore } from './storage/types';
 
 const CONTACT_KEY_PREFIX = 'contacts:';
 
-/**
- * [docs/43 §43.11.6 B2] Kontak adalah baris JSON (`data` + `updatedAt`), bukan
- * material kunci, jadi cukup `KvStore`. Prefix mencegah tabrakan dengan kunci
- * keychain/pesan di database yang sama.
- *
- * Tidak ada backend kedua dan tidak ada hidrasi dari Dexie: setiap tulisan
- * langsung ke KvStore SQLite sebagai satu record utuh.
- */
 interface ContactBackend {
     get(userId: UserId): Promise<ContactRow | undefined>;
     put(row: ContactRow): Promise<void>;
@@ -86,9 +50,6 @@ async function getContactBackend(): Promise<ContactBackend> {
     return sqliteContacts(await openSqliteKvStore());
 }
 
-// ─── helpers ────────────────────────────────────────────────────────────────
-
-/** userId yang layak masuk contact store (bukan system/burner/guest). */
 function isPersistableUserId(userId: string): boolean {
     return (
         userId.length > 0 &&
@@ -104,13 +65,10 @@ async function encryptRecord(record: ContactRecord): Promise<string> {
 
 async function decryptRow(row: ContactRow): Promise<ContactRecord | null> {
     const plain = await decryptVaultText(row.data);
-    if (!plain) return null; // korup / kunci lama — skip, jangan crash
+    if (!plain) return null;
     try {
         const parsed = JSON.parse(plain) as Partial<ContactRecord>;
         if (typeof parsed.userId !== 'string' || parsed.userId.length === 0) return null;
-        // Fallback catatan lama tanpa firstSeenAt/lastSeenAt: kolom `updatedAt`
-        // bisa ter-seal (`ENC1:`) atau angka plaintext → selalu lewat pembaca
-        // toleran; nilai yang tak terbaca jatuh ke 0 (bukan `NaN`).
         const rowUpdatedAt = (await openLocalNumber(row.updatedAt)) ?? 0;
         return {
             userId: parsed.userId,
@@ -131,41 +89,24 @@ function nowMs(): number {
     return Date.now();
 }
 
-// ─── CRUD ───────────────────────────────────────────────────────────────────
-
-// ─── Subscribe (UI live-refresh, [CONTACT STORE LIVE 2026-10-05]) ─────────
-
-/**
- * Notifikasi perubahan contact store untuk UI (picker kontak modal create
- * grup, dst.). Debounced per-burst: seeding `seedContactsFromConversations`
- * bisa memicu puluhan upsert berurutan — tanpa debounce UI akan re-read Dexie
- * puluhan kali per burst. (Bug UX: modal create grup menampilkan daftar basi
- * sampai reload karena daftar hanya di-load sekali saat mount, sebelum
- * seeding fire-and-forget dari loadConversations selesai.)
- */
 const contactListeners = new Set<() => void>();
 let notifyTimer: ReturnType<typeof setTimeout> | null = null;
 
 function notifyContactsChanged(): void {
-    if (notifyTimer) return; // satu notif per burst
+    if (notifyTimer) return;
     notifyTimer = setTimeout(() => {
         notifyTimer = null;
         for (const l of contactListeners) {
-            try { l(); } catch { /* listener UI tidak boleh menggagalkan store */ }
+            try { l(); } catch {  }
         }
     }, 50);
 }
 
-/**
- * Langganan perubahan kontak (debounced per-burst). Return unsubscribe.
- * UI memanggil sekali saat mount — bukan mereload store manual.
- */
 export function subscribeToContacts(listener: () => void): () => void {
     contactListeners.add(listener);
     return () => { contactListeners.delete(listener); };
 }
 
-/** Upsert satu kontak. Merge non-destruktif: field lama dipertahankan bila baru kosong. */
 export async function upsertContact(input: {
     userId: string;
     conversationId?: string | null;
@@ -184,7 +125,6 @@ export async function upsertContact(input: {
 
     const record: ContactRecord = {
         userId,
-        // conversationId: pertahankan yang lama bila input tidak membawa baru.
         conversationId: input.conversationId ?? prev?.conversationId ?? null,
         encryptedProfile: input.encryptedProfile ?? prev?.encryptedProfile ?? null,
         pqPublicKey: input.pqPublicKey ?? prev?.pqPublicKey,
@@ -194,10 +134,6 @@ export async function upsertContact(input: {
         lastSeenAt: now,
     };
 
-    // [audit D7] Penulisan baru fail-closed: bila vault terkunci sehingga
-    // `updatedAt` tidak bisa disegel, baris kontak **dilewati** (tidak ditulis
-    // plaintext). Kontak yang sudah ada tetap utuh; pembaruan berikutnya saat
-    // vault terbuka akan menulisnya lagi.
     try {
         await backend.put({
             userId,
@@ -213,13 +149,11 @@ export async function upsertContact(input: {
     notifyContactsChanged();
 }
 
-/** Tandai block/unblock tanpa menyentuh field lain. */
 export async function setContactBlocked(userId: string, blocked: boolean): Promise<void> {
     if (!isPersistableUserId(userId)) return;
     await upsertContact({ userId, conversationId: null, blocked });
 }
 
-/** Hapus satu kontak (dipakai wipe/nuke; TIDAK otomatis saat delete conv — kontak boleh survive). */
 export async function deleteContact(userId: string): Promise<void> {
     const backend = await getContactBackend();
     await backend.delete(asUserId(userId));
@@ -227,17 +161,6 @@ export async function deleteContact(userId: string): Promise<void> {
     notifyContactsChanged();
 }
 
-/**
- * [docs/40] Tulis record kontak APA ADANYA — dipakai impor arsip riwayat.
- *
- * Berbeda dari `upsertContact` (merge + `lastSeenAt = sekarang`), di sini
- * stempel waktu dari arsip dipertahankan: riwayat yang diimpor tidak boleh
- * mengaku sebagai aktivitas hari ini. `updatedAt` ikut memakai `lastSeenAt`
- * supaya pembaca lama (`decryptRow`) mendapat fallback yang konsisten.
- *
- * Fail-closed seperti penulisan lain: bila segel at-rest tidak tersedia,
- * baris dilewati (tidak ada plaintext yang ditulis).
- */
 export async function saveContactRecord(record: ContactRecord): Promise<void> {
     if (!isPersistableUserId(record.userId)) return;
     const now = nowMs();
@@ -256,7 +179,6 @@ export async function saveContactRecord(record: ContactRecord): Promise<void> {
     notifyContactsChanged();
 }
 
-/** Semua kontak terdekripsi (terbaru lastSeenAt dulu). */
 export async function getAllContacts(): Promise<ContactRecord[]> {
     const rows = await (await getContactBackend()).all();
     const records = await Promise.all(rows.map(decryptRow));
@@ -265,7 +187,6 @@ export async function getAllContacts(): Promise<ContactRecord[]> {
         .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
 }
 
-/** Kontak yang tidak diblokir — pemakaian: picker story/grup. */
 export async function getActiveContacts(): Promise<ContactRecord[]> {
     const all = await getAllContacts();
     return all.filter(c => !c.blocked);
@@ -277,30 +198,10 @@ export async function getContact(userId: string): Promise<ContactRecord | null> 
     return decryptRow(row);
 }
 
-// ─── Seed dari conversations (jalur warming) ────────────────────────────────
-
-/**
- * [CONTACT STORE LIVE] Catat peer 1:1 dari satu conversation — dipakai jalur
- * realtime (`conversation:new`) supaya kontak yang baru dibuat server langsung
- * masuk daftar picker tanpa reload.
- */
 export async function seedContactsFromConversation(conv: Conversation): Promise<void> {
     await seedContactsFromConversations([conv]);
 }
 
-/**
- * [CONTACT STORE LIVE] Catat peer dari pesan 1:1 yang baru didekripsi.
- *
- * Sampai 2026-10-09 contact store HANYA di-seed di `loadConversations`, jadi
- * peer yang mengirim pesan pertama (percakapan baru dari server, participants
- * kosong ala Opaque Mailbox) tidak pernah masuk store sampai user reload →
- * picker create grup/story tampak kosong. Pipeline pesan memanggil ini untuk
- * SETIAP pesan masuk yang berhasil didekripsi (live event maupun sync REST).
- *
- * Guard: bukan diri sendiri, bukan identitas non-persist (system/burner/guest),
- * dan hanya untuk 1:1 (pemanggil tidak memanggilnya untuk grup — senderId grup
- * bisa pseudonym).
- */
 export async function noteDirectMessageContact(input: {
     conversationId: string;
     senderId: string;
@@ -317,11 +218,6 @@ export async function noteDirectMessageContact(input: {
     });
 }
 
-/**
- * Sinkronkan contact store dari daftar percakapan 1:1 — dipanggil setelah
- * loadConversations / addIncomingMessage. Merge-only: tidak pernah menghapus,
- * tidak pernah menurunkan lastSeenAt.
- */
 export async function seedContactsFromConversations(conversations: Conversation[]): Promise<void> {
     const { useAuthStore } = await import('@store/auth');
     const meId = useAuthStore.getState().user?.id;
@@ -341,17 +237,11 @@ export async function seedContactsFromConversations(conversations: Conversation[
             });
         }
     }
-    // Serial: semua menulis ke tabel sama + push bundle (debounced di dalam).
     for (const u of updates) {
         await upsertContact(u);
     }
 }
 
-/**
- * Rekonstruksi participants percakapan 1:1 DARI contact store — dipakai saat
- * conversation hadir tanpa participants (server-only / device baru / pesan
- * pertama belum tiba). Menggantikan kebutuhan menunggu pesan pertama.
- */
 export async function buildPeerParticipantsFromContacts(conversationId: string): Promise<Array<{ id: ReturnType<typeof asUserId>; name: string; encryptedProfile: string | null; role: 'MEMBER' }>> {
     const contacts = await getAllContacts();
     const peers = contacts.filter(c => c.conversationId === conversationId);
@@ -368,17 +258,10 @@ export async function buildPeerParticipantsFromContacts(conversationId: string):
         }));
 }
 
-// ─── Backup blob opaque ke server ───────────────────────────────────────────
-
 let bundlePushTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPushedVersion = 0;
 let pushInFlight: Promise<void> | null = null;
 
-/**
- * Push debounced (10s) — menulis ulang blob hanya bila isi berubah.
- * Gagal push TIDAK fatal (backup adalah best-effort; lokal tetap sumber
- * kebenaran sampai push sukses).
- */
 export function scheduleContactBundlePush(): void {
     if (bundlePushTimer) clearTimeout(bundlePushTimer);
     bundlePushTimer = setTimeout(() => {
@@ -388,12 +271,6 @@ export function scheduleContactBundlePush(): void {
 }
 
 export interface ContactBundlePushOptions {
-    /**
-     * Izinkan menulis daftar kontak KOSONG. Default `false`: push rutin tidak
-     * perlu mem-PUT blob kosong berulang (setiap upsert/seed memicu push).
-     * Dipakai `replaceContactBundleWithLocal()` — di sana daftar kosong adalah
-     * isi yang benar, bukan "tidak ada yang berubah".
-     */
     force?: boolean;
 }
 
@@ -405,8 +282,6 @@ export async function pushContactBundle(options: ContactBundlePushOptions = {}):
             if (contacts.length === 0 && !options.force) return;
             const bundleJson = serializeContactBundle(contacts);
             let version = await computeBundleVersion(bundleJson);
-            // Belt & suspenders: versi harus aman untuk Zod (safe int) DAN
-            // kolom Postgres Int (2^31-1) — jangan pernah kirim nilai liar.
             if (!Number.isSafeInteger(version) || version < 0) version = hashFallback(bundleJson);
             if (version === lastPushedVersion) return;
 
@@ -428,46 +303,16 @@ export async function pushContactBundle(options: ContactBundlePushOptions = {}):
     return pushInFlight;
 }
 
-/**
- * [LINK 2026-10-29] Tulis ulang blob kontak server dari identitas SEKARANG.
- *
- * `users.encryptedContactBundle` disegel kunci vault = turunan identity private
- * key (`shadowVaultDb.getVaultKey`). Link perangkat membuat identitas baru,
- * sehingga blob yang diunggah identitas lama **tidak bisa dibuka lagi** — bukan
- * korup, hanya milik kunci lain. Tanpa penulisan ulang, setiap
- * `restoreContactsFromBundle()` di perangkat hasil link gagal ("Bundle korup/tak
- * dikenal") dan blob mati itu tetap tersimpan di server selamanya.
- *
- * Daftar kosong tetap ditulis (`force`): perangkat hasil link memang belum punya
- * kontak, dan daftar kosong itulah keadaan yang benar untuk identitas baru.
- * Bila vault belum terbuka, `encryptVaultText` melempar dan push dibatalkan —
- * blob lama TIDAK pernah ditimpa dengan tebakan (fail-closed, pola audit D7).
- */
 export async function replaceContactBundleWithLocal(): Promise<void> {
     await pushContactBundle({ force: true });
 }
 
-/**
- * Versi = hash isi bundle (bukan counter) — dua device menulis isi sama
- * menghasilkan version sama → fetch kondisional server mengembalikan 304-ish
- * (null) tanpa transfer blob.
- */
 async function computeBundleVersion(bundleJson: string): Promise<number> {
     const sodium = await (await import('@lib/sodiumInitializer')).getSodium();
     if (!sodium) return hashFallback(bundleJson);
-    // VERSI = HASH 31-BIT (bukan counter, bukan 63/64-bit):
-    //   • Server memvalidasi `version` via Zod int (JS safe int) dan menyimpan
-    //     ke kolom Prisma `Int?` (Postgres INTEGER, max 2^31-1) — versi 63-bit
-    //     lolos Zod pun tetap meledak saat prisma.user.update.
-    //   • Anti-echo (version-hash guard) tak butuh ruang besar: collision dua
-    //     isi berbeda per-user nyaris mustahil, dan efeknya hanya skip satu
-    //     push (perubahan berikutnya memicu push lagi).
-    //   • Rentang harus SAMA dengan hashFallback (FNV-1a 32-bit unsigned →
-    //     dipotong 31-bit) agar jalur sodium↔fallback tidak mengubah nilai
-    //     version untuk isi bundle yang sama.
     const bytes = sodium.crypto_generichash(8, sodium.from_string(bundleJson));
     const view = new DataView(bytes.buffer);
-    return Number(view.getBigUint64(0) & 0x7fffffffn); // 31 bit
+    return Number(view.getBigUint64(0) & 0x7fffffffn);
 }
 
 function hashFallback(s: string): number {
@@ -476,13 +321,9 @@ function hashFallback(s: string): number {
         h ^= s.charCodeAt(i);
         h = Math.imul(h, 0x01000193) >>> 0;
     }
-    return h & 0x7fffffff; // potong ke 31 bit — sejalan jalur sodium
+    return h & 0x7fffffff;
 }
 
-/**
- * Pull bundle dari server saat startup — hanya mengisi kontak yang BELUM ada
- * lokal (server = backup, lokal = sumber kebenaran). Return jumlah kontak baru.
- */
 export async function restoreContactsFromBundle(): Promise<number> {
     try {
         const { authFetch } = await import('@lib/api');
@@ -491,14 +332,6 @@ export async function restoreContactsFromBundle(): Promise<number> {
 
         const bundleJson = await decryptVaultText(res.encryptedBundle);
         if (!bundleJson) {
-            // [LINK 2026-10-29] Blob ada tetapi tidak bisa dibuka kunci ini.
-            // Penyebab paling sering: blob disegel identitas SEBELUM link
-            // (kunci vault = turunan identity private key). Sengaja TIDAK ditimpa
-            // dari sini: `decryptVaultText` juga mengembalikan null saat vault
-            // terkunci / pekerja kripto gagal, dan perangkat baru yang sah bisa
-            // menghapus salinan server yang masih baik. Penggantinya
-            // deterministik: alur link memanggil `replaceContactBundleWithLocal()`,
-            // dan push kontak berikutnya (upsert pertama) menimpanya.
             console.warn(
                 '[ContactStore] Bundle server tidak bisa dibuka identitas ini (kemungkinan disegel identitas sebelum link)' +
                 ' — kontak lokal dipertahankan; blob diganti saat push berikutnya'
@@ -516,7 +349,7 @@ export async function restoreContactsFromBundle(): Promise<number> {
         const now = nowMs();
         let added = 0;
         for (const c of bundle.contacts) {
-            if (known.has(c.userId)) continue; // lokal menang
+            if (known.has(c.userId)) continue;
             await backend.put({
                 userId: asUserId(c.userId),
                 data: await encryptRecord(c),
@@ -524,7 +357,7 @@ export async function restoreContactsFromBundle(): Promise<number> {
             });
             added++;
         }
-        if (added > 0) notifyContactsChanged(); // UI (picker modal) ikut segar
+        if (added > 0) notifyContactsChanged();
         return added;
     } catch (e) {
         console.warn('[ContactStore] Bundle restore gagal:', e);
@@ -532,22 +365,19 @@ export async function restoreContactsFromBundle(): Promise<number> {
     }
 }
 
-/** Hapus backup (nuke/wipe). Dipanggil jalur nuke — bukan penghapusan biasa. */
 export async function wipeContactBackup(): Promise<void> {
     try {
         const { authFetch } = await import('@lib/api');
         await authFetch('/api/users/me/contact-bundle', { method: 'DELETE' });
-    } catch (_e) { /* best-effort */ }
+    } catch (_e) {  }
     await (await getContactBackend()).clear();
     lastPushedVersion = 0;
     notifyContactsChanged();
 }
 
-/** Versi bundle terakhir yang diketahui (diagnostik). */
 export function getLastPushedVersion(): number {
     return lastPushedVersion;
 }
 
-// Re-export untuk pemakai lama yang mengimpor dari sini.
 export { serializeContactBundle, parseContactBundle };
 export type { ContactRecord };

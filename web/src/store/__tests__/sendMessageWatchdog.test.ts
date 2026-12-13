@@ -6,7 +6,6 @@ let conversationParticipants: Array<Record<string, unknown>> = [{ userId: 'u1', 
 let restPayload: Record<string, unknown> | null = null;
 const conversationFetchMock = vi.fn((_id: string, _path: string, init: { body: string }) => {
   restPayload = JSON.parse(init.body) as Record<string, unknown>;
-  // Never resolves: the watchdog must handle a send whose response never lands.
   return new Promise(() => {});
 });
 
@@ -129,10 +128,8 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
     const msgs = useMessageStore.getState().messages[convId] || [];
     const opt = msgs.find((m) => m.optimistic);
     expect(opt).toBeTruthy();
-    expect(opt!.status).toBe('SENDING'); // prasyarat: awalnya menggantung
+    expect(opt!.status).toBe('SENDING');
 
-    // Maju melewati jendela watchdog (20s). Callback emit tidak pernah fire,
-    // sehingga sabuk-dan-gesper harus memaksa status -> FAILED.
     await vi.advanceTimersByTimeAsync(21000);
 
     const after = (useMessageStore.getState().messages[convId] || []).find(
@@ -149,8 +146,6 @@ describe('Optimistic send terminal-state guarantee (H1)', () => {
     ];
     await useMessageStore.getState().sendMessage(convId, { content: 'hello' });
 
-    // `to_base64` mock selalu menghasilkan 'x'; yang penting perangkat d2
-    // masuk ke map, bukan jatuh ke GENERIC_MESSAGE tanpa payload.
     expect(conversationFetchMock).toHaveBeenCalledTimes(1);
     expect((restPayload as { pushPayloads?: Record<string, string> } | null)?.pushPayloads).toEqual({
       d2: 'x',

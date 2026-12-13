@@ -1,11 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { api, ApiError } from '../api'
 
-// [ROBUSTNESS] Timeout request REST: fetch yang menggantung (server tak
-// merespons) tidak boleh menunggu selamanya — harus melempar ApiError(0)
-// dengan pesan timeout. Fetch di-mock dengan implementasi yang menghormati
-// AbortSignal (seperti fetch asli), timeoutMs kecil dipakai agar test cepat.
-
 vi.mock('@utils/fingerprint', () => ({
   getPersistentInstallationId: vi.fn(async () => 'iid-test'),
 }))
@@ -13,7 +8,6 @@ vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() 
 
 const fetchMock = vi.fn()
 
-// Implementasi mock yang menghormati signal: reject dengan abort reason.
 function hangingFetch() {
   return (_url: string, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {
@@ -89,7 +83,6 @@ describe('api() timeout (ROBUSTNESS)', () => {
     )
 
     const p = api('/api/no-timeout', { timeoutMs: 0 })
-    // Lewat 30ms nyata — tanpa timer, tidak ada abort yang terjadi.
     await new Promise((r) => setTimeout(r, 30))
     release!(okResponse({ late: true }))
 

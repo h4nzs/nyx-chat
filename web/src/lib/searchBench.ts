@@ -1,29 +1,11 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/30 WS-F §30.10 poin 4] Harness benchmark indeks pencarian in-memory.
- *
- * Gate `docs/30` §30.10 menuntut angka, bukan asumsi: "pencarian < 100ms untuk
- * 10k pesan" + biaya membangun indeks dan memorinya. Harness ini mengukur
- * lapisan yang bisa diukur konsisten di mana saja (tanpa browser/IndexedDB):
- * pembangunan indeks dari plaintext, pemilihan kandidat (termasuk pengurutan
- * token yang malas), dan puncak memori.
- *
- * **Batasannya jujur:** waktu dekripsi XChaCha per baris dan I/O IndexedDB tidak
- * termasuk — yang diukur adalah bagian yang menggantikan O(n) dekripsi tiap
- * ketikan, yaitu pemilihan kandidat. Fixture deterministik (LCG, tanpa
- * `Math.random`) supaya dua eksekusi bisa dibandingkan.
- */
 
 import { MessageSearchIndex } from './searchIndex';
 
 export interface SearchFixtureOptions {
-  /** Jumlah pesan (angka yang jadi judul benchmark). */
   messageCount: number;
   conversationCount?: number;
-  /** Terma langka yang hanya muncul di sebagian kecil pesan (query selektif). */
   rareTerm?: string;
 }
 
@@ -39,7 +21,6 @@ const WORDS = [
   'catatan', 'rencana', 'sekolah', 'pasar', 'makan', 'siang', 'malam', 'pagi',
 ];
 
-/** PRNG deterministik sederhana (sama semangatnya dengan fixture backup). */
 function makeRng(seed = 0x2f6e2b1): () => number {
   let state = seed >>> 0;
   return () => {
@@ -48,7 +29,6 @@ function makeRng(seed = 0x2f6e2b1): () => number {
   };
 }
 
-/** Bangun pesan sintetis deterministik; ~1% pesan memuat `rareTerm`. */
 export function generateSearchFixture(opts: SearchFixtureOptions): SearchFixtureMessage[] {
   const { messageCount, conversationCount = 20, rareTerm = 'needle' } = opts;
   const rng = makeRng();
@@ -60,8 +40,6 @@ export function generateSearchFixture(opts: SearchFixtureOptions): SearchFixture
     for (let w = 0; w < wordCount; w++) {
       words.push(WORDS[Math.floor(rng() * WORDS.length)] ?? 'kata');
     }
-    // 97 (koprima dengan `conversationCount` default 20) supaya terma langka
-    // tersebar merata ke banyak percakapan — bukan menumpuk di satu percakapan.
     if (i % 97 === 0) words.splice(Math.floor(rng() * words.length), 0, rareTerm);
     messages.push({
       id: `msg_${i}`,
@@ -83,9 +61,7 @@ export interface SearchBenchResult {
   conversationCount: number;
   indexedTokens: number;
   build: SearchBenchPhase;
-  /** Pencarian pertama (termasuk pengurutan token yang malas). */
   coldSearch: SearchBenchPhase;
-  /** Rata-rata pencarian berikutnya (20 iterasi, query umum + selektif). */
   warmSearch: SearchBenchPhase;
   warmSearchMsPerQuery: number;
   selectiveCandidates: number;
@@ -93,22 +69,17 @@ export interface SearchBenchResult {
 }
 
 export interface SearchBenchOptions extends SearchFixtureOptions {
-  /** Iterasi pencarian hangat. Default 20. */
   warmIterations?: number;
-  /** Query umum (banyak kandidat) — menguji batas kandidat. */
   commonQuery?: string;
   fixture?: SearchFixtureMessage[];
 }
 
-/** Ambang longgar untuk gate 10k di mesin dev. Angka sebenarnya dilaporkan. */
 export const SEARCH_BENCH_BUDGET = {
   buildMs: 5_000,
   searchMs: 100,
-  /** Puncak heap untuk indeks 10k pesan (batas kasar, bukan target). */
   peakHeapBytes: 512 * 1024 * 1024,
 } as const;
 
-/** Ambil sampel `process.memoryUsage()` berkala agar puncak selama fase awet. */
 function startMemorySample(intervalMs = 10): { stop(): { peakHeapBytes: number; peakRssBytes: number } } {
   const memUsage = (globalThis as {
     process?: { memoryUsage?: () => { heapUsed: number; rss: number } };
@@ -158,21 +129,18 @@ export function runSearchBenchmark(opts: SearchBenchOptions): SearchBenchResult 
     ?? messages[0]?.conversationId
     ?? 'conv_0';
 
-  // ── Fase 1: bangun indeks ────────────────────────────────────────────────
   const buildSample = startMemorySample();
   const buildStart = nowMs();
   for (const message of messages) index.add(message.id, message.conversationId, message.text);
   const buildMs = nowMs() - buildStart;
   const buildMemory = buildSample.stop();
 
-  // ── Fase 2: pencarian pertama (token sorting malas termasuk di sini) ─────
   const coldSample = startMemorySample();
   const coldStart = nowMs();
   const selectiveCandidates = index.candidates(primaryConversation, rareTerm).length;
   const coldMs = nowMs() - coldStart;
   const coldMemory = coldSample.stop();
 
-  // ── Fase 3: pencarian hangat (query selektif + umum bergantian) ──────────
   let commonCandidates = 0;
   const warmSample = startMemorySample();
   const warmStart = nowMs();
@@ -197,7 +165,6 @@ export function runSearchBenchmark(opts: SearchBenchOptions): SearchBenchResult 
   };
 }
 
-/** Ringkasan satu baris per fase; angka dicetak apa adanya (bukan dibulatkan ke target). */
 export function formatSearchBenchmark(result: SearchBenchResult): string {
   const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
   return [

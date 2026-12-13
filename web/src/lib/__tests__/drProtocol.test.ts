@@ -1,8 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// web/src/lib/__tests__/drProtocol.test.ts
-//
-// Unit test helper pure protokol DR 1:1 (lihat ../drProtocol.ts).
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -36,7 +33,6 @@ describe('drProtocol — trimPaddedPlaintext (echo fix)', () => {
   });
 
   it('plaintext yang berakhiran byte data ≠ marker tidak terpangkas salah', () => {
-    // konten valid UTF-8 berakhir byte != 0/0x80 → passthrough
     const raw = new Uint8Array(encode('ok{}}'));
     expect(Array.from(trimPaddedPlaintext(raw))).toEqual(Array.from(raw));
   });
@@ -88,7 +84,6 @@ describe('drProtocol — attachClientProtocolFields', () => {
     const merged = attachClientProtocolFields(workerState, previous, {});
     expect(merged.pendingHandshake).toEqual(HS);
     expect(merged.peerSessionConfirmed).toBe(false);
-    // field worker tetap utuh
     expect((merged as unknown as Record<string, unknown>).Ns).toBe(3);
   });
 

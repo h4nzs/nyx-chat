@@ -37,7 +37,6 @@ describe('resolveGroupMetadata', () => {
     expect(res).toEqual({ title: 'Team', participants: ['a', 'b'] })
     expect(deps.decrypt).toHaveBeenCalledWith('enc', 'g1')
     expect(deps.cacheParticipants).toHaveBeenCalledWith('g1', ['a', 'b'])
-    // Inti regresi: hasil dekripsi disimpan dengan decryptedMetadata terpasang.
     expect(deps.save).toHaveBeenCalledTimes(1)
     const saved = deps.save.mock.calls[0]?.[0]
     expect(saved).toMatchObject({ id: 'g1', encryptedMetadata: 'enc', decryptedMetadata: { title: 'Team', participants: ['a', 'b'] } })

@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -83,7 +82,6 @@ describe('conversation credential', () => {
     expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('A'.repeat(43));
     expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('2');
     expect(options.headers?.['X-Nyx-Token-Proof']).toMatch(/^[A-Za-z0-9_-]+$/);
-    // The sealed row survives a reload; memory-only state would re-enroll.
     expect([...mocks.kv.keys()].some((key) => key.includes('direct-1'))).toBe(true);
   });
 
@@ -106,8 +104,6 @@ describe('conversation credential', () => {
   });
 
   it('re-enrolls once when a 1:1 membership token expired', async () => {
-    // The row expires seven days after enrollment; re-enrolling the derived
-    // token refreshes `expiresAt` without touching the epoch.
     mocks.authFetch
       .mockResolvedValueOnce({ tokenEpoch: 1 })
       .mockResolvedValueOnce({ tokenEpoch: 4 });
@@ -139,7 +135,6 @@ describe('conversation credential', () => {
     expect(mocks.api).toHaveBeenCalledTimes(2);
     const retryHeaders = mocks.api.mock.calls[1]![1] as { headers?: Record<string, string> };
     expect(retryHeaders.headers?.['X-Nyx-Token-Epoch']).toBe('5');
-    // The second authFetch is the epoch lookup, not a second enrollment.
     expect(mocks.authFetch.mock.calls[1]![1]).toBeUndefined();
   });
 
@@ -153,8 +148,6 @@ describe('conversation credential', () => {
     await conversationFetch('group-1', '/api/messages/group-1');
     await conversationFetch('group-1', '/api/messages/group-1');
 
-    // Exactly one account-authenticated enrollment: the inviter also knows the
-    // token, so only the target's own session can prove the row (docs/44 §44.16.9).
     expect(mocks.authFetch).toHaveBeenCalledTimes(1);
     expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/group-1/membership-token');
     expect(mocks.authFetch.mock.calls[0]![1]).toMatchObject({

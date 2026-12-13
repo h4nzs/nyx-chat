@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
 import { resolveAvatarObjectUrl } from '@lib/encryptedAvatar';
 
-/**
- * Avatar grup tersimpan sebagai ciphertext + kunci di metadata grup. Hook ini
- * mendekripsi ke object URL; kegagalan berarti DefaultAvatar (tidak pernah
- * menampilkan ciphertext sebagai <img>).
- */
+// On failure the caller falls back to DefaultAvatar; ciphertext must never reach an <img>.
 export function useDecryptedAvatar(
   url: string | null | undefined,
   key: string | null | undefined,

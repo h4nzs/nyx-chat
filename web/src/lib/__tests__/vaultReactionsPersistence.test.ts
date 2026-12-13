@@ -1,30 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [BUGFIX 2026-10-18] Reaksi harus ikut dipersist ke ShadowVault.
- *
- * Gejala yang dilaporkan: reaksi kecil di bubble hilang saat berpindah
- * percakapan dan setelah reload. Penyebabnya `upsertMessages` menulis daftar
- * kolom yang eksplisit dan `reactions` TIDAK ada di daftar itu (juga tidak ada
- * di `DecryptedMessageRecord`), jadi reaksi hanya hidup di memori:
- *   - `loadMessagesForConversation` langkah 1 (baca vault → replace store)
- *     menghapusnya saat percakapan dibuka kembali;
- *   - reload menghapusnya permanen kecuali pesan sinyal reaksi kebetulan
- *     ikut ter-fetch ulang dan masih bisa didekripsi.
- *
- * Kontrak yang dikunci di sini:
- *   1. Round-trip tulis→baca mempertahankan reaksi (id/emoji/userId/isMessage).
- *   2. Baris mentah TER-SEAL (`ENC1:`), bukan emoji/userId plaintext.
- *   3. Update yang TIDAK membawa `reactions` (salinan server, tombstone parsial)
- *      mempertahankan reaksi yang sudah tersimpan — bukan menghapusnya.
- *   4. `reactions: []` eksplisit = keadaan "dibersihkan" (unsend).
- *   5. Envelope rusak tidak membuat baris tak terbaca — reaksi di-drop saja.
- *
- * Semua pesan di sini tombstone (`isDeletedLocal`) sehingga tidak ada
- * pemanggilan crypto selain seal kolom reaksi.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -141,8 +116,6 @@ describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
     const raw = String(fakeMessages._rows.get('m1')?.reactions ?? '');
     expect(raw.startsWith('ENC1:')).toBe(true);
     expect(raw).not.toContain('👍');
-    // Base64 standar tidak memuat '-' → userId bergaris hubung tidak mungkin
-    // muncul verbatim bila benar-benar ter-seal.
     expect(raw).not.toContain(REACTION_USER);
   });
 
@@ -150,7 +123,6 @@ describe('ShadowVault — persistensi reaksi (BUGFIX 2026-10-18)', () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { reactions: [sampleReaction] }) as never]);
     const firstRaw = fakeMessages._rows.get('m1')?.reactions;
 
-    // Salinan server / tombstone parsial: tidak membawa field reactions.
     await shadowVault.upsertMessages([baseTombstone('m1') as never]);
 
     expect(fakeMessages._rows.get('m1')?.reactions).toBe(firstRaw);

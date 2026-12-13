@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.9 WS-E(2)] Cache alamat relay panggilan — diuji dengan `api`
- * yang di-stub (tanpa jaringan).
- *
- * Properti yang dikunci:
- *   1. Token dari server dipakai apa adanya; nilai yang **bukan** token (mis.
- *      userId yang bocor) tidak pernah masuk cache maupun dikirim ke wire.
- *   2. Cache: satu request per peer, id yang sudah ada tidak diminta ulang.
- *   3. Kegagalan API → `null` (fail-closed), bukan jatuh ke userId.
- *   4. Token yang tampak masuk akal tapi tidak dikenal server → `null`.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -50,7 +38,7 @@ beforeEach(() => {
 describe('isCallRelayToken', () => {
   it('menerima 32 karakter base64url dan menolak userId', () => {
     expect(isCallRelayToken(tokenA)).toBe(true);
-    expect(isCallRelayToken('Ab3_-Ab3_-Ab3_-Ab3_-Ab3_-Ab3_-Ab')).toBe(true); // 32 char, seluruh alfabet
+    expect(isCallRelayToken('Ab3_-Ab3_-Ab3_-Ab3_-Ab3_-Ab3_-Ab')).toBe(true);
     expect(isCallRelayToken(`${tokenA.slice(0, 31)}+`)).toBe(false);
     expect(isCallRelayToken(PEER)).toBe(false);
     expect(isCallRelayToken(tokenA.slice(0, 31))).toBe(false);
@@ -68,7 +56,6 @@ describe('ensureCallRelayTokens', () => {
     expect(path).toBe('/api/call-tokens');
     expect(JSON.parse(options.body)).toEqual({ userIds: [PEER, OTHER] });
 
-    // Semua sudah ter-cache → tidak ada request kedua.
     await ensureCallRelayTokens([PEER, OTHER]);
     expect(apiMock).toHaveBeenCalledTimes(1);
   });

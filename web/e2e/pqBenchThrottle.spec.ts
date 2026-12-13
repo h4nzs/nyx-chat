@@ -1,20 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/35 Fase 8 residual] Proxy perangkat rendah untuk benchmark PQ.
-//
-// `bench:pq` mengukur di CPU desktop apa adanya. Pengguna low-end tidak bisa
-// dihadirkan di CI, tetapi Chrome DevTools Protocol bisa memperlambat CPU main
-// thread secara deterministik (`Emulation.setCPUThrottlingRate`). ML-DSA (noble,
-// JS) dan X-Wing (libsodium WASM) keduanya berjalan di main thread di harness
-// ini, jadi throttle 4x/6x adalah pendekatan yang jujur untuk "HP kelas bawah"
-// — bukan pengganti pengukuran baterai/perangkat nyata.
-//
-// Opt-in (tidak jalan di suite biasa):
-//   pnpm --filter nyx-web run bench:pq:throttle
-//
-// Angka dicetak apa adanya; anggaran desktop (`PQ_BENCH_BUDGET`) TIDAK dipakai
-// sebagai gate karena memang bukan target perangkat rendah.
 import { test, expect } from '@playwright/test';
 
 const RATES = [1, 4, 6];
@@ -51,12 +36,8 @@ test.describe('PQ bench — CPU throttling', () => {
       }, ITERATIONS);
 
       console.log(`[pq-bench ${rate}x]\n${result.text}`);
-      // Ukuran output tidak boleh berubah karena throttle — kalau berubah,
-      // yang diukur bukan primitif yang sama.
       expect(result.sizes.mlDsa).toEqual({ publicKey: 1952, secretKey: 4032, signature: 3309 });
       expect(result.sizes.xwing).toEqual({ publicKey: 1216, ciphertext: 1120, sharedSecret: 32 });
-      // Batas kewarasan: throttle 6x pada mesin ini tetap jauh di bawah 5 dtk.
-      // Ambang ini menangkap hang/regresi, bukan menjadi anggaran produk.
       for (const value of Object.values(result.p95)) {
         expect(value).toBeLessThan(5000);
       }

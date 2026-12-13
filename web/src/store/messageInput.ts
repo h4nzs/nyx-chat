@@ -1,12 +1,9 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 import type {Participant} from '@nyx/shared';
 import { asUserId, asConversationId, asMessageId } from '@nyx/shared';
 import { createWithEqualityFn } from "zustand/traditional";
 import { api } from "@lib/api";
-// [2026-10-27] Upload errors are coded 4xx responses (`SANDBOX_UPLOAD_RESTRICTION`,
-// `RATE_LIMITED`). Never show the raw code, and a sandbox limit is more than a toast.
 import { apiErrorTranslator, formatApiError } from "@lib/apiErrorText";
 import { reportSandboxLimit } from "@lib/sandboxLimitNotice";
 import i18n from "../i18n";
@@ -35,7 +32,6 @@ type State = {
   isVoiceAnonymized: boolean;
   editingMessage: Message | null;
 
-  // Actions
   setReplyingTo: (message: Message | null) => void;
   setEditingMessage: (message: Message | null) => void;
   sendEdit: (conversationId: string, messageId: string, newText: string) => Promise<void>;
@@ -60,10 +56,8 @@ const ensureGroupSessionIfNeeded = async (conversationId: string): Promise<boole
     return false;
   }
 
-  // SPQR 1-1: session handled by doEncryptMessage, no group key distribution needed
   if (!conversation.isGroup) return true;
 
-  // [OPAQUE MAILBOX FIX] Populate participants from cache if empty
   if (!conversation.participants || conversation.participants.length === 0) {
     const { getCachedGroupParticipants } = await import('@lib/keychainDb');
     const cachedUserIds = await getCachedGroupParticipants(conversationId);
@@ -77,7 +71,6 @@ const ensureGroupSessionIfNeeded = async (conversationId: string): Promise<boole
     }
   }
   
-  // Re-read conversation after potential participant update
   const updatedConversation = useConversationStore.getState().conversations.find(c => c.id === conversationId);
   
   try {
@@ -94,7 +87,6 @@ const ensureGroupSessionIfNeeded = async (conversationId: string): Promise<boole
   return true;
 };
 
-// [Temuan #3] Skema packing bit tahan collision antar-tab — lihat utils/tempId.ts.
 const generateTempId = () => generateTempIdSafe();
 
 export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
@@ -152,7 +144,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     const activityId = addActivity(activity);
     const { replyingTo, expiresIn, isViewOnce, isHD } = get();
     
-    // FIX 1: Extract functions correctly
     const { addOptimisticMessage, updateMessage, sendMessage: coreSendMessage } = useMessageStore.getState();
     const me = useAuthStore.getState().user;
     const isGuestBurner = !me && conversationId.startsWith('burner_');
@@ -171,7 +162,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     const tempId = generateTempId();
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
 
-    // FIX 2: Use underscore for tempId consistency (temp_12345)
     if (!isGuestBurner) {
       const optimisticMessage: Message = {
         id: asMessageId(`temp_${tempId}`),
@@ -180,14 +170,13 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         senderId: asUserId(me!.id),
         sender: me!,
         createdAt: new Date().toISOString(),
-        // [docs/28 Tier 2 — B2] precise send time (the server stores a coarse createdAt).
         sentAt: Date.now(),
         optimistic: true,
         fileUrl: URL.createObjectURL(file), 
         fileName: file.name,
         fileType: file.type,
         fileSize: file.size,
-        sessionId: conversationId.startsWith('group_') ? null : conversationId, // Recipient ID for 1:1
+        sessionId: conversationId.startsWith('group_') ? null : conversationId,
         expiresAt,
         repliedTo: replyingTo || undefined,
         isViewOnce,
@@ -198,9 +187,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     set({ replyingTo: null, isViewOnce: false, isHD: false });
 
     try {
-      // [PRIVACY 2026-12-01] Images are ALWAYS re-encoded (EXIF/GPS removed),
-      // including small files and HD mode. A failed sanitization fails the
-      // upload — there is no silent fallback to the original file.
       updateActivity(activityId, { progress: 10, fileName: `Preparing ${file.name}...` });
       const prepared = await prepareMediaForUpload(file, { isHD });
       const fileToProcess = prepared.file;
@@ -213,7 +199,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       updateActivity(activityId, { progress: 25, fileName: `Encrypting ${file.name}...` });
       
       const { encryptFileViaWorker } = await import('@utils/crypto');
-      // Fix 3: Ensure we are extracting string 'key' if that's what API expects
       const encryptRes = await encryptFileViaWorker(fileToProcess);
       const encryptedBlob = encryptRes.encryptedBlob;
       const rawFileKey = encryptRes.key;
@@ -224,7 +209,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       
       updateActivity(activityId, { progress: 30, fileName: `Uploading ${file.name}...` });
       
-      // Save encrypted blob to OPFS cache so the sender doesn't have to download it later
       import('@lib/opfsStorage').then(m => m.saveEncryptedToOPFS(rawFileKey, encryptedBlob));
       
       const fileRetention = expiresIn ? expiresIn : (isViewOnce ? 1209600 : 0);
@@ -237,8 +221,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
               folder: 'attachments',
               fileSize: encryptedBlob.size,
               fileRetention,
-              // Burner conversations carry the room id as conversationId; the
-              // preset endpoint only signs uploads for a live room.
               ...(conversationId.startsWith('burner_') ? { roomId: conversationId } : {})
           })
       });
@@ -266,7 +248,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
           type: 'file',
           url: presignedRes.publicUrl,
           key: rawFileKey, 
-          // [docs/43 T2] proof of object ownership for server-side file deletion.
           keyToken: presignedRes.keyToken,
           name: file.name,
           size: file.size,
@@ -291,7 +272,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
 
     } catch (error: unknown) {
       console.error("Upload error:", error);
-      // `SANDBOX_UPLOAD_RESTRICTION` is an account state, not a broken upload.
       reportSandboxLimit(error);
       const sanitizeFailed = error instanceof Error && error.name === 'MediaSanitizationError';
       const errorMsg = formatApiError(error, apiErrorTranslator((key, opts) => i18n.t(key, opts as Record<string, unknown> | undefined)));
@@ -299,7 +279,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         ? i18n.t('errors:image_sanitization_failed', 'This image could not be cleaned before sending. Try a different image.')
         : i18n.t('errors:file_upload_failed', 'File upload failed: {{error}}', { error: errorMsg }));
       removeActivity(activityId);
-      // FIX 4: Use consistent temp_ prefix
       if (!isGuestBurner) {
         updateMessage(conversationId, `temp_${tempId}`, { error: true, optimistic: false });
       }
@@ -312,7 +291,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     const activityId = addActivity(activity);
     const { replyingTo, expiresIn, isViewOnce } = get();
     
-    // FIX 5: Extract functions correctly
     const { addOptimisticMessage, updateMessage, sendMessage: coreSendMessage } = useMessageStore.getState();
     const me = useAuthStore.getState().user;
     const isGuestBurner = !me && conversationId.startsWith('burner_');
@@ -330,7 +308,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
     const tempId = generateTempId();
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
 
-    // FIX 6: Use underscore for tempId consistency (temp_12345)
     if (!isGuestBurner) {
       const optimisticMessage: Message = {
         id: asMessageId(`temp_${tempId}`),
@@ -339,7 +316,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         senderId: asUserId(me!.id),
         sender: me!,
         createdAt: new Date().toISOString(),
-        // [docs/28 Tier 2 — B2] precise send time (the server stores a coarse createdAt).
         sentAt: Date.now(),
         optimistic: true,
         fileUrl: URL.createObjectURL(blob),
@@ -347,7 +323,7 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
         fileType: "audio/webm",
         fileSize: blob.size,
         duration,
-        sessionId: conversationId.startsWith('group_') ? null : conversationId, // Recipient ID for 1:1
+        sessionId: conversationId.startsWith('group_') ? null : conversationId,
         expiresAt,
         repliedTo: replyingTo || undefined,
         isViewOnce,
@@ -371,7 +347,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
 
       updateActivity(activityId, { progress: 40, fileName: 'Uploading voice...' });
       
-      // Save encrypted blob to OPFS cache so the sender doesn't have to download it later
       import('@lib/opfsStorage').then(m => m.saveEncryptedToOPFS(rawFileKey, encryptedBlob));
       
       const fileRetention = expiresIn ? expiresIn : (isViewOnce ? 1209600 : 0);
@@ -408,7 +383,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
           type: 'file',
           url: presignedRes.publicUrl,
           key: rawFileKey,
-          // [docs/43 T2] proof of object ownership for server-side file deletion.
           keyToken: presignedRes.keyToken,
           name: "voice-message.webm",
           size: blob.size,
@@ -437,7 +411,6 @@ export const useMessageInputStore = createWithEqualityFn<State>((set, get) => ({
       const errorMsg = formatApiError(error, apiErrorTranslator((key, opts) => i18n.t(key, opts as Record<string, unknown> | undefined)));
       toast.error(i18n.t('errors:voice_message_failed', `Voice message failed: ${errorMsg}`, { error: errorMsg }));
       removeActivity(activityId);
-      // FIX 7: Use consistent temp_ prefix
       if (!isGuestBurner) {
         updateMessage(conversationId, `temp_${tempId}`, { error: true, optimistic: false });
       }

@@ -1,16 +1,9 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { FiShield } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 
-/**
- * [docs/44 §44.23 N4] Accept-before-deliver: a 1:1 first contact shows this
- * banner instead of the messages. Accept opens the chat and releases the held
- * rows; decline keeps them hidden. The server enforces the state, so the banner
- * is only the way to answer it.
- */
 const MessageRequestBanner = ({ onAccept, onDecline }: { onAccept: () => void; onDecline: () => void }) => {
   const { t } = useTranslation(['chat']);
   return (

@@ -1,22 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/31 §31.6b] Local wipe harus ikut menghapus **backup awan**.
- *
- * Kontrak yang diuji (perilaku, bukan teks sumber):
- *  1. `executeLocalWipe` memanggil `deleteCloudBackup()` sebelum sesi dimatikan
- *     di server (`/api/auth/logout-all`). Urutan ini wajib: `DELETE /api/backup`
- *     butuh sesi hidup (cookie HttpOnly), jadi setelah logout objeknya tidak
- *     bisa dihapus lagi dan tetap tertinggal di R2 — "wipe menyeluruh" yang
- *     meninggalkan salinan awan adalah klaim palsu.
- *  2. Kegagalan hapus (belum pernah upload / offline / sandbox) TIDAK
- *     menghentikan wipe lokal.
- *
- * `fake-indexeddb/auto` dipasang supaya langkah IndexedDB di dalam wipe berjalan
- * (jsdom tidak menyediakan indexedDB), dan navigasi di-stub seperti test lain.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import 'fake-indexeddb/auto';
 

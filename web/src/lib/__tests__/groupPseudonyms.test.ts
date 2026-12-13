@@ -1,21 +1,8 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Unit test T1 pseudonym helpers (doc 26.2 / keputusan 26.7.1).
- *
- * Module groupPseudonyms.ts sengaja ringan — hanya butuh auth/conversation
- * store + sodiumInitializer. Test mock store, bukan graph crypto.
- *
- * CATATAN PATH MOCK: file ada di src/lib/__tests__/ — '../auth' menunjuk
- * src/lib/auth? TIDAK — store ada di src/store. Karena itu auth/conversation
- * di-mock via path absolut '@store/…' (alias) yang resolve sama seperti
- * module asli; sodiumInitializer di-mock via '../sodiumInitializer'.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// --- Store mocks: conversation store stateful untuk peta metadata ---
 let conversations: Array<Record<string, unknown>> = []
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
@@ -31,7 +18,6 @@ vi.mock('@store/auth', () => ({
     subscribe: vi.fn(),
   },
 }))
-// [26.10.5] Settings store untuk isEphemeralReceipts — stateful via variabel test.
 let ephemeralGroups: string[] = []
 vi.mock('@store/settings', () => ({
   useSettingsStore: {
@@ -43,12 +29,10 @@ vi.mock('@store/settings', () => ({
 vi.mock('../sodiumInitializer', () => ({
   getSodium: vi.fn(async () => ({
     randombytes_buf: (n: number) => {
-      // PRNG deterministik per-call via counter global test.
       counter = (counter + 1) % 251
       return new Uint8Array(n).map((_, i) => (i * 31 + counter * 17 + 3) % 256)
     },
     to_base64: (b: Uint8Array, _v: number) => {
-      // base64url fake: map byte → karakter unik (cukup untuk test collision).
       let s = ''
       for (const byte of b) s += String.fromCharCode(33 + (byte % 90))
       return s
@@ -61,8 +45,6 @@ vi.mock('../sodiumInitializer', () => ({
 
 let counter = 0
 
-// [docs/28 Tier 4] ensureMyPseudonym boleh jatuh ke decryptGroupMetadata; di
-// unit test ini cukup di-mock (bukan graph crypto yang berat).
 vi.mock('@utils/crypto', () => ({
   decryptGroupMetadata: vi.fn(async () => null),
 }))
@@ -103,8 +85,6 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
   it('generateGroupPseudonym menghasilkan string non-kosong dari 16 byte random', async () => {
     const p = await generateGroupPseudonym()
     expect(typeof p).toBe('string')
-    // Fake sodium menghasilkan 1 char per byte; yang penting: 16 byte input →
-    // output non-kosong & deterministik-panjang. Real base64url(16B) = 22 char.
     expect(p.length).toBe(16)
   })
 
@@ -134,9 +114,6 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     expect(await getMyPseudonym('conv-tidak-ada')).toBeUndefined()
   })
 
-  // [docs/28 Tier 4] Temuan audit dump 2026-10-09: klien sering TIDAK punya
-  // pseudonym di store (peta belum ter-hydrate) sehingga jalur kirim jatuh ke
-  // `?? myId` dan userId asli tersimpan di Message.senderId + wrapper pesan.
   it('ensureMyPseudonym: peta di store dipakai langsung (tanpa decrypt)', async () => {
     await setConversations([
       { id: 'conv1', isGroup: true, decryptedMetadata: { v: 3, pseudonymMap: { AAAA: 'peer-1', BBBB: 'me-user' } } },
@@ -146,8 +123,6 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
   })
 
   it('ensureMyPseudonym: hydrate dari metadata v2 yang belum ter-decrypt', async () => {
-    // Metadata v2 asli membawa `pseudonymMap`; tipe balikan publik hanya
-    // menyebut field roster, jadi cast eksplisit untuk fixture test.
     decryptGroupMetadataMock.mockResolvedValueOnce(
       { v: 2, pseudonymMap: { CCCC: 'me-user' } } as never
     )
@@ -180,12 +155,9 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     ])
     expect(await resolveSenderIdentityForGroup('v2-ok')).toBe('PPPP')
     expect(await resolveSenderIdentityForGroup('v2-no-map')).toBeUndefined()
-    // Tidak ada lagi fallback userId untuk grup tanpa peta (v1 dihapus).
     expect(await resolveSenderIdentityForGroup('v1-legacy')).toBeUndefined()
   })
 
-  // [BUGFIX 2026-10-10] Wrapper pesan grup WAJIB punya senderId — kalau tidak,
-  // penerima gagal me-route receiver state. Gagal keras di pengirim.
   it('requireGroupSenderIdentity: pseudonym tersedia → dikembalikan apa adanya', () => {
     expect(requireGroupSenderIdentity('PSEUDO-OK', 'conv1')).toBe('PSEUDO-OK')
   })
@@ -201,7 +173,6 @@ describe('T1 pseudonym helpers (lib/groupPseudonyms)', () => {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const src = readFileSync(path.join(here, '../../utils/crypto.ts'), 'utf8')
     expect(src).toMatch(/requireGroupSenderIdentity\(\s*await resolveSenderIdentityForGroup\(conversationId\)/)
-    // Tidak boleh ada fallback ke userId di jalur pengiriman pseudonym.
     expect(src).not.toMatch(/senderIdForServer\s*\?\?/)
   })
 

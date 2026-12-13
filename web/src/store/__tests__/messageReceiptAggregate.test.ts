@@ -1,18 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/44 A + §44.13 item 3] Aggregate receipt rule.
- *
- * A receipt batch carries no reader identity and any group member can open it
- * with the shared group key. So a batch from another member may only move the
- * messages **I sent** ("at least one recipient delivered/read it"). A message I
- * received keeps `receipt: 'READ'` for one meaning only: I acknowledged it —
- * otherwise a member would inherit another member's read state.
- *
- * The state is monotonic: READ never goes back to DELIVERED.
- */
 
 import { describe, it, expect } from 'vitest';
 import { applyReceiptToMessages } from '../message';

@@ -45,7 +45,6 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
     s.conversations.find(c => c.id === message.conversationId)?.isGroup || false
   );
 
-  // ✅ FIX: Pindahkan getFileType ke atas agar bisa digunakan oleh useEffect
   const getFileType = () => {
     if (message.fileType && !message.fileType.includes('application/octet-stream')) {
       return message.fileType;
@@ -67,14 +66,10 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
     let objectUrl: string | null = null;
     let isMounted = true;
 
-    // Ukuran intrinsik diukur sebelum URL dipasang supaya ruang gambar sudah
-    // benar pada render pertama (atribut width/height) — tanpa CLS.
     const wantsDimensions = (message.fileType || '').startsWith('image/');
     const attachUrl = async (url: string | null) => {
       if (!isMounted) return;
       const dims = wantsDimensions && url ? await readImageDimensions(url) : null;
-      // Lampiran bisa berganti saat pengukuran berjalan; jangan menimpa
-      // dimensi/URL milik render baru.
       if (!isMounted) return;
       setImageDims(dims);
       setDecryptedUrl(url);
@@ -86,7 +81,6 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         return;
       }
 
-      // Local optimistic preview bypass (do not decrypt unencrypted local blob URLs)
       if (message.optimistic && message.fileUrl.startsWith('blob:')) {
           if (isMounted) {
               await attachUrl(message.fileUrl);
@@ -96,7 +90,6 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
           return;
       }
 
-      // 1. Cek apakah ini file terenkripsi (E2EE)
       const isEncrypted = !!message.fileKey || message.fileType?.includes('encrypted=true') || message.isBlindAttachment || !message.fileUrl;
       
       if (!isEncrypted) {
@@ -109,8 +102,6 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         return;
       }
 
-      // ✅ FIX: Hapus blok `if (!message.isBlindAttachment)` yang menjebak status menjadi 'waiting' selamanya!
-
       if (isMounted) {
         setStatus('decrypting');
         setErrorMsg(null);
@@ -119,7 +110,6 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
       try {
         let rawFileKey: string | undefined = message.fileKey || undefined;
 
-        // 0. CHECK GLOBAL RAM CACHE (INSTANT)
         if (rawFileKey) {
             const { getCachedBlobUrl } = await import('@utils/blobCache');
             const cachedUrl = getCachedBlobUrl(rawFileKey);
@@ -133,10 +123,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             }
         }
 
-        // 2. Fallback: Jika tidak ada fileKey tapi ini adalah Blind Attachment...
-
         if (!rawFileKey && message.isBlindAttachment) {
-            // Fallback for 1:1 chats where sessionId might be missing from the store
             const finalSessionId = message.sessionId || (isGroup ? '' : message.conversationId);
             const targetSessionId = isGroup ? message.senderId : finalSessionId;
             const keyResult = await decryptMessage('', message.conversationId, isGroup, targetSessionId);
@@ -145,14 +132,6 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
                 if (isMounted) {
                     setStatus('waiting');
                     const socket = transportClient;
-                    // [GAP 2026-10-18] `targetId` WAJIB: server Opaque Mailbox tidak
-                    // bisa menurunkan penerima dari `sessionId` (1:1 menyimpan
-                    // `senderId: null`) dan SELALU menjawab
-                    // `session:request_key_failed` ("Opaque Mailbox requires
-                    // targetId") tanpa field itu — jadi loop retry di bawah ini dulu
-                    // berputar tanpa pernah ada yang men-fulfil. Penerima permintaan =
-                    // pengirim pesan (peer). Untuk grup `targetSessionId` sudah userId
-                    // pengirim, untuk 1:1 `sessionId` = conversationId.
                     const requestTargetId = message.senderId;
                     if (socket?.connected && targetSessionId && requestTargetId) {
                         emitSessionKeyRequest(message.conversationId, targetSessionId, requestTargetId);
@@ -168,18 +147,15 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             rawFileKey = keyResult.value;
         }
 
-        // Jika setelah semua usaha tetap tidak ada kunci, maka gagal.
         if (!rawFileKey) {
              if(isMounted) setStatus('waiting');
              return;
         }
 
-        // 3. Check OPFS Cache first!
         const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage');
         let encryptedBlob = await getEncryptedFromOPFS(rawFileKey);
 
         if (!encryptedBlob) {
-            // Not in cache, download from server R2
             const absoluteUrl = toAbsoluteUrl(message.fileUrl);
             if (!absoluteUrl) throw new Error("Invalid file URL");
             
@@ -187,15 +163,12 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
             encryptedBlob = await response.blob();
             
-            // Save ciphertext to OPFS for future reads
             saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn);
         }
 
-        // 4. Dekripsi file dengan kunci yang valid
-        const originalType = getFileType(); // Fungsi getFileType() yang sudah kita buat sebelumnya
+        const originalType = getFileType();
         let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType);
 
-        // ✅ SECURITY: Sanitize SVG files to prevent XSS if opened directly
         if (originalType === 'image/svg+xml') {
             const svgText = await decryptedBlob.text();
             const DOMPurify = (await import('dompurify')).default;
@@ -203,15 +176,12 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             decryptedBlob = new Blob([sanitizedSvg], { type: 'image/svg+xml' });
         }
 
-        // 5. Render ke layar!
         if (isMounted) {
           objectUrl = URL.createObjectURL(decryptedBlob);
 
           await attachUrl(objectUrl);
           if (!isMounted) return;
 
-          // SAVE TO GLOBAL CACHE — setelah pengukuran, supaya cleanup yang
-          // berjalan selama await tidak me-revoke URL yang sudah ada di cache.
           if (rawFileKey) {
             const { setCachedBlobUrl } = await import('@utils/blobCache');
             if (!isMounted) return;
@@ -235,20 +205,14 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
 
     return () => {
       isMounted = false;
-      // JANGAN REVOKE di sini jika sudah masuk cache global!
       if (objectUrl && !hasDecryptedSuccessfully.current) {
          try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
-  // `getFileType` sengaja tidak masuk daftar dependensi: ia fungsi murni atas
-  // `message`, yang sudah ada di daftar ini.
   }, [message, lastKeychainUpdate, retryCount, isGroup, t]);
 
-  // JANGAN REVOKE decryptedUrl di sini karena ia mungkin berasal dari cache global 
-  // atau merupakan URL optimistik yang masih digunakan komponen lain.
 
 
-  // Eksekusi ulang setelah getFileType dipindahkan ke atas
   const fileType = getFileType();
   const isPdf = fileType === 'application/pdf';
   const isImage = fileType.startsWith('image/');
@@ -302,7 +266,7 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
         type="button"
         className={`${containerClass} w-full border border-red-500/30 text-red-500 cursor-pointer hover:bg-red-500/10`}
         onClick={() => {
-            hasDecryptedSuccessfully.current = false; // Buka kunci agar bisa retry
+            hasDecryptedSuccessfully.current = false;
             setRetryCount(c => c + 1);
         }}
       >
@@ -350,8 +314,8 @@ export default function FileAttachment({ message, isOwn }: FileAttachmentProps) 
             className="w-full h-auto object-contain max-h-64"
             onError={(e) => {
               const target = e.target as HTMLImageElement;
-              target.onerror = null; // Prevent infinite loop
-              target.src = '/fallback-image.svg'; // Fallback image
+              target.onerror = null;
+              target.src = '/fallback-image.svg';
             }}
           />
         </div>

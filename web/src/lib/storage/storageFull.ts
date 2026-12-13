@@ -1,14 +1,5 @@
 import type { MessageRow } from './types';
 
-/**
- * [docs/43 §43.10.2] Perilaku saat storage penuh.
- *
- * Menulis pesan yang gagal karena kuota tidak boleh menghilangkan pesan baru
- * atau menggantung antrean. Kebijakan yang dipilih: hapus pesan **tertua**
- * dalam batch kecil, sisakan 500 pesan terbaru, lalu ulangi tulisan. Batas
- * "sisakan 500" mencegah kuota penuh menghapus seluruh riwayat hanya karena
- * satu tulisan gagal.
- */
 export const STORAGE_PRUNE_KEEP_NEWEST = 500;
 export const STORAGE_PRUNE_BATCH = 250;
 
@@ -32,10 +23,6 @@ function timestampOf(row: MessageRow): number {
   return 0;
 }
 
-/**
- * Baris tertua yang boleh dihapus, tanpa menyentuh 500 baris terbaru.
- * Urutan memakai bucket/createdAt; id hanya tie-breaker agar deterministik.
- */
 export function selectOldestMessages(
   rows: MessageRow[],
   count = STORAGE_PRUNE_BATCH,

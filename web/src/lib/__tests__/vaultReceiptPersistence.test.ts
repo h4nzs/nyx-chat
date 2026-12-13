@@ -1,21 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/44 A] The aggregate receipt state (`Message.receipt`) must survive a
- * conversation switch and a reload.
- *
- * `upsertMessages` writes an explicit column list, so the receipt is one sealed
- * (`ENC1:`) structural column like `reactions`:
- *   - a write that carries the value stores it;
- *   - a write that does not carry the field (server copy, partial tombstone)
- *     keeps the stored value instead of clearing a tick that is already shown;
- *   - a corrupt envelope drops the receipt only — the row stays readable.
- *
- * Every message here is a tombstone (`isDeletedLocal`), so no crypto runs
- * beyond sealing the receipt column.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -125,7 +109,6 @@ describe('ShadowVault — aggregate receipt persistence (docs/44 A)', () => {
     await shadowVault.upsertMessages([baseTombstone('m1', { receipt: 'READ' }) as never]);
     const firstRaw = fakeMessages._rows.get('m1')?.receipt;
 
-    // Server copy / partial tombstone: no receipt field.
     await shadowVault.upsertMessages([baseTombstone('m1') as never]);
 
     expect(fakeMessages._rows.get('m1')?.receipt).toBe(firstRaw);

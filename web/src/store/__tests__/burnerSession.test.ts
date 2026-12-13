@@ -1,36 +1,12 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Regresi Burner Chat sisi klien (2026-10-18).
- *
- *  1. Guest mengetik lalu menekan Enter → "tidak terjadi apa pun". Dulu
- *     `sendMessage` mengembalikan `void` dan semua kegagalan (transport mati,
- *     room terminated, ack timeout) berhenti di `console.error`, sehingga UI
- *     tidak punya apa pun untuk ditampilkan.
- *  2. Host destroy → guest tidak tahu, dan refresh masih membuka room. Dulu
- *     satu-satunya gerbang adalah event realtime; tidak ada pemeriksaan status
- *     saat halaman dibuka.
- *
- * Kontrak yang dikunci:
- *  • `sendMessage` selalu mengembalikan `{ok, error?}` dan TIDAK mengirim
- *    apa pun saat belum ada sesi / transport tidak bisa disambungkan.
- *  • `ROOM_TERMINATED` dari ack → status UI terminated + penanda lokal
- *    `burned_<roomId>` (bertahan setelah refresh).
- *  • `initializeFromHash` menolak room yang sudah dihancurkan — dari penanda
- *    lokal (tanpa jaringan) maupun status server.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const ROOM = 'burner_test1234';
 const HASH = `#${ROOM}:host_1:hostdev:${encodeURIComponent('pqpk')}`;
-// Bundle yang disimpan server saat room dibuat (POST /api/burner/rooms). Guest
-// membandingkannya dengan link; nilai di sini harus sama dengan bagian HASH.
 const HOST_BUNDLE = { userId: 'host_1', deviceId: 'hostdev', pqPk: 'pqpk' };
 
-// Semua state mock di-hoist: factory `vi.mock` dijalankan sebelum body modul,
-// jadi variabel biasa belum terinisialisasi saat factory dipanggil.
 const h = vi.hoisted(() => {
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
   const sendEventCalls: { event: string; data: Record<string, unknown>; cb?: unknown }[] = [];
@@ -160,7 +136,6 @@ describe('burner.sendMessage — hasil yang bisa ditindaklanjuti UI', () => {
     const result = await useBurnerStore.getState().sendMessage('halo');
 
     expect(result).toEqual({ ok: false, error: 'OFFLINE' });
-    // Ratchet tidak boleh maju untuk pesan yang tidak pernah keluar.
     expect(h.encrypt).not.toHaveBeenCalled();
     expect(useBurnerStore.getState().messages).toHaveLength(0);
   });
@@ -240,9 +215,6 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
   });
 
   it('userId di link berbeda dari bundle server → ditolak sebelum initGuest', async () => {
-    // Skenario: penyerang membuat room dengan device+kunci miliknya, lalu
-    // menempelkan userId korban di link. deviceId/pqPk cocok, tetapi identitas
-    // host tetap harus milik pembuat room.
     h.api.mockResolvedValue({
       roomId: ROOM,
       terminated: false,
@@ -269,8 +241,6 @@ describe('burner.initializeFromHash — gerbang room yang sudah dihancurkan', ()
   });
 
   it('bundle host di server berbeda dari link → ditolak sebelum initGuest', async () => {
-    // Guest bisa menyusun link yang mengaku host siapa pun; server menyimpan
-    // bundle host yang sebenarnya, jadi ketidakcocokan harus fail-closed.
     h.api.mockResolvedValue({
       roomId: ROOM,
       terminated: false,

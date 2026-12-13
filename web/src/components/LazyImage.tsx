@@ -26,18 +26,14 @@ export default function LazyImage({
   const [decryptionStatus, setDecryptionStatus] = useState<DecryptionStatus>('pending');
   const [, setError] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  // Ukuran intrinsik dipakai untuk mengunci rasio kotak SEBELUM gambar tampil
-  // (atribut width/height + aspect-ratio) → tidak ada CLS saat dekripsi selesai.
   const [dims, setDims] = useState<ImageDimensions | null>(null);
   const [retryCount, setRetryCount] = useState(0); 
   
-  // ✅ OPTIMASI 1: Kunci agar tidak re-download berkali-kali!
   const hasDecryptedSuccessfully = useRef(false);
   const lastAttachmentKey = useRef('');
 
   const lastKeychainUpdate = useKeychainStore(s => s.lastUpdated);
   
-  // ✅ OPTIMASI 2: Surgical Subscription (Hanya pantau boolean isGroup)
   const isGroup = useConversationStore(s => 
     s.conversations.find(c => c.id === message.conversationId)?.isGroup || false
   );
@@ -52,11 +48,9 @@ export default function LazyImage({
       message.isBlindAttachment ? 'blind' : 'normal',
     ].join('|');
 
-    // Jika sidik jarinya BERBEDA dengan yang sebelumnya, barulah kita reset statusnya
     if (lastAttachmentKey.current !== attachmentKey) {
       hasDecryptedSuccessfully.current = false;
       lastAttachmentKey.current = attachmentKey;
-      // ✅ FIX: Reset all per-attachment runtime state to avoid leaking from prior attachment
       setRetryCount(0);
       setError(null);
       setDecryptionStatus('pending');
@@ -64,20 +58,17 @@ export default function LazyImage({
       setDims(null);
     }
 
-    // Jika sudah sukses untuk sidik jari ini, JANGAN eksekusi ulang!
     if (hasDecryptedSuccessfully.current) return;
 
     let objectUrl: string | null = null;
     let isMounted = true;
 
     const handleImageLoad = async () => {
-      // 1. Validasi URL
       if (!message.fileUrl) {
         if (isMounted) { setDecryptionStatus('failed'); setError("No file URL."); }
         return;
       }
 
-      // Local optimistic preview bypass (do not decrypt unencrypted local blob URLs)
       if (message.optimistic && message.fileUrl.startsWith('blob:')) {
           if (isMounted) {
               const dims = await readImageDimensions(message.fileUrl);
@@ -90,7 +81,6 @@ export default function LazyImage({
           return;
       }
 
-      // 2. Cek Enkripsi (All NYX media with a fileKey is E2EE encrypted)
       const isEncrypted = !!message.fileKey || message.fileType?.includes('encrypted') || message.isBlindAttachment || !message.fileUrl;
 
       if (!isEncrypted) {
@@ -106,10 +96,8 @@ export default function LazyImage({
         return;
       }
 
-      // 3. Ambil Kunci
-      const encryptedFileKey = message.fileKey || ''; // Menggunakan fileKey dari message
+      const encryptedFileKey = message.fileKey || '';
       
-      // Jika ini bukan blind attachment dan tidak ada kunci, maka tunggu kunci
       if (!message.isBlindAttachment && !encryptedFileKey) {
         if (isMounted) { setDecryptionStatus('waiting_for_key'); setError("Waiting for key..."); }
         return;
@@ -123,7 +111,6 @@ export default function LazyImage({
       try {
         const rawFileKey = encryptedFileKey;
         
-        // 0. CHECK GLOBAL RAM CACHE (INSTANT)
         const { getCachedBlobUrl } = await import('@utils/blobCache');
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
@@ -138,13 +125,10 @@ export default function LazyImage({
             return;
         }
 
-        // DEKRIPSI FILE BLOB
-        // 1. Check OPFS cache
         const { getEncryptedFromOPFS, saveEncryptedToOPFS } = await import('@lib/opfsStorage');
         let encryptedBlob = await getEncryptedFromOPFS(rawFileKey);
 
         if (!encryptedBlob) {
-            // Not in cache, fetch from R2
             const absoluteUrl = toAbsoluteUrl(message.fileUrl);
             if (!absoluteUrl) throw new Error("Invalid URL");
 
@@ -152,14 +136,13 @@ export default function LazyImage({
             if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
             encryptedBlob = await response.blob();
 
-            // Save to OPFS
             saveEncryptedToOPFS(rawFileKey, encryptedBlob).catch(console.warn);
         }
 
         const originalType = message.fileType?.split(';')[0] || 'image/jpeg';
         let decryptedBlob = await decryptFile(encryptedBlob, rawFileKey, originalType);
         
-        // ✅ SECURITY: Sanitize SVG files to prevent XSS if opened directly
+        // Sanitize SVG before it becomes an object URL, or it can run script when opened.
         if (originalType === 'image/svg+xml') {
             const svgText = await decryptedBlob.text();
             const DOMPurify = (await import('dompurify')).default;
@@ -173,8 +156,6 @@ export default function LazyImage({
           const dims = await readImageDimensions(objectUrl);
           if (!isMounted) return;
 
-          // SAVE TO GLOBAL CACHE — setelah pengukuran, supaya cleanup yang
-          // berjalan selama await tidak me-revoke URL yang sudah ada di cache.
           const { setCachedBlobUrl } = await import('@utils/blobCache');
           if (!isMounted) return;
           setCachedBlobUrl(rawFileKey, objectUrl);
@@ -182,7 +163,7 @@ export default function LazyImage({
           setDims(dims);
           setImageUrl(objectUrl);
           setDecryptionStatus('succeeded');
-          hasDecryptedSuccessfully.current = true; // KUNCI!
+          hasDecryptedSuccessfully.current = true;
         }
       } catch (e: unknown) {
         console.error("Image load/decrypt failed:", e);
@@ -197,21 +178,14 @@ export default function LazyImage({
 
     return () => {
       isMounted = false;
-      // JANGAN REVOKE di sini jika sudah masuk cache global!
-      // Kita hanya revoke jika proses gagal di tengah jalan dan URL belum dibagikan ke cache.
       if (objectUrl && !hasDecryptedSuccessfully.current) {
           try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
-  // ✅ OPTIMASI 3: Bersihkan dependency array
   }, [message.fileUrl, message.fileType, message.fileKey, message.sessionId, lastKeychainUpdate, retryCount, message.conversationId, message.isBlindAttachment, isGroup]);
 
-  // JANGAN REVOKE imageUrl di sini karena ia mungkin berasal dari cache global 
-  // atau merupakan URL optimistik yang masih digunakan komponen lain.
-  // PWA/Virtual List membutuhkan URL ini tetap valid selama sesi aktif.
 
 
-  // --- RENDER HELPERS ---
   const renderOverlay = () => {
     if (decryptionStatus === 'succeeded') return null;
 
@@ -236,8 +210,8 @@ export default function LazyImage({
             type="button"
             className={`${baseClasses} bg-red-500/10 text-red-500 cursor-pointer`}
             onClick={() => {
-                hasDecryptedSuccessfully.current = false; // Buka kunci
-                setRetryCount(c => c + 1); // Coba lagi
+                hasDecryptedSuccessfully.current = false;
+                setRetryCount(c => c + 1);
             }}
         >
           <FiAlertTriangle className="mb-1 text-xl" />

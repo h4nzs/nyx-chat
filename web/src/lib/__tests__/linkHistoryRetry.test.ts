@@ -1,12 +1,3 @@
-/**
- * [docs/40 §40.8] Penanda + percobaan ulang impor riwayat hasil link.
- *
- * Yang dikunci di sini adalah kebijakan yang mudah salah:
- *   - tanpa penanda, tidak ada unduhan sama sekali (app start tidak membayar),
- *   - sukses / arsip kedaluwarsa menghapus penanda,
- *   - gagal MEMPERTAHANKAN penanda (arsip masih hidup sampai TTL 30 menit),
- *   - dua klik/panggilan bersamaan hanya mengunduh sekali.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const kv = vi.hoisted(() => new Map<string, unknown>());
@@ -52,7 +43,6 @@ beforeEach(() => {
 describe('penanda impor riwayat', () => {
   it('mark → pending, clear → tidak pending', async () => {
     await markHistoryImportPending();
-    // Boolean, bukan timestamp: waktu presisi per kejadian = metadata aktivitas.
     expect(kv.get(HISTORY_RETRY_KEY)).toBe(true);
     expect(await hasPendingHistoryImport()).toBe(true);
 

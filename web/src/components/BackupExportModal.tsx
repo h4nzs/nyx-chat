@@ -1,30 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-C fase 3 / docs/31 §31.6b] Membuat berkas backup `.nyxbak`.
- *
- * Komponen ini adalah **satu-satunya** sumber berkas `.nyxbak` sejak alur QR
- * transfer perangkat dihapus (2026-10-29). Sebelumnya arsip lahir dari
- * `MigrationSendPage` dengan kunci acak yang di-seal ke penerima, sehingga
- * `BackupRestoreModal` — yang membuka arsip dengan kunci turunan recovery
- * phrase — tidak punya sumber berkas sama sekali.
- *
- * Alur di sini menutup lingkaran itu, dan itu sebabnya urutannya penting:
- *   1. Ambil recovery phrase (auto-unlock key, atau prompt password).
- *   2. Buat salt acak 16 byte, turunkan kunci lewat `deriveBackupKey` (Argon2id
- *      128 MB — parameter yang dipin `BACKUP_KDF_PARAMS`).
- *   3. Bangun arsip ber-frame dengan salt yang SAMA, sehingga salt itu ikut
- *      ditulis di header → `openFramedBackupWithPhrase` di perangkat pengganti
- *      bisa menurunkan ulang kunci yang sama dari phrase saja.
- *   4. Unduh byte arsip sebagai `nyx-backup-<UTC>.nyxbak` (jalur manual), dan
- *      bila diminta unggah salinan yang SAMA ke R2 lewat `uploadBackupToCloud`
- *      (server hanya melihat blob opaque; kunci objek HMAC tanpa userId).
- *
- * Phrase dinormalkan lewat `normalizeBackupPhrase` — implementasi yang sama
- * dipakai jalur restore, jadi export dan restore tidak bisa menyimpang.
- */
 import { useEffect, useState } from 'react';
 import { FiCloud, FiDownload, FiShield } from 'react-icons/fi';
 import toast from 'react-hot-toast';
@@ -60,20 +36,9 @@ interface ExportResult {
   frameCount: number;
   records: number;
   uploaded: boolean;
-  /**
-   * Alasan salinan awan gagal, kalau memang gagal. Disimpan di state hasil
-   * supaya alasannya tetap terbaca setelah toast hilang — sebelumnya pengguna
-   * hanya melihat "gagal unggah ke awan" sesaat tanpa tahu penyebabnya.
-   */
   uploadFailure?: 'unverified' | 'failed';
 }
 
-/**
- * Ambil recovery phrase. Jalur cepat: auto-unlock key perangkat (tanpa prompt).
- * Jalur lambat: prompt password global. `null` = pengguna membatalkan prompt —
- * pemanggil harus berhenti tanpa membuat berkas (bukan membuat arsip yang tidak
- * bisa dibuka).
- */
 async function acquireRecoveryPhrase(): Promise<string | null> {
   const encryptedKeysStr = await getEncryptedKeys();
   if (!encryptedKeysStr) throw new Error('keys_not_found');
@@ -103,14 +68,6 @@ async function acquireRecoveryPhrase(): Promise<string | null> {
   });
 }
 
-/**
- * Terjemahkan kegagalan unggah awan menjadi alasan yang bisa ditindaklanjuti.
- *
- * 403 `SANDBOX_UPLOAD_RESTRICTION` bukan gangguan jaringan: server menolak
- * backup awan untuk akun yang belum terverifikasi (`isVerified=false`). Itu
- * sebabnya pesan generik "gagal unggah" menyesatkan — yang perlu dilakukan
- * pengguna adalah menyelesaikan verifikasi perangkat, bukan mengulang unggah.
- */
 function classifyUploadFailure(error: unknown): 'unverified' | 'failed' {
   if (error instanceof ApiError && error.status === 403) return 'unverified';
   if (error instanceof Error && /SANDBOX_UPLOAD_RESTRICTION/.test(error.message)) return 'unverified';
@@ -128,7 +85,6 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
 
   const isWorking = phase !== 'idle' && phase !== 'done';
 
-  // Reset setiap kali dibuka supaya hasil/laporan lama tidak tertinggal.
   useEffect(() => {
     if (isOpen) {
       setIncludeCloud(false);
@@ -150,7 +106,6 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
       setPhase('phrase');
       const phrase = await acquireRecoveryPhrase();
       if (!phrase) {
-        // Dibatalkan di prompt password: berhenti tanpa menyentuh vault.
         setPhase('idle');
         setError(t('modals:backup_export.phrase_required', 'Recovery phrase diperlukan untuk mengenkripsi backup.'));
         return;
@@ -162,8 +117,6 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
       const codec = libsodiumBackupValueCodec(sodium as unknown as Parameters<typeof libsodiumBackupValueCodec>[0]);
       const store = await liveBackupStore();
 
-      // Salt dibuat di sini dan DIBERIKAN ke pembangun arsip: nilai yang sama
-      // ditulis ke header, jadi restore hanya butuh phrase (+ berkas ini).
       const salt = sodium.randombytes_buf(BACKUP_SALT_BYTES);
       const key = await deriveBackupKey(normalizeBackupPhrase(phrase), salt);
 
@@ -190,8 +143,6 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
           uploaded = true;
           toast.success(t('modals:backup_export.upload_success', 'Salinan terenkripsi tersimpan di awan.'), { id: 'backup-export-upload' });
         } catch (uploadError) {
-          // Berkas lokal SUDAH terunduh — kegagalan awan tidak boleh membatalkan
-          // backup yang sah, hanya dilaporkan.
           console.error('[BackupExport] cloud upload failed:', uploadError);
           uploadFailure = classifyUploadFailure(uploadError);
           toast.error(
@@ -245,7 +196,6 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
           )}
         </p>
 
-        {/* Sumber kunci */}
         <div className="flex items-start gap-3 p-4 rounded-xl bg-bg-main shadow-neu-concave">
           <FiShield size={16} className="mt-0.5 text-emerald-500 shrink-0" />
           <p className="font-mono text-2xs leading-relaxed text-text-secondary">
@@ -256,7 +206,6 @@ export default function BackupExportModal({ isOpen, onClose }: BackupExportModal
           </p>
         </div>
 
-        {/* Opsi awan */}
         <button
           type="button"
           onClick={() => setIncludeCloud((v) => !v)}

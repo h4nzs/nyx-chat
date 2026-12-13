@@ -1,7 +1,3 @@
-/**
- * systemStore.checkStatus — deteksi server tak terjangkau.
- * `api` di-stub (tidak butuh Postgres/Redis/jaringan).
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -68,8 +64,6 @@ describe('checkStatus', () => {
   });
 
   it('perangkat offline → tidak ada request & tidak menutup layar', async () => {
-    // `setOffline` CDP: fetch gagal, tapi server belum tentu mati. Overlay
-    // modal akan meng-inert composer yang justru dipakai mengantrekan pesan.
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     apiMock.mockRejectedValue(new TypeError('Failed to fetch'));
     useSystemStore.setState({ serverUnreachable: true });

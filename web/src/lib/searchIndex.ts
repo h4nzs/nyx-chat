@@ -1,39 +1,13 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-F §30.10 poin 3] Indeks pencarian **in-memory** untuk vault lokal.
- *
- * Kenapa: `store/messageSearch.ts` dulu mendekripsi SELURUH percakapan di tiap
- * ketikan (O(n) XChaCha-open), jadi pencarian di riwayat 10k pesan praktis tidak
- * bisa dipakai. Indeks ini dibangun dari plaintext yang **sudah** didekripsi di
- * memori (tidak pernah ditulis ke disk, tidak ada FTS plaintext — jalur
- * token-HMAC ke disk di `docs/30` §30.10 poin 3 bersifat opsional dan sengaja
- * tidak dipakai).
- *
- * Semantik pencarian TIDAK diubah: `candidates()` mengembalikan **superset**
- * dari hasil lama (AND antar token dengan pencocokan *prefix*), lalu pemanggil
- * tetap memverifikasi `plainText.toLowerCase().includes(query)` pada kandidat.
- * Dengan begitu hasilnya identik dengan pencarian substring sebelumnya, tetapi
- * dekripsi hanya dilakukan untuk kandidat — bukan seluruh percakapan.
- */
-
-/** Batas jumlah pesan berindeks (memori): lewat batas → percakapan paling lama dipakai dibuang. */
 export const SEARCH_INDEX_MAX_MESSAGES = 20_000;
 
-/** Pemecah kata: huruf/angka Unicode, huruf kecil, token ≥ 1 karakter. */
 export function tokenizeSearchText(text: string): string[] {
   const matches = text.toLowerCase().match(/[\p{L}\p{N}]+/gu);
   return matches ?? [];
 }
 
-/**
- * Sidik jari murah sebuah baris vault **tanpa dekripsi** — cukup untuk tahu
- * apakah isi baris berubah (panjang + tepi ciphertext + flag mentah). Dipakai
- * pemanggil sebagai penanda staleness indeks: baris dengan sidik jari sama tidak
- * perlu didekripsi ulang.
- */
 export function searchRowFingerprint(row: {
   content?: string | null;
   isDeletedLocal?: unknown;
@@ -59,18 +33,13 @@ interface IndexedMessage {
 export class MessageSearchIndex {
   private readonly maxMessages: number;
 
-  /** `maxMessages` bisa diperkecil di test; produksi memakai `SEARCH_INDEX_MAX_MESSAGES`. */
   constructor(options: { maxMessages?: number } = {}) {
     this.maxMessages = options.maxMessages ?? SEARCH_INDEX_MAX_MESSAGES;
   }
 
-  /** token → id pesan */
   private byToken = new Map<string, Set<string>>();
-  /** id pesan → percakapan + token-nya (untuk penghapusan) */
   private byId = new Map<string, IndexedMessage>();
-  /** token terurut (untuk pencarian prefix); `null` = perlu diurutkan ulang */
   private sortedTokens: string[] | null = null;
-  /** LRU percakapan: yang paling akhir dipakai di ujung array */
   private recency: string[] = [];
 
   get size(): number {
@@ -85,7 +54,6 @@ export class MessageSearchIndex {
     return this.byId.has(id);
   }
 
-  /** Tambah satu pesan. Idempoten: id yang sudah ada tidak ditokenisasi ulang. */
   add(id: string, conversationId: string, text: string): void {
     if (this.byId.has(id)) {
       this.touch(conversationId);
@@ -127,25 +95,18 @@ export class MessageSearchIndex {
     this.sortedTokens = null;
   }
 
-  /**
-   * Kandidat id untuk `query` di satu percakapan (AND antar token, pencocokan
-   * **prefix**), urut sesuai urutan masuk indeks. `limit` menjaga pekerjaan
-   * pemanggil tetap terbatas saat query sangat umum.
-   */
   candidates(conversationId: string, query: string, limit = 200): string[] {
     const queryTokens = tokenizeSearchText(query);
     if (queryTokens.length === 0) return [];
     this.touch(conversationId);
 
-    // Setiap token query → gabungan id dari token indeks yang MEMUAT token itu.
     const perToken: Set<string>[] = [];
     for (const token of queryTokens) {
       const matched = this.matchTokenSubstring(token);
-      if (matched.size === 0) return []; // satu token tidak ada → mustahil cocok
+      if (matched.size === 0) return [];
       perToken.push(matched);
     }
 
-    // Intersect mulai dari set terkecil (biaya paling kecil).
     perToken.sort((a, b) => a.size - b.size);
     let result = perToken[0]!;
     for (let i = 1; i < perToken.length; i++) {
@@ -169,7 +130,6 @@ export class MessageSearchIndex {
     return out;
   }
 
-  /** Semua id pesan yang berindeks untuk satu percakapan. */
   idsForConversation(conversationId: string): string[] {
     const out: string[] = [];
     for (const [id, entry] of this.byId) {
@@ -178,17 +138,6 @@ export class MessageSearchIndex {
     return out;
   }
 
-  /**
-   * Gabungan id untuk semua token yang **memuat** `needle` sebagai substring.
-   *
-   * Pencocokan prefix saja TIDAK cukup untuk mempertahankan semantik lama:
-   * pencarian lama memakai `plainText.includes(query)`, jadi query seperti
-   * `"o wor"` harus tetap menemukan `"hello world"` — token querynya (`o`)
-   * bukan prefix dari token teks (`hello`), hanya substring-nya. Syarat perlu
-   * dari `teks.includes(query)` adalah tiap token query termuat di salah satu
-   * token teks, dan itulah yang dihitung di sini (superset; pemanggil tetap
-   * memverifikasi substring utuh pada kandidat).
-   */
   private matchTokenSubstring(needle: string): Set<string> {
     const result = new Set<string>();
     for (const token of this.sortedTokenList()) {
@@ -210,7 +159,6 @@ export class MessageSearchIndex {
     this.recency.push(conversationId);
   }
 
-  /** Buang percakapan paling lama tidak dipakai sampai di bawah batas memori. */
   private evictIfNeeded(): void {
     while (this.byId.size > this.maxMessages && this.recency.length > 1) {
       const oldest = this.recency[0];

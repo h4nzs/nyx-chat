@@ -1,23 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-//
-// [docs/30 WS-G(6)] VEKTOR LINTAS-IMPLEMENTASI: X3DH + kdfChain NYX vs oracle.
-//
-// Sampai sekarang setiap test kripto NYX membandingkan implementasi NYX dengan
-// implementasi NYX (libsodium yang sama) — dua salinan yang sama-sama salah akan
-// sama-sama setuju. Test ini membandingkannya dengan implementasi yang **tidak
-// memakai libsodium sama sekali** (`tools/dr-oracle`, Go: cloudflare/circl +
-// golang.org/x/crypto) pada primitif yang sama:
-//
-//   X25519 · konversi Ed25519→X25519 (+kebalikannya) · X-Wing (ML-KEM-768+X25519)
-//   · BLAKE2b keyed (crypto_generichash) · urutan & panjang rahasia X3DH
-//
-// Vektor ada di `fixtures/x3dhOracleVectors.json`. Regenerasi:
-//   cd tools/dr-oracle && go run . -write      # lalu `go run . -check` = gate drift
-//
-// Yang diuji adalah **worker yang sebenarnya** (`crypto.worker.ts`) lewat
-// harness, bukan salinan logika di test.
 
 import { describe, expect, it } from 'vitest';
 import vectors from './fixtures/x3dhOracleVectors.json';
@@ -89,15 +71,11 @@ describe('oracle lintas-implementasi — X3DH v2 (X-Wing murni + ML-DSA-65)', ()
   it('kontrol negatif: ciphertext diubah → tanda tangan transkrip ditolak', async () => {
     const vector = x3dhV2Vectors[0]!;
     const blob = b64uToBytes(vector.initiatorCiphertexts);
-    // Header v2 = 4 byte; byte pertama ctId berada tepat setelah header.
     blob[4] = blob[4]! ^ 0x01;
     await expect(recipientV2SessionKey(vector, { blob })).rejects.toThrow(/tanda tangan inisiator/i);
   });
 
   it('kontrol negatif: identitas PQ penerima lain → tanda tangan ditolak', async () => {
-    // Private key tetap milik Bob; hanya kunci publik yang diklaim berbeda.
-    // Transkrip mengikat kunci X-Wing penerima, jadi tanda tangan tidak cocok
-    // sebelum satu pun decapsulasi dijalankan.
     const vector = x3dhV2Vectors[0]!;
     await expect(
       recipientV2SessionKey(vector, { pqIdentityKey: new Uint8Array(1216).fill(0x5a) })

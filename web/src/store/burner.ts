@@ -5,17 +5,14 @@ import { api } from '../lib/api';
 import { worker_burner_dr_init_guest, worker_burner_dr_encrypt, worker_burner_dr_decrypt } from '../lib/crypto-worker-proxy';
 import { getSodiumLib } from '../utils/crypto';
 import { useAuthStore } from './auth';
-// Burner file metadata arrives in TWO schemas depending on which UI sent it:
-// - Guest (/drop BurnerChat): { fileUrl, fileName, fileType, fileSize, fileKey }
-// - Host (main ChatWindow MessageInput/coreSendMessage): { url, key, name, size, mimeType }
-// Normalize both so the receiving bubble always shows the preview/decrypt works.
 import { extractBurnerFileData } from '../lib/burnerFileData';
 
 export type BurnerMessage = {
   id: string;
-  senderId: string; // 'host' or 'guest'
+  senderId: string;
   content: string;
   createdAt: string;
+  // Guest and host send different file field names; normalize both here so the bubble can decrypt.
   fileUrl?: string;
   fileName?: string;
   fileType?: string;
@@ -35,15 +32,8 @@ interface BurnerState {
   error: string | null;
 }
 
-/**
- * Hasil satu percobaan kirim. UI WAJIB memakainya: sebelumnya `sendMessage`
- * mengembalikan `void` dan semua kegagalan berhenti di `console.error`, jadi
- * menekan Enter di sesi guest yang transportnya mati tampak seperti tombol
- * rusak — tidak ada pesan, tidak ada error.
- */
 export interface BurnerSendResult {
   ok: boolean;
-  /** 'OFFLINE' | 'ROOM_TERMINATED' | 'TIMEOUT' | 'NO_SESSION' | pesan server. */
   error?: string;
 }
 
@@ -52,32 +42,13 @@ interface BurnerActions {
   sendMessage: (content: string) => Promise<BurnerSendResult>;
   receiveMessage: (roomId: string, ciphertext: string) => Promise<void>;
   terminateSession: (reason: string) => void;
-  /**
-   * Tandai room dihancurkan host: status UI + penanda lokal, supaya refresh
-   * berikutnya langsung menolak room ini walau server/Redis sedang tak terjangkau.
-   */
   markRoomDestroyed: (roomId: string) => void;
   destroyBurnerSession: (roomId: string) => Promise<void>;
   reset: () => void;
 }
 
-/** TTL ack pengiriman burner. Lebih pendek dari default transport supaya UI
- *  bisa memberi umpan balik sebelum pengguna mengetik ulang. */
 const SEND_ACK_TIMEOUT_MS = 8000;
 
-/**
- * Pastikan transport guest hidup — memakai token yang ada, dan kalau gagal
- * menerbitkan identitas guest baru.
- *
- * Kenapa retry: sesi guest TIDAK punya refresh token (server sengaja tidak
- * mempersist-nya), sedangkan access token hanya berumur 15 menit. Guest yang
- * duduk lebih lama dari itu masih punya `accessToken` basi di store, sehingga
- * jalur lama (`else if (!socket.connected) connectSocket()`) terus mencoba
- * menyambung dengan token mati: transport tidak pernah naik, `sendEvent` hanya
- * menumpuk di antrean offline, dan tombol kirim tampak tidak melakukan apa pun.
- * Membuat identitas burner baru adalah satu-satunya jalur yang tersedia — dan
- * aman: room burner tidak mengikat identitas lama, guest hanya perlu join ulang.
- */
 export async function ensureBurnerTransport(opts: { forceNewToken?: boolean } = {}): Promise<boolean> {
   if (transportClient.connected) return true;
 
@@ -92,7 +63,7 @@ export async function ensureBurnerTransport(opts: { forceNewToken?: boolean } = 
       );
       useAuthStore.getState().setAccessToken(res.accessToken);
       useAuthStore.getState().setUser(res.user);
-      try { localStorage.setItem('deviceId', res.deviceId); } catch { /* private mode */ }
+      try { localStorage.setItem('deviceId', res.deviceId); } catch {  }
       token = res.accessToken;
     } catch (e) {
       console.error('[Burner] Gagal mendapatkan token guest:', e);
@@ -103,26 +74,10 @@ export async function ensureBurnerTransport(opts: { forceNewToken?: boolean } = 
   connectSocket();
   if (await waitForTransportConnected(5000)) return true;
 
-  // Token/identitas lama tidak bisa dipakai (kedaluwarsa/ditolak). Satu percobaan
-  // dengan identitas guest baru — tanpa ini sesi panjang berakhir jadi transport
-  // mati permanen sampai reload.
   if (!opts.forceNewToken) return ensureBurnerTransport({ forceNewToken: true });
   return false;
 }
 
-/**
- * Tunggu transport benar-benar tersambung (bukan sekadar "sedang menyambung").
- * Tanpa ini, `sendEvent` hanya menaruh payload di antrean offline dan pesan
- * tampak hilang sampai ack timeout.
- */
-/**
- * Baca status room dari server. Satu retry untuk 401: cookie `at` guest hanya
- * berlaku 15 menit dan tidak bisa di-refresh, sedangkan pemeriksaan ini
- * dijalankan sesaat setelah halaman dibuka (bisa sebelum identitas guest baru
- * diterbitkan). Tanpa retry, gerbang destroy akan diam-diam fail-open tepat pada
- * kasus yang paling sering dilaporkan: guest me-refresh halaman yang lama.
- */
-/** Ikatan host yang disimpan server saat room dibuat (lihat `POST /api/burner/rooms`). */
 interface BurnerRoomHost {
   userId: string;
   deviceId: string;
@@ -171,10 +126,8 @@ export function waitForTransportConnected(timeoutMs: number): Promise<boolean> {
   });
 }
 
-/** Penanda lokal room yang sudah dihancurkan host (bertahan setelah refresh). */
 const BURNED_ROOM_PREFIX = 'burned_';
 
-/** Pesan yang sama dengan yang dikirim event `burner:terminated`. */
 export const BURNER_TERMINATED_MESSAGE = 'This secure session has been terminated by the host.';
 
 const initialState: BurnerState = {
@@ -212,22 +165,16 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
   },
 
   markRoomDestroyed: (roomId: string) => {
-    // Penanda lokal dulu (tahan refresh/offline), baru status UI. `messages`
-    // dikosongkan juga supaya tidak ada sisa bubble yang bisa dibaca setelah
-    // sesi dianggap mati.
     try {
       localStorage.setItem(BURNED_ROOM_PREFIX + roomId, 'true');
-    } catch { /* storage penuh/private mode — status UI tetap di-set */ }
+    } catch {  }
     set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true, activeSessions: {}, messages: [] });
   },
 
   initializeFromHash: async (hash: string) => {
     try {
-      // Hash format: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>
       const cleanHash = hash.replace('#', '');
       const parts = cleanHash.split(':');
-      // Satu bentuk: tepat 4 bagian. Bagian ke-5/6 (format lama) bukan link
-      // yang sah — menerimanya berarti mempertahankan parser kedua tanpa pembaca.
       if (parts.length !== 4) {
         throw new Error('Invalid burner link format.');
       }
@@ -237,12 +184,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       const hostDeviceId = parts[2] ?? '';
       const hostPqPk = parts[3] ?? '';
 
-      // [BURNER 2026-10-18] GERBANG DESTROY. Dulu satu-satunya tanda "room
-      // sudah dihancurkan" adalah event realtime `burner:terminated`; kalau
-      // guest sedang offline/tidak bergabung saat host menekan destroy, tidak
-      // ada yang tersimpan di klien dan halaman `/drop` tetap bisa dibuka
-      // (bahkan setelah refresh) seolah sesi masih hidup.
-      // Dua lapis: penanda lokal (bertahan tanpa jaringan) + status server.
       if (localStorage.getItem(BURNED_ROOM_PREFIX + roomId)) {
         set({ error: BURNER_TERMINATED_MESSAGE, isInitialized: true });
         return;
@@ -256,20 +197,9 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           return;
         }
       } catch (e) {
-        // Gagal bertanya bukan alasan menolak masuk (mis. offline) — penanda
-        // lokal di atas tetap berlaku, dan event realtime tetap menangani
-        // destroy yang terjadi selagi halaman terbuka.
         console.warn('[Burner] Status room tidak bisa diperiksa:', e);
       }
 
-      // [AUDIT PASS 16] IKATAN HOST. Link membawa userId, deviceId, dan kunci
-      // publik sebagai teks biasa, jadi tanpa pembanding di server siapa pun
-      // bisa menyusun link yang mengaku host lain — korban lalu mengenkripsi
-      // pesannya ke kunci milik penyerang. Server menyimpan bundle host saat
-      // room dibuat; guest menolak link yang userId/deviceId/kuncinya tidak
-      // cocok dengan bundle itu.
-      // `status === null` (server tak terjangkau / token guest kedaluwarsa)
-      // tidak memblokir masuk, sama seperti gerbang destroy di atas.
       if (status && !status.host) {
         set({ error: 'This burner link is no longer valid.', isInitialized: true });
         return;
@@ -287,14 +217,11 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       }
 
       const sodium = await getSodiumLib();
-      // Ensure we safely decode URL-encoded base64 components
       const safePqPk = decodeURIComponent(hostPqPk);
       const hostPqPkBytes = sodium.from_base64(safePqPk, sodium.base64_variants.URLSAFE_NO_PADDING);
 
-      // Initialize Guest Double Ratchet State
       const initResult = await worker_burner_dr_init_guest({ hostPqPk: hostPqPkBytes });
       const stateFromWorker = initResult.state;
-      // Extract ct for propagation (ignoring strict TS errors here as instructed)
       const ct = (initResult as Record<string, unknown>).ct || (initResult as Record<string, unknown>).savedCt || "";
 
       set(state => ({
@@ -309,8 +236,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         error: null
       }));
       
-      // Optionally, we could send a "Hello, I joined" message here, but we'll leave it to the UI.
-
     } catch (e) {
       console.error('Failed to initialize burner session:', e);
       set({ error: 'Invalid or expired burner link.' });
@@ -321,12 +246,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
     const roomId = Object.keys(get().activeSessions)[0];
     if (!roomId) return { ok: false, error: 'NO_SESSION' };
 
-    // [BURNER 2026-10-18] Pre-flight koneksi SEBELUM enkripsi.
-    // Dua alasan: (1) `sendEvent` saat transport mati hanya menaruh payload di
-    // antrean offline — pesan tidak pernah sampai dan ack tidak pernah datang,
-    // jadi UI diam total; (2) state Double Ratchet sudah maju saat enkripsi,
-    // dan membakar satu langkah ratchet untuk pesan yang tidak pernah keluar
-    // membuat percobaan berikutnya tidak sinkron dengan host.
     if (!transportClient.connected) {
       const connected = await ensureBurnerTransport();
       if (!connected) return { ok: false, error: 'OFFLINE' };
@@ -344,7 +263,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           plaintext: content
         });
 
-        // Update state
         set(s => ({
           activeSessions: {
             ...s.activeSessions,
@@ -372,8 +290,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           }
         }
 
-        // `burner:reply` kini juga di-ACK server (sebelumnya diasumsikan sukses
-        // tanpa bukti, sehingga kegagalan host tidak pernah terlihat).
         const emitPromise = new Promise<{ok?: boolean; error?: string}>((resolve) => {
           const timer = setTimeout(() => resolve({ ok: false, error: 'TIMEOUT' }), SEND_ACK_TIMEOUT_MS);
 
@@ -426,7 +342,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
             return { ok: true };
           }
 
-        // [BURNER 2026-10-18] Kegagalan tidak boleh berhenti di console.
         const reason = res?.error || 'UNKNOWN';
         console.error("Failed to send burner message:", reason);
         if (reason === 'ROOM_TERMINATED') {
@@ -442,7 +357,7 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
   },
 
   receiveMessage: async (roomId: string, cipherString: string) => {
-    if (localStorage.getItem('burned_' + roomId)) return; // Reject zombie messages
+    if (localStorage.getItem('burned_' + roomId)) return;
 
     await withRoomLock(roomId, async () => {
       const session = get().activeSessions[roomId] || { drState: null };
@@ -454,7 +369,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
 
         const sodium = await getSodiumLib();
 
-        // Host initialization on first message OR recovery if decryption fails
         const tryDecrypt = async (currentState: BurnerDoubleRatchetState | null): Promise<{ state: BurnerDoubleRatchetState; plaintext: Uint8Array }> => {
           if (!currentState) throw new Error("No state");
           const ciphertext = sodium.from_base64(ciphertextB64, sodium.base64_variants.URLSAFE_NO_PADDING);
@@ -473,13 +387,13 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
             decryptionResult = await tryDecrypt(state);
           } catch (e) {
             console.warn("[Burner] Decryption failed with existing state, attempting recovery...", e);
-            state = null; // Force re-init below
+            state = null;
           }
         }
 
         if (!state) {
           {
-            const myPqKeys = await useAuthStore.getState().getPqEncryptionKeyPair(); // Host PQ
+            const myPqKeys = await useAuthStore.getState().getPqEncryptionKeyPair();
             const ctStr = String((header as Record<string, unknown>).ct);
             if (!ctStr) {
                 throw new Error('KEM Ciphertext missing');
@@ -494,7 +408,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
             
             state = initRes.state;
             
-            // Try decrypting again with new state
             decryptionResult = await tryDecrypt(state);
           }
         }
@@ -514,12 +427,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
         let parsedContent = content;
         let fileData = {};
 
-        // [T4][26.10.5 Q5] Cover traffic: drop setelah dekripsi — jalur burner
-        // DR tidak lewat parseSilent message store, jadi butuh guard sendiri
-        // agar cover tidak muncul sebagai bubble JSON mentah. Pesan cover TIDAK
-        // menghitung ratchet burner lebih jauh dari yang sudah terjadi (DR
-        // state sudah di-commit di atas — sama seperti jalur grup, cover
-        // memang menghitung chain by design).
         {
           const { isCoverPayload } = await import('@lib/coverTraffic');
           if (isCoverPayload(content)) return;
@@ -557,7 +464,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
           ...fileData
         };
         
-        // If we are Host, push to UI chat list
         if (isHost) {
           const { useMessageStore } = await import('./message');
           const mainMsg = {
@@ -595,29 +501,20 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
   },
 
   destroyBurnerSession: async (roomId: string) => {
-    localStorage.setItem('burned_' + roomId, 'true'); // Local blacklist
+    localStorage.setItem('burned_' + roomId, 'true');
     
-    // 1. Remove from burner active sessions
     set(s => {
       const newSessions = { ...s.activeSessions };
       delete newSessions[roomId];
       return { activeSessions: newSessions };
     });
 
-    // 2. Local-only conversation cleanup (Host/Guest UI)
     const { useConversationStore } = await import('./conversation');
     await useConversationStore.getState().deleteConversation(roomId);
 
-    // 3. Clear RAM messages
     const { useMessageStore } = await import('./message');
     useMessageStore.getState().clearMessagesForConversation(roomId);
 
-    // 4. Emit ke server + TUNGGU ACK.
-    // [BURNER 2026-10-18] Dulu event dikirim lalu langsung redirect: navigasi
-    // bisa memutus transport sebelum payload terkirim, sehingga host melihat
-    // destroy "berhasil" padahal server tidak pernah menerimanya — dan guest
-    // tidak pernah menerima `burner:terminated` (gejala flaky). Tunggu ack
-    // (maks 3 s) supaya siaran benar-benar sudah diproses.
     if (!transportClient.connected) {
       connectSocket();
       await waitForTransportConnected(3000);
@@ -625,8 +522,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
     if (transportClient.connected) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 3000);
-        // [PASS-16] Otorisasi host ditentukan server dari baris `burner:host`
-        // (room dibuat lewat `POST /api/burner/rooms`), bukan dari payload.
         transportClient.sendEvent(
           'burner:destroy',
           { roomId },
@@ -635,7 +530,6 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
       });
     }
 
-    // 5. Atomic Redirection
     window.location.hash = '';
     if (window.location.pathname.includes('/drop')) {
        window.location.href = '/chat';
@@ -643,19 +537,14 @@ export const useBurnerStore = createWithEqualityFn<BurnerState & BurnerActions>(
   }
 }));
 
-// Utility to generate a burner link for the Host
 export async function generateBurnerLink(): Promise<string> {
   const sodium = await getSodiumLib();
 
-  // Host keys DULU: room dibuat server setelah identitas host diketahui, supaya
-  // server bisa mengikat room ke akun + perangkat + kunci yang sebenarnya
-  // (dan guest bisa membandingkannya lewat `GET /:roomId/status`).
   const authStore = useAuthStore.getState();
   const myUserId = authStore.user?.id;
 
   if (!myUserId) throw new Error("User not authenticated");
 
-  // Fetch current device ID
   const { useConnectionStore } = await import('@store/connection');
   const devices = await useConnectionStore.getState().fetchMyDevices();
   const currentDevice = devices.find(d => d.isCurrent);
@@ -665,14 +554,10 @@ export async function generateBurnerLink(): Promise<string> {
   const myPqKeys = await authStore.getPqEncryptionKeyPair();
   const myPqPkB64 = sodium.to_base64(myPqKeys.publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
 
-  // [AUDIT PASS 16] Room dibuat SERVER supaya host bisa diikat dan hanya host
-  // yang boleh destroy. Body membawa perangkat + kunci publik; userId diambil
-  // server dari sesi, tidak pernah dari permintaan ini.
   const { roomId } = await api<{ roomId: string }>('/api/burner/rooms', {
     method: 'POST',
     body: JSON.stringify({ deviceId: myDeviceId, pqPk: myPqPkB64 }),
   });
 
-  // Link format: #<RoomID>:<HostUserId>:<HostDeviceID>:<HostPQPublicKey>
   return `${window.location.origin}/drop/#${roomId}:${myUserId}:${myDeviceId}:${encodeURIComponent(myPqPkB64)}`;
 }

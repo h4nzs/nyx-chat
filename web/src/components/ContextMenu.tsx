@@ -7,7 +7,7 @@ import { FiPlus, FiChevronLeft } from 'react-icons/fi';
 import { useThemeStore } from '@store/theme';
 import { useTranslation } from 'react-i18next';
 
-// emoji-picker-react (~250 KB) hanya dibutuhkan saat panel reaksi dibuka.
+// About 250 KB of emoji picker, loaded only when the panel opens.
 const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'));
 
 export default function ContextMenu() {
@@ -22,7 +22,7 @@ export default function ContextMenu() {
 
   useEffect(() => {
     if (isOpen && menuRef.current) {
-      setShowAllEmojis(false); // Reset to quick reactions
+      setShowAllEmojis(false);
       const menuWidth = menuRef.current.offsetWidth;
       const menuHeight = menuRef.current.offsetHeight;
       const windowWidth = window.innerWidth;
@@ -31,7 +31,6 @@ export default function ContextMenu() {
       let newLeft = x;
       let newTop = y;
 
-      // Intelligent Edge Detection
       if (x + menuWidth > windowWidth - 16) {
         newLeft = x - menuWidth;
       }
@@ -39,7 +38,6 @@ export default function ContextMenu() {
         newTop = y - menuHeight;
       }
 
-      // Ensure it doesn't go off-screen to the top/left
       newLeft = Math.max(16, newLeft);
       newTop = Math.max(16, newTop);
 
@@ -47,17 +45,15 @@ export default function ContextMenu() {
     }
   }, [isOpen, x, y, options, reactions]);
 
-  // Fokuskan item pertama saat menu dibuka, supaya keyboard user tidak
-  // tertinggal di elemen pemicu (yang bisa saja sudah hilang dari DOM).
   useEffect(() => {
     if (!isOpen) return;
     const timer = setTimeout(() => {
+      // Move focus into the menu, or a keyboard user stays on a trigger that may already be gone.
       menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     }, 0);
     return () => clearTimeout(timer);
   }, [isOpen]);
 
-  // Click outside to close
   useEffect(() => {
     if (!isOpen) return;
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
@@ -66,7 +62,6 @@ export default function ContextMenu() {
       }
     };
     
-    // Slight delay to prevent immediate closure if the trigger click propagated
     const timer = setTimeout(() => {
       document.addEventListener('mousedown', handleClickOutside);
       document.addEventListener('touchstart', handleClickOutside);
@@ -93,8 +88,6 @@ export default function ContextMenu() {
               closeMenu();
               return;
             }
-            // Tab moves focus out of the menu, which closes it (ARIA menu
-            // pattern). Do not preventDefault: the focus must actually move.
             if (event.key === 'Tab') {
               closeMenu();
               return;
@@ -128,7 +121,6 @@ export default function ContextMenu() {
                      overflow-hidden"
         >
           {showAllEmojis ? (
-            /* EXPANDED EMOJI PICKER */
             <motion.div 
                initial={{ height: 0, opacity: 0 }} 
                animate={{ height: 'auto', opacity: 1 }} 
@@ -163,9 +155,7 @@ export default function ContextMenu() {
                </div>
             </motion.div>
           ) : (
-            /* DEFAULT QUICK REACTIONS & OPTIONS */
             <>
-              {/* Reactions Row */}
               {reactions && reactions.length > 0 && (
                 <div className="flex items-center justify-between p-2 border-b border-black/5 dark:border-white/5 bg-secondary/30">
                   {reactions.map((reaction) => (
@@ -183,7 +173,6 @@ export default function ContextMenu() {
                     </button>
                   ))}
                   
-                  {/* EXPAND BUTTON */}
                   <button
                     type="button"
                     role="menuitem"
@@ -197,7 +186,6 @@ export default function ContextMenu() {
                 </div>
               )}
 
-              {/* Options */}
               <div className="flex flex-col py-1">
                 {options.map((option) => (
                   <button

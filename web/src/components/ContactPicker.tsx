@@ -18,16 +18,6 @@ import { FiCheck, FiShield, FiUserCheck } from 'react-icons/fi';
 
 export type PickableContact = ContactRecord & { trust: ContactTrustLevel };
 
-/**
- * [CONTACT PICKER 2026-11-26] Sumber tunggal untuk "user yang boleh dipilih
- * ke grup": contact store (persisten, survive reinstall), bukan hasil
- * pencarian username. Blocked dan diri sendiri selalu disaring; trust
- * diverifikasi dari conversation 1:1 sehingga verified tampil lebih dulu.
- *
- * Create Group dan Add Participant memakai hook ini — jangan menambah jalur
- * search username baru di modal anggota, karena itu membuka penambahan orang
- * yang belum pernah berinteraksi (di luar kontak).
- */
 export function usePickableContacts(): PickableContact[] {
   const me = useAuthStore(s => s.user);
   const [contacts, setContacts] = useState<PickableContact[]>([]);
@@ -61,8 +51,6 @@ export function usePickableContacts(): PickableContact[] {
           .sort(compareByTrustDescThenRecency);
         if (!cancelled) setContacts(withTrust);
       } catch {
-        // Contact store tidak tersedia (vault terkunci / storage error):
-        // picker kosong, bukan crash. Pemanggil tetap bisa menampilkan state kosong.
       }
     };
     void reload();
@@ -84,14 +72,11 @@ export function ContactRow({
 }: {
   contact: PickableContact;
   isSelected: boolean;
-  /** Sudah menjadi anggota grup; baris nonaktif dan diberi label. */
   isExisting?: boolean;
   onSelect: (profile: MinimalProfile) => void;
 }) {
   const { t } = useTranslation(['common', 'modals']);
   const uid = String(contact.userId);
-  // Baca key komposit dulu, lalu alias plain-id: profil yang didekripsi jalur
-  // mana pun (pesan/prefetch/kontak lain) selalu dual-write ke alias.
   const profile = useProfileStore(state => {
     const composite = contact.encryptedProfile
       ? `${uid}_${contact.encryptedProfile.substring(0, 32)}`

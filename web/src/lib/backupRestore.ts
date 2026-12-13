@@ -1,35 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/30 WS-C fase 4 / docs/31 §31.6c] Orkestrasi restore `.nyxbak` di
- * perangkat pengganti.
- *
- * Modul ini adalah "lem" antara tiga lapisan yang sudah ada:
- *   - `backupFormat`  → bentuk byte arsip (header, padding, AEAD, AAD),
- *   - `backupPayload` → pemetaan tabel Keychain ↔ frame,
- *   - `storage/sqliteMessages` → penyimpanan nyata (dump `sqliteMeta`,
- *     `sqliteKv`, `sqliteMessages`).
- *
- * Yang dilakukan di sini: membaca tabel dari penyimpanan, membangun arsip, dan
- * (arah sebaliknya) mem-parse arsip lalu menulisnya kembali ke penyimpanan —
- * dengan **progres per frame** dan **laporan ukuran** yang bisa ditampilkan UI.
- *
- * Kenapa `BackupStore` disuntikkan (bukan langsung penyimpanan): test tidak
- * boleh butuh IndexedDB/Worker (aturan repo — unit test tanpa Postgres/Redis/
- * IDB). Logika di sini diuji dengan store palsu; penyimpanan nyata hanya
- * disentuh lewat `liveBackupStore()`, yang memuat `./storage/sqliteMessages`
- * secara **dinamis**.
- *
- * Catatan kunci: arsip ber-frame **tidak** menentukan asal kunci, tetapi
- * pemanggil produksi hanya punya satu jalur (lihat `docs/31` §31.6c):
- *   - **Berkas manual** — kunci dari recovery phrase lewat
- *     `openFramedBackupWithPhrase`.
- * Jalur QR `migration:*` (kunci acak di-seal ke kunci publik penerima) dihapus
- * 2026-10-29 bersama halaman transfer perangkat; API kunci-di-luar di sini tetap
- * generik karena test dan harness bench memakainya.
- */
 
 import {
   BACKUP_KDF_PARAMS,
@@ -48,24 +18,12 @@ import {
   type BackupValueCodec,
 } from './backupPayload';
 
-/** Callback progres: `done` dari `total` unit (frame atau tabel). */
 export type BackupProgress = (done: number, total: number) => void;
 
-/**
- * Normalisasi recovery phrase sebelum dipakai sebagai KDF input: `trim` +
- * `lowercase`. Satu implementasi supaya **export dan restore tidak bisa
- * menyimpang** — arsip yang dibuat dari phrase "Legal Winner Thank  " dan
- * direstore dengan "legal winner thank" harus membuka kunci yang sama.
- * (`deriveBackupKey` menambahkan normalisasi NFKD di atas ini.)
- */
 export function normalizeBackupPhrase(phrase: string): string {
   return phrase.trim().toLowerCase();
 }
 
-/**
- * Kontrak penyimpanan yang dibutuhkan restore/build. Implementasi nyata ada di
- * `liveBackupStore`; test memakai objek sederhana.
- */
 export interface BackupStore {
   readTables(
     tables?: readonly string[],
@@ -77,20 +35,15 @@ export interface BackupStore {
   ): Promise<void>;
 }
 
-/** Laporan setelah arsip dibangun — cukup untuk UI menampilkan ukuran + isi. */
 export interface CreateBackupReport {
   bytes: Uint8Array;
   salt: Uint8Array;
-  /** Ukuran arsip final (byte) — angka yang diunggah/disimpan. */
   size: number;
   frameCount: number;
-  /** Jumlah catatan yang ikut backup (semua tabel). */
   records: number;
-  /** Jumlah catatan per tabel (hanya tabel yang tidak kosong). */
   tables: Record<string, number>;
 }
 
-/** Laporan setelah restore — untuk "database dipulihkan: N pesan, M kontak, …". */
 export interface RestoreBackupReport {
   formatVersion: number;
   frameCount: number;
@@ -101,33 +54,17 @@ export interface RestoreBackupReport {
 
 export interface CreateBackupOptions {
   store: BackupStore;
-  /** Kunci backup 32 byte (acak untuk transfer, atau `deriveBackupKey` untuk berkas). */
   key: Uint8Array;
   crypto: BackupCryptoBackend;
   codec: BackupValueCodec;
   salt?: Uint8Array;
-  /** Acak deterministik urutan frame (anti-pola struktur sosial). Default `true`. */
   scramble?: boolean;
   chunkBytes?: number;
   tables?: readonly string[];
   onProgress?: BackupProgress;
-  /**
-   * Penanda jenis arsip di setiap chunk (`k`). Dipakai arsip riwayat perangkat
-   * (`'history'`, docs/40): payload-nya objek domain, jadi jalur restore
-   * `.nyxbak` menolaknya alih-alih menulis baris yang tidak bisa dibaca.
-   */
   marker?: string;
 }
 
-/**
- * Baca seluruh tabel backup dari penyimpanan, bangun frame (`backupPayload`),
- * lalu kemas menjadi arsip ber-frame terenkripsi (`backupFormat`).
- *
- * Tabel kosong tidak menghasilkan frame (lihat `buildBackupFrames`), jadi
- * `frameCount` bisa lebih kecil dari jumlah tabel. Bila tidak ada satu pun
- * catatan, `BackupFormatError` dilempar oleh `buildBackupFrames` — restore
- * arsip kosong tidak boleh "berhasil" diam-diam.
- */
 export async function createFramedBackup(opts: CreateBackupOptions): Promise<CreateBackupReport> {
   const tables = opts.tables ?? BACKUP_TABLE_ORDER;
   const recordsByTable = await opts.store.readTables(tables, opts.onProgress);
@@ -175,19 +112,6 @@ export interface RestoreBackupOptions {
   onProgress?: BackupProgress;
 }
 
-/**
- * Verifikasi + dekripsi arsip, lalu tulis ulang isinya ke penyimpanan.
- *
- * Urutan pertahanan (gagal sebelum menulis apa pun):
- *   1. `readBackupHeader` — magic/versi/panjang (tanpa kunci),
- *   2. `parseBackupArchive` — AAD per frame: tamper/reorder/truncate/kunci salah,
- *   3. `readBackupChunk` per frame — bentuk payload (tabel dikenal, tipe cocok),
- *   4. baru `store.writeTables` menyentuh database.
- *
- * Progres dilaporkan **per frame** saat dekode (langkah 3). Penulisan database
- * mengikuti setelahnya; bila gagal di tengah, error diteruskan apa adanya
- * (UI tidak boleh menampilkan "selesai").
- */
 export async function restoreFramedBackup(opts: RestoreBackupOptions): Promise<RestoreBackupReport> {
   const { frameCount, formatVersion } = readBackupHeader(opts.bytes);
   const { frames } = parseBackupArchive(opts.bytes, opts.key, opts.crypto);
@@ -198,9 +122,6 @@ export async function restoreFramedBackup(opts: RestoreBackupOptions): Promise<R
 
   for (let i = 0; i < frames.length; i++) {
     const chunk = readBackupChunk(frames[i]!, opts.codec);
-    // [docs/40] Arsip riwayat perangkat memakai kontainer yang sama tetapi
-    // payload-nya objek domain, bukan baris Dexie. Menulisnya lewat jalur ini
-    // akan membuat baris yang tak bisa dibaca aplikasi — jadi ditolak keras.
     if (chunk.k) {
       throw new BackupFormatError(
         'Arsip ini arsip riwayat perangkat (bukan backup .nyxbak) — buka lewat alur tautan perangkat'
@@ -227,20 +148,13 @@ export async function restoreFramedBackup(opts: RestoreBackupOptions): Promise<R
 export interface OpenBackupWithPhraseOptions {
   store: BackupStore;
   bytes: Uint8Array;
-  /** Recovery phrase BIP39 milik akun. */
   phrase: string;
   crypto: BackupCryptoBackend;
   codec: BackupValueCodec;
-  /** Hanya untuk test (KDF kecil); produksi memakai default `BACKUP_KDF_PARAMS`. */
   params?: BackupKdfParams;
   onProgress?: BackupProgress;
 }
 
-/**
- * Restore berkas `.nyxbak` **tanpa perangkat lama** (jalur manual): baca salt
- * dari header, turunkan kunci dari recovery phrase, lalu restore. Salt dibaca
- * tanpa kunci sehingga KDF hanya dijalankan sekali dengan parameter header.
- */
 export async function openFramedBackupWithPhrase(
   opts: OpenBackupWithPhraseOptions
 ): Promise<RestoreBackupReport> {
@@ -260,11 +174,6 @@ export async function openFramedBackupWithPhrase(
   });
 }
 
-/**
- * [docs/43 §43.11.6 P7] Arsip dari klien pra-SQLite hanya membawa tabel Dexie;
- * tidak ada backend yang bisa menulisnya. Tanpa pemeriksaan ini restore
- * melaporkan "berhasil" padahal tidak memulihkan satu baris pun.
- */
 export function assertRestorableBackupTables(recordsByTable: Record<string, unknown[]>): void {
   const hasMeta = (recordsByTable.sqliteMeta?.length ?? 0) > 0;
   const hasRows = (recordsByTable.sqliteKv?.length ?? 0) > 0
@@ -276,16 +185,6 @@ export function assertRestorableBackupTables(recordsByTable: Record<string, unkn
   }
 }
 
-/**
- * Store produksi di atas `./db` + database SQLite. Diimpor **dinamis** supaya
- * modul ini tetap aman di lingkungan test tanpa IndexedDB/Worker.
- *
- * [docs/43 §43.11.6 B3] Seluruh tabel yang sudah dipindah dibaca dari dump
- * logisnya (`sqliteKv`, `sqliteMessages`) dan **bukan** dari Dexie yang mungkin
- * basi. Restore menulis SQLite lebih dulu; bila arsip berisi SQLite tetapi
- * runtime tidak bisa membukanya, restore gagal sebelum Dexie disentuh — tidak
- * ada pemisahan data diam-diam.
- */
 export async function liveBackupStore(): Promise<BackupStore> {
   const sqlite = await import('./storage/sqliteMessages');
 
@@ -302,8 +201,6 @@ export async function liveBackupStore(): Promise<BackupStore> {
         } else if (table === 'sqliteMessages') {
           out[table] = dump ? dump.messages : [];
         } else {
-          // Tabel non-SQLite sudah hidup di `sqliteKv` (keychain, kontak,
-          // percakapan, profil, story/offline queue); tidak ada sumber lain.
           out[table] = [];
         }
         onProgress?.(i + 1, tables.length);
@@ -337,11 +234,6 @@ export async function liveBackupStore(): Promise<BackupStore> {
         Object.keys(recordsByTable).length,
         Object.keys(recordsByTable).length,
       );
-      // [docs/30 WS-F] Arsip dari klien pra-v9 membawa baris pesan **tanpa**
-      // `orderBucketMs`; `bulkPut` mentah membuatnya tak muncul di indeks
-      // `[conversationId+orderBucketMs]` (tersimpan, tapi tak pernah tampil di
-      // query berpaginasi). Rapikan sekali setelah tulis — idempoten, jadi
-      // arsip dari klien baru hanya lewat tanpa perubahan.
       if ((recordsByTable.sqliteMessages?.length ?? 0) > 0) {
         const { shadowVault } = await import('./shadowVaultDb');
         const repaired = await shadowVault.normalizeOrderIndex();
@@ -351,7 +243,6 @@ export async function liveBackupStore(): Promise<BackupStore> {
   };
 }
 
-/** Ukuran rata-rata frame (byte) — dipakai laporan "arsip 3.1 MB / 42 frame". */
 export function averageFrameBytes(report: { size: number; frameCount: number }): number {
   if (report.frameCount <= 0) return 0;
   return Math.round(report.size / report.frameCount);
@@ -359,7 +250,6 @@ export function averageFrameBytes(report: { size: number; frameCount: number }):
 
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB'] as const;
 
-/** Format ukuran byte untuk UI (mis. `1.24 MB`). Bukan untuk parsing. */
 export function formatBackupSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) throw new BackupFormatError('Ukuran backup tidak sah');
   let value = bytes;

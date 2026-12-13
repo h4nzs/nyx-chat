@@ -1,19 +1,3 @@
-// [docs/30 §30.5 WS-A / docs/32 §32.7 poin 2] Identifier mentah untuk entri log
-// rotasi kunci identitas.
-//
-// Kontrak yang dijaga file ini:
-//   1. Identifier disimpan **ter-seal** (`ENC1:`), bukan plaintext di kvStore.
-//   2. Slot **scoped per user** — akun B tidak mewarisi (dan tidak menghapus)
-//      identifier akun A. Search key yang disangka milik akun sendiri tapi
-//      sebenarnya milik akun lain = entri log yang salah alamat.
-//   3. `clearKtIdentifier` hanya membuang slot user aktif (logout).
-//   4. Wiring store: login & register MENYIMPAN identifier, `logout` MEMBERSIHKAN,
-//      `lockApp` TIDAK (vault terkunci hanya membuat pembacaan gagal), dan upload
-//      bundle melampirkan nilai itu ke body `POST /keys/prekey-bundle`.
-//
-// Pemanggilan at-rest di-mock (mekanisme `ENC1:` sendiri diuji di suite
-// keychainDb) supaya file ini fokus pada skoping + wiring. Yang diperiksa adalah
-// bahwa nilai SEALED yang tersimpan, bukan plaintextnya.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -21,12 +5,9 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-/** kvStore palsu: menyimpan RECORD (`{ key, value }`), sama seperti KvStore. */
 const kv = new Map<string, { key: string; value: unknown }>()
 const localStore = new Map<string, string>()
 
-/** "Vault" palsu: at-rest di sini tidak reversibel dari isi kvStore (plaintext
- * hanya ada di map ini) — jadi test bisa membuktikan yang tersimpan = token. */
 ;(globalThis as Record<string, unknown>).__ktVault = new Map<string, string>()
 
 vi.stubGlobal('localStorage', {
@@ -95,7 +76,6 @@ beforeEach(() => {
   __resetAutoUnlockIdentityForTest()
 })
 
-/** Nilai ter-seal yang benar-benar tersimpan di kvStore (bukan plaintext). */
 const storedValue = (slot: string): unknown => kv.get(slot)?.value
 
 describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
@@ -106,7 +86,6 @@ describe('identifier KT — penyimpanan ter-seal & scoped per user', () => {
     const sealed = storedValue(SLOT_A)
     expect(typeof sealed).toBe('string')
     expect(String(sealed).startsWith('ENC1:')).toBe(true)
-    // Plaintext TIDAK ada di kvStore — hanya token yang bisa dibuka masterSeed.
     expect(JSON.stringify([...kv.values()])).not.toContain(ID_HASH_A)
     expect(await getKtIdentifier()).toBe(ID_HASH_A)
   })
@@ -165,16 +144,12 @@ describe('wiring store auth — identifier disimpan & dilampirkan', () => {
     expect(saves.length, 'dua jalur: login + register').toBe(2)
     expect(source).toMatch(/await saveKtIdentifier\(usernameHash, res\.user\.id\)/)
     expect(source).toMatch(/await clearKtIdentifier\(\)/)
-    // Register: nilai disegel dengan masterSeed, jadi penyimpanan harus terjadi
-    // setelah kunci privat didekripsi — kalau tidak, identifier dilewati diam-diam.
     const register = source.slice(
       source.indexOf('registerAndGeneratePhrase: async'),
       source.indexOf('return { phrase, userId: res.user.id };')
     )
     expect(register.indexOf('await saveKtIdentifier(usernameHash, res.user.id);'))
       .toBeGreaterThan(register.indexOf('retrievePrivateKeys(encryptedPrivateKeys, password)'))
-    // lockApp memanggil clearKeys() (slot auto-unlock) — identifier TIDAK ikut
-    // dibuang di sana; disimpan agar unlock tanpa login ulang tetap bisa menulis log.
     const lockApp = source.slice(source.indexOf('lockApp: async () => {'), source.indexOf('setDecryptedKeys: async'));
     expect(lockApp).not.toMatch(/clearKtIdentifier/)
   })
@@ -183,9 +158,7 @@ describe('wiring store auth — identifier disimpan & dilampirkan', () => {
     const source = authSource()
     expect(source).toMatch(/const ktIdentifier = await getKtIdentifier\(\);/)
     expect(source).toMatch(/\.\.\.\(ktIdentifier \? \{ usernameHash: ktIdentifier \} : \{\}\)/)
-    // Body bundle tetap memuat material kunci yang sudah ada (tidak ada regresi).
     const bundleBody = source.slice(source.indexOf('const bundle = {'), source.indexOf('/api/keys/prekey-bundle'));
-    // [PQ-only 2026-12-04] Bundle tidak lagi memuat material identitas klasik.
     for (const field of ['pqIdentityKey', 'signingKeyV2', 'signedPreKey']) {
       expect(bundleBody).toContain(field)
     }

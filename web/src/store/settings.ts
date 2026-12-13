@@ -5,17 +5,10 @@ import { z } from 'zod';
 interface SettingsState {
   privacyCloak: boolean;
   setPrivacyCloak: (val: boolean) => void;
-  // [T4] Cover traffic (doc 26.10) — client-local state. Server tidak boleh
-  // tahu percakapan mana yang menjalankan cover (itu menandai pesannya).
-  /** Master kill-switch: false → tidak pernah kirim cover apa pun. */
   coverTrafficMasterEnabled: boolean;
   setCoverTrafficMasterEnabled: (val: boolean) => void;
-  /** Conversation IDs dengan privacy level Maximum (client-local enumeration). */
   coverTrafficMaximumGroups: string[];
   setGroupCoverTraffic: (conversationId: string, enabled: boolean) => void;
-  // [26.10.5] Bundle Maximum — ephemeral receipts. Client-local seperti cover:
-  // server tidak boleh tahu pengaturan privasi percakapan.
-  /** Grup yang mengirim receipt ephemeral (delay acak + tanpa persist status). */
   ephemeralReceiptsGroups: string[];
   setGroupEphemeralReceipts: (conversationId: string, enabled: boolean) => void;
 }

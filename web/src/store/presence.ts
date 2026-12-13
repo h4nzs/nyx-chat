@@ -44,7 +44,6 @@ function channelFor(state: State, conversationId: string): ChannelPresence {
   };
 }
 
-/** Derive the legacy UI shapes (union online users, per-conversation typing). */
 function derived(channels: Record<string, ChannelPresence>): {
   onlineUsers: Set<string>;
   typingIndicators: TypingIndicator[];
@@ -66,8 +65,6 @@ function derived(channels: Record<string, ChannelPresence>): {
 }
 
 function notifyPeerOnline(userId: string): void {
-  // Existing behavior: a peer coming online may let a waiting_for_key message
-  // decrypt without a manual refresh.
   void import('./message').then(({ useMessageStore }) => {
     const messageStore = useMessageStore.getState();
     const convIdsToRetry = new Set<string>(

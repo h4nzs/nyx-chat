@@ -9,16 +9,6 @@ import {
   type PrivacyLayerStatus,
 } from '@lib/privacyStatus';
 
-/**
- * [docs/34 §34.6 · docs/38] Panel "Privacy Self-Check".
- *
- * Tujuannya bukan menampilkan daftar fitur, melainkan menjawab satu pertanyaan:
- * lapisan privasi mana yang benar-benar berjalan di perangkat ini **sekarang**.
- * Setiap baris diberi label buktinya (`active` = ada state nyata, `configured` =
- * jalur hidup tapi belum ada round-trip tersimpan), supaya panel tidak berubah
- * menjadi klaim marketing.
- */
-
 const STATE_STYLE: Record<PrivacyEvidence, string> = {
   active: 'text-green-800 dark:text-green-400 border-green-500/40 bg-green-500/10',
   configured: 'text-amber-800 dark:text-amber-400 border-amber-500/40 bg-amber-500/10',
@@ -121,7 +111,6 @@ export default function PrivacyStatusPage() {
               </div>
             )}
 
-            {/* OHTTP/PIR: bukti round-trip nyata, bukan hanya saklar menyala. */}
             {layer.id !== 'kt' && layer.params?.ageMs !== undefined && (
               <p className="text-xs text-text-secondary mt-3">
                 {t('privacy_status.last_roundtrip', {
@@ -130,8 +119,6 @@ export default function PrivacyStatusPage() {
               </p>
             )}
 
-            {/* `unknown` pada KT berarti belum ada kontak yang diperiksa —
-                tanpa keterangan ini, "unknown" terbaca seperti layanan mati. */}
             {layer.id === 'kt' && layer.state === 'unknown' && (
               <p className="text-xs text-text-secondary mt-3">
                 {t('privacy_status.kt_hint_unknown')}

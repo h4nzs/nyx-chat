@@ -1,11 +1,3 @@
-/**
- * [docs/43 §43.11.6 B3] Invarian skema SQLite — pengganti tes upgrade Dexie.
- *
- * Dexie sudah tidak ada di aplikasi, jadi yang perlu dikunci sekarang adalah
- * bentuk database yang benar-benar dipakai: dua tabel (kvStore, messages),
- * indeks bucket per percakapan, `user_version`, dan idempotensi migrasi
- * (`initializeStorageSchema` dipanggil setiap kali database dibuka).
- */
 import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 
@@ -51,7 +43,7 @@ describe('skema SQLite', () => {
     const driver = driverFor(database);
 
     await initializeStorageSchema(driver);
-    await initializeStorageSchema(driver); // buka ulang tidak boleh gagal
+    await initializeStorageSchema(driver);
 
     await driver.run(
       'INSERT INTO messages (id, conversationId, orderBucketMs, payload) VALUES (?, ?, ?, ?)',

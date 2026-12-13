@@ -20,10 +20,9 @@ import Portal from './ui/Portal';
 import { FiEdit3 } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 
-// emoji-picker-react (~250 KB) hanya dibutuhkan saat panel emoji dibuka.
+// About 250 KB of emoji picker, loaded only when the panel opens.
 const EmojiPickerPanel = lazy(() => import('./EmojiPickerPanel'));
 
-// --- Types ---
 interface MessageInputProps {
   onSend: (data: { content: string }) => void;
   onTyping: () => void;
@@ -31,7 +30,6 @@ interface MessageInputProps {
   conversation: { id: string, isGroup: boolean, participants?: { id: string }[] };
 }
 
-// --- Helpers ---
 function throttle<Args extends unknown[]>(func: (...args: Args) => void, limit: number) {
   let inThrottle = false;
   return (...args: Args) => {
@@ -43,8 +41,6 @@ function throttle<Args extends unknown[]>(func: (...args: Args) => void, limit: 
   };
 }
 
-// `field-sizing: content` is Baseline since 2026; keep the scrollHeight
-// fallback for older browsers instead of shipping a second auto-grow layout.
 const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
 
 const EditPreview = () => {
@@ -106,12 +102,8 @@ const ReplyPreview = () => {
 export default function MessageInput({ onSend, onTyping, onVoiceSend, conversation }: MessageInputProps) {
   const { t } = useTranslation(['chat', 'common']);
   
-  // ✅ SUPER OPTIMIZATION: Uncontrolled Input
-  // Hapus `const [text, setText] = useState('')`! Kita gunakan `inputRef` untuk 
-  // mengakses DOM secara langsung agar komponen tidak di-render ulang setiap kali mengetik.
   const inputRef = useRef<HTMLTextAreaElement>(null);
   
-  // State ini HANYA digunakan untuk mengubah tampilan tombol (Mic ke Send).
   const [hasTextUI, setHasTextUI] = useState(false); 
 
   useEffect(() => {
@@ -183,15 +175,9 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
   const burnerSession = useBurnerStore((s) => s.activeSessions[conversation.id]);
   const isWaitingForGuest = isBurner && !burnerSession?.drState && !!useAuthStore.getState().user;
 
-  // [docs/29 §7.2] Hard gate: perubahan kunci identitas peer yang belum diterima
-  // user menonaktifkan composer (bukan sekadar banner) sampai safety number baru
-  // diverifikasi — mencegah pesan terkirim ke kunci penyerang.
   const hasIdentityAlert = useVerificationStore(s => !!s.identityAlerts[conversation.id]);
-  // Teks boleh diketik saat transport putus: `sendMessage` menulis ke
-  // `offlineQueue` dan antrean dikuras saat reconnect. Lampiran/voice (upload
-  // HTTP), edit pesan (`sendEdit` tidak punya antrean), dan burner (kanal DR
-  // sendiri) tetap butuh koneksi.
   const isOffline = !isConnected;
+  // An unaccepted peer key change disables the composer, so nothing is sent to the new key.
   const isTextDisabled =
     isOtherParticipantBlocked || isWaitingForGuest || hasIdentityAlert ||
     (isOffline && (isBurner || !!editingMessage));
@@ -204,28 +190,22 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
   };
 
 
-  // Set nilai awal jika sedang membalas/mengedit
   useEffect(() => {
   if (editingMessage && inputRef.current) {
     inputRef.current.value = editingMessage.content || '';
     setHasTextUI(!!editingMessage.content);
     inputRef.current.focus();
-  } else if (inputRef.current) { // ✅ Tambahkan cabang ini
+  } else if (inputRef.current) {
     inputRef.current.value = '';
     setHasTextUI(false);
   }
 }, [editingMessage, setHasTextUI]);
 
-  // ✅ SUPER OPTIMIZATION: Throttle untuk emit Socket (Mencegah jaringan tersedak & responsif instan)
-  // Leading-edge throttle: emits promptly on the first keystroke, then at most
-  // once per 3s while typing. A final `isTyping:false` is emitted on send/clear.
   const throttledTypingSignal = useCallback(
     throttle(() => { if (isConnected) onTyping(); }, 3000),
     [isConnected, onTyping]
   );
 
-  // Send `isTyping:false` so the recipient's indicator clears immediately when we
-  // stop typing (on send) rather than waiting for the remote-side timeout.
   const sendTypingStop = useCallback(() => {
     sendConversationTyping(conversation.id, false);
   }, [conversation.id]);
@@ -249,7 +229,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
     let changed = false;
     const activeIds = new Set(stagedFiles.map(sf => sf.id));
 
-    // 1. Cleanup revoked/removed files
     for (const [id, data] of currentMap.entries()) {
         if (!activeIds.has(id)) {
             URL.revokeObjectURL(data.url);
@@ -258,12 +237,10 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
         }
     }
 
-    // 2. Add or UPDATE files
     stagedFiles.forEach(sf => {
         if (sf.file.type.startsWith('image/')) {
             const existing = currentMap.get(sf.id);
             
-            // IF file object reference changed, we need a new URL
             if (!existing || existing.file !== sf.file) {
                 if (existing) URL.revokeObjectURL(existing.url);
                 
@@ -289,12 +266,9 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
   }, []);
 
 
-  // --- Handlers ---
-
   const handleTextChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
     
-    // Hanya perbarui UI state jika berubah dari kosong ke ada teks (atau sebaliknya)
     const currentHasText = newText.trim().length > 0;
     if (currentHasText !== hasTextUI) {
       setHasTextUI(currentHasText);
@@ -304,7 +278,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
       if (newText.length > 0) {
         throttledTypingSignal();
       } else {
-        // Jika teks dihapus sampai kosong, hentikan indikator mengetik segera
         sendConversationTyping(conversation.id, false);
       }
     }
@@ -361,7 +334,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
     const currentText = inputRef.current?.value || '';
     
     if (!currentText.trim() && stagedFiles.length === 0) return;
-    // Hanya teks yang punya jalur antrean offline; lihat `isTextDisabled`.
     if (!isConnected && (editingMessage || stagedFiles.length > 0 || isBurner)) return;
     
     if (!forceSilent) triggerSendFeedback();
@@ -392,7 +364,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
       }
       onSend({ content: finalContent });
       
-      // Reset input secara langsung
       if (inputRef.current) inputRef.current.value = '';
       setHasTextUI(false);
       setIsHD(false);
@@ -488,8 +459,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
       if (recordingIntervalRef.current) clearInterval(recordingIntervalRef.current);
     }
   };
-
-  // --- Render ---
 
   return (
     <div className="bg-bg-main border-t border-text-secondary/10 z-20 relative pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:pb-0">
@@ -591,7 +560,6 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
           <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleLocalFileChange} disabled={isMediaDisabled} />
 
           <div className="flex-1 relative group">
-            {/* ✅ UNCONTROLLED INPUT: Hapus `value={text}`! */}
             <label htmlFor="message-composer" className="sr-only">{t('chat:input.message_text')}</label>
             <textarea
               id="message-composer"
@@ -606,8 +574,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.shiftKey) return;
                 event.preventDefault();
-                // Safari can deliver the confirming Enter after compositionend
-                // with isComposing already false; keyCode 229 closes that gap.
+                // Safari sends the confirming Enter after compositionend with isComposing already false.
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                 event.currentTarget.form?.requestSubmit();
               }}

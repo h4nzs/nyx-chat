@@ -26,14 +26,10 @@ export default function BurnerChat() {
 
   const isHost = currentUser ? (hostUserId ? currentUser.id === hostUserId : true) : false;
 
-  // Extract roomId from hash for reference
   const hashPart = location.hash.split('#')[1];
   const roomId = hashPart ? hashPart.split(':')[0] : '';
 
   useEffect(() => {
-    // SECURITY: If we were a Guest, we MUST wipe the previous state on reload
-    // to prevent "Split-Brain" where the Guest has a new identity but the Store/Host
-    // thinks we are still using the old one.
     const currentUserState = useAuthStore.getState().user;
     if (currentUserState?.id.startsWith('guest_')) {
        console.log("[Burner] Wiping stale guest session for fresh start...");
@@ -41,28 +37,20 @@ export default function BurnerChat() {
        localStorage.removeItem('user');
        localStorage.removeItem('deviceId');
     }
-  }, []); // Run ONCE on mount
+  }, []);
 
   useEffect(() => {
-    // [BURNER 2026-10-18] One door that makes sure the guest transport is live.
-    // This path used to read `currentUser` from the closure: when the store still
-    // held an old guest without an accessToken (the token lives in memory only),
-    // it called connectSocket() with an empty token and NEVER asked for a new
-    // guest token — transport dead, sends just queued.
-    // `ensureBurnerTransport()` also issues a new identity when the old token
-    // expires (guests have no refresh token; the access token lasts 15 minutes).
     const initSocket = async () => {
+      // Guest tokens last 15 minutes and have no refresh, so re-issue before every use.
       const ok = await ensureBurnerTransport();
       if (!ok) toast.error(t('chat:burner.init_failed'));
     };
 
     void initSocket();
 
-    // Reconnect handler for Guests
     const handleDisconnect = () => {
       if (!useAuthStore.getState().user?.id.startsWith('guest_')) return;
 
-      // Auto-reconnect guest after a short delay
       setTimeout(() => {
         if (!transportClient.connected) void initSocket();
       }, 2000);
@@ -79,21 +67,10 @@ export default function BurnerChat() {
       initializeFromHash(location.hash);
     }
 
-    // Explicitly join the room for anonymous guest.
-    //
-    // [BURNER GUEST] Room membership binds the SOCKET identity at join time. An
-    // ephemeral guest session can change identity (a reload wipes the stale
-    // session and `POST /api/auth/burner` issues a new id) and WebTransport can
-    // reconnect — without rejoining, the host's `burner:reply` (relayed to room
-    // members) never reaches the guest that is actually online.
     const hashPart = location.hash.split('#')[1];
     const roomId = hashPart ? hashPart.split(':')[0] : undefined;
     if (!roomId) return;
 
-    // The `burner:join` ACK carries the room status: when the host already
-    // destroyed it while the guest was offline, the guest learns here instead of
-    // waiting for a realtime event that already passed. (The REST gate in
-    // `initializeFromHash` covers a refresh; this covers a page left open.)
     const join = () => transportClient.sendEvent(
       'burner:join',
       { roomId },
@@ -121,9 +98,6 @@ export default function BurnerChat() {
 
     setIsSending(true);
     try {
-      // [BURNER 2026-10-18] A failed send must NOT be silent: the store used to
-      // swallow the error (console.error only) and still clear the input, so the
-      // user saw nothing happen at all.
       const result = await sendMessage(text);
       if (result.ok) {
         setInputText('');
@@ -150,8 +124,6 @@ export default function BurnerChat() {
 
     setIsUploading(true);
     try {
-      // [PRIVACY 2026-12-01] The burner path also sanitizes images and warns
-      // about video/document metadata before encryption.
       const prepared = await prepareMediaForUpload(file, { profile: 'burner' });
       const fileToProcess = prepared.file;
       if (prepared.warning) {
@@ -160,27 +132,22 @@ export default function BurnerChat() {
         ), { duration: 7000 });
       }
 
-      // 1. Encrypt file using worker
       const { encryptFileViaWorker } = await import('../utils/crypto');
       const encryptRes = await encryptFileViaWorker(fileToProcess);
       const encryptedBlob = encryptRes.encryptedBlob;
       const rawFileKey = encryptRes.key;
       
-      // 2. Get Presigned URL
       const presignedRes = await api<{ uploadUrl: string, publicUrl: string, key: string }>('/api/uploads/burner-presigned', {
           method: 'POST',
           body: JSON.stringify({
               fileType: 'application/octet-stream',
               folder: 'attachments',
               fileSize: encryptedBlob.size,
-              // The server only presigns for a live host-created room.
               roomId,
-              // Burner host rooms live 7 days; attachments must not outlive them.
               fileRetention: 7 * 24 * 60 * 60
           })
       });
 
-      // 3. Upload file
       await new Promise<void>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           xhr.open('PUT', presignedRes.uploadUrl, true);
@@ -193,7 +160,6 @@ export default function BurnerChat() {
           xhr.send(encryptedBlob);
       });
 
-      // 4. Send Message JSON
       const finalContent = JSON.stringify({
         type: "file",
         text: "",
@@ -283,7 +249,7 @@ export default function BurnerChat() {
               content: msg.content,
               createdAt: msg.createdAt,
               updatedAt: msg.createdAt,
-              type: msg.fileUrl ? 'FILE' : 'TEXT', // REQUIRED FOR THE NYX BUBBLE COMPONENT TO RENDER
+              type: msg.fileUrl ? 'FILE' : 'TEXT',
               fileUrl: msg.fileUrl,
               fileName: msg.fileName,
               fileType: msg.fileType,

@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/33 §33.5] State braid SPQR: ter-seal + koalesensi tulis + fail-closed.
- *
- * Yang dikunci: satu tulis per burst (bukan per pesan), nilai tidak pernah
- * tersimpan plaintext, state rusak/terkunci TIDAK pernah dilaporkan sebagai
- * "state kosong" (itu akan memutus rantai ratchet tanpa suara), dan state yang
- * membengkak ditolak sebelum menyentuh disk.
- */
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 interface Row {
@@ -81,7 +72,7 @@ afterEach(() => {
 describe('saveSpqrState / loadSpqrState', () => {
   it('menulis setelah debounce, ter-seal, dan bisa dibaca utuh', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(7), now: 1000 });
-    expect(putCount).toBe(0); // belum ada tulis
+    expect(putCount).toBe(0);
 
     await vi.advanceTimersByTimeAsync(SPQR_STATE_WRITE_DEBOUNCE_MS);
     expect(putCount).toBe(1);
@@ -89,14 +80,11 @@ describe('saveSpqrState / loadSpqrState', () => {
     const row = rows.get(`${SPQR_STATE_KEY_PREFIX}${SESSION}`)!;
     expect(row).toBeDefined();
     expect(String(row.value).startsWith('ENC1:')).toBe(true);
-    // State TIDAK plaintext di baris tersimpan.
     expect(String(row.value)).not.toContain('BwcHBwc');
 
     const loaded = await loadSpqrState(SESSION);
     expect(loaded?.sessionId).toBe(SESSION);
     expect(loaded?.state).toEqual(stateBytes(7));
-    // [audit N10-04 → N11-02] Penanda kemajuan ikut tersimpan; default =
-    // sudah maju (konservatif: era tidak dibuang diam-diam).
     expect(loaded?.advanced).toBe(true);
   });
 
@@ -116,7 +104,6 @@ describe('saveSpqrState / loadSpqrState', () => {
     expect(putCount).toBe(1);
     expect((await loadSpqrState(SESSION))?.state).toEqual(stateBytes(9));
 
-    // Timer yang tertunda tidak menulis dua kali.
     await vi.advanceTimersByTimeAsync(SPQR_STATE_WRITE_DEBOUNCE_MS);
     expect(putCount).toBe(1);
   });
@@ -179,10 +166,6 @@ describe('hapus state', () => {
   });
 });
 
-// [audit N5-01] Jalur v1 punya tiga slot arsip era; jalur v2 dulu menghapus
-// satu-satunya barisnya saat sesi baru lahir, sehingga pesan v2 yang tertunda
-// melewati rotasi sesi tidak pernah bisa dibuka. Tes ini mengunci perilaku
-// arsip: era lama TETAP ada, FIFO, ter-seal, dan tidak pernah menjadi aktif.
 describe('arsip era braid (N5-01)', () => {
   it('rotate memindahkan state aktif ke arsip dan mengosongkan baris aktif', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1), advanced: true });
@@ -198,7 +181,6 @@ describe('arsip era braid (N5-01)', () => {
 
   it('rotate men-flush tulis yang masih menunggu debounce', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(5), advanced: true });
-    // Belum ada flush: kalau rotate tidak mem-flush, arsip akan kosong/tertinggal.
     await rotateSpqrStateForNewSession(SESSION);
 
     expect((await loadArchivedSpqrStates(SESSION))[0]?.state).toEqual(stateBytes(5));
@@ -248,17 +230,11 @@ describe('arsip era braid (N5-01)', () => {
     expect(await loadSpqrState(SESSION)).toBeUndefined();
   });
 
-  // [audit N9-03 → N10-04] Sesi X3DH baru bisa lahir berulang tanpa satu pun
-  // pesan v2 di antaranya, dan rotasi seperti itu tidak boleh menggeser arsip.
-  // Perbandingan byte saja tidak cukup: state awal era baru SELALU berbeda
-  // (`authKey` berbeda), jadi penandanya adalah "era ini pernah maju".
   it('rotate era baru tanpa lalu lintas tidak menggeser arsip', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1), advanced: true });
     await flushSpqrState(SESSION);
     await rotateSpqrStateForNewSession(SESSION);
 
-    // Era baru: state awal BERBEDA dari slot 0, tetapi belum ada pesan v2.
-    // [audit N11-02] Status "belum maju" harus eksplisit; default konservatif.
     await saveSpqrState({
       sessionId: SESSION,
       state: stateBytes(2),
@@ -287,9 +263,6 @@ describe('arsip era braid (N5-01)', () => {
     expect(archived.every((record) => record.advanced)).toBe(true);
   });
 
-  // [audit N11-02] Default konservatif: pemanggil baru yang lupa menandai
-  // TIDAK boleh membuang era lama. Hanya `advanced: false` eksplisit yang
-  // menandai era belum maju.
   it('simpan tanpa penanda dianggap maju: era lama tetap diarsipkan', async () => {
     await saveSpqrState({ sessionId: SESSION, state: stateBytes(1) });
     await flushSpqrState(SESSION);

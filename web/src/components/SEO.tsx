@@ -19,24 +19,20 @@ export default function SEO({ title, description, canonicalUrl, schemaMarkup }: 
       <meta name="description" content={description} />
       <link rel="canonical" href={fullCanonical} />
 
-      {/* Open Graph */}
       <meta property="og:type" content="website" />
       <meta property="og:url" content={fullCanonical} />
       <meta property="og:title" content={fullTitle} />
       <meta property="og:description" content={description} />
       <meta property="og:image" content={defaultImage} />
 
-      {/* Twitter */}
       <meta property="twitter:card" content="summary_large_image" />
       <meta property="twitter:url" content={fullCanonical} />
       <meta property="twitter:title" content={fullTitle} />
       <meta property="twitter:description" content={description} />
       <meta property="twitter:image" content={defaultImage} />
 
-      {/* AI / GEO Directives */}
       <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
 
-      {/* JSON-LD Schema */}
       {schemaMarkup && (
         <script type="application/ld+json">{schemaMarkup}</script>
       )}

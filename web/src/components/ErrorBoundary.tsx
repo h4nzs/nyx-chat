@@ -27,7 +27,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     const safeError = sanitizeErrorLog(error);
     const safeComponentStack = sanitizeErrorLog(errorInfo.componentStack);
 
-    // Local-only logging (client telemetry removed by design)
     console.error('Error caught by boundary:', safeError, '\nStack:', safeComponentStack);
   }
 
@@ -47,7 +46,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         <div className="min-h-dvh w-full flex flex-col items-center justify-center bg-bg-main p-6 text-center text-text-primary">
           <div className="max-w-md w-full flex flex-col items-center space-y-8 animate-in fade-in zoom-in duration-500">
             
-            {/* Error Icon */}
             <div className="relative">
               <div className="absolute inset-0 bg-red-500/20 blur-3xl rounded-full" />
               <div className="relative w-32 h-32 rounded-full bg-bg-main shadow-neu-pressed flex items-center justify-center text-red-500">
@@ -55,7 +53,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
               </div>
             </div>
 
-            {/* Message */}
             <div className="space-y-4">
               <h1 className="text-2xl font-black uppercase tracking-widest text-red-500">
                 {t('error_boundary.title')}
@@ -70,7 +67,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
               </p>
             </div>
 
-            {/* Action Button */}
             <button
               onClick={this.handleReload}
               className="

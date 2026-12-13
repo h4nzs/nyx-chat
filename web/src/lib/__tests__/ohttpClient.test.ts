@@ -1,16 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
-
-/**
- * [docs/35 Fase 3] Test klien OHTTP: pinning key config dan guard target
- * sebelum enkripsi. Worker tidak dijalankan di sini (butuh Worker + HPKE nyata);
- * yang dikunci adalah keputusan keamanan sisi klien:
- *   1. kunci yang sudah dipin tidak boleh berubah → `OHTTP_CONFIG_CHANGED`,
- *   2. request ke target di luar allowlist / cross-origin ditolak sebelum
- *      worker dibuat, jadi tidak ada byte yang sempat dikirim,
- *   3. fitur mati (default) menolak semua request tanpa menyentuh jaringan.
- */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -82,7 +71,6 @@ describe('ohttpClient', () => {
 
     await expect(loadOhttpConfig()).rejects.toThrow(OhttpPinError);
     await expect(loadOhttpConfig()).rejects.toThrow('OHTTP_CONFIG_CHANGED');
-    // Pin lama TIDAK ditimpa, dan config baru tidak masuk cache.
     expect(JSON.parse(localStorage.getItem(OHTTP_CONFIG_PIN_KEY) ?? '{}')).toEqual({
       '1': 'pin-lama',
     });
@@ -155,12 +143,10 @@ describe('ohttpClient', () => {
   });
 
   it('treats a missing server config as a failure, never as a direct-path fallback', async () => {
-    // Blocking one path must not send the same request outside the envelope.
     const fetchMock = vi.fn(async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(ohttpServerAvailable()).rejects.toThrow(/HTTP 404/);
-    // A retry probes again; a `false` must not stick for the whole session.
     await expect(ohttpServerAvailable()).rejects.toThrow(/HTTP 404/);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

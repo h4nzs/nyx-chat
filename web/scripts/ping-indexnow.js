@@ -5,7 +5,6 @@ if (!KEY) {
   process.exit(0);
 }
 
-// Pisahkan URL berdasarkan Host masing-masing
 const SITES = [
   {
     host: "nyx-app.my.id",
@@ -34,7 +33,6 @@ async function pingIndexNow() {
   for (const site of SITES) {
     console.log(`\n📡 Mengirim ping untuk host: ${site.host}`);
     
-    // Format JSON wajib sesuai standar IndexNow
     const payload = {
       host: site.host,
       key: KEY,

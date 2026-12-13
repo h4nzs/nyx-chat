@@ -2,13 +2,8 @@ import { useEffect, useRef } from 'react';
 import React from 'react';
 
 interface FullScreenDialogProps {
-  /** Dialogs that sit over the whole app use showModal(); PiP windows use show(). */
   modal?: boolean;
   onClose?: () => void;
-  /**
-   * Cross-browser `closedby`. Full-screen surfaces usually own their backdrop
-   * clicks, so this defaults to false.
-   */
   closeOnBackdrop?: boolean;
   label: string;
   className?: string;
@@ -16,13 +11,6 @@ interface FullScreenDialogProps {
   children: React.ReactNode;
 }
 
-/**
- * Native full-viewport dialog for surfaces that did not fit ModalBase's
- * header/content layout (media viewer, call screen, croppers).
- *
- * Native modal state supplies inert background, focus containment, Escape and
- * focus return. Do not add role="dialog", aria-modal or a manual focus trap.
- */
 export default function FullScreenDialog({
   modal = true,
   onClose,
@@ -33,6 +21,7 @@ export default function FullScreenDialog({
   children,
 }: FullScreenDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // Modality can change without unmounting, so a minimized call keeps its MediaStream alive.
   const modeRef = useRef(modal);
   const ignoreCloseRef = useRef(false);
 
@@ -52,8 +41,6 @@ export default function FullScreenDialog({
         dialog.setAttribute('open', '');
       }
     } else if (previousMode !== modal) {
-      // Switch modality without unmounting the surface: a call must keep its
-      // MediaStream elements alive when the user minimizes the window.
       ignoreCloseRef.current = true;
       if (typeof dialog.close === 'function') dialog.close();
       else dialog.removeAttribute('open');
@@ -87,9 +74,8 @@ export default function FullScreenDialog({
       {...({ closedby: onClose ? (closeOnBackdrop ? 'any' : 'closerequest') : 'none' } as Record<string, string>)}
       className={`nyx-overlay ${className}`}
       onClick={onClick}
+      // An unhandled cancel would close the element while the parent still believes it is open.
       onCancel={(event) => {
-        // Keep React as the owner of unmounting; an unhandled cancel would
-        // close the element while the parent still believes it is open.
         event.preventDefault();
         if (onClose) onClose();
       }}

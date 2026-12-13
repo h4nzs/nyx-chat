@@ -1,7 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-// web/src/workers/crypto.worker.ts
 import type _sodium from 'libsodium-wrappers';
 import { entropyToMnemonic, mnemonicToEntropy } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
@@ -28,11 +26,6 @@ import type {
 } from '../types/crypto-common';
 
 import { getSodium } from '../lib/sodiumInitializer';
-// [docs/33 §33.7 poin 1 — jalur versi paralel] Modul braid SPQR. Artefaknya
-// dibaca sebagai URL aset lalu di-fetch di dalam worker (raw module, tanpa
-// glue JS): modul 506 KiB ini TIDAK ikut bundel JS, jadi klien yang tidak pernah
-// memakai jalur v2 tidak membayarnya. Instansiasi + guard "nol import" ada di
-// `spqrRatchet.ts`; orkestrasi langkah (send sampai key ada) di `spqrSession.ts`.
 import spqrWasmUrl from '../../../packages/spqr-wasm/dist/spqr.wasm?url';
 import { instantiateSpqrRatchet, type SpqrDirection, type SpqrRatchet } from '../lib/spqrRatchet';
 import { initSpqrSession, spqrRecvStep, spqrSendStep } from '../lib/spqrSession';
@@ -40,16 +33,6 @@ import { initSpqrSession, spqrRecvStep, spqrSendStep } from '../lib/spqrSession'
 let sodium: Awaited<ReturnType<typeof getSodium>>;
 let isReady = false;
 
-// ---------------------------------------------------------------------------
-// [JALUR v2 — SPQR] Modul WASM dimuat sekali per worker (lazy).
-// ---------------------------------------------------------------------------
-//
-// Satu instans dipakai bersama semua sesi: ABI-nya stateless dari sisi JS
-// (state selalu eksplisit sebagai byte), dan seluruh rangkaian langkah ratchet
-// berjalan SINKRON tanpa `await` di tengah (`spqrSendStep`/`spqrRecvStep`),
-// jadi tidak ada dua operasi yang bisa menyela satu sama lain di scratch buffer
-// Rust. Memuat modul saat op pertama (bukan saat worker lahir) menjaga jalur v1
-// tidak membayar 506 KiB + kompilasi bila v2 tidak pernah dipakai.
 let spqrRatchet: SpqrRatchet | null = null;
 let spqrWasmBytes: Uint8Array<ArrayBuffer> | null = null;
 
@@ -71,11 +54,6 @@ async function getSpqrRatchet(): Promise<SpqrRatchet> {
 
 const B64_VARIANT = 'URLSAFE_NO_PADDING';
 
-/**
- * Kumpulkan buffer yang bisa ditransfer (zero-copy) dari result op.
- * Hanya buffer level-atas (hasil dibangun sebagai objek datar) — worker
- * tidak menggunakan ulang buffer ini setelah postMessage.
- */
 function collectTransferables(value: unknown): Transferable[] {
   const transferables: Transferable[] = [];
   if (value instanceof ArrayBuffer) {
@@ -91,11 +69,10 @@ function collectTransferables(value: unknown): Transferable[] {
   return transferables;
 }
 
-// Konfigurasi Argon2
 const ARGON_VAULT_CONFIG = {
   parallelism: 1,
   iterations: 4,
-  memorySize: 131072, // 128 MB
+  memorySize: 131072,
   hashLength: 32,
   outputType: 'binary' as const,
 };
@@ -103,7 +80,7 @@ const ARGON_VAULT_CONFIG = {
 const ARGON_INDEX_CONFIG = {
   parallelism: 1,
   iterations: 3,
-  memorySize: 65536, // 64 MB
+  memorySize: 65536,
   hashLength: 32,
   outputType: 'binary' as const,
 };
@@ -114,9 +91,7 @@ async function ensureSodiumReady() {
   isReady = true;
 }
 
-// --- TRAFFIC COVER PADDING ---
-// Fixed size for encrypted blobs to prevent size analysis.
-// Standard size: 8KB. Larger messages will be padded to the next 8KB block.
+// Fixed 8 KB blocks hide the real length; do not shrink this to save bytes.
 const PADDING_BLOCK_SIZE = 8192; 
 
 function padBuffer(buf: Uint8Array, blockSize: number): Uint8Array {
@@ -134,12 +109,9 @@ function unpadBuffer(buf: Uint8Array, _blockSize: number): Uint8Array {
     return buf.slice(0, i);
 }
 
-// --- INTERNAL HELPER FUNCTIONS FOR CORE CRYPTO LOGIC ---
-
 function _sanitizeError(error: unknown): string {
     if (!error) return 'Unknown Error';
     const msg = error instanceof Error ? error.message : String(error);
-    // Scrub potential JSON and long base64 strings
     return msg.replace(/\{.*?\}/g, '[REDACTED_OBJ]').replace(/\b[a-zA-Z0-9+/=_-]{32,}\b/g, '[REDACTED_STR]').substring(0, 150);
 }
 
@@ -172,13 +144,6 @@ async function _stretchSeed(seed: Uint8Array): Promise<Uint8Array> {
   });
 }
 
-// ============================================================
-// CANONICAL XChaCha20-Poly1305 ENVELOPE (single implementation)
-// Format: base64url( nonce(24) || ciphertext ) — kompatibel dengan
-// semua data terenkripsi yang sudah tersimpan (story, call signal,
-// profile, shadow vault). Setiap pemanggil WAJIB memakai helper ini,
-// bukan mengimplementasikan ulang AEAD.
-// ============================================================
 const XCHACHA_NPUBBYTES = 24;
 
 function xchachaSealBytes(keyBytes: Uint8Array, plaintext: string): Uint8Array {
@@ -218,9 +183,7 @@ async function _encryptData(keyBytes: Uint8Array, data: unknown): Promise<string
     );
 
     return JSON.stringify({
-      // NOTE: tetap number[] (bukan Uint8Array) — JSON.stringify(Uint8Array)
-      // menghasilkan {"0":..} yang tidak bisa didekripsi balik. Format ini juga
-      // harus kompatibel dengan bundle terenkripsi yang sudah tersimpan.
+      // Must stay a number array: JSON.stringify(Uint8Array) yields {"0":..} and breaks the stored bundle.
       iv: Array.from(iv),
       data: Array.from(encryptedContent)
     });
@@ -266,8 +229,6 @@ async function _decryptData(keyBytes: Uint8Array, encryptedString: string): Prom
     }
   }
 }
-
-// --- REFACTORED HELPER FUNCTIONS ---
 
 function exportPublicKey(publicKey: Uint8Array): string {
   return sodium.to_base64(publicKey, sodium.base64_variants.URLSAFE_NO_PADDING);
@@ -324,7 +285,6 @@ async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: s
       const encryptedString = parts[1];
       if (!saltStr || !encryptedString) return { success: false, reason: 'decryption_failed' };
 
-      // Try multiple B64 variants for the salt to handle legacy encodings
       let salt: Uint8Array;
       try {
         salt = sodium.from_base64(saltStr, sodium.base64_variants[B64_VARIANT]);
@@ -348,10 +308,9 @@ async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: s
       } catch (decryptErr: unknown) {
         const errMsg = _sanitizeError(decryptErr);
         if (errMsg?.includes('decrypted')) {
-            // This is the classic "incorrect password" signal from libsodium
             return { success: false, reason: 'incorrect_password' };
         }
-        throw decryptErr; // Re-throw other errors (e.g. JSON parse)
+        throw decryptErr;
       }
 
       const privateKeysObj = typeof privateKeysRaw === 'string' 
@@ -359,9 +318,6 @@ async function retrievePrivateKeys(encryptedDataWithSaltStr: string, password: s
         : privateKeysRaw;
 
       const keys = privateKeysObj as { pqEncryption?: string; pqSignedPreKey?: string; signingV2?: string; masterSeed?: string };
-      // Bentuk lengkap yang ditulis kode ini sendiri: identitas X-Wing +
-      // kunci verifikasi ML-DSA. Bundel tanpa ketiganya bukan bundel yang bisa
-      // dipakai — pulihkan dari recovery phrase, jangan diterjemahkan.
       if (!keys.pqEncryption || !keys.pqSignedPreKey || !keys.signingV2) {
         return { success: false, reason: 'incomplete_bundle' };
       }
@@ -418,8 +374,6 @@ function generateSafetyNumber(myPublicKey: Uint8Array, theirPublicKey: Uint8Arra
     return digitGroups.join(' ');
 }
 
-// --- STATE HELPERS ---
-
 function b64ToBytes(str: string | null | undefined): Uint8Array | null {
   return str ? sodium.from_base64(str, sodium.base64_variants.URLSAFE_NO_PADDING) : null;
 }
@@ -427,8 +381,6 @@ function b64ToBytes(str: string | null | undefined): Uint8Array | null {
 function bytesToB64(bytes: Uint8Array | null | undefined): string | null {
   return bytes ? sodium.to_base64(bytes, sodium.base64_variants.URLSAFE_NO_PADDING) : null;
 }
-
-// --- PQ-DR STATE HELPERS ---
 
 interface RuntimeDoubleRatchetState {
   KEMs: { publicKey: Uint8Array; privateKey: Uint8Array } | null;
@@ -485,8 +437,6 @@ function serializeState(runtime: RuntimeDoubleRatchetState): DoubleRatchetState 
   };
 }
 
-// --- MAIN MESSAGE HANDLER ---
-
 export interface BurnerDoubleRatchetState {
   RK: string | null;
   CKs: string | null;
@@ -541,10 +491,6 @@ export type WorkerMessage =
   | { type: 'dr_init_bob'; payload: { sk: CryptoBuffer; myPqSignedPreKey: SodiumKeyPair }; id: string }
   | { type: 'dr_ratchet_encrypt'; payload: { serializedState: DoubleRatchetState; plaintext: string | CryptoBuffer }; id: string }
   | { type: 'dr_ratchet_decrypt'; payload: { serializedState: DoubleRatchetState; header: DoubleRatchetHeader; ciphertext: CryptoBuffer }; id: string }
-  // [docs/33 §33.7 — jalur v2 (braid SPQR)] State braid adalah byte opaque milik
-  // modul WASM; worker hanya menyimpan/memajukannya. `frames` = satu atau lebih
-  // frame braid berurutan (lihat `spqrSession.ts`: satu langkah SPQR belum tentu
-  // menghasilkan message key).
   | { type: 'spqr_ratchet_init'; payload: { authKey: CryptoBuffer; direction: SpqrDirection }; id: string }
   | { type: 'spqr_ratchet_encrypt'; payload: { serializedState: CryptoBuffer; plaintext: string | CryptoBuffer }; id: string }
   | { type: 'spqr_ratchet_decrypt'; payload: { serializedState: CryptoBuffer; frames: CryptoBuffer[]; ciphertext: CryptoBuffer }; id: string }
@@ -559,8 +505,6 @@ export type WorkerMessage =
   | { type: 'xchacha_seal'; payload: { keyB64: string; plaintext: string }; id: string }
   | { type: 'xchacha_open'; payload: { keyB64: string; sealedB64: string }; id: string }
   | { type: 'panic_hash'; payload: { password: string; saltB64: string; iterations: number; memorySize: number; parallelism: number }; id: string }
-  // [Fase 1 / Tier A] ML-DSA-65 (FIPS 204) untuk signature jalur v2. Context
-  // FIPS 204 (`domain`) memisahkan pemakaian (bundle, handshake, KT, dst.).
   | { type: 'ml_dsa_keygen'; payload: { seed?: CryptoBuffer }; id: string }
   | { type: 'ml_dsa_get_public_key'; payload: { secretKey: CryptoBuffer }; id: string }
   | { type: 'ml_dsa_sign'; payload: { message: CryptoBuffer; secretKey: CryptoBuffer; domain?: string }; id: string }
@@ -706,7 +650,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'xchacha_seal': {
-        // Canonical envelope: base64url(nonce||ciphertext). Dipakai story/call/vault/profile.
         const { keyB64, plaintext } = payload as { keyB64: string; plaintext: string };
         const keyBytes = sodium.from_base64(keyB64, sodium.base64_variants.URLSAFE_NO_PADDING);
         try {
@@ -870,11 +813,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4);
         pqSeedInput.set(masterSeedBytes);
         pqSeedInput.set(new TextEncoder().encode('pq-otpk'), masterSeedBytes.length);
-        // [AUDIT PASS 3 — N3-03] little-endian eksplisit: `new
-        // Uint32Array([keyId]).buffer` mengikuti endianness host, sehingga vault
-        // yang dibuat di platform big-endian tidak bisa meregenerasi OTPK yang
-        // sama (handshake gagal tanpa pesan jelas). Di host little-endian
-        // (semua target praktis) byte-nya identik dengan perilaku lama.
         const regenIdBytes = new Uint8Array(4);
         new DataView(regenIdBytes.buffer).setUint32(0, keyId, true);
         pqSeedInput.set(regenIdBytes, masterSeedBytes.length + 7);
@@ -933,16 +871,13 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         const state = res.state;
         const header = res.header;
 
-        const chunkSize = 1024 * 1024 * 1; // 1MB chunk for streaming stability
+        const chunkSize = 1024 * 1024 * 1;
         const ABYTES = sodium.crypto_secretstream_xchacha20poly1305_ABYTES;
 
         const sourceLength = isBlob
           ? (fileBuffer as Blob).size
           : new Uint8Array(fileBuffer as ArrayBuffer).length;
 
-        // STREAMING: alokasi output SEKALI (header + ciphertext + per-chunk MAC).
-        // Format byte-identik dengan implementasi lama (header + pushed chunks) —
-        // hanya tidak lagi mengakumulasi seluruh chunk di memori (2× ukuran file).
         const numChunks = sourceLength === 0 ? 1 : Math.ceil(sourceLength / chunkSize);
         const totalLength = header.length + sourceLength + numChunks * ABYTES;
         const combinedData = new Uint8Array(totalLength);
@@ -1009,7 +944,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
         const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(header, key);
 
-        const chunkSize = 1024 * 1024 * 1 + sodium.crypto_secretstream_xchacha20poly1305_ABYTES; // 1MB + MAC
+        const chunkSize = 1024 * 1024 * 1 + sodium.crypto_secretstream_xchacha20poly1305_ABYTES;
         const decryptedChunks: Uint8Array[] = [];
         let offset = headerSize;
 
@@ -1119,8 +1054,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           
           const messageString = `${identifier}:${timestamp}:${nonce}:${newPassword}:${encryptedPrivateKeys}:${pubPqEnc}:${signingKeyV2B64}`;
           const messageBytes = new TextEncoder().encode(messageString);
-          // [PQ-only 2026-10-23] Tanda tangan pemulihan hanya ML-DSA (domain
-          // RECOVERY). Ed25519 dihapus bersama jalur verifikasi v1 di server.
           const signatureV2 = mlDsaSign(messageBytes, signingV2KeyPair.secretKey, PQ_V2_DOMAINS.RECOVERY);
           sodium.memzero(messageBytes);
 
@@ -1156,14 +1089,11 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
       case 'panic_hash': {
-        // Panic password hashing (Argon2id ringan) — dipindah dari main thread
         const { password, saltB64, iterations, memorySize, parallelism } = payload as {
           password: string; saltB64: string; iterations: number; memorySize: number; parallelism: number;
         };
         const saltBytes = sodium.from_base64(saltB64, sodium.base64_variants.ORIGINAL);
         try {
-          // hash-wasm mengembalikan HEX string — konversi ke bytes agar format
-          // base64(32 bytes) tetap kompatibel dengan record lama di kvStore.
           const hashHex = await argon2id({
             password,
             salt: saltBytes,
@@ -1228,9 +1158,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       case 'minePoW': {
         const { salt, difficulty } = payload;
 
-        // ADJUSTED DIFFICULTY: Argon2 is VERY heavy.
-        // We use difficulty as a target: finding a hash that starts with specific bit pattern.
-        // For Argon2, we'll look for leading ZERO NIBBLES (hex chars) but fewer than Blake2b.
         const targetPrefix = '0'.repeat(Math.max(1, Math.floor(difficulty / 2))); 
 
         let nonce = 0;
@@ -1243,19 +1170,16 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             const nonceStr = nonce.toString();
             const nonceBytes = new TextEncoder().encode(nonceStr);
 
-            // Combine salt + nonce for Argon2
             const combinedSalt = new Uint8Array(saltBytes.length + nonceBytes.length);
             combinedSalt.set(saltBytes);
             combinedSalt.set(nonceBytes, saltBytes.length);
 
-            // Using argon2id from hash-wasm (already imported in this file)
-            // Config: Light memory (16MB) to keep it fair but hard for mass spam
             const hashBuffer = await argon2id({
                 password: "nyx_pow_sequence",
                 salt: combinedSalt,
                 parallelism: 1,
                 iterations: 1,
-                memorySize: 16384, // 16 MB
+                memorySize: 16384,
                 hashLength: 32,
                 outputType: 'binary'
             });
@@ -1268,7 +1192,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
                 found = true;
             } else {
                 nonce++;
-                // Release UI thread occasionally
                 if (nonce % 5 === 0) await new Promise(r => setTimeout(r, 0));
             }
         }
@@ -1382,15 +1305,10 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const seedInput = new Uint8Array(masterSeedBytes.length + 4 + 4);
           seedInput.set(masterSeedBytes);
           seedInput.set(new TextEncoder().encode("OTPK"), masterSeedBytes.length);
-          // [AUDIT PASS 3 — N3-03] little-endian eksplisit (lihat catatan di
-          // `x3dh_v2_recipient_regenerate`): derivasi OTPK tidak boleh bergantung
-          // pada endianness host, karena pembuatan dan regenerasi harus identik
-          // di platform mana pun.
           const idBytes = new Uint8Array(4);
           new DataView(idBytes.buffer).setUint32(0, keyId, true);
           seedInput.set(idBytes, masterSeedBytes.length + 4);
 
-          // Generate PQ keypair
           const pqSeedInput = new Uint8Array(masterSeedBytes.length + 7 + 4);
           pqSeedInput.set(masterSeedBytes);
           pqSeedInput.set(new TextEncoder().encode("pq-otpk"), masterSeedBytes.length);
@@ -1398,9 +1316,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const pqKeySeed = sodium.crypto_generichash(32, pqSeedInput, null);
           const pqKeyPair = sodium.crypto_kem_xwing_seed_keypair(pqKeySeed);
           
-          // Serialize private keys
-          // NOTE: Array.from (number[]) wajib — JSON.stringify(Uint8Array) menghasilkan
-          // objek {"0":..} yang tidak kompatibel dengan parser di sisi x3dh_recipient.
           const privateKeysJson = JSON.stringify({
             pq: Array.from(pqKeyPair.privateKey)
           });
@@ -1504,9 +1419,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             Ns: 0,
             Nr: 0,
             PN: 0,
-            // [AUDIT FIX 2026-10-05] Simetri dengan dr_init_alice — peta kosong
-            // eksplisit (deserializeState sudah toleran `undefined`, tapi shape
-            // konsisten memudahkan inspeksi at-rest & serializeState).
             skippedKeys: {}
           };
           result = serializeState(state);
@@ -1536,9 +1448,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
           nonce = sodium.randombytes_buf(24);
           
-          // TRAFFIC COVER: Pad plaintext to a uniform size (multiple of 8KB)
-          // We pad so that the final payload [nonce + mac + ciphertext] matches the block size.
-          const FINAL_OVERHEAD = 24 + 16; // 24 (nonce) + 16 (MAC)
+          const FINAL_OVERHEAD = 24 + 16;
           const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
           
           ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(paddedPlaintext, null, null, nonce, mk);
@@ -1597,16 +1507,10 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         try {
           if (!state.KEMr || sodium.compare(headerKemPk, state.KEMr) !== 0) {
 
-            // [DR PROTOCOL 2026-10-05 — OMIT-CT] Chain BARU tanpa `ct` = tidak
-            // ada material ratchet. Dulu jalur ini melanjutkan "step" parsial
-            // (RK/CKr tidak diperbarui, KEMr/Nr di-reset) → state kacau. Kini
-            // gagal SEBELUM mutasi apa pun; pengirim yang sudah menerima ack
-            // omit-ct hanya menghilangkan ct untuk chain yang sudah di-ack.
             if (!headerCt) {
                 throw new Error("Missing ratchet key material (ct absent for new chain)");
             }
 
-            // PRE-RATCHET SKIP LOOP
             const MAX_SKIP = 1000;
             if (header.pn - state.Nr > MAX_SKIP) {
               throw new Error(`Too many skipped messages: ${header.pn - state.Nr}`);
@@ -1695,7 +1599,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ctext, null, nonce, mk);
           if (!decrypted) throw new Error("Decryption failed");
 
-          // TRAFFIC COVER: Unpad plaintext
           const FINAL_OVERHEAD = 24 + 16;
           plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
 
@@ -1724,18 +1627,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         break;
       }
 
-      // ======================================================================
-      // [docs/33 §33.7 — JALUR v2] Ratchet braid SPQR.
-      //
-      // Yang SAMA dengan v1: pad 8 KB traffic-cover, nonce 24 byte acak,
-      // XChaCha20-Poly1305 dengan message key — jadi format ciphertext di wire
-      // identik dan `secretbox_open_easy` tetap bisa membuka pesan v2 yang
-      // MK-nya sudah di-cache (pesan duplikat).
-      //
-      // Yang BEDA: message key tidak lagi lahir dari langkah DH+KEM, melainkan
-      // dari braid ML-KEM (`spqrSendStep`/`spqrRecvStep`). Karena itu header v2
-      // tidak membawa `kemPk`/`ct` 1120 byte, tapi frame braid ~37 byte.
-      // ======================================================================
       case 'spqr_ratchet_init': {
         const { authKey, direction } = payload as { authKey: CryptoBuffer; direction: SpqrDirection };
         const authKeyBytes = new Uint8Array(authKey);
@@ -1744,8 +1635,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const ratchet = await getSpqrRatchet();
           result = { state: initSpqrSession(ratchet, { authKey: authKeyBytes, direction }).slice() };
         } finally {
-          // authKey = rahasia X3DH; zeroing manual (bukan sodium) supaya jalur ini
-          // tetap benar walau sodium belum siap.
           authKeyBytes.fill(0);
         }
         break;
@@ -1762,13 +1651,11 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
         try {
           const ratchet = await getSpqrRatchet();
-          // Rangkaian langkah ini SINKRON (tanpa await) — scratch buffer Rust
-          // tidak boleh disela op lain.
           const step = spqrSendStep(ratchet, stateBytes);
           mk = step.key;
 
           nonce = sodium.randombytes_buf(24);
-          const FINAL_OVERHEAD = 24 + 16; // 24 (nonce) + 16 (MAC)
+          const FINAL_OVERHEAD = 24 + 16;
           const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
           ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(paddedPlaintext, null, null, nonce, mk);
           if (!nonce || !ciphertext) throw new Error("Encryption failed");
@@ -1811,9 +1698,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const step = spqrRecvStep(ratchet, { state: stateBytes, frames: frameBytes });
           mk = step.key;
           if (!mk || mk.length === 0) {
-            // Rangkaian frame braid tanpa message key = pesan pembawa braid saja
-            // (peer belum mengirim konten). Bukan kegagalan kripto: pemanggil
-            // memperlakukannya sebagai "belum ada isi".
             result = { state: step.state.slice(), plaintext: null, mk: null };
             break;
           }
@@ -1843,10 +1727,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       }
 
       case 'group_init_sender_key': {
-        // [V2 2026-10-02 — RENCANA #1/#2] Era baru = (chainKey, chainId RANDOM
-        // 64-bit, metadataKey 256-bit). chainId BUKAN turunan CK — identitas
-        // era eksplisit ala libsignal chain_id; metadataKey memisahkan metadata
-        // dari chain sender-key (tanpa "kembaran" posisi, selamanya).
         const senderKey = sodium.randombytes_buf(32);
         const chainId = sodium.randombytes_buf(8);
         const metadataKey = sodium.randombytes_buf(32);
@@ -1876,7 +1756,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
             const nonce = sodium.randombytes_buf(24);
 
-            // TRAFFIC COVER: Pad plaintext to a uniform size (multiple of 8KB)
             const FINAL_OVERHEAD = 24 + 16; 
             const paddedPlaintext = padBuffer(plaintextBytes, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
 
@@ -1893,8 +1772,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
             new DataView(dataToSign.buffer).setUint32(0, currentN, false);
             dataToSign.set(combined, 4);
 
-            // [PQ-only 2026-10-23] Tanda tangan v4 WAJIB ML-DSA-65; jalur
-            // Ed25519 (`sigV: 1`) dihapus.
             const signature = mlDsaSign(dataToSign, signingV2KeyBytes, PQ_V2_DOMAINS.GROUP);
 
             result = {
@@ -1928,7 +1805,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         new DataView(dataToVerify.buffer).setUint32(0, header.n, false);
         dataToVerify.set(ciphertextBytes, 4);
 
-        // [PQ-only 2026-10-23] Satu jalur tanda tangan: ML-DSA-65 (domain GROUP).
         const isValid = mlDsaVerify(signatureBytes, dataToVerify, new Uint8Array(senderSigningKeyV2), PQ_V2_DOMAINS.GROUP);
         if (!isValid) throw new Error("Invalid group message signature (v2). Potential spoofing detected!");
 
@@ -1967,7 +1843,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
               throw new Error(`Ratchet Advanced! Cannot decrypt old message (header.n=${header.n}, state.N=${currentN})`);
            }
         } else {
-           throw new Error("Message N is older than current state. Possibly replayed or already decrypted."); // Should be impossible
+           throw new Error("Message N is older than current state. Possibly replayed or already decrypted.");
         }
 
         const nonce = ciphertextBytes.slice(0, 24);
@@ -1977,7 +1853,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         );
         if (!decrypted) throw new Error("Decryption failed");
 
-        // TRAFFIC COVER: Unpad plaintext
         const FINAL_OVERHEAD = 24 + 16;
         const plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
 
@@ -2012,7 +1887,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           new DataView(dataToVerify.buffer).setUint32(0, headerN, false);
           dataToVerify.set(ciphertextBytes, 4);
 
-          // [PQ-only 2026-10-23] Satu jalur tanda tangan: ML-DSA-65 (domain GROUP).
           const isValid = mlDsaVerify(signatureBytes, dataToVerify, new Uint8Array(senderSigningKeyV2), PQ_V2_DOMAINS.GROUP);
           if (!isValid) throw new Error("Invalid group message signature (v2, skipped key). Potential spoofing detected!");
 
@@ -2023,7 +1897,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           );
           if (!decrypted) throw new Error("Decryption failed");
 
-          // TRAFFIC COVER: Unpad plaintext
           const FINAL_OVERHEAD = 24 + 16;
           const plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
 
@@ -2033,11 +1906,8 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
         }
         break;
       }
-      // --- BURNER PROTOCOL (EXCLUSIVE PQ-DR) ---
 
       case 'burner_dr_init_guest': {
-        // [PQ-only 2026-10-23] Burner v1 (X25519 || X-Wing) dihapus; root key
-        // murni X-Wing dan `pqOnly` tidak lagi dibaca.
         const { hostPqPk } = payload;
         const hPQPK = new Uint8Array(hostPqPk);
 
@@ -2069,7 +1939,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       }
 
       case 'burner_dr_init_host': {
-        // [PQ-only 2026-10-23] Sisi host juga X-Wing murni.
         const { savedCt, hostPqSk } = payload;
         const ct = new Uint8Array(savedCt);
         const hPQSK = new Uint8Array(hostPqSk);
@@ -2180,7 +2049,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
                            (sodium.compare(headerKemPk, stateKemRBytes) !== 0);
 
           if (isNewKey) {
-            // PRE-RATCHET SKIP LOOP
             const MAX_SKIP = 1000;
             if (header.pn - state.Nr > MAX_SKIP) {
               throw new Error(`Too many skipped messages: ${header.pn - state.Nr}`);
@@ -2277,7 +2145,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
                throw new Error(`Ratchet Advanced! Cannot decrypt old message (header.n=${header.n}, state.Nr=${state.Nr})`);
             }
           } else {
-            throw new Error("Message N is older than current state"); // Should be impossible because we looped above
+            throw new Error("Message N is older than current state");
           }
           state.CKr = ckrBytes ? bytesToB64(ckrBytes) || null : null;
 
@@ -2286,7 +2154,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           const decrypted = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ctext, null, nonce, mk);
           if (!decrypted) throw new Error("Decryption failed");
 
-          // TRAFFIC COVER: Unpad plaintext
           const FINAL_OVERHEAD = 24 + 16;
           plaintext = unpadBuffer(decrypted, PADDING_BLOCK_SIZE - FINAL_OVERHEAD);
 

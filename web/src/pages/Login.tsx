@@ -19,11 +19,6 @@ import SEO from '../components/SEO';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import ModalBase from '../components/ui/ModalBase';
 
-// [docs/31 §31.6c] Jalur restore berkas `.nyxbak` untuk perangkat pengganti.
-// Modal ini dulu hanya ada di Settings (butuh sesi + kunci terpulihkan), jadi
-// perangkat baru tanpa perangkat lama tidak punya pintu masuk berkas — celah
-// yang terbuka setelah import JSON `.nyxvault` dihapus (docs/31 §31.6).
-// Lazy: halaman login tidak perlu memuat modul kripto backup saat idle.
 const BackupRestoreModal = lazy(() => import('../components/BackupRestoreModal'));
 
 export default function Login() {
@@ -35,10 +30,6 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // [UX 2026-10-18] Redirect dari force_logout / auth:banned / kick sidecar
-  // membawa `reason` (+ `msg`), tetapi halaman ini dulu tidak membacanya —
-  // perangkat yang dicabut atau diblokir hanya melihat form login kosong tanpa
-  // penjelasan. Pemetaannya ada di lib murni (mudah diuji).
   const loginNotice = loginNoticeFromSearch(location.search);
 
   const { login, user, accessToken, hasRestoredKeys, isUnlocking } = useAuthStore(useShallow(s => ({
@@ -49,22 +40,16 @@ export default function Login() {
     isUnlocking: s.isUnlocking
   })));
 
-  // Jangan buka ulang modal recovery untuk user yang sama setelah user menutupnya
-  // (sebelumnya modal re-appear setiap ada update store karena hasRestoredKeys tak berubah).
   const dismissedRecoveryForUserId = useRef<string | null>(null);
 
   useEffect(() => {
-    // JANGAN tampilkan modal selama proses login/dekripsi kunci belum settle
-    // (isUnlocking) — mencegah flash "New Device Detected" beberapa detik di
-    // device yang sama sebelum hasRestoredKeys menjadi true.
+    // Keys are still unlocking, so the recovery modal must not flash on the same device.
     if (isUnlocking) return;
 
-    // If we are logged in but missing keys, auto-show recovery modal
     if (accessToken && user && !hasRestoredKeys && dismissedRecoveryForUserId.current !== user.id) {
         setShowRecoveryOptions(true);
     }
 
-    // Kunci berhasil dipulihkan (mis. selesai restore) → tutup modal recovery
     if (accessToken && user && hasRestoredKeys) {
         setShowRecoveryOptions(false);
     }
@@ -76,7 +61,6 @@ export default function Login() {
   };
 
   useEffect(() => {
-    // Cek ketersediaan hardware biometric
     platformAuthenticatorIsAvailable().then((available: boolean) => {
       setIsBiometricsAvailable(available);
     });
@@ -90,7 +74,6 @@ export default function Login() {
     try {
       const restoredNotSynced = location.state?.restoredNotSynced === true;
 
-      // --- PANIC PASSWORD CHECK FOR NORMAL LOGIN ---
       const isPanic = await checkPanicPassword(data.b);
       if (isPanic) {
         const toastId = toast.loading(t('auth:status.authenticating'));
@@ -106,14 +89,9 @@ export default function Login() {
         return; 
       }
       
-      // CLIENT-SIDE BLIND INDEXING
-      // Hash the username input before sending to server.
       const usernameHash = await hashUsername(data.a);
 
       await login(usernameHash, data.b, restoredNotSynced);
-
-      // ✅ REMOVED: navigate("/chat")
-      // Redirection is now managed by App.tsx routing based on hasRestoredKeys state.
 
     } catch (err: unknown) {
       if (err instanceof Error && err.message === "IDENTITY_RECOVERY_REQUIRED") {
@@ -128,13 +106,10 @@ export default function Login() {
     try {
       setError("");
 
-      // A. Minta Challenge Login
       const options = await api<unknown>("/api/auth/webauthn/login/options");
 
-      // B. Browser minta fingerprint user (Login Server + Unlock Local Vault)
       const { authResp, recoveryPhrase, credentialId } = await unlockWithBiometric(options as Record<string, unknown>);
 
-      // C. Verifikasi ke Server (sertakan device identity agar perangkat dikenali)
       const { getBrowserFingerprint, getPersistentInstallationId } = await import('@utils/fingerprint');
       const [fingerprint, installationId] = await Promise.all([
         getBrowserFingerprint(),
@@ -147,22 +122,13 @@ export default function Login() {
       });
 
       if (result.verified && result.accessToken) {
-        // D. Login Sukses -> Set Store
         useAuthStore.getState().setAccessToken(result.accessToken);
         useAuthStore.getState().setUser(result.user);
 
-        // BUGFIX (isUnlocking): tahan modal "New Device Detected" selama proses
-        // dekripsi/regenerasi kunci biometric yang lambat berlangsung — sama seperti
-        // jalur password. Tanpa ini modal recovery muncul (flash) sebelum kunci settle.
         useAuthStore.setState({ isUnlocking: true });
 
         try {
-        // E. MAGIC UNLOCK: Jika PRF berhasil membuka Recovery Phrase
         if (recoveryPhrase) {
-            // Regenerasi kunci dari phrase ke MEMORI saja — JANGAN menimpa bundle
-            // terenkripsi-password di IndexedDB (bug lama: password jadi "incorrect"
-            // setelah unlock biometric). Kontrak ini dijamin & diuji di
-            // `lib/biometricUnlockKeys.ts`.
             const { unlockFromRecoveryPhrase } = await import('@lib/biometricUnlockKeys');
             const ok = await unlockFromRecoveryPhrase(recoveryPhrase, {
               restoreFromPhrase,
@@ -173,39 +139,28 @@ export default function Login() {
               toast.success(t('auth:status.vault_unlocked'));
             }
         } else if (result.encryptedPrivateKey) {
-            // Fallback: Jika PRF tidak jalan/tidak disetup, pakai bundle dari server (tapi masih terkunci password)
             const { saveEncryptedKeys } = await import("@lib/keyStorage");
             await saveEncryptedKeys(result.encryptedPrivateKey);
         }
 
-        // Jika biometric sudah membuka kunci (hasRestoredKeys true), JANGAN coba
-        // auto-unlock berbasis sessionStorage ataupun meminta password — itu yang
-        // membuat modal password muncul berulang meskipun vault sudah terbuka.
         if (useAuthStore.getState().hasRestoredKeys) {
           await useAuthStore.getState().loadBlockedUsers();
           navigate("/chat");
           return;
         }
 
-        // Try auto-unlock (hanya relevan bila kunci password + auto-unlock key tersedia)
         const autoUnlockSuccess = await useAuthStore.getState().tryAutoUnlock();
 
         if (!autoUnlockSuccess) {
-             // Jika PRF gagal/belum setup, user harus input password manual untuk dekripsi
              if (credentialId && !recoveryPhrase) {
                 console.warn("Biometric PRF key derivation failed or mismatched.");
                 toast.error(t('auth:errors.biometric_corrupt'));
-                // [FIX SILENT-VAULT-OVERWRITE] hapus SELEKTIF hanya credential yang
-                // bermasalah — dulu satu removeItem menghabiskan vault milik
-                // credential lain (multi-akun / multi-authenticator).
                 removeBioVaultEntry(credentialId);
              }
 
              const hasKeys = await getEncryptedKeys();
              if (hasKeys) {
                 useModalStore.getState().showPasswordPrompt(async (password) => {
-                    // [BIOMETRIC RAM-UNLOCK] null = vault sudah terbuka via
-                    // biometric di modal (setDecryptedKeys). Lanjutkan ke /chat.
                     if (password === null) {
                         await useAuthStore.getState().loadBlockedUsers();
                         navigate("/chat");
@@ -214,7 +169,6 @@ export default function Login() {
                     if (!password) return;
                     const isPanic = await checkPanicPassword(password);
                     if (isPanic) {
-                      // Fake loading to deceive the attacker
                       const toastId = toast.loading(t('auth:status.decrypting'));
                       setTimeout(async () => {
                         try {
@@ -227,7 +181,6 @@ export default function Login() {
                       }, 2000); 
                       return; 
                     }
-                    // --- END PANIC CHECK ---
 
                     try {
                         const encryptedKeys = await getEncryptedKeys();
@@ -256,9 +209,6 @@ export default function Login() {
 
         await useAuthStore.getState().loadBlockedUsers();
 
-        // BUGFIX: JANGAN navigate("/chat") tanpa syarat — bila ini perangkat baru
-        // (kunci lokal belum ada), user harus menyelesaikan recovery dulu.
-        // App.tsx routing akan redirect otomatis SAAT hasRestoredKeys jadi true.
         if (useAuthStore.getState().hasRestoredKeys) {
           navigate("/chat");
         }
@@ -269,7 +219,6 @@ export default function Login() {
                             } catch (err: unknown) {
       console.error("Biometric login error:", err);
 
-      // Tangani berbagai jenis error WebAuthn
       if ((err as Error).name === 'NotAllowedError' || (err instanceof Error ? err.message : 'Unknown error')?.includes('cancelled')) {
         setError(t('auth:messages.biometric_cancelled'));
         return;
@@ -287,11 +236,9 @@ export default function Login() {
         setError(t('auth:errors.biometric_failed'));
       }
       
-      // Fallback: Show password prompt if keys exist
       const hasKeys = await getEncryptedKeys();
       if (hasKeys) {
          useModalStore.getState().showPasswordPrompt(async (password) => {
-            // [BIOMETRIC RAM-UNLOCK] null = vault sudah terbuka via biometric.
             if (password === null) {
                 await useAuthStore.getState().loadBlockedUsers();
                 navigate("/chat");
@@ -341,7 +288,6 @@ export default function Login() {
       <LanguageSwitcher />
       <SEO title={t('auth:seo.login_title')} description={t('auth:seo.login_desc')} canonicalUrl="/login" />
       
-      {/* Identity Recovery Modal */}
       <ModalBase
         isOpen={showRecoveryOptions}
         onClose={dismissRecoveryOptions}
@@ -353,7 +299,6 @@ export default function Login() {
           </p>
 
           <div className="space-y-4">
-             {/* Option 1: Phrase */}
              <button
                 onClick={() => navigate("/restore", { state: { mode: 'verify' } })}
                 className="w-full flex items-center justify-between p-4 rounded-xl bg-bg-main border border-text-secondary/10 shadow-neu-flat dark:shadow-neu-flat-dark hover:text-accent transition-all group"
@@ -370,9 +315,6 @@ export default function Login() {
                 <FiLock size={16} className="text-text-secondary opacity-20 group-hover:opacity-100" />
              </button>
 
-             {/* Option 2: Link this device — identitas baru, tanpa riwayat.
-                 Satu-satunya jalur "perangkat baru tanpa frasa"; riwayat tetap
-                 lewat berkas `.nyxbak` (opsi 3). */}
              <button
                 onClick={() => navigate("/link")}
                 className="w-full flex items-center justify-between p-4 rounded-xl bg-bg-main border border-text-secondary/10 shadow-neu-flat dark:shadow-neu-flat-dark hover:text-accent transition-all group"
@@ -389,7 +331,6 @@ export default function Login() {
                 <FiCpu size={16} className="text-text-secondary opacity-20 group-hover:opacity-100" />
              </button>
 
-             {/* Option 3: Encrypted backup file (.nyxbak) */}
              <button
                 onClick={() => {
                     setShowRecoveryOptions(false);
@@ -420,7 +361,6 @@ export default function Login() {
         </div>
       </ModalBase>
 
-      {/* Restore dari berkas `.nyxbak` (jalur perangkat pengganti tanpa QR). */}
       {showBackupRestore && (
         <Suspense fallback={null}>
           <BackupRestoreModal
@@ -430,7 +370,6 @@ export default function Login() {
         </Suspense>
       )}
 
-      {/* Left Panel - Concrete Security Panel */}
       <div className="w-full md:w-2/5 bg-bg-surface p-8 flex flex-col justify-center shadow-2xl z-10">
         <div className="max-w-md w-full mx-auto">
           <div className="flex items-center justify-center mb-8">
@@ -441,9 +380,6 @@ export default function Login() {
           </div>
 
           <div className="mb-8">
-            {/* [docs/41 §8] Kontras: `text-accent` di atas `bg-bg-surface` gagal
-                ambang WCAG AA (axe color-contrast, serious). Judul memakai warna
-                teks utama; aksen tetap hadir lewat elemen dekoratif di sekitarnya. */}
             <h2 className="text-2xl font-bold text-text-primary mb-2">{t('auth:titles.access_terminal')}</h2>
             <p className="text-text-secondary">{t('auth:subtitles.login_desc')}</p>
           </div>
@@ -494,22 +430,18 @@ export default function Login() {
         </div>
       </div>
 
-      {/* Right Panel - Dynamic Visualization */}
       <div className="hidden md:flex w-full md:w-3/5 bg-bg-main relative overflow-hidden items-center justify-center p-8">
-        {/* Abstract 3D visualization */}
         <div className="absolute inset-0 z-0">
           <div className="absolute top-1/4 left-1/4 w-32 h-32 rounded-full bg-accent/10 blur-3xl animate-pulse"></div>
           <div className="absolute bottom-1/3 right-1/3 w-48 h-48 rounded-full bg-accent/5 blur-3xl animate-pulse delay-1000"></div>
         </div>
 
-        {/* Grid pattern */}
         <div className="absolute inset-0 z-0 opacity-10"
              style={{
                backgroundImage: `linear-gradient(var(--color-text-secondary) 1px, transparent 1px), linear-gradient(to right, var(--color-text-secondary) 1px, transparent 1px)`,
                backgroundSize: '40px 40px'
              }}></div>
 
-        {/* Central security graphic */}
         <div className="relative z-10 text-center max-w-lg">
           <div className="inline-block mb-8 relative">
             <div className="w-48 h-48 rounded-full border-4 border-accent/30 flex items-center justify-center">
@@ -522,7 +454,6 @@ export default function Login() {
               </div>
             </div>
 
-            {/* Scanning animation */}
             <div className="absolute inset-0 rounded-full border-4 border-accent animate-ping opacity-20"></div>
           </div>
 

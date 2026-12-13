@@ -1,38 +1,10 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/35 §35.11 residual] Pengukuran yang LEBIH DEKAT ke jalur nyata,
- * dipakai halaman `/bench/pq` di perangkat pengguna.
- *
- * Yang diukur: **pipeline worker** — seal/open XChaCha20-Poly1305 lewat crypto
- * worker yang sama dengan aplikasi (`crypto-worker-proxy`), beberapa permintaan
- * in-flight sekaligus (default 4). Setiap angka adalah round-trip penuh
- * `postMessage` → op worker → balasan, jadi termasuk antrean worker; itu
- * yang benar-benar ditunggu UI saat mengirim/membaca pesan.
- * Dua ukuran payload:
- *   - 256 B  : isi pesan biasa (kontrol; round-trip worker mendominasi)
- *   - 8152 B : plaintext SETELAH padding traffic-cover 8 KB
- *              (`8192 - 24 nonce - 16 MAC`, lihat `crypto.worker.ts`
- *              `PADDING_BLOCK_SIZE`), yaitu ukuran yang dibayar tiap pesan.
- *
- * Tidak ada lagi bagian IndexedDB: setelah Dexie dilepas (docs/43 §43.11.6 B3)
- * aplikasi tidak menulis IndexedDB untuk pesan/kunci, jadi mengukur baris
- * Dexie hanya akan melaporkan biaya backend yang tidak dipakai. Biaya baris
- * SQLite diukur oleh suite storage (worker sungguhan), bukan halaman publik.
- *
- * Batasan yang ditampilkan apa adanya:
- * - Tidak mengukur `kdfChain`/langkah ratchet, serialisasi header, atau
- *   jaringan; yang diukur adalah AEAD + round-trip worker.
- */
 
 import { workerXChaChaOpen, workerXChaChaSeal } from './crypto-worker-proxy';
 
 export const PIPELINE_CONCURRENCY = 4;
-/** Isi pesan biasa (byte). */
 export const PIPELINE_MESSAGE_BYTES = 256;
-/** Plaintext setelah padding traffic-cover 8 KB: 8192 - 24 (nonce) - 16 (MAC). */
 export const PIPELINE_COVER_BYTES = 8192 - 24 - 16;
 
 export interface BenchTiming {
@@ -43,7 +15,6 @@ export interface BenchTiming {
 
 export interface PipelineRun {
   payloadBytes: number;
-  /** Panjang envelope base64url (nonce+MAC+ciphertext) yang benar-benar dikirim. */
   ciphertextBytes: number;
   encrypt: BenchTiming;
   decrypt: BenchTiming;
@@ -54,7 +25,6 @@ export interface PipelineBenchResult {
   concurrency: number;
   runs: PipelineRun[];
   totalMs: number;
-  /** Seal+open per detik (semua ukuran payload). */
   operationsPerSecond: number;
 }
 
@@ -88,25 +58,18 @@ function seededBytes(length: number, seed: number): Uint8Array {
   return out;
 }
 
-/** base64url tanpa padding — format kunci `xchacha_seal` (lihat worker). */
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Plaintext ASCII deterministik dengan panjang byte tepat `bytes`. */
 function payloadOfSize(bytes: number, seed: number): string {
   const raw = seededBytes(bytes, seed);
   for (let i = 0; i < raw.length; i += 1) raw[i] = 0x61 + (raw[i]! % 26);
   return new TextDecoder().decode(raw);
 }
 
-/**
- * Jalankan `count` tugas dengan paling banyak `concurrency` yang in-flight.
- * Meniru beberapa pesan yang dikirim/dibaca berurutan tanpa menunggu satu per
- * satu (worker tetap satu thread; ini mengukur antrean yang dilihat UI).
- */
 async function runPool<T>(
   count: number,
   concurrency: number,
@@ -180,7 +143,6 @@ export async function runWorkerPipelineBench(
   };
 }
 
-/** Runner lengkap untuk halaman: pipeline worker. */
 export async function runRealPathBench(
   input: { messages?: number } = {}
 ): Promise<PipelineBenchResult> {

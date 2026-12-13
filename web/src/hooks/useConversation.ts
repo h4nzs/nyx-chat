@@ -38,9 +38,7 @@ export function useConversation(conversationId: string) {
     actions,
     hasMore,
     isFetchingMore,
-    // Add a general loading state, true if conversation is missing but id is present
     isLoading: !!conversationId && !conversation, 
-    // You can add a more specific error state if needed
     error: null, 
   };
 }

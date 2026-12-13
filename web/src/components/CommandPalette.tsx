@@ -50,9 +50,6 @@ export default function CommandPalette() {
         e.preventDefault();
         setSelectedIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length);
       } else if (e.key === 'Enter') {
-        // Enter that confirms an IME candidate must not run a command. Safari
-        // delivers it after compositionend with isComposing already false, so
-        // keyCode 229 closes that gap (same guard as MessageInput).
         if (e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         const command = filteredCommands[selectedIndex];
@@ -75,8 +72,6 @@ export default function CommandPalette() {
         <FullScreenDialog
           label={t('cmd_palette.title')}
           onClose={close}
-          // Klik di luar panel menutup palette, seperti overlay lama; klik pada
-          // isi dialog punya target berbeda sehingga tidak ikut menutup.
           onClick={(event) => { if (event.target === event.currentTarget) close(); }}
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 backdrop-blur-sm"
         >
@@ -93,7 +88,6 @@ export default function CommandPalette() {
               bg-black border border-accent/50
               shadow-neu-icon
             ">
-              {/* Terminal Header */}
               <div className="flex items-center justify-between px-4 py-2 bg-accent/10 border-b border-accent/20">
                 <div className="flex items-center gap-2 text-accent">
                   <FiTerminal size={14} />
@@ -106,7 +100,6 @@ export default function CommandPalette() {
                 </div>
               </div>
 
-              {/* Input Area */}
               <div className="p-4 flex items-center gap-3">
                 <FiChevronRight className="text-accent animate-pulse" />
                 <input
@@ -125,7 +118,6 @@ export default function CommandPalette() {
                 />
               </div>
 
-              {/* Command List */}
               <div className="max-h-[50vh] overflow-y-auto px-2 pb-2">
                 {filteredCommands.length > 0 ? (
                   filteredCommands.map((cmd, index) => (
@@ -153,7 +145,6 @@ export default function CommandPalette() {
                 )}
               </div>
               
-              {/* Footer */}
               <div className="px-4 py-1.5 bg-accent/5 border-t border-accent/10 flex justify-between text-2xs font-mono text-accent/50 uppercase">
                  <span>v2.4.0-stable</span>
                  <span>{t('cmd_palette.ready')}</span>

@@ -13,7 +13,6 @@ import { FiMessageSquare } from 'react-icons/fi';
 import { asConversationId } from '@nyx/shared';
 import { useTranslation } from 'react-i18next';
 
-// ✅ DYNAMIC IMPORTS
 const GroupInfoPanel = lazy(() => import('@components/GroupInfoPanel'));
 const UserInfoPanel = lazy(() => import('@components/UserInfoPanel'));
 const OnboardingTour = lazy(() => import('@components/OnboardingTour'));
@@ -23,7 +22,6 @@ export default function Chat() {
   const { conversationId: rawConversationId } = useParams<{ conversationId: string }>();
   const conversationId = rawConversationId ? asConversationId(rawConversationId) : undefined;
 
-  // ✅ OPTIMASI ZUSTAND: Kita HAPUS pengambilan `conversations` utuh dari sini
   const {
     activeId,
     openConversation,
@@ -42,9 +40,8 @@ export default function Chat() {
     initialLoadCompleted: state.initialLoadCompleted,
   })));
 
-  // ✅ OPTIMASI ZUSTAND: Ambil HANYA obrolan aktif. 
-  // Jika ada chat baru dari orang lain masuk, halaman ini TIDAK AKAN re-render!
   const activeConversation = useConversationStore(state => 
+    // Subscribe to the open conversation only; a new message elsewhere must not re-render this page.
     state.conversations.find(c => c.id === activeId)
   );
 
@@ -52,29 +49,23 @@ export default function Chat() {
   const { isLandscape } = useOrientation();
   const [isTourOpen, setIsTourOpen] = useState(false);
 
-  // [P2 NORMALISASI] getParticipantUserId (dulu p.id buta).
   const peerUser =
     user && activeConversation && !activeConversation.isGroup
       ? activeConversation.participants.find(p => getParticipantUserId(p) !== user.id)
       : null;
 
-  // Load initial conversations
   useEffect(() => {
     if (user && !loading && !initialLoadCompleted) { 
       loadConversations();
     }
   }, [user, loading, initialLoadCompleted, loadConversations]);
 
-  // Sync activeId from URL
   useEffect(() => {
     if (conversationId && conversationId !== activeId) {
       openConversation(conversationId);
-    } else if (!conversationId && activeId) {
-        // Optional: clear active conversation if URL is empty? 
     }
   }, [conversationId, activeId, openConversation]);
 
-  // Onboarding
   const isBootstrapping = useAuthStore(state => state.isBootstrapping);
   useEffect(() => {
     if (user && !isBootstrapping && user.hasCompletedOnboarding === false) {
@@ -106,7 +97,6 @@ export default function Chat() {
       </a>
       <ConnectionStatusBanner />
       
-      {/* Mobile Sidebar Overlay */}
       <AnimatePresence>
         {isSidebarOpen && !isDesktopLayout && (
           <motion.div 
@@ -120,7 +110,6 @@ export default function Chat() {
         )}
       </AnimatePresence>
 
-      {/* Mobile Sidebar */}
       <AnimatePresence>
         {isSidebarOpen && !isDesktopLayout && (
           <motion.aside 
@@ -135,7 +124,6 @@ export default function Chat() {
         )}
       </AnimatePresence>
 
-      {/* Desktop Sidebar (Left) */}
       {isDesktopLayout && (
         <aside className="
           relative z-20 h-full 
@@ -147,16 +135,13 @@ export default function Chat() {
         </aside>
       )}
 
-      {/* Main Terminal Area */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col h-full min-w-0 bg-bg-main relative z-10">
         {activeId && activeConversation ? (
           <ChatWindow key={activeId} id={activeId} onMenuClick={toggleSidebar} />
         ) : (
           <div className="flex-1 flex flex-col h-full relative">
-            {/* Screen Bezel Shadow */}
             <div className="absolute inset-0 shadow-neumorphic-pressed-light dark:shadow-neu-pressed-dark pointer-events-none"></div>
 
-            {/* Mobile-only toggle header */}
             {!isDesktopLayout && (
               <div className="md:hidden p-4 flex items-center flex-shrink-0 z-20">
                 <button
@@ -175,7 +160,6 @@ export default function Chat() {
               </div>
             )}
 
-            {/* Placeholder Empty State */}
             <div className="flex-1 flex flex-col items-center justify-center text-text-secondary p-8">
               <div className="p-8 rounded-full bg-bg-surface shadow-neumorphic-convex mb-6">
                 <FiMessageSquare size={64} className="opacity-50" />
@@ -187,7 +171,6 @@ export default function Chat() {
         )}
       </main>
 
-      {/* Info Panel (Right) - Desktop Only */}
       <AnimatePresence>
         {activeId && activeConversation && isDesktopLayout && (
            <motion.aside 
@@ -201,7 +184,6 @@ export default function Chat() {
               shadow-[-5px_0_15px_rgba(0,0,0,0.05)] z-20
             "
           >
-            {/* ✅ SUSPENSE: Tambahkan jaring pengaman untuk komponen Lazy */}
             <Suspense fallback={<div className="w-full h-full flex items-center justify-center"><div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin"></div></div>}>
               {activeConversation.isGroup ? (
                 <GroupInfoPanel conversationId={asConversationId(activeId)} onClose={() => {}} />
@@ -213,7 +195,6 @@ export default function Chat() {
         )}
       </AnimatePresence>
 
-      {/* ✅ SUSPENSE: Tambahkan jaring pengaman untuk Onboarding Tour */}
       <Suspense fallback={null}>
         <OnboardingTour isOpen={isTourOpen} onClose={handleCloseTour} />
       </Suspense>

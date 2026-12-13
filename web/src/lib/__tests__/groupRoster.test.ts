@@ -1,24 +1,8 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Unit test T4 roster v3 (doc 26 — keputusan desain 2026-09-30).
- *
- * Cakupan:
- *  - shared: parseGroupMembers (validasi roster tak terpercaya dari metadata
- *    terdekripsi — fail-safe ke MEMBER, buang entri korup)
- *  - shared: roleAtLeast + GROUP_ROLE_RANK (hierarki OWNER > ADMIN > MEMBER)
- *  - web: getGroupMembers / getMyGroupRole / amIGroupAdmin (baca metadata v3
- *    dari store; tanpa roster v3 → bukan admin, fail-closed)
- *
- * Pola mock mengikuti groupPseudonyms.test.ts: conversation & auth store
- * di-mock via alias '@store/…' (stateful via variabel test), sodium tidak
- * dibutuhkan karena helper roster tidak generate randomness.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// --- Store mocks: conversation store stateful untuk metadata roster ---
 let conversations: Array<Record<string, unknown>> = []
 vi.mock('@store/conversation', () => ({
   useConversationStore: {
@@ -61,9 +45,9 @@ describe('parseGroupMembers (shared — validasi roster tak terpercaya)', () => 
 
   it('membuang entri tanpa userId / bukan objek / roster bukan array', () => {
     const out = parseGroupMembers([
-      { role: 'ADMIN', joinedAtGeneration: 1 }, // tanpa userId
-      null,                                      // bukan objek
-      'bukan-objek',                             // bukan objek
+      { role: 'ADMIN', joinedAtGeneration: 1 },
+      null,
+      'bukan-objek',
       { userId: 'u-ok', role: 'MEMBER', joinedAtGeneration: 3 },
     ])
     expect(out).toEqual([{ userId: 'u-ok', role: 'MEMBER', joinedAtGeneration: 3 }])
@@ -79,7 +63,6 @@ describe('parseGroupMembers (shared — validasi roster tak terpercaya)', () => 
       { userId: 'u3', role: 123, joinedAtGeneration: 1 },
     ])
     expect(out.map(m => m.role)).toEqual(['MEMBER', 'MEMBER', 'MEMBER'])
-    // userId & joinedAtGeneration tetap dipertahankan
     expect(out[0]?.userId).toBe('u1')
     expect(out[2]?.joinedAtGeneration).toBe(1)
   })
@@ -142,7 +125,6 @@ describe('getGroupMembers / getMyGroupRole (web — baca metadata v3)', () => {
       { userId: 'me-user', role: 'OWNER', joinedAtGeneration: 1 },
       { userId: 'peer-1', role: 'MEMBER', joinedAtGeneration: 1 },
     ])
-    // Role korup dalam metadata fail-safe MEMBER via parseGroupMembers.
     expect(getGroupMembers('conv-v2')).toBeUndefined()
     expect(getGroupMembers('conv-v1')).toBeUndefined()
     expect(getGroupMembers('tidak-ada')).toBeUndefined()

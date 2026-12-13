@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { describe, it, expect } from 'vitest';
 import {
@@ -44,7 +43,6 @@ describe('pqSeal v2 (X-Wing-only sealed box)', () => {
     expect(isPqSealV2(envelope)).toBe(true);
     expect(envelope.length).toBe(PQ_SEAL_V2_MIN_BYTES);
 
-    // Bentuk v1 (32B ephemeral pub + 1120B ct + 24B nonce + ct) yang bukan magic.
     const v1Shaped = new Uint8Array(32 + 1120 + 24 + 16);
     expect(isPqSealV2(v1Shaped)).toBe(false);
 

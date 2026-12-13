@@ -6,22 +6,12 @@ import {
 } from '../lib/transportFrames';
 
 let transport: WebTransport | null = null;
-// Identitas koneksi yang sedang dipakai. `closed`/`ERROR` dari transport yang
-// sudah digantikan (CONNECT kedua, fallback WSS) dulu diteruskan sebagai
-// DISCONNECTED global, sehingga main thread menganggap koneksi AKTIF putus lalu
-// retry instan dan akhirnya memaksa WSS padahal jaringan sehat.
 let connectionGeneration = 0;
 let controlWriter: WritableStreamDefaultWriter<Uint8Array> | null = null;
 let datagramWriter: WritableStreamDefaultWriter<Uint8Array> | null = null;
 
-// --- TRAFFIC COVER: CHAFFING ---
-// [docs/35 Fase 3] Profil chaff dapat diubah runtime (visibility-aware):
-// tab background berhenti mengirim chaff — chaff dari tab yang tidak dilihat
-// justru mengkorelasikan "user membuka app" dengan lonjakan trafik, dan
-// membakar kuota tanpa manfaat penyamaran.
 const CHAFF_INTERVAL_MS = 3000;
 const CHAFF_JITTER_MS = 500;
-// Ukuran chaff ≤ MTU datagram QUIC (~1200B) agar tidak drop diam-diam.
 const CHAFF_DATAGRAM_SIZE = 1000;
 let isChaffingActive = false;
 
@@ -41,39 +31,28 @@ function updateChaffProfile(input: { enabled?: boolean; intervalMs?: number; jit
   if (typeof input.enabled === 'boolean') chaffProfile.enabled = input.enabled;
   chaffProfile.intervalMs = clampInt(input.intervalMs, 500, 60_000, chaffProfile.intervalMs);
   chaffProfile.jitterMs = clampInt(input.jitterMs, 0, 5_000, chaffProfile.jitterMs);
-  // 1..1000 byte: 0 berarti "tidak mengirim apa pun" yang bukan chaff.
   chaffProfile.sizeBytes = clampInt(input.sizeBytes, 1, 1000, chaffProfile.sizeBytes);
 }
 
-// Serialisasi pengiriman frame (FIFO) tanpa delay buatan:
-// pesan asli dikirim SEKETIKA, chaff dummy dikirim oleh loop interval.
 let sendChain: Promise<void> = Promise.resolve();
 let pendingSends = 0;
 
-// Perbaikan #5: antrean fallback untuk frame gagal kirim (bukan chaff).
-// Sebelumnya enqueueSend menelan error kirim — pesan user bisa hilang diam-diam
-// saat transport tertutup di tengah pengiriman. Frame yang gagal kini disimpan
-// dan di-flush ulang ke sendChain saat koneksi pulih (CONNECTED).
-// Koneksi putus lebih awal (transport null) ditangani offlineQueue di
-// transportClient.ts — di sini hanya error PENGIRIMAN yang di-re-queue.
+// A failed frame is re-queued (3 tries, 200 max) so a send is never lost in silence; chaff is dropped.
 const MAX_RETRY_QUEUE = 200;
 
-// [docs/29 §5.6] Batas tunggu balasan HELLO kapabilitas. Sidecar lama tidak
-// menjawab; setelah ini klien lanjut sebagai legacy (bukan error).
 const CAPABILITY_HELLO_TIMEOUT_MS = 5000;
 const retryQueue: { item: { opCode: number, payload: Uint8Array, useStream: boolean }, attempts: number }[] = [];
 let flushingRetries = false;
 
 const RETRYABLE_OPCODES = new Set<number>([
     TransportOpCode.CHAT_MESSAGE,
+    // Chaff stays under the QUIC datagram MTU (~1200B) or the relay drops it without a word.
     TransportOpCode.KEY_SYNC,
 ]);
 
 function flushRetryQueue() {
     if (flushingRetries || retryQueue.length === 0) return;
     flushingRetries = true;
-    // Salin & kosongkan antrean; jika flush ulang gagal lagi, item akan
-    // masuk antrean lagi di catch (serahkan ke sendChain agar FIFO terjaga).
     const pending = retryQueue.splice(0, retryQueue.length);
     for (const entry of pending) {
         enqueueSend(entry.item, entry.attempts);
@@ -109,11 +88,7 @@ function enqueueSend(item: { opCode: number, payload: Uint8Array, useStream: boo
   sendChain = sendChain
     .then(() => sendFrameItem(item))
     .catch((e) => {
-      // Expected race saat koneksi baru saja tertutup (reconnect) — bukan error nyata
       console.debug("Transport: failed to send frame (connection closing):", e instanceof Error ? e.message : e);
-      // Perbaikan #5: re-queue frame pesan user yang gagal kirim (maks 3 percobaan,
-      // maks 200 frame agar memori worker tidak membengkak). Chaff sengaja dibuang:
-      // dummy traffic yang hilang tidak berpengaruh.
       if (RETRYABLE_OPCODES.has(item.opCode) && attempts < 3) {
         if (retryQueue.length >= MAX_RETRY_QUEUE) retryQueue.shift();
         retryQueue.push({ item, attempts: attempts + 1 });
@@ -128,17 +103,14 @@ async function chaffingLoop() {
 
     while (isChaffingActive) {
         if (!transport || !datagramWriter || !chaffProfile.enabled) {
-            // Diam tanpa antre: saat profil hidup lagi, interval di-resample.
             await new Promise(r => setTimeout(r, 1000));
             continue;
         }
 
-        // Generate encrypted-looking dummy data (traffic cover saat idle)
         const dummyPayload = new Uint8Array(chaffProfile.sizeBytes);
         self.crypto.getRandomValues(dummyPayload);
         enqueueSend({ opCode: TransportOpCode.CHAFF, payload: dummyPayload, useStream: false });
 
-        // Wait for next interval with jitter
         const jitter = Math.floor(Math.random() * (chaffProfile.jitterMs * 2)) - chaffProfile.jitterMs;
         await new Promise(r => setTimeout(r, Math.max(500, chaffProfile.intervalMs + jitter)));
     }
@@ -153,22 +125,18 @@ function stopChaffing() {
 }
 
 async function initWebTransport(url: string, token: string, certificateHash?: string, deviceIdentity?: string) {
+  // Only the current transport may report CLOSED/ERROR; an old one used to look like a real disconnect.
   const generation = ++connectionGeneration;
-  /** Hanya koneksi terbaru yang boleh mengubah state di main thread. */
   const isCurrent = () => generation === connectionGeneration;
-  // Handle lokal, BUKAN variabel global: sesudah `await`, `transport` bisa
-  // sudah menunjuk koneksi yang lebih baru. Init lama tidak boleh memasang
-  // writer/reader ke koneksi itu.
   let wt: WebTransport | null = null;
   const abandon = () => {
-    try { wt?.close(); } catch { /* sudah tertutup */ }
+    try { wt?.close(); } catch {  }
   };
   try {
     const options: WebTransportOptions = {};
     if (certificateHash && certificateHash.trim()) {
-      // Robust hash parsing: Remove colons/spaces and verify length
       const hex = certificateHash.replace(/[:\s]/g, '');
-      if (hex.length === 64) { // SHA-256 is 32 bytes = 64 hex chars
+      if (hex.length === 64) {
         const match = hex.match(/.{1,2}/g);
         if (match) {
           const hashArray = new Uint8Array(match.map(byte => parseInt(byte, 16)));
@@ -180,7 +148,6 @@ async function initWebTransport(url: string, token: string, certificateHash?: st
     wt = new WebTransport(url, options);
     transport = wt;
     
-    // Prevent "Uncaught (in promise)" error when connection is rejected
     wt.closed.then((info) => {
       if (!isCurrent()) return;
       stopChaffing();
@@ -202,13 +169,11 @@ async function initWebTransport(url: string, token: string, certificateHash?: st
     await wt.ready;
     if (!isCurrent()) { abandon(); return; }
     
-    // Auth stream
     const stream = await wt.createBidirectionalStream();
     if (!isCurrent()) { abandon(); return; }
     controlWriter = stream.writable.getWriter();
     datagramWriter = wt.datagrams.writable.getWriter();
     
-    // Auth Payload: Combine JWT Token and Device Identity Metadata
     let parsedIdentity: unknown = null;
     if (deviceIdentity) {
       try { parsedIdentity = JSON.parse(deviceIdentity); } catch (_e) { parsedIdentity = null; }
@@ -216,25 +181,19 @@ async function initWebTransport(url: string, token: string, certificateHash?: st
     const authData = JSON.stringify({ token, identity: parsedIdentity });
     const authBytes = new TextEncoder().encode(authData);
     
-    // Simple framing: OP_CODE (0x00 for auth) + length + authData
     const authFrame = new Uint8Array(1 + 4 + authBytes.length);
     authFrame[0] = 0x00;
     const view = new DataView(authFrame.buffer);
-    view.setUint32(1, authBytes.length, false); // Big endian
+    view.setUint32(1, authBytes.length, false);
     authFrame.set(authBytes, 5);
     
     await controlWriter.write(authFrame);
     if (!isCurrent()) { abandon(); return; }
 
-    // Koneksi bisa sudah digantikan saat `await` di atas berjalan; jangan
-    // menyalakan state koneksi yang bukan milik generasi ini.
     postMessage({ type: 'CONNECTED', generation } satisfies TransportWorkerToMain);
     startChaffing();
-    // Perbaikan #5: kirim ulang frame pesan user yang gagal terkirim pada
-    // koneksi sebelumnya (maks 3 percobaan per frame, dilihat enqueueSend).
     flushRetryQueue();
 
-    // Start reading streams
     readIncomingStreams(wt.incomingUnidirectionalStreams).catch(console.error);
     readIncomingBidirectionalStreams(wt.incomingBidirectionalStreams).catch(console.error);
     readIncomingDatagrams(wt.datagrams.readable).catch(console.error);
@@ -282,9 +241,6 @@ async function handleBidirectionalStream(stream: WebTransportBidirectionalStream
   let buffer: Uint8Array = new Uint8Array(0);
 
   try {
-    // [AUDIT fragmented frames] Baca sampai stream selesai, bukan satu chunk:
-    // server menulis balasan HELLO lalu ACK pada stream yang sama, dan byte
-    // stream boleh terpecah/tergabung. Lihat `lib/transportFrames.ts`.
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -296,8 +252,6 @@ async function handleBidirectionalStream(stream: WebTransportBidirectionalStream
         if (!frame) break;
         postFrame(frame);
         if (frame.opCode === TransportOpCode.HANDSHAKE) {
-          // Balasan ACK untuk handshake, seperti perilaku lama, tetapi baru
-          // dikirim setelah frame lengkap terbaca.
           await writer.write(new Uint8Array([TransportOpCode.ACK, 0, 0, 0, 0]));
         }
         buffer = rest;
@@ -336,8 +290,6 @@ async function readIncomingDatagrams(readable: ReadableStream<Uint8Array>) {
       const { value, done } = await reader.read();
       if (done) break;
       if (value) {
-        // Satu datagram cacat/oversized tidak boleh mematikan seluruh jalur
-        // datagram sampai reconnect. Frame yang valid sesudahnya tetap diproses.
         try {
           processChunk(value);
         } catch (error) {
@@ -372,9 +324,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
   const data = event.data;
   switch (data.type) {
     case 'CONNECT':
-      // Cleanup previous connection if any. Naikkan generation SEBELUM close
-      // agar event `closed` dari koneksi lama tidak pernah dilaporkan sebagai
-      // disconnect koneksi baru.
       if (transport) {
         connectionGeneration++;
         try { transport.close(); } catch {}
@@ -386,8 +335,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
       updateChaffProfile(data);
       break;
     case 'DISCONNECT':
-      // Naikkan generation DULU: init yang masih berjalan dan handler `closed`
-      // dari transport lama tidak boleh melapor setelah kita menutupnya.
       {
         const generation = ++connectionGeneration;
         if (transport) {
@@ -417,10 +364,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
       }
       break;
     case 'CAPABILITY_HELLO':
-      // [docs/29 §5.6] HELLO dikirim di stream BIDI supaya balasan sidecar
-      // (irisan kapabilitas) bisa dibaca di stream yang sama. Balasannya
-      // diteruskan sebagai DATA_RECEIVED dengan opcode HELLO (0x0B) dan
-      // ditangani jalur routeOpCode yang sama dengan frame masuk lainnya.
       if (transport) {
         try {
           const stream = await transport.createBidirectionalStream();
@@ -433,10 +376,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
           frame.set(data.payload, 5);
 
           await writer.write(frame);
-          // `close()` bisa ditolak STOP_SENDING kalau sidecar sudah menutup sisi
-          // bacanya setelah membaca frame (ia membalas lalu berhenti membaca).
-          // Itu bukan kegagalan kirim: balasan tetap dibaca di bawah, dan tanpa
-          // toleransi ini negosiasi jatuh ke mode legacy.
           await writer.close().catch(() => undefined);
 
           const timeout = new Promise<null>((resolve) =>
@@ -461,7 +400,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
             }
           }
         } catch (e) {
-          // Bukan fatal: timer di transportClient.ts akan menandai mode legacy.
           console.debug('Transport: HELLO kapabilitas gagal dikirim:', e instanceof Error ? e.message : e);
         }
       }
@@ -483,7 +421,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
           await writer.write(frame);
           await writer.close();
           
-          // Timeout & Retry Logic (5 seconds)
           const timeoutPromise = new Promise<never>((_, reject) => 
             setTimeout(() => reject(new Error('Handshake timeout')), 5000)
           );
@@ -492,7 +429,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
             const { value, done } = await reader.read();
             if (done || !value) throw new Error('Stream closed prematurely');
             
-            // Check for ACK OpCode
             if (value[0] === TransportOpCode.ACK || value[0] === TransportOpCode.HANDSHAKE) {
                 return true;
             }
@@ -511,8 +447,6 @@ self.onmessage = async (event: MessageEvent<MainToTransportWorker>) => {
             success: false, 
             error: msg 
           } satisfies TransportWorkerToMain);
-        } finally {
-            // Reader cleanup is handled by GC or explicit release if needed
         }
       }
       break;

@@ -22,32 +22,10 @@ import { clearHistoryImportPending, markHistoryImportPending } from '@lib/linkHi
 import { saveHistorySignerPin } from '@lib/historySignerPinStore';
 import { useAuthStore, getDeviceName } from '@store/auth';
 
-/**
- * [LINK 2026-10-18] Sisi PERANGKAT BARU: `/link?t=<token>`.
- *
- * Alur (server: POST /api/auth/link/*, lihat server/src/routes/auth.ts):
- *   1. Password akun diminta → kunci device BARU dibuat & dienkripsi di sini
- *      (server tidak pernah melihat kunci privat; bundelnya hanya disimpan).
- *   2. `claim` membakar token QR dan menunggu persetujuan perangkat lama.
- *   3. Setelah disetujui, `complete` memberi `{ deviceId, usernameHash }`.
- *   4. Kunci lokal disimpan, lalu `useAuthStore.login()` (jalur login yang sudah
- *      ada) yang membuat sesi — jadi tidak ada jalur sesi kedua.
- *
- * Catatan kebijakan: NYX = satu akun satu device aktif. Begitu login di sini
- * selesai, sesi perangkat lama dicabut oleh server (sama seperti login biasa).
- * Itu sebabnya copy UI menyebutkannya sebelum pengguna memindai.
- */
-
 const POLL_INTERVAL_MS = 2000;
 const WAIT_TIMEOUT_MS = 5 * 60 * 1000;
 const MIN_PASSWORD_LENGTH = 8;
 
-/**
- * [docs/40 §40.4] Batas tunggu arsip riwayat sebelum `complete`. Perangkat lama
- * mengunggah SETELAH approve, dan login perangkat ini mencabut sesinya — jadi
- * menunggu terlalu lama menahan tautan, menunggu terlalu singkat memotong
- * unggahan. 60 detik = ekspor+unggah tipikal untuk riwayat puluhan MB.
- */
 const HISTORY_WAIT_MS = 60_000;
 
 type Phase = 'form' | 'claiming' | 'waiting' | 'finishing' | 'importing';
@@ -56,9 +34,6 @@ export default function LinkDevicePage() {
   const { t } = useTranslation(['auth', 'common']);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  // Token dari scan QR (`/link?t=…`). Bila halaman dibuka dari entri "Link a
-  // Device" di /login, belum ada token — pengguna menempel tautan manual dari
-  // perangkat lama (modal menampilkan URL-nya), bukan mengetik token mentah.
   const tokenFromLink = parseDeviceLinkToken(searchParams.get(LINK_TOKEN_QUERY_PARAM));
 
   const [phase, setPhase] = useState<Phase>('form');
@@ -66,24 +41,12 @@ export default function LinkDevicePage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
-  // [docs/40 §40.8] Progres impor pesan: arsip riwayat bisa berisi puluhan ribu
-  // baris, jadi tombol menampilkan jumlah pesan yang sudah masuk ke vault.
   const [importProgress, setImportProgress] = useState<HistoryImportProgress | null>(null);
 
   const token = tokenFromLink ?? parseDeviceLinkToken(manualLink);
-  /**
-   * [SEC 2026-12-03] Rahasia QR dari fragmen URL (tidak pernah dikirim server).
-   * Dipakai membuat tag atas kunci perangkat ini; perangkat lama memverifikasi
-   * tag itu sebelum menyetujui, jadi server tidak bisa menukar kunci.
-   */
   const linkSecret =
     parseDeviceLinkSecret(typeof window === 'undefined' ? null : window.location.hash) ??
     parseDeviceLinkSecret(manualLink);
-  /**
-   * [SEC 2026-12-03] Hash kunci penanda tangan arsip dari fragmen QR. Disimpan
-   * SEBELUM impor supaya percobaan ulang setelah restart tetap bisa menolak
-   * kunci yang ditukar server.
-   */
   const signerKeyPin =
     parseDeviceLinkSignerPin(typeof window === 'undefined' ? null : window.location.hash) ??
     parseDeviceLinkSignerPin(manualLink);
@@ -100,37 +63,18 @@ export default function LinkDevicePage() {
     setPhase('finishing');
     const keys = generatedKeys.current;
     if (!keys) throw new Error(t('auth:link.error_generic'));
-    // [SEC 2026-12-03] Simpan pin SEBELUM login: bila app mati setelah sesi
-    // terbentuk tetapi sebelum impor, percobaan ulang berikutnya masih bisa
-    // menolak kunci penanda tangan yang ditukar server.
+    // Save the pin before login: a crash after the session exists must not let a swapped signer key in.
     if (signerKeyPin) await saveHistorySignerPin(signerKeyPin);
 
-    // Password ikut dikirim: server memverifikasinya SEBELUM membakar state
-    // tautan, sehingga salah ketik password tidak menghabiskan QR.
     const { deviceId, usernameHash } = await completeDeviceLink(pendingId, password);
 
-    // Kunci lokal + deviceId harus tersimpan SEBELUM login: jalur login memakai
-    // `alreadyHasKeys` + `deviceId` untuk memperbarui device row yang dibuat saat
-    // approve, bukan membuat device kedua.
     localStorage.setItem('deviceId', deviceId);
     await saveEncryptedKeys(keys.encryptedPrivateKeys);
 
-    // Jalur sesi tunggal: verifikasi password + dekripsi kunci + prekey upload
-    // semuanya sudah ada di store. Routing setelah ini mengikuti hasRestoredKeys
-    // (jangan navigate("/chat") tanpa syarat).
     await useAuthStore.getState().login(usernameHash, password);
 
-    // [LINK 2026-10-29] Identitas berganti, jadi blob kontak di server (disegel
-    // kunci vault identitas LAMA) tidak bisa dibuka perangkat ini. Tulis ulang
-    // dari identitas baru SEBELUM navigasi: kalau tidak, loadConversations di
-    // /chat membaca blob mati itu, gagal, dan server menyimpannya selamanya.
-    // Push ini tidak pernah melempar (best-effort) dan tidak menahan navigasi
-    // lama: satu PUT kecil dengan daftar kontak lokal (biasanya kosong).
     await replaceContactBundleWithLocal();
 
-    // [docs/40 §40.8] Impor arsip riwayat bila perangkat lama mengirimkannya.
-    // Kegagalan di sini TIDAK menggagalkan tautan: arsip tetap di server sampai
-    // TTL, dan baris yang sudah masuk tetap tersimpan (impor bersifat merge).
     setPhase('importing');
     try {
       const imported = await receiveLinkedHistory({
@@ -139,17 +83,12 @@ export default function LinkDevicePage() {
           if (mounted.current) setImportProgress(progress);
         },
       });
-      // Sukses (atau server menyatakan tidak ada arsip) → penanda percobaan
-      // ulang tidak boleh tertinggal dari kegagalan sebelumnya.
       await clearHistoryImportPending();
       if (imported && imported.records > 0) {
         toast.success(t('auth:link.import_done', { count: imported.records }));
       }
     } catch (e) {
       console.error('[Link] Impor riwayat gagal:', e);
-      // [docs/40 §40.8] Arsip masih hidup sampai TTL 30 menit: tandai supaya
-      // app start berikutnya mencoba sekali lagi dan Settings menawarkan
-      // percobaan manual. Baris yang sudah masuk tidak hilang (impor merge).
       await markHistoryImportPending();
       toast.error(t('auth:link.import_failed'));
     }
@@ -161,9 +100,6 @@ export default function LinkDevicePage() {
       const status = await getDeviceLinkStatus(pendingId);
       if (!mounted.current) return;
       if (status.state === 'approved') {
-        // [docs/40 §40.4] Perangkat lama mengunggah arsip SETELAH approve;
-        // `complete` + login di sini mencabut sesinya. Tunggu sampai arsip
-        // siap (atau perangkat lama menyatakan tidak ada) sebelum lanjut.
         let history = status.history;
         const historyDeadline = Date.now() + HISTORY_WAIT_MS;
         while (history === 'preparing' && mounted.current && Date.now() < historyDeadline) {
@@ -204,14 +140,9 @@ export default function LinkDevicePage() {
 
     setPhase('claiming');
     try {
-      // Kunci device baru dibuat lokal; `encryptedPrivateKeys` dienkripsi dengan
-      // password akun (primitif yang sama dengan register — tidak ada format baru).
       const keys = await registerAndGenerateKeys(password);
       generatedKeys.current = { encryptedPrivateKeys: keys.encryptedPrivateKeys };
 
-      // [SEC 2026-12-03] Tag atas kunci PUBLIK perangkat ini, dihitung dengan
-      // rahasia QR. Perangkat lama memverifikasinya sebelum approve; server
-      // tidak punya `s` sehingga tidak bisa memalsukan tag untuk kunci lain.
       const linkTag = await computeLinkTag(linkSecret, {
         token,
         pqPublicKey: keys.pqEncryptionPublicKeyB64,

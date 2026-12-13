@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.3.2] Bentuk wire braid v2 — satu-satunya bentuk ratchet.
- *
- * Yang dikunci di sini adalah hal-hal yang, kalau salah, membuat pesan tidak
- * bisa dibuka tanpa pesan error yang jelas:
- *   1. Header tanpa `v: 2` TIDAK pernah dikenali sebagai v2 (tidak ada jalur
- *      v1 yang bisa disalahartikan).
- *   2. Frame braid bolak-balik utuh (base64url → byte → base64url).
- *   3. Batas parse ditegakkan (jumlah frame, panjang frame, karakter) karena
- *      header datang dari jaringan.
- */
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -28,7 +16,6 @@ import {
 const FRAME = Uint8Array.from([1, 2, 3, 250, 251, 252]);
 const FRAME_B64 = 'AQID-vv8';
 
-/** Header v1 beku — tidak boleh punya `v` (`docs/04`). */
 const V1_HEADER = { kemPk: 'AAAA', ct: 'BBBB', n: 0, pn: 0 };
 
 describe('header v2', () => {
@@ -36,7 +23,6 @@ describe('header v2', () => {
     const header = buildSpqrHeader({ frames: [FRAME, FRAME] });
     expect(header.v).toBe(SPQR_RATCHET_WIRE_VERSION);
 
-    // Melewati JSON seperti yang dilakukan amplop pesan.
     const wire = JSON.parse(JSON.stringify(header)) as unknown;
     const parsed = parseSpqrHeader(wire);
     expect(parsed).not.toBeNull();
@@ -85,5 +71,4 @@ describe('header v2', () => {
     ).toThrow(/terlalu banyak frame/);
   });
 });
-
 

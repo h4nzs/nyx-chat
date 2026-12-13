@@ -10,10 +10,7 @@ export function useUserProfile(userInput?: { id: string | UserId; encryptedProfi
 
   const cacheKey = user?.encryptedProfile ? `${user.id}_${user.encryptedProfile.substring(0, 32)}` : user?.id;
 
-  // [FIX UI ANONYMOUS 2026-10-05] Baca key komposit DARI alias plain-id —
-  // decryptAndCache/getCacheOnly sekarang dual-write kedua key, jadi profil
-  // yang didekripsi lewat jalur mana pun terlihat di sini walau objek user
-  // tak membawa encryptedProfile (participant panel grup, dst.).
+  // Also read the plain-id alias: decryptAndCache writes both keys, so a profile decrypted anywhere shows up here.
   const cachedProfile = useProfileStore(s => {
     if (!cacheKey) return undefined;
     return s.profiles[cacheKey] ?? (user?.id ? s.profiles[String(user.id)] : undefined);
@@ -26,9 +23,6 @@ export function useUserProfile(userInput?: { id: string | UserId; encryptedProfi
   useEffect(() => {
     if (!user || !user.id) return;
 
-    // [FIX UI ANONYMOUS 2026-10-05] Tanpa encryptedProfile pun tetap coba
-    // hidrasi (RAM alias → profileCache IndexedDB) — dulu efek langsung return
-    // dan UI terjebak "Anonymous" walau profil sudah ada di cache IDB.
     if (!user.encryptedProfile) {
       let mounted = true;
       hydrateProfileForPlainId(user.id)
@@ -42,14 +36,12 @@ export function useUserProfile(userInput?: { id: string | UserId; encryptedProfi
     let isMounted = true;
 
     const loadProfile = async () => {
-        // 1. Cepat: Cek cache (RAM/IndexedDB) dulu tanpa memicu worker dekripsi
         const quickCache = await getCacheOnly(user.id, user.encryptedProfile!);
         if (isMounted && quickCache) {
           setLocalProfile(quickCache);
-          return; // Jika cocok, tidak perlu lanjut ke dekripsi berat
+          return;
         }
 
-        // 2. Latar Belakang: Dekripsi penuh via worker jika cache tidak ada/lama
         const decrypted = await decryptAndCache(user.id, user.encryptedProfile!);
         if (isMounted) setLocalProfile(decrypted);
     };
@@ -63,7 +55,6 @@ export function useUserProfile(userInput?: { id: string | UserId; encryptedProfi
   if (cachedProfile) return cachedProfile; 
   if (localProfile) return localProfile;   
   
-  // ✅ FIX: Jika objek 'user' sudah membawa nama (misalnya dari SQLite / cache / mapper backend), JANGAN DITOLAK!
   if (user.name && !('isPlaceholder' in user && (user as { isPlaceholder?: boolean }).isPlaceholder)) {
       return { name: user.name, avatarUrl: user.avatarUrl || null, description: user.description || null };
   }

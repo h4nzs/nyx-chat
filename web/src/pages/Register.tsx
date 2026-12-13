@@ -10,7 +10,6 @@ import toast from "react-hot-toast";
 import { api } from "@lib/api";
 import { attestationErrorKey } from "@lib/registerAttestation";
 import { captureAndLog } from '@utils/feedback';
-// [2026-10-27] Verifikasi WebAuthn bisa ditolak server dengan 4xx berkode.
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 import { FiShield, FiSkipForward, FiCpu, FiZap } from "react-icons/fi";
 
@@ -18,10 +17,6 @@ import SEO from '../components/SEO';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import { Spinner } from "@components/Spinner";
 import { getFullDeviceIdentity } from "../utils/fingerprint";
-
-// 🚨 PERHATIAN: 
-// Import '@lib/crypto-worker-proxy', '@lib/keychainDb', dan '@simplewebauthn/browser' 
-// SENGAJA DIHAPUS DARI SINI UNTUK MENCEGAH RENDER-BLOCKING 5 DETIK!
 
 export default function Register() {
   const { t } = useTranslation(['auth', 'common']);
@@ -39,7 +34,6 @@ export default function Register() {
     user: s.user 
   })));
 
-  // ✅ DYNAMIC IMPORT: Cek dukungan biometrik secara asinkron di latar belakang
   useEffect(() => {
     import('@simplewebauthn/browser')
       .then(({ platformAuthenticatorIsAvailable }) => {
@@ -57,7 +51,6 @@ export default function Register() {
     }
   }, [user, navigate]);
 
-  // ✅ FIX: Use testing sitekey on localhost to prevent origin mismatch errors
   const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY || 
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
       ? '1x00000000000000000000AA' 
@@ -68,10 +61,8 @@ export default function Register() {
     const toastId = toast.loading(t('auth:messages.mining_connecting', 'Establishing trust sequence...'));
     
     try {
-      // 0. Get Identity
       const { fingerprint, installationId } = await getFullDeviceIdentity();
 
-      // 1. Get Challenge with Fingerprint Headers
       const { salt, difficulty } = await api<{ salt: string, difficulty: number }>('/api/auth/pow/challenge', {
         headers: {
             'X-Nyx-Fingerprint': fingerprint,
@@ -120,7 +111,6 @@ export default function Register() {
     const { name, d: username, b: password } = data;
     setError("");
 
-    // --- Validation Logic ---
     if (!name) { throw new Error(t('auth:validation.name_required')); }
     if (name.length > 80) { throw new Error(t('auth:validation.name_length')); }
     if (!username || username.length < 3) { throw new Error(t('auth:validation.username_required')); }
@@ -128,12 +118,10 @@ export default function Register() {
     if (!usernameRegex.test(username)) { throw new Error(t('auth:validation.username_format')); }
     if (!password) { throw new Error(t('auth:validation.password_required')); }
     if (password.length < 8) { throw new Error(t('auth:validation.password_length')); }
-    // --- End Validation ---
 
     try {
       sessionStorage.setItem('nyx_registration_in_progress', 'true');
       
-      // ✅ DYNAMIC IMPORT: Unduh mesin Kripto (libsodium) HANYA SAAT tombol daftar diklik!
       const { hashUsername, generateProfileKey, encryptProfile } = await import("@lib/crypto-worker-proxy");
       const { saveProfileKey } = await import("@lib/keychainDb");
 
@@ -152,18 +140,13 @@ export default function Register() {
       await saveProfileKey(result.userId, profileKeyB64);
       setRecoveryPhrase(result.phrase);
 
-      // Mark that user just registered to prevent SystemInitModal from showing
       sessionStorage.setItem('nyx_just_registered', 'true');
 
-      // Move to Biometric step instead of Recovery directly
       setStep('biometric');
       toast.success(t('auth:status.identity_initialized'));
       
     } catch (err: unknown) {
       sessionStorage.removeItem('nyx_registration_in_progress');
-      // Kegagalan attestation datang sebagai kode (`ATTESTATION_*`) atau
-      // `NotAllowedError` mentah dari WebAuthn. Tampilkan kalimat yang bisa
-      // ditindaklanjuti, bukan kode/teks DOMException di bawah form.
       const rawMessage = err instanceof Error ? err.message : '';
       const isAttestationFailure =
         rawMessage.startsWith('ATTESTATION_') ||
@@ -179,16 +162,12 @@ export default function Register() {
   const handleBiometricRegister = async () => {
     setIsVerifyingBio(true);
     try {
-      // ✅ DYNAMIC IMPORT: Unduh logika WebAuthn HANYA SAAT user setuju memakai sidik jari!
       const { startRegistration } = await import('@simplewebauthn/browser');
 
-      // 1. Get Options
       const options = await api<unknown>("/api/auth/webauthn/register/options");
       
-      // 2. Browser Prompt
       const attResp = await startRegistration(options as Parameters<typeof startRegistration>[0]);
       
-      // 3. Verify on Server
       const verificationResp = await api<{ verified: boolean }>("/api/auth/webauthn/register/verify", {
         method: "POST",
         body: JSON.stringify(attResp),
@@ -219,7 +198,6 @@ export default function Register() {
 
   const handleSkipBiometric = () => {
     toast(t('auth:messages.verify_later'));
-    // Clear the just-registered flag so SystemInitModal can show on next login
     sessionStorage.removeItem('nyx_just_registered');
     setStep('recovery');
   };
@@ -233,18 +211,15 @@ export default function Register() {
     return () => { if (timerId) clearTimeout(timerId); };
   }, [step, recoveryPhrase, navigate, t]);
 
-  // STEP 3: RECOVERY PHRASE
   if (step === 'recovery') {
     if (!recoveryPhrase) return null;
     return <RecoveryPhraseModal phrase={recoveryPhrase} onClose={() => {
-      // Clear the just-registered flag when user completes registration flow
       sessionStorage.removeItem('nyx_just_registered');
       sessionStorage.removeItem('nyx_registration_in_progress');
       navigate('/chat');
     }} />
   }
 
-  // STEP 2: TRUST VERIFICATION
   if (step === 'biometric') {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-bg-main p-4 relative">
@@ -260,7 +235,6 @@ export default function Register() {
           </p>
 
           <div className="space-y-4">
-            {/* Option 1: Biometric (Conditional) */}
             {isBiometricsSupported && (
               <button
                 onClick={handleBiometricRegister}
@@ -277,7 +251,6 @@ export default function Register() {
               </button>
             )}
 
-            {/* Option 2: Proof of Work */}
             <button
               onClick={handleProofOfWork}
               disabled={miningStatus !== 'idle' || isVerifyingBio}
@@ -295,7 +268,6 @@ export default function Register() {
               </div>
             </button>
             
-            {/* Skip Button */}
             <button
               onClick={handleSkipBiometric}
               disabled={miningStatus !== 'idle' || isVerifyingBio}
@@ -309,12 +281,10 @@ export default function Register() {
     );
   }
 
-  // STEP 1: REGISTER FORM
   return (
     <div className="min-h-dvh flex flex-col md:flex-row bg-bg-main relative">
       <LanguageSwitcher />
       <SEO title={t('auth:seo.register_title')} description={t('auth:seo.register_desc')} canonicalUrl="/register" />
-      {/* Left Panel - Concrete Security Panel */}
       <div className="w-full md:w-2/5 bg-bg-surface p-8 flex flex-col justify-center shadow-2xl z-10">
         <div className="max-w-md w-full mx-auto">
           <div className="flex items-center justify-center mb-8">
@@ -325,14 +295,12 @@ export default function Register() {
           </div>
 
           <div className="mb-8">
-            {/* [docs/41 §8] Sama seperti Login: aksen di atas surface gagal WCAG AA. */}
             <h2 className="text-2xl font-bold text-text-primary mb-2">{t('auth:titles.anonymous_reg')}</h2>
             <p className="text-text-secondary">{t('auth:subtitles.register_desc')}</p>
           </div>
 
           {error && <div className="text-red-500 text-center mb-4 text-sm">{error}</div>}
 
-          {/* Modified AuthForm for Username Only */}
           <AuthForm
             onSubmit={handleRegister}
             button={!TURNSTILE_SITE_KEY ? 'Configuration Error' : (!turnstileToken ? t('auth:status.verifying_security', 'Checking Security...') : t('auth:buttons.register'))}
@@ -340,7 +308,6 @@ export default function Register() {
             disabled={!TURNSTILE_SITE_KEY || !turnstileToken}
           />
 
-          {/* Turnstile Widget */}
           <div className="mt-4 flex justify-center">
             {TURNSTILE_SITE_KEY ? (
               <Turnstile
@@ -365,9 +332,7 @@ export default function Register() {
         </div>
       </div>
 
-      {/* Right Panel - Dynamic Visualization */}
       <div className="w-full md:w-3/5 bg-gradient-to-br from-stone-900 to-black relative overflow-hidden flex items-center justify-center p-8">
-         {/* ... Visualization code ... */}
          <div className="relative z-10 text-center max-w-lg">
             <h2 className="text-3xl font-black text-white mb-4 tracking-tighter">{t('auth:marketing.pure_anonymity')}</h2>
             <p className="text-stone-400 mb-6">{t('auth:marketing.anonymity_desc')}</p>

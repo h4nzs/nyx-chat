@@ -41,11 +41,6 @@ export default function CreateBurnerModal({ onClose }: Props) {
 
   const handleCopy = async () => {
     if (!link) return;
-    // [FIX 2026-10-22] Percakapan burner TIDAK boleh bergantung pada izin
-    // clipboard. Dulu penambahan baris sidebar ada di dalam try yang sama
-    // dengan writeText(); di browser/headless yang menolak clipboard, host
-    // tidak pernah punya conversation sehingga pesan guest tak pernah tampil.
-    // Link tetap bisa disalin manual dari modal, jadi daftarkan room lebih dulu.
     const hashPart = link.split('#')[1];
     const [roomId] = hashPart ? hashPart.split(':') : [];
     if (roomId) {

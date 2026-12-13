@@ -1,20 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-C fase 5 / docs/31 §31.6d] Runner harness benchmark backup.
- *
- * Selalu menjalankan benchmark kecil (200 pesan) sebagai uji integritas +
- * kewarasan harness. Benchmark 10k pesan hanya jalan bila `NYX_BENCH=1`, supaya
- * suite normal tetap cepat:
- *
- *   NYX_BENCH=1 pnpm --filter nyx-web run bench:backup
- *
- * Angka (waktu + puncak heap/rss) dicetak apa adanya; ambang gate ada di
- * `BACKUP_BENCH_BUDGET`. I/O IndexedDB tidak diukur di sini — lihat
- * `docs/31` §31.6d.
- */
 import { beforeAll, describe, expect, it } from 'vitest';
 import sodium from 'libsodium-wrappers';
 
@@ -43,7 +29,6 @@ describe('backupBench: fixture', () => {
     expect(a.messageKeys!).toHaveLength(5);
     expect(a.contacts!).toHaveLength(5);
     expect(a.conversations!).toHaveLength(20);
-    // Nilai biner tetap typed array (bukan objek berkunci angka).
     const firstKey = a.messageKeys![0] as { key: Uint8Array };
     expect(ArrayBuffer.isView(firstKey.key)).toBe(true);
     expect(firstKey.key).toHaveLength(32);
@@ -77,16 +62,13 @@ describe('backupBench: export/import', () => {
       chunkBytes: 64 * 1024,
     });
 
-    // Selalu cetak supaya angka terlihat di output CI/lokal.
     console.log('\n' + formatBackupBenchmark(result));
 
-    // Integritas dulu: benchmark cepat tapi kehilangan data tidak bermakna.
     expect(result.integrity.matches).toBe(true);
     expect(result.integrity.restoredRecords).toBe(result.totalRecords);
     expect(result.archiveBytes).toBeGreaterThan(0);
     expect(result.frameCount).toBeGreaterThan(0);
 
-    // Gate (longgar; mesin CI/VPS bisa berbeda — angka sebenarnya di atas).
     expect(result.export.ms).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.exportMs);
     expect(result.restore.ms).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.restoreMs);
     expect(result.archiveBytes).toBeLessThanOrEqual(BACKUP_BENCH_BUDGET.archiveBytes);

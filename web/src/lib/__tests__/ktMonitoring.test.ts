@@ -1,21 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/34 §34.6 poin 2] State monitoring KT: penyimpanan ter-seal + satu
- * langkah monitor.
- *
- * Yang dikunci di sini:
- *   1. State bukti disimpan **ter-seal** (`ENC1:`), bukan plaintext — tree head
- *      mengungkap kontak mana yang dimonitor.
- *   2. Field yang tidak dikirim tidak menghapus nilai lama (search dan monitor
- *      menulis bagian yang berbeda).
- *   3. `buildMonitorRequest` dipanggil dengan state yang benar-benar tersimpan
- *      (bukan state karangan), sehingga `MonitorRequest` yang keluar valid.
- *   4. **Fail-closed**: bukti yang tidak bisa diverifikasi tidak boleh mengubah
- *      state tersimpan.
- */
 import { existsSync, readFileSync } from 'node:fs';
 import { KT_MONITORING_PREFIX } from '../storage/ktKv';
 import { resolve } from 'node:path';
@@ -78,9 +63,6 @@ const {
 const { instantiateKeyTransparencyVerifier } = await import('../keyTransparencyV2');
 type KtConfig = import('../keyTransparencyV2').KtConfig;
 
-// Sejak log KT v1 dipensiunkan (`docs/38`), fixture jalur produksi memakai
-// modul v2 (ML-DSA-65). Bukti search ganda di sini dipakai untuk membangun
-// state nyata; kegagalan verifikasi monitor tetap diuji dengan respons sampah.
 const WASM_PATH = resolve(process.cwd(), '../packages/keytrans-wasm-v2/dist/keytrans-v2.wasm');
 const FIXTURE_DIR = resolve(process.cwd(), '../packages/keytrans-wasm-v2/testdata');
 const SEARCH_FIXTURE_PATH = resolve(FIXTURE_DIR, 'search-first.bin');
@@ -145,13 +127,10 @@ describe('penyimpanan state KT', () => {
     const rowId = await ktSearchKeyRowId(searchKey);
     const stored = storedRow(rowId)!;
     expect(stored).toBeDefined();
-    // Nilai bukti TIDAK plaintext — hanya envelope ENC1:
     expect(stored.treeHead!.startsWith('ENC1:')).toBe(true);
     expect(stored.monitoringData!.startsWith('ENC1:')).toBe(true);
     expect(stored.keyVersion!.startsWith('ENC1:')).toBe(true);
     expect(stored.updatedAt.startsWith('ENC1:')).toBe(true);
-    // [audit N7-02] PK adalah HMAC, bukan search key mentah; search key asli
-    // hanya ada di dalam nilai ter-seal.
     expect(stored.searchKeyHex).toBe(rowId);
     expect(stored.searchKeyHex).not.toBe(ktSearchKeyHex(searchKey));
     expect(stored.searchKey!.startsWith('ENC1:')).toBe(true);
@@ -189,7 +168,6 @@ describe('penyimpanan state KT', () => {
     const searchKey = hexToBytes('bb'.repeat(32));
     await saveKtState({ searchKey, treeHead: new Uint8Array([7]), monitoringData: new Uint8Array([6]), keyVersion: 2 });
 
-    // Monitor hanya menulis monitoring data + tree head (tanpa distinguished).
     await saveKtState({ searchKey, monitoringData: new Uint8Array([6, 5]) });
 
     const [loaded] = await loadKtStates();
@@ -210,7 +188,6 @@ describe('planKtMonitor', () => {
     expect(planKtMonitor([])).toBeNull();
     expect(planKtMonitor([{ searchKey: new Uint8Array(32) }])).toBeNull();
 
-    // Ada monitoring data tapi anchor distinguished belum ada → belum bisa monitor.
     expect(
       planKtMonitor([{ searchKey: new Uint8Array(32), monitoringData: new Uint8Array([1]) }])
     ).toBeNull();
@@ -237,9 +214,6 @@ describe('runKtMonitorOnce', () => {
   it.skipIf(!HAS_FIXTURES)(
     'merakit MonitorRequest dari state tersimpan dan fail-closed saat bukti tidak sah',
     async () => {
-      // 1. State nyata: verifikasi bukti search v2 (fixture jalur produksi).
-      //    Anchor distinguished memakai tree head yang sama — yang diuji di sini
-      //    adalah fail-closed saat bukti monitor ditolak, bukan konsistensi anchor.
       const [searchHead, searchCondensed] = splitFrames(new Uint8Array(readFileSync(SEARCH_FIXTURE_PATH)));
       const search = verifier.verifySearch({
         config,
@@ -257,7 +231,6 @@ describe('runKtMonitorOnce', () => {
         keyVersion: 1,
       });
 
-      // 2. Bukti tidak sah → verifikasi gagal dan state TIDAK berubah.
       const fixtureRowId = await ktSearchKeyRowId(hexToBytes(fixture.searchKey));
       const before = storedRow(fixtureRowId)!;
       const captured: Uint8Array[] = [];
@@ -276,16 +249,11 @@ describe('runKtMonitorOnce', () => {
 
       expect(captured).toHaveLength(1);
       expect(captured[0]!.length).toBeGreaterThan(0);
-      // Fail-closed: baris tersimpan identik dengan sebelumnya.
       expect(storedRow(fixtureRowId)).toEqual(before);
     }
   );
 });
 
-/**
- * Penjadwal loop. Timer disuntik (bukan `vi.useFakeTimers`) supaya urutan
- * "langkah selesai dulu, baru dijadwalkan ulang" bisa diperiksa langsung.
- */
 describe('startKtMonitorLoop', () => {
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -311,7 +279,6 @@ describe('startKtMonitorLoop', () => {
     timers[0]!.fn();
     await flush();
     expect(run).toHaveBeenCalledTimes(1);
-    // Langkah berikutnya dijadwalkan dengan interval penuh setelah selesai.
     expect(timers).toHaveLength(2);
     expect(timers[1]!.ms).toBe(100);
 
@@ -347,7 +314,7 @@ describe('startKtMonitorLoop', () => {
     await flush();
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onChanged).not.toHaveBeenCalled();
-    expect(timers.length).toBe(2); // tetap dijadwalkan ulang
+    expect(timers.length).toBe(2);
 
     timers[1]!.fn();
     await flush();
@@ -381,8 +348,6 @@ describe('startKtMonitorLoop', () => {
     await flush();
     expect(run).toHaveBeenCalledTimes(1);
 
-    // Langkah belum selesai → belum ada timer berikutnya (jadi tidak mungkin
-    // ada dua langkah paralel yang menulis state yang sama).
     expect(timers).toHaveLength(1);
 
     release!();
@@ -394,18 +359,7 @@ describe('startKtMonitorLoop', () => {
   });
 });
 
-/**
- * Jembatan ke jaringan (`monitorKeyTransparency`): memastikan ia benar-benar
- * memakai state tersimpan + config yang diberikan, dan **tidak** memanggil
- * layanan KT saat belum ada yang dimonitor.
- */
 describe('monitorKeyTransparency', () => {
-  // [flake 2026-11-02] Import dinamis `../ktBundleProof` memuat seluruh graf
-  // modul KT (WASM, ktGossip/SQLite, api) — 4,5–5 dtk di mesin lambat atau saat
-  // suite paralel. Itu biaya pemuatan modul, bukan perilaku yang diuji, dan
-  // batas bawaan 5 dtk membuat tes ini gagal acak. Waktu dinaikkan TANPA
-  // melonggarkan satu asersi pun; import tetap dinamis supaya mesin tanpa
-  // fixture tidak membayar pemuatan ini sama sekali.
   it.skipIf(!HAS_FIXTURES)(
     'tanpa state siap → tidak memanggil jaringan',
     async () => {
@@ -413,9 +367,6 @@ describe('monitorKeyTransparency', () => {
     resetKtBundleProofCaches();
 
     const fetchMonitor = vi.fn(async () => new Uint8Array([1]));
-    // [audit N10-01] Tanpa state, config tidak boleh dibaca sama sekali: akun
-    // yang belum terhidrasi membuat pin `unknown-account` (fail-closed N9-02),
-    // dan dulu throw itu terjadi sebelum jalur cepat ini sempat tercapai.
     const fetchConfig = vi.fn(async () => ({
       abiVersion: 2,
       mode: config.mode,
@@ -427,8 +378,6 @@ describe('monitorKeyTransparency', () => {
       verifier,
       fetchConfig,
       fetchMonitor,
-      // [docs/30 §30.5 tahap C] Jangkar gossip disegarkan di akhir langkah monitor;
-      // disuntik supaya test ini tetap tanpa jaringan.
       fetchHead: async () => ({ root: 'aa'.repeat(32), treeSize: 1 }),
       states: [],
     });

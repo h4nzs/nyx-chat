@@ -1,13 +1,3 @@
-/**
- * [docs/30 WS-F] Test perilaku vault setelah kolom pengurutan (`createdAt`)
- * di-seal dan range-scan pindah ke indeks bucket.
- *
- * Konvensi repo: crypto di-stub (tidak butuh Postgres/Redis/IndexedDB).
- * Tabel palsu di bawah meniru `where('[conversationId+orderBucketMs]').equals([conv, bucket])`
- * dari skema lama, jadi yang diverifikasi di sini adalah **logika pembaca**
- * (loop bucket mundur, pemangkasan presisi, kursor, perbaikan baris lama) —
- * bukan semantik indeks IndexedDB yang sesungguhnya (butuh browser).
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const MIN = 60 * 1000;
@@ -24,8 +14,6 @@ type Row = {
   expiresAt?: string | number | null;
   autoDelete?: boolean | string;
   seq?: number | string;
-  // [docs/30 WS-F langkah 3] kolom struktur yang di-seal di tempat: baris baru
-  // berbentuk envelope `ENC1:`, baris lama masih boolean/string plaintext.
   senderId?: string;
   senderName?: string;
   senderUsername?: string;
@@ -40,16 +28,9 @@ type Row = {
 const messageRows = new Map<string, Row>();
 
 const conversationRows = new Map<string, Record<string, unknown>>();
-// [docs/30 WS-F §30.10] Penjaga: baris kontak lama di Dexie tidak lagi dibaca
-// atau ditulis kode produksi (tidak ada `db` sama sekali), jadi migrasi tidak
-// boleh menyentuhnya.
 const contactRows = new Map<string, Record<string, unknown>>();
 const profileRows = new Map<string, Record<string, unknown>>();
 
-// Vault crypto di-stub: isi konten juga, supaya round-trip tulis→baca kolom
-// struktur (langkah 3) bisa diuji tanpa masterSeed/crypto worker.
-// [docs/43 §43.11.6 B3] conversations/profileCache dibaca lewat appStorage;
-// peta di atas adalah backend palsunya.
 vi.mock('@lib/storage/appStorage', () => ({
   getAppRow: async (table: string, id: string) =>
     (table === 'conversations' ? conversationRows : profileRows).get(id),
@@ -82,7 +63,6 @@ vi.mock('@lib/sodiumInitializer', () => ({
     base64_variants: { URLSAFE_NO_PADDING: 1 },
   })),
 }));
-// [PQ-only 2026-12-04] Kunci vault diturunkan dari keypair X-Wing perangkat.
 vi.mock('@store/auth', () => {
   const privateKey = new Uint8Array(32);
   return {
@@ -103,7 +83,6 @@ vi.mock('@lib/crypto-worker-proxy', () => ({
   ),
 }));
 
-// Lapis at-rest di-stub: envelope `ENC1:` + angka (mirror bentuk nyata).
 vi.mock('../localAtRest', () => ({
   AT_REST_PREFIX: 'ENC1:',
   sealLocalNumber: vi.fn(async (value: number | null | undefined) =>
@@ -119,7 +98,6 @@ vi.mock('../localAtRest', () => ({
     const parsed = Number(payload);
     return Number.isFinite(parsed) ? parsed : null;
   }),
-  // [docs/30 WS-F langkah 3] kodek kolom struktur (teks & flag).
   sealLocalText: vi.fn(async (value: string | null | undefined) =>
     typeof value === 'string' && value.length > 0
       ? 'ENC1:' + Buffer.from(value, 'utf8').toString('base64')
@@ -127,7 +105,7 @@ vi.mock('../localAtRest', () => ({
   ),
   openLocalText: vi.fn(async (raw: unknown) => {
     if (typeof raw !== 'string' || raw.length === 0) return null;
-    if (!raw.startsWith('ENC1:')) return raw; // baris lama plaintext
+    if (!raw.startsWith('ENC1:')) return raw;
     const payload = Buffer.from(raw.slice(5), 'base64').toString('utf8');
     return payload.length > 0 ? payload : null;
   }),
@@ -187,7 +165,6 @@ vi.mock('../localAtRest', () => ({
 const { shadowVault } = await import('../shadowVaultDb');
 const { sealOrderFields } = await import('../localOrderKey');
 
-/** Baris baru (bentuk v9): bucket + presisi ter-seal, plaintext dikosongkan. */
 async function sealedRow(id: string, conversationId: string, ms: number, extra: Partial<Row> = {}): Promise<Row> {
   const fields = await sealOrderFields(ms);
   return { id, conversationId, content: null, createdAt: null, ...fields, ...extra };
@@ -200,7 +177,6 @@ beforeEach(() => {
 
 describe('shadowVault.normalizeOrderIndex', () => {
   it('memperbaiki baris lama hasil restore: bucket diisi, presisi di-seal, plaintext dilepas', async () => {
-    // Baris dari arsip klien pra-v9: createdAt plaintext, tanpa bucket.
     messageRows.set('old1', {
       id: 'old1',
       conversationId: 'conv_1',
@@ -216,7 +192,6 @@ describe('shadowVault.normalizeOrderIndex', () => {
     expect(row.createdAtSealed).toMatch(/^ENC1:/);
     expect(row.createdAt).toBeNull();
 
-    // Idempoten: jalan kedua tidak menyentuh apa pun.
     await expect(shadowVault.normalizeOrderIndex()).resolves.toBe(0);
   });
 
@@ -264,7 +239,6 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(typeof raw.isDeletedLocal).toBe('string');
     expect(raw.isDeletedLocal).not.toBe(true);
 
-    // …dan tetap terbaca benar setelah dibuka.
     const page = await shadowVault.getMessagesByConversation('c1', 10);
     expect(page[0]!.senderId).toBe('u_sender');
     expect(page[0]!.isDeletedLocal).toBe(true);
@@ -305,19 +279,13 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
 
     const page = await shadowVault.getMessagesByConversation('c1', 10);
     expect(page.map((m) => m.id)).toEqual(['alive']);
-    // Ter-seal sebagai ms, dibuka kembali jadi ISO yang sama.
     expect(page[0]!.expiresAt).toBe(aliveExpiry);
 
-    // Tulis ulang tanpa membawa expiresAt → nilai lama TIDAK boleh hilang
-    // (envelope tidak boleh diurai dengan `Date.parse`).
     await shadowVault.upsertMessages([liveTombstone('alive', { autoDelete: true }) as never]);
     const reread = await shadowVault.getMessagesByConversation('c1', 10);
     expect(reread.find((m) => m.id === 'alive')?.expiresAt).toBeDefined();
   });
 
-  // [BUGFIX 2026-10-30] Regresi: riwayat percakapan biasa lenyap sehari setelah
-  // dibaca karena deadline retensi server (14 hari, dipersempit ke +24 jam saat
-  // READ) diperlakukan sebagai expiry UI.
   it('pesan biasa ber-expiresAt lewat (deadline server) TIDAK disaring dan TIDAK dihapus', async () => {
     const past = new Date(Date.now() - 3 * 24 * 60 * MIN).toISOString();
     await shadowVault.upsertMessages([
@@ -328,7 +296,6 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     const page = await shadowVault.getMessagesByConversation('c1', 10);
     expect(page.map((m) => m.id).sort()).toEqual(['normal-baru', 'normal-lama']);
 
-    // …dan pembersih latar (queueMicrotask) tidak membuang barisnya.
     await new Promise((r) => setTimeout(r, 0));
     expect(messageRows.has('normal-lama')).toBe(true);
   });
@@ -355,10 +322,6 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
       seq: 7,
     });
     conversationRows.set('c1', { id: 'c1', isGroup: true, participants: 'VAULT:W10=' });
-    // [docs/43 §43.11.6 B3] Baris kontak lama di Dexie sudah tidak dibaca kode
-    // produksi mana pun (kontak hidup di KvStore SQLite dan `saveContactRecord`
-    // menyegel `updatedAt` saat menulis). Baris ini dipakai sebagai penjaga:
-    // migrasi TIDAK boleh menulis Dexie lagi.
     contactRows.set('peer1', { userId: 'peer1', data: 'VAULT:W10=', updatedAt: 1_700_000_000_000 });
 
     await expect(shadowVault.migrateAtRestSealing()).resolves.toBe(2);
@@ -374,13 +337,10 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(raw.orderBucketMs).toBe(B0);
     expect(raw.createdAt).toBeNull();
     expect(sealed(conversationRows.get('c1')!.isGroup)).toBe(true);
-    // Kontak tidak dimigrasikan lagi: baris Dexie dibiarkan apa adanya.
     expect(contactRows.get('peer1')!.updatedAt).toBe(1_700_000_000_000);
 
-    // Idempoten: jalan kedua tidak menyentuh apa pun.
     await expect(shadowVault.migrateAtRestSealing()).resolves.toBe(0);
 
-    // …dan nilainya tetap terbaca benar setelah dibuka.
     const page = await shadowVault.getMessagesByConversation('c1', 10);
     expect(page[0]!.senderId).toBe('u_legacy');
     expect(page[0]!.isDeletedLocal).toBe(true);
@@ -420,9 +380,6 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     });
 
     try {
-      // Bucket indeks TETAP diisi (murni aritmetika waktu, tanpa kunci) supaya
-      // barisnya tetap bisa ditemukan; yang tidak boleh terjadi adalah menghapus
-      // plaintext tanpa berhasil membuat envelope.
       await expect(shadowVault.migrateAtRestSealing()).resolves.toBe(1);
     } finally {
       mocks.text.mockImplementation(original.text!);
@@ -436,7 +393,6 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(raw.senderId).toBe('u_plain');
     expect(raw.isDeletedLocal).toBe(true);
     expect(raw.seq).toBe(9);
-    // Barisnya tetap terbaca di query (bucket terisi).
     const page = await shadowVault.getMessagesByConversation('c1', 10);
     expect(page.map((m) => m.id)).toEqual(['locked1']);
     expect(page[0]!.createdAt).toBe(createdAt);
@@ -447,14 +403,9 @@ describe('[langkah 3] kolom struktur di-seal di tempat', () => {
     expect(typeof conversationRows.get('c1')!.isGroup).toBe('string');
     expect(String(conversationRows.get('c1')!.isGroup).startsWith('ENC1:')).toBe(true);
 
-    // Catatan: stub `@lib/crypto-worker-proxy` di berkas ini tidak aman untuk
-    // dekripsi KONKUREN (dynamic `import()` modul yang di-mock bisa menggantung
-    // di lingkungan test), jadi tiap pembacaan dijalankan satu per satu —
-    // `getAllConversations` produksi tetap memakai `Promise.all` yang sama.
     const sealed = await shadowVault.getAllConversations();
     expect(sealed.find((c) => c.id === 'c1')!.isGroup).toBe(true);
 
-    // Baris lama dari klien pra-v10 (boolean plaintext) harus tetap terbaca.
     conversationRows.clear();
     conversationRows.set('c2', { id: 'c2', isGroup: false, participants: 'VAULT:W10=' });
     const legacy = await shadowVault.getAllConversations();
@@ -483,8 +434,6 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
   });
 
   it('kursor `beforeDate` inklusif dan tidak melewatkan baris di bucket batas', async () => {
-    // Semua dalam SATU bucket — kasus yang dulu berisiko terlewat kalau
-    // kandidat dipotong `limit` di level indeks.
     for (const [i, off] of [0, 1, 2, 3].entries()) {
       const row = await sealedRow(`m${i}`, 'conv_1', B0 + off * MIN);
       messageRows.set(row.id, row);
@@ -492,7 +441,6 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
 
     const cursor = new Date(B0 + 2 * MIN).toISOString();
     const page = await shadowVault.getMessagesByConversation('conv_1', 2, cursor);
-    // Dua yang terbaru dan ≤ kursor; kursor sendiri ikut (inklusif).
     expect(page.map((m) => m.id)).toEqual(['m1', 'm2']);
 
     const olderPage = await shadowVault.getMessagesByConversation('conv_1', 5, new Date(B0 + MIN).toISOString());
@@ -544,13 +492,6 @@ describe('shadowVault.getMessagesByConversation (indeks bucket)', () => {
   });
 });
 
-/**
- * [AUDIT 2026-10-30] Aturan `autoDelete` harus berlaku SAMA di semua jenis
- * percakapan dan semua jenis isi. Grup memakai TTL server 14 hari (bukan grace
- * 24 jam 1:1), jadi tanpa aturan ini riwayat grup juga lenyap setelah dua
- * minggu; lampiran ikut hilang bersama barisnya karena `fileMeta` hidup di
- * baris yang sama.
- */
 describe('aturan expiry: grup & lampiran (AUDIT 2026-10-30)', () => {
   const past = () => new Date(Date.now() - 3 * 24 * 60 * MIN).toISOString();
   const sealedText = (text: string) => 'VAULT:' + Buffer.from(text, 'utf8').toString('base64');
@@ -577,7 +518,6 @@ describe('aturan expiry: grup & lampiran (AUDIT 2026-10-30)', () => {
     expect(page.map((m) => m.id)).toEqual(['grp-biasa']);
     expect(page[0]!.content).toBe('halo grup');
 
-    // Pembersih latar tidak boleh menghapus baris pesan grup biasa.
     await new Promise((r) => setTimeout(r, 0));
     expect(messageRows.has('grp-biasa')).toBe(true);
     expect(messageRows.has('grp-timer')).toBe(false);
@@ -606,7 +546,6 @@ describe('aturan expiry: grup & lampiran (AUDIT 2026-10-30)', () => {
     expect(page[0]!.fileName).toBe('dokumen.pdf');
     expect(page[0]!.fileKey).toBe('k'.repeat(43));
 
-    // Arsip riwayat (perangkat hasil link) memakai predikat yang sama.
     const exported = await shadowVault.getMessagesForExport();
     expect(exported.map((m) => m.id)).toEqual(['file-lama']);
   });

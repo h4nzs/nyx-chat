@@ -22,9 +22,6 @@ import clsx from 'clsx';
 import { useSettingsStore } from '@store/settings';
 import { estimateDailyCoverBytes } from '@lib/coverTraffic';
 
-// [docs/35 Fase 3] Cover traffic 1:1 opt-in. State client-local seperti versi
-// grup: server tidak pernah tahu chat mana yang mengirim umpan. Kartu hanya
-// diberikan untuk DM yang sudah punya riwayat — cover tidak boleh memulai sesi.
 function DirectCoverTrafficCard({
   conversationId,
   hasHistory,
@@ -97,7 +94,6 @@ function DirectCoverTrafficCard({
 }
 
 export default function UserInfoPanel({ userId }: { userId: UserId }) {
-  // Tambahkan namespace 'common' untuk menangkap pesan error global
   const { t } = useTranslation(['modals', 'common']);
   const { activeId, conversations } = useConversationStore(useShallow(s => ({
     activeId: s.activeId,
@@ -289,13 +285,10 @@ export default function UserInfoPanel({ userId }: { userId: UserId }) {
       {showSafetyModal && user && (
         <SafetyNumberModal
           safetyNumber={safetyNumber}
-          // FIXED: removed unnecessary any cast
           userName={profile.name || ''}
           onClose={() => setShowSafetyModal(false)}
           onVerify={() => {
         if (activeId && safetyNumber) {
-          // [docs/29 §7.2] Verifikasi safety number = menerima kunci baru
-          // (membuka hard gate kirim) — peerUserId wajib ikut.
           setVerified(activeId, safetyNumber, String(user.id));
         }
         setShowSafetyModal(false);

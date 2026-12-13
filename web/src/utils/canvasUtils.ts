@@ -23,25 +23,20 @@ export async function getCroppedImg(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('No 2d context');
 
-  // Calculate bounding box of the rotated image
   const safeArea = Math.max(image.width, image.height) * 2;
   canvas.width = safeArea;
   canvas.height = safeArea;
 
-  // Translate canvas context to a central location on image to allow rotating around the center
   ctx.translate(safeArea / 2, safeArea / 2);
   ctx.rotate(getRadianAngle(rotation));
   ctx.translate(-safeArea / 2, -safeArea / 2);
 
-  // Draw rotated image and store data
   ctx.drawImage(image, safeArea / 2 - image.width * 0.5, safeArea / 2 - image.height * 0.5);
   const data = ctx.getImageData(0, 0, safeArea, safeArea);
 
-  // Set canvas width to final desired crop size - this will clear existing context
   canvas.width = pixelCrop.width;
   canvas.height = pixelCrop.height;
 
-  // Paste generated rotate image with correct offsets for crop
   ctx.putImageData(
     data,
     Math.round(0 - safeArea / 2 + image.width * 0.5 - pixelCrop.x),

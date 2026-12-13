@@ -1,22 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [BUGFIX 2026-10-18] Kick ≠ hapus permanen.
- *
- * Server mengirim `conversation:deleted` dengan `reason: 'removed'` saat anggota
- * dikeluarkan. Klien dulu selalu memanggil `deleteConversation()` yang menghapus
- * pesan di ShadowVault + SEMUA group receiver state/arsip; setelah anggota
- * di-add kembali, pesan lama di-fetch ulang tanpa kunci era → "waiting_for_key"
- * (kecuali yang message-key-nya sempat di-cache).
- *
- * Kontrak:
- *  1. `preserveHistory` → pesan + kunci dipertahankan; hanya record percakapan
- *     yang dilepas (`forgetConversation`).
- *  2. Tanpa opsi (hapus lokal / burner) → perilaku lama (hapus pesan + kunci).
- *  3. Percakapan hilang dari state di kedua kasus.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { clearMessagesForConversation, deleteConversation, forgetConversation, deleteConversationMessages } = vi.hoisted(() => ({

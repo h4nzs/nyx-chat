@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.11.6 B2] Keychain bertipe di KeyStore SQLite/OPFS.
- *
- * Yang dikunci di sini: saat `openSqliteKeyStore()` tersedia, lima kelompok
- * kunci hot path memakai KeyStore (bukan Dexie) dan semantik lamanya tetap:
- * sesi terbaru = nama terbesar, arsip ratchet FIFO 3 slot, cap LRU 200 untuk
- * skipped key, dan prefix antar tabel tidak saling menabrak.
- *
- * Tidak ada lagi modul `db`/Dexie: KeyStore in-memory adalah satu-satunya
- * backend, jadi jalur yang diam-diam menyentuh storage lain akan gagal.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { KvStore, KeyStore } from '../storage/types';
@@ -58,7 +46,6 @@ function memoryKv(): KvStore {
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 const text = (value: Uint8Array) => new TextDecoder().decode(value);
-/** Byte dari realm tes (bukan `TextEncoder` jsdom) supaya `instanceof` KeyStore berlaku. */
 const utf8 = (value: string) => Uint8Array.from(new TextEncoder().encode(value));
 
 describe('keychain di KeyStore SQLite', () => {
@@ -83,8 +70,6 @@ describe('keychain di KeyStore SQLite', () => {
     expect(latest?.sessionId).toBe('s2');
     expect(latest?.key).toEqual(bytes(2));
 
-    // Group key untuk percakapan yang sama tidak boleh ikut terhapus: prefix
-    // `sess:` dan `gkey:` memisahkan keduanya di satu KeyStore.
     await storeGroupKey('c1', bytes(7));
     await deleteSessionKeys('c1');
     expect(await getSessionKey('c1', 's1')).toBeNull();
@@ -109,7 +94,6 @@ describe('keychain di KeyStore SQLite', () => {
     const archived = await getArchivedRatchetSessions('r1');
     expect(archived.map(text)).toEqual([text(bytes(3)), text(bytes(2)), text(bytes(1))]);
 
-    // FIFO: state tertua (1) keluar setelah penulisan ke-5.
     await storeRatchetSession('r1', bytes(5));
     expect((await getArchivedRatchetSessions('r1')).map(text)).toEqual([
       text(bytes(4)),

@@ -1,15 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/35 Fase 1.5 / PQ-only 2026-10-23] Choke point sealed box per-device.
- *
- * Hanya v2 (X-Wing murni, magic `NYS2`) yang dipakai. Jalur hybrid v1
- * (DH X25519 + X-Wing) dan `crypto_box_seal` v1 dihapus bersama fallback-nya:
- * tidak ada lagi ciphertext yang boleh dibuat dengan format lama, dan tidak
- * ada parameter kunci klasik yang bisa disalahgunakan pemanggil.
- */
 
 import { isPqSealV2 } from '@nyx/shared';
 import { worker_pq_box_seal_v2, worker_pq_box_seal_v2_open } from './crypto-worker-proxy';

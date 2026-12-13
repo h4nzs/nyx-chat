@@ -23,13 +23,6 @@ interface Pending {
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
-/**
- * [docs/43 §43.11.6 B1] Klien main-thread untuk worker SQLite OPFS.
- *
- * Objek ini belum dipakai aplikasi; B2 yang memindahkan pembaca ke sini.
- * Kunci ditransfer ke worker (buffer pemanggil menjadi detached) dan
- * di-zero-kan di sana setelah `PRAGMA key`.
- */
 export class SqliteWorkerClient implements SqlDriver {
   readonly #worker: Worker;
   readonly #pending = new Map<number, Pending>();

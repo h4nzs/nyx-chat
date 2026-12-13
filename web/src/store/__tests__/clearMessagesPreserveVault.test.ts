@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [BUGFIX 2026-10-18] `clearMessagesForConversation` dengan `preserveVault`.
- *
- * Saat anggota dikeluarkan dari grup, pesan di ShadowVault dan kunci grup per
- * era TIDAK boleh dihapus — kalau tidak, riwayat yang di-fetch ulang setelah
- * anggota di-add kembali tidak bisa didekripsi ("waiting_for_key"). Hapus lokal
- * biasa (tanpa opsi) tetap membersihkan keduanya.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { deleteConversationMessages, deleteConversationKeychain } = vi.hoisted(() => ({

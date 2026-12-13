@@ -1,19 +1,8 @@
-/**
- * Ukuran intrinsik gambar dari URL (blob:, data:, atau http).
- *
- * Dipakai untuk mengisi atribut `width`/`height` pada `<img>` sebelum gambar
- * tampil, sehingga browser sudah menyediakan ruang dengan rasio yang benar dan
- * tidak ada layout shift saat dekripsi/unduhan selesai.
- */
 export interface ImageDimensions {
   width: number;
   height: number;
 }
 
-/**
- * Batas tunggu dekode. Gambar yang menggantung tidak boleh menahan URL/status:
- * pemanggil tetap menampilkan gambar setelah batas ini dengan dimensi null.
- */
 const DEFAULT_TIMEOUT_MS = 3000;
 
 export function readImageDimensions(

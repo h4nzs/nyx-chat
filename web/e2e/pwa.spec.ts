@@ -1,9 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-// [docs/43 §43.10.2] Service worker tidak pernah aktif di dev (`registerServiceWorker`
-// keluar saat `!import.meta.env.PROD`). Spec ini menunggu SW produksi benar-benar
-// mengambil kontrol, lalu mematikan jaringan dan membuktikan shell login masih
-// dilayani dari precache — bukan hanya "file sw.js ada".
 test.describe('PWA produksi', () => {
   test.setTimeout(180000);
 
@@ -20,8 +16,6 @@ test.describe('PWA produksi', () => {
       { timeout: 60000 },
     );
 
-    // Muat ulang sekali supaya dokumen ini dikontrol SW (klien pertama boleh
-    // saja selesai sebelum `clientsClaim` berjalan).
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('form')).toBeVisible({ timeout: 30000 });
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {

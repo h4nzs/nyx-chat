@@ -1,20 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Regresi: preview daftar chat.
- *
- *  • Pesan kontrol (`CALL_INIT`, `GHOST_SYNC`, `PROFILE_SYNC`, `COVER`,
- *    `GROUP_KEY`, `UNSEND`, `reaction_remove`, `SYSTEM_KEY_REQUEST`,
- *    `STORY_KEY`) tidak pernah boleh menjadi preview — dulu sebagian di
- *    antaranya jatuh ke cabang "teks biasa" sehingga payload JSON mentah
- *    tampil di daftar chat, dan sebagian lain menghasilkan preview kosong →
- *    UI menampilkan "No messages yet" untuk percakapan yang punya riwayat.
- *  • Pesan "silent" yang memang membawa teks TETAP terlihat (bubble volume-x).
- *  • `pickPreviewLastMessage` harus tahan terhadap baris kontrol di urutan
- *    teratas (itu sumber preview flaky saat sync).
- */
 import { describe, it, expect } from 'vitest';
 import { isPreviewableMessage, pickPreviewLastMessage, withPreview } from '../messagePreview';
 import type { Message } from '@nyx/shared';
@@ -113,8 +99,6 @@ describe('isPreviewableMessage', () => {
   });
 
   it('view-once tetap layak (UI punya label khusus)', () => {
-    // View-once biasanya membawa konten terenkripsi/placeholder; status
-    // isViewOnce sendiri yang membuat baris itu berarti.
     expect(isPreviewableMessage(msg({ content: null, isViewOnce: true } as Partial<Message>))).toBe(true);
   });
 });

@@ -1,12 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/44 M] The client must never claim persistence it does not have: no ack
- * before the history sync is complete, one request per burst carrying the
- * highest seq, and no advance when the request fails.
- */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -86,8 +79,6 @@ describe('payload ack', () => {
     notePayloadAcked('c1', 12);
     await flushPayloadAcks();
 
-    // The failed 12 was dropped, not recorded, so an older value is still
-    // allowed to go out; nothing is erased on the server for the failure.
     notePayloadAcked('c1', 5);
     await flushPayloadAcks();
 

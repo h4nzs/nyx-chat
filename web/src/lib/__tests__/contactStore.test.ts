@@ -1,17 +1,7 @@
-/**
- * [CONTACT STORE — P1 2026-10-05] Unit test helper normalisasi Participant +
- * serializer/parser bundle backup + CRUD contactStore (merge/seed/restore).
- *
- * Semua dependency eksternal (storage, vault crypto, auth store, api, sodium)
- * di-stub — tidak butuh Postgres/Redis (aturan repo).
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-
-// ─── Stubs (vi.hoisted agar bisa dipakai di factory vi.mock) ──────────────
 
 const { rows, kvStore, authFetchMock } = vi.hoisted(() => {
     const rows = new Map<string, { userId: string; data: string; updatedAt: number | string }>();
-    // KvStore SQLite palsu dengan prefix `contacts:` seperti produksi.
     const kvStore = {
         get: async (key: string) => rows.get(key),
         put: async (item: { key: string; value: unknown }) => {
@@ -28,7 +18,6 @@ const { rows, kvStore, authFetchMock } = vi.hoisted(() => {
             for (const key of rows.keys()) if (key.startsWith(prefix)) rows.delete(key);
         },
     };
-    // Tidak diberi tipe ketat — implementasi berbeda per test (sukses/restore/korup).
     return { rows, kvStore, authFetchMock: vi.fn() };
 });
 
@@ -39,7 +28,6 @@ vi.mock('../storage/sqliteMessages', () => ({
 const CONTACTS_PREFIX = 'contacts:';
 const storedContact = (userId: string) => rows.get(`${CONTACTS_PREFIX}${userId}`);
 
-// Vault crypto stub: prefix ENC1: + base64 (mirror bentuk nyata secara kasar)
 vi.mock('../shadowVaultDb', () => ({
     encryptVaultText: vi.fn(async (text: string) => 'ENC1:' + Buffer.from(text, 'utf8').toString('base64')),
     decryptVaultText: vi.fn(async (enc: string) =>
@@ -57,13 +45,10 @@ vi.mock('@lib/api', () => ({
     authFetch: (...args: unknown[]) => authFetchMock(...(args as [])),
 }));
 
-// getSodium → null → contactStore jatuh ke hash fallback deterministik
 vi.mock('@lib/sodiumInitializer', () => ({
     getSodium: vi.fn(async () => null),
 }));
 
-// [docs/30 WS-F §30.10] Seal at-rest nyata (prefix `ENC1:` + base64), supaya
-// kolom waktu kontak benar-benar diuji sebagai ter-seal — bukan passthrough.
 vi.mock('@lib/keychainDb', () => ({
     AT_REST_PREFIX: 'ENC1:',
     encryptValueAtRest: vi.fn(async (value: string) => 'ENC1:' + Buffer.from(value, 'utf8').toString('base64')),
@@ -98,8 +83,6 @@ import {
     wipeContactBackup,
 } from '../contactStore';
 
-// ─── getParticipantUserId (shared, pure) ──────────────────────────────────
-
 describe('getParticipantUserId', () => {
     it('prioritas userId > user.id > id (semantik legacy ||)', () => {
         expect(getParticipantUserId({ id: 'a', userId: 'b' })).toBe('b');
@@ -117,8 +100,6 @@ describe('getParticipantUserId', () => {
         expect(getParticipantUserId({ id: undefined, userId: null })).toBe('');
     });
 });
-
-// ─── ContactBundle serializer/parser (shared, pure) ───────────────────────
 
 describe('serializeContactBundle', () => {
     it('dedupe by userId — lastSeenAt terbaru menang; urutan userId deterministik', () => {
@@ -160,7 +141,7 @@ describe('parseContactBundle', () => {
             v: 1,
             contacts: [
                 null,
-                { userId: '' },                       // userId kosong → skip
+                { userId: '' },
                 { userId: 'ok', encryptedProfile: 5, lastSeenAt: 'bukan angka' },
             ],
         }))!;
@@ -172,8 +153,6 @@ describe('parseContactBundle', () => {
     });
 });
 
-// ─── CRUD contactStore (stub vault + KvStore) ─────────────────────────────
-
 beforeEach(() => {
     rows.clear();
     authFetchMock.mockClear();
@@ -182,10 +161,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    // Drain timer yang masih pending SEBELUM fake timers dibuang: notify
-    // kontak ber-debounce 50ms bisa tertinggal di akhir test → `notifyTimer`
-    // (state module) ter-orphan non-null saat useRealTimers → semua
-    // notifyContactsChanged() berikutnya no-op (test subscribe gagal).
     await vi.advanceTimersByTimeAsync(100);
     vi.useRealTimers();
 });
@@ -200,7 +175,7 @@ describe('contactStore CRUD', () => {
         await upsertContact({ userId: 'peer1', conversationId: 'conv1', encryptedProfile: 'ep1' });
         const row = storedContact('peer1')!;
         expect(row).toBeDefined();
-        expect(row.data.startsWith('ENC1:')).toBe(true); // ENCRYPTED, bukan plaintext
+        expect(row.data.startsWith('ENC1:')).toBe(true);
         const rec = await getContact('peer1');
         expect(rec!.conversationId).toBe('conv1');
         expect(rec!.encryptedProfile).toBe('ep1');
@@ -209,7 +184,7 @@ describe('contactStore CRUD', () => {
 
     it('upsert merge non-destruktif: field lama dipertahankan bila baru kosong', async () => {
         await upsertContact({ userId: 'peer1', conversationId: 'conv1', encryptedProfile: 'ep1' });
-        await upsertContact({ userId: 'peer1', conversationId: 'conv1' }); // tanpa profile
+        await upsertContact({ userId: 'peer1', conversationId: 'conv1' });
         const rec = await getContact('peer1');
         expect(rec!.encryptedProfile).toBe('ep1');
     });
@@ -219,14 +194,11 @@ describe('contactStore CRUD', () => {
         const row = storedContact('peer-time')!;
         expect(typeof row.updatedAt).toBe('string');
         expect(String(row.updatedAt).startsWith('ENC1:')).toBe(true);
-        // Nilai presisi tidak boleh bisa dibaca dari dump IndexedDB.
         expect(String(row.updatedAt)).not.toContain(String(Date.now()));
         expect(await openLocalNumber(row.updatedAt)).toBe(Date.now());
     });
 
     it('[docs/30 WS-F] baris lama (updatedAt plaintext) tetap terbaca sebagai fallback waktu kontak', async () => {
-        // Record lama tanpa firstSeenAt/lastSeenAt + baris dengan angka plaintext:
-        // satu-satunya sumber waktu adalah kolom `updatedAt`.
         const legacyAt = 1_700_000_000_000;
         rows.set(`${CONTACTS_PREFIX}peer-legacy`, {
             userId: 'peer-legacy',
@@ -311,8 +283,6 @@ describe('buildPeerParticipantsFromContacts', () => {
     });
 });
 
-// ─── Kontak live dari pesan/conversation 1:1 (BUGFIX 2026-10-09) ──────────
-
  describe('noteDirectMessageContact', () => {
     it('mencatat peer pesan masuk sebagai kontak + memicu notifikasi UI', async () => {
         const listener = vi.fn();
@@ -366,8 +336,6 @@ describe('seedContactsFromConversation', () => {
     });
 });
 
-// ─── Subscribe (UI live-refresh) ──────────────────────────────────
-
 describe('subscribeToContacts', () => {
     it('mutasi memicu listener (debounced per-burst)', async () => {
         const listener = vi.fn();
@@ -375,7 +343,6 @@ describe('subscribeToContacts', () => {
         await upsertContact({ userId: 'peer-sub', conversationId: 'conv-sub' });
         await vi.advanceTimersByTimeAsync(60);
         expect(listener).toHaveBeenCalledTimes(1);
-        // Burst: 3 upsert berurutan → hanya SATU notif
         await Promise.all([
             upsertContact({ userId: 'b1', conversationId: 'c1' }),
             upsertContact({ userId: 'b2', conversationId: 'c1' }),
@@ -386,7 +353,7 @@ describe('subscribeToContacts', () => {
         unsub();
         await upsertContact({ userId: 'b4', conversationId: 'c1' });
         await vi.advanceTimersByTimeAsync(60);
-        expect(listener).toHaveBeenCalledTimes(2); // tidak naik setelah unsub
+        expect(listener).toHaveBeenCalledTimes(2);
     });
 
     it('restore yang menambah kontak memicu listener', async () => {
@@ -410,8 +377,6 @@ describe('subscribeToContacts', () => {
     });
 });
 
-// ─── Backup blob opaque (server) ──────────────────────────────────────────
-
 describe('pushContactBundle / restore', () => {
     it('push mengirim blob terenkripsi + version (hash deterministik)', async () => {
         await upsertContact({ userId: 'peer1', conversationId: 'conv1' });
@@ -425,16 +390,12 @@ describe('pushContactBundle / restore', () => {
         expect(body.encryptedBundle.startsWith('ENC1:')).toBe(true);
         expect(body.version).toBeGreaterThan(0);
 
-        // Push kedua tanpa perubahan → tidak ada HTTP (version-hash guard)
         await pushContactBundle();
         expect(authFetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('version selalu hash 31-bit (aman Zod safe-int + kolom Postgres Int)', async () => {
-        // Regresi: dulu mask 63-bit → version > Number.MAX_SAFE_INTEGER ditolak
-        // Zod server ("Too big: expected int to be <=9007199254740991") dan
-        // versi >2^31-1 akan meledak di kolom Prisma Int (Postgres INTEGER).
-        const MAX_DB_INT = 0x7fffffff; // 2^31-1
+        const MAX_DB_INT = 0x7fffffff;
         for (let i = 0; i < 5; i++) {
             await upsertContact({ userId: `peer-bound-${i}`, conversationId: `conv-bound-${i}`, alias: `n${i}` });
             await flushPush();
@@ -466,7 +427,6 @@ describe('pushContactBundle / restore', () => {
 
         const added = await restoreContactsFromBundle();
         expect(added).toBe(1);
-        // lokal menang — profil server TIDAK menimpa
         expect((await getContact('peer-local'))!.encryptedProfile).toBe('lokal');
         expect((await getContact('peer-remote'))!.encryptedProfile).toBe('remote');
     });
@@ -479,17 +439,11 @@ describe('pushContactBundle / restore', () => {
         const added = await restoreContactsFromBundle();
         expect(added).toBe(0);
         expect(await getContact('peer-keep')).not.toBeNull();
-        // [LINK 2026-10-29] Restore TIDAK menimpa bundle: `null` dari
-        // decryptVaultText juga berarti "vault terkunci", dan menulis daftar
-        // lokal yang belum terbaca bisa menghapus salinan server yang masih baik.
-        // Hanya satu panggilan = GET; tidak ada PUT.
         expect(authFetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('bundle tak terbuka (disegel identitas lain) → restore gagal-open tanpa PUT', async () => {
         authFetchMock.mockImplementation(async () => ({
-            // Tanpa prefix ENC1: → stub decryptVaultText mengembalikan null,
-            // persis seperti blob yang disegel identity lama sebelum link.
             encryptedBundle: 'SEALED-BY-ANOTHER-IDENTITY',
         }));
         const added = await restoreContactsFromBundle();
@@ -501,7 +455,7 @@ describe('pushContactBundle / restore', () => {
         authFetchMock.mockImplementation(async () => { throw new Error('network down'); });
         await upsertContact({ userId: 'peer1', conversationId: null });
         await flushPush();
-        expect(await getContact('peer1')).not.toBeNull(); // lokal tetap utuh
+        expect(await getContact('peer1')).not.toBeNull();
     });
 
     it('push rutin dengan daftar kosong tidak mengirim apa pun', async () => {
@@ -511,9 +465,6 @@ describe('pushContactBundle / restore', () => {
     });
 
     it('replaceContactBundleWithLocal menulis bundle KOSONG (jalur link)', async () => {
-        // Perangkat hasil link belum punya kontak; daftar kosong itulah isi yang
-        // benar untuk identitas baru, jadi harus benar-benar di-PUT — kalau
-        // dilewati, blob identitas lama tetap tersimpan dan restore terus gagal.
         await replaceContactBundleWithLocal();
 
         expect(authFetchMock).toHaveBeenCalledTimes(1);
@@ -528,10 +479,6 @@ describe('pushContactBundle / restore', () => {
     });
 
     it('replace dibatalkan — bukan menimpa dengan tebakan — bila vault tidak bisa menyegel', async () => {
-        // Baris kontak ditulis langsung (tanpa upsertContact) supaya kegagalan
-        // segel yang diuji benar-benar terjadi di jalur PUSH, bukan di penulisan
-        // baris. Isi non-kosong juga memastikan version berbeda dari push kosong
-        // sebelumnya, jadi guard version-hash tidak memotong lebih awal.
         const record = { userId: 'peer-vault', conversationId: null, firstSeenAt: 1, lastSeenAt: 2 };
         rows.set(`${CONTACTS_PREFIX}peer-vault`, {
             userId: 'peer-vault',
@@ -544,7 +491,7 @@ describe('pushContactBundle / restore', () => {
         await replaceContactBundleWithLocal();
 
         expect(authFetchMock).not.toHaveBeenCalled();
-        expect(rows.has(`${CONTACTS_PREFIX}peer-vault`)).toBe(true); // lokal tidak disentuh
+        expect(rows.has(`${CONTACTS_PREFIX}peer-vault`)).toBe(true);
     });
 
     it('wipe menghapus lokal + server', async () => {

@@ -1,18 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as sodiumExports from 'libsodium-wrappers';
 
-/**
- * [AUDIT 2026-12-06] Enkripsi story (storyCrypto).
- *
- * Story memakai XChaCha20-Poly1305 dengan kunci acak per story; kalau seal/open
- * rusak, cerita tidak bisa dibuka lagi (dan tidak ada jalur pemulihan). Uji ini
- * mengunci round-trip JSON (termasuk unicode/nested), kunci acak 32 byte, dan
- * fail-closed saat kunci salah atau ciphertext diubah.
- *
- * Hanya proxy crypto worker yang di-stub (worker tidak bisa hidup di test);
- * primitif AEAD yang dipakai adalah libsodium asli.
- */
-
 const holder = vi.hoisted(() => ({ sodium: undefined as unknown as typeof import('libsodium-wrappers') }));
 const sodium = (sodiumExports as unknown as { default?: typeof sodiumExports }).default ?? sodiumExports;
 
@@ -28,7 +16,6 @@ vi.mock('@lib/crypto-worker-proxy', () => {
 
     return {
         worker_generate_random_key: async () => holder.sodium.randombytes_buf(32),
-        // Envelope kanonik: base64url(nonce(24) || ciphertext), sama dengan worker asli.
         workerXChaChaSeal: async (keyB64: string, plaintext: string) => {
             const s = holder.sodium;
             const nonce = s.randombytes_buf(24);

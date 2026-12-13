@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 import type {
   GroupReceiverRow,
   GroupSenderRow,
@@ -17,20 +16,6 @@ import { asConversationId, asUserId } from '@nyx/shared';
 import type { ConversationId, UserId } from '@nyx/shared';
 import type { KeyStore } from './storage/types';
 
-// ============================================================
-// [docs/43 §43.11.6 B2/B3] Keychain bertipe di KeyStore SQLite/OPFS.
-//
-// Seluruh kelompok kunci hot path memakai SATU KeyStore. `sqliteKeys()` tidak
-// pernah mengembalikan `null`; tes jsdom mem-mock seam SQLite per berkas, jadi
-// tidak ada cabang tabel Dexie di satu pun fungsi CRUD di berkas ini.
-//
-// Impor DINAMIS wajib: rantai statis keychainDb → storage/sqliteMessages →
-// storage/dbKey → keychainDb adalah siklus (kunci database SQLite disegel
-// dengan masterSeed dari modul ini).
-//
-// Prefix kunci wajib karena satu KeyStore menampung lima tabel; tanpa prefix,
-// `sess:<conv>_<sid>` bisa menabrak `gskip:<conv>_<sender>_…`.
-// ============================================================
 const KEY_PREFIX = {
   session: 'sess:',
   group: 'gkey:',
@@ -50,23 +35,16 @@ const KEY_PREFIX = {
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 
-/**
- * KeyStore bersama — satu-satunya backend keychain. Kegagalan membuka SQLite
- * diteruskan ke pemanggil; tidak ada jalur cadangan kedua.
- */
 async function sqliteKeys(): Promise<KeyStore> {
   const { openSqliteKeyStore } = await import('./storage/sqliteMessages');
   return openSqliteKeyStore();
 }
 
-/** Kunci ber-prefix, urut leksikografis (semantik indeks string Dexie). */
 async function keyNames(keys: KeyStore, prefix: string): Promise<string[]> {
   return (await keys.keys(prefix)).sort();
 }
 
 function encodeJson(value: unknown): Uint8Array {
-  // `TextEncoder` jsdom/Node bisa berasal dari realm lain; KeyStore memeriksa
-  // `instanceof Uint8Array`, jadi salin ke realm modul ini.
   return Uint8Array.from(TEXT_ENCODER.encode(JSON.stringify(value)));
 }
 
@@ -120,7 +98,6 @@ async function deleteByPrefix(keys: KeyStore, prefix: string): Promise<void> {
   for (const name of await keys.keys(prefix)) await keys.delete(name);
 }
 
-/** Buang kelima kelompok kunci keychain (dipakai wipe akun/percakapan). */
 async function wipeKeychainKeys(keys: KeyStore): Promise<void> {
   for (const prefix of Object.values(KEY_PREFIX)) await deleteByPrefix(keys, prefix);
 }
@@ -130,39 +107,14 @@ function skippedOrder(name: string): number {
   return match ? Number(match[1]) : -1;
 }
 
-// ============================================================
-// AT-REST ENCRYPTION (masterSeed-bound)
-// Group chain keys (CK), skipped message keys, dan story keys
-// dienkripsi dengan masterSeed sebelum disimpan ke IndexedDB.
-// Skema sama dengan ratchet state (worker_encrypt_session_key).
-// Nilai legacy (plaintext, tanpa prefix) tetap terbaca transparan
-// dan dienkripsi ulang lewat migrateKeychainAtRestEncryption().
-// [audit D7] Penulisan BARU fail-closed: kalau masterSeed belum ada
-// atau worker gagal, `encryptValueAtRest` melempar dan penulisan
-// dilewati — nilai tidak pernah ditulis plaintext "diam-diam".
-// ============================================================
+// Sealed at-rest value shape. A bare value without this prefix is not readable.
 export const AT_REST_PREFIX = 'ENC1:';
 
 async function getMasterSeedOrUndefined(): Promise<Uint8Array | undefined> {
-  // [FIX 2026-10-13] Harus NON-prompting: `migrateKeychainAtRestEncryption`
-  // (dipanggil fire-and-forget dari `saveDeviceAutoUnlockKey`) memakai helper ini
-  // saat registrasi, ketika vault belum ter-unlock dan identitas user belum sempat
-  // ter-scope. Memakai `getMasterSeed()` yang memunculkan prompt membuat modal
-  // "ACCESS CONTROL PAD" menghalangi alur onboarding. Fungsi bernama "OrUndefined"
-  // memang tidak boleh memblokir; bila terkunci, jawabannya `undefined` (dan
-  // pemanggil sudah menangani itu dengan menyimpan nilai apa adanya).
   const { useAuthStore } = await import('@store/auth');
   return useAuthStore.getState().getMasterSeedIfUnlocked();
 }
 
-/**
- * [audit N7-02] Subkey deterministik untuk indeks pencarian KT.
- *
- * `searchKey` adalah hash nama kontak yang bisa ditebak (Argon2id dengan
- * parameter publik), jadi ia tidak boleh menjadi primary key plaintext di
- * IndexedDB. Turunkan kunci indeks dari masterSeed supaya dump IDB tanpa vault
- * tidak bisa dipakai untuk mengenumerasi kontak yang dimonitor.
- */
 export async function deriveKtSearchIndexKey(): Promise<Uint8Array> {
   const masterSeed = await getMasterSeedOrUndefined();
   if (!masterSeed) {
@@ -171,12 +123,6 @@ export async function deriveKtSearchIndexKey(): Promise<Uint8Array> {
     );
   }
   const sodium = await import('@lib/sodiumInitializer').then((m) => m.getSodium());
-  // [audit N8-01] Binding JS libsodium MENGEMBALIKAN subkey; ia tidak menulis ke
-  // argumen pertama seperti API C. Dulu kode memakai bentuk C
-  // (`crypto_kdf_derive_from_key(subkey, 1, ctx, key)`) sehingga SELALU melempar
-  // `TypeError: subkey_len must be an unsigned integer` — akibatnya tidak ada
-  // satu pun baris KT yang bisa ditulis dan verifikasi kontak selalu
-  // `unavailable`. Argumen: (panjang, id, ctx 8 karakter, kunci 32 byte).
   const subkey = sodium.crypto_kdf_derive_from_key(32, 1, 'nyx-kt01', masterSeed);
   if (subkey.length !== 32) {
     throw new AtRestSealUnavailableError('indeks pencarian KT berukuran salah');
@@ -184,13 +130,6 @@ export async function deriveKtSearchIndexKey(): Promise<Uint8Array> {
   return subkey;
 }
 
-/**
- * [audit D7] Dilempar bila sebuah nilai **tidak bisa** disegel: masterSeed belum
- * tersedia (vault terkunci) atau worker enkripsi gagal.
- *
- * Pemanggil wajib **melewati penulisan** (atau membiarkan error naik ke
- * try/catch yang membatalkan tulis baris itu), bukan menyimpan plaintext.
- */
 export class AtRestSealUnavailableError extends Error {
   constructor (message: string) {
     super(message);
@@ -198,20 +137,6 @@ export class AtRestSealUnavailableError extends Error {
   }
 }
 
-/**
- * Seal satu nilai dengan `masterSeed` → `ENC1:<base64url>`.
- *
- * [audit D7] Fail-closed: **tidak ada** fallback plaintext. Sebelumnya nilai
- * dikembalikan apa adanya (hanya `console.warn`) saat masterSeed tidak tersedia
- * atau `encrypt_session_key` melempar — akibatnya `Message.seq`, `senderId`,
- * `repliedToId`, `expiresAt`, `Conversation.isGroup` bisa tersimpan plaintext di
- * IndexedDB padahal `docs/04` §4.8 menjanjikan baris baru selalu ter-seal
- * (model ancaman perangkat dicuri, `docs/28`).
- *
- * Baris **lama** yang plaintext tetap terbaca: `decryptValueAtRest` mengembalikan
- * nilai tanpa prefix apa adanya, dan migrasi at-rest men-seal ulang saat vault
- * terbuka.
- */
 export async function encryptValueAtRest(value: string): Promise<string> {
   if (value.startsWith(AT_REST_PREFIX)) return value;
   const masterSeed = await getMasterSeedOrUndefined();
@@ -227,7 +152,7 @@ export async function encryptValueAtRest(value: string): Promise<string> {
 }
 
 export async function decryptValueAtRest(value: string): Promise<string | null> {
-  if (!value.startsWith(AT_REST_PREFIX)) return value; // legacy plaintext
+  if (!value.startsWith(AT_REST_PREFIX)) return value;
   try {
     const masterSeed = await getMasterSeedOrUndefined();
     if (!masterSeed) return null;
@@ -258,70 +183,41 @@ async function decryptSkippedKeysAtRest(skippedKeys: Record<string, string> | un
   if (!skippedKeys) return out;
   for (const [k, v] of Object.entries(skippedKeys)) {
     const plain = await decryptValueAtRest(v);
-    if (plain === null) continue; // unreadable entry — skip (forward secrecy preserved)
+    if (plain === null) continue;
     out[k] = plain;
   }
   return out;
 }
 
-// --- Types ---
 export interface GroupSenderState {
   conversationId: ConversationId;
   CK: string;
   N: number;
-  // [T2 FIX 2026-10-01] Chain key AWAL era (posisi N=0). Fulfillment key request
-  // harus menyegel INI — bukan CK ratchet saat ini. Jika pengirim seal state
-  // terkini (CK_n, N=n), penerima yang telat mustahil menurunkan message key
-  // untuk pesan < n (KDF chain satu arah) → "Ratchet Advanced! Cannot decrypt
-  // old message (header.n=0, state.N=1)" (log 2-browser 2026-10-01). Pola
-  // Sender Key Distribution Message libsignal: distribusi era selalu memuat
-  // sender key awal; semua anggota menurunkan message key sendiri dari sana.
   initialCK?: string;
-  // [V2 2026-10-02 — RENCANA AWAL #1/#2] chainId RANDOM 64-bit per era (bukan
-  // turunan CK) + kunci metadata era (keluar dari chain — rencana #2).
-  // Keduanya dienkripsi at-rest bersama CK.
   chainId?: string;
   metadataKey?: string;
   createdAt?: number;
   messageCount?: number;
   lastActivityTime?: number;
   requiresImmediateRotation?: boolean;
-  // [PQ v4 Fase 1.5] Kunci privat ML-DSA milik sendiri untuk era ini (bila v2
-  // aktif). Saat null → jalur tanda tangan v1 (Ed25519) tetap dipakai.
   signingKeyV2?: string;
 }
 
 export interface GroupReceiverState {
-  id: string; // conversationId_senderId
+  id: string;
   conversationId: ConversationId;
   senderId: UserId;
-  /**
-   * [docs/43 §43.3.2] Account id verified from the v5 envelope signature and
-   * the account's prekey bundle. Never taken from the transport payload.
-   */
   senderUserId?: string;
   CK: string;
   N: number;
-  // [INVARIANT 1 — multi-era 2026-10-02] Anchor era: chain key posisi AWAL era
-  // (initialCK). Dipakai untuk membedakan "replay distribusi era yang sama"
-  // (no-op, JANGAN rewind) vs "era baru" (arsipkan state lama, simpan baru).
-  // Pola libsignal SenderKeyState: state disimpan per (distributionId, chainId).
   eraCK?: string;
-  // [REWRITE 2026-10-02] Identitas era eksplisit ala libsignal chain_id —
-  // stabil sepanjang rantai (= 8-char prefix eraCK). Lihat groupEra.ts.
   chainId?: string;
-  // [V2 2026-10-02 — RENCANA #2] Kunci metadata era (at-rest terenkripsi).
   metadataKey?: string;
   skippedKeys?: Record<string, string>;
-  // [PQ v4 Fase 1.5] Public signing key ML-DSA pengirim, diikat sejak
-  // distribusi kunci (bila pengirim memakai tanda tangan v2).
   signingKeyV2?: string;
-  // [PQ v4 Fase 1.5 — envelope v3] Pengenal 8B (base64url) dari `signingKeyV2`
-  // pengirim; dipakai mencocokkan envelope dengan kunci verifikasi.
   senderKeyId?: string;
 }
 
-// --- GLOBAL WRITE QUEUE ---
 const dbWriteQueue: Promise<unknown> = Promise.resolve();
 let queueTail = dbWriteQueue;
 
@@ -337,19 +233,13 @@ async function enqueueWrite<T>(op: () => Promise<T>): Promise<T> {
 }
 
 export async function closeDatabaseConnection() {
-  // [docs/43 §43.11.6 B2] Worker SQLite memegang kunci DB di memori; tutup
-  // supaya tidak ada worker yang tertinggal saat logout/wipe.
   const { closeSqliteMessages } = await import('./storage/sqliteMessages');
   await closeSqliteMessages().catch(() => {});
 }
 
-// ... existing helpers ...
-
 export async function getGroupSenderState(conversationId: string): Promise<GroupSenderState | null> {
   return enqueueWrite(async () => {
     const record = await getGroupSenderRow(conversationId);
-    // Di GroupRatchetState yang baru, CK sudah berupa string. 
-    // Jika di runtime dia berupa Uint8Array (dari legacy code), kita konversi.
     let ckString = '';
     if (record) {
         const rawCk: unknown = record.state.CK;
@@ -362,7 +252,7 @@ export async function getGroupSenderState(conversationId: string): Promise<Group
     }
 
     const ckPlain = await decryptValueAtRest(ckString);
-    if (ckPlain === null) return null; // encrypted but unreadable (locked/corrupt)
+    if (ckPlain === null) return null;
 
     return record ? {
         conversationId: asConversationId(record.conversationId),
@@ -379,9 +269,6 @@ export async function getGroupSenderState(conversationId: string): Promise<Group
         messageCount: record.state.messageCount,
         lastActivityTime: record.state.lastActivityTime,
         requiresImmediateRotation: record.state.requiresImmediateRotation,
-        // [PQ v4 Fase 1.5 — AUDIT 2026-10-20] Kunci PUBLIK ML-DSA era ini
-        // (bukan rahasia). Dulu field ini tidak pernah dibaca/ditulis sehingga
-        // hilang setiap reload; sender state lalu jatuh ke jalur v1.
         signingKeyV2: record.state.signingKeyV2
     } : null;
   });
@@ -389,8 +276,6 @@ export async function getGroupSenderState(conversationId: string): Promise<Group
 
 export async function saveGroupSenderState(state: GroupSenderState): Promise<void> {
   return enqueueWrite(async () => {
-      // Sama seperti di atas, kita simpan sesuai schema yang baru (string)
-      // CK dienkripsi at-rest dengan masterSeed (prefix ENC1:)
       await putGroupSenderRow({
           conversationId: state.conversationId,
           state: {
@@ -403,8 +288,6 @@ export async function saveGroupSenderState(state: GroupSenderState): Promise<voi
             messageCount: state.messageCount,
             lastActivityTime: state.lastActivityTime,
             requiresImmediateRotation: state.requiresImmediateRotation,
-            // [PQ v4 Fase 1.5 — AUDIT 2026-10-20] Lihat catatan di
-            // `getGroupSenderState`: field ini wajib ikut persist.
             signingKeyV2: state.signingKeyV2
           }
       });  });
@@ -412,15 +295,6 @@ export async function saveGroupSenderState(state: GroupSenderState): Promise<voi
 
 export async function getGroupReceiverState(conversationId: string, senderId: string, senderDeviceKey?: string): Promise<GroupReceiverState | null> {
   return enqueueWrite(async () => {
-    // [BUGFIX 2026-10-02 — STATE KEY BY DEVICE] Sender identity TIDAK STABIL:
-    // wrapper metadata memakai userId mentah, envelope kunci memakai pseudonym
-    // (yang berubah tiap rotasi metadata generation+1) — state yang di-store
-    // di bawah kunci (pseudonym, device) tidak pernah ditemukan oleh lookup
-    // metadata (rawId, device) → anggota baru selamanya "pending waiting_for_key"
-    // untuk metadata. Solusi ala libsignal (state keyed by alamat pengirim yang
-    // STABIL): kunci utama = (conversationId, senderDeviceKey) — identity key
-    // device pengirim, unik & ada di SEMUA wrapper (metadata, pesan, envelope).
-    // Fallback ke id legacy (senderId-keyed) untuk state lama.
     const record = senderDeviceKey
         ? (await getGroupReceiverRow(`${conversationId}_${senderDeviceKey}`))
           ?? (await getGroupReceiverRow(`${conversationId}_${senderId}_${senderDeviceKey}`))
@@ -452,14 +326,8 @@ export async function getGroupReceiverState(conversationId: string, senderId: st
             ? (await decryptValueAtRest(record.state.metadataKey)) ?? undefined
             : undefined,
         skippedKeys: await decryptSkippedKeysAtRest(record.state.skippedKeys),
-        // [PQ v4 Fase 1.5 — BUGFIX 2026-10-20] Field ini dulu TIDAK ikut
-        // dibaca/ditulis di lapisan Dexie, sehingga kunci verifikasi ML-DSA
-        // yang sudah terikat saat distribusi hilang setiap kali state dibaca →
-        // semua pesan/metadata `sigV:2` gagal "Missing sender signing key v2"
-        // walau envelope v5 membawanya.
         signingKeyV2: record.state.signingKeyV2,
         senderKeyId: record.state.senderKeyId,
-        // Real account id — sealed like the keys, never stored readable.
         senderUserId: record.state.senderUserId
             ? (await decryptValueAtRest(record.state.senderUserId)) ?? undefined
             : undefined
@@ -477,12 +345,8 @@ export async function saveGroupReceiverState(state: GroupReceiverState): Promise
             eraCK: state.eraCK,
             chainId: state.chainId,
             metadataKey: state.metadataKey ? await encryptValueAtRest(state.metadataKey) : undefined,
-            // senderId ikut disimpan agar state device-keyed bisa
-            // mengembalikan identitas pengirim yang benar (id record kini
-            // device-keyed — parts[1] bukan lagi senderId).
             senderId: state.senderId,
             skippedKeys: await encryptSkippedKeysAtRest(state.skippedKeys),
-            // Public key — not sensitive (not a private key), stored plaintext.
             signingKeyV2: state.signingKeyV2,
             senderKeyId: state.senderKeyId,
             senderUserId: state.senderUserId ? await encryptValueAtRest(state.senderUserId) : undefined
@@ -491,13 +355,6 @@ export async function saveGroupReceiverState(state: GroupReceiverState): Promise
   });
 }
 
-// [INVARIANT 1 — multi-era 2026-10-02] Arsipkan receiver state era LAMA saat era
-// baru tiba, ala libsignal SenderKeyRecord (MAX_SENDER_KEY_STATES=5): pesan era
-// lama yang datang belakangan masih bisa di-route via chainId lookup, dan yang
-// terpenting state era lama TIDAK DITIMPA — menghilangkan seluruh kelas bug
-// "rewind saat offline sync". Id arsip: `${id}#era_${chainId}` — TIDAK akan
-// dikembalikan oleh getGroupReceiverState (exact-id get) tapi TETAP ditemukan
-// oleh findGroupReceiverState / listGroupReceiverStates (startsWith scan).
 const MAX_ARCHIVED_RECEIVER_STATES = 5;
 
 export async function archiveGroupReceiverState(state: GroupReceiverState): Promise<void> {
@@ -505,9 +362,8 @@ export async function archiveGroupReceiverState(state: GroupReceiverState): Prom
     const chainId = state.chainId ?? state.eraCK?.substring(0, 8) ?? state.CK.substring(0, 8);
     const archivedId = `${state.id}#era_${chainId}`;
     const existing = await getGroupReceiverRow(archivedId);
-    if (existing) return; // era ini sudah terarsip — jangan timpa snapshot lebih maju
+    if (existing) return;
 
-    // Cap per (conversation, sender): buang arsip tertua bila melebihi batas.
     const prefix = `${state.id.split('#')[0]}#era_`;
     const archived = (await listGroupReceiverRows(prefix))
       .map(r => ({ id: r.id, archivedAt: (r.state as { archivedAt?: number }).archivedAt ?? 0 }))
@@ -539,17 +395,9 @@ export async function archiveGroupReceiverState(state: GroupReceiverState): Prom
   });
 }
 
-/**
- * Stores a group skipped message key atomically.
- */
 export async function storeGroupSkippedKey(conversationId: string, senderId: string, senderDeviceKey: string, n: number, mk: string, keyId?: string): Promise<void> {
     return enqueueWrite(async () => {
         const key = keyId ? `${conversationId}_${senderId}_${senderDeviceKey}_${keyId}_${n}` : `${conversationId}_${senderId}_${senderDeviceKey}_${n}`;
-        // [INVARIANT 2 — MK-persist ala Signal 2026-10-02] Kap total skipped keys
-        // per conversation: yang terlama dihapus saat melebihi batas. Kunci TIDAK
-        // lagi dihapus setelah dipakai — reload/kick+re-add tetap bisa decrypt
-        // pesan lama yang message key-nya sudah terlewati ratchet (pola
-        // add_sender_message_key libsignal: skipped keys hidup di state record).
         const MAX_SKIPPED_KEYS = 200;
         const keys = await sqliteKeys();
         const names = await keys.keys(`${KEY_PREFIX.groupSkipped}${conversationId}_`);
@@ -562,9 +410,6 @@ export async function storeGroupSkippedKey(conversationId: string, senderId: str
     });
 }
 
-/**
- * Retrieves a group skipped message key without deleting it.
- */
 export async function getGroupSkippedKey(conversationId: string, senderId: string, senderDeviceKey: string | undefined, n: number, keyId?: string): Promise<string | null> {
     return enqueueWrite(async () => {
         const keys = await sqliteKeys();
@@ -573,24 +418,14 @@ export async function getGroupSkippedKey(conversationId: string, senderId: strin
             const record = await keys.get(`${KEY_PREFIX.groupSkipped}${key}`);
             if (record) return decryptValueAtRest(TEXT_DECODER.decode(record));
             if (keyId) {
-                // Fallback ke format lama tanpa keyId.
                 const fallbackKey = `${conversationId}_${senderId}_${senderDeviceKey}_${n}`;
                 const fallbackRecord = await keys.get(`${KEY_PREFIX.groupSkipped}${fallbackKey}`);
                 if (fallbackRecord) return decryptValueAtRest(TEXT_DECODER.decode(fallbackRecord));
             }
 
-            // [REWRITE 2026-10-02 — TIDAK ADA SCAN TANPA FILTER] DULU di sini ada
-            // array-scan `${conv}_${sender}_*_${n}` yang mengabaikan keyId DAN
-            // deviceKey — sejak twin-MK tersimpan per posisi, scan itu mengambil
-            // MK dari ERA/CHAIN LAIN pada posisi yang sama → MAC gagal walau
-            // "entri ditemukan" (log 3-browser 17:06, B ikut gagal). Lookup
-            // sekarang WAJIB exact (device + chain/keyId + posisi); pemanggil
-            // mencoba alias chainId sebagai percobaan kedua.
             return null;
         }
 
-        // Fallback HANYA untuk pesan lama yang benar-benar tanpa senderDeviceKey:
-        // tetap memfilter senderId secara ketat (tanpa wildcard device).
         const prefix = `${KEY_PREFIX.groupSkipped}${conversationId}_${senderId}_`;
         for (const name of await keyNames(keys, prefix)) {
             if (!name.endsWith(`_${n}`)) continue;
@@ -601,9 +436,6 @@ export async function getGroupSkippedKey(conversationId: string, senderId: strin
     });
 }
 
-/**
- * Deletes a group skipped message key.
- */
 export async function deleteGroupSkippedKey(conversationId: string, senderId: string, senderDeviceKey: string | undefined, n: number): Promise<void> {
     return enqueueWrite(async () => {
         const keys = await sqliteKeys();
@@ -635,7 +467,6 @@ export async function deleteGroupSenderState(conversationId: string): Promise<vo
   });
 }
 
-/** Hapus satu receiver state (aktif/arsip) berdasarkan id lengkap. */
 export async function deleteGroupReceiverState(id: string): Promise<void> {
   return enqueueWrite(async () => {
       const keys = await sqliteKeys();
@@ -643,7 +474,6 @@ export async function deleteGroupReceiverState(id: string): Promise<void> {
   });
 }
 
-/** Rotasi identitas: buang sesi lama, pertahankan receiver state grup. */
 export async function clearIdentitySessions(): Promise<void> {
   return enqueueWrite(async () => {
       const keys = await sqliteKeys();
@@ -741,11 +571,6 @@ export async function getSessionKey(
   return (await keys.get(`${KEY_PREFIX.session}${storageKey}`)) ?? null;
 }
 
-/**
- * [docs/44 A] Every session key for one conversation. Receipt batches do not
- * carry a session hint (that would add a server-side link), so a reader tries
- * each key until one opens the batch.
- */
 export async function listSessionKeys(
   conversationId: string
 ): Promise<Array<{ sessionId: string; key: Uint8Array }>> {
@@ -794,10 +619,6 @@ export async function deleteGroupKey(conversationId: string): Promise<void> {
   });
 }
 
-// [INVARIANT 1:1 — 2026-10-05] Jumlah slot arsip sesi DR. Ala libsignal
-// SessionRecord prior-states (Signal-Desktop memakai beberapa state arsip):
-// pesan yang datang 2+ DH-step terlambat (device offline selama beberapa step,
-// skipped-key ter-evict LRU) hanya bisa diselamatkan oleh arsip era lama.
 export const RATCHET_ARCHIVE_SLOTS = 3;
 
 export function ratchetArchiveIds(conversationId: string): string[] {
@@ -809,12 +630,6 @@ export function ratchetArchiveIds(conversationId: string): string[] {
 
 export async function storeRatchetSession(conversationId: string, encryptedState: Uint8Array): Promise<void> {
   return enqueueWrite(async () => {
-      // [INVARIANT 1:1 — MULTI-STATE 2026-10-02] Ala libsignal SessionRecord
-      // (ARCHIVED_STATES_MAX_LENGTH): sebelum X3DH/DH-step baru menimpa, state
-      // lama digeser ke arsip FIFO `#archived_0..2` — pesan inflight dari era
-      // lama tetap decryptable via fallback lookup (crypto.ts DR path).
-      // Legacy `#archived` (1 slot, pra-2026-10-05) dibaca di getter dan
-      // dimigrasi otomatis ke slot baru saat penulisan berikutnya.
       const keys = await sqliteKeys();
       const main = `${KEY_PREFIX.ratchet}${conversationId}`;
       const ids = ratchetArchiveIds(conversationId).map(id => `${KEY_PREFIX.ratchet}${id}`);
@@ -836,12 +651,6 @@ export async function getRatchetSession(conversationId: string): Promise<Uint8Ar
   return (await keys.get(`${KEY_PREFIX.ratchet}${conversationId}`)) ?? null;
 }
 
-/**
- * [INVARIANT 1:1] Sesi arsip era LAMA (diganti X3DH/DH-step baru), terbaru
- * dulu (slot 0 = era tepat sebelumnya) — fallback decrypt mencoba berurutan.
- * Legacy `#archived` (1 slot, pra-2026-10-05) disertakan di posisi terakhir
- * agar data lama tetap terjangkau.
- */
 export async function getArchivedRatchetSessions(conversationId: string): Promise<Uint8Array[]> {
   const ids = ratchetArchiveIds(conversationId);
   const keys = await sqliteKeys();
@@ -855,10 +664,6 @@ export async function getArchivedRatchetSessions(conversationId: string): Promis
 
 export async function storeSkippedKey(headerKey: string, encryptedKey: Uint8Array): Promise<void> {
   return enqueueWrite(async () => {
-      // [INVARIANT 2:1 — MK-PERSIST 2026-10-02] Kap LRU per conversation (ala
-      // skipped-key machinery grup): kunci TIDAK dihapus setelah dipakai —
-      // reload/relogin tetap bisa decrypt ulang pesan yang MK-nya sudah terlewati
-      // ratchet (pola state.add_sender_message_key libsignal).
       const convId = headerKey.split('_').slice(0, 2).join('_');
       const MAX_SKIPPED_DR = 200;
       const keys = await sqliteKeys();
@@ -879,18 +684,12 @@ export async function getSkippedKey(headerKey: string): Promise<Uint8Array | nul
 }
 
 export async function deleteSkippedKey(_headerKey: string): Promise<void> {
-  // [INVARIANT 2:1 — 2026-10-02] NO-OP dijadwalkan: kunci skipped TIDAK lagi
-  // dihapus setelah dipakai (sekali pakai = bug "reload kedua gagal").
-  // Fungsi dipertahankan agar pemanggil lama tidak rusak; pembersihan oleh
-  // cap LRU di storeSkippedKey.
   return Promise.resolve();
 }
 
 export async function deleteRatchetSession(conversationId: string): Promise<void> {
   return enqueueWrite(async () => {
       const keys = await sqliteKeys();
-      // Hapus juga arsip era lama (wipe percakapan = hapus semua era),
-      // termasuk slot FIFO baru dan id legacy `#archived`.
       for (const id of [conversationId, ...ratchetArchiveIds(conversationId), `${conversationId}#archived`]) {
           await keys.delete(`${KEY_PREFIX.ratchet}${id}`);
       }
@@ -964,7 +763,6 @@ export async function getProfileKey(userId: string): Promise<string | undefined>
   return record?.key;
 }
 
-/** Hapus cache kunci identitas (dipakai restore backup sebelum impor ulang). */
 export async function clearIdentityKeys(): Promise<void> {
   return enqueueWrite(async () => {
       const keys = await sqliteKeys();
@@ -972,7 +770,6 @@ export async function clearIdentityKeys(): Promise<void> {
   });
 }
 
-/** Baris sesi PQ-DR (isi `state` sudah disegel oleh shadowVaultDb). */
 export async function putPqDrSessionRow(row: PqDrSessionRecord): Promise<void> {
   return enqueueWrite(async () => {
       const keys = await sqliteKeys();
@@ -1014,27 +811,18 @@ export async function deletePqDrSessionRows(conversationId: string): Promise<voi
 
 export async function clearAllKeys(): Promise<void> {
   return enqueueWrite(async () => {
-      // Kosongkan mirror SQLite SEBELUM `kvStore` (tempat kunci DB) dihapus.
       const { resetSqliteMessages, closeSqliteMessages } = await import('./storage/sqliteMessages');
       await resetSqliteMessages().catch(() => {});
-      // [docs/43 §43.11.6 B2] Tabel pesan dikosongkan `resetSqliteMessages`;
-      // material kunci keychain ada di KeyStore yang sama → hapus per prefix.
       const keys = await sqliteKeys();
       await wipeKeychainKeys(keys).catch(() => {});
-      // `kvStore` dikosongkan SEBELUM worker ditutup: setelah close, adapter
-      // akan membuka database baru dengan kunci yang baru saja dihapus.
       const kv = await import('./storage/appKv')
         .then((m) => m.getKvStore())
         .catch(() => null);
       if (kv) await kv.clear().catch(() => {});
-      // Kunci DB tidak berada di kvStore (B3): kosongkan vault IDB-nya juga.
       await import('./storage/dbKey')
         .then((m) => m.clearSqliteMessagesKey())
         .catch(() => {});
       await closeSqliteMessages().catch(() => {});
-      // [docs/43 §43.11.6 B3] Tidak ada tabel Dexie yang perlu dikosongkan:
-      // pesan, keychain, dan kvStore semuanya hidup di SQLite dan sudah dihapus
-      // di atas. Tabel aplikasi non-pesan tetap dibersihkan lewat appStorage.
       await Promise.all([
           clearAppTable('storyKeys'),
           clearAppTable('offlineQueue'),
@@ -1044,21 +832,13 @@ export async function clearAllKeys(): Promise<void> {
   });
 }
 
-
-// ============================================================
-// MIGRASI AT-REST: enkripsi ulang nilai plaintext legacy (tanpa
-// prefix ENC1:) yang tersimpan sebelum versi ini. Dijalankan
-// sekali setelah sesi ter-unlock. Idempotent & aman dijalankan
-// berulang. Semua tulis lewat queue agar tidak race.
-// ============================================================
 export async function migrateKeychainAtRestEncryption(): Promise<void> {
   return enqueueWrite(async () => {
     const masterSeed = await getMasterSeedOrUndefined();
-    if (!masterSeed) return; // session belum ter-unlock — tunda sampai unlock berikutnya
+    if (!masterSeed) return;
 
     const keys = await sqliteKeys();
 
-    // 1. Group sender states (CK + initialCK)
     for (const name of await keyNames(keys, KEY_PREFIX.groupSender)) {
       const row = decodeJson<GroupSenderRow>(await keys.get(name));
       if (!row?.state) continue;
@@ -1078,7 +858,6 @@ export async function migrateKeychainAtRestEncryption(): Promise<void> {
       }));
     }
 
-    // 2. Group receiver states (CK + skippedKeys)
     for (const name of await keyNames(keys, KEY_PREFIX.groupReceiver)) {
       const row = decodeJson<GroupReceiverRow>(await keys.get(name));
       if (!row?.state) continue;
@@ -1100,7 +879,6 @@ export async function migrateKeychainAtRestEncryption(): Promise<void> {
       }));
     }
 
-    // 3. Group skipped keys (mk)
     for (const name of await keyNames(keys, KEY_PREFIX.groupSkipped)) {
       const stored = await keys.get(name);
       if (!stored) continue;
@@ -1109,7 +887,6 @@ export async function migrateKeychainAtRestEncryption(): Promise<void> {
       await keys.put(name, Uint8Array.from(TEXT_ENCODER.encode(await encryptValueAtRest(raw))));
     }
 
-    // 4. Story keys (di store storyKeys — shared dengan ShadowVault)
     const storyRecords = await listAppRows<{ storyId: StoryId; key: string }>('storyKeys');
     const sealedStoryKeys: Array<{ storyId: StoryId; key: string }> = [];
     for (const r of storyRecords) {
@@ -1121,13 +898,6 @@ export async function migrateKeychainAtRestEncryption(): Promise<void> {
   });
 }
 
-// --- Opaque Mailbox: Cached Group Participants ---
-
-/**
- * Menyimpan daftar user IDs partisipan grup ke IndexedDB.
- * Digunakan oleh Opaque Mailbox agar non-creator tetap tahu anggota grup
- * meskipun metadata belum didekripsi.
- */
 export async function saveCachedGroupParticipants(conversationId: string, userIds: string[]): Promise<void> {
   return enqueueWrite(async () => {
       const row: GroupParticipantsRow = { conversationId, userIds };
@@ -1136,21 +906,12 @@ export async function saveCachedGroupParticipants(conversationId: string, userId
   });
 }
 
-/**
- * Mengembalikan daftar user IDs partisipan grup dari cache lokal.
- * Returns null jika belum pernah di-cache.
- */
 export async function getCachedGroupParticipants(conversationId: string): Promise<string[] | null> {
   const keys = await sqliteKeys();
   const row = decodeJson<GroupParticipantsRow>(await keys.get(`${KEY_PREFIX.groupParticipants}${conversationId}`));
   return row ? row.userIds : null;
 }
 
-/**
- * [docs/40 §40.7] Semua baris cache partisipan grup — dipakai arsip riwayat
- * perangkat hasil link. Isinya hanya id (bukan rahasia): tanpa cache ini, grup
- * hasil impor tampil tanpa nama anggota sampai server mengirim ulang daftarnya.
- */
 export async function listCachedGroupParticipants(): Promise<
   Array<{ conversationId: string; userIds: string[] }>
 > {
@@ -1163,11 +924,6 @@ export async function listCachedGroupParticipants(): Promise<
   return rows;
 }
 
-/**
- * [REWRITE 2026-10-02] Semua receiver state (aktif + arsip era lama) untuk satu
- * percakapan, sudah didekripsi at-rest — bahan `pickChainState` (pola libsignal
- * SenderKeyRecord.states).
- */
 export async function listGroupReceiverStates(
   conversationId: string
 ): Promise<Array<GroupReceiverState & { archivedAt?: number }>> {
@@ -1194,10 +950,6 @@ export async function listGroupReceiverStates(
         N: record.state.N,
         eraCK: record.state.eraCK,
         chainId: record.state.chainId,
-        // [AUDIT FIX 2026-10-05] metadataKey WAJIB ikut — decryptGroupMetadata
-        // v2 mengambil metadataKey era via findGroupReceiverState (yang baca
-        // lewat sini). Tanpa ini metadata v2 selamanya gagal
-        // "metadataKey era belum tersedia" walau state-nya ada.
         metadataKey: record.state.metadataKey
             ? (await decryptValueAtRest(record.state.metadataKey)) ?? undefined
             : undefined,
@@ -1214,12 +966,6 @@ export async function listGroupReceiverStates(
   });
 }
 
-/**
- * [REWRITE 2026-10-02 — ROUTING ALA LIBSIGNAL] Pilih receiver state untuk sebuah
- * wrapper: chainId → state (aktif lalu arsip, via `pickChainState`); bila tidak
- * ada yang cocok, jatuh ke state AKTIF milik device pengirim (posisi mundur
- * ditangani skipped-key map di dalam state). Tidak ada lagi penebakan lintas era.
- */
 export async function findGroupReceiverState(
   conversationId: string,
   ref: { chainId?: string },

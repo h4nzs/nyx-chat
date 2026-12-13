@@ -1,10 +1,8 @@
 import '@testing-library/jest-dom';
 import { Buffer } from 'buffer';
 
-// Polyfill Buffer for jsdom environment
 global.Buffer = Buffer;
 
-// Mock localStorage
 const localStorageMock = (function() {
   let store: Record<string, string> = {};
   return {
@@ -24,7 +22,6 @@ const localStorageMock = (function() {
 })();
 Object.defineProperty(window, 'localStorage', { value: localStorageMock });
 
-// Mock Web Worker
 class WorkerMock {
   url: string;
   onmessage: ((ev: MessageEvent) => void) | null;
@@ -33,7 +30,6 @@ class WorkerMock {
     this.onmessage = null;
   }
   postMessage(_msg: unknown) {
-    // Mock worker behavior or just ignore
   }
   terminate() {}
 }

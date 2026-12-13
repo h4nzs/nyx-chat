@@ -1,18 +1,3 @@
-/**
- * [docs/40 §40.12 fase 3] Runner harness benchmark arsip riwayat perangkat link.
- *
- * Selalu menjalankan benchmark kecil (200 pesan) sebagai uji integritas +
- * kewarasan harness. Benchmark 10k pesan hanya jalan bila `NYX_BENCH=1`:
- *
- *   NYX_BENCH=1 pnpm --filter nyx-web run bench:linkhistory
- *
- * Angka (waktu + puncak heap/rss) dicetak apa adanya; ambang gate ada di
- * `LINK_HISTORY_BENCH_BUDGET`. Penyegelan ulang + IndexedDB tidak diukur di sini
- * — lihat header `linkHistoryBench.ts`.
- *
- * Database & transport di-stub (sama seperti `linkHistory.test.ts`); yang diukur
- * adalah byte arsip sungguhan (libsodium + frame + AEAD), bukan tiruan.
- */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import sodium from 'libsodium-wrappers';
 
@@ -77,9 +62,7 @@ describe('linkHistoryBench: fixture', () => {
     expect(JSON.stringify(a.messages)).toEqual(JSON.stringify(b.messages));
     expect(a.messages).toHaveLength(5);
     expect(a.conversations).toHaveLength(20);
-    // Cache partisipan hanya untuk percakapan grup (i % 3 === 0).
     expect(a.groupCachedParticipants.length).toBeGreaterThan(0);
-    // `seq` dipertahankan: itu kursor paginasi di perangkat baru.
     expect(a.messages[0]!.seq).toBe(1000);
   });
 });
@@ -110,17 +93,14 @@ describe('linkHistoryBench: ekspor/impor', () => {
       sodium: sodium as unknown as BenchSodium,
     });
 
-    // Selalu cetak supaya angka terlihat di output lokal/CI.
     console.log('\n' + formatLinkHistoryBenchmark(result));
 
-    // Integritas dulu: benchmark cepat tapi kehilangan pesan tidak bermakna.
     expect(result.integrity.matches).toBe(true);
     expect(result.integrity.importedMessages).toBe(MESSAGE_COUNT);
     expect(result.integrity.importedRecords).toBe(result.totalRecords);
     expect(result.archiveBytes).toBeGreaterThan(0);
     expect(result.frameCount).toBeGreaterThan(0);
 
-    // Gate (longgar; mesin berbeda — angka sebenarnya di atas).
     expect(result.export.ms).toBeLessThanOrEqual(LINK_HISTORY_BENCH_BUDGET.exportMs);
     expect(result.import.ms).toBeLessThanOrEqual(LINK_HISTORY_BENCH_BUDGET.importMs);
     expect(result.archiveBytes).toBeLessThanOrEqual(LINK_HISTORY_BENCH_BUDGET.archiveBytes);

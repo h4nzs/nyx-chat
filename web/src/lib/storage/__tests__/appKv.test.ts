@@ -1,13 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.11.6 B3] `kvStore` lewat satu pintu SQLite.
- *
- * Di produksi kegagalan membuka SQLite harus sampai ke pemanggil — tidak ada
- * backend kedua (Dexie sudah dilepas), jadi galat tidak boleh ditelan.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KvStore } from '../types';
 

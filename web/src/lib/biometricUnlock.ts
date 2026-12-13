@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 import { isPlainObject } from '@utils/typeGuards';
 import { 
   startAuthentication, 
@@ -12,9 +11,6 @@ import {
 } from '@simplewebauthn/browser';
 import { getSodium } from './sodiumInitializer';
 
-/**
- * Interface khusus untuk memetakan hasil ekstensi PRF WebAuthn secara Type-Safe
- */
 interface PRFClientExtensionResults {
   prf?: {
     enabled?: boolean;
@@ -25,26 +21,13 @@ interface PRFClientExtensionResults {
   };
 }
 
-/**
- * Cek apakah browser mendukung WebAuthn
- */
 export function browserSupportsWebAuthn(): boolean {
-  // `isConditionalMediationAvailable` tidak ada hubungannya dengan PRF (itu
-  // untuk autofill passkey) — mensyaratkannya membuat browser yang bisa
-  // unlock dilaporkan "tidak didukung", sehingga tombol biometric hilang
-  // padahal `credentials.get()` + PRF berjalan normal.
   return !!(
     window.PublicKeyCredential &&
     typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
   );
 }
 
-/**
- * Salt PRF **legacy**: satu nilai statis untuk semua credential. Hanya dipakai
- * untuk membaca vault lama yang belum menyimpan salt per-credential (lihat
- * `entry.salt`). Vault baru memakai salt acak per credential supaya PRF output
- * tidak identik antar-kredensial dan tidak bisa direplay dari credential lain.
- */
 async function getPrfSalt(): Promise<Uint8Array> {
   const sodium = await getSodium();
   const encoder = new TextEncoder();
@@ -52,19 +35,11 @@ async function getPrfSalt(): Promise<Uint8Array> {
   return sodium.crypto_generichash(32, data, null);
 }
 
-/** Salt PRF acak 32 byte untuk enroll baru (disimpan bersama vault entry). */
 async function randomPrfSalt(): Promise<Uint8Array> {
   const sodium = await getSodium();
   return sodium.randombytes_buf(32);
 }
 
-/**
- * Turunkan kunci vault dari output PRF + credential ID.
- *
- * Domain separation penting: tanpa label + credential ID, output PRF mentah
- * dari credential yang sama akan menjadi kunci yang sama untuk keperluan lain
- * (dan dua credential dengan salt sama menghasilkan kunci identik).
- */
 async function deriveVaultKey(prfOutput: ArrayBuffer, credentialId: string): Promise<Uint8Array> {
   const sodium = await getSodium();
   const label = new TextEncoder().encode('NYX_BIO_VAULT_V2|prf|');
@@ -109,9 +84,6 @@ async function decryptData(
   legacyKdf = false
 ): Promise<string> {
   const sodium = await getSodium();
-  // Entry lama (tanpa `salt`) dienkripsi dengan KDF versi pertama: hash PRF
-  // mentah tanpa domain separation. Menukar KDF akan membuat vault lama tidak
-  // bisa dibuka, jadi jalur lama dipertahankan hanya untuk entry tersebut.
   const finalKey = legacyKdf
     ? sodium.crypto_generichash(sodium.crypto_aead_xchacha20poly1305_ietf_KEYBYTES, new Uint8Array(prfOutput), null)
     : await deriveVaultKey(prfOutput, credentialId);
@@ -122,35 +94,11 @@ async function decryptData(
   return new TextDecoder().decode(decrypted);
 }
 
-// ===========================================================================
-// BIO VAULT STORAGE — per-credential, bukan tunggal per-origin
-// ===========================================================================
-// [FIX SILENT-VAULT-OVERWRITE] Sebelumnya `nyx_bio_vault` berisi SATU entry
-// untuk seluruh origin. Akibatnya:
-//   1. Dua akun yang enroll biometric di browser yang sama → enroll kedua
-//      MENIMPA vault akun pertama secara diam-diam.
-//   2. Login PRF yang gagal dekrip memicu `localStorage.removeItem`
-//      (jalur biometric_corrupt) yang menghapus vault milik credential lain.
-//
-// Struktur baru: `nyx_bio_vault_v2` = map credentialId → { ciphertext, iv }.
-// Key = credential ID WebAuthn (base64url, tersedia di RegistrationResponseJSON.id
-// maupun AuthenticationResponseJSON.id) sehingga:
-//   - enroll berbeda akun = entry berbeda (tidak saling menimpa);
-//   - credential yang bermasalah bisa dihapus SELEKTIF.
-//
-// Vault format lama (`nyx_bio_vault`, string tunggal) tidak dibaca lagi
-// (`docs/38`): pengguna dengan vault itu akan ditawari enroll ulang, bukan
-// dibukakan kunci yang formatnya tidak bisa dipertahankan.
-
 const BIO_VAULT_KEY = 'nyx_bio_vault_v2';
 
 interface BioVaultEntry {
   ciphertext: string;
   iv: string;
-  /**
-   * Salt PRF per-credential (base64). Kosong pada entry lama → pakai salt
-   * legacy statis saat unlock, sehingga vault lama tetap bisa dibuka.
-   */
   salt?: string;
 }
 
@@ -197,28 +145,16 @@ function writeVaultMap(map: BioVaultMap): void {
   }
 }
 
-/**
- * Apakah ada bio vault terdaftar (map per-credential)?
- * Dipakai UI untuk menampilkan status "biometric aktif".
- */
 export function hasAnyBioVault(): boolean {
   return Object.keys(readVaultMap()).length > 0;
 }
 
-/**
- * Hapus entry vault untuk credential tertentu — SELEKTIF, tidak mengganggu
- * credential lain. Dipakai saat PRF gagal dekrip (kunci korup/mismatch) agar
- * hanya credential bermasalah yang dibuang.
- */
 export function removeBioVaultEntry(credentialId: string): void {
   const map = readVaultMap();
   delete map[credentialId];
   writeVaultMap(map);
 }
 
-/**
- * Hapus seluruh bio vault (semua credential) — khusus panic wipe / nuke.
- */
 export function clearAllBioVaults(): void {
   try {
     localStorage.removeItem(BIO_VAULT_KEY);
@@ -227,7 +163,6 @@ export function clearAllBioVaults(): void {
   }
 }
 
-/** base64url untuk challenge/credential id (SimpleWebAuthn memakai base64url). */
 function bufferToBase64URL(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let binary = '';
@@ -252,18 +187,6 @@ function prfFirst(response: { clientExtensionResults?: unknown }): ArrayBuffer |
   return first ?? null;
 }
 
-/**
- * Evaluasi PRF lewat assertion **lokal**.
- *
- * Banyak authenticator (Chrome/Android, sebagian security key) hanya
- * mengembalikan `prf.results` pada `get()`, bukan saat `create()` — dulu ini
- * melempar error "requires a separate authentication step" yang tidak bisa
- * ditindaklanjuti user. Challenge dibuat acak di sini karena hasilnya hanya
- * dipakai untuk menurunkan kunci vault di perangkat ini (tidak ada yang dikirim
- * ke server), jadi tidak ada batas kepercayaan yang dilewati. `allowCredentials`
- * berisi satu credential supaya browser langsung ke credential itu, bukan
- * menampilkan pemilih passkey.
- */
 async function evaluatePrfAssertion(input: {
   rpId?: string;
   credentialId: string;
@@ -286,7 +209,6 @@ async function evaluatePrfAssertion(input: {
   return first;
 }
 
-/** Simpan phrase terenkripsi untuk satu credential + salt PRF-nya. */
 async function storeBioVault(
   credentialId: string,
   recoveryPhrase: string,
@@ -294,18 +216,12 @@ async function storeBioVault(
   saltB64: string
 ): Promise<void> {
   const { ciphertext, iv } = await encryptData(recoveryPhrase, prfOutput, credentialId);
-  // [FIX SILENT-VAULT-OVERWRITE] simpan per-credentialId — enroll akun kedua
-  // TIDAK menimpa vault akun pertama.
   const map = readVaultMap();
   map[credentialId] = { ciphertext, iv, salt: saltB64 };
   writeVaultMap(map);
 }
 
-/**
- * 1. SETUP BIOMETRIC (credential BARU — hanya untuk akun tanpa authenticator)
- */
 export async function setupBiometricUnlock(
-  // Terima objek mentah dari API agar kompatibel dengan pemanggilan dari SettingsPage
   rawOptions: Record<string, unknown> | PublicKeyCredentialCreationOptionsJSON,
   recoveryPhrase: string
 ): Promise<RegistrationResponseJSON> {
@@ -313,18 +229,16 @@ export async function setupBiometricUnlock(
   const salt = await randomPrfSalt();
   const saltB64 = sodium.to_base64(salt, sodium.base64_variants.ORIGINAL);
 
-  // Bungkus ke dalam objek optionsJSON sesuai kebutuhan internal startRegistration terbaru
   const authOptions = {
     optionsJSON: {
       ...rawOptions,
       extensions: {
           ...(rawOptions.extensions as Record<string, unknown>),
           prf: { eval: { first: salt } }
-      } as unknown // Bypass strict TS check for PRF extension
+      } as unknown
     } as PublicKeyCredentialCreationOptionsJSON
   };
 
-  // Type assertion untuk menghindari bentrok versi library WebAuthn
   const attResp = await startRegistration(authOptions as unknown as Parameters<typeof startRegistration>[0]);
   if (!prfEnabled(attResp)) {
       throw new Error("Perangkat tidak mendukung WebAuthn PRF.");
@@ -344,10 +258,6 @@ export async function setupBiometricUnlock(
   return attResp as RegistrationResponseJSON;
 }
 
-/**
- * 1b. SETUP BIOMETRIC pada credential yang SUDAH ADA (mis. credential attestation
- * saat pendaftaran) — tidak membuat passkey kedua di Google/Apple Password Manager.
- */
 export async function setupBiometricUnlockWithExistingCredentials(
   input: { rpID: string; credentials: Array<{ id: string; transports?: string[] }> },
   recoveryPhrase: string
@@ -381,19 +291,12 @@ export async function setupBiometricUnlockWithExistingCredentials(
   return { credentialId: response.id };
 }
 
-/**
- * 2. UNLOCK BIOMETRIC
- */
 export async function unlockWithBiometric(
-  // Terima objek mentah dari API agar kompatibel dengan pemanggilan dari Login Page
   rawOptions: Record<string, unknown> | PublicKeyCredentialRequestOptionsJSON
 ): Promise<{ authResp: AuthenticationResponseJSON, recoveryPhrase: string | null, credentialId: string | null }> {
   const vaultMap = readVaultMap();
   const legacySalt = await getPrfSalt();
 
-  // Salt PRF berbeda per credential; karena credential yang dipilih baru
-  // diketahui SETELAH assertion, gunakan `evalByCredential` (satu salt per ID
-  // yang ada di vault). Entry lama tanpa salt tetap memakai salt legacy.
   const evalByCredential: Record<string, { first: ArrayBuffer }> = {};
   for (const [id, entry] of Object.entries(vaultMap)) {
     evalByCredential[id] = { first: entry.salt ? base64ToBuffer(entry.salt) : legacySalt.buffer as ArrayBuffer };
@@ -408,7 +311,7 @@ export async function unlockWithBiometric(
           prf: hasPerCredentialSalt
             ? { evalByCredential }
             : { eval: { first: legacySalt } }
-      } as unknown // Bypass strict TS check for PRF extension
+      } as unknown
     } as PublicKeyCredentialRequestOptionsJSON
   };
 
@@ -416,8 +319,6 @@ export async function unlockWithBiometric(
   let recoveryPhrase: string | null = null;
 
   const credentialId = asseResp.id;
-  // Hanya entry credential ini yang boleh membuka vault — tidak ada fallback
-  // ke vault lama/credential lain.
   const vault = vaultMap[credentialId];
 
   if (vault) {

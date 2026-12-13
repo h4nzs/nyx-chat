@@ -38,24 +38,19 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
         return;
       }
 
-      // 1. Get strokes as SVG
       const svgData = await canvasRef.current.exportSvg();
       
-      // 2. Create high-res composition canvas
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { alpha: true });
       if (!ctx) throw new Error("Could not create canvas context");
 
-      // 3. Load Background Image (using ImageBitmap for robustness)
       const bitmap = await createImageBitmap(file);
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
 
-      // Draw background
       ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
 
-      // 4. Load and Draw SVG strokes
       const svg = new Image();
       const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
       const svgUrl = URL.createObjectURL(svgBlob);
@@ -67,13 +62,11 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
           svg.src = svgUrl;
         });
 
-        // Draw strokes scaled exactly to original image size
         ctx.drawImage(svg, 0, 0, canvas.width, canvas.height);
       } finally {
         URL.revokeObjectURL(svgUrl);
       }
 
-      // 5. Export to File (preserving original type or fallback to JPEG)
       const outputType = file.type || 'image/jpeg';
       canvas.toBlob((blob) => {
         if (blob) {
@@ -104,7 +97,6 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
       onClose={onCancel}
       className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center overscroll-none"
     >
-      {/* HEADER: Dynamic Top Bar */}
       <div className="flex items-center justify-between p-4 bg-gradient-to-b from-black/80 to-transparent z-20 absolute top-0 left-0 right-0 pointer-events-auto pt-safe">
         <button 
           onClick={onCancel} 
@@ -135,7 +127,6 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
         </div>
       </div>
 
-      {/* CANVAS WELL: Responsive Image Container */}
       <div className="relative w-full h-full flex items-center justify-center p-4 md:p-12 lg:p-20 overflow-hidden">
           <div 
             style={{ 
@@ -160,9 +151,7 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
           </div>
       </div>
 
-      {/* FOOTER: Controls & Actions */}
       <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex flex-col md:flex-row items-center justify-between gap-6 z-20 pb-safe">
-        {/* Color Palette */}
         <div className="flex gap-3 bg-black/40 p-2.5 rounded-full backdrop-blur-2xl border border-text-secondary/10 shadow-2xl">
           {COLORS.map(c => (
             <button 
@@ -175,7 +164,6 @@ export default function ImageEditorModal({ file, onSave, onCancel }: { file: Fil
           ))}
         </div>
 
-        {/* Done Button */}
         <button 
           onClick={handleSave} 
           disabled={isProcessing} 

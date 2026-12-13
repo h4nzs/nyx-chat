@@ -1,29 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
-
-/**
- * [docs/35 phase 3] OHTTP client.
- *
- * ON by default since docs/44 §44.17. `VITE_OHTTP_ENABLED=0` turns it off (local
- * dev and tests without a relay). A failed envelope is always an error: it is
- * never retried on the direct path, because that would send the same request
- * outside the envelope. When on:
- *   1. fetch `application/ohttp-keys` from `/api/ohttp/config`,
- *   2. pin the digest per key id (see `ohttpPin.ts`) — a change without an
- *      explicit rotation is fail-closed,
- *   3. request a short-lived OHTTP token (`POST /api/auth/ohttp-token`) and put
- *      it INSIDE the envelope as `authorization: Bearer …`,
- *   4. send the request through worker → relay → gateway.
- *
- * Why a token and not a cookie: the `HttpOnly` session cookie cannot be read by
- * JS, so it cannot enter the envelope. The token is scoped to the OHTTP
- * allowlist (GET search/prekey), lives 120 seconds, and cannot be used for
- * mutations — `requireAuth` enforces that on the server, not the client.
- *
- * There is no direct fallback: when the envelope fails, the request fails. The
- * only way to use the direct path is a build with `VITE_OHTTP_ENABLED=0`.
- */
 
 import {
   OHTTP_KEM_XWING,
@@ -65,11 +41,9 @@ interface OhttpTokenResponse {
   expiresInSeconds: number;
 }
 
-/** Token disegarkan lebih awal agar request tidak pernah memakai token kedaluwarsa. */
 const TOKEN_REFRESH_SKEW_MS = 20_000;
 
 export function ohttpEnabled(): boolean {
-  // [docs/44 §44.17] The compiled default is on; only an explicit `0` opts out.
   return import.meta.env.VITE_OHTTP_ENABLED !== '0';
 }
 
@@ -97,21 +71,12 @@ function base64ToBytes(value: string): Uint8Array {
 
 let cachedConfig: OhttpKeyMaterial | null = null;
 
-/**
- * Fetch the key config collection, evaluate the rotation pin, and store the new
- * pin when it changed. The config lives until the page reloads (a pinned key id
- * does not change within one session).
- */
 export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   if (cachedConfig) return cachedConfig;
-  // Direct REST path (not `api()`): the version header must be present, or the
-  // server's `MIN_CLIENT_VERSION` gate rejects the key config.
   const response = await fetch('/api/ohttp/config', {
     credentials: 'include',
     headers: {
       ...clientVersionHeaders(),
-      // [docs/43 §43.12.4] Old clients do not send this header and still get a
-      // P-256 collection; new clients receive X-Wing first.
       accept: OHTTP_XWING_ACCEPT,
     },
   });
@@ -120,7 +85,6 @@ export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   const configs = decodeOhttpKeyConfigCollection(bytes);
   const hybrid = configs.some((config) => config.kemId === OHTTP_KEM_XWING);
   if (!hybrid && localStorage.getItem(OHTTP_HYBRID_PIN_KEY)) {
-    // Never fall back silently to P-256 after the hybrid suite was pinned.
     throw new Error('OHTTP_HYBRID_REMOVED');
   }
   const pinKey = hybrid ? OHTTP_HYBRID_PIN_KEY : OHTTP_CONFIG_PIN_KEY;
@@ -130,30 +94,14 @@ export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   return cachedConfig;
 }
 
-/**
- * Whether OHTTP can be used. `false` means the BUILD turned it off
- * (`VITE_OHTTP_ENABLED=0`) — the only reason to take a direct path.
- *
- * Every server-side failure (missing config, bad pin, hybrid removed, network)
- * rejects: answering `false` there would send the same request outside the
- * envelope, which is exactly the link OHTTP exists to hide. A blocked
- * `/api/ohttp/config` must break the request, not downgrade it.
- */
 export async function ohttpServerAvailable(): Promise<boolean> {
   if (!ohttpEnabled()) return false;
-  // Only a success is cached (inside `loadOhttpConfig`); a failure is retried by
-  // the next call, so a relay that comes back is used again.
   await loadOhttpConfig();
   return true;
 }
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
 
-/**
- * Token bearer berumur pendek untuk carriage di dalam amplop OHTTP. Diambil
- * lewat `authFetch` (cookie + CSRF otomatis); tidak pernah disimpan di
- * `localStorage` dan tidak pernah dikirim di luar amplop.
- */
 export async function getOhttpToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt - TOKEN_REFRESH_SKEW_MS > Date.now()) {
     return cachedToken.token;
@@ -173,11 +121,6 @@ let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, { resolve: (value: OhttpHttpResult) => void; reject: (error: Error) => void }>();
 
-/**
- * Bukti untuk panel Privacy Self-Check: amplop ini benar-benar melewati relay.
- * Impor dinamis (bukan statis) supaya modul bukti tidak ikut graf awal dan
- * tidak membuat siklus dengan keychainDb; kegagalannya sengaja ditelan.
- */
 function noteOhttpRoundTrip(): void {
   void import('./privacyEvidence')
     .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('ohttp'))
@@ -212,20 +155,10 @@ function ensureWorker(): Worker {
   return worker;
 }
 
-/**
- * Mode token carriage. `off` = relay yang sudah diautentikasi cookie+CSRF
- * mencetak token scoped di server; klien tidak pernah memanggil
- * `/api/auth/ohttp-token`. Hanya aman untuk relay loopback/same-host.
- */
 function ohttpTokenMode(): 'on' | 'off' {
   return import.meta.env.VITE_OHTTP_TOKEN_MODE === 'off' ? 'off' : 'on';
 }
 
-/**
- * Kirim satu request melalui OHTTP. URL boleh relatif (di-resolve terhadap
- * origin saat ini). Target di luar allowlist ditolak di klien sebelum enkripsi —
- * gateway juga menolaknya, jadi ini hanya gagal-cepat, bukan kontrol keamanan.
- */
 export async function ohttpFetch(
   input: string,
   init: {
@@ -233,7 +166,6 @@ export async function ohttpFetch(
     headers?: [string, string][];
     body?: Uint8Array;
     withToken?: boolean;
-    /** Relay khusus untuk request ini (PIR memakai dua relay berbeda). */
     relayUrl?: string;
   } = {},
 ): Promise<OhttpHttpResult> {
@@ -249,8 +181,6 @@ export async function ohttpFetch(
   let installationId: string | undefined;
 
   if (tokenMode === 'off') {
-    // Jangan pernah menaruh Authorization dari klien di dalam amplop: gateway
-    // hanya menerima token yang dicetak relay.
     for (let i = headers.length - 1; i >= 0; i -= 1) {
       const header = headers[i];
       if (header && header[0].toLowerCase() === 'authorization') headers.splice(i, 1);
@@ -284,7 +214,6 @@ export async function ohttpFetch(
   });
 }
 
-/** Decode JSON dari body hasil OHTTP (dipakai hook pencarian). */
 export async function ohttpJson<T>(input: string): Promise<T> {
   const result = await ohttpFetch(input);
   if (result.status < 200 || result.status >= 300) {
@@ -293,7 +222,6 @@ export async function ohttpJson<T>(input: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(result.body)) as T;
 }
 
-/** Test-only: buang cache config/worker/pin. */
 export function _resetOhttpClientForTests(): void {
   cachedConfig = null;
   cachedToken = null;

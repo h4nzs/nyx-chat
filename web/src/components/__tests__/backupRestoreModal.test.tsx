@@ -1,30 +1,10 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/31 §31.6c] Kontrak UI restore berkas `.nyxbak` manual:
- *
- *  1. Berkas divalidasi lewat `readBackupFile` SEBELUM phrase disentuh; berkas
- *     asing/rusak menampilkan error, bukan memicu KDF/reload.
- *  2. Tombol Restore non-aktif sampai ada berkas DAN phrase.
- *  3. Restore menormalkan phrase (trim + lowercase) dan memanggil
- *     `openFramedBackupWithPhrase` dengan byte arsip persis seperti yang dibaca.
- *  4. Setelah sukses: deviceId dihapus + kunci identitas lokal dibersihkan
- *     (bootstrap identitas baru), lalu sukses di-toast.
- *  5. Sumber alternatif awan: `downloadCloudBackup` → byte-nya dipakai jalur
- *     restore yang sama; 404 (belum ada backup) dibedakan dari error lain.
- *
- * Semua modul berat (libsodium, storage, arsip) dipalsukan — yang diuji adalah
- * wiring UI, bukan kripto (itu sudah diuji di `backupRestore.test.ts`).
- * `normalizeBackupPhrase` sengaja REAL: normalisasi itulah kontrak antar jalur.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 
-// `t` mengembalikan KUNCI (bukan fallback berbahasa Indonesia) supaya asersi
-// tidak bergantung pada bahasa fallback komponen.
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -33,7 +13,6 @@ vi.mock('react-hot-toast', () => ({
   default: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
 }));
 
-// ModalBase memakai framer-motion; ganti dengan pembungkus minimal.
 vi.mock('../ui/ModalBase', () => ({
   default: ({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) =>
     isOpen ? React.createElement('div', null, children) : null,
@@ -95,7 +74,6 @@ function chooseFile(name = 'nyx-backup-20260101-000000.nyxbak') {
 beforeEach(() => {
   vi.clearAllMocks();
   liveBackupStore.mockResolvedValue({ readTables: vi.fn(), writeTables: vi.fn() });
-  // Neutralkan reload pasca-sukses (jsdom tidak mengimplementasikan navigasi).
   vi.spyOn(window, 'location', 'get').mockReturnValue({ reload: vi.fn() } as unknown as Location);
 });
 
@@ -120,7 +98,6 @@ describe('BackupRestoreModal', () => {
 
     chooseFile();
     await waitFor(() => expect(screen.getByText(/nyx-backup-/)).toBeTruthy());
-    // Berkas ada tapi phrase masih kosong.
     expect(restoreButton()).toBeDisabled();
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'words here' } });

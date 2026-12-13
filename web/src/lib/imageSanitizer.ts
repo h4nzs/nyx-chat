@@ -1,22 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [PRIVACY 2026-12-01] Satu-satunya pintu sanitasi media sebelum enkripsi.
- *
- * `browser-image-compression` dulu punya early-return: file < 1 MB dan mode HD
- * diteruskan apa adanya, sehingga EXIF/GPS/XMP tetap ikut ke penerima. Fungsi
- * ini SELALU menggambar ulang gambar raster ke canvas (orientasi EXIF sudah
- * diterapkan browser saat drawImage) lalu meng-encode ulang tanpa metadata.
- *
- * GIF diperlakukan khusus: animasi tidak bisa dipertahankan lewat canvas, jadi
- * extension komentar/plain-text/XMP/ICC dibuang di level kontainer sementara
- * frame dan loop NETSCAPE tetap utuh.
- *
- * Kegagalan TIDAK boleh jatuh diam-diam ke file asli — pemanggil menerima
- * `MediaSanitizationError` dan wajib menampilkan error.
- */
 
 export class MediaSanitizationError extends Error {
   readonly code: string;
@@ -32,9 +15,7 @@ export class MediaSanitizationError extends Error {
 export type MetadataWarning = 'video' | 'document';
 
 export interface SanitizeImageOptions {
-  /** Sisi terpanjang maksimum; gambar tetap di-re-encode walau lebih kecil. */
   maxWidthOrHeight?: number;
-  /** Target ukuran byte. 0/undefined = tanpa target (hanya re-encode). */
   maxSizeMB?: number;
 }
 
@@ -49,7 +30,6 @@ interface EncodingCanvas {
   toBlob(type: string, quality?: number): Promise<Blob | null>;
 }
 
-/** Backend bisa diganti di tes; produksi memakai canvas/Image browser. */
 export interface SanitizationBackend {
   decode(file: File): Promise<DecodedImage>;
   createCanvas(width: number, height: number): EncodingCanvas;
@@ -115,7 +95,6 @@ const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   heif: 'image/heif',
 };
 
-/** File picker/OS kadang memberi MIME kosong; ekstensi tetap dianggap gambar. */
 export function isImageLike(file: File): boolean {
   return file.type.startsWith('image/') || Boolean(IMAGE_MIME_BY_EXTENSION[extensionOf(file.name)]);
 }
@@ -151,10 +130,6 @@ function targetDimensions(width: number, height: number, maxDimension: number) {
   };
 }
 
-/**
- * Re-encode satu gambar raster ke canvas. Selalu dipanggil untuk semua ukuran
- * (tidak ada early-return berdasarkan ukuran file).
- */
 export async function sanitizeImage(
   file: File,
   options: SanitizeImageOptions = {},
@@ -205,10 +180,6 @@ export async function sanitizeImage(
   throw new MediaSanitizationError('IMAGE_ENCODE_FAILED');
 }
 
-/**
- * Buang extension GIF yang bisa memuat metadata (comment, plain-text, XMP/ICC
- * application extension) tanpa menyentuh frame atau loop NETSCAPE.
- */
 export function stripGifMetadata(file: File): Promise<File> {
   return file.arrayBuffer().then((buffer) => {
     const bytes = new Uint8Array(buffer);
@@ -220,7 +191,6 @@ export function stripGifMetadata(file: File): Promise<File> {
     const pushRange = (start: number, end: number) => {
       for (let i = start; i < end; i += 1) out.push(bytes[i]!);
     };
-    // Header (6) + logical screen descriptor (7) + global color table.
     pushRange(0, 13);
     const globalPacked = bytes[10]!;
     const globalTableBytes = globalPacked & 0x80 ? 3 * (2 ** ((globalPacked & 0x07) + 1)) : 0;
@@ -266,14 +236,12 @@ export function stripGifMetadata(file: File): Promise<File> {
         const packed = bytes[offset + 9]!;
         let next = offset + 10;
         if (packed & 0x80) next += 3 * (2 ** ((packed & 0x07) + 1));
-        // LZW minimum code size, lalu sub-block data gambar.
         next = skipSubBlocks(next + 1);
         pushRange(imageStart, next);
         offset = next;
         continue;
       }
 
-      // Trailer hilang / data tak dikenal: jangan menebak, gagalkan eksplisit.
       throw new MediaSanitizationError('INVALID_GIF');
     }
 
@@ -302,7 +270,6 @@ function extensionOf(name: string): string {
   return name.split('.').pop()?.toLowerCase() ?? '';
 }
 
-/** Media yang metadata kontainernya belum dibersihkan di klien. */
 export function metadataWarningFor(file: File): MetadataWarning | null {
   const type = file.type.toLowerCase();
   if (type.startsWith('video/') || VIDEO_EXTENSIONS.has(extensionOf(file.name))) return 'video';

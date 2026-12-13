@@ -14,14 +14,14 @@ export default function ConnectionStatusBanner() {
     ? {
         message: t('status.connection_lost'),
         bg: 'bg-red-500',
-        stripeColor: '#991b1b', // Red-800
+        stripeColor: '#991b1b',
         text: 'text-white',
         showDonate: true
       }
     : {
         message: t('status.establishing_uplink'),
         bg: 'bg-yellow-500',
-        stripeColor: '#a16207', // Yellow-700
+        stripeColor: '#a16207',
         text: 'text-black',
         showDonate: false
       };
@@ -43,7 +43,6 @@ export default function ConnectionStatusBanner() {
             shadow-[0_10px_30px_rgba(0,0,0,0.5)]
           `}
         >
-          {/* Hazard Stripes Pattern */}
           <div 
             className="absolute inset-0 opacity-20 pointer-events-none"
             style={{
@@ -89,7 +88,6 @@ export default function ConnectionStatusBanner() {
             )}
           </div>
           
-          {/* Mechanical Lip */}
           <div className="h-1 bg-black/30 w-full"></div>
         </motion.div>
       )}

@@ -1,19 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [CSRF RACE] `generateCsrfToken` server MENERBITKAN cookie baru setiap
- * `GET /api/csrf-token`. Beberapa mutasi yang berjalan paralel saat cache masih
- * dingin (StrictMode double-invoke, boot + aksi user bersamaan) dulu memanggil
- * endpoint itu berkali-kali: cookie yang terakhir ditulis menang, sementara cache
- * klien menyimpan token dari respons yang selesai lebih dulu → POST acak ditolak
- * `403 Invalid CSRF token` (terlihat nyata di /drop: `POST /api/auth/burner`
- * 403 berdampingan dengan 200 pada ms yang sama).
- *
- * Yang dikunci: satu request in-flight dibagi ke semua pemanggil (single-flight),
- * cache dipakai ulang setelah terisi, dan kegagalan TIDAK menyimpan promise mati.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('@utils/fingerprint', () => ({
@@ -28,7 +15,7 @@ function okResponse(body: unknown) {
 }
 
 async function loadApi() {
-  vi.resetModules(); // cache CSRF hidup di scope modul → mulai bersih tiap test
+  vi.resetModules();
   return await import('../api');
 }
 
@@ -54,9 +41,6 @@ describe('getCsrfToken single-flight', () => {
     const second = getCsrfToken();
     const third = getCsrfToken();
 
-    // installation-id di-resolve lewat dynamic import (async) sebelum fetch
-    // pertama dijalankan — tunggu sampai request itu benar-benar mulai, lalu
-    // pastikan dua panggilan lain TIDAK ikut memulai request kedua.
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -91,7 +75,6 @@ describe('getCsrfToken single-flight', () => {
 describe('[AUDIT U-01] mutasi tidak dikirim tanpa token CSRF', () => {
   it('berhenti lebih awal dengan CSRF_UNAVAILABLE dan tidak menyentuh endpoint tujuan', async () => {
     const { api } = await loadApi();
-    // Endpoint CSRF gagal terus (offline); tidak boleh ada `fetch` ke /api/messages.
     fetchMock.mockRejectedValue(new Error('offline'));
 
     const err: unknown = await api('/api/messages', { method: 'POST', body: '{}' }).catch((e) => e);
@@ -100,7 +83,6 @@ describe('[AUDIT U-01] mutasi tidak dikirim tanpa token CSRF', () => {
     expect((err as Error).message).toContain('CSRF_UNAVAILABLE');
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.every((u) => u.includes('/api/csrf-token'))).toBe(true);
-    // Satu percobaan + satu retry, bukan lebih dan bukan tanpa batas.
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

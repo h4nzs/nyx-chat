@@ -12,8 +12,8 @@ export default function ConnectPage() {
   const { t } = useTranslation(['common']);
   const [searchParams] = useSearchParams();
   const u = searchParams.get('u');
-  const i = searchParams.get('i'); // Optional: Direct ID
-  const p = searchParams.get('p'); // Optional: Encrypted Profile
+  const i = searchParams.get('i');
+  const p = searchParams.get('p');
   const navigate = useNavigate();
   const searchUsers = useConversationStore(s => s.searchUsers);
   const startConversation = useConversationStore(s => s.startConversation);
@@ -26,7 +26,6 @@ export default function ConnectPage() {
     let active = true;
     
     const processConnection = async () => {
-      // 1. Basic Validation
       if (!u || u.length < 10) {
         toast.error(t('connect.invalid_link'));
         navigate('/chat');
@@ -38,7 +37,6 @@ export default function ConnectPage() {
         let encryptedProfile = p;
         let targetName = t('defaults.encrypted_user');
 
-        // 2. Optimization: If we already have ID and Profile from URL, use them
         if (targetId && encryptedProfile) {
             const { useProfileStore } = await import('@store/profile');
             const decryptedProfile = await useProfileStore.getState().decryptAndCache(targetId, encryptedProfile);
@@ -46,7 +44,6 @@ export default function ConnectPage() {
                 targetName = decryptedProfile.name;
             }
         } else {
-            // Fallback: Fetch from server
             const results = await searchUsers(u);
             if (!active) return;
             
@@ -65,7 +62,6 @@ export default function ConnectPage() {
             targetId = targetUser.id;
             encryptedProfile = targetUser.encryptedProfile || null;
 
-            // Decrypt the profile to show the name
             const { useProfileStore } = await import('@store/profile');
             const decryptedProfile = await useProfileStore.getState().decryptAndCache(targetId, encryptedProfile);
             
@@ -89,7 +85,6 @@ export default function ConnectPage() {
                 toast.loading(t('connect.connecting_to', { name: targetName }), { id: 'connect' });
                 const convId = await startConversation(targetId!);
                 
-                // EAGER HANDSHAKE: Establish secure session immediately
                 try {
                   const { useConversationStore } = await import('@store/conversation');
                   await useConversationStore.getState().performHandshake(convId);

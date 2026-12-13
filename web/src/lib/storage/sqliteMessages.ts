@@ -1,11 +1,3 @@
-/**
- * [docs/43 §43.11.6 B3] Penyimpanan pesan SQLite OPFS.
- *
- * Satu-satunya backend pesan sejak B3: `shadowVaultDb` dan pembaca chat memakai
- * modul ini, tanpa hidrasi maupun fallback. Kegagalan membuka worker/kunci
- * dilempar ke pemanggil — aplikasi lebih baik gagal terlihat daripada diam-diam
- * menulis ke backend lain (atau ke `:memory:`).
- */
 import type { DecryptedMessageRecord } from './types';
 import { isExpiredMessageRow } from '../localAtRest';
 import { orderBucketOf } from '../localOrderBucket';
@@ -24,9 +16,7 @@ import {
 } from './storageFull';
 
 const DB_NAME = '/nyx-messages.sqlite3';
-/** Database sementara yang ditulis penuh sebelum database lama disentuh. */
 const RESTORE_DB_NAME = '/nyx-messages.restore.sqlite3';
-/** Salinan database lama untuk rollback bila swap gagal. */
 const PREVIOUS_DB_NAME = '/nyx-messages.previous.sqlite3';
 const MAX_PRUNE_ATTEMPTS = 4;
 const READ_AHEAD = 32;
@@ -36,34 +26,22 @@ let store: MessageStore | null = null;
 let kv: KvStore | null = null;
 let opening: Promise<MessageStore> | null = null;
 
-/**
- * [docs/43 §43.11.6 B3] Keychain bertipe memakai klien & database yang SAMA
- * dengan pesan (satu worker, satu WAL). `KeyStore` hanya menyimpan byte; segel
- * `ENC1:` tetap tanggung jawab pemanggil.
- */
 export async function openSqliteKeyStore(): Promise<KeyStore> {
   return createKeyStore(await openSqliteKvStore());
 }
 
-/** Permukaan nilai untuk tabel non-pesan (contacts, KT) di database yang sama. */
 export async function openSqliteKvStore(): Promise<KvStore> {
   await openStore();
   if (!kv) throw new Error('Tabel kvStore SQLite tidak tersedia');
   return kv;
 }
 
-/** [docs/43 §43.11.6 B3] Isi SQLite yang ikut `.nyxbak`. */
 export interface SqliteBackupDump {
-  /** Kunci DB saat dump; disimpan di frame `sqliteMeta` yang terenkripsi arsip. */
   key: Uint8Array;
   kv: Array<{ key: string; value: unknown }>;
   messages: MessageRow[];
 }
 
-/**
- * Baca seluruh database SQLite untuk backup. Error dilempar — backup yang
- * diam-diam kehilangan tabel bukan pilihan.
- */
 export async function readSqliteBackup(): Promise<SqliteBackupDump> {
   const active = await openStore();
   if (!kv) throw new Error('Tabel kvStore SQLite tidak tersedia');
@@ -123,18 +101,6 @@ async function copySqliteOpfsDatabase(from: string, to: string): Promise<void> {
   }
 }
 
-/**
- * Tulis dump backup ke database SQLite **baru** memakai kunci dari arsip.
- *
- * [AUDIT restore data loss] Database lama TIDAK dihapus sebelum database baru
- * selesai ditulis dan diverifikasi. Urutannya: tulis ke DB sementara → verifikasi
- * jumlah baris → cadangkan DB lama → swap → persist kunci. Kegagalan sebelum
- * swap tidak menyentuh DB lama; kegagalan saat swap mengembalikan cadangan.
- *
- * Restore berjalan sebelum vault terbuka, jadi kunci tidak bisa diturunkan dari
- * masterSeed. Kunci dari `sqliteMeta` hanya bisa dibaca setelah arsip lolos AEAD
- * phrase — tidak ada jalur plaintext tambahan.
- */
 export async function restoreSqliteBackup(
   key: Uint8Array,
   kvRows: Array<{ key: string; value: unknown }>,
@@ -161,13 +127,9 @@ export async function restoreSqliteBackup(
   let active: SqliteWorkerClient | null = null;
   let oldBackedUp = false;
   let swapStarted = false;
-  // Setelah kunci baru tersimpan, database baru adalah keadaan yang benar.
-  // Kegagalan membersihkan file sementara TIDAK boleh memicu rollback ke DB
-  // lama, karena kunci yang tersimpan sudah kunci baru (SQLITE_NOTADB).
   let committed = false;
 
   try {
-    // 1. Tulis + verifikasi DB sementara. Kegagalan di sini tidak menyentuh DB lama.
     await deleteSqliteOpfsDatabase(RESTORE_DB_NAME);
     active = await SqliteWorkerClient.open({ key: key.slice(), dbName: RESTORE_DB_NAME });
     await initializeStorageSchema(active);
@@ -186,8 +148,6 @@ export async function restoreSqliteBackup(
     await active.close();
     active = null;
 
-    // 2. Cadangkan DB lama (bila ada), lalu swap. Persist kunci paling akhir:
-    //    selama kunci lama masih tersimpan, kegagalan swap bisa di-rollback.
     if (await opfsFileExists(DB_NAME)) {
       await deleteSqliteOpfsDatabase(PREVIOUS_DB_NAME);
       await copySqliteOpfsDatabase(DB_NAME, PREVIOUS_DB_NAME);
@@ -199,8 +159,6 @@ export async function restoreSqliteBackup(
     await persistSqliteMessagesKey(key);
     committed = true;
 
-    // Cleanup setelah commit bersifat best-effort: file sementara yang tersisa
-    // tidak lebih berbahaya daripada rollback DB dengan kunci yang salah.
     await deleteSqliteOpfsDatabase(RESTORE_DB_NAME).catch((cleanupError) => {
       console.warn('[storage] gagal menghapus database sementara setelah restore', cleanupError);
     });
@@ -211,7 +169,6 @@ export async function restoreSqliteBackup(
     try {
       await active?.close();
     } catch {
-      // Error asli tetap dilaporkan.
     }
     let rollbackFailed = false;
     if (swapStarted && !committed) {
@@ -224,7 +181,6 @@ export async function restoreSqliteBackup(
       }
     }
     await deleteSqliteOpfsDatabase(RESTORE_DB_NAME).catch(() => {});
-    // Simpan cadangan bila rollback gagal — itu satu-satunya salinan DB lama.
     if (!rollbackFailed) {
       await deleteSqliteOpfsDatabase(PREVIOUS_DB_NAME).catch(() => {});
     }
@@ -235,7 +191,6 @@ export async function restoreSqliteBackup(
     throw error;
   }
 
-  // 3. Reload berikutnya membuka DB hasil swap dengan kunci dari arsip.
   client = null;
   store = null;
   kv = null;
@@ -269,7 +224,6 @@ async function openStore(): Promise<MessageStore> {
       try {
         await client?.close();
       } catch {
-        // Worker mungkin sudah mati; error asli tetap dilaporkan.
       }
       client = null;
       store = null;
@@ -318,8 +272,6 @@ export async function mirrorMessageRows(rows: DecryptedMessageRecord[]): Promise
   const next = await openStore();
   const pruned = await writeRowsWithPrune(next, rows.map(toMessageRow));
 
-  // [docs/43 §43.11.3] Tab lain membaca database OPFS yang sama; beri tahu
-  // setelah tulisan benar-benar mendarat, bukan saat ia gagal.
   const touched = new Set<string>();
   for (const row of rows) touched.add(row.conversationId);
   for (const row of pruned) touched.add(row.conversationId);
@@ -328,8 +280,6 @@ export async function mirrorMessageRows(rows: DecryptedMessageRecord[]): Promise
   }
 
   if (pruned.length > 0) {
-    // [docs/43 §43.10.2] Auto-prune tanpa pemberitahuan = kehilangan data yang
-    // terlihat seperti bug. App mendengarkan event ini dan menampilkan toast.
     console.warn(`[storage] storage penuh: ${pruned.length} pesan lama dihapus`);
     if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
       window.dispatchEvent(
@@ -340,8 +290,6 @@ export async function mirrorMessageRows(rows: DecryptedMessageRecord[]): Promise
 }
 
 export async function mirrorDeleteMessage(id: string): Promise<void> {
-  // Hapus per id tidak membawa conversationId; `null` = cakupan tidak diketahui
-  // sehingga penerima menyegarkan percakapan yang sedang terbuka.
   await withStore((next) => next.delete(id));
   broadcastMessagesChanged(null);
 }
@@ -374,9 +322,6 @@ export async function readSqliteMessages(
     const parsedBefore = beforeDate ? Date.parse(beforeDate) : Number.NaN;
     const beforeMs = Number.isFinite(parsedBefore) ? parsedBefore : null;
     const beforeBucket = beforeMs !== null ? orderBucketOf(beforeMs) : null;
-    // Halaman pertama cukup `limit + READ_AHEAD`. Untuk kursor, ambil SELURUH
-    // baris ≤ bucket kursor: `LIMIT` di dalam bucket batas bisa membuang baris
-    // tertua dan membuat "muat pesan lama" berhenti sebelum riwayat habis.
     const rows = beforeMs === null
       ? await next.listByConversation(conversationId, { limit: limit + READ_AHEAD })
       : await next.listByConversation(conversationId, {
@@ -445,7 +390,6 @@ export async function closeSqliteMessages(): Promise<void> {
     try {
       await pending;
     } catch {
-      // Error open sudah dicatat di openStore.
     }
   }
 
@@ -458,6 +402,5 @@ export async function closeSqliteMessages(): Promise<void> {
   try {
     await active.close();
   } catch {
-    // Worker sudah berhenti; tidak ada state yang perlu diselamatkan.
   }
 }

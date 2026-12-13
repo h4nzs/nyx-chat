@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// [docs/43 §43.11.6 B3] keychainDb punya SATU backend: KeyStore SQLite (byte
-// mentah). State ratchet/grup dihapus di sana — bukan di tabel Dexie lama.
 const kvRows = new Map<string, Uint8Array>()
 
 const keyStore = {
@@ -15,8 +13,6 @@ const keyStore = {
 const fakeMessages = new Map<string, { id: string; conversationId: string }>()
 const fakeConversations = new Map<string, { id: string }>()
 
-// Fake in-memory tables cukup untuk memverifikasi perilaku deleteConversation:
-// pesan, state kripto, dan — yang menjadi regresi — baris `conversations`.
 vi.mock('@lib/storage/sqliteMessages', async () => {
   const { memoryMessageModule } = await import('./helpers/memoryMessageModule');
   return {
@@ -25,8 +21,6 @@ vi.mock('@lib/storage/sqliteMessages', async () => {
   };
 });
 
-// [docs/43 §43.11.6 B3] Baris percakapan hidup di appStorage (SQLite); fake di
-// atas yang menjadi backend-nya.
 vi.mock('@lib/storage/appStorage', () => ({
   getAppRow: async (table: string, id: string) =>
     table === 'conversations' ? fakeConversations.get(id) : undefined,
@@ -46,7 +40,6 @@ vi.mock('@lib/storage/appStorage', () => ({
   },
 }))
 
-// Import AFTER mock registration
 const { shadowVault } = await import('@lib/shadowVaultDb')
 
 beforeEach(() => {
@@ -57,14 +50,12 @@ beforeEach(() => {
 
 describe('shadowVault.deleteConversation', () => {
   it('menghapus pesan, state kripto, dan baris conversations (regresi: percakapan muncul lagi setelah reload)', async () => {
-    // Seed data
     fakeMessages.set('m1', { id: 'm1', conversationId: 'conv_1' })
     fakeMessages.set('m2', { id: 'm2', conversationId: 'conv_1' })
     fakeMessages.set('m3', { id: 'm3', conversationId: 'conv_2' })
     fakeConversations.set('conv_1', { id: 'conv_1' })
     fakeConversations.set('conv_2', { id: 'conv_2' })
 
-    // State kripto di KeyStore — baris conv_2 harus utuh.
     const at = (label: string) => new TextEncoder().encode(label)
     kvRows.set('ratchet:conv_1', at('AAAA'))
     kvRows.set('ratchet:conv_2', at('BBBB'))
@@ -77,12 +68,10 @@ describe('shadowVault.deleteConversation', () => {
 
     await shadowVault.deleteConversation('conv_1')
 
-    // Pesan milik conv_1 hilang; pesan conv_2 bertahan
     expect(fakeMessages.has('m1')).toBe(false)
     expect(fakeMessages.has('m2')).toBe(false)
     expect(fakeMessages.has('m3')).toBe(true)
 
-    // State kripto conv_1 hilang, conv_2 bertahan
     expect(kvRows.has('ratchet:conv_1')).toBe(false)
     expect(kvRows.has('gs:conv_1')).toBe(false)
     expect(kvRows.has('gr:conv_1_device')).toBe(false)
@@ -92,7 +81,6 @@ describe('shadowVault.deleteConversation', () => {
     expect(kvRows.has('gr:conv_2_device')).toBe(true)
     expect(kvRows.has('gskip:conv_2_device_1')).toBe(true)
 
-    // REGRESI: baris `conversations` conv_1 harus ikut terhapus
     expect(fakeConversations.has('conv_1')).toBe(false)
     expect(fakeConversations.has('conv_2')).toBe(true)
   })

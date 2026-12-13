@@ -1,7 +1,5 @@
-// web/src/lib/crypto-worker-proxy.ts
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 import CryptoWorker from '../workers/crypto.worker.ts?worker';
 import type { DoubleRatchetState } from '@nyx/shared';
 import type { 
@@ -15,18 +13,14 @@ const uuidv4 = () => crypto.randomUUID();
 
 const worker = new CryptoWorker();
 
-// Kirim buffer sebagai typed array langsung (structured clone efisien) —
-// JANGAN konversi ke number[] (Array.from) karena sangat lambat & boros memori.
 function asBuffer(buffer: CryptoBuffer): Uint8Array {
     return buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
 }
 
-// Bungkus hasil ArrayBuffer/Uint8Array tanpa copy bila sudah berupa Uint8Array.
 function asU8(value: unknown): Uint8Array {
     return value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBuffer);
 }
 
-// Map untuk nyimpen Promise yang nunggu balasan worker
 interface PendingRequest {
   resolve: (val: unknown) => void;
   reject: (err: unknown) => void;
@@ -53,7 +47,7 @@ worker.onmessage = (e) => {
   pendingRequests.delete(id);
 };
 
-const DEFAULT_TIMEOUT_MS = 120000; // 2 menit (worker hang => reject, bukan hang selamanya)
+const DEFAULT_TIMEOUT_MS = 120000;
 
 function sendToWorker<T>(type: string, payload: unknown, transfer?: Transferable[], timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -73,34 +67,19 @@ function sendToWorker<T>(type: string, payload: unknown, transfer?: Transferable
   });
 }
 
-// === PUBLIC API ===
-
-/**
- * Membuat Key Encryption Key (KEK) dari Password User
- * Output: Uint8Array (32 bytes)
- */
 export const deriveKeyFromPassword = async (password: string, salt: CryptoBuffer): Promise<Uint8Array> => {
   const result = await sendToWorker<Uint8Array>('DERIVE_KEY', { password, salt: asBuffer(salt) });
   return new Uint8Array(result);
 };
 
-/**
- * Mengenkripsi Private Keys (atau data sensitif lain)
- * Output: String (JSON representation of IV + Ciphertext)
- */
 export const encryptWithKey = async (keyBytes: CryptoBuffer, data: unknown): Promise<string> => {
   return sendToWorker<string>('ENCRYPT_DATA', { keyBytes: asBuffer(keyBytes), data });
 };
 
-/**
- * Mendekripsi Data
- * Output: Original Data (Object / String)
- */
 export const decryptWithKey = async (keyBytes: CryptoBuffer, encryptedString: string): Promise<unknown> => {
   return sendToWorker<unknown>('DECRYPT_DATA', { keyBytes: asBuffer(keyBytes), encryptedString });
 };
 
-// Define the type locally since the original file is gone.
 export type RetrievedKeys = {
   pqEncryption: Uint8Array;
   pqSignedPreKey: Uint8Array;
@@ -110,7 +89,6 @@ export type RetrievedKeys = {
 export type RetrieveKeysResult =
   | { success: true; keys: RetrievedKeys }
   | { success: false; reason: 'incorrect_password' | 'incomplete_bundle' | 'keys_not_found' | 'decryption_failed' | 'app_secret_missing' };
-
 
 export async function getRecoveryPhrase(encryptedDataStr: string, password: string): Promise<string> {
   return sendToWorker('getRecoveryPhrase', { encryptedDataStr, password });
@@ -220,10 +198,6 @@ export function worker_generate_random_key(): Promise<Uint8Array> {
     return sendToWorker('generate_random_key', {});
 }
 
-// --- ML-DSA-65 (FIPS 204, Tier A jalur v2) ---
-// `domain` = context FIPS 204 pemisah pemakaian (lihat PQ_V2_DOMAINS di
-// @nyx/shared). Seed wajib diberikan agar keypair deterministik dari masterSeed.
-
 export async function workerMlDsaKeygen(seed: Uint8Array): Promise<{ publicKey: Uint8Array; secretKey: Uint8Array }> {
     const result = await sendToWorker<{ publicKey: Uint8Array; secretKey: Uint8Array }>('ml_dsa_keygen', { seed: asBuffer(seed) });
     return { publicKey: asU8(result.publicKey), secretKey: asU8(result.secretKey) };
@@ -253,8 +227,6 @@ export async function workerMlDsaVerify(signature: Uint8Array, message: Uint8Arr
     return result.valid;
 }
 
-// --- Internal Crypto Primitives Proxy Functions ---
-
 export function worker_crypto_secretbox_xchacha20poly1305_easy(message: string | CryptoBuffer, nonce: CryptoBuffer, key: CryptoBuffer): Promise<Uint8Array> {
     return sendToWorker('crypto_secretbox_xchacha20poly1305_easy', { message: typeof message === 'string' ? message : asBuffer(message), nonce: asBuffer(nonce), key: asBuffer(key) });
 }
@@ -276,8 +248,6 @@ export function worker_pq_box_seal_v2_open(combinedPayload: CryptoBuffer, pqPriv
         pqPrivateKey: asBuffer(pqPrivateKey)
     });
 }
-
-// --- PQ-X3DH INITIALIZATION PROXY FUNCTIONS ---
 
 export function worker_x3dh_v2_initiator(payload: {
     mySigningV2: { publicKey: CryptoBuffer, secretKey: CryptoBuffer },
@@ -343,11 +313,7 @@ export function worker_x3dh_v2_recipient_regenerate(payload: {
     }, transfer).then(res => new Uint8Array(res));
 }
 
-// --- LARGE FILE STREAMING PROXY FUNCTIONS ---
-
 export async function worker_file_encrypt(fileBuffer: ArrayBuffer | Blob): Promise<{ combinedData: ArrayBuffer, key: Uint8Array }> {
-    // Blob → ArrayBuffer lalu TRANSFER (zero-copy) ke worker — menghemat 1 salinan
-    // penuh ukuran file. Blob caller tetap utuh (Blob immutable).
     const buffer = fileBuffer instanceof Blob ? await fileBuffer.arrayBuffer() : fileBuffer;
     return sendToWorker('file_encrypt', { fileBuffer: buffer }, [buffer], 600000);
 }
@@ -363,27 +329,14 @@ export function worker_encrypt_session_key(sessionKey: Uint8Array, masterSeed: C
     });
 }
 
-// --- CANONICAL XChaCha20-Poly1305 ENVELOPE (dedup 5 implementasi) ---
-
-/**
- * Enkripsi string dengan XChaCha20-Poly1305.
- * Output: base64url(nonce(24) || ciphertext) — format kanonik NYX.
- */
 export function workerXChaChaSeal(keyB64: string, plaintext: string): Promise<string> {
     return sendToWorker<string>('xchacha_seal', { keyB64, plaintext });
 }
 
-/**
- * Dekripsi payload dari workerXChaChaSeal. Melempar error bila format/autentikasi gagal.
- */
 export function workerXChaChaOpen(keyB64: string, sealedB64: string): Promise<string> {
     return sendToWorker<string>('xchacha_open', { keyB64, sealedB64 });
 }
 
-/**
- * Panic password hash (Argon2id) — dijalankan di worker, bukan main thread.
- * Output: base64 (ORIGINAL variant) dari 32 byte hash — kompatibel dengan format lama.
- */
 export function workerPanicHash(password: string, saltB64: string, iterations: number, memorySize: number, parallelism: number): Promise<string> {
     return sendToWorker<string>('panic_hash', { password, saltB64, iterations, memorySize, parallelism }, undefined, 120000);
 }
@@ -398,8 +351,6 @@ export function worker_decrypt_session_key(encryptedKey: Uint8Array, masterSeed:
 export function worker_generate_otpk_batch(count: number, startId: number, masterSeed: CryptoBuffer): Promise<Array<{ keyId: number, pqPublicKey: string, encryptedPrivateKey: Uint8Array }>> {
     return sendToWorker('generate_otpk_batch', { count, startId, masterSeed: asBuffer(masterSeed) });
 }
-
-// --- POST-QUANTUM DOUBLE RATCHET PROXY FUNCTIONS ---
 
 export function worker_dr_init_alice(payload: {
     sk: Uint8Array,
@@ -453,9 +404,6 @@ export function worker_dr_ratchet_decrypt(payload: {
     }));
 }
 
-// --- [docs/33 §33.7] SPQR (jalur v2) PROXY FUNCTIONS ---
-
-/** State awal braid v2. `authKey` = rahasia X3DH (`sk`) yang sama di kedua sisi. */
 export function worker_spqr_ratchet_init(payload: {
     authKey: Uint8Array,
     direction: 'A2B' | 'B2A'
@@ -466,10 +414,6 @@ export function worker_spqr_ratchet_init(payload: {
     }).then(res => ({ state: asU8(res.state) }));
 }
 
-/**
- * Satu langkah pengiriman v2: state braid + seluruh frame peer.
- * `frames` bisa lebih dari satu (pertukaran braid sebelum message key ada).
- */
 export function worker_spqr_ratchet_encrypt(payload: {
     serializedState: Uint8Array,
     plaintext: CryptoBuffer | string
@@ -485,10 +429,6 @@ export function worker_spqr_ratchet_encrypt(payload: {
     }));
 }
 
-/**
- * Satu langkah penerimaan v2. `plaintext`/`mk` `null` = pesan hanya membawa
- * braid (belum ada isi untuk pengguna).
- */
 export function worker_spqr_ratchet_decrypt(payload: {
     serializedState: Uint8Array,
     frames: Uint8Array[],
@@ -504,8 +444,6 @@ export function worker_spqr_ratchet_decrypt(payload: {
         mk: res.mk ? asU8(res.mk) : null
     }));
 }
-
-// --- GROUP RATCHET PROXY FUNCTIONS ---
 
 export async function groupInitSenderKey(): Promise<{ senderKeyB64: string; chainIdB64: string; metadataKeyB64: string }> {
   return sendToWorker('group_init_sender_key', {});
@@ -564,8 +502,6 @@ export async function groupDecryptSkipped(
     plaintext: asU8(res.plaintext)
   }));
 }
-
-// --- BURNER PROTOCOL (PQ-DR) PROXY FUNCTIONS ---
 
 import type { BurnerDoubleRatchetState, BurnerDoubleRatchetHeader } from '../workers/crypto.worker';
 

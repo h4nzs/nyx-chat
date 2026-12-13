@@ -3,12 +3,6 @@
 
 export type DocumentTheme = 'light' | 'dark';
 
-/**
- * Terapkan tema ke dokumen. `data-boot-theme` juga diperbarui: atribut itu
- * dipakai CSS loader di `index.html` yang lebih spesifik daripada `body`, jadi
- * membiarkannya pada nilai boot membuat latar gelap menempel setelah pindah
- * ke tema terang.
- */
 export function applyDocumentTheme(theme: DocumentTheme, accent: string): void {
   const root = document.documentElement;
   root.classList.remove('light', 'dark');

@@ -1,11 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
-
-/**
- * [docs/35 Fase 3] Chaff visibility-aware: tab background tidak mengirim, mode
- * Maximum lebih rapat, ukuran datagram selalu ≤ 1000 byte (MTU QUIC).
- */
 
 import { describe, expect, it } from 'vitest';
 import {

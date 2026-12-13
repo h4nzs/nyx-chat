@@ -26,10 +26,6 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
     openConversation: state.openConversation,
   })));
 
-  // [T4 UX] Pencarian ter-debounce + stale-guard via hook (dulu: debounce 300ms
-  // lebih pendek dari hashUsername ~1.1s → hasil bisa kosong/out-of-order).
-  // Filter sendiri/dirinya + yang sudah dipilih dilakukan di memo (bukan di
-  // hook — hasil mentah tetap tersedia untuk render future).
   const { results: rawResults, isSearching } = useUserSearch(searchQuery);
 
   const vaultContacts = usePickableContacts();
@@ -51,7 +47,6 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
 
   const handleSelectUser = (user: MinimalProfile) => {
     const maxMembers = me?.subscriptionTier === 'SUBSCRIBER' ? 500 : 100;
-    // selectedUsers.length is currently selected, +1 for the creator, but let's just use maxMembers - 1 for new selections
     if (selectedUsers.length >= maxMembers - 1) {
       if (me?.subscriptionTier !== 'SUBSCRIBER') {
         useDynamicIslandStore.getState().addActivity({
@@ -87,8 +82,6 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
       onClose();
 
     } catch (error: unknown) {
-      // [2026-10-27] `error.message` bisa berisi kode mesin 4xx
-      // (`SANDBOX_LIMIT_REACHED: …`) — petakan dulu, jangan tampilkan mentah.
       toast.error(
         t('modals:group_info.toasts.create_error', {
           error: formatApiOrLocalError(error, apiErrorTranslator(t), t('common:errors.unknown')),
@@ -128,7 +121,6 @@ export default function CreateGroupChat({ onClose }: { onClose: () => void }) {
           className="w-full input-neumorphic mb-4"
         />
 
-        {/* [P4] Kontak yang pernah bertukar pesan — sorted by trust (verified dulu) */}
         {vaultContacts.length > 0 && (
           <div>
             <button

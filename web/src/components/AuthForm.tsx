@@ -29,17 +29,15 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
     name: false
   })
 
-  // Determine button text from props or translation
   const getButtonText = () => {
       if (button === 'Login') return t('auth:buttons.login');
       if (button === 'Register') return t('auth:buttons.register');
-      return button; // Akan merender 'Checking Security...' jika dikirim dari luar
+      return button;
   };
   
   const buttonText = getButtonText();
   const loadingText = t('common:actions.loading');
 
-  // ✅ FIX 2: Gabungkan status loading internal dengan disabled eksternal (Turnstile)
   const isButtonDisabled = isLoading || disabled;
 
   return (
@@ -47,7 +45,7 @@ export default function AuthForm({ onSubmit, button, isRegister = false, disable
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (isButtonDisabled) return; // Mencegah submit paksa jika masih disabled
+        if (isButtonDisabled) return;
         
         setErr('')
         setIsLoading(true)

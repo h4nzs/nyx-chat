@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
 
-/**
- * [docs/34 §34.6 · docs/38] Panel Privacy Self-Check.
- *
- * Yang dikunci di sini bukan tampilan, melainkan **aturan bukti**: panel tidak
- * boleh menyebut sesuatu "active" hanya karena flag-nya disetel. `configured`
- * adalah status tertinggi untuk lapisan yang belum punya round-trip tersimpan,
- * dan konfigurasi mustahil (PIR tanpa OPRF) harus terbaca `off`, bukan "aktif".
- */
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -175,8 +166,6 @@ describe('collectPrivacyStatus', () => {
       now: () => 0,
     }).catch(() => null);
 
-    // Kegagalan pembaca diteruskan sebagai error dari collector (halaman
-    // menampilkan load_failed); yang penting tidak menggantung atau berbohong.
     expect(layers).toBeNull();
   });
 });

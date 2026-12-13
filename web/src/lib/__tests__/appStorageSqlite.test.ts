@@ -1,11 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.11.6 B2] Conversations, profile cache, story keys, dan offline
- * queue di `KvStore` SQLite.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { rows } = vi.hoisted(() => ({ rows: new Map<string, unknown>() }));

@@ -69,7 +69,6 @@ export const useCallStore = create<CallStoreState>((set, get) => ({
 
   setIncomingCall: (from, isVideo, profile, key) => set({
     callState: 'ringing',
-    // FIX 1: Provide a fully compliant MinimalProfile fallback
     remoteUsers: profile ? [profile] : [{ id: from, username: 'Unknown', name: 'Unknown User' }],
     isVideoCall: isVideo,
     isReceivingCall: true,
@@ -83,7 +82,6 @@ export const useCallStore = create<CallStoreState>((set, get) => ({
     
     const initialUsers = toArray.map(id => {
       const existing = profileArray.find(p => p.id === id);
-      // FIX 2: Provide a fully compliant MinimalProfile fallback
       return existing || { id, username: 'Unknown', name: 'Unknown User' };
     });
 
@@ -100,7 +98,6 @@ export const useCallStore = create<CallStoreState>((set, get) => ({
   endCall: () => {
     const state = get();
     
-    // FIX 3: Mencegah Memory Leak dengan mematikan hardware tracks
     if (state.localStream) {
       state.localStream.getTracks().forEach(track => track.stop());
     }

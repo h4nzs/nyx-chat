@@ -1,12 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * base64url tanpa padding (alfabet `-`/`_`). Dipakai jalur yang bicara ke server
- * sebagai string opaque: mailbox grup dan Privacy Pass. Duplikasi kecil ini
- * sengaja dipisah supaya kedua modul tidak saling mengimpor satu sama lain.
- */
 
 export function bytesToBase64Url (bytes: Uint8Array): string {
   let binary = '';

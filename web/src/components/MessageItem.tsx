@@ -26,8 +26,6 @@ const MessageStatusIcon = ({ message }: { message: Message }) => {
   const retrySendMessage = useMessageInputStore(s => s.retrySendMessage);
   const { t } = useTranslation('chat');
   
-  // [T3a] Di grup metadata v2, senderId pesan sendiri = pseudonym — cek kedua
-  // bentuknya (grup v1/1:1 tetap userId langsung).
   const mineCheck = (senderId: string | null | undefined) =>
     senderId === meId || (senderId && resolvePseudonymToUserId(message.conversationId, senderId) === meId);
   
@@ -45,11 +43,7 @@ const MessageStatusIcon = ({ message }: { message: Message }) => {
      return <FiClock size={14} className="text-text-secondary opacity-70" />;
   }
 
-  // [docs/44 A + §44.13 item 3] Aggregate receipt: one state per message, never
-  // a per-member list. Every group member can open the shared group key, so a
-  // member list would show each member who else read what. A double grey check
-  // means "at least one recipient got it", a blue one "at least one read it"
-  // (the Signal model).
+  // Aggregate receipts only: a per-member list would show each member who read what.
   if (message.receipt === 'READ') return <FaCheckDouble size={14} className="text-blue-500" />;
   if (message.receipt === 'DELIVERED') return <FaCheckDouble size={14} className="text-text-secondary" />;
 
@@ -103,8 +97,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
   const isSelected = selectedMessageIds.includes(message.id);
 
   const profile = useUserProfile(message.sender as { id: string; encryptedProfile?: string | null });
-  // [T3a] Di grup metadata v2 senderId pesan sendiri = pseudonym (bukan meId) —
-  // cek keduanya (resolvePseudonymToUserId sinkron, baca peta metadata lokal).
   const mineCheck = (senderId: string | null | undefined) =>
     senderId === meId || (!!senderId && !!meId && resolvePseudonymToUserId(message.conversationId, senderId) === meId);
   const mine = mineCheck(message.senderId);
@@ -114,7 +106,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
   const openMenu = useContextMenuStore(s => s.openMenu);
   const openMenuAt = useContextMenuStore(s => s.openMenuAt);
 
-  // Saat selection dimulai dari menu, pindahkan fokus ke checkbox pesan ini.
   const wasSelectedRef = useRef(isSelected);
   useEffect(() => {
     if (isSelectionMode && isSelected && !wasSelectedRef.current) {
@@ -125,23 +116,16 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
 
   useEffect(() => {
     if (!ref.current || mine) return;
+    // Acknowledging only visible bubbles keeps the server from learning about off-screen messages.
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) {
         onVisibilityChange?.(message.id, true);
-        // [26.10.5] Ephemeral receipts: jitter acak 0-45s untuk grup Maximum
-        // (scheduleEphemeralReceipt mengirim langsung bila delay = 0 atau
-        // percakapan tidak ephemeral — caller tak perlu tahu bedanya).
         import('@lib/groupPseudonyms').then(({ isEphemeralReceipts, scheduleEphemeralReceipt, RECEIPT_JITTER_MAX_MS }) => ({
           isEphemeral: isEphemeralReceipts(message.conversationId),
           jitter: scheduleEphemeralReceipt,
           maxJitter: RECEIPT_JITTER_MAX_MS,
         })).then((receiptCfg) => {
-          // [docs/44 A] `READ` here means I already acknowledged this bubble in
-          // this session (the aggregate batch applied it locally).
           if (message.receipt === 'READ') return;
-          // [docs/44 A] READ is one encrypted receipt batch. The wire target is
-          // a real account id: group v2 senders are pseudonyms, so resolve it
-          // through the local metadata map first.
           const targetSenderId = resolvePseudonymToUserId(message.conversationId, message.senderId) ?? message.senderId;
           if (!targetSenderId) return;
           const sendRead = () => {
@@ -211,10 +195,8 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
       t('chat:actions.delete_message_title'),
       t('chat:actions.delete_message_desc'),
       () => {
-      // 1. Hapus dari UI dan Local Vault secara instan
       removeMessage(message.conversationId, message.id);
 
-      // Metadata lampiran: URL objek + token kepemilikan dari presign.
       let r2Key: string | undefined;
       let targetUrl = message.fileUrl;
       try {
@@ -231,19 +213,13 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
           }
       }
 
-      // Hanya kirim instruksi hapus ke server dan lawan bicara JIKA ini pesan milik kita
       if (mine) {
-          // 2. E2EE TOMBSTONE: Selalu enqueue agar terkirim saat online kembali
           const unsendPayload = { type: "UNSEND", targetMessageId: message.id };
           useMessageStore.getState().sendMessage(message.conversationId, {
               content: JSON.stringify(unsendPayload),
               isSilent: true
           });
 
-          // 3. Beritahu Server untuk memusnahkan baris + blob (online).
-          // [AUDIT media purge] Rute `/api/uploads/file` tidak ada; jalur yang
-          // benar adalah `DELETE /api/messages/:id` dengan token kepemilikan
-          // objek (pola yang sama dengan hapus multi-pesan di store).
           if (transportClient?.connected) {
               const targetRecipients = participants?.filter(p => p.id !== meId)?.map(p => p.id) || [];
               transportClient.sendEvent("message:unsend", {
@@ -255,8 +231,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
               });
           }
 
-          // [AUDIT media purge] Satu helper dengan hapus massal di store, supaya
-          // protokol r2Key/r2KeyToken/X-Delete-Token tidak disalin dua kali.
           deleteMessageOnServer(message, { attachmentOnly: true }).catch(() => {});
       }
     });
@@ -265,8 +239,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
   const toggleSelection = () => {
     const wasSelected = isSelected;
     toggleMessageSelection(message.id);
-    // Kalau ini pilihan terakhir yang dilepas, pulihkan fokus ke pemicu menu
-    // setelah checkbox (yang ikut unmount) hilang dari DOM.
     if (wasSelected && selectedMessageIds.length === 1) {
       setTimeout(() => actionsButtonRef.current?.focus(), 0);
     }
@@ -282,8 +254,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
 
   if (message.isDeletedLocal || message.deletedAt || message.content === "[This message was deleted]") {
     return (
-      // `data-testid` dipakai E2E: teks tombstone berbeda per bahasa, jadi
-      // assertion berbasis teks akan lolos/gagal karena locale, bukan karena bug.
       <div ref={ref} data-testid="message-tombstone" className={`flex items-center p-2 ${mine ? 'justify-end' : 'justify-start'}`}>
         <div className="flex items-center gap-2 text-xs italic text-text-secondary bg-bg-surface px-3 py-1.5 rounded-xl border border-text-secondary/10 shadow-sm">
            <FiTrash2 size={12} />
@@ -297,11 +267,9 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
     if (!user) return;
     const userReaction = message.reactions?.find(r => r.userId === user.id);
     
-    // SKENARIO 1: Pengguna mengklik emoji yang sama (HAPUS REAKSI)
     if (userReaction?.emoji === emoji) {
       removeLocalReaction(message.conversationId, message.id, userReaction.id);
       
-      // E2EE Tombstone: Kirim sinyal hapus reaksi ke lawan bicara
       const removeReactPayload = { type: "reaction_remove", targetMessageId: message.id, emoji: emoji };
       useMessageStore.getState().sendMessage(message.conversationId, {
           content: JSON.stringify(removeReactPayload),
@@ -310,7 +278,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
       return;
     }
 
-    // SKENARIO 2: Pengguna mengganti emoji (HAPUS YANG LAMA DULU)
     if (userReaction) {
         removeLocalReaction(message.conversationId, message.id, userReaction.id);
         const removeReactPayload = { type: "reaction_remove", targetMessageId: message.id, emoji: userReaction.emoji };
@@ -320,7 +287,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
         });
     }
 
-    // SKENARIO 3: Kirim Reaksi Baru
     try {
         await sendReaction(message.conversationId, message.id, emoji);
     } catch (e) {
@@ -329,12 +295,8 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
   };
 
   const buildMessageMenu = () => {
-    // BLACK OPS: Temporarily store this specific message's reaction handler globally
-    // so the expanded EmojiPicker in ContextMenu can access it.
     (window as { currentReactionHandler?: (emoji: string) => void }).currentReactionHandler = reactToMessage;
 
-    // Limit edit window to 5 minutes (300,000 ms)
-    // [docs/28 Tier 2 — B2] pakai waktu presisi (sentAt) bila ada.
     const isWithinEditWindow = (Date.now() - new Date(message.sentAt ?? message.createdAt).getTime()) < 5 * 60 * 1000;
 
     const isEditable = mine &&
@@ -345,9 +307,6 @@ const MessageItem = ({ message, isGroup, participants, isHighlighted, onImageCli
                        !message.content?.startsWith('[') &&
                        isWithinEditWindow;
 
-    // Clipboard bisa ditolak (izin browser, dokumen tidak fokus, konteks tidak
-    // aman). Tanpa catch, promise-nya jadi unhandled rejection dan user tidak
-    // tahu salinan gagal — dan tombolnya tidak boleh dinonaktifkan.
     const copyToClipboard = (text: string) => {
       navigator.clipboard.writeText(text).catch(() => {
         toast.error(t('common:actions.copy_failed'));

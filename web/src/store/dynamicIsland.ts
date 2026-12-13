@@ -2,8 +2,6 @@ import { create } from 'zustand';
 const uuidv4 = () => crypto.randomUUID();
 import type { User } from './auth';
 
-// --- Activity Types ---
-
 export interface NotificationActivity {
   type: 'notification';
   id: string;
@@ -16,7 +14,7 @@ export interface UploadActivity {
   type: 'upload';
   id: string;
   fileName: string;
-  progress: number; // 0-100
+  progress: number;
 }
 
 export interface UpsellActivity {
@@ -26,8 +24,6 @@ export interface UpsellActivity {
 }
 
 export type Activity = NotificationActivity | UploadActivity | UpsellActivity;
-
-// --- Store State and Actions ---
 
 interface DynamicIslandState {
   activities: Activity[];

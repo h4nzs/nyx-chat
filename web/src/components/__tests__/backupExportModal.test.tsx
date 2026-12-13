@@ -1,27 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/31 §31.6b] Kontrak UI pembuat berkas `.nyxbak` (jalur manual).
- *
- * Sebelum komponen ini ada, `startBackupFileDownload` tidak punya pemanggil
- * sama sekali: arsip hanya lahir dari alur QR dengan kunci acak, sehingga modal
- * restore ber-kunci-phrase tidak pernah punya berkas untuk dibuka. Test ini
- * mengunci properti yang membuat lingkaran itu tertutup:
- *
- *  1. Kunci = `deriveBackupKey(normalizeBackupPhrase(phrase), salt)`; salt 16
- *     byte yang SAMA diberikan ke `createFramedBackup` (ditulis di header) →
- *     restore hanya butuh phrase.
- *  2. Byte arsip yang diunduh = byte dari `createFramedBackup` (tidak disalin
- *     ulang/dienkode ulang).
- *  3. Cabang awan: `uploadBackupToCloud` menerima byte yang SAMA; kegagalan
- *     unggah TIDAK membatalkan berkas lokal (tidak ada klaim palsu).
- *  4. Prompt password dibatalkan → error `phrase_required`, tanpa membuat arsip.
- *
- * Kripto berat dipalsukan (Argon2id 128 MB + arsip nyata sudah diuji di
- * `backupRestore.test.ts`); yang diuji di sini adalah wiring-nya.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import React from 'react';
@@ -69,7 +48,6 @@ vi.mock('@lib/backupRestore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lib/backupRestore')>();
   return {
     ...actual,
-    // `normalizeBackupPhrase` sengaja REAL: normalisasi itulah yang diuji.
     createFramedBackup: (...args: unknown[]) => createFramedBackup(...args),
     liveBackupStore: (...args: unknown[]) => liveBackupStore(...args),
     formatBackupSize: () => '1.00 KB',
@@ -137,14 +115,11 @@ describe('BackupExportModal', () => {
 
     await waitFor(() => expect(createFramedBackup).toHaveBeenCalledTimes(1));
 
-    // 1. Kunci dari phrase yang dinormalkan (trim + lowercase) — sama dengan
-    //    aturan jalur restore, jadi arsip ini bisa dibuka kembali dari berkas.
     expect(deriveBackupKeyMock).toHaveBeenCalledTimes(1);
     const [phraseArg, saltArg] = deriveBackupKeyMock.mock.calls[0]! as [string, Uint8Array];
     expect(phraseArg).toBe('legal winner thank');
     expect(saltArg).toHaveLength(16);
 
-    // 2. Salt yang SAMA masuk ke arsip → header memuat salt KDF.
     const createArg = createFramedBackup.mock.calls[0]![0] as {
       key: Uint8Array;
       salt: Uint8Array;
@@ -154,7 +129,6 @@ describe('BackupExportModal', () => {
     expect(createArg.key).toBe(KEY);
     expect(createArg.store).toBeTruthy();
 
-    // 3. Byte yang diunduh = byte arsip (tanpa encode ulang), tanpa cabang awan.
     expect(startBackupFileDownload).toHaveBeenCalledWith(ARCHIVE_BYTES);
     expect(uploadBackupToCloud).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText(/backup_export.result_summary/)).toBeTruthy());
@@ -186,16 +160,11 @@ describe('BackupExportModal', () => {
     expect(startBackupFileDownload).toHaveBeenCalledWith(ARCHIVE_BYTES);
     expect(toastError).toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText(/backup_export.result_summary/)).toBeTruthy());
-    // Tidak ada klaim "tersimpan di awan" — yang ada justru alasannya gagal.
     expect(screen.queryByText('modals:backup_export.result_cloud')).toBeNull();
     expect(screen.getByText(/backup_export.result_cloud_failed/)).toBeTruthy();
   });
 
   it('unggah awan ditolak karena akun belum terverifikasi → alasan yang bisa ditindaklanjuti, berkas lokal tetap sah', async () => {
-    // Server menolak backup awan untuk `isVerified=false` (403). Pesan
-    // "gagal unggah" generik menyembunyikan langkah yang harus diambil user —
-    // dan itulah satu-satunya gejala yang terlihat saat verifikasi perangkat
-    // sendiri sedang gagal (bug 500 `excludeCredentials`).
     uploadBackupToCloud.mockRejectedValue(
       new ApiError(403, 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot store backups.')
     );
@@ -208,7 +177,6 @@ describe('BackupExportModal', () => {
     expect(startBackupFileDownload).toHaveBeenCalledWith(ARCHIVE_BYTES);
     expect(toastError).toHaveBeenCalledWith('modals:backup_export.upload_unverified', expect.anything());
 
-    // Alasannya juga menetap di panel hasil (toast hilang setelah beberapa detik).
     await waitFor(() =>
       expect(screen.getByText(/backup_export.result_cloud_unverified/)).toBeTruthy()
     );

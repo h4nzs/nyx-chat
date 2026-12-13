@@ -1,11 +1,5 @@
 import { useEffect } from 'react';
 
-/**
- * A custom hook that listens for a specific key combination globally
- * and calls the provided callback function.
- * @param keyCombo An array of keys that make up the combination (e.g., ['Control', 'k']). Case-insensitive.
- * @param callback The function to call when the key combination is pressed.
- */
 export function useGlobalShortcut(keyCombo: string[], callback: () => void) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -20,7 +14,6 @@ export function useGlobalShortcut(keyCombo: string[], callback: () => void) {
         return;
       }
 
-      // Check if ONLY the required modifiers are pressed
       const requiredCtrl = requiredKeys.includes('control');
       const requiredAlt = requiredKeys.includes('alt');
       const requiredShift = requiredKeys.includes('shift');

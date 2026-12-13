@@ -1,23 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.13 WS-I] Kontrak UI tautan berbagi profil.
- *
- * Sebelum ini modal membangun `/connect?u=…&i=<userId>&p=<profil terenkripsi>`,
- * sementara route `/u/:hashId` tidak punya produsen sama sekali — tautan pendek
- * WS-I tak bisa didapat pengguna. Test ini mengunci dua hal yang membuat
- * fiturnya benar-benar hidup:
- *
- *  1. QR DAN tombol salin memakai URL yang SAMA (`/u/<hashId>`), bukan dua
- *     bentuk berbeda yang salah satunya bisa tertinggal saat diubah;
- *  2. URL itu hanya membawa hashId — userId mentah (`i=`) dan blob profil
- *     terenkripsi (`p=`) tidak lagi ikut beredar di QR/tautan.
- *
- * Parser sisi konsumen (QR lama tetap hidup) diuji di
- * `usernameLink.test.ts` + `scanQrModal.test.tsx`.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -34,7 +17,6 @@ vi.mock('react-hot-toast', () => ({
 vi.mock('framer-motion', () => ({
   motion: {
     div: (props: Record<string, unknown> & { children?: React.ReactNode }) => {
-      // Buang prop animasi agar tidak jadi atribut DOM yang tidak dikenal.
       const { children, initial, animate, exit, ...rest } = props;
       void initial; void animate; void exit;
       return React.createElement('div', rest as React.HTMLAttributes<HTMLDivElement>, children);
@@ -43,7 +25,6 @@ vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-// react-qr-code: nilai QR harus bisa dibaca test (bukan digambar ke canvas).
 vi.mock('react-qr-code', () => ({
   default: ({ value }: { value: string }) =>
     React.createElement('div', { 'data-testid': 'share-qr', 'data-value': value }),
@@ -64,8 +45,6 @@ vi.mock('@hooks/useUserProfile', () => ({
 
 import ShareProfileModal from '../ShareProfileModal';
 
-// [docs/28 §R5] Tautan baru memakai shareId acak `s1_<43 base64url>`,
-// bukan usernameHash (blind index) — komponen menolak render tanpa shareId sah.
 const SHARE_ID = `s1_${'A'.repeat(43)}`;
 const USER_ID = 'user-raw-id';
 

@@ -2,13 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { FiCamera } from 'react-icons/fi';
 import ModalBase from './ui/ModalBase';
 import { useTranslation } from 'react-i18next';
-// Type-only import: tidak ikut ke bundle (html5-qrcode di-load lazy di runtime)
 import type { Html5Qrcode } from 'html5-qrcode';
 import { parseProfileShareLink } from '@utils/usernameLink';
 
 interface Props {
   onClose: () => void;
-  /** Query string siap tempel ke `/connect` (mis. `?u=<hashId>`). */
   onScanSuccess: (connectQuery: string) => void;
 }
 
@@ -22,7 +20,6 @@ export default function ScanQRModal({ onClose, onScanSuccess }: Props) {
     let localScanner: Html5Qrcode | null = null;
 
     const timer = setTimeout(async () => {
-      // Lazy import: html5-qrcode hanya diunduh saat user benar-benar membuka scanner
       const { Html5Qrcode } = await import('html5-qrcode');
       if (cancelled) return;
 
@@ -32,21 +29,14 @@ export default function ScanQRModal({ onClose, onScanSuccess }: Props) {
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 250, height: 250 } },
         async (decodedText) => {
-          // [docs/30 §30.13 WS-I] Satu parser untuk kedua bentuk tautan berbagi:
-          //   - `/u/<hashId>` (link pendek WS-I, hanya memuat hashId);
-          //   - `/connect?u=…&i=…&p=…` (QR lama yang sudah beredar — termasuk
-          //     `i`/`p` — tetap diterima apa adanya).
-          // Memakai parser yang sama dengan halaman `/u/:hashId` membuat aturan
-          // bentuk hashId tidak bercabang: segmen tak sah tidak pernah jadi
-          // request pencarian, dan QR non-NYX diabaikan tanpa menghentikan kamera.
           const connectQuery = parseProfileShareLink(decodedText);
-          if (!connectQuery) return; // bukan tautan berbagi NYX — lanjut memindai
+          if (!connectQuery) return;
           if (scannerRef.current) {
             await scannerRef.current.stop();
           }
           onScanSuccess(connectQuery);
         },
-        () => {} // Ignore scan failures (frame missed)
+        () => {}
       ).catch(err => {
           if (cancelled) return;
           console.error("Camera start failed", err);

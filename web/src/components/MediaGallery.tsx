@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 interface MediaItem {
   id: MessageId;
-  content: string; // URL to the media
+  content: string;
   type: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT';
   fileName?: string;
 }
@@ -32,11 +32,8 @@ const MediaGallery = ({ conversationId }: { conversationId: ConversationId }) =>
   const [media, setMedia] = useState<MediaItem[]>([]);
 
   useEffect(() => {
-    // Filter decrypted messages locally
     const mediaMessages = messages.filter(m => {
-        // Must have file data and NOT be an error/pending state
         const hasFile = m.fileUrl && !m.content?.startsWith('waiting_for') && !m.error;
-        // Or if it's an image url type (legacy or direct)
         const hasImage = m.imageUrl;
         return hasFile || hasImage;
     }).map(m => {
@@ -49,9 +46,9 @@ const MediaGallery = ({ conversationId }: { conversationId: ConversationId }) =>
             id: asMessageId(m.id),
             content: m.fileUrl || m.imageUrl || '',
             type,
-            fileName: m.fileName || undefined // Handle null
+            fileName: m.fileName || undefined
         };
-    }).reverse(); // Newest first
+    }).reverse();
 
     setMedia(mediaMessages);
   }, [messages]);
@@ -83,7 +80,6 @@ const MediaGallery = ({ conversationId }: { conversationId: ConversationId }) =>
               {item.fileName && <span className="text-2xs text-text-secondary truncate w-full px-1">{item.fileName}</span>}
             </div>
           )}
-          {/* Type Badge */}
           {item.type !== 'IMAGE' && (
               <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/50 text-3xs font-bold text-white uppercase backdrop-blur-sm">
                   {item.type}

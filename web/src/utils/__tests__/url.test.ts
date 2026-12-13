@@ -20,7 +20,6 @@ describe('toAbsoluteUrl', () => {
 
 describe('urlBase64ToUint8Array', () => {
   it('decode base64url (tanpa padding) ke bytes benar', () => {
-    // btoa('hello') = 'aGVsbG8=' → base64url tanpa padding 'aGVsbG8'
     const bytes = urlBase64ToUint8Array('aGVsbG8')
     expect(new TextDecoder().decode(bytes)).toBe('hello')
   })
@@ -29,7 +28,6 @@ describe('urlBase64ToUint8Array', () => {
     expect(new TextDecoder().decode(bytes)).toBe('hello')
   })
   it('menangani karakter - dan _', () => {
-    // base64url dari [0xfb,0xff] = '+/8=' → '-_8'
     const bytes = urlBase64ToUint8Array('-_8')
     expect(bytes).toEqual(new Uint8Array([0xfb, 0xff]))
   })

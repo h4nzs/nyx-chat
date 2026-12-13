@@ -7,14 +7,6 @@ const INITIAL_DELAY_S = 15;
 const MAX_DELAY_S = 120;
 const jitter = (s: number) => Math.max(5, Math.round(s * (0.7 + Math.random() * 0.6)));
 
-/**
- * Layar "server tidak terjangkau" (tak terencana) — beda dari MaintenancePage
- * (terencana, dipicu flag Redis). Dirender sebagai overlay di atas app yang
- * tetap ter-mount, sehingga state & koneksi tidak hilang saat server pulih.
- *
- * PENTING: komponen ini harus di-import STATIS (bukan lazy) — chunk lazy tidak
- * bisa diunduh saat server mati. Tidak memakai request/aset eksternal apa pun.
- */
 export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> = ({ onRetry }) => {
   const { t } = useTranslation('common');
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -33,13 +25,11 @@ export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> =
     } finally {
       checkingRef.current = false;
       setChecking(false);
-      // Exponential backoff + jitter agar pemulihan server tidak diserbu serentak.
       delayRef.current = Math.min(MAX_DELAY_S, Math.round(delayRef.current * 1.5));
       setSeconds(jitter(delayRef.current));
     }
   }, [onRetry]);
 
-  // Hitung mundur 1 dtk; berhenti saat tab tersembunyi atau sedang mengecek.
   useEffect(() => {
     const id = setInterval(() => {
       if (document.hidden || checkingRef.current) return;
@@ -52,7 +42,6 @@ export const ServerDownPage: React.FC<{ onRetry: () => Promise<void> | void }> =
     if (seconds <= 0) void runCheck(false);
   }, [seconds, runCheck]);
 
-  // Jaringan kembali → cek segera tanpa menunggu hitung mundur.
   useEffect(() => {
     const goOnline = () => { setOnline(true); void runCheck(true); };
     const goOffline = () => setOnline(false);

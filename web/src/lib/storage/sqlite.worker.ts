@@ -1,16 +1,3 @@
-/// <reference lib="webworker" />
-/**
- * [docs/43 §43.11.6 B1] Worker SQLite3MC di atas VFS `opfs`.
- *
- * Temuan 2026-11-18: `PRAGMA key` DITOLAK oleh VFS `opfs`/`opfs-sahpool`
- * ("Encryption is not supported by the VFS"). Database terenkripsi harus dibuka
- * lewat wrapper yang didaftarkan `sqlite3mc_vfs_create('opfs', 0)`, yaitu
- * `multipleciphers-opfs`. Dengan wrapper itu file benar-benar terenkripsi dan
- * kunci salah ditolak `SQLITE_NOTADB`.
- *
- * Kunci 32 byte dikirim dari main thread dan di-zero-kan setelah PRAGMA. Belum
- * ada penyimpanan kunci terbungkus masterSeed — itu bagian B2.
- */
 import sqlite3InitModule, { type Sqlite3Static } from '@aztec-labs/sqlite3mc-wasm';
 import { STORAGE_SCHEMA_SQL } from './schema';
 import type { SqlStatement, SqlValue } from './types';
@@ -87,8 +74,6 @@ function runStatement(
 ): void {
   const statement = connection.prepare(sql);
   try {
-    // sqlite3mc melempar "no bindable parameters" untuk `bind([])`; statement
-    // tanpa placeholder (DELETE/COMMIT) tidak boleh memanggil bind sama sekali.
     if (params.length > 0) statement.bind(params);
     statement.step();
   } finally {
@@ -129,7 +114,6 @@ async function openDatabase(key: Uint8Array, dbName?: string): Promise<void> {
     try {
       connection.close();
     } catch {
-      // Koneksi gagal dibuka; error asli tetap yang dilaporkan.
     }
     throw error;
   }
@@ -162,8 +146,6 @@ async function dispatch(request: WorkerRequest): Promise<unknown> {
         try {
           connection.exec('ROLLBACK');
         } catch {
-          // Rollback gagal berarti transaksi sudah tidak aktif; error asli
-          // tetap yang dilaporkan.
         }
         throw error;
       }

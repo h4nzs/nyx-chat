@@ -15,7 +15,6 @@ export interface ContextMenuState {
   options: ContextMenuOption[];
   reactions?: { emoji: string; onClick: () => void }[];
   closeMenu: () => void;
-  /** Buka menu dari koordinat viewport, untuk pemicu keyboard non-pointer. */
   openMenuAt: (
     x: number,
     y: number,

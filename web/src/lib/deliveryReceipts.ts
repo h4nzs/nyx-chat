@@ -1,32 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/44 A] Encrypted receipt batches.
- *
- * The server stores no per-message, per-reader receipt row anymore. A reader
- * seals one batch `{ status, readAt, ids }` with the conversation key and
- * posts it. The batch carries no reader identity (docs/44 §44.13 item 3: the
- * sender sees an aggregate state, not a per-member list), so a member who can
- * open the batch still cannot learn who else acknowledged:
- *
- *   - group conversation → the group key (every member can open it, and the
- *     server only sees an opaque blob);
- *   - 1:1 conversation  → the session key of the messages in the batch, which
- *     both the sender and the reader already hold. A stored 1:1 message often
- *     carries no session id, so the batch falls back to a conversation session
- *     key; the sender tries every key it holds, so it can still open it.
- *
- * The batch is padded to `RECEIPT_PAD_BYTES` so its length does not reveal how
- * many messages were acknowledged (the same reasoning as the 8 KB message
- * cover). The server stores it under a peppered per-conversation reader tag and
- * relays it to the sender; an offline sender fetches it through
- * `GET /api/messages/:conversationId/receipts`.
- *
- * A receipt is never a read gate: a failed send or decrypt is logged and
- * dropped, never retried forever.
- */
 
 import { conversationFetch } from '@lib/conversationAuth';
 import {
@@ -36,20 +9,16 @@ import {
 } from '@lib/keychainDb';
 import { workerXChaChaOpen, workerXChaChaSeal } from '@lib/crypto-worker-proxy';
 
-/** Must match `MAX_RECEIPT_IDS` in the server route. */
 export const RECEIPT_CHUNK_SIZE = 100;
 
-/** Fixed plaintext size; padding hides how many IDs a batch carries. */
 export const RECEIPT_PAD_BYTES = 8192;
 
-/** Event name for the live relay of a stored batch. */
 export const RECEIPT_BATCH_EVENT = 'receipt:batch';
 
 export type ReceiptStatus = 'DELIVERED' | 'READ';
 
 export interface ReceiptableMessage {
   id: string;
-  /** Decrypted sender identity (pseudonym in group v2). */
   senderId?: string | null;
   sessionId?: string | null;
 }
@@ -68,7 +37,6 @@ interface ReceiptBatchWire {
 }
 
 const PAD_CHAR = ' ';
-/** Last seen `seq` per conversation; the server pages by that monotonic row. */
 const RECEIPT_CURSORS = new Map<string, string>();
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -103,7 +71,6 @@ function parsePayload(plaintext: string): ReceiptBatchPayload | null {
   return { status: record.status, readAt, ids };
 }
 
-/** Keys that can open a batch in this conversation, cheapest source first. */
 async function conversationKeys(conversationId: string, isGroup: boolean): Promise<string[]> {
   if (isGroup) {
     const groupKey = await getGroupKey(conversationId);
@@ -112,12 +79,6 @@ async function conversationKeys(conversationId: string, isGroup: boolean): Promi
   return (await listSessionKeys(conversationId)).map((row) => bytesToBase64Url(row.key));
 }
 
-/**
- * One key that opens this batch. For 1:1 the exact session key is preferred;
- * the send path does not persist a session id on every message, so fall back to
- * any session key of the conversation. `openReceiptBatch` tries every key, so
- * the sender can open a batch sealed with a session key it also holds.
- */
 async function batchKey(
   conversationId: string,
   isGroup: boolean,
@@ -149,13 +110,6 @@ async function postBatch(conversationId: string, ciphertext: string, targetRecip
   });
 }
 
-/**
- * Seal and post receipts for `messages`, grouped by (sender, session) so each
- * batch can be opened with one key. `targetOf` maps a message to the real
- * account id of its sender (group v2 senders are pseudonyms on the wire).
- *
- * Returns the number of batches posted; 0 means nothing was eligible.
- */
 export async function sendDeliveryReceipts(
   conversationId: string,
   isGroup: boolean,
@@ -174,7 +128,6 @@ export async function sendDeliveryReceipts(
     const target = targetOf(message);
     if (!target) continue;
     seen.add(message.id);
-    // 1:1 batches must share a session key; group batches share the group key.
     const groupKeyId = `${target}|${isGroup ? '' : (message.sessionId ?? '')}`;
     const group = bySender.get(groupKeyId) ?? { sessionId: isGroup ? null : (message.sessionId ?? null), messages: [] };
     group.messages.push(message);
@@ -197,24 +150,16 @@ export async function sendDeliveryReceipts(
       try {
         await post(conversationId, ciphertext, target);
       } catch (error) {
-        // One bad target must not silence the other batches of this call.
         console.warn('[Receipt] batch not stored for one target:', error);
         continue;
       }
       posted += 1;
-      // The relay goes to the sender only, so a READ records itself here.
-      // Without this the same message is acknowledged again on every render
-      // that still sees it as unread.
       if (status === 'READ') applyPayload(conversationId, payload, true);
     }
   }
   return posted;
 }
 
-/**
- * How long collected READs wait before one request is posted. Scrolling a long
- * chat makes many bubbles visible within a few hundred ms.
- */
 export const READ_QUEUE_DELAY_MS = 500;
 
 interface QueuedRead {
@@ -227,14 +172,6 @@ interface QueuedRead {
 const pendingReads = new Map<string, QueuedRead>();
 let readTimer: ReturnType<typeof setTimeout> | null = null;
 
-/**
- * Collect one `READ` for the next batch. This is the only path that may produce
- * READ, as before.
- *
- * One request per bubble would spend the shared REST budget on receipts: a chat
- * with 130 unread bubbles burnt the message-send limit and the next send got a
- * 429. Batches are grouped the same way `sendDeliveryReceipts` groups them.
- */
 export function queueReadReceipt(
   conversationId: string,
   message: ReceiptableMessage,
@@ -253,7 +190,6 @@ export function queueReadReceipt(
   readTimer = setTimeout(() => { void flushReadQueue(); }, READ_QUEUE_DELAY_MS);
 }
 
-/** Post every collected READ now. Returns how many batches were stored. */
 export async function flushReadQueue(): Promise<number> {
   if (readTimer) {
     clearTimeout(readTimer);
@@ -278,7 +214,6 @@ export async function flushReadQueue(): Promise<number> {
   return posted;
 }
 
-/** Open a batch with any conversation key. `null` = wrong key or tampered. */
 export async function openReceiptBatch(
   conversationId: string,
   ciphertext: string,
@@ -290,17 +225,11 @@ export async function openReceiptBatch(
       const payload = parsePayload(plaintext);
       if (payload) return payload;
     } catch {
-      // Wrong key for this batch; try the next one.
     }
   }
   return null;
 }
 
-/**
- * `fromSelf` = this batch is my own acknowledgement: it marks the messages as
- * read by me. A batch from another member only moves the aggregate state of the
- * messages I sent, so a member never inherits another member's read state.
- */
 function applyPayload(conversationId: string, payload: ReceiptBatchPayload, fromSelf: boolean): void {
   void import('@store/message').then(({ useMessageStore }) => {
     const store = useMessageStore.getState();
@@ -309,7 +238,6 @@ function applyPayload(conversationId: string, payload: ReceiptBatchPayload, from
   });
 }
 
-/** Live relay: decrypt one batch and apply it to the local message store. */
 export async function applyIncomingReceipt(
   data: ReceiptBatchWire,
   isGroup: boolean,
@@ -328,11 +256,6 @@ interface ReceiptPage {
   nextCursor: { after: string } | null;
 }
 
-/**
- * Fetch stored batches after the last seen cursor. Runs when a conversation is
- * opened and after reconnect, so a sender who was offline still gets READ /
- * DELIVERED state. Idempotent: applying the same payload twice is harmless.
- */
 export async function syncReceipts(conversationId: string, isGroup: boolean): Promise<number> {
   let cursor = RECEIPT_CURSORS.get(conversationId);
   let applied = 0;
@@ -351,8 +274,6 @@ export async function syncReceipts(conversationId: string, isGroup: boolean): Pr
         applied += 1;
       }
     }
-    // Advance to the last row even on the final page: the last page is short,
-    // so a cursor kept only from `nextCursor` would re-decrypt it every time.
     const lastBatch = response.batches[response.batches.length - 1];
     if (lastBatch) {
       cursor = lastBatch.seq;

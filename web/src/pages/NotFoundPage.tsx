@@ -15,7 +15,6 @@ export default function NotFoundPage() {
         transition={{ duration: 0.4 }}
         className="max-w-md w-full flex flex-col items-center space-y-8"
       >
-        {/* 404 Display */}
         <div className="relative">
           <div className="absolute inset-0 bg-accent/20 blur-3xl rounded-full" />
           <div className="relative w-40 h-40 rounded-full bg-bg-main shadow-neu-pressed flex items-center justify-center">
@@ -23,7 +22,6 @@ export default function NotFoundPage() {
           </div>
         </div>
 
-        {/* Message */}
         <div className="space-y-3">
           <h1 className="text-2xl font-bold text-text-primary uppercase tracking-wider">
             {t('not_found.title')}
@@ -33,7 +31,6 @@ export default function NotFoundPage() {
           </p>
         </div>
 
-        {/* Action Button */}
         <button
           onClick={() => navigate('/chat')}
           className="
@@ -49,9 +46,8 @@ export default function NotFoundPage() {
         </button>
       </motion.div>
 
-      {/* Footer Decoration */}
       <div className="absolute bottom-8 text-2xs text-text-secondary font-mono uppercase tracking-[0.3em]">
-        {t('footer.brand_protocol')} {/* End of Line */}
+        {t('footer.brand_protocol')}
       </div>
     </div>
   );

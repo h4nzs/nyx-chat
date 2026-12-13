@@ -1,10 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerUser } from './helpers/registration';
 
-// [docs/43 §43.11.3] Spec ini hanya dikumpulkan saat `NYX_E2E_OPFS_APP=1`
-// (lihat `playwright.config.ts`). Tujuannya bukan menguji worker secara
-// terisolasi, melainkan memastikan header COEP tidak memblokir aset aplikasi
-// nyata dan jalur baca SQLite benar-benar terbuka setelah akun di-unlock.
 test.describe('Aplikasi di bawah COOP/COEP', () => {
   test.setTimeout(300_000);
 
@@ -25,10 +21,6 @@ test.describe('Aplikasi di bawah COOP/COEP', () => {
     });
 
     await page.goto('/login');
-    // `page.evaluate` sekali jalan bisa mati dengan "Execution context was
-    // destroyed" kalau aplikasi masih menavigasi setelah `load` (bootstrap sesi
-    // → redirect). `waitForFunction` mengulang di konteks baru, jadi asersi
-    // isolasi tetap ketat tanpa bergantung pada timing navigasi.
     await page.waitForFunction(() => crossOriginIsolated, null, { timeout: 30_000 });
 
     await registerUser(page, 'OPFS Smoke', `opfs_${Date.now()}`);
@@ -104,8 +96,6 @@ test.describe('Aplikasi di bawah COOP/COEP', () => {
       queued: 77,
     });
 
-    // [docs/43 §43.11.6 B3] Backup harus membawa dump SQLite, bukan tabel
-    // Dexie yang sudah basi — dan restore harus menulis dump itu kembali.
     const backupRoundtrip = await page.evaluate(async () => {
       // @ts-ignore — path absolut Vite dev server (runtime-only)
       const { liveBackupStore } = await import('/src/lib/backupRestore.ts');
@@ -179,7 +169,6 @@ test.describe('Aplikasi di bawah COOP/COEP', () => {
       anchor: { root: 'b'.repeat(64), treeSize: 10 },
     });
 
-    // Reload membuktikan kontak, keychain residual, dan state KT bertahan di SQLite.
     await page.reload();
     await expect(page).toHaveURL(/\/chat/, { timeout: 60_000 });
     await expect.poll(async () => page.evaluate(async (id) => {

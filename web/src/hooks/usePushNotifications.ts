@@ -27,8 +27,6 @@ export function usePushNotifications() {
     return localStorage.getItem('nyx_push_enabled') === 'true';
   });
   const [loading, setLoading] = useState(false);
-  // [docs/44 G] True until the challenge push is answered: the endpoint receives
-  // nothing before that, so Settings must not claim notifications work.
   const [verificationPending, setVerificationPending] = useState(isPushVerificationPending);
 
   useEffect(() => {
@@ -40,7 +38,6 @@ export function usePushNotifications() {
   const mountedRef = useRef(true);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Cleanup retry timer on unmount
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -52,11 +49,9 @@ export function usePushNotifications() {
     };
   }, []);
 
-  // Helper untuk kirim ke socket (memoized with useCallback)
   const sendSubscriptionToSocket = useCallback((subscription: PushSubscription) => {
     const socket = transportClient;
     if (!socket || !transportClient.connected) {
-       // Coba lagi sebentar jika socket belum connect
        retryTimerRef.current = setTimeout(() => {
            if (!mountedRef.current) return;
            const retrySocket = transportClient;
@@ -79,11 +74,8 @@ export function usePushNotifications() {
     }
   }, []);
 
-  // 1. Cek status subscription saat pertama kali load.
-  //    Gerbangnya `isPushSupported()`: di build dev `sw.js` tidak ada dan
-  //    `navigator.serviceWorker.ready` MEMBEKUKAN main thread WebKit — halaman
-  //    /settings lalu mati total (trace WebKit run lokal `/tmp/opencode/wktrace6`).
   useEffect(() => {
+    // Gate on isPushSupported(): dev has no sw.js, and awaiting serviceWorker.ready freezes WebKit.
     if (isPushSupported()) {
       getReadyServiceWorker(1500).then(registration => {
         if (!registration) return;
@@ -94,7 +86,6 @@ export function usePushNotifications() {
 
           if (hasSub) {
             localStorage.setItem('nyx_push_enabled', 'true');
-            // Sinkronisasi ulang dengan server
             sendSubscriptionToSocket(subscription);
           } else {
             localStorage.removeItem('nyx_push_enabled');
@@ -104,9 +95,6 @@ export function usePushNotifications() {
     }
   }, [sendSubscriptionToSocket]);
 
-  // 2. Subscribe (called when the user turns notifications on)
-  //    [docs/44 G] The verification challenge is answered in `App.tsx`, not
-  //    here: the push can arrive after this page unmounts.
   const subscribeToPush = useCallback(async () => {
     if (!isPushSupported()) {
       toast.error(i18n.t('errors:push_notifications_not_supported', 'Push notifications not supported'));
@@ -163,7 +151,6 @@ export function usePushNotifications() {
     }
   }, [sendSubscriptionToSocket]);
 
-  // 3. Unsubscribe
   const unsubscribeFromPush = useCallback(async () => {
     if (!mountedRef.current) return;
     setLoading(true);

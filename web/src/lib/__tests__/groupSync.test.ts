@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.4 P3] Group sync: OHTTP POST whenever the build enables it, and
- * no direct path at all when the probe fails. What is locked here:
- *   1. the Privacy Pass proof travels in the body and is dropped after success.
- *   2. OHTTP is used without token carriage (sync has no session).
- *   3. a failure inside the envelope is an error (fail-closed), never a retry
- *      on the direct path.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -22,14 +13,12 @@ vi.mock('@lib/api', () => ({
 }));
 
 vi.mock('@lib/ohttpClient', () => ({
-  // The call site probes the server instead of trusting the compiled default.
   ohttpServerAvailable: async () => ohttpState.enabled,
   ohttpFetch: (...args: [string, Record<string, unknown>?]) => ohttpMock(...args),
 }));
 
 vi.mock('@lib/privacyPass', () => ({
   takePrivacyPassProof: async () => 'PROOF-1',
-  // [PP aktif] Hanya dipanggil saat server menjawab 403 PP_PROOF_REQUIRED.
   ensurePrivacyPassProof: async () => 'PROOF-2',
   consumePrivacyPassProof: async (_conversationId: string, proof: string | undefined) => {
     if (proof) consumed.push(proof);
@@ -126,8 +115,6 @@ describe('syncGroupMemberships', () => {
   });
 
   it('403 PP_PROOF_REQUIRED → terbitkan bukti baru lalu ulangi SEKALI', async () => {
-    // [PP hidup] `PP_SYNC_REQUIRED=1` + stok bukti kosong: tanpa retry ini,
-    // discovery grup mati sampai issuance latar kebetulan selesai.
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ error: 'PP_PROOF_REQUIRED' }, 403))
       .mockResolvedValueOnce(jsonResponse({ conversations: [], memberships: [] }));

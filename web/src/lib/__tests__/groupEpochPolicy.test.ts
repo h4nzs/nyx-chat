@@ -1,14 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.6] Kebijakan rotasi era — murni, tanpa I/O.
- *
- * Yang dikunci: umur 24 jam, 500 pesan sejak rotasi terakhir, catatan lokal
- * menang atas jam server, dan data yang tidak lengkap TIDAK memicu rotasi
- * massal (fallback `now`).
- */
 import { describe, expect, it } from 'vitest';
 import {
   GROUP_EPOCH_MAX_AGE_MS,

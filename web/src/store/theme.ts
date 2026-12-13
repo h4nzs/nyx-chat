@@ -26,10 +26,8 @@ const prefersLight =
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set) => ({
-      // Ikuti preferensi OS pada kunjungan pertama; pilihan manual tetap
-      // tersimpan lewat persist dan menang atas nilai awal ini.
       theme: prefersLight ? 'light' : 'dark',
-      accent: 'purple', // Default accent color
+      accent: 'purple',
       toggleTheme: () =>
         set((state) => ({
           theme: state.theme === 'dark' ? 'light' : 'dark',
@@ -37,7 +35,7 @@ export const useThemeStore = create<ThemeState>()(
       setAccent: (accent) => set({ accent }),
     }),
     {
-      name: 'theme-storage', // name of the item in the storage (must be unique)
+      name: 'theme-storage',
       merge: (persistedState: unknown, currentState) => {
         if (!persistedState || typeof persistedState !== 'object') return currentState;
         const parsed = ThemeSchema.safeParse(persistedState);

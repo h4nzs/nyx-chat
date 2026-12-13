@@ -17,11 +17,7 @@ const NotificationView = ({ activity }: { activity: NotificationActivity }) => {
 
   const handleClick = () => {
     if (activity.link) {
-      // Use client-side routing to navigate to the chat directly
       navigate(activity.link);
-      // Optional: If openConversation is needed to set internal state
-      // const conversationId = activity.link.split('/').pop();
-      // if (conversationId) openConversation(conversationId); 
     }
     removeActivity(activity.id);
   };
@@ -159,7 +155,6 @@ const DynamicIsland = () => {
               flex items-center
             "
           >
-            {/* Glossy Reflection */}
             <div className="absolute top-0 left-0 right-0 h-1/2 bg-gradient-to-b from-black/5 dark:from-white/5 to-transparent pointer-events-none" />
             
             {renderActivity(currentActivity)}

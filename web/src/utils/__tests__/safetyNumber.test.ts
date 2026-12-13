@@ -1,18 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-/**
- * [AUDIT 2026-12-06] Angka verifikasi keamanan (safety number).
- *
- * Bug kecil di sini berbahaya secara sosial, bukan teknis: pengguna melihat
- * "kode berbeda" lalu menyimpulkan ada MITM. Uji ini mengunci (a) bentuk
- * gabungan kunci (PQ X-Wing 1.216 B + ML-DSA-65 1.952 B), (b) validasi panjang
- * yang fail-closed, dan (c) sifat komutatif: urutan siapa memverifikasi siapa
- * tidak boleh mengubah kode yang dibandingkan. Pengurutan akhir ada di
- * `src/workers/crypto.worker.ts` (generateSafetyNumber) dan dikunci di sini
- * lewat sumbernya, karena worker tidak bisa diimpor di unit test.
- */
-
 const PQ_LEN = 1216;
 const SIG_LEN = 1952;
 
@@ -76,8 +64,6 @@ describe('computeSafetyNumberParts', () => {
             signingKeyV2: toB64(aSig),
         });
 
-        // Dua kode dibandingkan pengguna harus berasal dari dua kunci yang sama;
-        // worker mengurutkan pasangan ini sebelum hash, jadi hasilnya identik.
         expect(Array.from(aSeesB.myPublicKeyCombined)).toEqual(Array.from(bSeesA.theirPublicKeyCombined));
         expect(Array.from(aSeesB.theirPublicKeyCombined)).toEqual(Array.from(bSeesA.myPublicKeyCombined));
     });
@@ -112,8 +98,6 @@ describe('computeSafetyNumberParts', () => {
 
 describe('worker: pengurutan kunci sebelum hash', () => {
     it('generateSafetyNumber mengurutkan kedua kunci (komutatif)', () => {
-        // vitest berjalan dengan cwd = web/, jadi path relatif ini stabil
-        // (import.meta.url di jsdom bukan skema file).
         const worker = readFileSync('src/workers/crypto.worker.ts', 'utf8');
         const start = worker.indexOf('function generateSafetyNumber');
         expect(start).toBeGreaterThan(0);

@@ -7,11 +7,6 @@ import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import DefaultAvatar from '@/components/ui/DefaultAvatar';
-// [docs/30 §30.13 WS-I] Link pendek `/u/<hashId>` — tautan yang dibagikan HANYA
-// memuat hashId (nilai yang sudah dipakai untuk pencocokan persis), bukan userId
-// mentah + profil terenkripsi seperti bentuk lama `/connect?u=…&i=…&p=…`.
-// Bentuk lama tetap DIBACA (QR yang sudah beredar tidak boleh mati) — lihat
-// `parseProfileShareLink` di `@utils/usernameLink`.
 import { buildUsernameLink, isValidShareId } from '@utils/usernameLink';
 
 const QRCode = (
@@ -30,14 +25,10 @@ export default function ShareProfileModal({ onClose }: Props) {
   const profile = useUserProfile(user);
   const [copied, setCopied] = useState(false);
 
-  // [docs/28 §R5] Tautan baru memakai shareId acak, bukan usernameHash (blind
-  // index). Server mengisi shareId saat register/login/GET /me; tanpa itu jangan
-  // render QR yang menyesatkan.
   if (!user?.shareId || !isValidShareId(user.shareId)) {
-    return null; // Should not happen if data is loaded
+    return null;
   }
 
-  // [docs/30 §30.13 WS-I] Link berbagi = `/u/<shareId>`.
   const shareUrl = buildUsernameLink(window.location.origin, user.shareId);
 
   const handleCopy = async () => {

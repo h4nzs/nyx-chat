@@ -1,15 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
-
-/**
- * [docs/35 Fase 3] Worker klien OHTTP.
- *
- * HPKE + Binary HTTP berjalan di sini, bukan di main thread, supaya enkripsi
- * request tidak memblokir UI dan supaya URL/metode/header target tidak pernah
- * melewati `fetch` main thread. Worker hanya berbicara dengan relay lewat satu
- * POST opaque (`message/ohttp-req` → `message/ohttp-res`).
- */
 
 /// <reference lib="webworker" />
 
@@ -18,13 +8,10 @@ import { clientVersionHeaders } from '../lib/clientVersion';
 
 interface OhttpWorkerRequest {
   id: number;
-  /** `application/ohttp-keys` (base64) dari `/api/ohttp/config` — P-256 atau X-Wing. */
   configB64: string;
-  /** Key id yang sudah divalidasi pin klien — worker tidak memilih sendiri. */
   keyId: number;
   relayUrl: string;
   method: string;
-  /** URL absolut target (origin + path + query). */
   url: string;
   headers: [string, string][];
   bodyB64?: string;
@@ -67,6 +54,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 ctx.onmessage = async (event: MessageEvent<OhttpWorkerRequest>) => {
   const message = event.data;
   try {
+    // The client picks the key id (it pinned it); the worker must not choose another.
     const config = decodeOhttpKeyConfigCollection(base64ToBytes(message.configB64))
       .find((item) => item.keyId === message.keyId);
     if (!config) {
@@ -91,10 +79,8 @@ ctx.onmessage = async (event: MessageEvent<OhttpWorkerRequest>) => {
 
     const relayResponse = await fetch(message.relayUrl, {
       method: 'POST',
-      // Relay adalah route `/api/*` — gerbang versi klien berlaku juga di sini.
       headers: relayHeaders,
       credentials: 'include',
-      // Salinan ke ArrayBuffer baru: BodyInit menolak Uint8Array<ArrayBufferLike>.
       body: new Uint8Array(sealed.body).buffer,
     });
     if (!relayResponse.ok) {

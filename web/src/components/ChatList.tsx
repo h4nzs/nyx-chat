@@ -37,8 +37,6 @@ import type { UserId } from '@nyx/shared';
 import DefaultAvatar from '@/components/ui/DefaultAvatar';
 import { useTranslation } from 'react-i18next';
 
-// --- Sub-components ---
-
 const UserProfile = memo(function UserProfile() {
   const { t } = useTranslation(['modals', 'common']);
   const { user, logout } = useAuthStore(useShallow(state => ({ user: state.user, logout: state.logout })));
@@ -86,7 +84,6 @@ const UserProfile = memo(function UserProfile() {
 
         <div className="flex items-center gap-1 flex-shrink-0">
           <NotificationBell />
-          {/* PRIVACY CLOAK BUTTON */}
           <button
             type="button"
             onClick={() => setPrivacyCloak(!privacyCloak)}
@@ -126,7 +123,6 @@ const UserProfile = memo(function UserProfile() {
 const SearchResultItem = ({ user, onSelect }: { user: User, onSelect: (user: User) => void }) => {
   const { t } = useTranslation(['common']);
   const profile = useUserProfile(user);
-  // Prioritize the direct user property which might contain the optimistic rawQuery
   const displayName = user.name || profile.name || t('common:defaults.user');
   const displayUsername = user.username || t('common:defaults.unknown');
 
@@ -198,7 +194,6 @@ const ConversationItem = memo(function ConversationItem({
   privacyCloak: boolean;
 }) {
   const { t, i18n } = useTranslation(['chat', 'common']);
-  // [UI AUDIT 2026-10-05] getParticipantUserId (dulu p.id buta).
   const peerUser = !conversation.isGroup ? conversation.participants?.find(p => getParticipantUserId(p) !== meId) : null;
   const peerProfile = useUserProfile(peerUser as { id: string; encryptedProfile?: string | null });
   const title = conversation.isGroup 
@@ -223,12 +218,10 @@ const ConversationItem = memo(function ConversationItem({
     const date = new Date(timestamp);
     const now = new Date();
 
-    // Create Date objects for midnight today and midnight yesterday
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const messageDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
-    // Formatter di-cache per locale (lihat utils/date) — jangan dibuat per render.
     if (messageDate.getTime() === today.getTime()) {
         return formatClock(date, i18n.language);
     }
@@ -258,8 +251,6 @@ const ConversationItem = memo(function ConversationItem({
 
   const previewText = renderPreviewText();
 
-  // [26.9 RBAC] Hapus grup = operasi admin — menu disembunyikan untuk MEMBER.
-  // Chat 1-on-1 tetap bebas dihapus (deleteConversation = hide lokal).
   const canDeleteGroup = !conversation.isGroup || amIGroupAdmin(conversation.id);
 
   const handleContextMenu = (e: React.MouseEvent | React.TouchEvent) => {
@@ -267,7 +258,7 @@ const ConversationItem = memo(function ConversationItem({
     openMenu(e, [
       ...(peerUser ? [{ label: t('chat:actions.view_profile', 'View Profile'), icon: <FiUser />, onClick: () => onUserClick(peerUser.id) }] : []),
       { label: isPinnedByMe ? t('chat:actions.unpin_chat', 'Unpin Chat') : t('chat:actions.pin_chat', 'Pin Chat'), icon: <FiMaximize2 />, onClick: () => onTogglePin(conversation.id) },
-      ...(!conversation.isGroup ? [{ label: isBlocked ? t('chat:actions.unblock_user', 'Unblock User') : t('chat:actions.block_user', 'Block User'), icon: <FiSlash />, onClick: () => {          // [P2 NORMALISASI] getParticipantUserId (dulu p.id buta).
+      ...(!conversation.isGroup ? [{ label: isBlocked ? t('chat:actions.unblock_user', 'Unblock User') : t('chat:actions.block_user', 'Block User'), icon: <FiSlash />, onClick: () => {
           const other = conversation.participants.find(p => getParticipantUserId(p) !== meId);
          if (other) {
            if (isBlocked) unblockUser(other.id);
@@ -302,7 +293,6 @@ const ConversationItem = memo(function ConversationItem({
             className="w-full text-left p-3 pr-4 flex items-center gap-4 cursor-pointer rounded-xl bg-bg-main"
             onClick={onClick}
           >
-            {/* Avatar */}
             <span className="relative flex-shrink-0">
               {avatarSrc ? (
                 <img width="48" height="48" loading="lazy" decoding="async"
@@ -330,7 +320,6 @@ const ConversationItem = memo(function ConversationItem({
               )}
             </span>
 
-            {/* Info */}
             <span className="flex-1 min-w-0 pointer-events-none">
             <div className="flex justify-between items-center mb-0.5">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -379,9 +368,6 @@ const ConversationItem = memo(function ConversationItem({
             </div>
             </span>
           </button>
-          {/* Aksi avatar dipisah sebagai sibling: <button> tidak boleh berisi
-              <button> lain. Overlay 48×48 ini hanya menangkap klik avatar,
-              sementara sisa baris tetap membuka percakapan. */}
           {peerUser && (
             <button
               type="button"
@@ -405,8 +391,6 @@ const ConversationItem = memo(function ConversationItem({
     prev.privacyCloak === next.privacyCloak
   );
 });
-
-// --- Main Component ---
 
 export default function ChatList() {
   const { t } = useTranslation(['chat', 'common']);
@@ -503,7 +487,6 @@ export default function ChatList() {
       border-r border-black/5 dark:border-white/5 
       shadow-[1px_0_0_rgba(255,255,255,0.5)] dark:shadow-[1px_0_0_rgba(0,0,0,0.5)]
     ">
-      {/* Top Section */}
       <UserProfile />
       
       <div className="px-6 pb-2">
@@ -563,10 +546,8 @@ export default function ChatList() {
         </div>
       </div>
 
-      {/* STORY TRAY */}
       {!searchQuery && <StoryTray />}
 
-      {/* List */}
       <div className="flex-1 overflow-y-auto min-h-0 pb-4 pt-2 scrollbar-hide">
         {isLoading && (
           <div className="flex justify-center items-center h-full">
@@ -615,7 +596,6 @@ export default function ChatList() {
           onClose={() => setShowScanModal(false)} 
           onScanSuccess={(searchQueryString) => {
             setShowScanModal(false);
-            // searchQueryString already includes the leading '?' (e.g. "?u=...&i=...&p=...")
             navigate(`/connect${searchQueryString}`);
           }} 
         />

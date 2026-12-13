@@ -41,8 +41,6 @@ const LinkPreviewCard = ({ preview }: LinkPreviewProps) => {
       setIsLoading(true);
       setHasError(false);
       try {
-        // [docs/43 §43.16.2 T1] URL target di BODY, bukan query string: query
-        // ikut tercatat di access log nginx/Cloudflare dan cache per-URL.
         const headers: Record<string, string> = {
           ...clientVersionHeaders(),
           'Content-Type': 'application/json',

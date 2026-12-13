@@ -10,8 +10,8 @@ export interface SwipeAction {
 
 interface SwipeableItemProps {
   children: React.ReactNode;
-  leftAction?: SwipeAction; // Revealed when swiping RIGHT (pulling from left)
-  rightAction?: SwipeAction; // Revealed when swiping LEFT (pulling from right)
+  leftAction?: SwipeAction;
+  rightAction?: SwipeAction;
   disableSwipe?: boolean;
 }
 
@@ -20,28 +20,22 @@ export default function SwipeableItem({ children, leftAction, rightAction, disab
   const controls = useAnimation();
   const [triggered, setTriggered] = useState<"left" | "right" | null>(null);
 
-  // Background colors
   const bgLeft = leftAction?.color || 'bg-blue-500';
   const bgRight = rightAction?.color || 'bg-red-500';
 
-  // Transform constraints and visuals
   const leftThreshold = leftAction?.threshold || 80;
   const rightThreshold = rightAction?.threshold || -80;
 
-  // Scale icons based on swipe distance
   const leftIconScale = useTransform(x, [0, leftThreshold], [0.5, 1]);
   const rightIconScale = useTransform(x, [0, rightThreshold], [0.5, 1]);
 
-  // Opacity for background
   const leftBgOpacity = useTransform(x, [0, leftThreshold / 2, leftThreshold], [0, 0.5, 1]);
   const rightBgOpacity = useTransform(x, [0, rightThreshold / 2, rightThreshold], [0, 0.5, 1]);
 
-  // Haptic feedback state to avoid triggering multiple times
   const hapticRef = useRef({ left: false, right: false });
 
   useEffect(() => {
     return x.on('change', (latest) => {
-      // Haptic for Left Action (Swiping Right)
       if (leftAction && latest >= leftThreshold) {
         if (!hapticRef.current.left) {
           if (navigator.vibrate) navigator.vibrate(50);
@@ -53,7 +47,6 @@ export default function SwipeableItem({ children, leftAction, rightAction, disab
         if (latest > 0) setTriggered(null);
       }
 
-      // Haptic for Right Action (Swiping Left)
       if (rightAction && latest <= rightThreshold) {
         if (!hapticRef.current.right) {
           if (navigator.vibrate) navigator.vibrate(50);
@@ -78,14 +71,12 @@ export default function SwipeableItem({ children, leftAction, rightAction, disab
       rightAction.onAction();
     }
 
-    // Always bounce back
     setTriggered(null);
     controls.start({ x: 0, transition: { type: 'spring', stiffness: 600, damping: 25, mass: 0.8 } });
   };
 
   return (
     <div className="relative w-full overflow-hidden rounded-2xl touch-pan-y">
-      {/* Background Actions */}
       <div className="absolute inset-0 flex items-center justify-between px-4 pointer-events-none rounded-2xl">
         {leftAction && (
           <motion.div 
@@ -110,7 +101,6 @@ export default function SwipeableItem({ children, leftAction, rightAction, disab
         )}
       </div>
 
-      {/* Foreground Swipeable Content */}
       <motion.div
         drag={disableSwipe ? false : "x"}
         dragConstraints={{ left: 0, right: 0 }}

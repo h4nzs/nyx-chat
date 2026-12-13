@@ -1,20 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [2026-10-27] Pemetaan error 4xx → kalimat yang bisa ditindaklanjuti.
- *
- * Kontrak yang dijaga:
- *   1. Kode mesin (`RATE_LIMITED`, `TOKEN_STALE`, `MEMBERS_REMAIN: …`) TIDAK
- *      PERNAH menjadi teks yang ditampilkan — dulu toast bisa berisi kode itu
- *      karena `handleApiError` mengembalikan `e.message` apa adanya.
- *   2. Kode yang dikenal dipetakan ke kunci terjemahan (bukan teks Inggris
- *      hardcoded), sehingga komponen bisa menerjemahkannya.
- *   3. Kalau server memberi kalimat manusia, kalimat itu dipakai — server tahu
- *      kekhususan yang tidak bisa ditebak klien (mis. "Story has expired").
- *   4. Setiap kunci yang dipakai ada di keempat bahasa.
- */
 
 import { describe, it, expect } from 'vitest';
 
@@ -38,7 +23,6 @@ import esErrors from '../../../public/locales/es/errors.json';
 import idErrors from '../../../public/locales/id/errors.json';
 import ptBrErrors from '../../../public/locales/pt-BR/errors.json';
 
-/** `t` palsu yang mencatat kunci yang diminta. */
 function fakeT(): { t: (key: string, options?: Record<string, unknown>) => string; keys: string[] } {
   const keys: string[] = [];
   return {
@@ -191,8 +175,6 @@ describe('konteks pemanggil', () => {
     expect(hasApiErrorDetail(new ApiError(409, 'MEMBERS_REMAIN: x', { error: 'MEMBERS_REMAIN: x' }))).toBe(true);
     expect(hasApiErrorDetail(new ApiError(404, 'Story has expired', { error: 'Story has expired' }))).toBe(true);
     expect(hasApiErrorDetail({ status: 500 })).toBe(false);
-    // Error jaringan lokal tidak membawa detail server — pemanggil harus
-    // memakai pesan konteksnya sendiri, bukan "Failed to fetch" mentah.
     expect(hasApiErrorDetail(new Error('Failed to fetch'))).toBe(false);
   });
 
@@ -206,14 +188,11 @@ describe('konteks pemanggil', () => {
 
   it('formatApiOrLocalError hanya memetakan error server, error perangkat tetap apa adanya', () => {
     const { t } = fakeT();
-    // 4xx/5xx atau kode dikenal → kalimat terjemahan, kode tidak tampil.
     expect(formatApiOrLocalError({ status: 413 }, t, 'Gagal upload')).toContain('api_too_large');
     expect(
       formatApiOrLocalError({ status: 403, details: { error: 'ADMIN_AUTH_REQUIRED: x' } }, t, 'Gagal')
     ).toContain('api_admin_required');
-    // Kegagalan di perangkat (crypto/rotasi/penyimpanan) tetap bisa didiagnosis.
     expect(formatApiOrLocalError(new Error('EPOCH_ROTATION_timeout'), t, 'Gagal')).toBe('EPOCH_ROTATION_timeout');
-    // Tidak ada pesan sama sekali → kalimat konteks pemanggil.
     expect(formatApiOrLocalError({}, t, 'Gagal rotasi kunci')).toBe('Gagal rotasi kunci');
   });
 
@@ -255,7 +234,6 @@ describe('kunci i18n untuk error API ada di keempat bahasa', () => {
     for (const key of keys) {
       expect(typeof bundle[key], `${key} hilang`).toBe('string');
       expect(bundle[key]?.length ?? 0).toBeGreaterThan(0);
-      // Terjemahan tidak boleh meninggalkan kode mesin di dalam kalimat.
       expect(bundle[key]).not.toMatch(/\b[A-Z]{3,}_[A-Z0-9_]+\b/);
     }
   });

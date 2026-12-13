@@ -1,18 +1,3 @@
-/**
- * [docs/40 §40.7] Proyeksi pesan untuk arsip riwayat perangkat hasil link.
- *
- * Arsip ini TIDAK menyalin baris Dexie: isinya objek `Message` hasil
- * `decodeMessageRecord` (pembaca yang sama dengan tampilan chat). Yang dikunci
- * di sini adalah aturan "apa yang ikut dan apa yang dibuang":
- *   - pesan kedaluwarsa, view-once, dan `waiting_for_key` tidak dipindahkan,
- *   - tombstone tetap ikut (supaya "dihapus" tidak menghidupkan pesan di
- *     perangkat baru),
- *   - `seq`/`createdAt` dipertahankan (kursor paginasi server),
- *   - `receipt` dikosongkan (impor tidak boleh mengirim centang baca palsu).
- *
- * Dexie, crypto worker, dan lapis at-rest di-stub — konvensi repo; yang diuji
- * adalah logika proyeksi, bukan IndexedDB atau primitif kripto.
- */
 import { describe, it, expect, vi } from 'vitest';
 
 const NOW = Date.now();
@@ -51,8 +36,6 @@ const rows: Row[] = [
     content: 'VAULT:' + Buffer.from('gone', 'utf8').toString('base64'),
     createdAt: new Date(NOW - 120_000).toISOString(),
     senderId: 'peer-a',
-    // [BUGFIX 2026-10-30] Hanya pesan timer (`autoDelete`) yang dianggap
-    // kedaluwarsa; deadline server pada pesan biasa tidak membuang isinya.
     autoDelete: true,
     expiresAt: NOW - 1_000,
   },
@@ -106,7 +89,6 @@ vi.mock('@lib/sodiumInitializer', () => ({
   })),
 }));
 
-// [PQ-only 2026-12-04] Kunci vault diturunkan dari keypair X-Wing perangkat.
 vi.mock('@store/auth', () => {
   const privateKey = new Uint8Array(32);
   return {
@@ -223,10 +205,8 @@ describe('arsip riwayat: proyeksi pesan', () => {
 
     expect(plain?.content).toBe('hello world');
     expect(plain?.sender?.name).toBe('Alice');
-    // Kursor paginasi server tetap presisi di perangkat baru.
     expect(plain?.seq).toBe(42);
     expect(plain?.createdAt).toBe(new Date(NOW - 60_000).toISOString());
-    // Centang baca tidak ikut: impor tidak boleh mengirim receipt palsu.
     expect(plain?.receipt).toBeUndefined();
   });
 
@@ -234,8 +214,6 @@ describe('arsip riwayat: proyeksi pesan', () => {
     const messages = await shadowVault.getMessagesForExport();
     const ids = messages.map((m) => m.id);
 
-    // `m-plain-expired-deadline` hanya punya deadline retensi server (bukan
-    // timer) → isinya tetap ikut arsip.
     expect(ids).toEqual(['m-plain', 'm-plain-expired-deadline', 'm-tombstone']);
   });
 

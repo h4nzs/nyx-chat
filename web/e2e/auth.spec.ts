@@ -1,16 +1,10 @@
 import { test, expect } from './helpers/engine';
-// [docs/30 WS-G(7)] Rantai onboarding tinggal di satu tempat
-// (`helpers/registration.ts`) — sebelumnya disalin di sini dan mulai menyimpang.
 import { registerUser } from './helpers/registration';
 
 test.describe('Authentication & Onboarding', () => {
   test.setTimeout(180000);
 
   test('Register with Proof of Work', async ({ page }) => {
-    // Rantai onboarding kini punya anggaran 180 dtk untuk langkah trust saja
-    // (`TRUST_STEP_TIMEOUT_MS`), dan sisa rantainya ~60 dtk terukur di CI
-    // Firefox (nightly 43416725350: tes ini 1,3 m total). Batas 180 dtk milik
-    // describe akan memotong tes sebelum anggaran itu habis, jadi naikkan.
     test.setTimeout(300000);
     const username = `testuser_pow_${Date.now()}`;
     await page.route('**/api/auth/pow/challenge', async route => {
@@ -25,57 +19,23 @@ test.describe('Authentication & Onboarding', () => {
     await registerUser(page, 'Test User', username);
   });
 
-  // [E2E FLAKE 2026-11-04] Tes ini pernah gagal di CI (`e2e-chrome`, run
-  // 41820476193) dengan `locator.fill: Test timeout of 180000ms exceeded` saat
-  // menunggu kolom Username, TANPA petunjuk apa pun di artifact.
-  //
-  // Sebabnya pola, bukan kebetulan: logout dipanggil `.catch(() => {})` di dalam
-  // `page.evaluate`, dan `useAuthStore.logout()` sendiri juga menelan error
-  // `api('/api/auth/logout')` (`.catch(() => {})`). Jadi bila request logout
-  // gagal, cookie refresh HttpOnly (`rt`) tetap hidup, sementara sisi klien sudah
-  // mengosongkan localStorage/IndexedDB. Halaman baru lalu menjalankan bootstrap
-  // sesi dari cookie itu, dan efek di `pages/Login.tsx`
-  // (`if (accessToken && user && hasRestoredKeys) navigate('/chat')`) melempar
-  // `/login` ke `/chat` — form login tidak pernah dirender, tes menggantung
-  // sampai timeout, dan pesan galatnya berbunyi seolah selector yang salah.
-  //
-  // Sekarang: logout dicoba ulang bila perlu, keberhasilannya DIBUKTIKAN dari
-  // cookie context (bukan dari promise yang menelan error), lalu halaman login
-  // harus benar-benar berada di `/login` sebelum selektor apa pun dipakai —
-  // gagal dalam hitungan detik dengan sebab yang tertulis, bukan 180 detik
-  // tanpa bukti.
   test('Login with correct password', async ({ page }) => {
-    // [WebKit/OPFS, docs/41 §7.1] Di WebKit dengan profil persisten, permintaan
-    // SQLite pertama setelah login menggantung 30 detik (`SQLite worker timeout
-    // setelah 30000ms`, nightly 46270008347) lalu tes mati di batas 240 detik.
-    // Dugaan terkuat: handle OPFS eksklusif masih dipegang halaman/tab
-    // sebelumnya — spec ini membuka halaman login kedua di context yang sama,
-    // dan WebKit tidak berbagi sync access handle antar tab. Registrasi dan
-    // jalur login gagal tetap diuji di WebKit; login sukses di Firefox/Chromium.
     test.skip(
       test.info().project.name === 'webkit',
       'WebKit: SQLite worker timeout setelah login (OPFS sync access handle)',
     );
-    // Registrasi di runner CI bisa memakan >90 s dari budget 180 s; beri ruang
-    // agar kegagalan yang tersisa benar-benar soal login, bukan budget habis.
     test.setTimeout(240000);
 
     const username = `loginuser_${Date.now()}`;
     const hasRefreshCookie = async () =>
       (await page.context().cookies()).some((c) => c.name === 'rt');
 
-    // Halaman login dibuat di awal supaya listener konsol/`pageerror`-nya sudah
-    // terpasang sebelum navigasi pertama (kalau dibuat di dalam step, error yang
-    // terjadi saat bootstrap halaman tidak tercatat).
     const loginPage = await page.context().newPage();
     loginPage.on('console', (msg) => {
       if (msg.type() === 'error') console.log(`[auth.spec][login page console] ${msg.text()}`);
     });
     loginPage.on('pageerror', (err) => console.log(`[auth.spec][login page pageerror] ${err.message}`));
 
-    // [BUG 2026-11-11] Halaman utama juga perlu listener: tanda `[logout] …`
-    // dari store (DEV) hanya berguna kalau sampai ke log CI. Tanpa ini, "tidak
-    // ada tanda apa pun" tidak bisa dibedakan dari "main thread beku".
     page.on('console', (msg) => {
       const text = msg.text();
       if (text.includes('[logout]') || msg.type() === 'error') {
@@ -92,11 +52,6 @@ test.describe('Authentication & Onboarding', () => {
       const attempts: Array<{ attempt: number; ok: boolean; error?: string }> = [];
 
       for (let attempt = 1; attempt <= 2; attempt++) {
-        // [nightly COEP] Lewat tombol Logout, bukan `import('/src/store/auth.ts')`:
-        // import path sumber hanya ada di dev server, sementara smoke WebKit
-        // menjalankan build produksi (worker ESM dev ditolak COEP WebKit).
-        // Alurnya tetap sama — tombol memanggil `useAuthStore.logout()` yang
-        // mengirim `POST /api/auth/logout` — dan justru menguji jalur pengguna.
         let result: { ok: boolean; error?: string };
         try {
           await page.getByRole('button', { name: /^logout$/i }).first().click({ timeout: 15_000 });
@@ -108,28 +63,18 @@ test.describe('Authentication & Onboarding', () => {
         } catch (e) {
           result = { ok: false, error: String(e) };
         }
-        // Tunggu POST logout selesai sebelum memeriksa cookie; klik tombol
-        // mengembalikan lebih dulu daripada respons server.
         await expect
           .poll(hasRefreshCookie, { timeout: 15_000 })
           .toBe(false)
           .catch(() => {});
         attempts.push({ attempt, ...result });
 
-        // Bukti yang dipakai adalah cookie, bukan hasil promise: `logout()`
-        // menelan kegagalan `api()` di dalamnya, jadi `ok: true` tidak berarti
-        // sesi benar-benar dicabut di server.
         const stillLoggedIn = await hasRefreshCookie();
         console.log(
           `[auth.spec] logout percobaan ${attempt}: ${stillLoggedIn ? 'cookie rt MASIH ADA' : 'cookie rt hilang'}` +
             (result.ok ? '' : ` (store melempar: ${result.error})`)
         );
         if (!stillLoggedIn) break;
-        // [BUG 2026-11-11] Jeda ini dulu `page.waitForTimeout(1000)`. Playwright
-        // menyerialkan panggilan level-halaman: bila `page.evaluate(logout())`
-        // masih menggantung (WebKit), `waitForTimeout` ikut mengantre dan tes
-        // mati di timeout 240 dtk tanpa bukti tambahan. Jeda di sisi Node tidak
-        // pernah mengantre di belakang halaman.
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
 
@@ -142,11 +87,6 @@ test.describe('Authentication & Onboarding', () => {
       ).toBeUndefined();
     });
 
-    // Dibersihkan dari `loginPage` (halaman yang tidak sedang ditinggalkan
-    // navigasi logout), bukan dari `page`: `page.evaluate` di halaman yang sedang
-    // dinavigasi ditolak dengan "Execution context was destroyed", dan itulah
-    // yang menggagalkan langkah ini di CI (run 41830562296). Origin-nya sama,
-    // jadi localStorage/IndexedDB yang dibersihkan tetap milik context yang sama.
     await test.step('kosongkan state lokal (localStorage/sessionStorage/IndexedDB)', async () => {
       await loginPage.goto('/login');
       const localState = await loginPage.evaluate(async () => {
@@ -171,18 +111,9 @@ test.describe('Authentication & Onboarding', () => {
       expect(localState.sessionStorageKeys, 'sessionStorage harus kosong sebelum login ulang').toBe(0);
     });
 
-    // 3. Halaman BARU di context yang sama — bukan `page.reload()`.
-    // Logout memicu navigasi keras; reload yang berbarengan dengannya bisa
-    // dijawab `net::ERR_ABORTED`. Halaman baru tetap berbagi IndexedDB dan
-    // localStorage yang sudah dibersihkan, jadi bukti "state lokal hilang"
-    // tidak berubah, tanpa berebut dengan navigasi yang sedang berjalan.
     await test.step('halaman /login merender form (gagal cepat bila sesi masih hidup)', async () => {
       await loginPage.goto('/login');
 
-      // Pemeriksaan URL lebih dulu: bila sesi ternyata masih hidup, `/login`
-      // dialihkan ke `/chat` dan menunggu selector hanya menghasilkan timeout
-      // tanpa sebab. Ini yang membuat kegagalan berikutnya bisa didiagnosis
-      // dari satu baris pesan.
       await expect(
         loginPage,
         '/login tidak mempertahankan URL-nya — kemungkinan besar sesi belum benar-benar logout sehingga dialihkan ke /chat'
@@ -196,14 +127,11 @@ test.describe('Authentication & Onboarding', () => {
       await loginPage.getByRole('button', { name: /Login/i }).click();
     });
 
-    // 5. Asersi Login berhasil: modal "New Device Detected" muncul (bukti sesi aktif
-    //    tapi kunci lokal terhapus — recovery flow), modal bisa ditutup dan TIDAK reopen.
     await test.step('modal New Device Detected muncul dan bisa ditutup', async () => {
       await expect(loginPage.getByRole('heading', { name: /New Device Detected/i })).toBeVisible({ timeout: 30000 });
       const closeNewDeviceBtn = loginPage.getByRole('button', { name: /Close modal/i });
       await closeNewDeviceBtn.click();
       await expect(loginPage.getByRole('heading', { name: /New Device Detected/i })).toBeHidden({ timeout: 10000 });
-      // Tidak boleh ada error server di form
       await expect(loginPage.getByText('Internal server error')).toBeHidden();
     });
 

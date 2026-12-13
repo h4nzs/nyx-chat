@@ -18,7 +18,6 @@ export default function PasswordPromptModal() {
 
   useEffect(() => {
     if (isPasswordPromptOpen) {
-      // [FIX SILENT-VAULT-OVERWRITE] cek map v2 ATAU legacy — bukan satu key tunggal.
       import('@lib/biometricUnlock').then(m => setHasBioVault(m.hasAnyBioVault()));
       setError('');
     }
@@ -59,18 +58,6 @@ export default function PasswordPromptModal() {
       const { recoveryPhrase } = await unlockWithBiometric(options as Record<string, unknown>);
 
       if (recoveryPhrase) {
-        // [FIX PASSWORD-BECOMES-INVALID] RAM-only unlock, kontrak sama dengan
-        // handleBiometricLogin di Login.tsx (unlockFromRecoveryPhrase).
-        //
-        // Sebelumnya jalur ini MENIMPA `nyx_encrypted_keys` di IndexedDB dengan
-        // bundle yang dienkripsi sessionPassword acak + menyimpan
-        // sessionPassword sebagai auto-unlock key. Akibatnya login password
-        // berikutnya gagal dengan "kunci salah/korup" — bundle IDB bukan lagi
-        // milik password user. Lihat biometricUnlockKeys.ts untuk kontraknya.
-        //
-        // Sekarang: decrypt phrase → regenerate kunci ke MEMORI →
-        // setDecryptedKeys. Bundle IDB tetap milik password user, sehingga
-        // password DAN biometric tetap berfungsi kapan pun dipakai.
         const ok = await unlockFromRecoveryPhrase(recoveryPhrase, {
           restoreFromPhrase,
           retrievePrivateKeys,
@@ -79,8 +66,6 @@ export default function PasswordPromptModal() {
 
         if (ok) {
           toast.success(t('auth:status.vault_unlocked'));
-          // Sinyal ke caller (promptForPassword / Login fallback) bahwa vault
-          // sudah terbuka via biometric — TANPA password, TANPA menulis storage.
           await (onPasswordSubmit(null) as unknown as Promise<void>);
           setPassword('');
           hidePasswordPrompt();
@@ -92,7 +77,6 @@ export default function PasswordPromptModal() {
       }
     } catch (err: unknown) {
       console.error("Biometric unlock error:", err);
-      // Don't show confusing error if user simply cancels the biometric prompt
       if ((err as Error).name !== 'NotAllowedError' && !(err instanceof Error ? err.message : '').includes('cancelled') && !(err as Error).message.includes('User cancelled')) {
         const msg = err instanceof Error ? err.message : t('auth:errors.biometric_failed');
         setError(msg);

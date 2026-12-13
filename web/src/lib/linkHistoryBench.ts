@@ -1,27 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/40 §40.12 fase 3] Harness benchmark arsip riwayat perangkat hasil link.
- *
- * Tujuan: mengganti kalimat "10k pesan ≈ puluhan MB JSON" menjadi angka yang
- * **diukur** (waktu + puncak memori), bukan asumsi. Pola yang sama dengan
- * `backupBench.ts` — supaya kedua angka sebanding.
- *
- * Yang diukur:
- *   - ekspor: objek domain (fixture) → frame AEAD (`createHistoryArchive`,
- *     marker `history`, chunk 256 KB, scramble) + digest BLAKE2b,
- *   - impor: parse + verifikasi AEAD + penanda → penulis domain.
- *
- * Batasannya jujur: penulis di-inject sebagai no-op, jadi **penyegelan ulang
- * (crypto worker) dan tulis IndexedDB nyata tidak termasuk**. Angka di sini
- * adalah batas bawah untuk serialisasi + arsip; profil perangkat sungguhan
- * tetap perlu diukur di browser (`docs/31` §31.6d memakai alasan yang sama).
- *
- * Fixture deterministik (LCG, tanpa `Math.random`) supaya dua eksekusi bisa
- * dibandingkan.
- */
 
 import { formatBackupSize } from './backupRestore';
 import { countsEqual, startMemorySample, type BenchSodium } from './backupBench';
@@ -32,17 +10,11 @@ import {
 } from './linkHistoryExport';
 import { importHistoryArchive } from './linkHistoryImport';
 
-/**
- * Fixture objek DOMAIN (bukan baris Dexie) dengan panjang pesan yang menirukan
- * riwayat nyata: teks pendek, sebagian dengan metadata file.
- */
 export function generateHistoryFixture(opts: {
   messageCount: number;
   conversationCount?: number;
   contactCount?: number;
-  /** Panjang isi pesan (byte). */
   messageBytes?: number;
-  /** Fraksi pesan yang membawa `fileMeta` (lampiran). */
   attachmentRate?: number;
 }): HistoryTables {
   const {
@@ -118,7 +90,6 @@ export function generateHistoryFixture(opts: {
   return { contacts, conversations, messages, groupCachedParticipants };
 }
 
-/** Teks deterministik (LCG) — isi palsu, bukan kripto. */
 function syntheticText(seed: number, bytes: number): string {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,';
   let state = (seed * 40503 + 17) >>> 0;
@@ -146,15 +117,10 @@ export interface LinkHistoryBenchmarkResult {
   integrity: {
     importedRecords: number;
     importedMessages: number;
-    /** true bila jumlah catatan per tabel sama antara fixture dan hasil impor. */
     matches: boolean;
   };
 }
 
-/**
- * Batas longgar untuk gate 10k di mesin dev/CI. Angka sebenarnya dilaporkan,
- * bukan disembunyikan oleh ambang.
- */
 export const LINK_HISTORY_BENCH_BUDGET = {
   exportMs: 30_000,
   importMs: 30_000,
@@ -168,11 +134,6 @@ async function loadSodium(): Promise<BenchSodium> {
   return sodium as unknown as BenchSodium;
 }
 
-/**
- * Jalankan benchmark: bangun arsip riwayat dari fixture, lalu impor kembali.
- * Integritas diverifikasi lebih dulu — benchmark cepat yang kehilangan pesan
- * tidak bermakna.
- */
 export async function runLinkHistoryBenchmark(opts: {
   messageCount: number;
   sodium?: BenchSodium;
@@ -226,14 +187,11 @@ export async function runLinkHistoryBenchmark(opts: {
     integrity: {
       importedRecords: report.records,
       importedMessages,
-      // Frame di-scramble, jadi perbandingan yang sah adalah jumlah per tabel
-      // (tanpa peduli urutan kunci) — sama seperti `backupBench`.
       matches: countsEqual(written, archive.tables),
     },
   };
 }
 
-/** Laporan siap-cetak (dipakai test/CLI). */
 export function formatLinkHistoryBenchmark(result: LinkHistoryBenchmarkResult): string {
   const num = (n: number) => n.toLocaleString('en-US');
   return [

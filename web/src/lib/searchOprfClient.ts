@@ -1,14 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx.app.my.id].
-
-/**
- * [docs/35 Fase 4a] Klien OPRF untuk blind index pencarian.
- *
- * Klien hanya mengirim elemen ter-blind. Server mengembalikan evaluasi OPRF;
- * index akhir 64-hex dihitung lokal dan dipakai sebagai `q` pencarian. Tidak
- * ada fallback ke pencarian legacy saat gate aktif: kegagalan OPRF = gagal.
- */
 
 import {
   SEARCH_OPRF_SUITE,
@@ -25,7 +16,6 @@ export function oprfSearchEnabled(): boolean {
   return value === '1' || value === 'true';
 }
 
-/** 43-char base64url = Argon2id mentah dari `hashUsername`; 64-hex legacy tidak. */
 export function isRawIdentifierHash(value: string): boolean {
   return RAW_IDENTIFIER_RE.test(value);
 }
@@ -46,7 +36,6 @@ function encodeBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Hitung index OPRF 64-hex dari Argon2id 43-char; melempar bila server menolak. */
 export async function oprfSearchIndex(identifierHash: string): Promise<string> {
   const identifier = decodeBase64Url(identifierHash, 'identifier');
   if (identifier.length !== 32 || encodeBase64Url(identifier) !== identifierHash) {
@@ -65,7 +54,6 @@ export async function oprfSearchIndex(identifierHash: string): Promise<string> {
   const evaluated = decodeBase64Url(response.evaluated, 'evaluated');
   if (evaluated.length !== 32) throw new Error('evaluated OPRF harus 32 byte');
   const index = finalizeSearchOprfIndex(input, blind, evaluated);
-  // Bukti untuk panel Privacy Self-Check: OPRF benar-benar dievaluasi server.
   void import('./privacyEvidence')
     .then(({ recordPrivacyRoundTrip }) => recordPrivacyRoundTrip('oprf'))
     .catch(() => {});

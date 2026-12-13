@@ -1,19 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/43 §43.10.3 · docs/41 §6.5] Ringkasan flake dari report JSON Playwright.
-//
-// Report JSON sudah memuat `status: flaky` (lulus setelah retry) dan `expected`,
-// tetapi angkanya terkubur di report per-run yang tidak pernah dibandingkan.
-// Skrip ini mengubah report menjadi ringkasan kecil yang bisa di-upload sebagai
-// artifact dan dibaca sebagai tren — tanpa menambah layanan apa pun.
-//
-// `quarantine.json` tetap kosong: ringkasan ini untuk MELIHAT flake, bukan
-// menyembunyikannya. Tes yang flaky tetap gagal gate `mustPass`.
-//
-// Pemakaian:
-//   node scripts/e2e-flake-summary.mjs                      # playwright-report/results.json
-//   node scripts/e2e-flake-summary.mjs --report path.json --out-dir out
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';

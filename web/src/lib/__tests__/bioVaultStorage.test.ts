@@ -1,19 +1,5 @@
-// Kontrak [FIX SILENT-VAULT-OVERWRITE] — bio vault per-credentialId:
-//   1. Enroll akun kedua TIDAK menimpa vault akun pertama (map, bukan key tunggal).
-//   2. removeBioVaultEntry(credentialId) hapus SELEKTIF — credential lain selamat.
-//   3. clearAllBioVaults menghapus map per-credential.
-//   4. hasAnyBioVault mencerminkan isi map.
-//
-// Format lama `nyx_bio_vault` (string tunggal) sudah dipensiunkan (`docs/38`):
-// tidak ada lagi pembacaan/migrasinya, jadi tidak diuji di sini.
-//
-// Logika storage dieksekusi lewat fungsi internal biometricUnlock.ts yang
-// memakai localStorage — di sini kita uji via modul dengan localStorage stub.
-// Fungsi encrypt/decrypt & WebAuthn tidak diperlukan: kita uji helper storage
-// secara langsung dengan meniru struktur penyimpanan yang dipakai modul.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-// --- localStorage stub (jsdom punya localStorage, tapi kita isolasi per-test) ---
 const store = new Map<string, string>()
 const localStorageStub = {
   getItem: vi.fn((k: string) => store.get(k) ?? null),
@@ -30,7 +16,6 @@ import {
   browserSupportsWebAuthn,
 } from '../biometricUnlock'
 
-// Helper replikasi format yang ditulis setupBiometricUnlock (untuk simulasi enroll):
 const V2 = 'nyx_bio_vault_v2'
 
 function simulateEnroll(credentialId: string) {
@@ -90,7 +75,6 @@ describe('bio vault per-credential (kontrak storage)', () => {
   })
 
   it('salt PRF per-credential ikut tersimpan dan tidak hilang saat entry lain dihapus', () => {
-    // Entry baru (format 2026-10-18) membawa salt acak; entry lama tidak.
     localStorageStub.setItem(V2, JSON.stringify({
       'cred-new': { ciphertext: 'ct-new', iv: 'iv-new', salt: 'c2FsdC1uZXc=' },
       'cred-old': { ciphertext: 'ct-old', iv: 'iv-old' },
@@ -99,8 +83,6 @@ describe('bio vault per-credential (kontrak storage)', () => {
     removeBioVaultEntry('cred-old')
 
     const map = JSON.parse(localStorageStub.getItem(V2)!)
-    // Salt harus bertahan — tanpa itu unlock memakai salt legacy dan dekripsi
-    // vault baru gagal (diam-diam jadi `recoveryPhrase: null`).
     expect(map['cred-new'].salt).toBe('c2FsdC1uZXc=')
   })
 })

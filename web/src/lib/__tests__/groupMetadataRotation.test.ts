@@ -1,21 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Unit test T4 rotasi metadata — regresi bug "member baru bisa terima,
- * tidak bisa kirim".
- *
- * Kontrak yang dikunci:
- *  1. `pseudonymMap` lama DIBUANG (penulis metadata wajib meregenerasi peta
- *     untuk roster baru; peta stale = anggota baru tanpa pseudonym sendiri).
- *  2. Anggota baru masuk `participants` + `members` dengan
- *     `joinedAtGeneration` = generation baru.
- *  3. Role anggota lama dipertahankan; anggota yang keluar hilang.
- *  4. `generation` di metadata BELUM dinaikkan (encryptGroupMetadata menaikkan
- *     tepat sekali saat peta tidak ada) — menghindari lompatan +2.
- *  5. Delivery token hasil invite di-merge ke `deliveryTokenMap`.
- */
 import { describe, it, expect } from 'vitest'
 import type { GroupMemberEntry } from '@nyx/shared'
 import { buildRotatedGroupMetadata } from '@lib/groupMetadataRotation'

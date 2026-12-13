@@ -10,7 +10,6 @@ import { useNavigate } from 'react-router-dom';
 import i18n from '../i18n';
 
 import { useTranslation } from 'react-i18next';
-// [2026-10-27] 403/404 admin berbentuk kode mesin — petakan sebelum ditampilkan.
 import { apiErrorTranslator, formatApiErrorOr } from '@lib/apiErrorText';
 
 interface BannedUser {
@@ -18,12 +17,9 @@ interface BannedUser {
   username: string;
   email: string;
   bannedAt: string;
-  // [docs/43 §43.16.4 R3] Kode enum dari server, bukan kalimat operator.
   banReason: string;
 }
 
-// [AUDIT laporan] Detail dibuka server-side (ter-seal) hanya untuk role admin;
-// Discord tidak pernah menerima identitas pelapor/terlapor.
 interface AdminReport {
   id: string;
   kind: 'USER' | 'BUG';
@@ -48,12 +44,9 @@ export default function AdminDashboard() {
   const [isBanModalOpen, setIsBanModalOpen] = useState(false);
   const { showConfirm } = useModalStore(useShallow(s => ({ showConfirm: s.showConfirm })));
 
-  // --- Data Loading Functions ---
   const loadMetrics = () => {
     authFetch('/api/admin/system-status')
       .then((res: unknown) => setMetrics(res as { vps: { ramUsage: string; uptime: string; }; db: { totalUsers: string; totalMessages: string; }; storage: { totalSizeMB: string; totalFiles: string; }; }))
-      // 403 admin / 429 dijelaskan apa adanya; tanpa detail server, kalimat
-      // konteks "gagal memuat metrik" tetap dipakai (bukan "Something went wrong").
       .catch((err: unknown) =>
         toast.error(formatApiErrorOr(err, apiErrorTranslator(t), t('errors:failed_to_load_metrics', 'Failed to load metrics')))
       );
@@ -130,7 +123,6 @@ export default function AdminDashboard() {
       </div>
 
       <>
-          {/* Grid Statistik */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
             <div className="bg-bg-surface p-6 rounded-xl border border-text-secondary/10 shadow-lg">
               <h3 className="text-xs font-bold opacity-50 mb-2 tracking-wider">{t('vps_ram')}</h3>
@@ -157,9 +149,7 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* Enforcement Panel */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Ban Action */}
             <div className="lg:col-span-1">
               <div className="bg-bg-surface p-8 rounded-xl border border-red-500/20 shadow-lg">
                 <h2 className="text-lg text-red-500 mb-6 font-bold flex items-center gap-2">
@@ -177,7 +167,6 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            {/* Banned Users List */}
             <div className="lg:col-span-2">
               <div className="bg-bg-surface rounded-xl border border-text-secondary/10 shadow-lg overflow-hidden flex flex-col h-[500px]">
                 <div className="p-4 border-b border-text-secondary/10 bg-black/5 dark:bg-white/5 flex justify-between items-center">
@@ -226,7 +215,6 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* Laporan abuse/bug — satu-satunya tempat identitas dibuka. */}
           <div className="mt-8 bg-bg-surface rounded-xl border border-text-secondary/10 shadow-lg overflow-hidden">
             <div className="p-4 border-b border-text-secondary/10 bg-black/5 dark:bg-white/5">
               <h3 className="font-bold text-sm tracking-wider">REPORTS ({reports.length})</h3>

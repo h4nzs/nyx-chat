@@ -24,7 +24,7 @@ let isFetchingDevices = false;
 let reconnectAttempts = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-const MAX_RECONNECT_DELAY_MS = 30000; // cap 30 detik
+const MAX_RECONNECT_DELAY_MS = 30000;
 const BASE_RECONNECT_DELAY_MS = 1000;
 
 function scheduleReconnect(status: () => ConnectionStatus) {
@@ -33,8 +33,6 @@ function scheduleReconnect(status: () => ConnectionStatus) {
   const jitter = Math.random() * 1000;
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
-    // JANGAN reconnect bila sudah logout — sebelumnya timer terus memanggil
-    // transport-ticket dengan token basi (loop 401 tiap ~3 detik di console).
     const { useAuthStore } = await import('./auth');
     if (!useAuthStore.getState().accessToken) return;
     if (document.visibilityState === 'visible' && status() === 'disconnected') {
@@ -52,11 +50,6 @@ export function clearReconnectTimer() {
   }
 }
 
-// scheduleReconnect() no-ops while the document is hidden (it early-returns when
-// document.visibilityState !== 'visible'). Without a visibilitychange listener a
-// disconnect that happened (or was scheduled) while hidden could leave the app
-// disconnected forever until a manual reload. This listener re-arms the reconnect
-// exactly once when the tab becomes visible again and we are still disconnected.
 let visibilityListenerRegistered = false;
 
 function registerVisibilityListener() {
@@ -67,8 +60,6 @@ function registerVisibilityListener() {
       document.visibilityState === 'visible' &&
       useConnectionStore.getState().status === 'disconnected'
     ) {
-      // scheduleReconnect guards against a duplicate timer (reconnectTimer check),
-      // so this is safe to call on every visible transition.
       scheduleReconnect(() => useConnectionStore.getState().status);
     }
   });
@@ -82,13 +73,12 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
   setStatus: (status) => {
     set({ status });
     if (status === 'connected') {
-      // Koneksi pulih → reset backoff
       reconnectAttempts = 0;
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
-      get().fetchMyDevices(true); // Re-fetch on reconnect
+      get().fetchMyDevices(true);
     } else if (status === 'disconnected') {
       reconnectAttempts++;
       scheduleReconnect(() => get().status);
@@ -99,15 +89,12 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
     const { useAuthStore } = await import('./auth');
     const user = useAuthStore.getState().user;
     
-    // GUEST users (Burner Chat) are ephemeral and don't exist in the Device table.
-    // They also lack persistent refresh tokens, so this call would trigger an auth loop.
     if (!user || user.role === 'GUEST' || user.id.startsWith('guest_')) return [];
 
     const { hasFetchedDevices, myDevices } = get();
     if (!force && hasFetchedDevices) return myDevices;
     
     if (isFetchingDevices) {
-      // Wait a bit if currently fetching
       await new Promise(r => setTimeout(r, 100));
       return get().myDevices;
     }
@@ -126,6 +113,4 @@ export const useConnectionStore = create<ConnectionState>((set, get) => ({
   }
 }));
 
-// Register the visibilitychange listener once at module load so a reconnect is
-// re-armed when the tab returns to the foreground after being hidden.
 registerVisibilityListener();

@@ -1,13 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Klien API kecil untuk spec E2E: request memakai cookie sesi milik
- * page/context, ditambah `csrf-token` + `x-nyx-installation-id` seperti
- * `web/src/lib/api.ts`. Diekstrak dari `groupLifecycle.spec.ts` supaya spec
- * lain (mis. antrean offline) tidak menyalin blok yang sama.
- */
 import { expect, type APIResponse, type Page } from '@playwright/test';
 import { createHash, createHmac } from 'node:crypto';
 
@@ -17,7 +10,6 @@ export type Api = {
   delete: (path: string, data?: unknown) => Promise<APIResponse>;
 };
 
-/** Token CSRF untuk installation id tertentu (mutasi admin tetap butuh CSRF). */
 export async function csrfFor(page: Page, installationId: string): Promise<string> {
   const response = await page.request.get('/api/csrf-token', {
     headers: { 'x-nyx-installation-id': installationId },
@@ -26,11 +18,6 @@ export async function csrfFor(page: Page, installationId: string): Promise<strin
   return ((await response.json()) as { csrfToken: string }).csrfToken;
 }
 
-/**
- * [docs/44 H] Sign one conversation-token request exactly like the browser:
- * HMAC-SHA256(token, METHOD ‖ path ‖ sha256hex(body) ‖ timestamp). The body
- * must be the exact string sent, so callers pass a JSON string, not `data`.
- */
 export async function conversationRequest(
   page: Page,
   input: {
@@ -60,12 +47,6 @@ export async function conversationRequest(
   });
 }
 
-/**
- * Klien API yang meniru kontrak klien web: setiap mutasi membawa `csrf-token`
- * + `x-nyx-installation-id`, dan token CSRF diambil dari endpoint yang sama
- * dengan aplikasi. Installation id harus sama dengan yang dipakai saat token
- * diterbitkan, karena server menyimpan state CSRF per klien.
- */
 export async function apiFor(page: Page, installationId: string): Promise<Api> {
   let csrfToken = '';
 
@@ -86,7 +67,6 @@ export async function apiFor(page: Page, installationId: string): Promise<Api> {
     post: async (path, data) => {
       const response = await page.request.post(path, { headers: headers(), data });
       if (response.status() === 403) {
-        // Token bisa kedaluwarsa setelah rotasi; ambil ulang sekali lalu ulangi.
         await refreshCsrf();
         return page.request.post(path, { headers: headers(), data });
       }

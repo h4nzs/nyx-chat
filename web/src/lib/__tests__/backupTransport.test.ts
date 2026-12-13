@@ -1,15 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-C fase 3 / docs/31 §31.6] Transport `.nyxbak` — R2 dan manual.
- *
- * Semua dependensi eksternal di-stub (`api`, jaringan) sesuai aturan repo
- * (test tidak boleh butuh Postgres/Redis/jaringan). Validasi header TIDAK
- * di-stub: kita memakai `readBackupHeader` yang sebenarnya, sehingga berkas
- * rusak/asing benar-benar ditolak.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -37,15 +28,14 @@ import {
   uploadBackupToCloud,
 } from '../backupTransport';
 
-/** Header arsip valid minimal (32 byte) tanpa frame — cukup untuk validasi bentuk. */
 function validHeaderBytes(): Uint8Array {
   const bytes = new Uint8Array(32);
-  bytes.set([0x4e, 0x59, 0x58, 0x42], 0); // 'NYXB'
-  bytes[4] = 1; // formatVersion
-  bytes[5] = 0; // flags
+  bytes.set([0x4e, 0x59, 0x58, 0x42], 0);
+  bytes[4] = 1;
+  bytes[5] = 0;
   bytes[6] = 0;
-  bytes[7] = 1; // frameCount = 1
-  bytes.set(new Uint8Array(16).fill(7), 8); // salt
+  bytes[7] = 1;
+  bytes.set(new Uint8Array(16).fill(7), 8);
   return bytes;
 }
 

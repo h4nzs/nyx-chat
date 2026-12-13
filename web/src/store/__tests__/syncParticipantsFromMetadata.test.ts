@@ -1,23 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Unit test T4: syncParticipantsFromMetadata — mirror roster metadata v3
- * (sumber kebenaran) ke participants store.
- *
- * Kontrak yang dikunci:
- *  1. Roster metadata → participants utuh (id, role ter-normalisasi).
- *  2. Profile cache anggota lama (name/username/avatar/encryptedProfile)
- *     TIDAK hilang saat re-sync.
- *  3. Anggota yang keluar dari roster metadata ikut hilang dari mirror.
- *  4. Percakapan lain tidak tersentuh.
- *  5. Roster korup (entri tanpa userId, role aneh) tetap aman via
- *     parseGroupMembers (fail-safe MEMBER).
- *
- * Pola mock mengikuti unreadCount.test.ts (mock '@utils/crypto',
- * '@lib/api', '@lib/transportClient', dst. supaya graph store ringan).
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@utils/crypto', () => ({
@@ -121,7 +104,6 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
       activeId: null,
     } as never)
 
-    // Promosi peer-lama jadi ADMIN — profile harus tetap utuh.
     useConversationStore.getState().syncParticipantsFromMetadata(convId, [
       { userId: 'peer-lama', role: 'ADMIN', joinedAtGeneration: 2 },
     ])
@@ -149,7 +131,6 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
       activeId: null,
     } as never)
 
-    // Roster baru tanpa 'kick-me' (sudah di-kick).
     useConversationStore.getState().syncParticipantsFromMetadata(convId, [
       { userId: 'me', role: 'OWNER', joinedAtGeneration: 1 },
     ])
@@ -167,7 +148,6 @@ describe('syncParticipantsFromMetadata (T4 roster v3 mirror)', () => {
   })
 
   it('roster korup (entri tanpa userId, role aneh) tetap aman — fail-safe MEMBER', () => {
-    // parseGroupMembers dibuang entri korup + normalisasi role sebelum mirror.
     useConversationStore.getState().syncParticipantsFromMetadata(convId, [
       { userId: 'u1', role: 'HACKER', joinedAtGeneration: 1 },
       { role: 'ADMIN', joinedAtGeneration: 1 },
@@ -211,12 +191,10 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
     useConversationStore.getState().removeParticipant(convId, 'peer-1')
 
     const conv = findConv()
-    // Mirror & metadata sama-sama bersih dari kicked member.
     expect(conv.participants.map(p => p.id)).toEqual([asUserId('me')])
     const meta = conv.decryptedMetadata as { members: GroupMemberEntry[]; participants: string[] }
     expect(meta.members.map(m => m.userId)).toEqual(['me'])
     expect(meta.participants).toEqual(['me'])
-    // Regresi lama: roster-sync tidak boleh mem-mirror kicked member kembali.
     expect(conv.requiresKeyRotation).toBe(true)
   })
 
@@ -235,7 +213,7 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
     expect(meta.members.map(m => m.userId)).toContain('newbie')
     const newbie = meta.members.find(m => m.userId === 'newbie')!
     expect(newbie.role).toBe('MEMBER')
-    expect(newbie.joinedAtGeneration).toBe(2) // generation berjalan
+    expect(newbie.joinedAtGeneration).toBe(2)
     expect(meta.participants).toContain('newbie')
   })
 
@@ -256,14 +234,11 @@ describe('removeParticipant + addParticipants sinkron metadata.members (T4 race 
       { id: asUserId('newbie'), name: '', role: 'MEMBER' },
     ])
     expect(forceRotateGroupSenderKey).not.toHaveBeenCalled()
-    // Jalur non-admin tetap boleh rotasi lazy.
     expect(findConv().requiresKeyRotation).toBe(true)
   })
 
   it('kick → sync mirror: kicked member TIDAK hidup kembali (regresi utama)', () => {
     useConversationStore.getState().removeParticipant(convId, 'peer-1')
-    // Simulasi GroupInfoPanel roster-sync yang memicu ulang dengan metadata
-    // TERBARU (tanpa peer-1) — mirror harus tetap konsisten.
     const meta = findConv().decryptedMetadata as { members: GroupMemberEntry[] }
     useConversationStore.getState().syncParticipantsFromMetadata(convId, meta.members)
     expect(findConv().participants.map(p => p.id)).toEqual([asUserId('me')])

@@ -1,24 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Regresi: preview baris terakhir di daftar percakapan.
- *
- * Gejala yang dilaporkan:
- *  1. Preview kadang bukan pesan terakhir yang sebenarnya (flaky).
- *  2. Begitu ada pesan sistem silent yang tidak muncul di UI, preview berubah
- *     menjadi "belum ada pesan" padahal riwayatnya ada.
- *
- * Akar masalah yang dikunci di sini:
- *  • `updateConversationLastMessage` dulu menerima SEMUA pesan, termasuk
- *    pesan kontrol (`CALL_INIT`, `GHOST_SYNC`, `PROFILE_SYNC`, `UNSEND`, …)
- *    yang preview-nya kosong → `lastMessage` tertimpa kosong.
- *  • Pesan yang tiba sebelum percakapannya ada di store dibuang diam-diam
- *    (preview hilang sampai sync berikutnya) — sumber gejala "kadang".
- *
- * Pola mock mengikuti unreadCount.test.ts (graph store diringankan).
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@utils/crypto', () => ({
@@ -110,7 +92,6 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
   })
 
   it('CALL_INIT / GHOST_SYNC setelah pesan nyata → preview TIDAK dikosongkan, unread tidak naik', () => {
-    // Id unik per test: watermark anti re-count bersifat per sesi modul.
     useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real-2', 'halo', 10))
 
     useConversationStore.getState().updateConversationLastMessage(
@@ -125,7 +106,7 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
     const conv = findConv()
     expect(conv.lastMessage?.id).toBe('real-2')
     expect(conv.lastMessage?.preview).toBe('halo')
-    expect(conv.unreadCount).toBe(1) // hanya pesan nyata yang dihitung
+    expect(conv.unreadCount).toBe(1)
   })
 
   it('PROFILE_SYNC tidak membocorkan payload JSON ke daftar chat', () => {
@@ -142,15 +123,12 @@ describe('preview daftar chat — pesan kontrol tidak boleh menimpanya', () => {
 
   it('UNSEND atas pesan preview → preview dihitung ulang lewat force (bukan payload kontrol)', () => {
     useConversationStore.getState().updateConversationLastMessage(convId, makeMessage('real', 'halo', 1))
-    // UNSEND datang sebagai payload kontrol: tidak menyentuh preview sama sekali.
     useConversationStore.getState().updateConversationLastMessage(
       convId,
       makeMessage('unsend', controlPayload('UNSEND', { targetMessageId: 'real' }), 2),
     )
     expect(findConv().lastMessage?.id).toBe('real')
 
-    // Pemanggil (messageStore.removeMessage/updateMessage) yang memutuskan
-    // penggantinya — di sini disimulasikan dengan force.
     useConversationStore.getState().forceConversationLastMessage(convId, null)
     expect(findConv().lastMessage).toBeNull()
   })
@@ -180,11 +158,9 @@ describe('preview daftar chat — pesan yang tiba sebelum percakapannya ada', ()
   it('preview disimpan dan dipakai saat conversation:new tiba (tidak hilang sampai sync)', async () => {
     const incoming = makeMessage('first', 'pesan pertama', 1)
 
-    // Pesan tiba lebih dulu: percakapan belum ada di store.
     useConversationStore.getState().updateConversationLastMessage(convId, incoming)
     expect(useConversationStore.getState().conversations).toHaveLength(0)
 
-    // Lalu server mengirim conversation:new tanpa lastMessage.
     void useConversationStore.getState().addOrUpdateConversation({
       id: convId,
       isGroup: false,
@@ -199,7 +175,6 @@ describe('preview daftar chat — pesan yang tiba sebelum percakapannya ada', ()
     const conv = useConversationStore.getState().conversations.find(c => c.id === convId)!
     expect(conv.lastMessage?.id).toBe('first')
     expect(conv.lastMessage?.preview).toBe('pesan pertama')
-    // Persistensi ke vault berjalan async (fire-and-forget).
     await vi.waitFor(() => expect(shadowVault.saveConversation).toHaveBeenCalled())
   })
 })

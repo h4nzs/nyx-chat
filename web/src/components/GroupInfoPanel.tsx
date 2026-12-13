@@ -21,17 +21,11 @@ import ImageCropperModal from './ImageCropperModal';
 import type { ConversationId, GroupMemberEntry } from '@nyx/shared';
 import { parseGroupMembers } from '@nyx/shared';
 import { useTranslation } from 'react-i18next';
-// [2026-10-27] 403/409 grup berbentuk kode mesin (`ADMIN_AUTH_REQUIRED`,
-// `MEMBERS_REMAIN`) — petakan ke kalimat, jangan tampilkan kodenya.
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 import { useSettingsStore } from '@store/settings';
 import { estimateDailyCoverBytes } from '@lib/coverTraffic';
 import clsx from 'clsx';
 
-// [T4] Cover traffic (26.10.5): per-group opt-in, client-local state.
-// Master kill-switch hidup di global Settings, bukan di sini.
-// [26.10.5] Bundle "Maximum" — satu switch: cover traffic + ephemeral receipts
-// (batched/jittered release menyusul). Semua state client-local.
 const CoverTrafficCard = ({ conversationId }: { conversationId: ConversationId }) => {
   const { t } = useTranslation(['modals']);
   const { maximum, masterEnabled, ephemeral } = useSettingsStore(useShallow((s) => ({
@@ -43,7 +37,6 @@ const CoverTrafficCard = ({ conversationId }: { conversationId: ConversationId }
 
   const handleToggle = (enabled: boolean) => {
     const settings = useSettingsStore.getState();
-    // Bundle: cover + ephemeral receipts selalu bersama (satu privacy level).
     settings.setGroupCoverTraffic(conversationId, enabled);
     settings.setGroupEphemeralReceipts(conversationId, enabled);
     import('@lib/coverTraffic').then(({ getCoverScheduler }) => {
@@ -71,7 +64,6 @@ const CoverTrafficCard = ({ conversationId }: { conversationId: ConversationId }
               ? t('modals:group_info.cover.description', { mb: dailyMb })
               : t('modals:group_info.cover.disabled_by_master')}
           </p>
-          {/* [26.10.5] Rincian bundle — dua fitur yang ikut switch ini */}
           <ul className="mt-3 space-y-1 text-xs text-text-secondary">
             <li className={clsx('flex items-center gap-2', isOn && 'text-text-primary')}>
               <span className={clsx('w-1.5 h-1.5 rounded-full', isOn ? 'bg-emerald-500' : 'bg-gray-500')} />
@@ -146,11 +138,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
 
   useGlobalEscape(handleClose);
 
-  // [T4 ROSTER SYNC] Metadata v3 = sumber kebenaran roster. Mirror ke
-  // participants store SEKALI per mount panel (dan saat metadata berubah) —
-  // bila roster metadata lebih baru dari mirror store, store di-update.
-  // Ini memperbaiki: creator tidak terdeteksi sebagai admin (mirror lama
-  // tidak pernah mengenal role OWNER) dan roster kosong/track saat v3.
   const metaV3Members = conversation?.decryptedMetadata?.v === 3
     ? conversation.decryptedMetadata.members
     : undefined;
@@ -165,17 +152,11 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
     useConversationStore.getState().syncParticipantsFromMetadata(conversationId, metaV3Members);
   }, [conversationId, metaV3Members]);
 
-  // [PROFILE KEY DISTRIBUTION 2026-10-05] Panel dibuka → kalau entri SAYA di
-  // roster metadata v3 belum membawa profileKey (atau metadata belum terdekripsi
-  // saat panel dibuka pertama), kirim silent PROFILE_SYNC sekali per
-  // (device, conversation) — fallback kanal utama (injeksi penulis metadata).
   useEffect(() => {
     if (!conversation?.isGroup) return;
     import('@lib/transportClient').then(({ fireProfileSync }) => fireProfileSync(conversation.id)).catch(() => {});
   }, [conversation?.id, conversation?.isGroup]);
 
-  // [PRIVACY 2026-12-01] Avatar grup = ciphertext + kunci di metadata grup.
-  // Dekripsi ke object URL; kegagalan jatuh ke DefaultAvatar.
   const groupAvatarUrl = useDecryptedAvatar(
     conversation?.decryptedMetadata?.avatarUrl,
     conversation?.decryptedMetadata?.avatarKey,
@@ -186,8 +167,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
     return null;
   }
 
-  // [T4] Admin check dari roster metadata v3. OWNER dan ADMIN sama-sama boleh
-  // mengelola grup; tanpa roster v3 → bukan admin (fail-closed).
   const amIAdmin = amIGroupAdmin(conversation.id);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -203,17 +182,13 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
     try {
       toast.loading(t('modals:group_info.toasts.uploading'), { id: toastId });
 
-      // [PRIVACY 2026-12-01] Sanitasi + enkripsi SEBELUM upload; kunci masuk ke
-      // metadata grup terenkripsi sehingga hanya anggota yang bisa melihatnya.
       const uploaded = await uploadEncryptedAvatar(croppedFile, 'groups');
 
       toast.loading(t('modals:group_info.toasts.updating'), { id: toastId });
       
-      // [FIX] ZERO-KNOWLEDGE METADATA UPDATE
       const { encryptGroupMetadata, ensureGroupSession } = await import('@utils/crypto');
       const { emitGroupKeyDistribution } = await import('@lib/transportClient');
 
-      // Ensure session exists
       const distributionKeys = await ensureGroupSession(conversation.id, conversation.participants);
       if (distributionKeys && distributionKeys.length > 0) {
         await emitGroupKeyDistribution(conversation.id, distributionKeys as { userId: string; key: string }[]);
@@ -229,9 +204,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
       const encryptedMetadata = await encryptGroupMetadata(newMetadata, conversation.id);
 
       const avatarRecipients = conversation.participants?.filter(p => p.id !== user?.id)?.map(p => p.id) || [];
-      // [BUGFIX 2026-10-10] PUT /:id/details butuh blind auth (X-Group-Token) DAN
-      // admin capability (X-Admin-Token). Sebelumnya header kosong → 403, avatar
-      // hanya berubah lokal dan anggota lain tidak pernah menerimanya.
       const { getMyAdminToken } = await import('@lib/groupPseudonyms');
       const groupToken = (currentMetadata as { authSecret?: string }).authSecret;
       const updated = await api<{ encryptedMetadata?: string | null }>(`/api/conversations/${conversation.id}/details`, {
@@ -243,10 +215,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
         body: JSON.stringify({ encryptedMetadata, targetRecipients: avatarRecipients }),
       });
 
-      // Server hanya mengirim `conversation:updated` ke targetRecipients (anggota
-      // lain), jadi uploader harus menyimpan hasilnya sendiri agar avatar baru
-      // langsung tampil DAN tidak kembali lama setelah reload (loadConversations
-      // memakai cache decryptedMetadata).
       if (updated?.encryptedMetadata) {
         const current = useConversationStore.getState().conversations.find(c => c.id === conversation.id);
         if (current) {
@@ -276,11 +244,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
   const handleForceRotateKeys = async () => {
     const toastId = toast.loading(t('modals:group_info.toasts.rotating_keys'));
     try {
-      // [T1 FIX 2026-09-28] Rotasi manual = rotasi aktif penuh: peta pseudonym
-      // baru (generation+1) + metadata re-encrypt + distribusi kunci era baru.
-      // [docs/37 §37.3.6] Sejak P4 rotasi manual juga menaikkan epoch + token
-      // grup (POST /:id/epoch), sehingga token era lama langsung mati — bukan
-      // hanya rantai sender key yang berganti.
       const { rotateGroupEpochNow } = await import('@lib/groupEpochRotation');
       const outcome = await rotateGroupEpochNow(conversation.id);
       if (outcome !== 'rotated') throw new Error(`EPOCH_ROTATION_${outcome}`);
@@ -291,8 +254,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
     }
   };
 
-  // [26.9] Pilih penerus ownership: anggota paling awal gabung
-  // (joinedAtGeneration terkecil; tie-break userId deterministik).
   const pickOwnershipSuccessor = (excludeId: string): GroupMemberEntry | undefined => {
     return (getGroupMembers(conversation.id) || [])
       .filter(m => m.userId !== excludeId)
@@ -302,21 +263,9 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
   const performLeave = async (deleteGroup: boolean) => {
     const toastId = toast.loading(t('modals:group_info.toasts.leaving'));
     try {
-      // [26.8.1] Blind auth: leave = mutasi grup, wajib bukti tau authSecret
-      // (X-Group-Token dari metadata ter-dekripsi) — bukti keanggotaan tanpa
-      // membocorkan roster ke server.
-      // [BUGFIX 2026-10-02] Metadata belum ter-decrypt TIDAK lagi memblokir
-      // leave: server kini menerima leave via baris delivery-token milik sendiri
-      // (bukti keanggotaan yang sudah ada di server, tidak bocor apa pun baru).
-      // Token tetap dikirim bila tersedia; owner-transfer butuh metadata —
-      // dilewati bila tidak ada (penerus dipromosikan oleh admin lain / creator).
       const groupToken = (conversation.decryptedMetadata as { authSecret?: string } | undefined)?.authSecret;
       const leaveRecipients = conversation.participants?.filter(p => p.id !== user?.id)?.map(p => p.id) || [];
 
-      // [26.9 OWNER TRANSFER] Owner keluar saat masih ada anggota lain →
-      // promote penerus (paling awal gabung) jadi OWNER DI METADATA v3 sebelum
-      // leave: re-encrypt roster (generation+1, peta pseudonym baru tanpa saya)
-      // + PUT details. Grup tidak pernah tanpa owner.
       const meta = conversation.decryptedMetadata as { v?: number; members?: unknown } | undefined;
       const myId = user?.id;
       if (!deleteGroup && myId && meta?.v === 3 && groupToken
@@ -338,14 +287,10 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
           method: 'PUT',
           headers: {
             'X-Group-Token': groupToken,
-            // [26.9 RBAC] Mutasi roster = operasi admin (guard server-side).
             'X-Admin-Token': getMyAdminToken(conversation.id) ?? '',
           },
           body: JSON.stringify({ encryptedMetadata, targetRecipients: leaveRecipients }),
         });
-        // [26.9 RBAC] Owner keluar → penerus WAJIB menerima admin capability
-        // token sebelum leave (seandainya gagal, leave tetap jalan — token bisa
-        // di-issue ulang oleh admin lain / creator via re-seal).
         if (successor) {
           await distributeAdminToken(conversation.id, successor.userId).catch(e =>
             console.warn('[RBAC] Failed to transfer admin token on owner leave:', e));
@@ -354,21 +299,16 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
 
       await api(`/api/conversations/${conversation.id}/leave`, {
         method: 'DELETE',
-        // [BUGFIX 2026-10-02] X-Group-Token opsional — tanpa metadata, server
-        // menerima via delivery-token proof (lihat routes/conversations.ts).
         headers: groupToken ? { 'X-Group-Token': groupToken } : undefined,
         body: JSON.stringify({ targetRecipients: leaveRecipients }),
       });
 
-      // [26.9 SOLO-LEAVE] Anggota terakhir keluar → grup dihapus permanen di
-      // server (guard server: nol delivery token tersisa → purge cascade).
       if (deleteGroup) {
         const { getMyAdminToken } = await import('@lib/groupPseudonyms');
         await api(`/api/conversations/${conversation.id}/group`, {
           method: 'DELETE',
           headers: {
             ...(groupToken ? { 'X-Group-Token': groupToken } : {}),
-            // [26.9 RBAC] Purge = operasi admin (guard server-side).
             'X-Admin-Token': getMyAdminToken(conversation.id) ?? '',
           },
         });
@@ -386,10 +326,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
   const handleLeaveGroup = () => {
     const others = conversation.participants?.filter(p => p.id !== user?.id) || [];
 
-    // [26.9 RBAC + SOLO-LEAVE] Satu-satunya anggota → tidak ada yang bisa
-    // melanjutkan grup. Konfirmasi eksplisit: keluar = grup DIHAPUS PERMANEN.
-    // Hanya OWNER/ADMIN yang boleh menghapus grup — MEMBER solo hanya di-
-    // beri tahu grup ditinggalkan tanpa dihapus (server menolak purge).
     if (others.length === 0) {
       if (amIGroupAdmin(conversation.id)) {
         showConfirm(
@@ -409,8 +345,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
       return;
     }
 
-    // [26.9 OWNER TRANSFER] Info transfer otomatis di dialog konfirmasi —
-    // tidak ada langkah tambahan untuk owner.
     const myRole = getGroupMembers(conversation.id)?.find(m => m.userId === user?.id)?.role;
     if (myRole === 'OWNER') {
       const successor = pickOwnershipSuccessor(user?.id || '');
@@ -466,7 +400,6 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
                   transition={{ duration: 0.2 }}
                   className="space-y-6"
                 >
-                  {/* Group Identity Card */}
                   <div className="bg-bg-surface rounded-xl shadow-neumorphic-convex p-6 text-center relative">
                     <div className="relative w-24 h-24 mx-auto mb-4">
                       {avatarSrc ? (
@@ -500,10 +433,8 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
                     )}
                   </div>
 
-                  {/* [T4] Privacy level — cover traffic toggle (client-local) */}
                   <CoverTrafficCard conversationId={conversation.id} />
 
-                  {/* Members Card */}
                   <div className="bg-bg-surface rounded-xl shadow-neumorphic-convex">
                     <div className="p-6 border-b border-border">
                       <h4 className="text-lg font-semibold text-text-primary">{t('modals:group_info.member_count', { count: conversation.participants.length })}</h4>
@@ -520,9 +451,7 @@ const GroupInfoPanel = ({ conversationId, onClose }: { conversationId: Conversat
                     <ParticipantList conversationId={conversation.id} participants={conversation.participants} amIAdmin={amIAdmin} />
                   </div>
 
-                  {/* Actions Card */}
                   <div className="bg-bg-surface rounded-xl shadow-neumorphic-convex flex flex-col">
-                    {/* [26.9 RBAC] Rotasi kunci = operasi admin — hanya OWNER/ADMIN. */}
                     {amIAdmin && (
                       <button
                         onClick={handleForceRotateKeys}

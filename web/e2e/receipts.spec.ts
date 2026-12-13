@@ -1,22 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-//
-// [docs/44 A] Encrypted receipt batches — API contract.
-//
-// Three accounts register through the real UI, then the group receipt path is
-// driven over HTTP with each member's conversation token + HMAC proof (docs/44
-// H: no cookie, account or CSRF). The point is the server contract:
-//
-//   1. an unknown/kicked token cannot store or relay a batch (401);
-//   2. one participant gets 404 on read before writing, and the sender sees
-//      zero batches;
-//   3. two members each store one opaque batch; the sender fetches exactly
-//      those two ciphertexts, unchanged (the server never decrypts them);
-//   4. shape checks reject non-base64url and oversized ciphertext (400);
-//   5. a batch addressed to a non-participant is rejected (403);
-//   6. a second context with the same token reads; rotation rejects the old
-//      epoch; a kick makes the token stop resolving.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { randomBytes, createHash } from 'node:crypto';
 import { registerUser } from './helpers/registration';
@@ -42,8 +25,6 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
       browser.newContext(),
       browser.newContext(),
       browser.newContext(),
-      // Device 2: no login. Possession of the same conversation token is the
-      // only credential H accepts.
       browser.newContext(),
     ]);
     const pageA = await contexts[0]!.newPage();
@@ -67,8 +48,6 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
 
       const adminToken = base64url(32);
       const adminSecretHash = createHash('sha256').update(adminToken).digest('hex');
-      // The creator needs a delivery token too: without it the creator is a
-      // phantom member and create answers 400 DELIVERY_TOKEN_REQUIRED.
       const tokenA = base64url(32);
       const tokenB = base64url(32);
       const tokenC = base64url(32);
@@ -166,9 +145,6 @@ test.describe('Encrypted receipt batches (docs/44 A)', () => {
         expect(((await response.json()) as { batches: unknown[] }).batches).toHaveLength(2);
       });
 
-      // Shape validation runs before rotation/kick: both later steps change the
-      // membership epoch, and a 403 TOKEN_EPOCH_STALE would mask the 400 the
-      // route is supposed to return.
       await test.step('shape checks reject bad ciphertext', async () => {
         const notBase64 = await postReceipt(pageB, tokenB, {
           ciphertext: 'not base64url!!',

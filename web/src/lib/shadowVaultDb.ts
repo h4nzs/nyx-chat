@@ -15,7 +15,6 @@ import type { Message, Conversation } from '@store/conversation';
 import { getSodium } from '@lib/sodiumInitializer';
 import { asMessageId, asConversationId, asUserId } from '@nyx/shared';
 import type { StoryId } from '@nyx/shared';
-// [docs/29 §5.5/§7.3] bucket waktu + seal metadata lokal (vault).
 import {
   isExpiredMessageRow,
   openLocalFlag,
@@ -46,15 +45,12 @@ import {
   listPqDrSessionRows,
   putPqDrSessionRow,
 } from './keychainDb';
-// [docs/30 WS-F] skema urutan terenkripsi untuk kolom pengurutan pesan.
 import {
   ensureOrderFields,
   hasIndexableOrder,
   openOrderInstant,
 } from './localOrderKey';
 
-// Satu backend pesan: SQLite. Kegagalan dibiarkan naik ke pemanggil; tidak ada
-// tabel Dexie kedua yang bisa diam-diam menerima tulisan.
 async function writeMessageRows(rows: DecryptedMessageRecord[]): Promise<void> {
   if (rows.length === 0) return;
   await mirrorMessageRows(rows);
@@ -68,11 +64,6 @@ async function deleteConversationMessageRows(conversationId: string): Promise<vo
   await mirrorDeleteConversation(conversationId);
 }
 
-// --- CRYPTO ENGINE FOR IRON VAULT ---
-// Kunci vault (deterministik dari identity private key) di-cache per sesi —
-// sebelumnya di-derive ulang (crypto_generichash) di SETIAP encrypt/decrypt pesan.
-// [PQ-only 2026-12-04] Akar kunci = private key X-Wing perangkat, satu-satunya
-// identity key yang tersisa.
 let vaultKeyCache: { key: Uint8Array; privateKeyRef: Uint8Array } | null = null;
 
 const getVaultKey = async () => {
@@ -85,14 +76,12 @@ const getVaultKey = async () => {
     return vaultKeyCache.key;
   }
   const sodium = await getSodium();
-  // Derive a deterministic 32-byte symmetric key from the user's private key
   const key = sodium.crypto_generichash(32, privateKey, null);
   vaultKeyCache = { key, privateKeyRef: privateKey };
   return key;
 };
 
 export const encryptVaultText = async (text: string): Promise<string> => {
-  // Canonical XChaCha envelope — AEAD dijalankan di crypto worker
   const key = await getVaultKey();
   const sodium = await getSodium();
   const keyB64 = sodium.to_base64(key, sodium.base64_variants.URLSAFE_NO_PADDING);
@@ -108,10 +97,9 @@ export const decryptVaultText = async (encryptedBase64: string): Promise<string 
     const { workerXChaChaOpen } = await import('@lib/crypto-worker-proxy');
     return await workerXChaChaOpen(keyB64, encryptedBase64);
   } catch (_e) {
-    return null; // Silent fail for corrupted/old data
+    return null;
   }
 };
-// ------------------------------------
 
 class NyxShadowVaultProxy {
   async savePqDrSession(record: Omit<PqDrSessionRecord, 'id'> & { id?: string }): Promise<void> {
@@ -121,9 +109,6 @@ class NyxShadowVaultProxy {
       await putPqDrSessionRow({
         ...record,
         id,
-        // [docs/30 WS-F] waktu aktivitas sesi juga presisi (ms) → di-seal di
-        // tempat seperti `sentAt`/`seq`; pembaca membukanya (`openLocalNumber`).
-        // Baris lama berbentuk string envelope → jangan disegel dua kali.
         lastActivity: typeof record.lastActivity === 'number'
           ? (await sealLocalNumber(record.lastActivity)) ?? record.lastActivity
           : record.lastActivity,
@@ -136,7 +121,6 @@ class NyxShadowVaultProxy {
 
   async getPqDrSession(conversationId: string, peerDeviceId?: string): Promise<PqDrSessionRecord | undefined> {
     try {
-      // If we have a specific device, fetch that exact session
       if (peerDeviceId) {
           const id = `${conversationId}_${peerDeviceId}`;
           const record = await getPqDrSessionRow(id);
@@ -144,12 +128,9 @@ class NyxShadowVaultProxy {
           return this.decryptPqDrSession(record);
       }
 
-      // Fallback: Get the most recently active session for this conversation
       const records = await listPqDrSessionRows(conversationId);
       if (records.length === 0) return undefined;
 
-      // [docs/30 WS-F] `lastActivity` ter-seal → urutkan lewat nilai yang dibuka,
-      // bukan pengurangan string (baris lama plaintext tetap terbaca).
       const instants = await Promise.all(records.map((r) => openLocalNumber(r.lastActivity)));
       const newest = records
         .map((record, i) => ({ record, at: instants[i] ?? 0 }))
@@ -167,8 +148,6 @@ class NyxShadowVaultProxy {
         if (decryptedStateStr) {
           return {
             ...record,
-            // Bentuk yang dijanjikan tipe: `lastActivity` angka (bukan envelope),
-            // supaya pemanggil tidak perlu tahu soal seal di tempat.
             lastActivity: (await openLocalNumber(record.lastActivity)) ?? 0,
             state: JSON.parse(decryptedStateStr)
           };
@@ -212,9 +191,6 @@ class NyxShadowVaultProxy {
     try {
       const data = JSON.parse(jsonString);
       if (data.messages && Array.isArray(data.messages)) {
-        // [docs/30 WS-F] baris impor/restore wajib punya `orderBucketMs`, kalau
-        // tidak pesannya tersimpan tapi tidak pernah muncul di query mana pun
-        // (tidak ada di indeks `[conversationId+orderBucketMs]`).
         const normalized: DecryptedMessageRecord[] = [];
         for (const row of data.messages as DecryptedMessageRecord[]) {
           normalized.push(await ensureOrderFields(row));
@@ -227,24 +203,10 @@ class NyxShadowVaultProxy {
     }
   }
 
-  /** Nilai sudah berupa envelope `ENC1:`? (baris baru vs plaintext lama) */
   private static isSealed(value: unknown): boolean {
     return typeof value === 'string' && value.startsWith(AT_REST_PREFIX);
   }
 
-  /**
-   * [docs/30 WS-F §30.10 poin 2] Migrasi at-rest vault untuk baris lama:
-   * menyegel kolom struktur yang masih plaintext (klien sebelum Dexie v9/v10)
-   * dan mengisi bucket indeks — dijalankan sekali setelah sesi ter-unlock
-   * (`saveDeviceAutoUnlockKey`, rel yang sama dengan migrasi keychain).
-   *
-   * Idempoten dan aman dijalankan berulang: baris yang sudah ter-seal dan
-   * ber-bucket tidak ditulis ulang. Bila vault masih terkunci (`seal*`
-   * mengembalikan `null`), plaintext **tidak** dihapus — satu-satunya sumber
-   * waktu/identitas baris itu tidak boleh hilang karena migrasi yang gagal.
-   *
-   * Mengembalikan jumlah baris (pesan + percakapan) yang diperbarui.
-   */
   async migrateAtRestSealing(): Promise<number> {
     let updated = 0;
     try {
@@ -262,52 +224,34 @@ class NyxShadowVaultProxy {
       for (const conv of convs) {
         if (typeof conv.isGroup !== 'boolean') continue;
         const sealed = await sealLocalFlag(conv.isGroup);
-        if (!sealed) continue; // vault terkunci
+        if (!sealed) continue;
         sealedConvs.push({ ...conv, isGroup: sealed });
       }
       if (sealedConvs.length > 0) await putAppRows('conversations', sealedConvs);
       updated += sealedConvs.length;
 
-      // [docs/30 WS-F §30.10] Kolom waktu yang masih plaintext di tabel lain:
-      // `ProfileCacheRecord.updatedAt`. Tidak ada indeks/query yang bergantung
-      // padanya, jadi cukup di-seal di tempat; baris yang sudah ter-seal
-      // dilewati (idempoten).
-      //
-      // [docs/43 §43.11.6 B3] `ContactRow.updatedAt` TIDAK lagi dimigrasikan di
-      // sini: kontak disimpan di KvStore SQLite sebagai satu record utuh dan
-      // `saveContactRecord` sudah menyegel `updatedAt` saat menulis (tidak ada
-      // hidrasi dari Dexie), jadi blok migrasi lama hanya menulis Dexie di jalur
-      // produksi tanpa membaca apa pun yang masih dipakai.
       const profiles = await listAppRows<ProfileCacheRecord>('profileCache');
       const sealedProfiles = [];
       for (const profile of profiles) {
         if (typeof profile.updatedAt !== 'number') continue;
         const sealed = await sealLocalNumber(profile.updatedAt);
-        if (!sealed) continue; // vault terkunci
+        if (!sealed) continue;
         sealedProfiles.push({ ...profile, updatedAt: sealed });
       }
       if (sealedProfiles.length > 0) await putAppRows('profileCache', sealedProfiles);
       updated += sealedProfiles.length;
 
-      // [docs/30 WS-F] `pqDrSessionsV2.lastActivity` — waktu aktivitas per sesi
-      // PQ-DR, presisi ms. Sama polanya dengan kolom waktu di atas: di-seal di
-      // tempat, baris lama angka plaintext tetap terbaca pembacanya.
       const sessions = await listPqDrSessionRows();
       let sealedSessionCount = 0;
       for (const session of sessions) {
         if (typeof session.lastActivity !== 'number') continue;
         const sealed = await sealLocalNumber(session.lastActivity);
-        if (!sealed) continue; // vault terkunci
+        if (!sealed) continue;
         await putPqDrSessionRow({ ...session, lastActivity: sealed });
         sealedSessionCount += 1;
       }
       updated += sealedSessionCount;
     } catch (e) {
-      // Vault terkunci BUKAN kegagalan: `seal*` mengembalikan `null` dan baris
-      // plaintext dibiarkan sampai unlock berikutnya. Turunkan levelnya supaya
-      // jalur registrasi/login yang memanggil migrasi ini sebelum masterSeed ada
-      // tidak membanjiri console dengan error yang sudah ditangani. Dicek lewat
-      // `name` agar tidak mengimpor `keychainDb` (siklus modul).
       if (e instanceof Error && e.name === 'AtRestSealUnavailableError') {
         console.debug('[ShadowVault] At-rest sealing dilewati: vault terkunci');
       } else {
@@ -317,10 +261,6 @@ class NyxShadowVaultProxy {
     return updated;
   }
 
-  /**
-   * Seal kolom struktur satu baris pesan bila masih plaintext. `null` = tidak
-   * ada yang berubah (sudah ter-seal semua) atau vault terkunci.
-   */
   private async sealLegacyStructFields(
     row: DecryptedMessageRecord
   ): Promise<DecryptedMessageRecord | null> {
@@ -382,9 +322,6 @@ class NyxShadowVaultProxy {
       }
     }
 
-    // `seq` adalah kolom ter-seal sejak docs/29 §5.5, tapi baris lama masih
-    // menyimpan angka plaintext dan baru di-upgrade saat ditulis ulang —
-    // migrasi unlock ini yang menutupnya tanpa menunggu perubahan pesan.
     if (typeof next.seq === 'number' && next.seq > 0) {
       const sealed = await sealLocalNumber(next.seq);
       if (sealed) {
@@ -393,9 +330,6 @@ class NyxShadowVaultProxy {
       }
     }
 
-    // [docs/30 WS-F] `sentAt` presisi (ms) baris lama: sama seperti `seq`, ia
-    // hanya bisa ditutup dengan menulis ulang baris — jadi migrasi unlock yang
-    // mengerjakannya, tanpa menunggu pesan berikutnya ditimpa.
     if (typeof next.sentAt === 'number' && Number.isFinite(next.sentAt)) {
       const sealed = await sealLocalNumber(next.sentAt);
       if (sealed) {
@@ -407,26 +341,12 @@ class NyxShadowVaultProxy {
     return changed ? next : null;
   }
 
-  /**
-   * [docs/30 WS-F] Rapikan indeks urutan setelah baris masuk **mentah**
-   * (restore `.nyxbak`, impor JSON): baris arsip dari klien pra-v9 tidak punya
-   * `orderBucketMs`, dan tanpa kolom itu ia tidak ada di indeks
-   * `[conversationId+orderBucketMs]` → pesan tersimpan tapi tidak pernah muncul
-   * di query berpaginasi. Sekaligus meng-upgrade lapis presisi baris lama ke
-   * `ENC1:` (pola sama dengan `seq`).
-   *
-   * Idempoten: baris yang sudah ber-indeks + ter-seal tidak ditulis ulang.
-   * Mengembalikan jumlah baris yang diperbarui.
-   */
   async normalizeOrderIndex(): Promise<number> {
     const rows = await readAllSqliteMessages();
     const updates: DecryptedMessageRecord[] = [];
     for (const row of rows) {
       if (hasIndexableOrder(row) && row.createdAtSealed) continue;
       const normalized = await ensureOrderFields(row);
-      // Bandingkan dengan `?? null` supaya baris tanpa waktu sama sekali
-      // (`orderBucketMs` undefined ↔ null, tak ada yang bisa diberi bucket)
-      // tidak terus-menerus dianggap "diperbaiki".
       if (
         (normalized.orderBucketMs ?? null) !== (row.orderBucketMs ?? null) ||
         (normalized.createdAtSealed ?? null) !== (row.createdAtSealed ?? null) ||
@@ -440,23 +360,13 @@ class NyxShadowVaultProxy {
   }
 
   async upsertMessages(messages: Message[]) {
-    // Filter messages: Allow if it's a chat-relevant type (TEXT/FILE) OR it is a tombstone.
-    // Exclude internal system control payloads like GROUP_KEY which should only live in the keychain.
     const validMessages = messages.filter(m => {
-      // 1. Check for system control types (strictly exclude from UI vault)
       if ((m as Record<string, unknown>).type === 'GROUP_KEY' || (m as Record<string, unknown>).type === 'KEY_SYNC') return false;
 
-      // 2. Check for valid chat content or state
       const hasContent = m.content && m.content !== 'waiting_for_key' && !m.content.startsWith('[') && !m.content.startsWith('{');
       const isFile = !!(m.fileUrl || m.isBlindAttachment);
       const isTombstone = !!m.isDeletedLocal;
 
-      // [INVARIANT 3 — 2026-10-02] Bubble FAILURE JANGAN pernah masuk vault.
-      // Dulu string gagal berbahasa Indonesia ("🔒 Pesan gagal didekripsi…",
-      // "[Message too old to decrypt]") lolos filter hasContent → ter-poison
-      // permanen, dan Shield "Prevented overwriting valid local message"
-      // melindungi content GAGAL itu dari perbaikan. m.error adalah sumber
-      // kebenaran (string gagal bervariasi per i18n/kasus).
       if (m.error) return false;
       if (hasContent && typeof m.content === 'string' && m.content.includes('Pesan gagal didekripsi')) return false;
 
@@ -492,29 +402,11 @@ class NyxShadowVaultProxy {
              encryptedRepliedTo = existing.repliedTo;
         }
 
-        // [BUGFIX 2026-10-18] Reaksi ikut ditulis. Aturan:
-        //  - `m.reactions` berupa array (termasuk `[]` = dibersihkan) → tulis
-        //    keadaan itu (ter-seal).
-        //  - tidak membawa `reactions` (mis. salinan server, tombstone parsial,
-        //    atau baris vault tanpa reaksi) → PERTAHANKAN baris lama, jangan
-        //    menghapus reaksi yang sudah ada.
-        // Disimpan sebagai kolom struktur ter-seal (`ENC1:`) — pola yang sama
-        // dengan `senderId`/`repliedToId` (docs/30 WS-F), bukan `encryptVaultText`
-        // (itu butuh identity key di memori dan menahan tulis latar).
-        // [docs/44 A] Aggregate receipt state (`Message.receipt`) is written with
-        // the same rule as reactions: a value writes the new state, while a copy
-        // that does not carry the field (server copy, partial tombstone) keeps
-        // the stored value instead of clearing a tick that is already shown.
         let encryptedReceipt: string | undefined = existing?.receipt ?? undefined;
         if (m.receipt === 'DELIVERED' || m.receipt === 'READ') {
             encryptedReceipt = (await sealLocalText(JSON.stringify(m.receipt))) ?? undefined;
         }
 
-        // [BUGFIX 2026-10-18] Penanda auto-delete: hanya ditulis bila pesan
-        // MEMBAWA nilainya (`true` dari payload terenkripsi / bubble optimistik).
-        // Salinan server yang tidak tahu penanda ini (atau tombstone parsial)
-        // mempertahankan baris lama, jadi timer tidak bisa hilang/muncul sendiri
-        // hanya karena pesan ditulis ulang.
         let autoDeleteRaw: boolean | string | undefined = existing?.autoDelete;
         if (typeof m.autoDelete === 'boolean') {
             autoDeleteRaw = (await sealLocalFlag(m.autoDelete)) ?? m.autoDelete;
@@ -555,28 +447,14 @@ class NyxShadowVaultProxy {
             }));
         }
         
-        // [docs/30 WS-F langkah 3] kolom struktur yang tidak dipakai untuk
-        // pengurutan/seleksi di-seal di tempat. `existing?.*` (baris lama) tetap
-        // dipakai apa adanya — sudah berbentuk envelope atau plaintext legacy
-        // yang tetap terbaca; menulisnya ulang tidak menambah privasi.
-        // [BUGFIX 2026-10-30] `expiresAt` HANYA disimpan untuk pesan timer
-        // (`autoDelete`): deadline server (retensi 14 hari, dipersempit jadi 24
-        // jam setelah READ) bukan expiry UI — lihat `isExpiredMessageRow`.
-        // Baris lama yang terlanjur menyimpan deadline server dibiarkan apa
-        // adanya: membuangnya butuh tulis ulang setiap baris, dan saringan baca
-        // sudah mengabaikannya.
         let expiresAtRaw: string | number | null = existing?.expiresAt ?? null;
         if (m.autoDelete === true) {
-          // Pesan timer: nilai baru menang, tetapi envelope lama tidak boleh
-          // diurai dengan `Date.parse` (expiry hilang) — bandingkan lewat
-          // pembaca yang sama dengan saringan.
           const ms = m.expiresAt ? Date.parse(m.expiresAt) : Number.NaN;
           if (Number.isFinite(ms)) {
             const current = await readLocalExpiresAt(existing?.expiresAt ?? null);
             if (current !== ms) expiresAtRaw = (await sealLocalNumber(ms)) ?? ms;
           }
         } else if (!existing) {
-          // Pesan biasa: jangan menyimpan deadline server sama sekali.
           expiresAtRaw = null;
         }
 
@@ -591,10 +469,6 @@ class NyxShadowVaultProxy {
           reactions: encryptedReactions,
           receipt: encryptedReceipt,
           autoDelete: autoDeleteRaw,
-          // [docs/28 Tier 2 — B3] waktu presisi (sentAt) bila ada, supaya
-          // paginasi/urutan lokal tidak terganggu createdAt server yang kasar.
-          // [docs/30 WS-F] `ensureOrderFields` memindahkannya ke lapis ter-seal
-          // (`createdAtSealed`) + bucket indeks, dan mengosongkan kolom ini.
           createdAt: m.sentAt ? new Date(m.sentAt).toISOString() : m.createdAt,
           senderId: (await sealLocalText(m.senderId)) ?? m.senderId,
           senderName: encryptedSenderName,
@@ -604,19 +478,9 @@ class NyxShadowVaultProxy {
           isDeletedLocal: (await sealLocalFlag(m.isDeletedLocal)) ?? m.isDeletedLocal,
           fileMeta: encryptedFileMeta || existing?.fileMeta,
           expiresAt: expiresAtRaw,
-          // [docs/28 Tier 2 — B2] waktu presisi dari ciphertext (bukan milik server).
-          // [docs/30 WS-F] presisinya di-seal (`ENC1:`) — kolom ini ms per pesan,
-          // jadi plaintext = pola aktivitas yang gate §30.10 poin 1 larang.
-          // Nilai tanpa `sentAt` baru mempertahankan baris lama APA ADANYA
-          // (sudah ter-seal atau angka legacy) — bukan membuka lipatannya.
           sentAt: m.sentAt
             ? (await sealLocalNumber(m.sentAt)) ?? m.sentAt
             : existing?.sentAt,
-          // [docs/28 Tier 2 — B1] seq disimpan agar kursor paginasi SERVER tetap
-          // presisi setelah reload (bukan jatuh ke ISO-date legacy). Baris yang
-          // belum pernah di-ACK (pending) belum punya seq → undefined.
-          // [docs/29 §5.5] disimpan sebagai envelope `ENC1:`, bukan angka
-          // plaintext: seq membocorkan volume/urutan aktivitas percakapan.
           seq: (typeof m.seq === 'number' && m.seq > 0)
             ? (await sealLocalNumber(m.seq)) ?? undefined
             : existing?.seq
@@ -632,13 +496,9 @@ class NyxShadowVaultProxy {
     try {
       const rows = await readSqliteMessages(conversationId, limit, beforeDate);
 
-      // Pembersihan kadaluarsa tanpa memblokir thread. Hanya pesan timer yang
-      // boleh hilang; deadline retensi server bukan expiry UI.
       const now = Date.now();
       queueMicrotask(async () => {
         try {
-          // Baca SEMUA baris: `rows` di atas sudah disaring expiry, jadi timer
-          // yang kedaluwarsa tidak akan pernah ikut terhapus kalau memakainya.
           const expired: string[] = [];
           for (const row of await readAllSqliteMessages()) {
             if (row.conversationId !== conversationId) continue;
@@ -665,15 +525,7 @@ class NyxShadowVaultProxy {
       return messages;
   }
 
-  /**
-   * Satu baris vault → `Message` terdekripsi. Diekstrak dari
-   * `parseRecordsToMessages` ([docs/40 §40.7]) supaya arsip riwayat perangkat
-   * hasil link memakai **pembaca yang sama** dengan tampilan chat — tidak ada
-   * peta kolom kedua yang bisa menyimpang dari penyegelan di `upsertMessages`.
-   */
   async decodeMessageRecord(r: DecryptedMessageRecord): Promise<Message> {
-        // FIX 2: Hapus Zod parsing yang ketat di sini, karena record dari DB lokal sudah kita anggap valid bentuknya.
-        // Zod parsing bisa memblokir pesan yang valid jika schema shared-nya sangat ketat.
         
         let plainText: string | null = null;
         let decryptedRepliedTo: Message | undefined = undefined;
@@ -682,12 +534,8 @@ class NyxShadowVaultProxy {
         let decryptedSenderAvatarUrl: string | undefined = undefined;
         let decryptedFileMeta: Partial<Message> | undefined = undefined;
 
-        // [docs/30 WS-F langkah 3] kolom struktur dibuka dari lapis ter-seal
-        // (baris lama plaintext tetap terbaca — `openLocal*` menangani keduanya).
         const isDeletedLocal = (await openLocalFlag(r.isDeletedLocal)) === true;
         const isViewOnce = (await openLocalFlag(r.isViewOnce)) === true;
-        // [BUGFIX 2026-10-18] Penanda auto-delete ter-seal (baris lama tidak
-        // punya kolomnya → `false`, dan indikator timer tidak ditampilkan).
         const autoDelete = (await openLocalFlag(r.autoDelete)) === true;
         const senderIdText = (await openLocalText(r.senderId)) ?? r.senderId;
         const repliedToIdText = r.repliedToId ? await openLocalText(r.repliedToId) : null;
@@ -697,7 +545,7 @@ class NyxShadowVaultProxy {
         if (r.repliedTo) {
             const rawRepliedTo = await decryptVaultText(r.repliedTo);
             if (rawRepliedTo) { 
-                try { decryptedRepliedTo = JSON.parse(rawRepliedTo); } catch { /* not JSON */ } 
+                try { decryptedRepliedTo = JSON.parse(rawRepliedTo); } catch {  }
             }
         }
         if (r.senderName) decryptedSenderName = await decryptVaultText(r.senderName) || undefined;
@@ -707,21 +555,16 @@ class NyxShadowVaultProxy {
         if (r.fileMeta) {
             const rawMeta = await decryptVaultText(r.fileMeta);
             if (rawMeta) { 
-                try { decryptedFileMeta = JSON.parse(rawMeta); } catch { /* not JSON */ } 
+                try { decryptedFileMeta = JSON.parse(rawMeta); } catch {  }
             }
         }
 
-        // [BUGFIX 2026-10-18] Reaksi dipulihkan dari lapis ter-seal. Entri yang
-        // rusak/bukan array di-drop diam-diam (reaksi bukan data kritis), bukan
-        // menggagalkan seluruh pembacaan baris.
         let decryptedReactions: Message['reactions'];
         if (r.reactions) {
             const rawReactions = await openLocalText(r.reactions);
             if (rawReactions) {
                 try {
                     const parsed = JSON.parse(rawReactions);
-                    // Array kosong = keadaan "tidak ada reaksi" yang eksplisit
-                    // (unsend) — tetap dikembalikan apa adanya, bukan undefined.
                     if (Array.isArray(parsed)) {
                         type StoredReaction = NonNullable<Message['reactions']>[number];
                         decryptedReactions = parsed
@@ -730,13 +573,10 @@ class NyxShadowVaultProxy {
                             )
                             .map((e) => ({ ...e, userId: asUserId(String(e.userId)) }));
                     }
-                } catch { /* not JSON — baris rusak, abaikan */ }
+                } catch {  }
             }
         }
 
-        // [docs/44 A] Aggregate receipt restored from the sealed layer (same
-        // pattern as reactions). A corrupt envelope drops the receipt only — a
-        // bad tick value must never make the whole row unreadable.
         let decryptedReceipt: Message['receipt'];
         if (r.receipt) {
             const rawReceipt = await openLocalText(r.receipt);
@@ -744,11 +584,10 @@ class NyxShadowVaultProxy {
                 try {
                     const parsed: unknown = JSON.parse(rawReceipt);
                     if (parsed === 'DELIVERED' || parsed === 'READ') decryptedReceipt = parsed;
-                } catch { /* not JSON — corrupt row, drop the receipt */ }
+                } catch {  }
             }
         }
 
-        // FIX 3: Object construction yang konsisten dan strongly typed
         const msg: Message = {
           id: asMessageId(r.id),
           conversationId: asConversationId(r.conversationId),
@@ -758,9 +597,6 @@ class NyxShadowVaultProxy {
           reactions: decryptedReactions,
           receipt: decryptedReceipt,
           autoDelete,
-          // [docs/30 WS-F] presisi dipulihkan dari lapis ter-seal (baris baru)
-          // atau plaintext lama. Baris tanpa waktu sama sekali tidak punya
-          // urutan terpercaya → 1970 (paling tua), bukan `Invalid Date`.
           createdAt: new Date((await openOrderInstant(r)) ?? 0).toISOString(),
           senderId: asUserId(senderIdText),
           sender: {
@@ -779,16 +615,8 @@ class NyxShadowVaultProxy {
           isViewOnce,
           isDeletedLocal,
           expiresAt: expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : undefined,
-          // [docs/28 Tier 2 — B2] pulihkan waktu presisi untuk tampilan.
-          // [docs/30 WS-F] dibuka dari envelope `ENC1:` (baris lama berbentuk
-          // angka plaintext tetap terbaca).
           sentAt: (await openLocalNumber(r.sentAt)) ?? undefined,
-          // [docs/28 Tier 2 — B1] pulihkan seq → kursor paginasi server tetap
-          // presisi setelah reload (fetch-older tidak mengulang halaman).
-          // [docs/29 §5.5] dibuka dari envelope `ENC1:` (baris lama berbentuk
-          // angka plaintext tetap terbaca).
           seq: (await openLocalNumber(r.seq)) ?? undefined,
-          // Merge file properties cleanly
           fileUrl: decryptedFileMeta?.fileUrl,
           fileKey: decryptedFileMeta?.fileKey,
           fileName: decryptedFileMeta?.fileName,
@@ -801,32 +629,12 @@ class NyxShadowVaultProxy {
         return msg;
   }
 
-  /**
-   * [docs/40 §40.7] Proyeksi pesan untuk arsip riwayat perangkat hasil link:
-   * semua baris pesan yang isinya masih bisa ditampilkan, sudah didekripsi.
-   *
-   * Yang dibuang (pilihan sadar, bukan lupa):
-   *   - pesan timer (`autoDelete`) yang deadline-nya lewat — isinya sudah tidak
-   *     boleh dibaca bahkan di perangkat ini (pesan biasa TIDAK dibuang hanya
-   *     karena deadline retensi server sudah lewat, lihat
-   *     `isExpiredMessageRow`),
-   *   - `waiting_for_key` / bubble gagal — tidak ada isi untuk dipindahkan,
-   *   - view-once — memindahkannya menghidupkan konten yang sudah "terbakar",
-   *   - `receipt` (centang delivered/read) — impor tidak boleh mengirim receipt
-   *     palsu.
-   *
-   * `seq` dan `createdAt` **dipertahankan**: nomor urut server masih valid untuk
-   * akun yang sama, dan tanpanya "muat pesan lama" di perangkat baru kehilangan
-   * kursor.
-   */
   async getMessagesForExport(): Promise<Message[]> {
     try {
       const rows = await readAllSqliteMessages();
       const now = Date.now();
       const messages: Message[] = [];
       for (const row of rows) {
-        // [BUGFIX 2026-10-30] Deadline server bukan expiry: pesan biasa yang
-        // sudah dibaca >24 jam tetap harus ikut arsip riwayat.
         if (await isExpiredMessageRow(row, now)) continue;
         try {
           const msg = await this.decodeMessageRecord(row);
@@ -835,8 +643,6 @@ class NyxShadowVaultProxy {
           if (msg.isViewOnce) continue;
           messages.push({ ...msg, receipt: undefined });
         } catch (e) {
-          // Satu baris rusak tidak boleh menggagalkan seluruh arsip — pesan lain
-          // tetap bisa dipindahkan (dan baris itu memang tidak terbaca di sini).
           console.warn('[ShadowVault] Baris pesan dilewati saat ekspor riwayat:', e);
         }
       }
@@ -868,24 +674,14 @@ class NyxShadowVaultProxy {
   async deleteConversation(id: string) {
     try {
       await this.deleteConversationMessages(id);
-      // Clean up related crypto states if they exist
       await deleteRatchetSession(id);
       await deleteGroupStates(id);
-      // Hapus record percakapan itu sendiri — sebelumnya hanya pesan + state
-      // kripto yang dihapus, sehingga percakapan yang sudah "dihapus" muncul
-      // kembali setelah reload karena baris di tabel `conversations` masih ada.
       await deleteAppRow('conversations', id);
     } catch (e) {
       console.error("Failed to delete conversation data from vault", e);
     }
   }
 
-  /**
-   * [BUGFIX 2026-10-18] Lepaskan HANYA record percakapan (sembunyi dari daftar)
-   * tanpa menyentuh pesan maupun state kripto — dipakai saat anggota dikeluarkan
-   * dari grup. `deleteConversation` menghapus pesan + group sender/receiver
-   * states, yang membuat riwayat tak terbaca saat anggota di-add kembali.
-   */
   async forgetConversation(id: string) {
     try {
       await deleteAppRow('conversations', id);
@@ -902,8 +698,6 @@ class NyxShadowVaultProxy {
     }
   }
 
-  // --- CONVERSATION METHODS ---
-
   async saveConversation(conv: Conversation) {
     try {
       const encryptedParticipants = await encryptVaultText(JSON.stringify(conv.participants || []));
@@ -913,8 +707,6 @@ class NyxShadowVaultProxy {
       }
       await putAppRow('conversations', conv.id, {
         id: conv.id,
-        // [docs/30 WS-F langkah 3] `isGroup` di-seal (tidak ada query yang
-        // memakainya sebagai indeks — lihat Dexie v10).
         isGroup: (await sealLocalFlag(conv.isGroup)) ?? conv.isGroup,
         encryptedMetadata: conv.encryptedMetadata || null,
         decryptedMetadata: encryptedDecryptedMetadata,
@@ -942,7 +734,6 @@ class NyxShadowVaultProxy {
         }
         return {
           id: r.id,
-          // [docs/30 WS-F langkah 3] baris lama boleh masih boolean plaintext.
           isGroup: (await openLocalFlag(r.isGroup)) === true,
           encryptedMetadata: r.encryptedMetadata,
           decryptedMetadata,

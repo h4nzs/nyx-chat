@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import { api } from '../lib/api';
 import { isServerUnreachable } from '../lib/serverReachability';
 
-// Definisikan struktur balikan dari API agar TypeScript (dan Generic T) tidak bingung
 interface Banner {
   active: boolean;
   message: string;
@@ -18,33 +17,22 @@ interface SystemStatusResponse {
 }
 
 interface SystemState extends SystemStatusResponse {
-  /** true bila server tidak terjangkau (terkonfirmasi 2x) — memicu ServerDownPage. */
   serverUnreachable: boolean;
   checkStatus: () => Promise<void>;
   setBanner: (banner: Banner) => void;
 }
 
-// Timeout pendek khusus endpoint ini (default api() = 30 dtk terlalu lama untuk deteksi).
 const STATUS_TIMEOUT_MS = 8_000;
-// Satu blip jaringan jangan langsung menutup layar pengguna: konfirmasi sekali lagi.
 const CONFIRM_DELAY_MS = 2_500;
 
 const fetchStatus = () =>
   api<SystemStatusResponse>('/api/system/status', { timeoutMs: STATUS_TIMEOUT_MS });
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-// Single-flight: interval 60 dtk, tombol retry, dan polling ServerDownPage tidak
-// boleh menumpuk request paralel.
 let inflight: Promise<void> | null = null;
 
 export const useSystemStore = create<SystemState>((set) => {
   const run = async (): Promise<void> => {
-    // Perangkat tanpa jaringan bukan bukti server mati. Overlay `ServerDownPage`
-    // adalah dialog modal (`showModal` → latar inert) yang menutupi composer,
-    // padahal composer itulah jalur antrean offline — E2E `offlineQueue` gagal
-    // karena Enter mendarat di tombol "Try again" milik overlay, bukan di form.
-    // Saat offline tetap andalkan banner koneksi + placeholder composer; polling
-    // 60 dtk di App.tsx memeriksa lagi setelah jaringan kembali.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       set({ serverUnreachable: false });
       return;

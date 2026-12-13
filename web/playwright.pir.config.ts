@@ -1,17 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/42 WP8] Stack E2E PIR dua server.
-//
-// Berbeda dari `playwright.ohttp.config.ts`, stack ini menjalankan DUA sidecar
-// XOR-PIR sungguhan (`pir-service`, role a dan b) plus API dengan
-// `PIR_ENABLED=1`. Kunci ML-DSA-65 dan token admin dibuat saat config dimuat,
-// jadi tidak ada rahasia yang di-commit.
-//
-// Prasyarat: binary rilis sidecar sudah dibangun
-// (`cargo build --release` di `server/pir-sidecar`) dan Postgres/Redis hidup.
-//
-// Jalankan: `pnpm --filter nyx-web run test:e2e:pir`.
 import { defineConfig, devices } from '@playwright/test';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -36,9 +24,6 @@ const keys = JSON.parse(
   ),
 ) as Record<string, { publicKey: string; file: string }>;
 
-// Token tetap, bukan acak: config Playwright dievaluasi ulang di proses worker,
-// jadi token acak berbeda antara webServer dan spec yang menjalankan snapshot
-// (`403 PIR_ADMIN_FORBIDDEN`). Ini stack uji loopback, bukan rahasia.
 const adminToken = 'pir-e2e-admin-token-not-a-secret';
 const pirEnv = {
   PIR_ENABLED: '1',
@@ -51,19 +36,14 @@ const pirEnv = {
   PIR_SIGNING_KEYS: JSON.stringify({ a: keys.a.file, b: keys.b.file }),
   PIR_ADMIN_TOKEN: adminToken,
   PIR_SHARD_DIR: path.join(workDir, 'shards'),
-  // 8192, bukan default 2048: body record nyata memuat `encryptedProfile`
-  // dan kunci publik ML-DSA (base64url) sehingga 2048 gagal saat build
-  // ("body melebihi recordBytes"). Batas wire tetap 16 KB.
   PIR_RECORD_BYTES: '8192',
 };
-// Spec memakai env yang sama untuk membangun shard lewat `scripts/pir-snapshot.ts`.
 Object.assign(process.env, pirEnv);
 
 const e2eDatabaseEnv: Record<string, string> = process.env.NYX_E2E_DATABASE_URL
   ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL }
   : {};
 
-/** Kunci HPKE P-256 untuk gateway OHTTP uji (raw 32-byte scalar + titik 65 byte). */
 function ohttpTestKeys(): { privateKey: string; publicKey: string } {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', {
     namedCurve: 'prime256v1',
@@ -121,23 +101,13 @@ export default defineConfig({
       timeout: 180 * 1000,
       env: {
         PORT: String(API_PORT),
-        // Rate limiters skip only on this explicit flag (see `middleware/rateLimiter.ts`).
         SKIP_RATE_LIMIT: '1',
         OHTTP_ENABLED: '1',
         OHTTP_TOKEN_MODE: 'off',
         OHTTP_RELAY_EXTERNAL: '0',
-        // `OHTTP_TOKEN_MODE=off` mewajibkan token internal yang sama di semua
-        // worker; nilai ini dulu hanya datang dari `server/.env` lokal sehingga
-        // job CI gagal saat boot ("butuh OHTTP_INTERNAL_TOKEN atau JWT_SECRET",
-        // run drills 42590613244). Tetapkan eksplisit supaya harness mandiri.
-        // Minimal 32 karakter (ditegakkan `resolveInternalToken`); nilai lebih
-        // pendek mengganti error boot "butuh token" dengan error panjang token.
         OHTTP_INTERNAL_TOKEN: 'pir-e2e-ohttp-internal-token-1234',
-        // API tetap butuh rahasia sesi walau tes ini tidak menguji auth cookie.
         JWT_SECRET: 'pir-e2e-jwt-secret-not-a-real-secret',
         CSRF_SECRET: 'pir-e2e-csrf-secret-not-a-real-secret',
-        // Tanpa sepasang kunci HPKE gateway tidak dipasang, `/api/ohttp/config`
-        // 404, dan setiap `pirFetch` gagal sebelum menyentuh server PIR.
         OHTTP_PRIVATE_KEY: ohttpKeys.privateKey,
         OHTTP_PUBLIC_KEY: ohttpKeys.publicKey,
         CORS_ORIGIN: `http://localhost:${WEB_PORT}`,
@@ -158,14 +128,10 @@ export default defineConfig({
         VITE_PIR_ENABLED: '1',
         VITE_PIR_OPRF_ENABLED: '1',
         VITE_PIR_MANIFEST_KEYS: pirEnv.PIR_MANIFEST_KEYS,
-        // Relay in-proses (OHTTP_RELAY_EXTERNAL=0) melayani kedua server di
-        // satu route; id server tetap menentukan path `/api/pir/<id>/query`.
         VITE_PIR_RELAYS: JSON.stringify({ a: '/api/ohttp/relay', b: '/api/ohttp/relay' }),
         VITE_API_URL: `http://localhost:${WEB_PORT}`,
         NYX_E2E_API_PROXY_TARGET: `http://localhost:${API_PORT}`,
         NYX_OHTTP_RELAY_PROXY_KEEP_PATH: '1',
-        // Relay hidup DI PROSES API (OHTTP_TOKEN_MODE=off), tetapi proxy Vite
-        // default mengarah ke relay terpisah :4100 → `OHTTP relay: HTTP 404`.
         NYX_OHTTP_RELAY_PROXY_TARGET: `http://localhost:${API_PORT}`,
       },
     },

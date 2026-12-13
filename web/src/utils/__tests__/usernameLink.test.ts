@@ -1,12 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.13 WS-I] Link `/u/<hashId>`: aturan bentuk harus sama dengan
- * server (`users.ts` `isExactHash`) supaya link yang dibangun di klien pasti
- * diterima lookup persis, dan input tak sah tidak pernah dikirim ke server.
- */
 import { describe, it, expect } from 'vitest';
 import {
   USERNAME_HASH_BASE64URL_LENGTH,
@@ -20,9 +14,9 @@ import {
   resolveRecoveryIdentifierInput,
 } from '../usernameLink';
 
-const BASE64_HASH = 'A'.repeat(USERNAME_HASH_BASE64URL_LENGTH); // 43 char base64url
-const HEX_HASH = 'ab'.repeat(32); // 64 hex
-const SHARE_ID = `${SHARE_ID_PREFIX}${'B'.repeat(43)}`; // s1_<43 base64url>
+const BASE64_HASH = 'A'.repeat(USERNAME_HASH_BASE64URL_LENGTH);
+const HEX_HASH = 'ab'.repeat(32);
+const SHARE_ID = `${SHARE_ID_PREFIX}${'B'.repeat(43)}`;
 
 describe('usernameLink: validasi hashId', () => {
   it('menerima 43 base64url dan 64 hex', () => {
@@ -45,9 +39,9 @@ describe('usernameLink: validasi hashId', () => {
 
   it('menolak panjang/alfabet salah dan nilai non-string', () => {
     expect(isValidUsernameHash('terlalu-pendek')).toBe(false);
-    expect(isValidUsernameHash('A'.repeat(43) + '!')).toBe(false); // alfabet salah
+    expect(isValidUsernameHash('A'.repeat(43) + '!')).toBe(false);
     expect(isValidUsernameHash('A'.repeat(42))).toBe(false);
-    expect(isValidUsernameHash('AB'.repeat(32).toUpperCase())).toBe(false); // hex harus lowercase
+    expect(isValidUsernameHash('AB'.repeat(32).toUpperCase())).toBe(false);
     expect(isValidUsernameHash(undefined)).toBe(false);
     expect(isValidUsernameHash(null)).toBe(false);
     expect(isValidUsernameHash(12345)).toBe(false);
@@ -86,10 +80,6 @@ describe('usernameLink: buildUsernameLink', () => {
   });
 });
 
-/**
- * [docs/30 §30.13 WS-I] Tautan yang dipindai/ditempel: satu parser untuk dua
- * bentuk, dan segmen tak sah TIDAK pernah menjadi request pencarian.
- */
 describe('parseProfileShareLink', () => {
   it('link pendek WS-I → hanya `u` diteruskan (tanpa i/p)', () => {
     expect(parseProfileShareLink(`https://nyx-app.my.id/u/${BASE64_HASH}`)).toBe(`?u=${BASE64_HASH}`);
@@ -122,9 +112,6 @@ describe('parseProfileShareLink', () => {
   });
 
   it('host tidak dipatok (self-host/custom domain) — yang difollow tetap hashId saja', () => {
-    // Sengaja tanpa allow-list host: deployment self-host memakai domain sendiri,
-    // dan yang diteruskan ke `/connect` hanyalah hashId — tidak ada permintaan
-    // jaringan ke host yang tertulis di QR.
     expect(parseProfileShareLink(`https://nyx.example.org/u/${BASE64_HASH}`)).toBe(`?u=${BASE64_HASH}`);
   });
 
@@ -149,7 +136,6 @@ describe('resolveRecoveryIdentifierInput (jalur pemulihan akun)', () => {
 
   it('username diperlakukan sebagai username (harus di-hash Argon2id dulu oleh pemanggil)', () => {
     expect(resolveRecoveryIdentifierInput('han')).toEqual({ kind: 'username', value: 'han' });
-    // Panjang 43 tapi alfabetnya salah (mis. memuat spasi/'!') bukan hash ID.
     expect(resolveRecoveryIdentifierInput('A'.repeat(42) + '!')).toEqual({
       kind: 'username',
       value: 'A'.repeat(42) + '!',

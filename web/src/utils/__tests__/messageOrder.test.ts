@@ -1,14 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/28 Tier 2 — B1/B2] Urutan pesan klien.
- *
- * Regresi yang dikunci di sini: pesan pending (belum di-ACK, tanpa `seq`)
- * dulu ikut `seq = 0`, sehingga setiap sort ulang (pesan masuk/sync) membuat
- * bubble "SENDING" melompat ke ATAS riwayat.
- */
 
 import { describe, it, expect } from 'vitest';
 import { compareMessagesByOrder, isPendingMessage } from '../messageOrder';

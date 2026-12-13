@@ -25,21 +25,17 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ✅ OPTIMASI: Kunci agar tidak re-download berkali-kali!
   const hasDecryptedSuccessfully = useRef(false);
   
   const lastKeychainUpdate = useKeychainStore(s => s.lastUpdated);
 
-  // 1. Decrypt audio and create ObjectURL
   useEffect(() => {
-    // Jika sudah sukses terdekripsi, JANGAN PERNAH jalankan effect ini lagi 
     if (hasDecryptedSuccessfully.current) return;
 
     let objectUrl: string | null = null;
     let isMounted = true;
 
     const handleDecryption = async () => {
-      // Local optimistic preview bypass (do not decrypt unencrypted local blob URLs)
       if (message.optimistic && message.fileUrl?.startsWith('blob:')) {
            if (isMounted) {
                setAudioSrc(message.fileUrl);
@@ -56,7 +52,6 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
         return;
       }
 
-      // If we don't have the key yet, check if we need to wait or decrypt the message first
       if (!rawFileKey) {
          if (message.content === 'waiting_for_key' || message.content?.startsWith('[')) {
              if (isMounted) setError(message.content);
@@ -81,7 +76,6 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
       }
 
       try {
-        // 0. CHECK GLOBAL RAM CACHE (INSTANT)
         const { getCachedBlobUrl } = await import('@utils/blobCache');
         const cachedUrl = getCachedBlobUrl(rawFileKey);
         if (cachedUrl) {
@@ -109,12 +103,11 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
         if (isMounted) {
           objectUrl = URL.createObjectURL(decryptedBlob);
           
-          // SAVE TO GLOBAL CACHE
           const { setCachedBlobUrl } = await import('@utils/blobCache');
           setCachedBlobUrl(rawFileKey, objectUrl);
 
           setAudioSrc(objectUrl);
-          hasDecryptedSuccessfully.current = true; // ✅ KUNCI STATUS SUKSES!
+          hasDecryptedSuccessfully.current = true;
         }
       } catch (e: unknown) {
         console.error("Voice message decryption failed:", e);
@@ -124,14 +117,13 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
       }
     };
 
-    // ALWAYS decrypt if we have a fileKey, because all NYX media is E2EE encrypted.
     if (message.fileKey || message.isBlindAttachment || !message.fileUrl) {
       handleDecryption();
     } else if (message.fileUrl) {
       const absoluteUrl = toAbsoluteUrl(message.fileUrl);
       if (absoluteUrl) {
         setAudioSrc(absoluteUrl);
-        hasDecryptedSuccessfully.current = true; // ✅ KUNCI STATUS SUKSES!
+        hasDecryptedSuccessfully.current = true;
       } else {
         setError(t('media.invalid_audio_url'));
       }
@@ -139,28 +131,22 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
 
     return () => {
       isMounted = false;
-      // JANGAN REVOKE di sini jika sudah masuk cache global!
-      // Kita hanya revoke jika proses gagal di tengah jalan.
       if (objectUrl && !hasDecryptedSuccessfully.current) {
           try { URL.revokeObjectURL(objectUrl); } catch {}
       }
     };
-  // ✅ OPTIMASI: Bersihkan dependency array, hapus message.content karena tidak relevan dengan dekripsi URL
   }, [message.fileUrl, message.fileType, message.fileKey, message.isBlindAttachment, lastKeychainUpdate, t]);
 
-  // JANGAN REVOKE audioSrc di sini karena ia mungkin berasal dari cache global.
-  // URL ini harus tetap hidup agar WaveSurfer bisa me-load ulang saat user scrolling di daftar virtual.
 
 
 
-  // 2. Initialize WaveSurfer once we have the audioSrc
   useEffect(() => {
     if (!containerRef.current || !audioSrc) return;
 
     const ws = WaveSurfer.create({
       container: containerRef.current,
-      waveColor: '#4f46e5', // Brand accent color
-      progressColor: '#818cf8', // Lighter accent for played portion
+      waveColor: '#4f46e5',
+      progressColor: '#818cf8',
       cursorColor: 'transparent',
       barWidth: 2,
       barGap: 2,
@@ -184,14 +170,13 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
       setCurrentTime(ws.getCurrentTime());
     });
 
-    // CRITICAL FIX: Let WaveSurfer dictate the React state, not the other way around.
     ws.on('play', () => setIsPlaying(true));
     ws.on('pause', () => setIsPlaying(false));
     
     ws.on('finish', () => {
       setIsPlaying(false);
       setCurrentTime(0);
-      ws.seekTo(0); // Reset visual cursor to beginning
+      ws.seekTo(0);
     });
 
     return () => {
@@ -252,10 +237,8 @@ const VoiceMessagePlayer = ({ message }: VoiceMessagePlayerProps) => {
       </button>
       
       <div className="flex-1 flex flex-col justify-center min-w-0 overflow-hidden cursor-pointer">
-        {/* Waveform Container */}
         <div ref={containerRef} className="w-full relative z-10" />
         
-        {/* Timers & Actions */}
         <div className="text-2xs text-text-secondary mt-1 flex justify-between items-center font-mono font-medium">
           <div className="flex gap-1.5">
             <span>{formatTime(currentTime)}</span>

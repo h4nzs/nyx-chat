@@ -1,11 +1,3 @@
-/**
- * [docs/43 §43.11.6 B3] Pengganti `storage/sqliteMessages` untuk tes jalur
- * pesan di jsdom: tabel Dexie sudah dihapus, jadi tes memakai Map in-memory
- * dengan kontrak fungsi yang sama (tanpa worker OPFS).
- *
- * Urutan halaman meniru pembaca nyata: kandidat diurutkan dari yang terbaru,
- * dipotong `limit`, lalu dikembalikan lama→baru. `beforeDate` inklusif.
- */
 import type { DecryptedMessageRecord } from '../../storage/types';
 
 type Row = DecryptedMessageRecord;

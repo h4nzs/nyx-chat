@@ -1,10 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-// Mock transportClient.connectSocket (dynamically imported by scheduleReconnect)
-// and the auth store (dynamically imported for the accessToken check).
 const connectSocket = vi.fn()
 
-// Mutable auth state so individual tests can simulate "no active session".
 const authState: { accessToken: string | null; user: { id: string } | null } = {
   accessToken: 'tok',
   user: { id: 'u1' },
@@ -29,7 +26,6 @@ beforeEach(() => {
   setVisibility('visible')
   clearReconnectTimer()
   useConnectionStore.setState({ status: 'connected' })
-  // Deterministic backoff (jitter mocked to 0).
   vi.spyOn(Math, 'random').mockReturnValue(0)
 })
 
@@ -40,26 +36,21 @@ afterEach(() => {
 
 describe('connection scheduleReconnect + visibilitychange (FIX 1)', () => {
   it('re-arms reconnect when the tab becomes visible after a hidden disconnect', async () => {
-    // Disconnect while hidden → scheduleReconnect no-ops (no timer set).
     setVisibility('hidden')
     useConnectionStore.getState().setStatus('disconnected')
     expect(connectSocket).not.toHaveBeenCalled()
 
-    // Tab becomes visible → the registered listener must schedule a reconnect.
     setVisibility('visible')
     document.dispatchEvent(new Event('visibilitychange'))
 
-    // Backoff for attempt #1 = 1000 * 2^1 = 2000ms (jitter = 0).
     await vi.advanceTimersByTimeAsync(2000)
     expect(connectSocket).toHaveBeenCalledTimes(1)
   })
 
   it('does not double-schedule when a reconnect timer is already pending', async () => {
-    // Disconnect while visible → timer scheduled immediately.
     setVisibility('visible')
     useConnectionStore.getState().setStatus('disconnected')
 
-    // Another visible transition must NOT add a second timer.
     document.dispatchEvent(new Event('visibilitychange'))
 
     await vi.advanceTimersByTimeAsync(2000)

@@ -1,39 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/35 §35.11 #1 residual] Harness benchmark di PERANGKAT pengguna.
- *
- * Proxy CPU throttling (`bench:pq:throttle`) hanya meniru HP kelas bawah di
- * Chromium desktop. Halaman ini menjalankan harness yang sama
- * (`runPqBenchmark`) di browser HP sungguhan, lalu melaporkan p95 + ukuran
- * output + konteks baterai. Hasil bisa disalin sebagai JSON dan ditempel ke
- * `docs/35` — tidak ada data akun yang dibaca/dikirim.
- *
- * Halaman ini NONAKTIF pada build default. Aktifkan dengan:
- *   dev            : `pnpm --filter nyx-web dev --host`
- *   build produksi : `pnpm --filter nyx-web run build:pq-bench`
- * lalu buka `http://<host>:<port>/bench/pq`.
- *
- * Yang dijalankan satu tombol:
- * 1. primitif ML-DSA-65 + X-Wing (thread utama),
- * 2. pipeline worker: seal/open XChaCha20-Poly1305 lewat crypto worker yang
- *    sama dengan aplikasi, 4 permintaan in-flight (ukuran 256 B dan 8152 B =
- *    plaintext setelah padding traffic-cover 8 KB).
- *
- * Tidak ada lagi pengukuran IndexedDB: sejak Dexie dilepas (docs/43 §43.11.6
- * B3) pesan/kunci disimpan di SQLite lewat worker, jadi baris Dexie hanya akan
- * mengukur backend yang tidak dipakai.
- *
- * Batasan yang ditampilkan apa adanya:
- * - `navigator.getBattery()` hanya ada di Chromium/Android (dan deprecated).
- *   Level baterai dibulatkan 1%, jadi delta hanya proxy kasar konsumsi energi —
- *   bukan pengukuran mWh. Skor utama tetap waktu p95 per operasi.
- * - Langkah ratchet/`kdfChain`, serialisasi header, dan RTT jaringan TIDAK
- *   diukur; yang diukur AEAD + round-trip worker.
- * - Jalankan saat aplikasi idle: worker dipakai bersama dengan jalur pesan.
- */
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -143,8 +109,6 @@ export default function PqDeviceBenchPage() {
     const batteryStart = await readBattery();
     try {
       const bench = await runPqBenchmark({ iterations });
-      // Import dinamis: halaman yang nonaktif tidak boleh membuat crypto worker
-      // hanya karena modul ini ikut di-resolve.
       const { runRealPathBench } = await import('@lib/devicePipelineBench');
       const pipeline = await runRealPathBench({ messages: iterations });
       const batteryEnd = await readBattery();

@@ -2,12 +2,10 @@ import { useTranslation } from 'react-i18next';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FiGlobe, FiCheck } from 'react-icons/fi';
 
-// Tambahkan props agar komponen ini fleksibel
 interface LanguageSwitcherProps {
   isAbsolute?: boolean;
 }
 
-// Daftar bahasa ditaruh di array agar gampang ditambah/dikurangi nantinya
 const LANGUAGES = [
   { code: 'en', short: 'EN', label: '🇺🇸 English' },
   { code: 'id', short: 'ID', label: '🇮🇩 Indonesia' },
@@ -24,7 +22,6 @@ export default function LanguageSwitcher({ isAbsolute = true }: LanguageSwitcher
 
   const currentLang = LANGUAGES.find(l => l.code === i18n.language) || LANGUAGES[0];
 
-  // Logic untuk menentukan class berdasarkan posisi
   const containerClass = isAbsolute 
     ? "absolute top-4 right-4 z-50" 
     : "relative z-50";

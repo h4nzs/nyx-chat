@@ -1,46 +1,20 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/30 WS-C fase 5 / docs/31 §31.6d] Harness benchmark export/import backup.
- *
- * Tujuan: mengubah klaim "format ber-frame muat untuk 10k pesan" menjadi angka
- * yang **diukur** (waktu + puncak memori), bukan asumsi — gate `docs/30` §30.7.
- *
- * Yang diukur adalah lapisan yang bisa diukur konsisten di mana saja:
- * `createFramedBackup` (tabel → frame → arsip AEAD) dan `restoreFramedBackup`
- * (parse + verifikasi + dekode + tulis). Penyimpanan di-inject sebagai store
- * in-memory, jadi harness berjalan tanpa IndexedDB/browser. **Batasannya jujur:
- * waktu I/O IndexedDB nyata tidak termasuk** — angka di sini adalah batas bawah
- * untuk kripto + serialisasi, bukan pengganti profil browser.
- *
- * Fixture deterministik (LCG sederhana, tanpa `Math.random`) supaya hasil dua
- * eksekusi bisa dibandingkan.
- */
 
 import { libsodiumBackupCrypto } from './backupFormat';
 import { BACKUP_TABLE_ORDER, libsodiumBackupValueCodec } from './backupPayload';
 import { createFramedBackup, formatBackupSize, restoreFramedBackup, type BackupStore } from './backupRestore';
 
-/** Bentuk sodium yang dibutuhkan harness (gabungan kedua adapter). */
 export type BenchSodium = Parameters<typeof libsodiumBackupCrypto>[0] & Parameters<typeof libsodiumBackupValueCodec>[0];
 
 export interface BackupFixtureOptions {
-  /** Jumlah pesan (dan kunci pesan) — angka yang jadi judul benchmark. */
   messageCount: number;
   conversationCount?: number;
   contactCount?: number;
-  /** Ukuran ciphertext at-rest per pesan (byte) sebelum base64. */
   messageBytes?: number;
-  /** Jumlah catatan Account/identity tambahan. */
   identityCount?: number;
 }
 
-/**
- * Bangun fixture tabel Keychain deterministik. Bentuknya menirukan data nyata:
- * nilai at-rest `ENC1:`, `Uint8Array` untuk kunci, `Date`/ISO untuk waktu.
- */
 export function generateBackupFixture(opts: BackupFixtureOptions): Record<string, unknown[]> {
   const {
     messageCount,
@@ -98,7 +72,6 @@ export function generateBackupFixture(opts: BackupFixtureOptions): Record<string
   };
 }
 
-/** Byte deterministik (LCG) — nilai kunci palsu, bukan kripto. */
 function syntheticBytes(seed: number, length: number): Uint8Array {
   const out = new Uint8Array(length);
   let state = (seed * 2654435761 + 1) >>> 0;
@@ -109,7 +82,6 @@ function syntheticBytes(seed: number, length: number): Uint8Array {
   return out;
 }
 
-/** String ber-alphabet base64url deterministik (panjang ≈ 4/3 × `bytes`). */
 function syntheticCiphertext(seed: number, bytes: number): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   const length = Math.ceil((bytes * 4) / 3);
@@ -128,7 +100,6 @@ export interface MemorySample {
 }
 
 export interface BenchmarkPhase {
-  /** Waktu dinding (ms) fase ini. */
   ms: number;
   peakHeapBytes: number;
   peakRssBytes: number;
@@ -143,33 +114,23 @@ export interface BackupBenchmarkResult {
   restore: BenchmarkPhase;
   integrity: {
     restoredRecords: number;
-    /** true bila jumlah catatan per tabel sama antara sumber dan hasil restore. */
     matches: boolean;
   };
 }
 
 export interface BackupBenchmarkOptions {
   messageCount: number;
-  /** Instance sodium siap pakai; bila kosong, dimuat dinamis (`libsodium-wrappers`). */
   sodium?: BenchSodium;
   fixture?: Record<string, unknown[]>;
-  /** Ambang chunk (byte). Default `BACKUP_CHUNK_BYTES` (256 KB). */
   chunkBytes?: number;
 }
 
-/** Batas longgar untuk gate 10k di mesin dev. Angka sebenarnya dilaporkan. */
 export const BACKUP_BENCH_BUDGET = {
   exportMs: 30_000,
   restoreMs: 30_000,
   archiveBytes: 256 * 1024 * 1024,
 } as const;
 
-/**
- * Ambil sampel `process.memoryUsage()` berkala agar puncak selama fase awet.
- * Diekspor karena harness benchmark lain (arsip riwayat, `linkHistoryBench.ts`)
- * memakai sampler yang sama — dua salinan akan menghasilkan angka yang tidak
- * sebanding.
- */
 export function startMemorySample(intervalMs = 10): { stop(): MemorySample } {
   const memUsage = (globalThis as {
     process?: { memoryUsage?: () => { heapUsed: number; rss: number } };
@@ -197,7 +158,6 @@ export function startMemorySample(intervalMs = 10): { stop(): MemorySample } {
   };
 }
 
-/** Samakan dua peta jumlah-per-tabel tanpa peduli urutan kunci. */
 export function countsEqual(a: Record<string, number>, b: Record<string, number>): boolean {
   const keysA = Object.keys(a).sort();
   const keysB = Object.keys(b).sort();
@@ -211,7 +171,6 @@ function nowMs(): number {
     : Date.now();
 }
 
-/** Store in-memory: penyimpanan dipisahkan supaya benchmark tidak butuh IndexedDB. */
 function memoryStore(seed: Record<string, unknown[]>): BackupStore & { data: Record<string, unknown[]> } {
   const data: Record<string, unknown[]> = { ...seed };
   return {
@@ -234,11 +193,6 @@ async function loadSodium(): Promise<BenchSodium> {
   return sodium as unknown as BenchSodium;
 }
 
-/**
- * Jalankan benchmark: bangun arsip dari fixture 10k pesan, lalu pulihkan.
- * Integritas diverifikasi (jumlah catatan per tabel harus sama) — benchmark yang
- * "cepat" tapi kehilangan data tidak berarti apa-apa.
- */
 export async function runBackupBenchmark(opts: BackupBenchmarkOptions): Promise<BackupBenchmarkResult> {
   const sodium = opts.sodium ?? (await loadSodium());
   const crypto = libsodiumBackupCrypto(sodium);
@@ -265,7 +219,6 @@ export async function runBackupBenchmark(opts: BackupBenchmarkOptions): Promise<
   const exportMs = nowMs() - exportStart;
   const exportMem = exportSample.stop();
 
-  // Sink terpisah supaya puncak memori restore tidak tercampur state sumber.
   const sink = memoryStore({});
 
   const restoreSample = startMemorySample();
@@ -289,15 +242,11 @@ export async function runBackupBenchmark(opts: BackupBenchmarkOptions): Promise<
     restore: { ms: restoreMs, ...restoreMem },
     integrity: {
       restoredRecords: restored.records,
-      // Perbandingan jumlah-per-tabel yang TIDAK bergantung urutan kunci:
-      // `createFramedBackup` men-scramble urutan frame (default), jadi urutan
-      // tabel di laporan restore sengaja berbeda dari urutan fixture.
       matches: countsEqual(restored.tables, created.tables),
     },
   };
 }
 
-/** Laporan siap-cetak (dipakai test/CLI). */
 export function formatBackupBenchmark(result: BackupBenchmarkResult): string {
   const num = (n: number) => n.toLocaleString('en-US');
   return [

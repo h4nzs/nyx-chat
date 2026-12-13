@@ -1,25 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-//
-// [docs/41 §6.4] Siklus grup: tiga konteks browser, tetapi mutasi grup diuji
-// lewat kontrak HTTP (bukan klik menu) karena yang berisiko adalah **urutan
-// gate dan era token**, bukan tampilan. Tiga akun sungguhan mendaftar lewat UI
-// (jalur yang sama dengan pengguna), lalu request memakai cookie + CSRF +
-// `x-nyx-installation-id` milik konteks itu — bukan token yang dikarang.
-//
-// Yang dibuktikan:
-//   1. buat grup tanpa `adminSecretHash` ditolak; dengan hash diterima dan
-//      token grup (authSecret) dikembalikan sekali;
-//   2. tambah anggota dengan X-Group-Token salah → 403 `BLIND_AUTH_REQUIRED`;
-//      dengan token benar → 201;
-//   3. rotasi kunci tanpa capability admin → 403; dengan X-Admin-Token → 200;
-//   4. kick anggota merotasi token: token era lama tidak bisa menambah anggota,
-//      token baru bisa; epoch naik;
-//   5. purge saat delivery token anggota masih ada → 409 `MEMBERS_REMAIN`,
-//      setelah semua keluar → 204.
-//
-// Batas yang jujur: pesan terenkripsi/era kripto tidak dikirim di sini (butuh
-// sesi DR penuh); yang diuji adalah kontrak otorisasi yang menjaga era itu.
 import { test, expect, Browser, Page } from '@playwright/test';
 import { randomBytes, createHash } from 'node:crypto';
 import { registerUser } from './helpers/registration';
@@ -97,7 +77,6 @@ test.describe('Group lifecycle (API contract)', () => {
           deliveryTokens: { [idC]: tokenC },
           groupToken: wrongGroupToken,
         });
-        // API memakai header, bukan body: kirim ulang dengan header eksplisit.
         expect(denied.status()).toBe(403);
 
         const headers = { 'x-group-token': groupToken };
@@ -172,11 +151,6 @@ test.describe('Group lifecycle (API contract)', () => {
           'csrf-token': csrfA,
         };
 
-        // [docs/41 §7.2] Urutan ini kontrak, bukan detail implementasi: token
-        // grup harus dinilai sebelum capability admin, dan capability admin
-        // sebelum hitungan anggota. Setiap langkah memakai request nyata dengan
-        // anggota masih tersisa, sehingga status yang berbeda hanya bisa berasal
-        // dari gate yang sedang diuji.
         const noToken = await pageA.request.delete(`/api/conversations/${conversationId}/group`, {
           headers: baseHeaders,
         });
@@ -199,8 +173,6 @@ test.describe('Group lifecycle (API contract)', () => {
         expect(blocked.status(), 'purge dengan anggota tersisa harus 409').toBe(409);
         expect(((await blocked.json()) as { error: string }).error).toContain('MEMBERS_REMAIN');
 
-        // B dan C keluar memakai token grup era sekarang (B anggota asli, C baru
-        // ditambahkan kembali).
         const leavers: Array<{ page: Page; installationId: string }> = [
           { page: pageB, installationId: 'e2e-group-b' },
           { page: pageC, installationId: 'e2e-group-c' },
@@ -217,10 +189,6 @@ test.describe('Group lifecycle (API contract)', () => {
             },
             data: {},
           });
-          // 204 wajib: route leave sekarang menunggu penghapusan baris
-          // keanggotaan sebelum menjawab. 403 di sini berarti jalur leave rusak,
-          // bukan variasi sah (dulu diterima longgar dan menyembunyikan 409 purge
-          // di run 42784148182).
           expect(left.status(), `leave ${installationId}`).toBe(204);
         }
 
