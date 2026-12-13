@@ -2,26 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/35 Fase 3] Konfigurasi gateway OHTTP.
- *
- * Default MATI: tanpa `OHTTP_ENABLED=1`, router tidak dipasang sama sekali
- * (404, bukan 403) sehingga deployment biasa tidak mengiklankan kemampuan ini.
- * Saat hidup, konfigurasi yang tidak lengkap/salah membuat boot gagal — gate
- * yang setengah aktif akan mengirim balasan yang tidak bisa dibuka klien.
- *
- * ROTASI DUA SLOT: `OHTTP_PRIVATE_KEY`/`OHTTP_PUBLIC_KEY` (key id 1) adalah
- * kunci aktif; `OHTTP_NEXT_PRIVATE_KEY`/`OHTTP_NEXT_PUBLIC_KEY` (key id 2)
- * adalah kunci berikutnya. Keduanya dipublikasikan di `/api/ohttp/config`
- * sehingga klien lama (pin key id 1) dan klien baru (memilih key id 2) sama-sama
- * bisa membuka jawaban selama masa transisi. Gateway menerima keduanya; setelah
- * semua klien pindah, slot lama dikosongkan (id 3/4 dicadangkan untuk hybrid).
- *
- * Slot hybrid X-Wing memakai id 3/4 dan **collection terpisah**: klien lama
- * tidak bisa mem-parse public key 1216 byte, jadi collection hybrid hanya
- * dikirim ke klien yang meminta `Accept: application/ohttp-keys+xwing`.
- */
-
 import { createHmac } from 'node:crypto';
 import {
   OHTTP_AEAD_AES256_GCM,
@@ -44,19 +24,12 @@ export interface OhttpKeySlot {
 export type OhttpTokenMode = 'on' | 'off';
 
 export interface OhttpConfig {
-  /** Slot yang diterima gateway, urut naik berdasarkan key id. */
   keys: readonly OhttpKeySlot[];
-  /** Bentuk publik klasik yang disajikan `/api/ohttp/config` (default). */
   publicConfigs: readonly OhttpKeyConfig[];
-  /** Bentuk publik hybrid; disajikan hanya bila klien meminta `OHTTP_XWING_ACCEPT`. */
   pqPublicConfigs: readonly OhttpKeyConfig[];
-  /** URL gateway internal yang dituju relay (bukan dari input klien). */
   relayTarget: string;
-  /** Allowlist target; default dari shared bila tidak di-override. */
   allowlist?: readonly OhttpAllowRule[];
-  /** `off` = relay mencetak token sendiri; klien tidak mengambil token. */
   tokenMode?: OhttpTokenMode;
-  /** Rahasia proses untuk membedakan relay internal dari pemanggil luar. */
   internalToken?: string;
 }
 
@@ -101,27 +74,6 @@ function publicConfigFor(
   };
 }
 
-/**
- * [audit F-06] Token internal relay → gateway HARUS sama di semua worker.
- *
- * Dulu nilainya `randomBytes(32)` per proses, sementara pm2 menjalankan
- * `-i max`: relay (worker mana pun) mengirim token yang tidak dikenal worker
- * penerima, jadi gateway menjawab 403 secara acak. Sekarang urutannya:
- * `OHTTP_INTERNAL_TOKEN` (eksplisit, dipakai juga saat relay berjalan di proses
- * terpisah) → HMAC `JWT_SECRET` (deterministik, tanpa env baru) → boot gagal.
- *
- * Konsekuensi yang harus dipahami operator: token ini bukan rahasia klien,
- * hanya pembeda "dipanggil relay internal" vs "dipanggil langsung"; ia bisa
- * dihitung siapa pun yang memegang `JWT_SECRET` (yaitu proses server sendiri).
- * Klien TIDAK pernah memegang `JWT_SECRET`, dan header ini dibuang OHTTP.
- *
- * [audit N9-01] Token yang sama juga mengautentikasi **tag klien relay**
- * (`x-nyx-ohttp-client-tag`), jadi pada mode `on` ia tetap boleh disetel —
- * hanya saja eksplisit: relay proses terpisah tidak memegang `JWT_SECRET`, jadi
- * turunan otomatis tidak bisa dipakai bersama dan tidak dicoba diam-diam.
- * Tanpa token, tag tidak dipercaya dan limiter kembali ke perilaku lama
- * (bukan jalur yang lebih longgar).
- */
 function resolveInternalToken (env: NodeJS.ProcessEnv, required: boolean): string | undefined {
   const explicit = (env.OHTTP_INTERNAL_TOKEN ?? '').trim();
   if (explicit) {
@@ -141,15 +93,10 @@ function resolveInternalToken (env: NodeJS.ProcessEnv, required: boolean): strin
   return createHmac('sha256', secret).update('nyx-ohttp-internal-token-v1').digest('base64url');
 }
 
-/** Fitur hidup? Dipakai endpoint token agar mati = 404, bukan 403. */
 export function isOhttpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.OHTTP_ENABLED === '1';
 }
 
-/**
- * Muat konfigurasi dari env. `null` = fitur mati (perilaku default).
- * Melempar bila diaktifkan tetapi tidak lengkap.
- */
 export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConfig | null {
   if (env.OHTTP_ENABLED !== '1') return null;
 
@@ -180,7 +127,6 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
   const nextPriv = env.OHTTP_NEXT_PRIVATE_KEY;
   const nextPub = env.OHTTP_NEXT_PUBLIC_KEY;
   if (Boolean(nextPriv) !== Boolean(nextPub)) {
-    // Separuh slot rotasi = gateway yang tidak bisa dibuka klien baru.
     throw new Error('OHTTP: OHTTP_NEXT_PRIVATE_KEY dan OHTTP_NEXT_PUBLIC_KEY harus diisi bersama');
   }
   if (nextPriv && nextPub) {
@@ -197,9 +143,6 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
     }
   }
 
-  // Slot hybrid terpisah dari collection klasik. Klien lama tidak bisa
-  // mem-parse X-Wing, jadi hybrid hanya dikirim ke klien yang memintanya
-  // lewat `Accept: application/ohttp-keys+xwing`.
   const xwingPriv = env.OHTTP_XWING_PRIVATE_KEY;
   const xwingPub = env.OHTTP_XWING_PUBLIC_KEY;
   if (Boolean(xwingPriv) !== Boolean(xwingPub)) {
@@ -237,7 +180,6 @@ export function loadOhttpConfig(env: NodeJS.ProcessEnv = process.env): OhttpConf
     throw new Error('OHTTP: isi OHTTP_XWING_PRIVATE_KEY/PUBLIC_KEY sebelum slot hybrid berikutnya');
   }
 
-  // Key id harus unik lintas suite: gateway memilih slot hanya dari key id.
   const ids = slots.map((slot) => slot.keyId);
   if (new Set(ids).size !== ids.length) {
     throw new Error('OHTTP: key id gateway duplikat');
