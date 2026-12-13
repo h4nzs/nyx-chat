@@ -267,9 +267,9 @@ export function resetGroupMailboxStateForTests (): void {
 }
 
 /**
- * Ambil item mailbox untuk satu grup dan teruskan envelope kunci ke jalur
- * dekripsi yang sudah ada (`storeReceivedSessionKey` — verifikasi envelope v2/v4,
- * anchoring era, arsip multi-era). Mengembalikan jumlah envelope yang diproses.
+ * Fetch one group's mailbox items and hand the key envelopes to the existing
+ * decryption path (`storeReceivedSessionKey` — v5 envelope signature and account
+ * anchoring, era anchoring, multi-era archive). Returns the processed count.
  */
 export async function processGroupMailbox (conversationId: string): Promise<number> {
   const myTag = await deriveMailboxTag(getMyDeliveryToken(conversationId));

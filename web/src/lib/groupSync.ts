@@ -10,8 +10,9 @@
  *    enters the envelope, so
  *    relay melihat IP tanpa isi dan gateway melihat isi tanpa IP. Sync tidak
  *    memakai cookie/JWT, jadi tidak butuh token carriage (`withToken: false`).
- *  - **Langsung** ke API sebagai fallback (OHTTP mati / gagal) — perilaku lama,
- *    dicatat di metrik klien lewat log, bukan diam-diam.
+ *  - **Direct** to the API only when the build turns OHTTP off
+ *    (`VITE_OHTTP_ENABLED=0`). A failed envelope throws; it is never retried
+ *    outside the envelope.
  *
  * Bukti Privacy Pass ikut di body bila tersedia: satu token = satu sync, dan
  * token yang diterima server dibuang dari stok lokal agar tidak dikirim ulang.

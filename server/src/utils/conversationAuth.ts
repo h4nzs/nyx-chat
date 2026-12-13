@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto';
+import type { Request } from 'express';
 import { ApiError } from './errors.js';
 import { hashGroupToken } from './groupTokens.js';
 import { safeEqualStrings } from './validate.js';
@@ -59,8 +60,6 @@ export interface ConversationTokenRow {
   conversationId: string;
   tokenEpoch: number;
   readerTag: string;
-  /** Set once the target itself used/ enrolled this row (docs/44 §44.16.9). */
-  verifiedByTarget: boolean;
   expiresAt: Date | null;
 }
 
@@ -73,15 +72,9 @@ export interface ConversationTokenDb {
         conversationId: true;
         tokenEpoch: true;
         readerTag: true;
-        verifiedByTarget: true;
         expiresAt: true;
       };
     }): Promise<ConversationTokenRow | null>;
-    /** Marks an invite-created row as proven by its target. */
-    updateMany(args: {
-      where: { id: string; verifiedByTarget: false };
-      data: { verifiedByTarget: true };
-    }): Promise<{ count: number }>;
   };
 }
 
@@ -185,7 +178,6 @@ export async function authenticateConversationRequest(
       conversationId: true,
       tokenEpoch: true,
       readerTag: true,
-      verifiedByTarget: true,
       expiresAt: true,
     },
   });
@@ -199,16 +191,10 @@ export async function authenticateConversationRequest(
     throw new ApiError(403, 'TOKEN_EPOCH_STALE: the token was rotated; refresh membership metadata.');
   }
 
-  // The target just authenticated with this row's token, which is the proof an
-  // invite cannot manufacture. Best-effort: a failed write leaves the row an
-  // unverified delivery address, never the other way round.
-  if (!row.verifiedByTarget) {
-    await db.userHiddenConversation.updateMany({
-      where: { id: row.id, verifiedByTarget: false },
-      data: { verifiedByTarget: true },
-    }).catch(() => undefined);
-  }
-
+  // Deliberately NOT a membership proof: the inviter picks the invitee's token
+  // (`deliveryTokens`), so presenting it proves nothing about the target.
+  // `verifiedByTarget` is set only by `enrollMembershipToken`, which the target
+  // calls with its own account session (docs/44 §44.16.9).
   return {
     membershipId: row.id,
     conversationId: row.conversationId,
@@ -216,6 +202,26 @@ export async function authenticateConversationRequest(
     tokenHash,
     readerTag: row.readerTag,
   };
+}
+
+/**
+ * Authenticate an Express request by the token it carries.
+ *
+ * The proof covers the URL the client built, so the path here must be the same
+ * one: `baseUrl` + `path`, without the query. Both the message and the presence
+ * routes use this — a second copy is what let the two drift apart.
+ */
+export async function authenticateConversationHttpRequest(
+  db: ConversationTokenDb,
+  req: Request,
+): Promise<ConversationAuthContext> {
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  return authenticateConversationRequest(db, {
+    headers: req.headers as Record<string, unknown>,
+    method: req.method,
+    path: req.baseUrl + (req.path === '/' ? '' : req.path),
+    bodyDigest: bodyDigestOf(rawBody),
+  });
 }
 
 /** Reject a token that belongs to a different conversation than the route. */

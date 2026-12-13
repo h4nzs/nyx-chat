@@ -73,8 +73,12 @@ export async function collectPresenceMembers(
 
   const byUser = new Map<string, string>();
 
-  for (const row of rows) {
-    const userId = await openAtRest(row.userId);
+  // Open every sealed id in parallel: one sequential await per member made a
+  // presence snapshot cost a full roster's worth of round trips.
+  const opened = await Promise.all(
+    rows.map(async (row) => ({ row, userId: await openAtRest(row.userId) })),
+  );
+  for (const { row, userId } of opened) {
     if (!userId) continue;
     byUser.set(userId, row.readerTag || conversationScopedTag(conversationId, userId));
   }

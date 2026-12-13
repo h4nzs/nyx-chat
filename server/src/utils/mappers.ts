@@ -199,9 +199,10 @@ export const toRawServerMessage = (msg: PrismaMessageInput): RawServerMessage =>
   encryptedSessionKey: msg.encryptedSessionKey,
   // [docs/28 Tier 2 — B1] seq = penentu urutan per-conversation.
   seq: typeof msg.seq === 'number' ? msg.seq : undefined,
-  // FIX: Aman memanggil toISOString meski input aslinya sudah berupa string
-  createdAt: new Date(msg.createdAt).toISOString(),
-  expiresAt: msg.expiresAt ? new Date(msg.expiresAt).toISOString() : undefined,
+  // Same guard as `toConversation`: one unparsable date must not turn a whole
+  // read into a 500 (`RangeError: Invalid time value`).
+  createdAt: safeDate(msg.createdAt),
+  expiresAt: msg.expiresAt ? safeDate(msg.expiresAt) : undefined,
   isViewOnce: msg.isViewOnce ?? false,
   // [docs/28 Tier 2 — 2.2] SELALU kosong: kolomnya ter-seal, jangan bocorkan ke
   // klien. Pemanggil read mengisi ulang setelah `resolveRepliedToId`.

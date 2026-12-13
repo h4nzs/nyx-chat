@@ -1,5 +1,4 @@
 import rateLimit from 'express-rate-limit'
-import { env } from '../config.js'
 import { RedisStore } from 'rate-limit-redis'
 import { redisClient } from '../lib/redis.js'
 import { Request, Response, NextFunction } from 'express';
@@ -20,10 +19,12 @@ import { ADMIN_CLEANUP, incCounter } from '../utils/metrics.js'
 // verifying many contacts would drain a bucket shared by 300 requests / 15 min.
 const secureKeyGenerator = (req: Request): string => clientRateLimitTag(req);
 
-// Skip in development and for CORS preflight only. The bucket is per client
-// tag, not per test, so it stays honest in every other environment.
+// Skip only on an explicit opt-out (`SKIP_RATE_LIMIT=1`, dev and E2E) and for
+// CORS preflight. Never key this on `NODE_ENV`: `.env.example` and
+// docker-compose ship `NODE_ENV=development`, so a deploy that copies them
+// would silently allow unlimited password guessing.
 const skipRules = (req: Request) => {
-  return env.nodeEnv === 'development' || req.method === 'OPTIONS';
+  return process.env.SKIP_RATE_LIMIT === '1' || req.method === 'OPTIONS';
 };
 
 // Presence and payload acks have their own buckets: presence long-polls every

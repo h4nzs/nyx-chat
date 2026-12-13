@@ -20,6 +20,9 @@
  * JS, so it cannot enter the envelope. The token is scoped to the OHTTP
  * allowlist (GET search/prekey), lives 120 seconds, and cannot be used for
  * mutations — `requireAuth` enforces that on the server, not the client.
+ *
+ * There is no direct fallback: when the envelope fails, the request fails. The
+ * only way to use the direct path is a build with `VITE_OHTTP_ENABLED=0`.
  */
 
 import {
@@ -127,29 +130,21 @@ export async function loadOhttpConfig(): Promise<OhttpKeyMaterial> {
   return cachedConfig;
 }
 
-let serverAvailability: Promise<boolean> | null = null;
-
 /**
- * Whether the server actually exposes the OHTTP config. The compiled default is
- * on, but a self-host without `OHTTP_ENABLED=1` answers 404 and every envelope
- * would fail; callers that have a direct path use it instead. Any other failure
- * (bad pin, hybrid removed, network) stays fail-closed and is rethrown.
+ * Whether OHTTP can be used. `false` means the BUILD turned it off
+ * (`VITE_OHTTP_ENABLED=0`) — the only reason to take a direct path.
+ *
+ * Every server-side failure (missing config, bad pin, hybrid removed, network)
+ * rejects: answering `false` there would send the same request outside the
+ * envelope, which is exactly the link OHTTP exists to hide. A blocked
+ * `/api/ohttp/config` must break the request, not downgrade it.
  */
-export function ohttpServerAvailable(): Promise<boolean> {
-  if (!ohttpEnabled()) return Promise.resolve(false);
-  if (!serverAvailability) {
-    serverAvailability = loadOhttpConfig()
-      .then(() => true)
-      .catch((error: unknown) => {
-        if (error instanceof Error && /HTTP 404\b/.test(error.message)) {
-          console.warn('[OHTTP] Server has no OHTTP config; using the direct path.');
-          return false;
-        }
-        serverAvailability = null;
-        throw error;
-      });
-  }
-  return serverAvailability;
+export async function ohttpServerAvailable(): Promise<boolean> {
+  if (!ohttpEnabled()) return false;
+  // Only a success is cached (inside `loadOhttpConfig`); a failure is retried by
+  // the next call, so a relay that comes back is used again.
+  await loadOhttpConfig();
+  return true;
 }
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
@@ -302,7 +297,6 @@ export async function ohttpJson<T>(input: string): Promise<T> {
 export function _resetOhttpClientForTests(): void {
   cachedConfig = null;
   cachedToken = null;
-  serverAvailability = null;
   worker?.terminate();
   worker = null;
   pending.clear();

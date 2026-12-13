@@ -1380,10 +1380,13 @@ decrypt, and cannot leave cleanly.
 
 Rows now carry `verifiedByTarget` (default `false`):
 
-- `true` only when the target itself proves the row — it authenticated with the
-  token (`authenticateConversationRequest` flips the flag), enrolled its own token
-  (`POST /:id/membership-token`), or the row was created for the conversation
-  creator at creation time.
+- `true` only when the target itself proves the row with its **account session**:
+  it enrolled its token (`POST /:id/membership-token`, the route that flips the
+  flag), or the row was created for the conversation creator at creation time.
+  A token-authenticated request never flips it: the inviter picks the invitee's
+  token (`deliveryTokens`), so presenting a token says nothing about the target.
+  A group member enrolls the creator-issued token it already holds; a token that
+  does not match the row is refused (409).
 - `proveParticipant` and the message roster filter (`filterConversationMembers(...,
   { verifiedOnly: true })`) count verified rows only. An invite-created row is a
   delivery address, not membership.
@@ -1456,12 +1459,13 @@ retries a transient 5xx and prints how many samples it retried). Group sync runs
 in the background and tolerates 128 ms; interactive search and KT pay it per
 request. Rerun with `node scripts/measure-ohttp-latency.mjs --iterations 20`.
 
-**Runtime availability (2026-12-12).** A compiled default cannot assume every
-deployment runs the relay: `ohttpServerAvailable()` probes `/api/ohttp/config`
-once. A 404 (`OHTTP_ENABLED` is not set, so the server mounts no OHTTP router)
-logs one warning and the four fallback-capable call sites (group sync, KT search,
-user search, conversation-token requests) use the direct path; any other failure
-still throws, so a broken gateway never silently degrades the request.
+**Runtime availability (2026-12-12, hardened).** `ohttpServerAvailable()` probes
+`/api/ohttp/config` once and **throws on any failure, including 404**: a blocked or
+missing config path needs a failing request, not a quiet direct-path retry that
+would reveal the account↔hash link the envelope hides. The only way to use the
+direct path is a build with `VITE_OHTTP_ENABLED=0`. A self-host without
+`OHTTP_ENABLED` must therefore set that flag; otherwise group sync, KT search,
+user search and conversation-token requests fail visibly.
 
 ## 44.18 J — Conversation metadata minimization (J1/J2 implemented 2026-12-11; J3/J4 are constraints)
 
@@ -1754,3 +1758,99 @@ Deviations from the text above, on purpose:
 Not covered by this change: the E2E cases in §44.22.5 (they need Postgres and
 Redis) and the dump-replay drill of §44.19 K, which is still the only proof that
 the rows really lost their ciphertext.
+
+## 44.23 N — Block enforcement, first-contact push, fail-closed chat limit (implemented 2026-12-13)
+
+Anti-spam workstream after §44.16 H. A block used to be a client-side filter only:
+`BlockedUser` was read to build the list/menu in `routes/users.ts`, while the send
+and creation routes never looked at it. Three gaps are now closed on the server.
+
+**N1 — a block is enforced on send and on creation.**
+`server/src/utils/blocking.ts` compares sealed tags (`blockedUserTag`, the same
+deterministic value the row was written with), so the server still never learns who
+blocks whom beyond the pair it already stores. Both directions count: the blocker
+must not receive from the blocked account, and the sender's own block list must not
+be bypassed by naming the blocked account directly.
+
+- `POST /api/conversations` answers `403 CONTACT_UNAVAILABLE` before the daily
+  quota counter, so a blocked attempt never spends an unverified account's
+  allowance. The code is generic on purpose: `BLOCKED_CONTACT` would tell the
+  creator that the invited account blocked them.
+- `POST /api/messages` in a **1:1** conversation answers `403 SEND_REJECTED`
+  before the insert, the same generic code for a block and a held request. A 1:1
+  row is one shared timeline, so a message that is stored is delivered on the
+  blocker's next history sync; withholding relay and push alone would not stop
+  delivery. Refusing the send is the only enforcement the shared-row model allows.
+- Every new 1:1 is limited per pair (`NEW_CHAT_PAIR_DAILY_LIMIT`, `429
+  NEW_CHAT_LIMIT`), for verified and unverified accounts alike. The old daily
+  quota covered unverified accounts only, so a verified account could create
+  unlimited chats and flood one target's list with empty conversations even
+  though the content was held. The key holds peppered tags on both sides.
+- In a **group** the row stays (many readers, one timeline) and the block drops
+  relay, push and view-once recipients. Group history still shows the message,
+  which is inherent to a shared group timeline and stated here, not hidden.
+- One filter (`utils/deliveryRecipients.ts`) seals each target once and runs the
+  block and request lookups together; a group skips the request lookup entirely.
+  Two filters used to seal every target twice (1000 tag computations for a
+  500-member send that always answered the same).
+- The account behind the token row is resolved once (`resolveMembershipAccount`,
+  opening the sealed routing identity). A token-only row with no usable identity
+  cannot be checked, so the block list is left unchanged rather than guessed.
+
+**N2 — first contact does not ring a stranger's phone.**
+The server stores no sender identity in a 1:1 row (`Message.senderId` is null by
+design), so "the recipient already engaged" is read from the membership row it
+proved itself: `verifiedByTarget` is raised only by `POST /:id/membership-token`
+with the target's own account session (§44.16.9). `POST /api/messages` filters
+push targets through `filterConversationMembers(..., { verifiedOnly: true })` for
+1:1 conversations and skips the push call when the list is empty. Relay and storage
+are unchanged, so the message arrives when the recipient opens the chat. Groups
+keep pushing to every deliverable recipient, because a group row is already a
+ledger of proven members.
+
+**N3 — a dead Redis is not unlimited chat for an unverified account.**
+`checkRestChatRateLimit` now returns a tri-state verdict (`allowed` / `limited` /
+`unavailable`). Receipts, presence and history keep the availability-first wrapper
+(`consumeRestChatRateLimit`). The send route reads the verdict itself: `limited`
+answers 429, and `unavailable` answers `503 CHAT_RATE_LIMIT_UNAVAILABLE` with
+`Retry-After: 5` unless the resolved account is verified, which keeps the old
+availability-first behaviour for verified accounts.
+
+**N4 — a 1:1 first contact waits for an accept.**
+`MessageRequest` holds one row per (conversation, recipient) for a 1:1 chat: the
+recipient column is the sealed routing identity, `status` is `PENDING` at
+creation, and `ACCEPTED`/`DECLINED` are final. Groups never get a row and the
+creator's own side is never gated, so an ordinary chat is unchanged.
+
+- `POST /api/conversations` writes the `PENDING` rows inside the creation
+transaction, so there is no moment where a chat exists without its state.
+- While `PENDING` or `DECLINED`, `GET /api/messages/:conversationId` answers
+  `{ items: [], hasMore: false, messageRequest: <state> }`: a stored message is not
+  readable through the route. Relay, push and the view-once recipient list skip
+  that recipient; the sender's own copy is unaffected.
+- A recipient that has not accepted cannot write (`403 MESSAGE_REQUEST_REQUIRED`).
+  The existing per-token send bucket still counts that request, so holding adds no
+  second limit and no new bucket.
+- Decisions use the account session, not the conversation token, because the
+  token may not be enrolled yet on the first open. Accept and decline are one
+  route pair (`POST /:id/message-request/{accept,decline}`). Accept also raises
+  `verifiedByTarget`, the same proof N2 uses, so pushes work immediately.
+- The client shows the state instead of the messages: a banner with Accept and
+  Decline, no composer while held, and a declined notice afterwards.
+- The 201 body carries `held: true` when the send reached nobody new, and the
+  client says the message waits for acceptance. Without it the sender sees a
+  normal "sent" bubble for a message that may be deleted unread after 14 days.
+
+Residual, stated plainly: the request is per conversation. A second 1:1
+conversation created by the same account asks again; the client normally reuses
+its existing direct chat, so this is a rare path, not a contact allowlist. The
+held message stays in Postgres until the 14-day retention window; the sender's
+history still shows it because it is their own copy.
+
+Not covered: push preferences (`mutedUntil`, `pushEnabled`) are still client-side;
+the Web Push endpoints keep receiving the payload, so a mute remains a client
+concern until a delivery-state table exists.
+
+Tests: `server/tests/blocking.test.ts` (both directions, self/empty input, sealed
+membership identity) and the source gate in `server/tests/messageWriteAuthz.test.ts`
+(1:1 refusal, group drop, push gate, tri-state limiter, block-before-quota).

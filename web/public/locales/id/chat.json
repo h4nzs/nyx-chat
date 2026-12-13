@@ -69,6 +69,12 @@
     "copy_id": "Salin ID Pesan"
   },
   "banners": {
+    "message_request": "Permintaan pesan",
+    "message_request_desc": "Terima untuk membaca chat ini. Sebelum itu, pesannya tetap tersembunyi.",
+    "message_request_accept": "Terima",
+    "message_request_decline": "Tolak",
+    "message_request_declined": "Kamu menolak permintaan chat ini. Pesan baru tetap tersembunyi.",
+    "message_request_failed": "Permintaan pesan tidak bisa diperbarui.",
     "key_rotation": "Peringatan Keamanan: Rotasi Kunci Diperlukan",
     "key_rotation_desc": "Kunci enkripsi tidak sinkron. Kirim pesan untuk membangun kembali handshake aman.",
     "encryption_recommendation": "Rekomendasi Protokol Enkripsi",
@@ -86,6 +92,7 @@
     "kt_unavailable_desc": "Log publik tidak bisa diperiksa saat ini, jadi kunci kontak ini hanya dipercaya saat pertama dilihat (TOFU). Verifikasi safety number lewat kanal lain bila butuh bukti."
   },
   "status": {
+    "message_held": "Menunggu penerima menyetujui chat ini.",
     "signal_lost": "Sinyal Hilang",
     "connecting": "Menghubungkan...",
     "updating": "Memperbarui..."

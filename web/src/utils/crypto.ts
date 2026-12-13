@@ -3,11 +3,15 @@ import {
   getParticipantUserId,
   parseGroupEnvelope,
   packGroupEnvelope,
+  packGroupEnvelopeUnsigned,
+  groupEnvelopeSigningDigest,
+  verifyGroupEnvelopeSignature,
   deriveGroupSenderKeyId,
   constantTimeEqual,
   type GroupEnvelope,
 } from '@nyx/shared';
 import { buildRotatedGroupMetadata, type RotationSourceMetadata } from '@lib/groupMetadataRotation';
+import { groupPlaintextSenderMismatch } from '@lib/groupSenderIdentity';
 // [T1] Helper pseudonym ada di module ringan (testable tanpa graph worker);
 // di-import + di-re-export agar pemakaian lama tetap jalan.
 import {
@@ -278,7 +282,7 @@ export async function decryptGroupMetadata(
         // dibuktikan oleh tanda tangan pengirim, jadi mencoba beberapa
         // kandidat aman (pola libsignal: state lama tetap dipakai untuk pesan
         // era lama).
-        type MetadataCandidate = { id: string; metadataKey?: string; signingKeyV2?: string };
+        type MetadataCandidate = { id: string; metadataKey?: string; signingKeyV2?: string; senderUserId?: string };
         // Metadata tiba sebelum distribusi kunci (atau kunci era barunya cuma
         // nyangkut di mailbox yang tokennya belum kita tahu) → minta sekali per
         // era lewat jalur realtime; fulfillment-nya memakai forcePairwise.
@@ -291,7 +295,10 @@ export async function decryptGroupMetadata(
         };
         const candidates: MetadataCandidate[] = [];
         const addCandidate = (s: MetadataCandidate | null | undefined) => {
-            if (!s || !s.metadataKey) return;
+            // [docs/43 §43.3.2] Metadata may only be opened with a state whose
+            // sender account was verified from a v5 envelope. Legacy/unverified
+            // states could otherwise supply both the key and the signature check.
+            if (!s || !s.metadataKey || !s.senderUserId) return;
             if (candidates.some(c => c.id === s.id)) return;
             candidates.push(s);
         };
@@ -350,7 +357,11 @@ export async function decryptGroupMetadata(
 
             try {
                 const plaintext = await workerXChaChaOpen(record.metadataKey!, wrapper.ct);
-                return JSON.parse(plaintext);
+                const parsed = JSON.parse(plaintext);
+                // [docs/43 §43.3.2] The map is the authority on who owns which
+                // pseudonym; purge states that disagree before returning it.
+                await auditGroupReceiverStates(conversationId, parsed);
+                return parsed;
             } catch {
                 // Kunci era ini bukan kunci yang dipakai wrapper — coba kandidat
                 // berikutnya (era lain), bukan gagal total.
@@ -1219,6 +1230,9 @@ export async function ensureGroupSession(
           id: `${conversationId}_${myIdentityKeyB64}`,
           conversationId: conversationId as ConversationId,
           senderId: myId as UserId,
+          // Own account, so the verified identity is known without a bundle
+          // lookup — same rule the receive path applies to remote senders.
+          senderUserId: myId as string,
           CK: senderKeyB64,
           N: 0,
           eraCK: senderKeyB64,
@@ -1261,10 +1275,10 @@ export type PairwiseKeyDistributionResult = {
 // v2 = 77 byte (tanpa senderKeyId), v3 = 85 byte (+8 byte senderKeyId).
 
 /**
- * [docs/43 §43.3.2] Seal + kirim distribusi sender key era saat ini ke semua
- * device target. `senderState` WAJIB punya chainId dan metadataKey, dan
- * perangkat WAJIB punya `signingKeyV2` — envelope yang ditulis selalu v4
- * (2037 byte, membawa kunci verifikasi pengirim).
+ * [docs/43 §43.3.2] Seal + send the current era's sender key to every target
+ * device. `senderState` MUST carry chainId and metadataKey, and the device MUST
+ * hold `signingKeyV2`: the written envelope is always v5 (signed, bound to the
+ * conversation and to the sender's account id).
  */
 /**
  * [PQ v4 Fase 1.5] Kunci verifikasi ML-DSA kita sendiri (base64url), atau
@@ -1307,20 +1321,33 @@ export async function sendGroupSenderKeyDistribution(
   if (!senderState.chainId || !senderState.metadataKey) {
     throw new Error('Cannot distribute sender key: state lacks chainId/metadataKey (grup v2/v3 wajib)');
   }
-  // [docs/43 §43.3.2] Envelope v4 membawa `senderKeyId` (8B, turunan
-  // signingKeyV2) DAN public key verifikasi itu sendiri (1952B), sehingga
-  // penerima tidak perlu lookup bundle (yang gagal bila pseudonym pengirim
-  // belum bisa di-resolve sebelum metadata ter-decrypt).
+  // [docs/43 §43.3.2] v5 envelope: the sender's account id and ML-DSA-65 key
+  // travel inside, and the whole unsigned prefix is signed over the
+  // conversation id. Sealing alone proves nothing about the author — anyone
+  // holding the recipient's device key can seal a payload for it — so the
+  // signature is what binds the pseudonym claim to this account.
+  const myUserId = useAuthStore.getState().user?.id;
+  if (!myUserId) {
+    throw new Error('Cannot distribute sender key: authenticated account id is missing');
+  }
   const b64u = (s: string) => sodium.from_base64(s, sodium.base64_variants.URLSAFE_NO_PADDING);
-  const packed: Uint8Array = packGroupEnvelope({
-    version: 4,
+  const envelopeFields = {
+    senderUserId: myUserId,
     chainId: b64u(senderState.chainId),
     iteration: iterToSeal,
     chainKey: b64u(ckToSeal),
     metadataKey: b64u(senderState.metadataKey),
     senderKeyId: deriveGroupSenderKeyId(mySigningV2.publicKey),
     signingKeyV2: new Uint8Array(mySigningV2.publicKey),
-  });
+  };
+  const { workerMlDsaSign } = await import('@lib/crypto-worker-proxy');
+  const { PQ_V2_DOMAINS } = await import('@nyx/shared');
+  const signature = await workerMlDsaSign(
+    groupEnvelopeSigningDigest(conversationId, packGroupEnvelopeUnsigned(envelopeFields)),
+    mySigningV2.secretKey,
+    PQ_V2_DOMAINS.GROUP_ENVELOPE,
+  );
+  const packed: Uint8Array = packGroupEnvelope({ version: 5, ...envelopeFields, signature });
 
   const distributionKeys: Array<Record<string, unknown>> = [];
   for (const t of targets) {
@@ -1496,9 +1523,71 @@ async function reportLegacyGroupKeyIgnored(conversationId: string, size: number,
   }
 }
 
-/** Hanya untuk test: buang dedup pelaporan envelope legacy. */
+/** Only for tests: clear the legacy envelope report dedupe. */
 export function clearLegacyGroupKeyReportForTests(): void {
   legacyGroupKeyReported.clear();
+}
+
+const groupSenderMismatchReported = new Set<string>();
+
+/**
+ * [docs/43 §43.3.2] Defense in depth: once the pseudonym map is available, every
+ * receiver state must agree with it. A state whose pseudonym maps to another
+ * account predates v5 verification or was forged — drop it and tell the user so
+ * the next valid distribution rebinds cleanly. Best-effort: never throws.
+ */
+async function auditGroupReceiverStates(
+  conversationId: string,
+  metadata: { pseudonymMap?: Record<string, string> } | null | undefined,
+): Promise<void> {
+  const map = metadata?.pseudonymMap;
+  if (!map || Object.keys(map).length === 0) return;
+  try {
+    const { listGroupReceiverStates, deleteGroupReceiverState } = await import('@lib/keychainDb');
+    let purged = 0;
+    for (const state of await listGroupReceiverStates(conversationId)) {
+      if (!state.senderUserId) continue;
+      const mappedUserId = map[state.senderId];
+      if (mappedUserId && mappedUserId !== state.senderUserId) {
+        await deleteGroupReceiverState(state.id);
+        purged += 1;
+      }
+    }
+    if (purged > 0) {
+      console.warn(`[Crypto] dropped ${purged} group receiver state(s) bound to a foreign pseudonym`);
+      await reportGroupSenderIdentityMismatch(conversationId);
+    }
+  } catch (error) {
+    console.warn('[Crypto] group receiver state audit failed:', error);
+  }
+}
+
+async function reportGroupSenderIdentityMismatch(conversationId: string): Promise<void> {
+  if (groupSenderMismatchReported.has(conversationId)) return;
+  groupSenderMismatchReported.add(conversationId);
+  try {
+    const { t } = await import('i18next');
+    const { useMessageStore } = await import('@store/message');
+    const { default: toast } = await import('react-hot-toast');
+    const useDynamicIslandStore = (await import('@store/dynamicIsland')).default;
+
+    const warningText = t('common:security_group_sender_mismatch');
+    useMessageStore.getState().addSystemMessage(conversationId, warningText);
+    toast.error(warningText, { icon: '⚠️', duration: 8000 });
+    useDynamicIslandStore.getState().addActivity({
+      type: 'notification',
+      sender: { name: 'NYX_SHIELD' },
+      message: warningText,
+      link: `/chat/${conversationId}`
+    }, 8000);
+  } catch (error) {
+    console.warn('[Crypto] failed to report a group sender identity mismatch:', error);
+  }
+}
+
+/** Only for tests: clear the sender identity mismatch report dedupe. */
+export function clearGroupSenderMismatchReportForTests(): void {
+  groupSenderMismatchReported.clear();
 }
 
 // [PQ v4 Fase 1.5 — fallback 2026-10-20] Resolusi kunci tanda tangan pengirim
@@ -1567,9 +1656,39 @@ async function resolveDeviceSigningKeys(
     return result;
 }
 
-/** Hanya untuk test: buang cache resolusi kunci perangkat. */
+/** Only for tests: drop the per-device signing key cache. */
 export function clearDeviceSigningKeyCacheForTests(): void {
   deviceSigningKeyCache.clear();
+}
+
+// [docs/43 §43.3.2] Anchor a group envelope's claimed account to the device key
+// that sealed it. Unlike `resolveDeviceSigningKeys` this never scans other
+// participants: a claim must prove itself through the claimed account's own
+// prekey bundle, otherwise a member could bind someone else's pseudonym.
+const accountDeviceKeyCache = new Map<string, { signingKeyV2: string; at: number }>();
+
+async function resolveAccountDeviceSigningKey(
+    senderUserId: string,
+    senderDeviceKey: string
+): Promise<string | undefined> {
+    const cacheKey = `${senderUserId}|${senderDeviceKey}`;
+    const cached = accountDeviceKeyCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.signingKeyV2;
+    try {
+        const map = await fetchPreKeyBundles([senderUserId]);
+        const match = (map[senderUserId] ?? []).find(b => b.pqIdentityKey === senderDeviceKey);
+        if (!match?.signingKeyV2) return undefined;
+        accountDeviceKeyCache.set(cacheKey, { signingKeyV2: match.signingKeyV2, at: Date.now() });
+        return match.signingKeyV2;
+    } catch (e) {
+        console.warn('[Crypto] failed to fetch the group envelope sender bundle:', e);
+        return undefined;
+    }
+}
+
+/** Only for tests: drop the account→device signing key anchor cache. */
+export function clearAccountDeviceSigningKeyCacheForTests(): void {
+  accountDeviceKeyCache.clear();
 }
 
 export async function handleGroupKeyDistribution(
@@ -1609,15 +1728,16 @@ export async function handleGroupKeyDistribution(
       throw new Error('DECRYPTION_FAILED');
   }
 
-  // [docs/43 §43.3.2] Parser bersama dengan test — hanya v4:
-  //   [0x04][chainId(8)][u32 iter][CK(32)][metaKey(32)][senderKeyId(8)][signingKeyV2(1952)]
-  // Envelope v2/v3 (tanpa kunci verifikasi pengirim) ditolak bersama v1/v0.
+  // [docs/43 §43.3.2] Shared parser (v5 only):
+  //   [0x05][u8 uidLen][senderUserId][chainId(8)][u32 iter][CK(32)][metaKey(32)]
+  //   [senderKeyId(8)][signingKeyV2(1952)][signature(3309)]
+  // Older envelopes carry no sender proof and are rejected by the parser.
   let envelope: GroupEnvelope;
   try {
       envelope = parseGroupEnvelope(senderKeyBytes);
   } catch {
-      // [R2 2026-10-15] Penolakan harus TERLIHAT, bukan senyap: pengguna melihat
-      // pesan sistem + toast, bukan grup yang diam-diam kehilangan pesan.
+      // [R2 2026-10-15] Rejection must be visible, not silent: the user sees a
+      // system message plus a toast instead of a group quietly losing messages.
       await reportLegacyGroupKeyIgnored(conversationId, senderKeyBytes.length, senderKeyBytes[0] ?? 0);
       return undefined;
   }
@@ -1627,33 +1747,53 @@ export async function handleGroupKeyDistribution(
   const metadataKeyB64 = b64u(envelope.metadataKey);
   const senderKeyB64 = b64u(envelope.chainKey);
 
-  // [PQ v4 Fase 1.5 — fallback 2026-10-20] Event `group:fulfilled_key` dari
-  // server yang belum meneruskan `senderSigningKeyV2` (atau envelope SYSTEM
-  // yang tersimpan sebelum itu) tidak boleh membuat grup mustahil didekripsi:
-  // ambil kunci verifikasi dari bundle perangkat pengirim, dicocokkan lewat
-  // `senderDeviceKey` (identity key). Envelope v3 sendiri sudah mengikat
-  // `senderKeyId`, jadi kunci yang salah tetap ditolak di bawah.
-  // [docs/43 §43.3.2] Kunci verifikasi ML-DSA ikut di dalam envelope v4 (sudah
-  // diseal per-device) → sumber otoritatif, tanpa lookup bundle. Event yang
-  // membawa kunci berbeda berarti envelope dipindah/ditimpa: tolak.
+  // [docs/43 §43.3.2] The event may echo the sender's verification key; it must
+  // equal the one sealed inside the envelope. A mismatch means the envelope was
+  // moved between senders or the event was overwritten: reject.
   const effectiveSigningKeyV2 = b64u(envelope.signingKeyV2);
   if (senderSigningKeyV2 && senderSigningKeyV2 !== effectiveSigningKeyV2) {
-      console.error('[Crypto] envelope v4: signingKeyV2 envelope tidak sama dengan event');
+      console.error('[Crypto] group envelope: event signingKeyV2 differs from the envelope');
       throw new Error('GROUP_KEY_DISTRIBUTION_KEY_MISMATCH');
   }
-  
 
-
-  // [docs/43 §43.3.2] `senderKeyId` (selalu ada di envelope v4) HARUS cocok
-  // dengan kunci verifikasi ML-DSA yang diklaim event. Ketidakcocokan =
-  // envelope dipindah antar-pengirim / event ditimpa: tolak sebelum menyentuh
-  // state.
+  // [docs/43 §43.3.2] `senderKeyId` must match the envelope's verification key.
   const senderKeyIdB64 = b64u(envelope.senderKeyId);
   {
       const claimed = sodium.from_base64(effectiveSigningKeyV2, sodium.base64_variants.URLSAFE_NO_PADDING);
       if (!constantTimeEqual(deriveGroupSenderKeyId(claimed), envelope.senderKeyId)) {
-          console.error('[Crypto] envelope v4: senderKeyId tidak cocok dengan signingKeyV2 pengirim');
+          console.error('[Crypto] group envelope: senderKeyId does not match signingKeyV2');
           throw new Error('GROUP_KEY_DISTRIBUTION_KEY_ID_MISMATCH');
+      }
+  }
+
+  // v5 sender proof. The envelope is an anonymous sealed box, so the payload's
+  // account id is only a claim until two checks pass: the signature over the
+  // conversation-bound digest, and the claimed account's prekey bundle carrying
+  // this exact device + verification key. An attacker without the victim's
+  // ML-DSA secret key cannot produce either.
+  if (!senderDeviceKey) {
+      console.error('[Crypto] group envelope: missing senderDeviceKey, cannot anchor the sender');
+      throw new Error('GROUP_ENVELOPE_SENDER_UNVERIFIED');
+  }
+  if (!verifyGroupEnvelopeSignature(envelope, conversationId)) {
+      console.error('[Crypto] group envelope: sender signature invalid');
+      throw new Error('GROUP_ENVELOPE_SIGNATURE_INVALID');
+  }
+  {
+      const boundKey = await resolveAccountDeviceSigningKey(envelope.senderUserId, senderDeviceKey);
+      if (!boundKey || boundKey !== effectiveSigningKeyV2) {
+          console.error('[Crypto] group envelope: sender device key does not belong to the claimed account');
+          throw new Error('GROUP_ENVELOPE_SENDER_UNVERIFIED');
+      }
+  }
+  // When the pseudonym map is already decrypted, the wire pseudonym and the
+  // signed account id must agree. An unmapped pseudonym is allowed: the first
+  // distribution can arrive before metadata decrypts (createGroup / welcome).
+  {
+      const mappedUserId = resolvePseudonymToUserId(conversationId, senderId);
+      if (mappedUserId && mappedUserId !== envelope.senderUserId) {
+          console.error('[Crypto] group envelope: pseudonym does not belong to the signed account');
+          throw new Error('GROUP_ENVELOPE_PSEUDONYM_MISMATCH');
       }
   }
 
@@ -1672,13 +1812,25 @@ export async function handleGroupKeyDistribution(
   // setiap reload). Logika deteksi di-extract ke lib/groupEra.ts (pure, tested).
   const sameEra = isSameEraDistribution(existingReceiverState, senderKeyB64, currentN);
   if (existingReceiverState && sameEra) {
-      // Replay/duplikat distribusi era sama — no-op. Hanya lengkapi kunci
-      // verifikasi yang belum ada tanpa menyentuh CK/N.
-      if (effectiveSigningKeyV2 && !existingReceiverState.signingKeyV2) {
-          await saveGroupReceiverState({ ...existingReceiverState, signingKeyV2: effectiveSigningKeyV2 });
+      // Same-era replay/duplicate — no-op. Only fill fingerprints that are still
+      // missing; never touch CK/N. When the verified account differs from the
+      // bound one, the signature and bundle anchor have already proved the new
+      // value, so the old binding was wrong (pre-v5 state or a re-enrolled
+      // device): adopt it without rewinding the ratchet.
+      if (existingReceiverState.senderUserId && existingReceiverState.senderUserId !== envelope.senderUserId) {
+          console.warn('[Crypto] group envelope: rebinding receiver state to the verified account');
+          await saveGroupReceiverState({ ...existingReceiverState, senderUserId: envelope.senderUserId });
+          return { chainId: envelopeChainIdB64, replay: true };
       }
-      if (senderKeyIdB64 && !existingReceiverState.senderKeyId) {
-          await saveGroupReceiverState({ ...existingReceiverState, senderKeyId: senderKeyIdB64 });
+      if (!existingReceiverState.senderUserId
+          || (effectiveSigningKeyV2 && !existingReceiverState.signingKeyV2)
+          || (senderKeyIdB64 && !existingReceiverState.senderKeyId)) {
+          await saveGroupReceiverState({
+              ...existingReceiverState,
+              senderUserId: envelope.senderUserId,
+              signingKeyV2: existingReceiverState.signingKeyV2 || effectiveSigningKeyV2,
+              senderKeyId: existingReceiverState.senderKeyId || senderKeyIdB64,
+          });
       }
       return { chainId: envelopeChainIdB64, replay: true };
   }
@@ -1710,6 +1862,10 @@ export async function handleGroupKeyDistribution(
           id: stateId,
           conversationId: conversationId as ConversationId,
           senderId: senderId as UserId,
+          // [docs/43 §43.3.2] Verified account id (signature + bundle anchor),
+          // not the transport claim. Message decryption compares the plaintext
+          // sender against this value.
+          senderUserId: envelope.senderUserId,
           CK: senderKeyB64,
           N: currentN,
           // [INVARIANT 1] Anchor era: kunci awal era (N=0) = eraCK. Envelope
@@ -2354,6 +2510,30 @@ async function doEncryptMessage(
   return { ciphertext: payload, mk: result.mk };
 }
 
+/**
+ * [docs/43 §43.3.2] A group message is authentic only when a receiver state
+ * bound the sender's account from a verified v5 envelope. The decrypted
+ * plaintext carries the real author id, so a mismatch against that verified
+ * account is an impersonation attempt even though the wrapper signature is
+ * valid (a member can sign under its own key while claiming another pseudonym).
+ */
+function groupSenderIdentityError(conversationId: string): Error {
+    // Visible, once per conversation: a silent failed bubble would look like a
+    // bug rather than an attack.
+    void reportGroupSenderIdentityMismatch(conversationId);
+    return new Error('GROUP_SENDER_IDENTITY_MISMATCH');
+}
+
+function assertGroupPlaintextSender(
+    plaintext: string,
+    verifiedSenderUserId: string | undefined,
+    conversationId: string,
+): void {
+    if (groupPlaintextSenderMismatch(plaintext, verifiedSenderUserId)) {
+        throw groupSenderIdentityError(conversationId);
+    }
+}
+
 export async function decryptMessage(
   cipher: string,
   conversationId: string,
@@ -2475,6 +2655,18 @@ async function doDecryptMessage(
         senderId = receiverState.senderId;
     }
 
+    // [docs/43 §43.3.2] The verified account bound to this device must own the
+    // pseudonym it speaks under. The map is authoritative once metadata is
+    // decrypted; while it is still sealed there is nothing to compare against,
+    // and attribution falls back to the opaque pseudonym rather than a name.
+    if (receiverState.senderUserId) {
+        const mappedUserId = resolvePseudonymToUserId(conversationId, senderId);
+        if (mappedUserId && mappedUserId !== receiverState.senderUserId) {
+            console.error('[Crypto] group message: pseudonym does not belong to the verified sender account');
+            return { status: 'error', error: groupSenderIdentityError(conversationId) };
+        }
+    }
+
     try {
         const payload = JSON.parse(cipher);
         const { header, ciphertext, signature } = payload;
@@ -2568,10 +2760,12 @@ async function doDecryptMessage(
                 await storeMessageKeySecurely(messageId, mkBytes);
             }
             
-            // Hanya hapus key yang di-skip jika dekripsi berhasil tanpa error
+            // Only drop the skipped key when decryption succeeded without error
             await deleteGroupSkippedKey(conversationId, senderId, senderDeviceKey, header.n);
 
-            return { status: 'success', value: sodium.to_string(result.plaintext) };
+            const plaintext = sodium.to_string(result.plaintext);
+            assertGroupPlaintextSender(plaintext, receiverState.senderUserId, conversationId);
+            return { status: 'success', value: plaintext };
         }
         
         // 2. NORMAL RATCHET DECRYPTION (Handles out-of-order internally now)
@@ -2650,7 +2844,9 @@ async function doDecryptMessage(
         }
         // ----------------------------------------------------------------
         
-        return { status: 'success', value: sodium.to_string(result.plaintext) };
+        const plaintext = sodium.to_string(result.plaintext);
+        assertGroupPlaintextSender(plaintext, receiverState.senderUserId, conversationId);
+        return { status: 'success', value: plaintext };
         
     } catch (e: unknown) {
       console.error(`Group Decryption failed for convo ${conversationId}:`, e);

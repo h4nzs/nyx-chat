@@ -108,7 +108,8 @@ test('wiring: jitter runs on the REST send path, groups only, after the response
   const read = (p: string) => readFileSync(path.join(here, p), 'utf8');
 
   const rest = read('../src/routes/messages.ts');
-  const responseIndex = rest.indexOf('res.status(201).json(safeMessage)');
+  // [docs/44 §44.23 N4] The body also carries `held`, so match the open call.
+  const responseIndex = rest.indexOf('res.status(201).json({ ...safeMessage, held: heldForRecipients })');
   const restJitter = rest.indexOf('await applyGroupReleaseJitter(conversation.groupState != null)');
   assert.ok(responseIndex > 0 && restJitter > responseIndex, 'REST: jitter setelah respons 201');
   assert.match(rest, /select: \{ id: true, groupState: \{ select: \{ groupEpoch: true \} \} \}/, 'REST: status grup dibaca dari groupState (bukan ditebak)');

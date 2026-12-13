@@ -69,6 +69,12 @@
     "copy_id": "Copiar ID del mensaje"
   },
   "banners": {
+    "message_request": "Solicitud de mensaje",
+    "message_request_desc": "Acepta para leer este chat. Hasta entonces, sus mensajes quedan ocultos.",
+    "message_request_accept": "Aceptar",
+    "message_request_decline": "Rechazar",
+    "message_request_declined": "Rechazaste esta solicitud de chat. Los mensajes nuevos quedan ocultos.",
+    "message_request_failed": "No se pudo actualizar la solicitud de mensaje.",
     "key_rotation": "Alerta de seguridad: Rotación de claves requerida",
     "key_rotation_desc": "Las claves de cifrado no están sincronizadas. Envía un mensaje para restablecer la conexión segura.",
     "encryption_recommendation": "Recomendación del protocolo de cifrado",
@@ -86,6 +92,7 @@
     "kt_unavailable_desc": "No se pudo consultar el registro público ahora mismo, así que la clave de este contacto solo se confía en el primer uso. Verifica el número de seguridad por otro canal si necesitas pruebas."
   },
   "status": {
+    "message_held": "Esperando a que el destinatario acepte este chat.",
     "signal_lost": "Señal perdida",
     "connecting": "Conectando...",
     "updating": "Actualizando..."

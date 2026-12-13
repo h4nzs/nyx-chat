@@ -384,12 +384,19 @@ test('purgeSealedUserRows: clears sealed memberships, stories, and blocks', asyn
         return { count: 1 };
       },
     },
+    messageRequest: {
+      deleteMany: async ({ where }) => {
+        calls.push('messageRequest');
+        assert.ok(Array.isArray((where as { userId?: { in?: string[] } }).userId?.in), 'requests are looked up by sealed id');
+        return { count: 1 };
+      },
+    },
   };
 
   await purgeSealedUserRows(prisma, 'u-han');
 
   assert.deepEqual(rows.map((r) => r.id), ['row-2'], "another user's rows are not deleted");
-  assert.deepEqual(calls, ['membership', 'story', 'blockedUser', 'report']);
+  assert.deepEqual(calls, ['membership', 'story', 'blockedUser', 'report', 'messageRequest']);
 });
 
 test('Tier 1.2 wiring: no raw userId write to UserHiddenConversation', () => {

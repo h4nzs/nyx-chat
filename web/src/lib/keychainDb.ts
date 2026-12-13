@@ -295,6 +295,11 @@ export interface GroupReceiverState {
   id: string; // conversationId_senderId
   conversationId: ConversationId;
   senderId: UserId;
+  /**
+   * [docs/43 §43.3.2] Account id verified from the v5 envelope signature and
+   * the account's prekey bundle. Never taken from the transport payload.
+   */
+  senderUserId?: string;
   CK: string;
   N: number;
   // [INVARIANT 1 — multi-era 2026-10-02] Anchor era: chain key posisi AWAL era
@@ -451,9 +456,13 @@ export async function getGroupReceiverState(conversationId: string, senderId: st
         // dibaca/ditulis di lapisan Dexie, sehingga kunci verifikasi ML-DSA
         // yang sudah terikat saat distribusi hilang setiap kali state dibaca →
         // semua pesan/metadata `sigV:2` gagal "Missing sender signing key v2"
-        // walau envelope v4 membawanya.
+        // walau envelope v5 membawanya.
         signingKeyV2: record.state.signingKeyV2,
-        senderKeyId: record.state.senderKeyId
+        senderKeyId: record.state.senderKeyId,
+        // Real account id — sealed like the keys, never stored readable.
+        senderUserId: record.state.senderUserId
+            ? (await decryptValueAtRest(record.state.senderUserId)) ?? undefined
+            : undefined
     } : null;
   });
 }
@@ -473,9 +482,10 @@ export async function saveGroupReceiverState(state: GroupReceiverState): Promise
             // device-keyed — parts[1] bukan lagi senderId).
             senderId: state.senderId,
             skippedKeys: await encryptSkippedKeysAtRest(state.skippedKeys),
-            // Public key — tidak sensitif (bukan private), simpan plaintext.
+            // Public key — not sensitive (not a private key), stored plaintext.
             signingKeyV2: state.signingKeyV2,
-            senderKeyId: state.senderKeyId
+            senderKeyId: state.senderKeyId,
+            senderUserId: state.senderUserId ? await encryptValueAtRest(state.senderUserId) : undefined
           }
       });
   });
@@ -522,6 +532,7 @@ export async function archiveGroupReceiverState(state: GroupReceiverState): Prom
           skippedKeys: await encryptSkippedKeysAtRest(state.skippedKeys),
           signingKeyV2: state.signingKeyV2,
           senderKeyId: state.senderKeyId,
+          senderUserId: state.senderUserId ? await encryptValueAtRest(state.senderUserId) : undefined,
           archivedAt: Date.now()
         }
     });
@@ -1193,6 +1204,9 @@ export async function listGroupReceiverStates(
         skippedKeys: await decryptSkippedKeysAtRest(record.state.skippedKeys ?? {}),
         signingKeyV2: record.state.signingKeyV2,
         senderKeyId: record.state.senderKeyId,
+        senderUserId: record.state.senderUserId
+            ? (await decryptValueAtRest(record.state.senderUserId)) ?? undefined
+            : undefined,
         archivedAt: (record.state as { archivedAt?: number }).archivedAt
       });
     }

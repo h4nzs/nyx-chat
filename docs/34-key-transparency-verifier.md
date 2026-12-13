@@ -382,10 +382,12 @@ unaffected).
    Logging out **does** delete it (TOFU continuity across sessions), and other accounts in
    the same device never reads it. `clearKtConfigPin()` only for
    deliberate key rotation/wipe and delete all rows.
-3. **OHTTP Fallback.** The direct path is only used for transport disruptions or
-   5xx. 4xx is the service's valid answer (`404 KT_NOT_FOUND`), and resend
-   via cookies means the contact's hash reaches the server even when the contact hasn't
-   registered — so 4xx **fail-closed** + log `kt.ohttp-degraded`.
+3. **No OHTTP fallback.** Every envelope failure is an error, 4xx included: a
+   retry outside the envelope sends the contact's hash with the account cookie,
+   which is the link OHTTP exists to hide. `404 KT_NOT_FOUND` is a valid service
+   answer and is returned as such. The direct path needs a build with
+   `VITE_OHTTP_ENABLED=0`; a blocked `/api/ohttp/config` makes the request fail
+   instead of downgrading it (docs/44 §44.17).
 
 Rate limiting across OHTTP clients: gateway calls API via loopback, so tags
 limiter uses OHTTP token subject (per account) instead of shared `127.0.0.1`

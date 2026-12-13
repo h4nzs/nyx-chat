@@ -143,15 +143,24 @@ describe('conversation credential', () => {
     expect(mocks.authFetch.mock.calls[1]![1]).toBeUndefined();
   });
 
-  it('uses the epoch cached by anonymous group sync (no account lookup)', async () => {
+  it('uses the epoch cached by anonymous group sync and proves the token once', async () => {
     mocks.conversations = [{ id: 'group-1', isGroup: true }];
     mocks.groupToken.value = 'G'.repeat(43);
     await rememberConversationEpochs([{ conversationId: 'group-1', epoch: 7 }]);
+    mocks.authFetch.mockResolvedValue({ tokenEpoch: 7 });
     mocks.api.mockResolvedValue({ ok: true });
 
     await conversationFetch('group-1', '/api/messages/group-1');
+    await conversationFetch('group-1', '/api/messages/group-1');
 
-    expect(mocks.authFetch).not.toHaveBeenCalled();
+    // Exactly one account-authenticated enrollment: the inviter also knows the
+    // token, so only the target's own session can prove the row (docs/44 §44.16.9).
+    expect(mocks.authFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.authFetch.mock.calls[0]![0]).toBe('/api/conversations/group-1/membership-token');
+    expect(mocks.authFetch.mock.calls[0]![1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ token: 'G'.repeat(43) }),
+    });
     const options = mocks.api.mock.calls[0]![1] as { headers?: Record<string, string> };
     expect(options.headers?.['X-Nyx-Conversation-Token']).toBe('G'.repeat(43));
     expect(options.headers?.['X-Nyx-Token-Epoch']).toBe('7');

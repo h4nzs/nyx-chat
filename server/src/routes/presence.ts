@@ -13,14 +13,13 @@
  * credential.
  */
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { redisClient } from '../lib/redis.js';
 import {
   assertConversationMatches,
-  authenticateConversationRequest,
-  bodyDigestOf,
+  authenticateConversationHttpRequest,
   type ConversationAuthContext,
   type ConversationTokenDb,
 } from '../utils/conversationAuth.js';
@@ -37,16 +36,6 @@ import {
 } from '../realtime/presenceHub.js';
 
 const router: Router = Router();
-
-async function requireConversationToken(req: Request): Promise<ConversationAuthContext> {
-  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
-  return authenticateConversationRequest(prisma as unknown as ConversationTokenDb, {
-    headers: req.headers as Record<string, unknown>,
-    method: req.method,
-    path: req.baseUrl + (req.path === '/' ? '' : req.path),
-    bodyDigest: bodyDigestOf(rawBody),
-  });
-}
 
 /**
  * Rate-limit bucket per membership token and epoch (docs/44 §44.16.2 rule 5).
@@ -67,7 +56,10 @@ function noStore(res: Response): void {
 
 router.get('/:conversationId', async (req, res, next) => {
   try {
-    const reader = await requireConversationToken(req);
+    const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    );
     const conversationId = req.params.conversationId as string;
     assertConversationMatches(reader, conversationId);
     if (!await allowPresence(reader, 'presence_snapshot')) {
@@ -90,7 +82,10 @@ router.post(
   zodValidate({ body: z.object({ since: z.number().int().nonnegative().optional() }) }),
   async (req, res, next) => {
     try {
-      const reader = await requireConversationToken(req);
+      const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    );
       const conversationId = req.params.conversationId as string;
       assertConversationMatches(reader, conversationId);
       if (!await allowPresence(reader, 'presence_poll')) {
@@ -122,7 +117,10 @@ router.post(
   zodValidate({ body: z.object({ isTyping: z.boolean() }) }),
   async (req, res, next) => {
     try {
-      const reader = await requireConversationToken(req);
+      const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    );
       const conversationId = req.params.conversationId as string;
       assertConversationMatches(reader, conversationId);
       if (!await allowPresence(reader, 'presence')) {
@@ -152,7 +150,10 @@ router.post(
 
 router.post('/:conversationId/away', async (req, res, next) => {
   try {
-    const reader = await requireConversationToken(req);
+    const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    );
     const conversationId = req.params.conversationId as string;
     assertConversationMatches(reader, conversationId);
     if (!await allowPresence(reader, 'presence_away')) {

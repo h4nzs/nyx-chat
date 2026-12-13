@@ -3,15 +3,15 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [PQ v4 Fase 1.5 — AUDIT 2026-10-20] Regresi kelas bug "field crypto hilang
- * diam-diam di lapisan persistensi".
+ * [PQ v4 Fase 1.5 — AUDIT 2026-10-20] Regression guard for the class of bug
+ * where "crypto fields silently disappear in the persistence layer".
  *
- * `keychainDb` menyimpan state ratchet grup dengan mapper field-by-field. Dulu
- * `signingKeyV2`/`senderKeyId` tidak ada di daftar itu, sehingga kunci
- * verifikasi ML-DSA yang sudah terikat saat distribusi kunci hilang setiap
- * state dibaca ulang → pesan/metadata grup `sigV:2` gagal dengan
- * "Missing sender signing key v2". Test ini mengunci round-trip penuh untuk
- * state penerima DAN pengirim (termasuk arsip multi-era).
+ * `keychainDb` stores the group ratchet state with a field-by-field mapper.
+ * `signingKeyV2`/`senderKeyId` were once missing from that list, so the ML-DSA
+ * verification key bound at distribution time was lost on every state read →
+ * `sigV:2` group messages/metadata failed with "Missing sender signing key v2".
+ * These tests lock the full round-trip for the receiver AND sender state
+ * (including the multi-era archive), plus the v5 verified `senderUserId`.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -29,14 +29,15 @@ const { keyRows, keyStore } = vi.hoisted(() => {
   return { keyRows, keyStore };
 });
 
-// `keychainDb` menulis langsung ke KeyStore SQLite; tidak ada jalur Dexie lagi.
+// `keychainDb` writes straight to the SQLite KeyStore; there is no Dexie path.
 vi.mock('../storage/sqliteMessages', () => ({
   openSqliteKeyStore: async () => keyStore,
 }));
 
-// [audit D7] Penulisan at-rest fail-closed: tanpa masterSeed, `encryptValueAtRest`
-// MELEMPAR (dulu nilai disimpan plaintext). Test ini karena itu menyediakan seed
-// + stub crypto supaya mapper field diuji pada jalur yang sebenarnya dipakai.
+// [audit D7] At-rest writes are fail-closed: without a masterSeed
+// `encryptValueAtRest` THROWS (values used to be stored in plaintext). This test
+// therefore supplies a seed and a crypto stub so the field mapper is exercised
+// on the real path.
 vi.mock('@store/auth', () => ({
   useAuthStore: {
     getState: () => ({ getMasterSeedIfUnlocked: () => new Uint8Array(32).fill(3) }),
@@ -44,14 +45,14 @@ vi.mock('@store/auth', () => ({
 }));
 
 vi.mock('@lib/crypto-worker-proxy', () => ({
-  // Simetris: seal = balik byte, open = balik lagi → round-trip mudah diperiksa.
+  // Symmetric: seal reverses the bytes, open reverses them back → easy round-trip.
   worker_encrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
   worker_decrypt_session_key: async (bytes: Uint8Array) => bytes.slice().reverse(),
 }));
 
 vi.mock('@lib/sodiumInitializer', () => ({
   getSodium: async () => ({
-    // Lingkungan test tidak punya 'base64url'; bentuk URL-safe disusun manual.
+    // The test environment has no 'base64url'; the URL-safe form is built manually.
     to_base64: (bytes: Uint8Array) =>
       Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''),
     from_base64: (value: string) =>
@@ -84,6 +85,7 @@ const RECEIVER_STATE = {
   skippedKeys: { '1': 'mk-one', '2': 'mk-two' },
   signingKeyV2: 'ml-dsa-65-pub-b64',
   senderKeyId: 'sender-key-id-b64',
+  senderUserId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
 } as const;
 
 const SENDER_STATE = {
@@ -105,16 +107,17 @@ beforeEach(() => {
 });
 
 describe('GroupReceiverState persistence', () => {
-  it('round-trip mempertahankan signingKeyV2 dan senderKeyId', async () => {
+  it('round-trip keeps signingKeyV2, senderKeyId and the verified senderUserId', async () => {
     await saveGroupReceiverState(RECEIVER_STATE as never);
     const loaded = await getGroupReceiverState(CONV, SENDER, 'device-key');
 
     expect(loaded).not.toBeNull();
     expect(loaded!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2);
     expect(loaded!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId);
+    expect(loaded!.senderUserId).toBe(RECEIVER_STATE.senderUserId);
   });
 
-  it('round-trip mempertahankan seluruh field ratchet dan kunci verifikasi', async () => {
+  it('round-trip keeps every ratchet field and verification key', async () => {
     await saveGroupReceiverState(RECEIVER_STATE as never);
     const loaded = await getGroupReceiverState(CONV, SENDER, 'device-key');
 
@@ -122,6 +125,7 @@ describe('GroupReceiverState persistence', () => {
       id: RECEIVER_STATE.id,
       conversationId: CONV,
       senderId: SENDER,
+      senderUserId: RECEIVER_STATE.senderUserId,
       CK: RECEIVER_STATE.CK,
       N: RECEIVER_STATE.N,
       eraCK: RECEIVER_STATE.eraCK,
@@ -133,16 +137,17 @@ describe('GroupReceiverState persistence', () => {
     });
   });
 
-  it('listGroupReceiverStates juga membawa kunci v2 (jalur routing era)', async () => {
+  it('listGroupReceiverStates also carries the v2 keys (era routing path)', async () => {
     await saveGroupReceiverState(RECEIVER_STATE as never);
     const all = await listGroupReceiverStates(CONV);
 
     expect(all).toHaveLength(1);
     expect(all[0]!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2);
     expect(all[0]!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId);
+    expect(all[0]!.senderUserId).toBe(RECEIVER_STATE.senderUserId);
   });
 
-  it('nilai yang tersimpan benar-benar ter-seal (bukan plaintext) — [audit D7]', async () => {
+  it('stored values are really sealed (not plaintext) — [audit D7]', async () => {
     await saveGroupReceiverState(RECEIVER_STATE as never);
     const row = JSON.parse(new TextDecoder().decode(keyRows.get(`gr:${RECEIVER_STATE.id}`)!)) as Row;
     const state = row.state as Record<string, unknown>;
@@ -150,9 +155,12 @@ describe('GroupReceiverState persistence', () => {
     expect(String(state.CK).startsWith('ENC1:')).toBe(true);
     expect(String(state.CK)).not.toContain(RECEIVER_STATE.CK);
     expect(String(state.metadataKey).startsWith('ENC1:')).toBe(true);
+    // The real account id is identity-shaped, so it is sealed too.
+    expect(String(state.senderUserId).startsWith('ENC1:')).toBe(true);
+    expect(String(state.senderUserId)).not.toContain(RECEIVER_STATE.senderUserId);
   });
 
-  it('archiveGroupReceiverState tidak membuang kunci v2', async () => {
+  it('archiveGroupReceiverState keeps the v2 keys and the verified account', async () => {
     await saveGroupReceiverState(RECEIVER_STATE as never);
     const active = await getGroupReceiverState(CONV, SENDER, 'device-key');
     await archiveGroupReceiverState(active!);
@@ -162,11 +170,12 @@ describe('GroupReceiverState persistence', () => {
     expect(archived).toBeDefined();
     expect(archived!.signingKeyV2).toBe(RECEIVER_STATE.signingKeyV2);
     expect(archived!.senderKeyId).toBe(RECEIVER_STATE.senderKeyId);
+    expect(archived!.senderUserId).toBe(RECEIVER_STATE.senderUserId);
   });
 });
 
 describe('GroupSenderState persistence', () => {
-  it('round-trip mempertahankan signingKeyV2', async () => {
+  it('round-trip keeps signingKeyV2', async () => {
     await saveGroupSenderState(SENDER_STATE as never);
     const loaded = await getGroupSenderState(CONV);
 
@@ -174,7 +183,7 @@ describe('GroupSenderState persistence', () => {
     expect(loaded!.signingKeyV2).toBe(SENDER_STATE.signingKeyV2);
   });
 
-  it('round-trip mempertahankan seluruh field ratchet pengirim', async () => {
+  it('round-trip keeps every sender ratchet field', async () => {
     await saveGroupSenderState(SENDER_STATE as never);
     const loaded = await getGroupSenderState(CONV);
 

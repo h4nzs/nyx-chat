@@ -268,10 +268,11 @@ test('handleKeySync: meneruskan session:request_key ke target lewat emitEventToU
 // handler berhenti sebelum menyentuh DB/relay; presence/typing now use their
 // own token-keyed bucket in routes/presence.ts and never enter this path.
 
-test('wiring: push grup memakai satu lookup batch, bukan per penerima', () => {
+test('wiring: message push uses one batch lookup, not one per recipient', () => {
   const source = readSrc('../src/routes/messages.ts');
-  assert.match(source, /sendPushNotifications\(targetRecipients/, 'route token memanggil jalur batch');
-  assert.doesNotMatch(source, /sendPushNotification\(targetId/, 'tidak ada lookup per anggota');
+  // [Fix B2] The list is filtered for first contact, then sent in one batch.
+  assert.match(source, /sendPushNotifications\(pushRecipients/, 'the token route calls the batch helper');
+  assert.doesNotMatch(source, /sendPushNotification\(targetId/, 'no per-member lookup');
 });
 
 test('broadcastToUsers: satu publish nyx:downstream dengan user_ids unik', async () => {

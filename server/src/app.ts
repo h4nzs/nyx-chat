@@ -23,6 +23,7 @@ import { authCookieOptions } from "./utils/sessionUtils.js";
 import { CONVERSATION_TOKEN_HEADERS, isConversationTokenHttpRequest } from "./utils/conversationAuth.js";
 
 import authRouter from "./routes/auth.js";
+import webauthnRouter from "./routes/webauthn.js";
 // [docs/40] Device link-history archive — mounted BEFORE `/api/auth` so
 // `/api/auth/link/history/*` does not fall into the generic auth router.
 import linkHistoryRouter from "./routes/linkHistory.js";
@@ -524,6 +525,7 @@ if (env.linkHistoryEnabled) {
   app.use("/api/auth/link/history", linkHistoryRouter);
 }
 app.use("/api/auth", authRouter);
+app.use("/api/auth", webauthnRouter);
 app.use("/api/users", usersRouter);
 app.use("/api/conversations", conversationsRouter);
 app.use("/api/messages", messagesRouter);

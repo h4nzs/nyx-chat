@@ -102,6 +102,13 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
         return { count: 4 };
       },
     },
+    // [docs/44 §44.23 N4] Message-request rows are owned by the recipient.
+    messageRequest: {
+      deleteMany: async ({ where }) => {
+        calls.push({ model: 'messageRequest', where });
+        return { count: 5 };
+      },
+    },
   };
 
   await purgeSealedUserRows(fake, 'u-han');
@@ -129,6 +136,11 @@ test('D2/D8/D9: purgeSealedUserRows membersihkan keanggotaan, Story & BlockedUse
     calls[3],
     { model: 'report', where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] } },
     'laporan (pelapor ATAU terlapor) ikut dihapus'
+  );
+  assert.deepEqual(
+    calls[4],
+    { model: 'messageRequest', where: { userId: { in: candidates } } },
+    'message-request rows owned by the deleted account go too'
   );
 });
 

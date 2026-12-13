@@ -51,7 +51,7 @@ sequenceDiagram
 
 - Each sender maintains its own chain `{CK, N, initialCK, chainId, metadataKey}` per conversation (`groupSenderStates`); each recipient maintains **one receiver state per `(conversation, senderDeviceKey)`** carrying `{CK, N, eraCK, chainId, metadataKey, skippedKeys, signingKeyV2, senderKeyId}` (`groupReceiverStates`) — all encrypted at rest with the `ENC1:` envelope.
 - **[T2 — implemented]** Distribution runs through the single `sendGroupSenderKeyDistribution` path → `group:fulfilled_key` → `session:new_key` → `storeReceivedSessionKey` (realtime **and** persisted as a SYSTEM `GROUP_KEY` row, 7-day TTL, for offline catch-up). The old pairwise-DR control-message transport and `messages:distribute_keys` are removed.
-- **[V2 — 2026-10-02]** The distribution envelope is a libsignal `SenderKeyDistributionMessage` v2: `[0x02][chainId(8)][u32 iter][CK(32)][metadataKey(32)]` (77 bytes), sealed per device (`pq_box_seal_v2`, X-Wing). Current senders emit **v4** (2037 bytes, `+ senderKeyId(8) + signingKeyV2(1952)`) when they hold a PQ v2 signing key; v2 remains for peers without one — see `docs/04` §4.6. See §16.7.2.
+- **[V5 — 2026-12-13] Distribution envelope v5** (`docs/04` §4.6): `[0x05][u8 uidLen][senderUserId][chainId(8)][u32 iter][CK(32)][metadataKey(32)][senderKeyId(8)][signingKeyV2(1952)][signature(3309)]`, sealed per device (`pq_box_seal_v2`, X-Wing). Sealing proves nothing about the author, so the sender signs the conversation-bound digest with ML-DSA-65 and the recipient anchors the claimed account to the sealing device via that account's prekey bundle before binding a receiver state (`senderUserId`); the pseudonym map is cross-checked once metadata is decrypted. Unsigned v2/v3/v4 envelopes are rejected — there is no downgrade path. See §16.7.2.
 - **[T1 — implemented]** Group senders sign/route with a per-group pseudonym (metadata v2); receiver states key off the sender **device identity key** (stable across pseudonym rotations).
 - **Rotation invariants (fixed 2026-10):** `fulfillGroupKeyRequest` always seals the chain key at its **initial state `(initialCK, N=0)`** (`GroupSenderState.initialCK` is persisted at rest) so late joiners decrypt metadata again; metadata mutations redistribute the **same** era via `redistributeCurrentGroupKey` instead of minting a second era per change (the old double-era bug left new members in `waiting_for_key` forever). A fresh era is only created when the sender state is empty.
 - **Rotation** (`rotateGroupKey`, admin-only active path): replaces **only the local sender state** (era sources of other senders and their archives are preserved — multi-era, see §16.7.1), re-encrypts metadata v2/v3 with a fresh pseudonym map (generation+1), `PUT /details` **and emits `metadata:updated`** so every member receives the new blob + roster in real time (2026-10-05 — previously only the PUT happened and other members kept the old roster until reload). Delivery-token maps are inherited, never rotated.
@@ -179,16 +179,17 @@ planned changes, all implemented:
    log 17:06). The `groupSkippedKeys` table survives only as a strictly-keyed
    mirror for v1 data still in prod.
 4. **One distribution path: `sendGroupSenderKeyDistribution`.**
-   `SenderKeyDistributionMessage v2` =
-   `[0x02][chainId(8)][u32 iter=0][CK(32)][metadataKey(32)]`, `pq_box_seal_v2`
-   per device (v4/2037 B when the sender has `signingV2`) — used by create (`ensureGroupSession`), rotate
+   Envelope v5 =
+   `[0x05][u8 uidLen][senderUserId][chainId(8)][u32 iter][CK(32)][metadataKey(32)]`
+   `[senderKeyId(8)][signingKeyV2(1952)][signature(3309)]`, `pq_box_seal_v2`
+   per device — used by create (`ensureGroupSession`), rotate
    (`redistributeCurrentGroupKey`), fulfill (`fulfillGroupKeyRequest`) and the
    SYSTEM_KEY_REQUEST reply (which now just calls fulfill). The duplicated
    manual seal loops are deleted.
-5. **Version byte + v1 readers.** Envelope v2 starts with `0x02`; the 36-byte
-   (`[u32 iter][CK]`) and 32-byte legacy envelopes and v1 wrappers are still
-   parsed (prod has real data). Bounded migration heal: a legacy record that
-   advanced past a needed position re-derives once from `(eraCK, 0)`.
+5. **Version byte + legacy readers deleted.** Envelope v5 starts with `0x05`;
+   unsigned v2/v3/v4, the 36-byte (`[u32 iter][CK]`) and 32-byte legacy
+   envelopes, and v1 wrappers are rejected with a visible warning (the 2026-10
+   legacy purge removed the readers and the prod reset removed the data).
 
 Also: `group:request_key` is routed server-side by **`targetDeviceKey`**
 (`Device.pqPublicKey` → userId) when `targetSenderId` is an unresolvable

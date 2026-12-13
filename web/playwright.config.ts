@@ -8,6 +8,10 @@ const e2eServerEnv: Record<string, string> = {
   // selfhost (`PIR_ENABLED=1`) membuat server gagal boot karena PIR_SERVERS
   // kosong, padahal client sudah dipaksa mati di blok web di bawah.
   PIR_ENABLED: '0',
+  // Limiters are off only on this explicit opt-out (rateLimiter.ts); they no
+  // longer follow NODE_ENV, because a deploy that copies `.env.example` runs as
+  // `development` and would lose every brute-force limit.
+  SKIP_RATE_LIMIT: '1',
   ...(process.env.NYX_E2E_DATABASE_URL
     ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL }
     : {}),

@@ -383,6 +383,10 @@ services:
       - .sim/env
     environment:
       NODE_ENV: development
+      # Dev/E2E opt-out only. Limiters no longer follow NODE_ENV: a deploy that
+      # copies `.env.example` runs as `development` and would lose every
+      # brute-force limit (`middleware/rateLimiter.ts`).
+      SKIP_RATE_LIMIT: "1"
       HOST: 0.0.0.0
       PORT: "4000"
       # [docs/10 §10.10.0] Stack ini menguji cutover target: gateway socket.io

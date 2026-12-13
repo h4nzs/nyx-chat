@@ -69,6 +69,12 @@
     "copy_id": "Copy Message ID"
   },
   "banners": {
+    "message_request": "Message request",
+    "message_request_desc": "Accept to read this chat. Until then, its messages stay hidden.",
+    "message_request_accept": "Accept",
+    "message_request_decline": "Decline",
+    "message_request_declined": "You declined this chat request. New messages stay hidden.",
+    "message_request_failed": "Could not update the message request.",
     "key_rotation": "Security Alert: Key Rotation Required",
     "key_rotation_desc": "Encryption keys desynchronized. Transmit message to re-establish secure handshake.",
     "encryption_recommendation": "Encryption Protocol Recommendation",
@@ -86,6 +92,7 @@
     "kt_unavailable_desc": "The public log could not be checked right now, so this contact's key is trusted on first use only. Verify the safety number through another channel if you need proof."
   },
   "status": {
+    "message_held": "Waiting for the recipient to accept this chat.",
     "signal_lost": "Signal Lost",
     "connecting": "Connecting...",
     "updating": "Updating..."

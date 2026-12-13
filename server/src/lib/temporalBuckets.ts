@@ -84,6 +84,12 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
     { field: 'createdAt', ...ACTIVITY },
     { field: 'updatedAt', ...TOUCHED },
   ],
+  // [docs/44 §44.23 N4] Request time is contact activity: a coarse bucket is
+  // enough to order requests and never records when a stranger wrote.
+  MessageRequest: [
+    { field: 'createdAt', ...ACTIVITY },
+    { field: 'updatedAt', ...TOUCHED },
+  ],
   GroupState: [
     // [docs/44 J1] Group TTL and rotation are group activity, not individual
     // behaviour; the same 15-minute bucket keeps them comparable to messages.

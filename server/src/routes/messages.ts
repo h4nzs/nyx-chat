@@ -1,15 +1,13 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-import { Router, type Request } from 'express'
+import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
 // [docs/44 §44.16] Token auth: no account is resolved on send/fetch/receipts.
 import {
   assertConversationMatches,
-  authenticateConversationRequest,
-  bodyDigestOf,
-  type ConversationAuthContext,
+  authenticateConversationHttpRequest,
   type ConversationTokenDb,
 } from '../utils/conversationAuth.js'
 import { emitEventToUser, sendJsonToUser } from '../network/redisBridge.js';
@@ -67,27 +65,28 @@ import {
   receiptExpiry,
 } from '../utils/receiptBatches.js'
 // [AUDIT message authz] Per-account bucket for the REST path (realtime parity).
-import { consumeRestChatRateLimit, REST_RECEIPT_RATE_LIMIT } from '../utils/chatRateLimit.js'
+import {
+  checkRestChatRateLimit,
+  consumeRestChatRateLimit,
+  REST_RECEIPT_RATE_LIMIT,
+} from '../utils/chatRateLimit.js'
+// [Fix B] Blocked contacts: the sender's own block list is unknown to the token
+// row, so the account is resolved only for the checks that need it.
+import {
+  blockedPairExists,
+  resolveMembershipAccount,
+  type BlockedUserDb,
+  type MembershipAccountLookup,
+} from '../utils/blocking.js'
+// [docs/44 §44.23 N4] Accept-before-deliver for a 1:1 first contact.
+import { messageRequestState, type MessageRequestDb } from '../utils/messageRequests.js'
+// [docs/44 §44.23 N1/N4] Block and request state in one pass over the targets.
+import { filterDeliveryRecipients, type DeliveryFilterDb } from '../utils/deliveryRecipients.js'
 import { incCounter, VIEW_ONCE_FINALIZE } from '../utils/metrics.js'
 import { redisClient } from '../lib/redis.js'
 import { sendPushNotifications } from '../utils/sendPushNotification.js'
 
 const router: Router = Router()
-
-/**
- * Authenticate one conversation request by the token it carries. The proof
- * binds method, path, body and time; the server never reads `req.user` here.
- */
-async function requireConversationToken (req: Request): Promise<ConversationAuthContext> {
-  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody
-  const path = req.baseUrl + (req.path === '/' ? '' : req.path)
-  return authenticateConversationRequest(prisma as unknown as ConversationTokenDb, {
-    headers: req.headers as Record<string, unknown>,
-    method: req.method,
-    path,
-    bodyDigest: bodyDigestOf(rawBody),
-  })
-}
 
 
 // ==========================================
@@ -113,8 +112,30 @@ router.get('/:conversationId', async (req, res, next) => {
     const { conversationId } = req.params
     // [docs/44 H] The token is the whole authorization: a valid membership row
     // for THIS conversation. No JWT, no account lookup, no canReadConversation.
-    const reader = await requireConversationToken(req)
+    const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    )
     assertConversationMatches(reader, conversationId)
+
+    // [docs/44 §44.23 N4] Until the recipient accepts, history returns nothing
+    // but the state: a held message must not be readable through this route.
+    // The account is resolved only for this check (the token stays the whole
+    // authorization); a group or the creator has no row and is never gated.
+    const readerUserId = await resolveMembershipAccount(
+      prisma as unknown as MembershipAccountLookup,
+      reader.membershipId,
+    ).catch(() => null)
+    const requestState = readerUserId
+      ? await messageRequestState(
+          prisma as unknown as MessageRequestDb,
+          conversationId,
+          readerUserId,
+        )
+      : null
+    if (requestState === 'PENDING' || requestState === 'DECLINED') {
+      return res.json({ items: [], hasMore: false, nextCursor: null, messageRequest: requestState })
+    }
 
     // [audit] History has the same per-membership bucket as the other REST
     // chat reads: reading the whole retention window is a download, and one
@@ -359,14 +380,37 @@ router.post('/', zodValidate({
     // [docs/44 H] Token-only submit: the request proves membership, never an
     // account. The body carries the conversation, so the route checks it against
     // the token after the signature has already covered the exact body bytes.
-    const reader = await requireConversationToken(req)
+    const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    )
     const { conversationId, content, sessionId, tempId, expiresIn, isViewOnce, deleteSecret, repliedToId, senderPseudonym, pushPayloads } = req.body
     assertConversationMatches(reader, conversationId)
 
     // [docs/44 §44.16.2 rule 5] Rate-limit bucket is tokenHash + epoch, not an
     // account. A rotated token starts a fresh bucket; a kicked token has none.
-    if (!await consumeRestChatRateLimit(redisClient, `${reader.tokenHash}:${reader.tokenEpoch}`)) {
+    const rateVerdict = await checkRestChatRateLimit(redisClient, `${reader.tokenHash}:${reader.tokenEpoch}`)
+    if (rateVerdict === 'limited') {
       return res.status(429).json({ error: 'CHAT_RATE_LIMIT' })
+    }
+    // [Fix B1/B3] The account behind the token row, resolved once and reused by
+    // the block drop and the fail-closed limiter. Null when the row carries no
+    // usable identity, which never grants an unverified account a pass.
+    const senderUserId = await resolveMembershipAccount(
+      prisma as unknown as MembershipAccountLookup,
+      reader.membershipId,
+    ).catch(() => null)
+    if (rateVerdict === 'unavailable') {
+      // [Fix B3] Redis down is not a licence to flood: verified accounts keep the
+      // historical availability-first behaviour, unverified ones fail closed.
+      const verified = senderUserId
+        ? await prisma.user.findUnique({ where: { id: senderUserId }, select: { isVerified: true } })
+          .then((account) => account?.isVerified === true)
+          .catch(() => false)
+        : false
+      if (!verified) {
+        return res.status(503).set('Retry-After', '5').json({ error: 'CHAT_RATE_LIMIT_UNAVAILABLE' })
+      }
     }
 
     // [C9] Reserve slot dedupe before touching the DB. Redis failure = fail-open
@@ -438,11 +482,38 @@ router.post('/', zodValidate({
       throw new ApiError(404, 'Conversation not found')
     }
 
+    // [docs/44 §44.23 N4] A recipient cannot write in a chat it has not
+    // accepted. The creator has no row, so a normal 1:1 send is unaffected.
+    // The per-token bucket above already counted this request: holding adds no
+    // second limit.
+    if (conversation.groupState == null && senderUserId) {
+      const senderRequestState = await messageRequestState(
+        prisma as unknown as MessageRequestDb,
+        conversationId,
+        senderUserId,
+      )
+      if (senderRequestState === 'PENDING' || senderRequestState === 'DECLINED') {
+        return res.status(403).json({ error: 'MESSAGE_REQUEST_REQUIRED' })
+      }
+    }
+
     // [docs/44 H] A token holder has no account to derive a guest cap from. The
     // schema caps `targetRecipients` at MAX_RECIPIENTS and the target filter
     // below proves every recipient, so a sender cannot fan out past the roster.
     const requestedRecipients = req.body.targetRecipients as string[] | undefined
     const targetDeliveryTokens = req.body.targetDeliveryTokens as Record<string, string> | undefined
+
+    // [Fix B1] A 1:1 conversation is one shared timeline: the row cannot be
+    // withheld from one side, so a block must refuse the send instead of
+    // storing it. History would otherwise hand the message to the blocker on
+    // the next sync, which is the delivery the block is meant to stop. Groups
+    // keep the row (one timeline, many readers) and drop relay and push below.
+    if (conversation.groupState == null && senderUserId && Array.isArray(requestedRecipients)) {
+      if (await blockedPairExists(prisma as unknown as BlockedUserDb, senderUserId, requestedRecipients)) {
+        // One generic code: telling a sender it was blocked is a privacy leak.
+        return res.status(403).json({ error: 'SEND_REJECTED' })
+      }
+    }
 
     // [AUDIT hot path] One roster query for all requested recipients. The token
     // already proved the sender's own membership, so it is not in this lookup.
@@ -512,6 +583,35 @@ router.post('/', zodValidate({
         )
       : undefined
 
+    // [Fix B1] In a group, the row belongs to the shared timeline, so the block
+    // withholds relay, push and view-once recipients. Both directions count — a
+    // blocker must not receive from a blocked sender, and the sender's own block
+    // list must not be bypassed by naming the blocked account directly. When the
+    // token row carries no usable account there is nothing to compare, so the
+    // list is left unchanged.
+    // [docs/44 §44.23] A blocked pair and a pending/declined request are both
+    // delivery filters. One pass seals each target once; the request lookup is
+    // skipped for a group because creation writes no request row there.
+    const deliverableRecipients = targetRecipients && senderUserId
+      ? await filterDeliveryRecipients(
+          prisma as unknown as DeliveryFilterDb,
+          {
+            conversationId,
+            senderUserId,
+            targetUserIds: targetRecipients,
+            checkPendingRequests: conversation.groupState == null,
+          },
+        )
+      : targetRecipients
+    // [docs/44 §44.23 N4] Tell the sender when this send reached nobody new,
+    // so the client can say the message waits for acceptance instead of
+    // showing a normal "sent" state.
+    // Only a 1:1 has the accept-before-deliver flow; a group drop would be a
+    // block or a stale member, and "waiting for accept" would be wrong there.
+    const heldForRecipients = conversation.groupState == null &&
+      Array.isArray(targetRecipients) && targetRecipients.length > 0 &&
+      (!Array.isArray(deliverableRecipients) || deliverableRecipients.length < targetRecipients.length)
+
     // STORE IN THE MAILBOX TEMPORARILY
     // [docs/28 Tier 2 — B1] seq atomik per-conversation (urutan tak lagi dari
     // createdAt). Ambil seq + create dalam satu transaksi.
@@ -566,13 +666,13 @@ router.post('/', zodValidate({
           }
     }
 
-    res.status(201).json(safeMessage)
+    res.status(201).json({ ...safeMessage, held: heldForRecipients })
 
     // [docs/44 C] Record the relay targets of a view-once message as per-
     // conversation HMAC tags in Redis, so the row can be deleted on the last
     // open. Non-fatal: the 201 is already sent; without the set the message
     // simply lives until `expiresAt`.
-    if (isViewOnce === true && Array.isArray(targetRecipients) && targetRecipients.length > 0) {
+    if (isViewOnce === true && Array.isArray(deliverableRecipients) && deliverableRecipients.length > 0) {
       await recordViewOnceRecipients(
         redisClient,
         prisma as unknown as ConversationParticipantDb,
@@ -580,19 +680,19 @@ router.post('/', zodValidate({
           conversationId,
           messageId: newMessageRaw.id,
           senderTag: reader.readerTag,
-          recipients: targetRecipients,
+          recipients: deliverableRecipients,
           expiresAt: finalExpiresAt,
         }
       ).catch((e: unknown) => console.warn('[ViewOnce] failed to record recipients:', e))
     }
 
     // EMIT & PUSH NOTIFICATION (Opaque Mailbox: explicit targetRecipients from client)
-    if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
+    if (Array.isArray(deliverableRecipients) && deliverableRecipients.length > 0) {
         // [docs/37 §37.4 P8] Group release jitter — after the response has reached
         // the sender, only the relay to recipients is delayed. Off by default.
         await applyGroupReleaseJitter(conversation.groupState != null)
         // PARALLEL: relay to every recipient at once (was sequential)
-        await Promise.all(targetRecipients.map(async (targetIdRaw) => {
+        await Promise.all(deliverableRecipients.map(async (targetIdRaw) => {
             const targetId = String(targetIdRaw);
             // [AUDIT P18-03] Write the read proof FIRST, then relay: the group
             // read gate uses the membership row, and a recipient client can
@@ -618,12 +718,29 @@ router.post('/', zodValidate({
     // 500-member group would hold this request open for seconds after the
     // message is already stored and relayed. Push is best-effort everywhere
     // else; a lost push is recovered by the client's next sync.
-    if (Array.isArray(targetRecipients) && targetRecipients.length > 0) {
-      void sendPushNotifications(targetRecipients, {
-        type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
-        conversationId,
-        data: { pushPayloadMap: pushPayloads },
-      }).catch((e: unknown) => {
+    if (Array.isArray(deliverableRecipients) && deliverableRecipients.length > 0) {
+      void (async () => {
+        // [Fix B2] First contact must not ring a stranger's phone. The server
+        // never records who sent what in a 1:1 conversation (`Message.senderId`
+        // is null there by design), so "the recipient already engaged" is the
+        // only signal available without a new table: a membership row it
+        // enrolled itself (`verifiedByTarget`, set when it first opens the chat).
+        // Groups keep pushing to every proven recipient.
+        const pushRecipients = conversation.groupState == null
+          ? await filterConversationMembers(
+              prisma as unknown as ConversationMembershipLookup,
+              conversationId,
+              deliverableRecipients,
+              { verifiedOnly: true },
+            )
+          : deliverableRecipients
+        if (pushRecipients.length === 0) return
+        await sendPushNotifications(pushRecipients, {
+          type: pushPayloads ? 'ENCRYPTED_MESSAGE' : 'GENERIC_MESSAGE',
+          conversationId,
+          data: { pushPayloadMap: pushPayloads },
+        })
+      })().catch((e: unknown) => {
         console.error('[OpaqueMailbox] failed to send push notifications:', e)
       })
     }
@@ -653,7 +770,10 @@ router.post('/:conversationId/view-once-opened', zodValidate({
 }), async (req, res, next) => {
   try {
     const { conversationId } = req.params as { conversationId: string }
-    const reader = await requireConversationToken(req)
+    const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    )
     assertConversationMatches(reader, conversationId)
     const { messageId, targetRecipient } = req.body as { messageId: string; targetRecipient?: string }
 
@@ -825,7 +945,10 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
 router.post('/:conversationId/receipts', async (req, res, next) => {
   try {
     const { conversationId } = req.params
-    const reader = await requireConversationToken(req)
+    const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    )
     assertConversationMatches(reader, conversationId)
     const body = (req.body ?? {}) as { ciphertext?: unknown; targetRecipient?: unknown }
 
@@ -888,7 +1011,10 @@ router.post('/:conversationId/receipts', async (req, res, next) => {
 router.get('/:conversationId/receipts', async (req, res, next) => {
   try {
     const { conversationId } = req.params
-    const reader = await requireConversationToken(req)
+    const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    )
     assertConversationMatches(reader, conversationId)
 
     // Cursor = `seq`, a monotonic column. `createdAt` is bucketed (15 min) and
@@ -946,7 +1072,10 @@ router.post(
   async (req, res, next) => {
     try {
       const conversationId = req.params.conversationId as string
-      const reader = await requireConversationToken(req)
+      const reader = await authenticateConversationHttpRequest(
+      prisma as unknown as ConversationTokenDb,
+      req,
+    )
       assertConversationMatches(reader, conversationId)
       if (!await consumeRestChatRateLimit(
         redisClient,

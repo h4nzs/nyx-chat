@@ -141,23 +141,24 @@ export interface MembershipTokenEnrollDb {
     findFirst(args: {
       where: { conversationId: string; userId: { in: string[] } }
       select: {
-        id: true
-        tokenEpoch: true
+        id?: true
+        tokenEpoch?: true
+        tokenHash?: true
         conversation?: { select: { groupState: { select: { conversationId: true } } } }
       }
     }): Promise<{
       id: string
       tokenEpoch: number
+      tokenHash?: string
       conversation?: { groupState: { conversationId: string } | null } | null
     } | null>
     update(args: {
       where: { id: string }
-      data: { tokenHash: string; expiresAt: Date; verifiedByTarget: boolean }
+      data: { tokenHash?: string; expiresAt?: Date; verifiedByTarget?: boolean }
     }): Promise<unknown>
   }
 }
 
-/** Current epoch of the caller's membership; used by the client to sign. */
 export async function membershipTokenEpoch(
   prisma: MembershipTokenEnrollDb,
   input: { userId: string; conversationId: string },
@@ -173,19 +174,33 @@ export async function membershipTokenEpoch(
 export async function enrollMembershipToken(
   prisma: MembershipTokenEnrollDb,
   input: { userId: string; conversationId: string; token: string },
-): Promise<{ tokenEpoch: number; isGroup: boolean } | null> {
+): Promise<{ tokenEpoch: number; isGroup: boolean; verified: boolean } | null> {
   const candidates = await routingCandidates(input.userId)
   const existing = await prisma.userHiddenConversation.findFirst({
     where: { conversationId: input.conversationId, userId: { in: candidates } },
-    select: { id: true, tokenEpoch: true, conversation: { select: { groupState: { select: { conversationId: true } } } } },
+    select: { id: true, tokenEpoch: true, tokenHash: true, conversation: { select: { groupState: { select: { conversationId: true } } } } },
   })
   if (!existing?.id) return null
   const isGroup = existing.conversation?.groupState != null
 
   // A group token is creator-issued inside the encrypted metadata. Replacing
   // the row hash with a self-minted token would make the member's own metadata
-  // token stop resolving, so the route must reject it (the caller returns 409).
-  if (isGroup) return { tokenEpoch: existing.tokenEpoch, isGroup: true }
+  // token stop resolving, so it must be rejected (the caller returns 409).
+  //
+  // Enrolling the token the member was given IS the proof that the target, not
+  // the inviter, holds it: the route is account-authenticated, so the row now
+  // belongs to the account that presented the token (docs/44 §44.16.9). A
+  // token that does not match the row proves nothing and changes nothing.
+  if (isGroup) {
+    if (hashGroupToken(input.token) !== existing.tokenHash) {
+      return { tokenEpoch: existing.tokenEpoch, isGroup: true, verified: false }
+    }
+    await prisma.userHiddenConversation.update({
+      where: { id: existing.id },
+      data: { verifiedByTarget: true },
+    })
+    return { tokenEpoch: existing.tokenEpoch, isGroup: true, verified: true }
+  }
 
   await prisma.userHiddenConversation.update({
     where: { id: existing.id },
@@ -196,7 +211,7 @@ export async function enrollMembershipToken(
       verifiedByTarget: true,
     },
   })
-  return { tokenEpoch: existing.tokenEpoch, isGroup: false }
+  return { tokenEpoch: existing.tokenEpoch, isGroup: false, verified: true }
 }
 
 /**
@@ -539,6 +554,8 @@ export interface SealedOwnedRowsPrisma {
   blockedUser: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
   // [AUDIT reports] Reporter/reported are stored sealed (no FK).
   report: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
+  // [docs/44 §44.23 N4] Message-request rows are owned by the recipient.
+  messageRequest: { deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }> };
 }
 
 export async function purgeSealedUserRows(
@@ -559,6 +576,7 @@ export async function purgeSealedUserRows(
   await prisma.report.deleteMany({
     where: { OR: [{ reporterSealed: { in: candidates } }, { reportedSealed: { in: candidates } }] },
   })
+  await prisma.messageRequest.deleteMany({ where: { userId: { in: candidates } } })
 }
 
 /** Revocation (kick/leave): delete a user's membership row in a conversation. */

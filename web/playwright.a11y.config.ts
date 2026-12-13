@@ -31,7 +31,7 @@ export default defineConfig({
       // Sama seperti config utama: stack a11y tidak menjalankan sidecar PIR,
       // sedangkan `server/.env` selfhost bisa `PIR_ENABLED=1` tanpa
       // `PIR_SERVERS` (boot fatal). Paksa mati agar spec bisa start API.
-      env: { PIR_ENABLED: '0' },
+      env: { PIR_ENABLED: '0', SKIP_RATE_LIMIT: '1' },
     },
     {
       command: 'pnpm --filter nyx-web dev',

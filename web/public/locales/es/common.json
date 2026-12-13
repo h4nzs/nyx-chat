@@ -198,6 +198,7 @@
   "user_unbanned": "¡Usuario @{{username}} desbaneado!",
   "security_key_changed": "La clave de seguridad de {{name}} ha cambiado. Es posible que desee verificar su identidad.",
   "security_legacy_group_key": "Se ignoró una clave de grupo en formato antiguo. Recarga NYX para actualizar: pueden faltar mensajes de grupo hasta que todos se actualicen.",
+  "security_group_sender_mismatch": "Una clave de grupo reclamó la identidad de otro miembro y fue rechazada. Los mensajes de ese dispositivo siguen bloqueados hasta que envíe una clave válida.",
   "uploading_to_cloud": "Subiendo a la nube...",
   "avatar_uploaded": "¡Avatar subido! (Se requiere actualizar el perfil)",
   "user_blocked": "Usuario bloqueado",

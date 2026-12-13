@@ -9,6 +9,7 @@ import { useConversation } from "@hooks/useConversation";
 import { Spinner } from "./Spinner";
 import { useConversationStore, type Conversation, type Message } from "@store/conversation";
 import { useMessageStore } from '@store/message';
+import { authFetch } from '@lib/api';
 import { useMessageInputStore } from '@store/messageInput';
 import { scrollBehavior } from '@lib/motion';
 import { getMyPseudonym, resolvePseudonymToUserId } from '@utils/crypto';
@@ -25,6 +26,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import MessageInput from './MessageInput';
 import MessageSkeleton from './MessageSkeleton';
+import MessageRequestBanner from './MessageRequestBanner';
 import { useUserProfile } from '@hooks/useUserProfile';
 import { useDecryptedAvatar } from '@hooks/useDecryptedAvatar';
 import { useEdgeSwipe } from '@hooks/useEdgeSwipe';
@@ -337,6 +339,8 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
       removeMessages: s.removeMessages
   })));
   const isSelectionMode = selectedMessageIds.length > 0;
+  const messageRequest = useMessageStore(s => s.messageRequests[id]);
+  const resolveMessageRequest = useMessageStore(s => s.resolveMessageRequest);
   const loadMessageContext = useMessageStore(s => s.loadMessageContext);
   const openConversation = useConversationStore(state => state.openConversation);
   const showConfirm = useModalStore(s => s.showConfirm);
@@ -510,6 +514,17 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
     }, 3500);
   }, [id]);
 
+  const handleMessageRequest = async (decision: 'accept' | 'decline') => {
+    try {
+      await authFetch(`/api/conversations/${id}/message-request/${decision}`, { method: 'POST' });
+      resolveMessageRequest(id, decision === 'accept' ? 'ACCEPTED' : 'DECLINED');
+      if (decision === 'accept') void loadMessagesForConversation(id);
+    } catch (error) {
+      console.warn('[MessageRequest] decision failed:', error);
+      toast.error(t('banners.message_request_failed'));
+    }
+  };
+
   const handleSendMessage = (data: { content: string }) => {
     actions.sendMessage(data);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
@@ -625,7 +640,20 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
                   />
               )}
               
-              {messages.length === 0 && <NewConversationBanner />}
+              {messages.length === 0 && messageRequest !== 'PENDING' && messageRequest !== 'DECLINED' && (
+                <NewConversationBanner />
+              )}
+              {messageRequest === 'PENDING' && (
+                <MessageRequestBanner
+                  onAccept={() => { void handleMessageRequest('accept'); }}
+                  onDecline={() => { void handleMessageRequest('decline'); }}
+                />
+              )}
+              {messageRequest === 'DECLINED' && (
+                <div className="bg-bg-surface border-y border-text-secondary/20 px-4 py-3 text-text-secondary">
+                  <p className="font-mono text-xs uppercase tracking-wider">{t('banners.message_request_declined')}</p>
+                </div>
+              )}
 
               {/* Main Display Screen */}
               <div className="flex-1 min-h-0 relative z-0 shadow-neu-pressed dark:shadow-neu-pressed-dark mx-2 md:mx-4 my-2 rounded-2xl bg-bg-main overflow-hidden">
@@ -693,12 +721,14 @@ export default function ChatWindow({ id, onMenuClick }: { id: string, onMenuClic
               )}
               {ktUnavailable && !identityAlert && <KtUnavailableBanner />}
               
-              <MessageInput
-                onSend={handleSendMessage}
-                onTyping={handleTyping}
-                onVoiceSend={handleVoiceSend}
-                conversation={conversation}
-              />
+              {messageRequest !== 'PENDING' && messageRequest !== 'DECLINED' && (
+                <MessageInput
+                  onSend={handleSendMessage}
+                  onTyping={handleTyping}
+                  onVoiceSend={handleVoiceSend}
+                  conversation={conversation}
+                />
+              )}
 
               {/* ✅ SUSPENSE: Jaring pengaman saat Lightbox atau Info Grup dipanggil */}
               <Suspense fallback={null}>

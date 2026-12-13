@@ -32,7 +32,7 @@ test('REST POST /messages: token + recipient filter + per-token bucket', () => {
   assert.ok(sendStart > 0 && sendEnd > sendStart);
   const send = src.slice(sendStart, sendEnd);
 
-  const gate = send.indexOf('await requireConversationToken(req)');
+  const gate = send.indexOf('await authenticateConversationHttpRequest(');
   const insert = send.indexOf('prisma.$transaction(');
   assert.ok(gate > 0, 'the conversation token must be verified');
   assert.ok(insert > gate, 'the token must be verified BEFORE inserting the message');
@@ -46,8 +46,73 @@ test('REST POST /messages: token + recipient filter + per-token bucket', () => {
     'the sender must not enter the relay/view-once list',
   );
   assert.match(send, /senderTag: reader\.readerTag/, 'view-once uses the same sender tag');
-  assert.match(send, /consumeRestChatRateLimit\(redisClient, `\$\{reader\.tokenHash\}:\$\{reader\.tokenEpoch\}`\)/, 'bucket per tokenHash + epoch');
+  assert.match(send, /checkRestChatRateLimit\(redisClient, `\$\{reader\.tokenHash\}:\$\{reader\.tokenEpoch\}`\)/, 'bucket per tokenHash + epoch');
   assert.match(send, /targetRecipients: z\.array\(.+\.max\(500\)/, 'the schema caps one send');
+});
+
+test('[Fix B] block, first-contact push and the fail-closed limiter cover every send path', () => {
+  const src = read('../src/routes/messages.ts');
+  const sendStart = src.indexOf("router.post('/',");
+  const sendEnd = src.indexOf("router.delete('/:id'", sendStart);
+  const send = src.slice(sendStart, sendEnd);
+
+  // B1: a 1:1 send is refused, a group send drops blocked recipients. Both
+  // directions are covered by the helper, so the route must call it for the
+  // 1:1 refusal and for the group delivery list.
+  assert.match(send, /conversation\.groupState == null && senderUserId[\s\S]{0,200}blockedPairExists\(/, '1:1 blocked pair must refuse the send');
+  assert.match(send, /filterDeliveryRecipients\(/, 'one pass drops blocked and held recipients');
+  const deliverable = send.indexOf('const deliverableRecipients');
+  const relay = send.indexOf('deliverableRecipients.map(');
+  assert.ok(deliverable > 0 && relay > deliverable, 'relay must use the filtered list');
+
+  // B2: the first message from a stranger must not push. Only rows the target
+  // proved count, and groups keep pushing to every deliverable recipient.
+  assert.match(send, /filterConversationMembers\([\s\S]{0,300}verifiedOnly: true/, 'push is gated on a proven membership row');
+  assert.match(send, /pushRecipients\.length === 0\) return/, 'an empty push list must skip the call');
+
+  // B3: Redis down is not unlimited for an unverified account.
+  assert.match(send, /rateVerdict === 'unavailable'/, 'the route must see the unavailable verdict');
+  assert.match(send, /isVerified: true/, 'verified status decides whether a dead Redis may be tolerated');
+  assert.match(send, /CHAT_RATE_LIMIT_UNAVAILABLE/, 'unverified + Redis down answers a retryable error');
+
+  // Conversation creation refuses a blocked pair before spending quota.
+  const conversations = read('../src/routes/conversations.ts');
+  const blockCheck = conversations.indexOf('blockedPairExists(');
+  const quota = conversations.indexOf('let sandboxCount');
+  assert.ok(blockCheck > 0 && quota > blockCheck, 'the block check runs before the daily quota');
+  // A refused creation gives its units back, so only a passing creation counts.
+  assert.match(conversations, /if \(sandboxCount > 3\)[\s\S]{0,160}releaseDailyCounter\(redisClient, sandboxKey\)/, 'SANDBOX_LIMIT returns its unit');
+  assert.match(conversations, /pairCount > NEW_CHAT_PAIR_DAILY_LIMIT\)[\s\S]{0,300}releaseDailyCounter\(redisClient, pairKey\)/, 'NEW_CHAT_LIMIT returns the pair unit');
+  assert.match(conversations, /newChatPairKey\(/, 'every account is limited per pair');
+  assert.match(conversations, /NEW_CHAT_PAIR_DAILY_LIMIT/, 'the pair limit is a named constant');
+});
+
+test('[Fix B4] a 1:1 first contact is held until the recipient accepts', () => {
+  const src = read('../src/routes/messages.ts');
+  const historyStart = src.indexOf("router.get('/:conversationId'");
+  const historyEnd = src.indexOf('router.post(\'/\'', historyStart);
+  const history = src.slice(historyStart, historyEnd);
+  assert.match(history, /messageRequestState\(/, 'history reads the request state');
+  assert.match(history, /messageRequest: requestState/, 'history answers the state, not content');
+  assert.match(history, /items: \[\]/, 'a held request returns no rows');
+
+  const sendStart = src.indexOf("router.post('/',");
+  const sendEnd = src.indexOf("router.delete('/:id'", sendStart);
+  const send = src.slice(sendStart, sendEnd);
+  assert.match(send, /MESSAGE_REQUEST_REQUIRED/, 'a pending recipient cannot write');
+  assert.match(send, /checkPendingRequests: conversation\.groupState == null/, 'a group skips the request lookup');
+  assert.match(send, /held: heldForRecipients/, 'the sender learns the send was held');
+  // One limiter stays: the token bucket is read once, before the request gate.
+  assert.equal((send.match(/checkRestChatRateLimit\(/g) ?? []).length, 1, 'no second chat bucket');
+
+  const conversations = read('../src/routes/conversations.ts');
+  assert.match(conversations, /createMessageRequests\(/, 'creation writes the pending rows');
+  assert.match(conversations, /message-request\/\$\{decision\}/, 'accept and decline are one route pair');
+  assert.match(conversations, /decideMessageRequest\(/, 'accept and decline use one tested helper');
+  const requests = read('../src/utils/messageRequests.ts');
+  assert.match(requests, /data: \{ verifiedByTarget: true \}/, 'accept raises the push-gate proof');
+  const declineBranch = requests.slice(requests.indexOf("input.decision === 'accept'"));
+  assert.ok(declineBranch.indexOf('verifiedByTarget: true') < declineBranch.indexOf('return true'), 'only accept proves the row');
 });
 
 test('socket chat send is gone: only the REST token writes messages', () => {

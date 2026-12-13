@@ -240,6 +240,7 @@ model Conversation {
   messages  Message[]
   sessionKeys SessionKey[]
   hiddenBy  UserHiddenConversation[]
+  messageRequests MessageRequest[]
 
   // [docs/44 J1] Group-only state lives in its own row. A 1:1 conversation has
   // no row here, so "is this a group?" is a row existence check and a dump
@@ -357,6 +358,37 @@ model ReceiptBatch {
 
   @@index([conversationId, seq])
   @@index([expiresAt])
+}
+
+// [docs/44 §44.23 N4] Accept-before-deliver state for a 1:1 first contact.
+//
+// One row per (conversation, recipient). `userId` is the recipient's SEALED
+// routing identity (the same deterministic value `UserHiddenConversation.userId`
+// holds), so a dump carries no plaintext account id and the lookup uses the one
+// candidate value. A group never gets a row: membership there is the token, and
+// the request flow is a 1:1 concept.
+//
+// PENDING holds relay, push and history until the recipient accepts with its own
+// account session; ACCEPTED is permanent for that conversation; DECLINED keeps
+// the chat hidden with no further delivery. The sender never sees the state:
+// the send route answers one error code, not who refused.
+enum MessageRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+model MessageRequest {
+  id             String   @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  status         MessageRequestStatus @default(PENDING)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now())
+
+  @@unique([conversationId, userId])
+  @@index([conversationId])
 }
 
 // [docs/44 C] View-once recipient/open state is kept in Redis per message

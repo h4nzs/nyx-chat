@@ -10,6 +10,8 @@ const WEB_PORT = 5173;
 
 const serverEnv: Record<string, string> = {
   PIR_ENABLED: '0',
+  // Rate limiters skip only on this explicit flag (see `middleware/rateLimiter.ts`).
+  SKIP_RATE_LIMIT: '1',
   ...(process.env.NYX_E2E_DATABASE_URL
     ? { DATABASE_URL: process.env.NYX_E2E_DATABASE_URL }
     : {}),

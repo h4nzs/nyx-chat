@@ -11,6 +11,19 @@ import { hashCredentialToken } from '../utils/atRestSecrets.js'
 // `POST /api/groups/:id/epoch` so the semantics do not fork.
 import { groupTokenExpiry, hashGroupToken, newOpaqueToken, rotateGroupToken, type GroupTokenDb } from '../utils/groupTokens.js'
 import { consumeRestChatRateLimit } from '../utils/chatRateLimit.js'
+import { blockedPairExists, type BlockedUserDb } from '../utils/blocking.js'
+import {
+  createMessageRequests,
+  decideMessageRequest,
+  type MessageRequestDb,
+} from '../utils/messageRequests.js'
+import {
+  NEW_CHAT_PAIR_DAILY_LIMIT,
+  newChatDay,
+  newChatPairKey,
+  reserveDailyCounter,
+  releaseDailyCounter,
+} from '../utils/newChatQuota.js'
 import { extractHeader } from '../utils/adminCapability.js'
 import {
   authorizeMemberMutation, authorizeMemberRemoval, authorizeMemberLeave, authorizeDetailsWrite,
@@ -125,19 +138,51 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       return res.status(400).json({ error: 'Invalid adminSecretHash format' });
     }
 
-    const today = new Date().toISOString().split('T')[0];
-    // Atomic INCR+EXPIRE (Lua) — keeps the key from living forever if the process dies in between
-    const sandboxCount = Number(await redisClient.eval(`
-local current = redis.call('INCR', KEYS[1])
-if current == 1 then
-  redis.call('EXPIRE', KEYS[1], ARGV[1])
-end
-return current
-`, { keys: [`sandbox:newchat:${identityTag(creatorId)}:${today}`], arguments: ['86400'] }));
+    // [Fix B1] A block closes conversation creation in both directions, and it
+    // is checked BEFORE the daily quota counter so a blocked attempt never spends
+    // an unverified account's quota. The answer names no pair: the caller learns
+    // only that the contact is blocked.
+    if (await blockedPairExists(prisma as unknown as BlockedUserDb, creatorId, allUserIds)) {
+      // One generic answer: naming the block would tell the creator that the
+      // invited account blocked them.
+      return res.status(403).json({ error: 'CONTACT_UNAVAILABLE' });
+    }
 
+    const today = newChatDay();
+    // The verification flag decides whether the sandbox counter applies, so it is
+    // read before any counter moves.
     const creator = await prisma.user.findUnique({ where: { id: creatorId }, select: { isVerified: true } });
-    if (!creator?.isVerified && sandboxCount > 3) {
-      return res.status(403).json({ error: 'SANDBOX_LIMIT: Unverified users can only create 3 new chats per day.' });
+
+    // [docs/44 §44.23 N1] The daily quota below only covers unverified accounts,
+    // so a verified account could create unlimited 1:1 chats and flood one
+    // target's list with empty conversations plus request rows. Every account is
+    // limited per PAIR here; the key holds peppered tags on both sides.
+    //
+    // Counters are reserved here and given back on every rejection below and in
+    // the catch: a request that is refused must not spend the day's budget.
+    const sandboxKey = `sandbox:newchat:${identityTag(creatorId)}:${today}`;
+    const pairTarget = isGroup === true ? null : (userIds.length === 1 ? userIds[0] : null);
+    const pairKey = pairTarget ? newChatPairKey(creatorId, pairTarget, today) : null;
+
+    let sandboxCount = 0;
+    if (!creator?.isVerified) {
+      sandboxCount = await reserveDailyCounter(redisClient, sandboxKey);
+      if (sandboxCount > 3) {
+        await releaseDailyCounter(redisClient, sandboxKey);
+        return res.status(403).json({ error: 'SANDBOX_LIMIT: Unverified users can only create 3 new chats per day.' });
+      }
+    }
+
+    if (pairKey) {
+      const pairCount = await reserveDailyCounter(redisClient, pairKey);
+      if (pairCount > NEW_CHAT_PAIR_DAILY_LIMIT) {
+        await releaseDailyCounter(redisClient, pairKey);
+        // The sandbox unit was taken for this attempt too: give it back.
+        if (!creator?.isVerified && sandboxCount > 0) {
+          await releaseDailyCounter(redisClient, sandboxKey);
+        }
+        return res.status(429).json({ error: 'NEW_CHAT_LIMIT' });
+      }
     }
 
     // [docs/28 Tier 0 — D3] The group token is still created and sent to the
@@ -231,11 +276,25 @@ return current
             verifiedByTarget: uid === creatorId,
           })),
         )
+
+        // [docs/44 §44.23 N4] A new 1:1 chat starts as a message request for
+        // the invitee. Groups are never gated: their membership is the token.
+        if (isGroup !== true) {
+          await createMessageRequests(
+            tx as unknown as MessageRequestDb,
+            convo.id,
+            allUserIds.filter((uid) => uid !== creatorId),
+          )
+        }
         return convo;
       });
     } catch (dbError) {
+      // A failed creation must not spend either budget.
       if (!creator?.isVerified) {
-        try { await redisClient.decr(`sandbox:newchat:${identityTag(creatorId)}:${today}`); } catch (_e) { }
+        await releaseDailyCounter(redisClient, sandboxKey);
+      }
+      if (pairKey) {
+        await releaseDailyCounter(redisClient, pairKey);
       }
       throw dbError;
     }
@@ -288,7 +347,9 @@ router.post('/:id/membership-token', async (req, res, next) => {
       { userId: req.user.id, conversationId: req.params.id as string, token },
     )
     if (!enrolled) return res.status(404).json({ error: 'Conversation not found' })
-    if (enrolled.isGroup) {
+    // A group token is creator-issued: the member may prove it holds the token
+    // it was given, but never replace it with one of its own.
+    if (enrolled.isGroup && !enrolled.verified) {
       return res.status(409).json({ error: 'GROUP_TOKEN_MANAGED_BY_METADATA' })
     }
 
@@ -297,6 +358,39 @@ router.post('/:id/membership-token', async (req, res, next) => {
     next(error)
   }
 })
+
+// [docs/44 §44.23 N4] Accept or decline a 1:1 message request.
+//
+// Account session, not the conversation token: the decision belongs to the
+// account, and the token may not exist yet on the first open. The route never
+// reveals the requester; it only flips this account's row. Accept also marks the
+// membership row as proven, which is the same `verifiedByTarget` gate the push
+// path uses (docs/44 §44.16.9).
+for (const decision of ['accept', 'decline'] as const) {
+  router.post(`/:id/message-request/${decision}`, async (req, res, next) => {
+    try {
+      if (!req.user) throw new ApiError(401, 'Authentication required.')
+      const conversationId = req.params.id as string
+      // Accept raises `verifiedByTarget`; decline touches the request row only.
+      // Both are locked by `decideMessageRequest` (tested without a route harness).
+      const changed = await decideMessageRequest(
+        prisma as unknown as MessageRequestDb & {
+          userHiddenConversation: {
+            updateMany(args: {
+              where: { conversationId: string; userId: { in: string[] } }
+              data: { verifiedByTarget: boolean }
+            }): Promise<{ count: number }>
+          }
+        },
+        { conversationId, userId: req.user.id, decision },
+      )
+      if (!changed) return res.status(404).json({ error: 'MESSAGE_REQUEST_NOT_FOUND' })
+      res.json({ status: decision === 'accept' ? 'ACCEPTED' : 'DECLINED' })
+    } catch (error) {
+      next(error)
+    }
+  })
+}
 
 // UPDATE group conversation details (Opaque)
 router.put('/:id/details', zodValidate({ body: updateConversationDetailsBodySchema }), async (req, res, next) => {

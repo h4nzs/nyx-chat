@@ -154,15 +154,24 @@ describe('ohttpClient', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('falls back only when the server has no OHTTP config, and remembers it', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('treats a missing server config as a failure, never as a direct-path fallback', async () => {
+    // Blocking one path must not send the same request outside the envelope.
     const fetchMock = vi.fn(async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
     vi.stubGlobal('fetch', fetchMock);
 
+    await expect(ohttpServerAvailable()).rejects.toThrow(/HTTP 404/);
+    // A retry probes again; a `false` must not stick for the whole session.
+    await expect(ohttpServerAvailable()).rejects.toThrow(/HTTP 404/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers false without probing only when the build turns OHTTP off', async () => {
+    vi.stubEnv('VITE_OHTTP_ENABLED', '0');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
     expect(await ohttpServerAvailable()).toBe(false);
-    expect(await ohttpServerAvailable()).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('keeps a broken OHTTP config fail-closed', async () => {

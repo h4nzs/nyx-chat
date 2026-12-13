@@ -98,7 +98,7 @@ Deletion of files therefore requires rewriting references, not just
 |---|---|---|
 | `web/src/lib/ktConfigPin.ts` | ABI-1 pin inference | only ABI 2 |
 | `packages/shared/src/ktValue.ts` | read path `ktValue-1` | just `nyx-kt-value-v2` |
-| `packages/shared/src/groupEnvelope.ts` | v2/v3 + `GROUP_ENVELOPE_V4` | v4 only |
+| `packages/shared/src/groupEnvelope.ts` | v2/v3 + `GROUP_ENVELOPE_V4` | v5 only (signed, account-bound) |
 | `web/src/utils/crypto.ts:1304` | v2 write path when `signingKeyV2` is absent | mandatory PQ; no non-PQ authors |
 | `web/src/lib/spqrWire.ts`, `spqrSession.ts` | header v1, gate `ackV`, kill switch | v2 header only |
 | `web/src/utils/crypto.ts:2499,2512,2954` | prefix CK pre-v2, group v2/v3 | delete |
@@ -107,7 +107,8 @@ Deletion of files therefore requires rewriting references, not just
 **Completed at code 2026-11-18:** all lines above have been implemented.
 `ktConfigPin.ts` only accepts ABI 2 (pin mismatch → `KtConfigPinMismatchError`,
 verdict `unverifiable`), `ktValue.ts` only `nyx-kt-value-v2`, `groupEnvelope.ts`
-v4 only (2037 bytes), group always signs ML-DSA-65 with `senderKeyId`
+v5 only with an ML-DSA-65 sender signature bound to the conversation and the
+sender account, group always signs ML-DSA-65 with `senderKeyId`
 and mandatory `chainId` (no non-PQ writers), ratchet only braid v2
 (`{v:2,b:[…]}` — no `ackV`, kill switch, negotiation, or DR v1 path in the path
 message; old header answered error), and the server no longer reads `KT_SERVER_URL`.

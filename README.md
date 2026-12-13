@@ -58,7 +58,7 @@ To resist "Harvest Now, Decrypt Later" attacks, NYX operates in a **Mandatory Po
 | Symmetric cipher | XChaCha20-Poly1305 (IETF); attachments via libsodium secretstream |
 | KEM | ML-KEM-768 (X-Wing) |
 | Hashing / KDF | BLAKE2b, Argon2id |
-| Signatures | Ed25519 |
+| Signatures | ML-DSA-65 (PQ); Ed25519 is not on any live path |
 | 1:1 ratchet | Double Ratchet (hybrid PQ) · SPQR ML-KEM Braid (v2) |
 | Groups | Sender-Key ratchet with PQ-sealed distribution |
 

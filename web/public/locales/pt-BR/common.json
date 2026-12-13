@@ -198,6 +198,7 @@
   "user_unbanned": "Usuário @{{username}} desbanido!",
   "security_key_changed": "A chave de segurança de {{name}} mudou. Você pode querer verificar a identidade deles.",
   "security_legacy_group_key": "Uma chave de grupo em formato antigo foi ignorada. Recarregue o NYX para atualizar — podem faltar mensagens de grupo até que todos atualizem.",
+  "security_group_sender_mismatch": "Uma chave de grupo reivindicou a identidade de outro membro e foi rejeitada. As mensagens desse dispositivo ficam bloqueadas até que ele envie uma chave válida.",
   "uploading_to_cloud": "Enviando para a nuvem...",
   "avatar_uploaded": "Avatar enviado! (Atualização de perfil necessária)",
   "user_blocked": "Usuário bloqueado",

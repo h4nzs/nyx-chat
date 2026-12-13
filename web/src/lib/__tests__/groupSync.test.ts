@@ -3,8 +3,8 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/37 §37.4 P3] Group sync: OHTTP POST when the server exposes a config,
- * direct path when it does not. What is locked here:
+ * [docs/37 §37.4 P3] Group sync: OHTTP POST whenever the build enables it, and
+ * no direct path at all when the probe fails. What is locked here:
  *   1. the Privacy Pass proof travels in the body and is dropped after success.
  *   2. OHTTP is used without token carriage (sync has no session).
  *   3. a failure inside the envelope is an error (fail-closed), never a retry

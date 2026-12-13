@@ -3,16 +3,18 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [AUDIT message authz] Bucket khusus jalur REST `POST /api/messages`.
+ * [AUDIT message authz] Dedicated bucket for the REST `POST /api/messages` path.
  *
- * Rute ini sebelumnya hanya dilindungi `generalLimiter` per IP (300/15 menit),
- * jauh lebih longgar daripada jalur realtime (120/menit per akun). Tanpa bucket
- * sendiri, satu akun bisa membanjiri insert + fan-out lewat REST dengan laju
- * yang tidak pernah diizinkan di WebTransport/WSS.
+ * This route used to be covered only by the per-IP `generalLimiter` (300/15 min),
+ * far looser than the realtime path (120/min per account). Without its own
+ * bucket one account could flood inserts + fan-out over REST at a rate that is
+ * never allowed over WebTransport/WSS.
  *
- * Kunci Redis memakai tag HMAC (bukan userId), mengikuti aturan privasi yang
- * sama dengan limiter lain. Redis mati → fail-open (ketersediaan lebih dulu),
- * paritas dengan `createCheckRateLimit` di jalur realtime.
+ * The Redis key uses an HMAC tag (not a userId), following the same privacy rule
+ * as every other limiter. A dead Redis reports `unavailable` rather than a
+ * verdict: the message route decides per account (verified accounts keep the
+ * availability-first behaviour, unverified ones fail closed) while receipt,
+ * presence and history callers keep the fail-open wrapper.
  */
 
 import type { RedisClientType } from 'redis'
@@ -27,6 +29,12 @@ export const REST_CHAT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const
  */
 export const REST_RECEIPT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const
 
+/**
+ * `limited` = over budget, `allowed` = counted and within budget,
+ * `unavailable` = Redis could not answer (no verdict was recorded).
+ */
+export type RestChatRateLimitVerdict = 'allowed' | 'limited' | 'unavailable'
+
 const RATE_LIMIT_LUA = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -35,13 +43,13 @@ end
 return current
 `
 
-export async function consumeRestChatRateLimit(
+export async function checkRestChatRateLimit(
   redis: RedisClientType,
   userId: string,
   limit: number = REST_CHAT_RATE_LIMIT.limit,
   windowSeconds: number = REST_CHAT_RATE_LIMIT.windowSeconds,
   scope: string = 'chat'
-): Promise<boolean> {
+): Promise<RestChatRateLimitVerdict> {
   const bucket = Math.floor(Date.now() / (windowSeconds * 1000))
   const key = `rl:chat-rest:${scope}:${identityTag(userId)}:${bucket}`
   try {
@@ -49,8 +57,24 @@ export async function consumeRestChatRateLimit(
       keys: [key],
       arguments: [String(windowSeconds)],
     }))
-    return count <= limit
+    return count <= limit ? 'allowed' : 'limited'
   } catch {
-    return true
+    return 'unavailable'
   }
+}
+
+/**
+ * Availability-first wrapper: only an explicit over-budget answer blocks.
+ * Used where a Redis outage must not take chat down (receipts, presence,
+ * history); the message send route uses `checkRestChatRateLimit` directly so it
+ * can fail closed for unverified accounts.
+ */
+export async function consumeRestChatRateLimit(
+  redis: RedisClientType,
+  userId: string,
+  limit: number = REST_CHAT_RATE_LIMIT.limit,
+  windowSeconds: number = REST_CHAT_RATE_LIMIT.windowSeconds,
+  scope: string = 'chat'
+): Promise<boolean> {
+  return (await checkRestChatRateLimit(redis, userId, limit, windowSeconds, scope)) !== 'limited'
 }

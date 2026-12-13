@@ -121,6 +121,8 @@ export default defineConfig({
       timeout: 180 * 1000,
       env: {
         PORT: String(API_PORT),
+        // Rate limiters skip only on this explicit flag (see `middleware/rateLimiter.ts`).
+        SKIP_RATE_LIMIT: '1',
         OHTTP_ENABLED: '1',
         OHTTP_TOKEN_MODE: 'off',
         OHTTP_RELAY_EXTERNAL: '0',

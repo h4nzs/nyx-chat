@@ -43,6 +43,10 @@ export interface GroupRatchetState {
   // id record kini device-keyed (`${conv}_${deviceKey}`) sehingga parts[1]
   // bukan lagi senderId; pembaca state mengambilnya dari sini.
   senderId?: string;
+  // [docs/43 §43.3.2] Account id verified from the v5 distribution envelope
+  // (signature + prekey bundle anchor). Message decryption compares the
+  // plaintext sender against this value.
+  senderUserId?: string;
   // Tanggal arsip (arsip era lama saja).
   archivedAt?: number;
 }

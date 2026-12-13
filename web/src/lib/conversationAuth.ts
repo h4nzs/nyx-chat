@@ -38,6 +38,8 @@ interface CredentialState {
 
 const memoryCache = new Map<string, CredentialState>();
 const pending = new Map<string, Promise<CredentialState>>();
+/** Groups whose membership row this session already proved to the server. */
+const enrolledGroups = new Set<string>();
 
 function stateKey(conversationId: string): string {
   return `${STATE_KEY_PREFIX}${conversationId}`;
@@ -143,6 +145,23 @@ async function enrollOwnToken(conversationId: string, token: string): Promise<nu
   return response.tokenEpoch;
 }
 
+/**
+ * [docs/44 §44.16.9] Tell the server that THIS account holds the group token it
+ * received in the encrypted metadata. Only an account-authenticated call can do
+ * that; the inviter also knows the token, so a bare token request proves
+ * nothing. Best-effort: a failure leaves the row an unverified delivery address
+ * and is retried on the next session, and it never blocks reading the chat.
+ */
+async function enrollGroupToken(conversationId: string, token: string): Promise<boolean> {
+  try {
+    await enrollOwnToken(conversationId, token);
+    return true;
+  } catch (error) {
+    console.warn('[ConversationAuth] group token enrollment failed:', error);
+    return false;
+  }
+}
+
 async function resolveCredential(conversationId: string): Promise<CredentialState> {
   const cached = memoryCache.get(conversationId);
   if (cached?.token) return cached;
@@ -158,6 +177,9 @@ async function resolveCredential(conversationId: string): Promise<CredentialStat
     // The group token belongs to the encrypted metadata, never to this store.
     const token = getMyDeliveryToken(conversationId);
     if (!token) throw new Error('CONVERSATION_TOKEN_UNAVAILABLE');
+    if (!enrolledGroups.has(conversationId) && await enrollGroupToken(conversationId, token)) {
+      enrolledGroups.add(conversationId);
+    }
     const epoch = epochHint ?? await fetchEpoch(conversationId);
     // The token belongs to encrypted metadata. Persist only the epoch; keeping
     // a second copy of the bearer secret here would also go stale on rotation.
@@ -366,6 +388,7 @@ export async function rememberConversationEpochs(
 export function resetConversationAuthForTests(): void {
   memoryCache.clear();
   pending.clear();
+  enrolledGroups.clear();
 }
 
 export const CONVERSATION_PROOF_WINDOW_SECONDS = PROOF_WINDOW_SECONDS;
