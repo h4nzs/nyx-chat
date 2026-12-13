@@ -1,18 +1,6 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-
-/**
- * [docs/43 §43.16.4 R3] Alasan ban tidak lagi teks bebas.
- *
- * Kolom `User.banReason` dulu `String?`, jadi kalimat yang diketik operator
- * (kadang berisi kutipan laporan atau data pribadi pelapor) tersimpan plaintext
- * dan ikut ke setiap dump DB. Sekarang kolomnya enum `BanReason`; input bebas
- * dari dashboard dipetakan di sini dan hanya kode yang tersimpan/dikirim.
- *
- * Pemetaan keyword sengaja longgar dan berakhir di `OTHER`: admin lama yang
- * mengirim kalimat tetap bisa mem-ban, hanya detail kalimatnya tidak disimpan.
- */
 import { BanReason } from '@prisma/client';
 
 const KEYWORDS: Array<[RegExp, BanReason]> = [
@@ -23,7 +11,6 @@ const KEYWORDS: Array<[RegExp, BanReason]> = [
     [/tos|terms|policy|guideline/i, BanReason.TOS_VIOLATION],
 ];
 
-/** Input admin (kode enum atau kalimat bebas) → kode enum yang disimpan. */
 export function toBanReason (input: unknown): BanReason {
     if (typeof input !== 'string') return BanReason.TOS_VIOLATION;
     const text = input.trim();

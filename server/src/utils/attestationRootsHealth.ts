@@ -2,48 +2,15 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.12 WS-H] Kesehatan bundle root attestation saat boot.
- *
- * Kenapa perlu: bundle root adalah daftar anchor yang bisa **basi tanpa satu
- * pun error**. Tiga bentuk pembusukan, semuanya diam:
- *
- *   1. `nextUpdate` FIDO MDS sudah lewat → daftar root yang dianggap sah
- *      mungkin tidak lagi lengkap, tetapi pendaftaran tetap 200 sampai ada
- *      perangkat baru yang root-nya belum ada (ditolak `root_not_trusted`);
- *   2. root kedaluwarsa masih di bundle → sertifikat itu tidak bisa
- *      memverifikasi tanda tangan baru, jadi anchor yang "ada" tetap gagal;
- *   3. bundle diganti manual tanpa metadata → tanggal `nextUpdate` dan pin
- *      rantai MDS tidak lagi menggambarkan isi berkas.
- *
- * Modul ini membaca keduanya (bundle PEM + `<bundle>.meta.json` yang ditulis
- * `scripts/attestation-roots.mjs refresh`), mengembalikan keadaan terstruktur,
- * dan menghasilkan peringatan. Ia **tidak melempar**: boot tidak boleh gagal
- * hanya karena berkas audit hilang — verifikasi rantai yang sebenarnya tetap
- * memakai `loadAttestationRootCerts()` dan sudah fail-closed di sana.
- *
- * Peringatan yang dihasilkan dipakai `index.ts` (console.warn) dan gauge
- * `nyx_attestation_roots_*` (alert `NyxAttestationRootExpired` /
- * `NyxAttestationRootBundleStale`). Logikanya murni supaya bisa diuji tanpa
- * menjalankan server.
- */
-
 import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 const DAY_MS = 86_400_000;
-/** Ambang "segera kedaluwarsa": cukup lebar untuk satu siklus deploy. */
 const EXPIRING_SOON_DAYS = 30;
 
 export interface AttestationRootsEnv {
   ABUSE_ATTESTATION_ROOTS_FILE?: string | undefined;
-  /**
-   * Jalur metadata, default `<ABUSE_ATTESTATION_ROOTS_FILE>.meta.json` — nama
-   * yang sama dengan keluaran `refresh --out <bundle>`. Dipisah supaya operator
-   * bisa menaruh bundle tanpa metadata (mis. hasil `bundle` manual) dan tetap
-   * mendapat peringatan yang jelas, bukan serialisasi tanggal karangan.
-   */
   ABUSE_ATTESTATION_ROOTS_META?: string | undefined;
 }
 
@@ -57,16 +24,12 @@ export interface AttestationRootsHealth {
   bundlePath: string;
   metadataPath: string;
   metadataPresent: boolean;
-  /** Jumlah root yang terbaca dari bundle (0 bila berkas kosong/tidak ada). */
   certs: number;
   expired: AttestationRootEntry[];
   expiringSoon: AttestationRootEntry[];
-  /** `nextUpdate` MDS apa adanya dari metadata (string ISO), bila ada. */
   nextUpdate: string | null;
-  /** Nilai yang sama sebagai detik epoch; `null` bila tidak ada/tidak valid. */
   nextUpdateEpochSeconds: number | null;
   bundleSha256: string | null;
-  /** `null` = metadata tidak mencatat sha (atau tidak ada metadata). */
   bundleMatchesMetadata: boolean | null;
   errors: string[];
 }
@@ -90,11 +53,6 @@ function toEntry(cert: X509Certificate): AttestationRootEntry {
   };
 }
 
-/**
- * Baca bundle + metadata. Mengembalikan `null` bila operator memang tidak
- * memakai berkas root (baik fingerprint `ABUSE_ATTESTATION_ROOTS` saja maupun
- * attestation mati) — dalam keadaan itu tidak ada yang perlu diperingatkan.
- */
 export function readAttestationRootsHealth(
   env: AttestationRootsEnv,
   now: Date = new Date()
@@ -187,11 +145,6 @@ export function readAttestationRootsHealth(
   return health;
 }
 
-/**
- * Peringatan boot, urut dari yang paling mendesak. Dikembalikan sebagai string
- * supaya isinya bisa diuji persis dan dipanggil dari `index.ts` tanpa efek
- * samping tambahan.
- */
 export function attestationRootsWarnings(
   health: AttestationRootsHealth,
   now: Date = new Date()
@@ -216,9 +169,6 @@ export function attestationRootsWarnings(
       `Metadata bundle root tidak ada (${health.metadataPath}): tanggal nextUpdate MDS TIDAK bisa diperiksa, jadi bundle bisa basi berbulan-bulan tanpa terlihat. Jalankan \`node scripts/attestation-roots.mjs refresh\`.`
     );
   } else if (health.nextUpdateEpochSeconds !== null) {
-    // `Math.round`, bukan `floor`: pesan ini dibaca manusia ("21 hari lalu"),
-    // dan `floor` pada selisih negatif membulatkan MENJAUH dari nol sehingga
-    // tanggal yang baru lewat beberapa detik dilaporkan "1 hari lalu".
     const days = Math.round((health.nextUpdateEpochSeconds * 1000 - now.getTime()) / DAY_MS);
     if (days < 0) {
       warnings.push(

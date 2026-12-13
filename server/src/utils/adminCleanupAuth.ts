@@ -2,35 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [R6 2026-10-15] Kebijakan otorisasi `POST /api/admin/cleanup` — dipisah jadi
- * fungsi MURNI supaya bisa diuji perilakunya tanpa Express/DB/Redis.
- *
- * Kenapa perlu dikeraskan: sejak endpoint ini benar-benar menjalankan
- * `runCleanup` (dulu stub yang hanya menjawab "Cleanup triggered"), ia menjadi
- * **operasi destruktif** — termasuk menghancurkan akun dorman (dead-man's
- * switch). Sebelumnya satu rahasia statis (`x-admin-key` = `CHAT_SECRET`, yang
- * juga dipakai fitur lain) adalah satu-satunya gerbang, tanpa rate limit khusus
- * dan tanpa jejak audit.
- *
- * Yang ditegakkan di sini (urutan diperiksa dari yang termurah dan paling tidak
- * sensitif):
- *
- *   1. **Allow-list IP opsional** (`ADMIN_CLEANUP_IP_ALLOWLIST`, CSV). Kosong =
- *      tanpa batasan (perilaku lama, jadi operasi yang sudah jalan tidak
- *      mendadak rusak). Bila diisi, hanya IP itu yang boleh memicunya.
- *   2. **Rahasia khusus** `ADMIN_CLEANUP_SECRET`; hanya bila tidak diset, ia
- *      jatuh ke `CHAT_SECRET` (kompatibilitas). Rahasia yang diset tapi kosong
- *      / hanya spasi diperlakukan sebagai TIDAK diset. Perbandingan
- *      constant-time (`safeEqualStrings`), dan server TANPA rahasia apa pun
- *      selalu menolak (fail-closed) — bukan "kalau tidak ada konfigurasi, semua
- *      boleh".
- *
- * Yang TIDAK dilakukan di sini: rate limit (itu middleware, lihat
- * `adminCleanupLimiter`) dan eksekusi cleanup. Fungsi ini hanya menjawab
- * "boleh/tidak + karena apa", tanpa efek samping.
- */
-
 import { safeEqualStrings } from './validate.js'
 
 export type AdminCleanupReason =
@@ -40,30 +11,22 @@ export type AdminCleanupReason =
   | 'bad-key'
 
 export interface AdminCleanupDecision {
-  /** true hanya bila pemanggil boleh menjalankan pembersihan. */
   ok: boolean
   reason: AdminCleanupReason
-  /** true bila rahasia khusus (bukan fallback CHAT_SECRET) yang dipakai. */
   dedicatedSecret: boolean
 }
 
 export interface AdminCleanupAuthInput {
-  /** Nilai header `x-admin-key` apa adanya (tipe diperiksa di dalam). */
   providedKey: unknown
-  /** IP klien yang sudah dinormalkan (`cfAwareClientIp`). */
   clientIp?: string | undefined
 }
 
 export interface AdminCleanupAuthEnv {
-  /** `ADMIN_CLEANUP_SECRET` — rahasia khusus endpoint ini. */
   cleanupSecret?: string | undefined
-  /** `CHAT_SECRET` — fallback kompatibilitas + dipakai fitur lain. */
   chatSecret?: string | undefined
-  /** `ADMIN_CLEANUP_IP_ALLOWLIST` — CSV IP; kosong/absen = tanpa batasan. */
   ipAllowlist?: string | undefined
 }
 
-/** Urai CSV allow-list: trim, buang entri kosong, dedup, case-fold. */
 export function parseAdminCleanupAllowlist(raw: string | undefined | null): string[] {
   if (typeof raw !== 'string' || raw.trim() === '') return []
   const seen = new Set<string>()
@@ -74,7 +37,6 @@ export function parseAdminCleanupAllowlist(raw: string | undefined | null): stri
   return [...seen]
 }
 
-/** Rahasia efektif: khusus dulu, lalu fallback; kosong = tidak ada. */
 export function resolveAdminCleanupSecret(env: AdminCleanupAuthEnv): { secret: string | null; dedicated: boolean } {
   const dedicated = typeof env.cleanupSecret === 'string' ? env.cleanupSecret.trim() : ''
   if (dedicated !== '') return { secret: dedicated, dedicated: true }
@@ -107,11 +69,6 @@ export function authorizeAdminCleanup(
   return { ok: true, reason: 'ok', dedicatedSecret: dedicated }
 }
 
-/**
- * Peringatan startup: bentuk konfigurasi yang berbahaya tapi tidak fatal —
- * dicatat sekali saat boot supaya operator melihatnya tanpa harus memicu
- * endpoint. Mengembalikan daftar pesan (bukan mencetak sendiri) agar bisa diuji.
- */
 export function adminCleanupConfigWarnings(env: AdminCleanupAuthEnv & { nodeEnv?: string }): string[] {
   const warnings: string[] = []
   const { secret, dedicated } = resolveAdminCleanupSecret(env)
