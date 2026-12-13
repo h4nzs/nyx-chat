@@ -2,28 +2,12 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT 2026-10-24] Index keanggotaan room burner.
- *
- * Dulu `handleDisconnect` mencari room user dengan `SCAN` seluruh keyspace
- * (`burner:room:*`; dulu juga `migration:room:*` sebelum alur transfer QR
- * dihapus 2026-10-29) — biayanya tumbuh linear terhadap jumlah
- * room, dan biaya itu muncul tepat saat banyak koneksi putus bersamaan (jam
- * sibuk / deploy). Sekarang tiap join mencatat room-nya di set milik user
- * (`room:member:<tag>`), jadi pembersihan cukup membaca set itu.
- *
- * Member di set room tetap disimpan TER-SEAL (`sealIdentity`) seperti sebelumnya;
- * index-nya memakai TAG (`identityTag`), konsisten dengan aturan "Redis tidak
- * memuat userId asli". TTL index mencegah sisa entri bila user tidak pernah
- * disconnect (mis. proses mati) — nilai room yang sudah tiada hanya membuat
- * `SREM` no-op.
- */
+// Per-user room index: disconnect reads one set instead of scanning the keyspace.
 
 export type RoomKind = 'burner';
 
 const ROOM_INDEX_TTL_SECONDS = 24 * 60 * 60;
 
-/** Irisan klien Redis yang dipakai (cukup untuk fake di test). */
 export interface RoomRedisClient {
   sAdd(key: string, member: string): Promise<number>;
   sRem(key: string, member: string): Promise<number>;
@@ -32,12 +16,10 @@ export interface RoomRedisClient {
   expire(key: string, seconds: number): Promise<unknown>;
 }
 
-/** Key set anggota room — dipakai juga oleh broadcast/destroy di handlers. */
 export function roomKey (kind: RoomKind, roomId: string): string {
   return `${kind}:room:${roomId}`;
 }
 
-/** Key set room yang diikuti satu user (di-key TAG, bukan userId). */
 export function roomIndexKey (memberTag: string): string {
   return `room:member:${memberTag}`;
 }
@@ -45,13 +27,10 @@ export function roomIndexKey (memberTag: string): string {
 export interface JoinRoomArgs {
   kind: RoomKind;
   roomId: string;
-  /** Nilai ter-seal untuk set anggota room (sama dengan yang dibaca broadcast). */
   sealedMember: string;
-  /** TAG user untuk index per-user. */
   memberTag: string;
 }
 
-/** Catat user sebagai anggota room (idempoten — SADD aman dipanggil ulang). */
 export async function joinRoom (client: RoomRedisClient, args: JoinRoomArgs): Promise<void> {
   await client.sAdd(roomKey(args.kind, args.roomId), args.sealedMember);
   const index = roomIndexKey(args.memberTag);
@@ -59,11 +38,6 @@ export async function joinRoom (client: RoomRedisClient, args: JoinRoomArgs): Pr
   await client.expire(index, ROOM_INDEX_TTL_SECONDS).catch(() => {});
 }
 
-/**
- * Keluarkan user dari SEMUA room yang tercatat di index-nya, lalu hapus index.
- * Mengembalikan jumlah keanggotaan yang benar-benar dihapus (0 = tidak ikut room
- * mana pun). Best-effort: pemanggil (`handleDisconnect`) yang menangani error.
- */
 export async function leaveAllRooms (
   client: RoomRedisClient,
   args: { sealedMember: string; memberTag: string }

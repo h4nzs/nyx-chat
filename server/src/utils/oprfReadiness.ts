@@ -2,33 +2,14 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/43 §43.15.4 langkah 2] Kesiapan `oprfIndex` sebelum PIR dinyalakan.
- *
- * Kenapa tidak ada backfill server-side: `User.usernameHash` disimpan sebagai
- * HMAC ber-pepper (`pepperedIdentifier`) dan identifier Argon2 mentah tidak
- * pernah dipersist. `oprfIndex` hanya bisa dihitung pada register/login — satu-
- * satunya saat server menerima identifier mentah. Akun lama karena itu terisi
- * lazily saat login berikutnya, bukan oleh skrip.
- *
- * Fungsi ini murni (tanpa DB) supaya bisa diuji: skrip `oprf:readiness` hanya
- * menghitung agregat, lalu memakai verdict ini untuk exit code. Tidak ada
- * identitas pengguna yang dicetak.
- */
-
 export interface OprfReadinessCounts {
-  /** Jumlah seluruh baris `User`. */
   total: number;
-  /** Baris dengan `oprfIndex` tidak NULL. */
   indexed: number;
-  /** Baris ber-`oprfIndex` yang bukan 32 byte hex huruf kecil. */
   malformed: number;
 }
 
 export interface OprfReadinessOptions {
-  /** `--require-ready`: exit 1 bila belum siap. */
   requireReady: boolean;
-  /** `PIR_OPRF_ENABLED` saat ini; tanpa ini login tidak mengisi index. */
   oprfEnabled: boolean;
 }
 

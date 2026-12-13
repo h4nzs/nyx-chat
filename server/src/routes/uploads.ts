@@ -75,6 +75,7 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
     const targetFolder: UploadFolder =
       folder === 'avatars' || folder === 'attachments' || folder === 'groups' ? folder : 'misc'
 
+    // Ciphertext only: a named mime type would tell the server what the file is.
     if (fileType !== 'application/octet-stream') {
       return res.status(400).json({ error: "Protocol violation: Only encrypted 'application/octet-stream' payloads are permitted." })
     }
@@ -102,6 +103,8 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
 
     const key = buildObjectKey(targetFolder)
 
+    // Ledger row first: the key carries no userId, so an unrecorded blob can
+    // never be found again by account deletion or the dead-man switch.
     await registerUploadedObject(prisma as unknown as UploadLedgerDb, {
       ownerId: req.user!.id,
       objectKey: key,
@@ -109,6 +112,8 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       deleteAt,
     })
 
+    // The deletion marker can flip after the check above; re-read it so purge
+    // does not miss an object created in that window.
     const deletion = await prisma.user.findUnique({
       where: { id: req.user!.id },
       select: { deletionStartedAt: true },
@@ -151,6 +156,8 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
       return res.status(400).json({ error: 'Missing required fields or invalid folder for burner' })
     }
 
+    // Guests have no account, so a room the host registered is the only proof
+    // that this is not a free file host; the per-IP limiter is the second guard.
     const roomId = body.roomId
     if (!isValidBurnerRoomId(roomId)) {
       return res.status(400).json({ error: 'BURNER_ROOM_REQUIRED' })

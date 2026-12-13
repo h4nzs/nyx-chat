@@ -2,28 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/28 Tier 3.2] Dump simulator — logika analisis (murni, tanpa DB).
- *
- * Tujuan: mengubah klaim privasi at-rest dari *argumen* menjadi **bukti**.
- * Alur (`scripts/privacy-dump-audit.ts`): seed DB lokal → `pg_dump` → fungsi di
- * sini memeriksa dump dan melaporkan apakah identitas asli benar-benar tidak
- * ada di kolom-kolom yang seharusnya ter-seal/tag/hash.
- *
- * Modul ini SENGAJA tidak menyentuh DB/Redis: ia hanya mem-parsing teks dump
- * (format plain `pg_dump`) + daftar nilai rahasia yang diharapkan tidak muncul.
- * Dengan begitu ia bisa diuji dengan fixture (tanpa Postgres), dan script nyata
- * hanya jadi pembungkus tipis.
- *
- * Yang diperiksa (adversary A1 = pencuri dump):
- *  - label device, anchor instalasi, endpoint push,
- *  - keanggotaan (`UserHiddenConversation.userId`), penulis story, block,
- *  - sender 1:1 (`Message.senderId` NULL) & receipt (`ReceiptBatch.readerTag` tag),
- *  - reply edge (`Message.repliedToId` ter-seal),
- *  - rahasia otoritas (`authSecret`/`deleteSecret`) berbentuk hash,
- *  - Redis (key + member SET) tidak memuat userId asli.
- */
-
 import {
   DERIVED_TIME_MODELS,
   TEMPORAL_BUCKETS,
@@ -37,13 +15,9 @@ export interface CopySection {
 }
 
 export interface DumpAuditContext {
-  /** userId asli yang di-seed — TIDAK boleh muncul di kolom identitas mana pun. */
   userIds?: string[];
-  /** id pesan asli (reply edge harus ter-seal, bukan plaintext). */
   messageIds?: string[];
-  /** label device yang di-set klien (harus ter-seal). */
   deviceNames?: string[];
-  /** endpoint FCM/APNs (harus ter-seal). */
   pushEndpoints?: string[];
 }
 
@@ -53,7 +27,6 @@ export interface AuditFinding {
   detail: string;
 }
 
-/** Columns that MUST NOT contain a raw secret value by design. */
 const IDENTITY_TARGETS: ReadonlyArray<{
   table: string;
   column: string;
@@ -69,14 +42,10 @@ const IDENTITY_TARGETS: ReadonlyArray<{
   { table: 'Device', column: 'nameSealed', secrets: 'deviceNames', label: 'label device (ter-seal)' },
   { table: 'Device', column: 'installationTag', secrets: 'deviceNames', label: 'anchor instalasi (tag HMAC)' },
   { table: 'PushSubscription', column: 'endpointSealed', secrets: 'pushEndpoints', label: 'endpoint push (ter-seal)' },
-  // Nama kolom HARUS nama kolom DB (`pg_dump` menulis skema, bukan field Prisma):
-  // `Message.repliedToId` di schema.prisma di-`@map("replied_to_id")`. Memakai
-  // nama field Prisma di sini membuat pemeriksaan reply edge VAKUM (kolom tidak
-  // pernah ketemu) — lihat guard `hasColumn` di bawah.
+  // Column names must be DB (@map) names: Prisma field names make the reply-edge check vacuous.
   { table: 'Message', column: 'replied_to_id', secrets: 'messageIds', label: 'reply edge (ter-seal)' },
 ];
 
-/** Batas hash SHA-256 hex (pola `adminSecretHash`). */
 const HEX64_RE = /^[a-f0-9]{64}$/;
 
 function unquote(identifier: string): string {
@@ -84,26 +53,14 @@ function unquote(identifier: string): string {
   return trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1) : trimmed;
 }
 
-/**
- * Parse section `COPY ... FROM stdin;` dari output plain `pg_dump`.
- *
- * Format baris: nilai dipisah TAB, `\N` = NULL, escape `\\`, `\t`, `\n`, `\r`.
- * Untuk perbandingan identitas kita butuh nilai yang sudah di-unescape.
- */
 export function parseCopySections(dump: string): CopySection[] {
   const sections: CopySection[] = [];
-  // Terminator `\.` HARUS di-anchor ke awal baris (`^\\.`, flag `m`), bukan
-  // `\n\\\.`. Alasannya: untuk tabel KOSONG urutannya persis
-  // `FROM stdin;\n\\.\n`, sehingga pola lama (`\n` terminator) tidak menemukan
-  // baris penutup dan body-nya menelan blok tabel BERIKUTNYA — tabel berikut itu
-  // lalu tidak pernah di-audit (audit tetap hijau padahal ada kebocoran).
+  // Anchor the \\. terminator to ^, or the body swallows the next table and that table escapes audit.
   const copyRe = /^COPY\s+(?:[^\s()]+\.)?"?([\w]+)"?\s*\(([^)]*)\)\s+FROM stdin;\r?\n([\s\S]*?)^\\\.[ \t]*\r?$/gm;
   let match: RegExpExecArray | null;
   while ((match = copyRe.exec(dump)) !== null) {
     const table = match[1]!;
     const columns = match[2]!.split(',').map(unquote);
-    // Terminator di-anchor ke `^`, jadi baris penutup tidak ikut terpotong —
-    // buang satu newline di ujung body supaya tidak jadi baris kosong palsu.
     const body = match[3]!.replace(/\r?\n$/, '');
     const rows = body.length === 0
       ? []
@@ -113,7 +70,6 @@ export function parseCopySections(dump: string): CopySection[] {
   return sections;
 }
 
-/** Balikkan escape nilai COPY PostgreSQL ke teks aslinya. */
 export function unescapePgValue(value: string): string {
   if (value === '\\N') return '\0NULL\0';
   return value
@@ -123,7 +79,6 @@ export function unescapePgValue(value: string): string {
     .replace(/\\r/g, '\r');
 }
 
-/** Semua nilai satu kolom dari tabel tertentu (case-sensitive nama tabel). */
 export function columnValues(sections: CopySection[], table: string, column: string): string[] {
   const values: string[] = [];
   for (const section of sections) {
@@ -138,16 +93,11 @@ export function columnValues(sections: CopySection[], table: string, column: str
   return values;
 }
 
-/**
- * Apakah tabel+kolom benar-benar ada di dump? Dipakai sebagai guard anti-vakum:
- * audit yang "lulus" karena kolomnya tidak ketemu adalah lebih buruk daripada
- * audit yang gagal terang-terangan.
- */
+// Guard against a vacuous pass: a missing column means the audit is looking at the wrong shape.
 export function hasColumn(sections: CopySection[], table: string, column: string): boolean {
   return sections.some((section) => section.table === table && section.columns.includes(column));
 }
 
-/** Nilai-nilai yang ada di kolom `table.column` DAN termasuk daftar rahasia. */
 export function leakedSecrets(
   sections: CopySection[],
   table: string,
@@ -159,30 +109,15 @@ export function leakedSecrets(
   return columnValues(sections, table, column).filter((value) => secretSet.has(value));
 }
 
-/**
- * Tag columns that are scoped to ONE conversation by design. The same value in
- * two conversations would link a member (or a sender) across them, which is the
- * exact property H and the group pseudonyms promise.
- */
+// A tag must appear under exactly one conversation; two would link members across them.
 const CONVERSATION_SCOPED_TAGS: ReadonlyArray<{ table: string; column: string }> = [
   { table: 'UserHiddenConversation', column: 'readerTag' },
   { table: 'ReceiptBatch', column: 'readerTag' },
   { table: 'GroupMailboxItem', column: 'tag' },
-  // `Message.senderId` is group-only: a 1:1 token send stores NULL and a group
-  // stores a conversation-scoped pseudonym, so the drill seeds a group to
-  // exercise this column instead of passing on an empty set.
   { table: 'Message', column: 'senderId' },
 ];
 
-/**
- * Cross-conversation link check: every tag value must appear under a single
- * `conversationId` in the dump. A value that shows up under two conversations
- * is a link an attacker with the dump can follow.
- *
- * Columns that are absent are reported as unverifiable, not as a pass: a dump
- * with an empty `GroupMailboxItem` table is normal, but a missing COLUMN means
- * the audit is looking at the wrong shape.
- */
+// A missing column is unverifiable, not a pass.
 export function auditCrossConversationTags(dump: string): AuditFinding[] {
   const sections = parseCopySections(dump);
   const findings: AuditFinding[] = [];
@@ -221,7 +156,7 @@ export function auditCrossConversationTags(dump: string): AuditFinding[] {
       }
     }
 
-    // Report a count, not the values: this output lands in CI logs.
+    // Report counts, not values: this output lands in CI logs.
     const linked = [...conversationsByTag.values()].filter((conversations) => conversations.size > 1).length;
     findings.push({
       rule: `${table}.${column}-scoped`,
@@ -236,7 +171,6 @@ export function auditCrossConversationTags(dump: string): AuditFinding[] {
   return findings;
 }
 
-/** Periksa seluruh kolom identitas terhadap dump + daftar rahasia. */
 export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): AuditFinding[] {
   const sections = parseCopySections(dump);
   const findings: AuditFinding[] = [];
@@ -251,7 +185,6 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
   }
 
   for (const target of IDENTITY_TARGETS) {
-    // Anti-vakum: kalau kolomnya tidak ada di dump, jangan klaim "aman".
     if (!hasColumn(sections, target.table, target.column)) {
       findings.push({
         rule: `${target.table}.${target.column}`,
@@ -272,9 +205,7 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
     });
   }
 
-  // Rahasia otoritas: bila ada nilainya, WAJIB berbentuk hash SHA-256 64-hex.
-  // [2026-10 legacy purge] Dulu nilai plaintext (baris pra-hash) diloloskan
-  // supaya migrasi tidak merah; sekarang tidak ada baris seperti itu.
+  // Authority secrets must be 64-hex SHA-256; no plaintext rows exist.
   for (const [table, column] of [
     ['GroupState', 'authSecret'],
     ['Message', 'deleteSecret'],
@@ -302,17 +233,9 @@ export function auditDumpForIdentityLeaks(dump: string, ctx: DumpAuditContext): 
   return findings;
 }
 
-/** Pola timestamp `pg_dump`/PostgreSQL: `2026-11-17 10:00:00+00`, `…-07`, `…Z`. */
 const DUMP_TIMESTAMP_RE =
   /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:([+-])(\d{2})(?::?(\d{2}))?|Z)?$/;
 
-/**
- * [docs/43 §43.16.4 R9] Ubah nilai kolom timestamp `pg_dump` ke epoch milidetik.
- *
- * Offset zona waktu dihormati (`+00`, `+0530`, `Z`) karena bucket 15 menit di
- * `temporalBuckets.ts` dihitung dari epoch UTC: mengabaikan offset akan membuat
- * dump dari host non-UTC terlihat "tidak ter-bucket" padahal benar.
- */
 export function parseDumpTimestamp(value: string): number | null {
   const trimmed = value.trim();
   const match = DUMP_TIMESTAMP_RE.exec(trimmed);
@@ -334,16 +257,6 @@ export function parseDumpTimestamp(value: string): number | null {
   return epoch;
 }
 
-/**
- * [docs/43 §43.16.4 R9] Buktikan klaim bucket waktu lewat DUMP, bukan bacaan
- * manual: setiap kolom di `TEMPORAL_BUCKETS` yang muncul di dump harus berisi
- * nilai yang jatuh tepat di batas bucket-nya.
- *
- * Kolom yang TIDAK ada di dump dilaporkan gagal (anti-vakum) — sama seperti
- * pemeriksaan identitas: audit yang hijau karena kolomnya tidak ketemu lebih
- * buruk daripada audit yang gagal terang-terangan. Tabel yang tidak ada sama
- * sekali dilewati, karena `pg_dump --table` memang bisa memilih sebagian tabel.
- */
 export function auditTemporalBuckets(sections: CopySection[], now: Date = new Date()): AuditFinding[] {
   const findings: AuditFinding[] = [];
   const tables = new Set(sections.map((section) => section.table));
@@ -390,9 +303,6 @@ export function auditTemporalBuckets(sections: CopySection[], now: Date = new Da
     }
   }
 
-  // Model turunan (`Message`, `Story`) menurunkan `expiresAt` dari waktu yang
-  // sudah dipotong di route; kalau suatu saat model itu masuk peta bucket,
-  // bucket ganda akan memisahkan `createdAt` dari `expiresAt`.
   for (const model of DERIVED_TIME_MODELS) {
     findings.push({
       rule: `${model}-derived-time`,
@@ -407,25 +317,13 @@ export function auditTemporalBuckets(sections: CopySection[], now: Date = new Da
   return findings;
 }
 
-/**
- * [docs/43 §43.16.4 R1] Kolom yang MEMANG memuat userId asli menurut desain:
- *   - `User.id` — baris akun itu sendiri (bukan edge);
- *   - `Device.userId` — routing perangkat → akun, residual R1 yang tercatat.
- *
- * Kolom lain yang memuat userId asli adalah kebocoran yang tidak
- * didokumentasikan — termasuk kolom baru yang lupa di-seal.
- */
+// Only these columns may hold a raw userId; a new one is an undocumented leak.
 export const RESIDUAL_USER_ID_COLUMNS: ReadonlyArray<{ table: string; column: string }> = [
   { table: 'User', column: 'id' },
   { table: 'Device', column: 'userId' },
 ];
 
-/**
- * [docs/43 §43.16.4 R9] Cari userId asli di SELURUH kolom dump, lalu izinkan
- * hanya di kolom residual yang tercatat. Ini menangkap kolom baru yang memuat
- * userId tanpa disadari — pemeriksaan identitas di atas hanya mengenali kolom
- * yang sudah terdaftar.
- */
+// Scan every dump column for the seeded userId; anything outside the residual columns fails.
 export function auditResidualPlaintextEdges(sections: CopySection[], userIds: string[]): AuditFinding[] {
   if (userIds.length === 0) {
     return [{
@@ -453,11 +351,6 @@ export function auditResidualPlaintextEdges(sections: CopySection[], userIds: st
   }];
 }
 
-/**
- * Satu pintu audit untuk skrip: identitas + bucket waktu + edge residual.
- * Dipisah dari `auditDumpForIdentityLeaks` supaya fixture lama tetap sah, tetapi
- * skrip nyata memakai versi lengkap ini.
- */
 export function auditDumpComprehensive(dump: string, ctx: DumpAuditContext): AuditFinding[] {
   const sections = parseCopySections(dump);
   return [
@@ -468,7 +361,6 @@ export function auditDumpComprehensive(dump: string, ctx: DumpAuditContext): Aud
   ];
 }
 
-/** Periksa artefak Redis: key & member SET tidak boleh memuat userId asli. */
 export function auditRedisArtifacts(keys: string[], members: string[], userIds: string[]): AuditFinding[] {
   const findings: AuditFinding[] = [];
   const leakyKeys = keys.filter((key) => userIds.some((id) => key.includes(id)));

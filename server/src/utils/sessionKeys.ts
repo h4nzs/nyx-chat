@@ -6,20 +6,13 @@ import { PrismaClient } from '@prisma/client'
 
 export type PrismaTransactionClient = Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">
 
-/**
- * Payload interface for client-encrypted session keys.
- */
 export interface ClientSessionKeyPayload {
   deviceId: string;
-  encryptedKey: string; // Base64url encoded
-  initiatorCiphertexts?: string; // Optional, Base64url encoded
+  encryptedKey: string;
+  initiatorCiphertexts?: string;
   isInitiator?: boolean;
 }
 
-/**
- * Relays client-encrypted session keys to the database for distribution.
- * Pure Blind Relay implementation: Server does not generate or see any plaintext keys.
- */
 export async function relaySessionKeys(
   conversationId: string,
   sessionId: string,
@@ -32,7 +25,6 @@ export async function relaySessionKeys(
     throw new Error(`No session keys provided for conversation ${conversationId}`)
   }
 
-  // Map client payloads to database records
   const keyRecords = keys.map(k => ({
     conversationId,
     sessionId,
@@ -42,7 +34,6 @@ export async function relaySessionKeys(
     isInitiator: k.isInitiator || false
   }))
 
-  // Save keys to database for retrieval by participant devices
   await db.sessionKey.createMany({
     data: keyRecords
   });

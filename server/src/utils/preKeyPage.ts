@@ -1,17 +1,12 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-//
-// [docs/44 B] Paged one-time prekeys. A page holds consecutive X-Wing public
-// keys in one row; a claim moves `nextIndex` forward atomically and the page is
-// deleted once every key in it has been handed out.
 import { Buffer } from 'buffer'
 import { XWING_PUBLIC_KEY_BYTES } from '@nyx/shared'
 import { prisma } from '../lib/prisma.js'
 import { ApiError } from './errors.js'
 import type { OneTimePreKeyRow } from './keyBundle.js'
 
-/** One page is one upload; the client sends 50 keys, the cap is defence in depth. */
 export const MAX_PREKEY_PAGE_SIZE = 100
 
 export interface PackedPreKeyPage {
@@ -20,10 +15,6 @@ export interface PackedPreKeyPage {
   pqPublicKeys: Buffer
 }
 
-/**
- * Packs a batch of keys into one page. Ids must be consecutive and ascending
- * because the page stores no per-key id: the id is derived from the offset.
- */
 export function packPreKeyPage (
   keys: ReadonlyArray<{ keyId: number; pqPublicKey: Uint8Array }>
 ): PackedPreKeyPage {
@@ -66,7 +57,6 @@ interface PreKeyPageRow {
   pqPublicKeys: Uint8Array
 }
 
-/** Reads the key at `index` (0-based) without touching the database. */
 export function readPreKeyAt (page: PreKeyPageRow, index: number): OneTimePreKeyRow | null {
   const span = page.endKeyId - page.startKeyId
   if (!Number.isInteger(index) || index < 0 || index > span) return null
@@ -82,14 +72,7 @@ export function readPreKeyAt (page: PreKeyPageRow, index: number): OneTimePreKey
   }
 }
 
-/**
- * Claims the lowest key across all pages of a device. The UPDATE is a single
- * statement, so the page row is locked for microseconds and a concurrent claim
- * waits for it (`FOR UPDATE`) instead of being told the pool is empty: one page
- * holds many keys, so `SKIP LOCKED` would drop a second claimant that arrives
- * while the first is still committing. An exhausted page is removed right after
- * the claim.
- */
+// Claim in one statement: SKIP LOCKED would drop a second claimant while the first commits.
 export async function claimOneTimePreKey (deviceId: string): Promise<OneTimePreKeyRow | null> {
   const rows = await prisma.$queryRaw<PreKeyPageRow[]>`
     UPDATE "PreKeyPage"
@@ -115,7 +98,6 @@ export async function claimOneTimePreKey (deviceId: string): Promise<OneTimePreK
   return readPreKeyAt(page, page.nextIndex - 1)
 }
 
-/** Remaining keys across every page of a device. */
 export async function countRemainingPreKeys (deviceId: string): Promise<number> {
   const rows = await prisma.$queryRaw<Array<{ remaining: number }>>`
     SELECT COALESCE(SUM("endKeyId" - "startKeyId" + 1 - "nextIndex"), 0)::int AS remaining

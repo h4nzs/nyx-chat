@@ -207,6 +207,14 @@ type Actions = {
   applyReceivedReceipts: (conversationId: string, messageIds: string[], receipt: MessageReceipt) => void;
   /** [docs/44 A] I acknowledged these messages; stops a repeated READ batch. */
   markMessagesReadByMe: (conversationId: string, messageIds: string[]) => void;
+  /**
+   * `preserveVault` keeps the Shadow Vault rows and the crypto state on purpose
+   * (a kicked group member must still read history if added back).
+   */
+  /**
+   * `preserveVault` keeps the Shadow Vault rows and the crypto state on purpose
+   * (a kicked group member must still read history if added back).
+   */
   clearMessagesForConversation: (conversationId: string, opts?: { preserveVault?: boolean }) => void;
   retrySendMessage: (message: Message) => void;
   addSystemMessage: (conversationId: string, content: string) => Promise<void>;
@@ -1673,6 +1681,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               continue;
             }
 
+            // Only a successfully decrypted message is receipted: a failed one must
+            // not consume the only copy the peer still holds.
             const decrypted = await decryptMessageObject(message, undefined, 0, { skipRetries: true });
             if (!decrypted) continue;
 
@@ -1783,6 +1793,8 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
           );
           const receiptIsGroup = useConversationStore.getState().conversations
             .find((conversation) => conversation.id === id)?.isGroup === true;
+          // Arrival means DELIVERED, never READ: READ is the user opening the chat,
+          // and receipts travel as encrypted batches, not per-recipient rows.
           const sendReceiptBatch = () => {
             void sendDeliveryReceipts(
               id,
@@ -1931,12 +1943,16 @@ export const useMessageStore = createWithEqualityFn<State & Actions>((set, get) 
               continue;
             }
 
+            // Only a successfully decrypted message is receipted: a failed one must
+            // not consume the only copy the peer still holds.
             const decrypted = await decryptMessageObject(message, undefined, 0, { skipRetries: true });
             if (!decrypted) continue;
             if (await evaluateControlMessage(decrypted, conversationId)) continue;
             processed.push(decrypted);
           }
 
+          // Persist before render: a successful re-decrypt must reach the Shadow
+          // Vault, not only Zustand, or the plaintext is lost on reload.
           if (processed.length > 0) {
             await shadowVault.upsertMessages(processed);
             set(state => {

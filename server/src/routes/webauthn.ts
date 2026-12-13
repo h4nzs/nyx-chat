@@ -240,8 +240,9 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
          }
       }
 
-      if (!activeDeviceId) {
-      } else {
+      // No active device (mismatch/unknown): withhold the key so the client
+      // throws IDENTITY_RECOVERY_REQUIRED instead of silently staying bound.
+      if (activeDeviceId) {
           encryptedPrivKeyStr = latestDevice?.encryptedPrivateKey
             ? Buffer.from(latestDevice.encryptedPrivateKey).toString('utf8')
             : null;

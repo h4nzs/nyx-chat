@@ -4,24 +4,8 @@ import { ApiError } from './errors.js';
 import { hashGroupToken } from './groupTokens.js';
 import { safeEqualStrings } from './validate.js';
 
-/**
- * [docs/44 H] Conversation-token authentication.
- *
- * H moves the routes that act inside a conversation from the account JWT to the
- * per-membership delivery token that already authorizes anonymous group sync.
- * The server looks the token up by its hash and never resolves the account, so a
- * request proves "allowed to act in this conversation" and nothing else.
- *
- * Wire format (frozen in docs/44 §44.16.2, the client mirrors it with WebCrypto):
- *   X-Nyx-Conversation-Token: base64url(32 random bytes)
- *   X-Nyx-Token-Epoch:       membership epoch the client believes it holds
- *   X-Nyx-Token-Time:        unix seconds, inside a 60 s window
- *   X-Nyx-Token-Proof:       base64url(HMAC-SHA256(token, METHOD ‖ path ‖ sha256(body) ‖ time))
- *
- * The proof binds the body and the route, so a captured request cannot be
- * replayed with different content, and the idempotency key already makes an
- * exact replay return the original result instead of a second message.
- */
+// Conversation-token auth: only the token hash is stored and the account is never resolved.
+// Proof = HMAC-SHA256(token, METHOD ‖ path ‖ sha256(body) ‖ time) inside a 60 s window.
 
 export const CONVERSATION_TOKEN_HEADERS = {
   token: 'x-nyx-conversation-token',
@@ -30,7 +14,6 @@ export const CONVERSATION_TOKEN_HEADERS = {
   proof: 'x-nyx-token-proof',
 } as const;
 
-/** Reject a proof whose timestamp is further away than this. */
 export const CONVERSATION_PROOF_WINDOW_SECONDS = 60;
 
 export type ConversationTokenErrorCode =
@@ -41,17 +24,10 @@ export type ConversationTokenErrorCode =
   | 'TOKEN_CONVERSATION_MISMATCH';
 
 export interface ConversationAuthContext {
-  /** Row id of `UserHiddenConversation` (the membership, not the account). */
   membershipId: string;
   conversationId: string;
   tokenEpoch: number;
-  /** SHA-256 of the presented token; rate-limit/dedupe key, never an account. */
   tokenHash: string;
-  /**
-   * Opaque per-membership pseudonym. Routes use it where they used to derive
-   * `conversationScopedTag(conversationId, userId)`, so the request can be
-   * authorised without ever resolving the account.
-   */
   readerTag: string;
 }
 
@@ -85,12 +61,7 @@ export interface ConversationRequestProof {
   timestamp: number;
 }
 
-/**
- * Only the token-authenticated POST endpoints are exempt from cookie CSRF: the
- * message submit, a receipt batch, the view-once open, a payload ack, and
- * presence poll/typing/away. A token header on any other route must not disable
- * CSRF for that route.
- */
+// Only token-authenticated POST routes are CSRF-exempt; a token header must not disable CSRF elsewhere.
 export function isConversationTokenHttpRequest (request: {
   headers: Record<string, unknown>
   method: string
@@ -128,14 +99,6 @@ function parseInteger(value: string | undefined): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-/**
- * Verify the token headers of one request and return the membership the caller
- * proved. Throws `ApiError` with the frozen error codes; never touches `userId`.
- *
- * The route still has to call `assertConversationMatches` with its path
- * parameter, because the token identifies a conversation but a route may act on
- * a different one.
- */
 export async function authenticateConversationRequest(
   db: ConversationTokenDb,
   request: {
@@ -191,10 +154,7 @@ export async function authenticateConversationRequest(
     throw new ApiError(403, 'TOKEN_EPOCH_STALE: the token was rotated; refresh membership metadata.');
   }
 
-  // Deliberately NOT a membership proof: the inviter picks the invitee's token
-  // (`deliveryTokens`), so presenting it proves nothing about the target.
-  // `verifiedByTarget` is set only by `enrollMembershipToken`, which the target
-  // calls with its own account session (docs/44 §44.16.9).
+  // Not a membership proof: the inviter picks the invitee's token, so presenting it proves nothing about the target.
   return {
     membershipId: row.id,
     conversationId: row.conversationId,
@@ -204,13 +164,6 @@ export async function authenticateConversationRequest(
   };
 }
 
-/**
- * Authenticate an Express request by the token it carries.
- *
- * The proof covers the URL the client built, so the path here must be the same
- * one: `baseUrl` + `path`, without the query. Both the message and the presence
- * routes use this — a second copy is what let the two drift apart.
- */
 export async function authenticateConversationHttpRequest(
   db: ConversationTokenDb,
   req: Request,
@@ -224,7 +177,6 @@ export async function authenticateConversationHttpRequest(
   });
 }
 
-/** Reject a token that belongs to a different conversation than the route. */
 export function assertConversationMatches(
   context: ConversationAuthContext,
   conversationId: string,

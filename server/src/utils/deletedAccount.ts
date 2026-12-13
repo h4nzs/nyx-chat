@@ -2,14 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 E] Username reservation after account deletion.
- *
- * Only the peppered blind index is stored. A row exists to stop immediate
- * re-registration (impersonation of old contacts); after `expiresAt` cleanup
- * removes it and the username is reusable. The check is pure enough to test
- * without Postgres, and it never reveals whether a live account exists.
- */
+// Only the peppered blind index is stored: the row blocks re-registration until expiresAt.
 
 export interface DeletedAccountLookup {
   deletedAccount: {
@@ -24,15 +17,7 @@ export function deletedAccountExpiry (retentionDays: number, now: Date = new Dat
   return new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000)
 }
 
-/**
- * [docs/44 §44.20.1] Serialize account deletion against registration for one
- * username. `pg_advisory_xact_lock` is transaction-scoped, so the lock is
- * released automatically on commit or rollback and no table is needed: the key
- * is the blind index already stored on `DeletedAccount`. Both the delete
- * transaction and the registration transaction take the same key, in that
- * order, so a registration that started before a delete committed waits and
- * then sees the tombstone.
- */
+// Deletion and registration take the same pg_advisory_xact_lock key, so a late registration sees the tombstone.
 export function usernameLockKey (usernameHash: string): string {
   return `nyx:username:${usernameHash}`
 }

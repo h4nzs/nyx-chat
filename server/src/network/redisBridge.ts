@@ -62,6 +62,8 @@ export async function initializeRedisBridge() {
       const opCode = parseInt(channel.split(':').pop() || '0', 10);
       const data = JSON.parse(message) as { user_id: string; device_id: string; op_code: number; payload: string; msgId?: string };
 
+      // Every worker gets the same `nyx:upstream:*` copy, so one frame must be
+      // claimed by exactly one worker or it runs N times.
       if (typeof data.device_id === 'string' && data.device_id) {
         if (!(await claimUpstreamFrame(redisClient, data.device_id))) {
           incCounter(RELAY_OPS, { op: relayOpLabel(opCode), result: 'skipped' });
@@ -132,6 +134,8 @@ export async function broadcastToUsers(userIds: string[], opCode: TransportOpCod
   }));
 }
 
+// Single-active-device verdicts, cached 60 s per user and cleared in every
+// process when login/logout rewrites `active_device`.
 const activeDeviceCache = new Map<string, { deviceId: string; expiresAt: number }>();
 
 export function invalidateLocalActiveDeviceCache(userId: string): void {
@@ -165,6 +169,8 @@ export async function isActiveDeviceAllowedWith(
   try {
     active = await readActiveDevice(identityKey('active_device', userId));
   } catch {
+    // A failed read is a rejection and is never cached: this is a security
+    // control, so a kicked device must not pass once Redis recovers.
     console.warn(
       '[Security] Active-device lookup gagal — menolak perangkat (fail-closed, tanpa cache):',
       identityTag(userId)
@@ -194,6 +200,8 @@ async function handleUpstreamMessage(userId: string, deviceId: string, opCode: n
 
   const msgId = typeof payload?.msgId === 'string' ? payload.msgId : undefined;
 
+  // The WT path never passes `requireAuth`, so the ban and active-device gates
+  // must run here for every data opcode, not only at login.
   if (opCode !== 0x00 && opCode !== 99) {
     const allowed = await isActiveDeviceAllowed(userId, deviceId);
     if (!allowed) {

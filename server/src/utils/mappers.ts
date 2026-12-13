@@ -10,16 +10,7 @@ import {
 import { openAtRest } from './atRestSecrets.js';
 import { decodeMessageContent } from './messageContent.js';
 
-/**
- * [docs/28 Tier 2 — 2.2] `Message.repliedToId` disimpan **TER-SEAL** (`sealAtRest`).
- * Tujuan: dump DB tidak memuat edge balasan (graf siapa membalas siapa). Server
- * membukanya saat READ (util ini). Mapper TIDAK boleh mengirim nilai ter-seal ke
- * klien — karena itu `toRawServerMessage` selalu mengosongkan `repliedToId` dan
- * pemanggil read yang mengisinya kembali setelah di-unseal.
- *
- * [2026-10 legacy purge] Fallback "nilai apa adanya" dibuang — semua baris
- * sudah ter-seal.
- */
+// repliedToId is sealed at rest; the mapper always blanks it and the read path fills it after unsealing.
 export async function resolveRepliedToId(stored: string | null | undefined): Promise<string | null> {
   if (!stored) return null;
   return openAtRest(stored);
@@ -35,11 +26,9 @@ export {
   type MinimalProfile
 };
 
-// --- 1. DEFINISI INPUT (Aman & Sesuai E2EE Schema) ---
-
 export interface PrismaUserProfileInput {
   id: string;
-  usernameHash?: string | null; // Sesuai schema baru
+  usernameHash?: string | null;
   encryptedProfile?: string | null;
   profileVersion?: number | null;
   pqPublicKey?: string | null;
@@ -51,7 +40,7 @@ export interface PrismaParticipantInput {
   userId: string;
   role: string;
   isPinned?: boolean;
-  joinedAt?: Date | string; // Bisa Date atau ISO String
+  joinedAt?: Date | string;
   user?: PrismaUserProfileInput | null; 
 }
 
@@ -61,17 +50,13 @@ export interface PrismaMessageInput {
   type?: string;
   conversationId: string;
   senderId: string | null;
-  // [C7] bytea (Buffer) dari Prisma; string tetap diterima agar fake test dan
-  // pemanggil lama tidak memecah kontrak mapper.
   content?: string | Uint8Array | null;
   fileKey?: string | null;
   sessionId?: string | null;
   encryptedSessionKey?: string | null;
-  // [docs/28 Tier 2 — B1] seq urutan per-conversation. Wajib terisi untuk semua
-  // baris (server menetapkannya saat create).
   seq?: number | null;
-  createdAt: Date | string; // Bisa Date atau ISO String
-  expiresAt?: Date | string | null; // Bisa Date atau ISO String
+  createdAt: Date | string;
+  expiresAt?: Date | string | null;
   isViewOnce?: boolean | null;
   repliedToId?: string | null;
   sender?: PrismaUserProfileInput | null; 
@@ -81,12 +66,11 @@ export interface PrismaMessageInput {
 export interface PrismaConversationInput {
   id: string;
   type?: string | null;
-  // [docs/44 J1] Group columns live on `GroupState`; the relation doubles as the
-  // group flag. `isGroup`/`encryptedMetadata` are no longer columns.
+  // GroupState is the group flag; isGroup/encryptedMetadata are no longer columns.
   groupState?: { encryptedMetadata?: string | null } | null;
   creatorId?: string | null;
-  createdAt: Date | string; // Bisa Date atau ISO String
-  updatedAt: Date | string; // Bisa Date atau ISO String
+  createdAt: Date | string;
+  updatedAt: Date | string;
   participants?: PrismaParticipantInput[]; 
 }
 
@@ -136,25 +120,21 @@ export function hoistConvoKeys(convo: RawConversationData): HoistedConversation 
   };
 }
 
-// --- 2. MAPPER FUNCTIONS ---
-
 export const toMinimalProfile = (user: PrismaUserProfileInput): MinimalProfile => ({
   id: asUserId(user.id),
   username: '', 
   usernameHash: user.usernameHash ?? '',
-  name: '', // Selalu kosong dari server, didekripsi di klien
-  avatarUrl: null, // Selalu null dari server, didekripsi di klien
+  name: '',
+  avatarUrl: null,
   encryptedProfile: user.encryptedProfile,
   profileVersion: user.profileVersion ?? 0,
 });
 
 export const toParticipant = (p: HoistedParticipant): Participant => ({
-  // Frontend butuh `id` yang merepresentasikan User ID, bukan Participant ID!
   id: asUserId(p.userId || p.user?.id || p.id),
   userId: asUserId(p.userId || p.user?.id || p.id),
   role: (p.role === 'ADMIN' || p.role === 'MEMBER' || p.role === 'admin' || p.role === 'member') ? p.role as Participant['role'] : 'MEMBER',
   isPinned: p.isPinned ?? false,
-  // Hapus name/username/avatarUrl yang tidak aman, klien akan mendekripsi encryptedProfile
   encryptedProfile: p.user?.encryptedProfile ?? undefined,
   profileVersion: p.user?.profileVersion ?? undefined,
   pqPublicKey: p.user?.pqPublicKey ?? undefined,
@@ -162,9 +142,7 @@ export const toParticipant = (p: HoistedParticipant): Participant => ({
   devices: p.user?.devices ?? undefined,
 });
 
-// [BUGFIX 2026-10-01] Guard invalid/undefined date — caller yang melewatkan
-// record parsial tidak boleh membuat seluruh endpoint 500
-// ("RangeError: Invalid time value" di Date.toISOString).
+// One unparsable date must not turn a whole read into a 500.
 const safeDate = (d: unknown): string => {
   const parsed = d instanceof Date ? d : new Date(d as string | number);
   return Number.isNaN(parsed.getTime()) ? new Date(0).toISOString() : parsed.toISOString();
@@ -175,7 +153,6 @@ export const toConversation = (conv: HoistedConversation): Conversation => ({
   isGroup: conv.groupState != null || conv.type === 'GROUP',
   encryptedMetadata: conv.groupState?.encryptedMetadata ?? undefined,
   creatorId: conv.creatorId ? asUserId(conv.creatorId) : undefined,
-  // FIX: Aman memanggil toISOString meski input aslinya sudah berupa string.
   createdAt: safeDate(conv.createdAt),
   updatedAt: safeDate(conv.updatedAt),
   participants: conv.participants ? conv.participants.map(toParticipant) : [],
@@ -192,20 +169,14 @@ export const toRawServerMessage = (msg: PrismaMessageInput): RawServerMessage =>
   conversationId: asConversationId(msg.conversationId),
   senderId: asUserId(msg.senderId || ''),
   sender: msg.sender ? toMinimalProfile(msg.sender) : undefined,
-  // NOTE: `ciphertext` (duplikat `content`) dihapus — payload relay turun ~50%.
   content: decodeMessageContent(msg.content, msg.type === 'SYSTEM' ? 'SYSTEM' : 'USER'),
   fileKey: msg.fileKey,
   sessionId: msg.sessionId,
   encryptedSessionKey: msg.encryptedSessionKey,
-  // [docs/28 Tier 2 — B1] seq = penentu urutan per-conversation.
   seq: typeof msg.seq === 'number' ? msg.seq : undefined,
-  // Same guard as `toConversation`: one unparsable date must not turn a whole
-  // read into a 500 (`RangeError: Invalid time value`).
   createdAt: safeDate(msg.createdAt),
   expiresAt: msg.expiresAt ? safeDate(msg.expiresAt) : undefined,
   isViewOnce: msg.isViewOnce ?? false,
-  // [docs/28 Tier 2 — 2.2] SELALU kosong: kolomnya ter-seal, jangan bocorkan ke
-  // klien. Pemanggil read mengisi ulang setelah `resolveRepliedToId`.
   repliedToId: undefined,
   repliedTo: msg.repliedTo ? toRawServerMessage(msg.repliedTo) : undefined,
 });

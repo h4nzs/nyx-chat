@@ -2,15 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Identitas rate-state PoW (VIP gate).
- *
- * Prioritas: userId → installation ID → fingerprint → IP.
- * userId wajib di depan: route PoW adalah requireAuth sehingga selalu
- * tersedia dan tidak bisa dipalsukan. Sebelumnya instId (header klien
- * `x-nyx-installation-id`) diprioritaskan — attacker bisa merotasinya
- * per-request agar counter selalu == 1 dan difficulty terkunci di minimum.
- */
+// userId comes first: the installation id header is client-controlled and rotatable.
 
 import { pepperedIdentifier } from './atRestSecrets.js';
 
@@ -26,17 +18,7 @@ export interface PowIdentity {
   prefix: 'pow:user' | 'pow:inst' | 'pow:fp' | 'pow:ip';
 }
 
-/**
- * [docs/30 §30.12 WS-H] Key counter redis untuk identitas PoW.
- *
- * Sebelumnya key-nya `blake2b(primaryId)` **tanpa kunci**, dipotong 16 hex.
- * Untuk identitas berentropi rendah itu bukan perlindungan: ruang IPv4 hanya
- * 2^32, jadi siapa pun yang memegang snapshot Redis bisa mengenumerasi seluruh
- * ruang alamat dan mencocokkan hash-nya — tepat kelas kesalahan yang sudah
- * dihindari di blind index lain (`utils/atRestSecrets.ts`: "hash TANPA kunci =
- * bisa dienumerasi"). Kini HMAC pepper dengan domain terpisah, jadi key tetap
- * deterministik (counter idempoten) tetapi tidak bisa dibalik tanpa pepper.
- */
+// Unkeyed hashes of low-entropy values are enumerable; use a peppered HMAC.
 export function powRateKey(identity: Pick<PowIdentity, 'prefix' | 'primaryId'>): string {
   return pepperedIdentifier(`${identity.prefix}:${identity.primaryId}`);
 }

@@ -3,34 +3,15 @@ import ipaddr from 'ipaddr.js'
 import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici'
 import { sanitizeForLog } from './logger.js'
 
-/**
- * The preview shape the web client renders (`LinkPreviewCard`). The template
- * metadata is parsed here, from a body fetched over the SAME pinned connection
- * that `resolveDns` validated — no third-party fetcher re-resolves the host.
- */
 export interface LinkPreviewData {
   url: string;
   title: string;
   description: string;
-  /** Absolute http(s) image URL, or `null` when the page declares none. */
   image: string | null;
   siteName: string;
 }
 
-/**
- * Hanya alamat `unicast` global yang boleh dihubungi.
- *
- * [AUDIT PASS 16] Daftar blokir lama (unspecified/broadcast/multicast/
- * linkLocal/loopback/private/reserved) TIDAK memuat semua range ipaddr.js:
- * `ipv4Mapped` (`::ffff:127.0.0.1`), `uniqueLocal` (`fc00::/7`), dan
- * `carrierGradeNat` (`100.64.0.0/10`) lolos, jadi hostname dengan record
- * AAAA `::ffff:127.0.0.1` bisa membuat server memanggil dirinya sendiri.
- * Allowlist satu range lebih aman dan tidak perlu diperbarui saat ipaddr.js
- * menambah kategori baru.
- *
- * Alamat IPv4-mapped dibandingkan sebagai IPv4 aslinya — range `ipv4Mapped`
- * sendiri bukan alamat tujuan yang sebenarnya.
- */
+// Only global unicast is reachable; ipaddr.js categories miss ipv4Mapped, uniqueLocal and CGNAT.
 export function isPublicAddress (address: string): boolean {
   const parsed = ipaddr.parse(address)
   if (parsed.kind() === 'ipv6') {
@@ -42,20 +23,13 @@ export function isPublicAddress (address: string): boolean {
   return parsed.range() === 'unicast'
 }
 
-// Custom DNS resolver to prevent SSRF
 export async function resolveDns (urlOrHostname: string): Promise<string> {
   let hostname = urlOrHostname;
   try {
-    // If it's a full URL, extract the hostname. URL.hostname keeps the
-    // brackets around IPv6 literals; dns.lookup and ipaddr.parse want the
-    // bare address.
     hostname = new URL(urlOrHostname).hostname.replace(/^\[|\]$/g, '');
   } catch (_e) {
-    // If new URL() throws, the input is already a bare hostname.
   }
 
-  // Semua alamat diperiksa, bukan hanya yang pertama: hostname dengan campuran
-  // A/AAAA publik + privat tidak boleh lolos hanya karena urutan DNS.
   const addresses = await dns.lookup(hostname, { all: true, verbatim: true })
   if (addresses.length === 0) {
     throw new Error('SSRF attempt detected: hostname has no address.')
@@ -69,15 +43,7 @@ export async function resolveDns (urlOrHostname: string): Promise<string> {
   return addresses[0]!.address
 }
 
-/**
- * Fetch dengan koneksi yang DIPIN ke alamat hasil `resolveDns`.
- *
- * [AUDIT PASS 16] Memeriksa DNS lalu memanggil `fetch(url)` biasa masih bisa
- * dibalik DNS rebinding (TTL 0: publik saat diperiksa, privat saat koneksi
- * dibuka). `undici` Agent di bawah mengganti `lookup` koneksi dengan alamat
- * yang sudah divalidasi, jadi hostname tidak pernah di-resolve ulang. Ini juga
- * menjaga SNI/Host tetap hostname asli (TLS tetap valid).
- */
+// The connection is pinned to the validated address: a plain fetch re-resolves and enables rebinding.
 async function pinnedFetch (
   url: string,
   init: NonNullable<Parameters<typeof undiciFetch>[1]>,
@@ -107,7 +73,6 @@ async function pinnedFetch (
     const response = await undiciFetch(url, {
       ...init,
       dispatcher,
-      // Redirect tetap ditangani `validateRedirectChain`, bukan oleh fetch.
       redirect: 'manual',
     })
     return { response, close: () => dispatcher.close().catch(() => {}) }
@@ -122,15 +87,7 @@ export interface PinnedImage {
   body: Buffer
 }
 
-/**
- * [AUDIT 2026-12-08] Image types the preview proxy is allowed to relay.
- *
- * The proxy used to accept any `image/*` and echo the target's `Content-Type`
- * back from the API origin. `image/svg+xml` is a script-capable document, so a
- * third-party page could make an authenticated origin serve attacker script
- * (session cookies live on the parent domain in the split-origin deployment).
- * Raster formats cannot execute anything, so the allowlist is raster-only.
- */
+// Raster image types only: SVG is a document and would run in the API origin.
 export const PROXY_IMAGE_CONTENT_TYPES: ReadonlySet<string> = new Set([
   'image/png',
   'image/jpeg',
@@ -139,22 +96,12 @@ export const PROXY_IMAGE_CONTENT_TYPES: ReadonlySet<string> = new Set([
   'image/avif',
 ])
 
-/**
- * Normalize a remote `Content-Type` and accept it only when it is a raster
- * image type. Returns `null` for anything else (including parameters such as
- * `; charset=…`, which are dropped from the returned value).
- */
 export function proxiedImageContentType (raw: string | null | undefined): string | null {
   if (typeof raw !== 'string') return null
   const mediaType = (raw.split(';', 1)[0] ?? '').trim().toLowerCase()
   return PROXY_IMAGE_CONTENT_TYPES.has(mediaType) ? mediaType : null
 }
 
-/**
- * Ambil gambar lewat koneksi ter-pin, dengan batas ukuran dan tanpa redirect.
- * Dipakai rute `/api/previews/image`; `validateRedirectChain` sudah memastikan
- * URL final.
- */
 export async function fetchImagePinned (
   url: string,
   maxBytes = 5 * 1024 * 1024,
@@ -171,7 +118,6 @@ export async function fetchImagePinned (
     }
     if (!response.ok) throw new Error(`Target responded with ${response.status}`)
 
-    // [AUDIT 2026-12-08] Raster allowlist, not `image/*`: SVG is a document.
     const contentType = proxiedImageContentType(response.headers.get('content-type'))
     if (!contentType) {
       throw new Error('Target is not a supported image type')
@@ -196,9 +142,7 @@ export async function fetchImagePinned (
   }
 }
 
-// Helper to manually follow redirects and validate each step
 export async function validateRedirectChain(initialUrl: string): Promise<string> {
-  // 1. TAMBAHAN: Validasi Protokol Ketat (Hanya izinkan HTTP/HTTPS)
   const parsedUrl = new URL(initialUrl);
   if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
     throw new Error('SSRF attempt blocked: Invalid URL protocol.');
@@ -209,8 +153,6 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
   const maxRedirects = 5
 
   while (redirectCount < maxRedirects) {
-    // 2. HEAD lewat koneksi ter-pin (bukan `fetch` global), jadi hostname
-    // tidak di-resolve ulang setelah validasi.
     let res: UndiciResponse | null = null
     let close: (() => Promise<void>) | null = null
     try {
@@ -224,23 +166,16 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location')
         if (!location) {
-           return currentUrl // Redirect without location, treat as final
+           return currentUrl
         }
 
-        // Resolve relative URLs
         currentUrl = new URL(location, currentUrl).toString()
         redirectCount++
       } else {
-        // Not a redirect (200, 404, etc), this is the final URL
         return currentUrl
       }
     } catch (error) {
-      // [AUDIT 2026-12-08] A failed HEAD probe is NOT proof that the target is
-      // safe. The probe calls `resolveDns` internally, so the error caught here
-      // can be "SSRF attempt detected" itself — returning `currentUrl`
-      // unvalidated then handed a private target to the preview fetcher. An SSRF
-      // rejection propagates; any other failure (405, TLS, timeout) may fall
-      // back, but only after the resolver confirms the host is public.
+      // An SSRF rejection propagates; any other HEAD failure may fall back only after the resolver confirms a public host.
       const message = error instanceof Error ? error.message : String(error)
       if (message.includes('SSRF')) throw error
       console.warn(
@@ -258,7 +193,6 @@ export async function validateRedirectChain(initialUrl: string): Promise<string>
   throw new Error('Too many redirects')
 }
 
-/** Upper bound for the HTML we are willing to parse for metadata. */
 const HTML_MAX_BYTES = 512 * 1024;
 
 const META_TAG = /<meta\b[^>]*>/gi;
@@ -295,7 +229,6 @@ function firstNonEmpty (...values: Array<string | undefined>): string | undefine
   return undefined;
 }
 
-/** Collect `<meta property|name|itemprop="…" content="…">` into one map. */
 function metaTags (html: string): Map<string, string> {
   const tags = new Map<string, string>();
   for (const tag of html.match(META_TAG) ?? []) {
@@ -310,7 +243,6 @@ function metaTags (html: string): Map<string, string> {
         content = value;
       }
     }
-    // First declaration wins: pages often repeat the generic description after og:*.
     if (key && content && !tags.has(key)) tags.set(key, decodeHtmlEntities(content));
   }
   return tags;
@@ -325,10 +257,6 @@ function resolveHttpUrl (raw: string, base: string): string | null {
   }
 }
 
-/**
- * Pure metadata extraction. Kept separate from the fetch so it can be tested
- * without network access.
- */
 export function parseHtmlPreview (html: string, baseUrl: string): LinkPreviewData {
   const meta = metaTags(html);
   const titleTag = TITLE_TAG.exec(html)?.[1];
@@ -358,7 +286,6 @@ export function parseHtmlPreview (html: string, baseUrl: string): LinkPreviewDat
   };
 }
 
-/** Read a response body, stopping before a hostile page can exhaust memory. */
 async function readCappedBody (
   body: AsyncIterable<Uint8Array> | null | undefined,
   maxBytes: number,
@@ -375,14 +302,6 @@ async function readCappedBody (
   return Buffer.concat(chunks);
 }
 
-/**
- * Link preview over a connection pinned to the address `resolveDns` validated.
- *
- * [AUDIT 2026-12-08] The fetch used to be delegated to `link-preview-js`, whose
- * SSRF protection was an option of that library. The body now comes from
- * `pinnedFetch` itself, so the same host check that guards the image proxy also
- * guards the metadata fetch; the HTML is parsed locally.
- */
 export async function getSecureLinkPreview (url: string): Promise<LinkPreviewData> {
   try {
     const safeUrl = await validateRedirectChain(url)

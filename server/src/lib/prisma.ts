@@ -14,10 +14,13 @@ const env = process.env.NODE_ENV || 'development';
 
 let finalUrl = connectionString;
 const isLocalDb = /(^|@)(localhost|127\.0\.0\.1)(:|$|\/)/i.test(connectionString);
+// Local Postgres must stay plaintext: its self-signed cert turns sslmode=require
+// into TlsConnectionError on every query. Do not regress this.
 if (env !== 'development' && env !== 'test' && !isLocalDb) {
   finalUrl += `${connectionString.includes('?') ? '&' : '?'}sslmode=require`;
 }
 
+// Explicit max: this is per pm2 worker, so the floor is max x cores, not max.
 const pool = new Pool({
   connectionString: finalUrl,
   max: Number(process.env.DATABASE_POOL_MAX ?? 10),

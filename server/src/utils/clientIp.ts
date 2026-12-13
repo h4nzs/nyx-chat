@@ -6,6 +6,9 @@ import { verifyJwt } from './jwt.js';
 
 type ClientIpRequest = Pick<Request, 'headers' | 'ip'> & { socket?: { remoteAddress?: string } };
 
+// CF-Connecting-IP is only trusted from a trusted hop. A client that reaches
+// Express directly could otherwise send a new value per request and get a fresh
+// rate-limit and CSRF bucket every time.
 export function cfAwareClientIp(req: ClientIpRequest): string {
   const cfIp = req.headers['cf-connecting-ip'];
   if (typeof cfIp === 'string' && cfIp.trim() !== '' && isTrustedProxyHop(req)) {
@@ -15,6 +18,7 @@ export function cfAwareClientIp(req: ClientIpRequest): string {
   return 'unknown';
 }
 
+// HMAC tag, not the address: a Redis dump must not hold a list of client IPs.
 export function clientIpTag(req: ClientIpRequest): string {
   return pepperedIdentifier(`clientip:${ipKeyGenerator(cfAwareClientIp(req))}`);
 }
@@ -35,6 +39,8 @@ export function ohttpRelayClientTag(req: Pick<Request, 'headers'>): string | und
   return tag ? pepperedIdentifier(`ohttp-client:${tag}`) : undefined;
 }
 
+// OHTTP traffic reaches the API over loopback, so the address would give every
+// OHTTP user one shared bucket; prefer the relay tag or the OHTTP subject.
 export function clientRateLimitTag(req: ClientIpRequest): string {
   return ohttpRelayClientTag(req) ?? ohttpTokenSubjectTag(req) ?? clientIpTag(req);
 }

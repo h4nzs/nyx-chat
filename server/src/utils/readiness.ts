@@ -1,11 +1,3 @@
-/**
- * Readiness probe — apakah dependensi hidup benar-benar menjawab?
- *
- * `/health` (liveness) hanya membuktikan proses Node hidup. Saat Redis atau
- * Postgres mati, Node tetap menjawab 200 sehingga pemantau eksternal mengira
- * semuanya sehat. Probe ini menjalankan pengecekan ringan dengan timeout keras
- * agar endpoint tidak ikut menggantung saat dependensi macet.
- */
 export interface ReadinessCheck {
   name: string;
   run: () => Promise<unknown>;
@@ -13,7 +5,7 @@ export interface ReadinessCheck {
 
 export interface ReadinessResult {
   ok: boolean;
-  /** Nama check yang gagal/timeout — hanya untuk log server, JANGAN dikirim ke publik. */
+  // Failed check names are for server logs; never send them publicly.
   failed: string[];
 }
 

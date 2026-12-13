@@ -111,10 +111,15 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       return res.status(400).json({ error: 'Invalid adminSecretHash format' });
     }
 
+    // Checked before any counter moves, so a blocked attempt never spends the
+    // day's budget. The answer names no pair: naming the block would tell the
+    // creator that the invited account blocked them.
     if (await blockedPairExists(prisma as unknown as BlockedUserDb, creatorId, allUserIds)) {
       return res.status(403).json({ error: 'CONTACT_UNAVAILABLE' });
     }
 
+    // The verification flag decides whether the sandbox counter applies, so it is
+    // read before any counter moves.
     const today = newChatDay();
     const creator = await prisma.user.findUnique({ where: { id: creatorId }, select: { isVerified: true } });
 
@@ -131,6 +136,8 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       }
     }
 
+    // Verified accounts skip the sandbox quota, so every account is also limited
+    // per pair: a verified account could otherwise flood one target's list.
     if (pairKey) {
       const pairCount = await reserveDailyCounter(redisClient, pairKey);
       if (pairCount > NEW_CHAT_PAIR_DAILY_LIMIT) {

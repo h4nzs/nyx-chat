@@ -2,28 +2,16 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.3] Resolusi anonymous sync: token di body → baris keanggotaan
- * → percakapan. Modul ini SENGAJA tidak mengenal `userId`: jalur sync tidak
- * boleh menulis atau membaca routing identity, dan tidak boleh memanggil
- * `requireAuth`. Semua pemetaan dilakukan lewat hash token.
- *
- * Dipisah dari route supaya bisa diuji sebagai perilaku dengan klien Prisma
- * palsu (pola `groupAccess.ts`), tanpa Postgres/Redis.
- */
-
 import {
   evaluateMemberToken,
   hashGroupToken,
   type MemberTokenStatus,
 } from './groupTokens.js'
 
-/** Kolom percakapan yang dibutuhkan output sync (subset `Conversation`). */
 export interface SyncConversationRow {
   id: string
   createdAt?: Date
   updatedAt?: Date
-  // [docs/44 J1] Group state is a row; its existence is the group flag.
   groupState?: {
     encryptedMetadata?: string | null
     groupEpoch?: number | null
@@ -53,7 +41,6 @@ export interface SyncDb {
 }
 
 export interface SyncMembership {
-  /** Indeks token pada array input — tidak pernah mengembalikan hash/token. */
   index: number
   status: MemberTokenStatus
   conversationId: string
@@ -64,49 +51,27 @@ export interface SyncMembership {
 export interface SyncResolution {
   memberships: SyncMembership[]
   conversations: SyncConversationRow[]
-  /** Token yang tidak dikenal (miss) — jumlahnya saja yang dipakai metrik. */
   unknown: number
-  /** Conversation yang epoch/tokennya basi, untuk log/metrik agregat. */
   stale: number
-  /** True = klien mengirim lebih dari `MAX_SYNC_TOKENS`; sisanya TIDAK diproses. */
   truncated: boolean
 }
 
-/**
- * [audit F-10] Batas dokumen `docs/37` §37.3.3 (≤200 item). Dulu 500: satu
- * request anonim tanpa sesi bisa memaksa 500 lookup hash + metadata grup, dan
- * responsnya bisa melewati 256 KB yang dijanjikan dokumen. Endpoint yang sama
- * juga bisa dipanggil lewat OHTTP dengan body 64 KB, jadi batas ini yang
- * menjaga biaya per request tetap terukur.
- */
+// Cap 200 tokens: the same endpoint is reachable through a 64 KB OHTTP body.
 export const MAX_SYNC_TOKENS = 200
 
-/**
- * Petakan token mentah ke percakapan yang masih sah.
- *
- * Konsekuensi privasi yang dijaga di sini:
- *  - tidak ada query yang menyentuh `userHiddenConversation.userId`;
- *  - pencocokan memakai `tokenHash` (unique) — token mentah tidak pernah
- *    menjadi nilai query, jadi tidak muncul di log query Prisma;
- *  - token ganda dalam satu request dicari sekali (satu hash unik), tetapi
- *    setiap indeks asli tetap dilaporkan agar klien me-refresh token yang benar.
- */
 export async function resolveSyncMemberships (
   db: SyncDb,
   tokens: readonly string[],
   now: Date = new Date()
 ): Promise<SyncResolution> {
   const submitted = tokens.slice(0, MAX_SYNC_TOKENS)
-  // Pemotongan dilaporkan, bukan disembunyikan: klien yang mengirim 500 token
-  // hanya mendapat jawaban untuk 200 pertama dan harus tahu itu.
+  // Report the truncation: a client sending 500 tokens must know only 200 were answered.
   const truncated = tokens.length > submitted.length
   if (submitted.length === 0) {
     return { memberships: [], conversations: [], unknown: 0, stale: 0, truncated }
   }
 
-  // `index` harus menunjuk array token ASLI yang dikirim klien (dipakai untuk
-  // refresh), bukan array hasil dedup — token duplikat sebelum token lain bisa
-  // menggeser indeks dan membuat klien me-refresh token yang salah.
+  // index must point at the client's ORIGINAL token array, not the deduped one.
   const hashToIndexes = new Map<string, number[]>()
   submitted.forEach((token, index) => {
     const hash = hashGroupToken(token)
@@ -162,8 +127,6 @@ export async function resolveSyncMemberships (
   }
 
   memberships.sort((a, b) => a.index - b.index)
-  // Metadata hanya untuk keanggotaan yang masih sah. Token stale (dicabut /
-  // kedaluwarsa lewat grace) tidak boleh mendapat roster/enkripsi grup.
   const readableConversationIds = new Set(
     memberships
       .filter((membership) => membership.status !== 'stale')

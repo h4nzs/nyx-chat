@@ -2,37 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.5 WS-A / docs/32 §32.7 poin 2] Entri log KT untuk **perubahan
- * kunci identitas di luar registrasi & pemulihan**.
- *
- * Kenapa modul ini ada: selain `register`/`recover`, ada tiga jalur yang menimpa
- * `Device.publicKey` — `POST /keys/prekey-bundle` (`routes/keys.ts`) dan
- * re-sync kunci saat
- * `POST /auth/login` (`routes/auth.ts`). Tanpa entri log, setelah rotasi log
- * masih memuat kunci LAMA: peer yang memverifikasi bundle mendapat verdict
- * `mismatch` (kunci tersaji ≠ kunci log), `peerIdentityTrust` menyimpannya sebagai
- * `ktMismatch` + `pendingKey`, dan gate kirim menutup sampai user menerimanya —
- * padahal yang terjadi adalah rotasi yang sah.
- *
- * Kenapa identifier dikirim klien: search key log adalah `0x75 || Argon2id(raw)`,
- * sedangkan yang tersimpan di DB adalah identifier ter-pepper
- * (`pepperedIdentifier`) yang tidak bisa dibalik tanpa pepper. Server karena itu
- * TIDAK bisa menurunkan search key sendiri.
- *
- * **Verifikasi kepemilikan wajib.** Karena identifier datang dari klien, tanpa
- * verifikasi siapa pun yang sudah login bisa menulis entri ke search key akun
- * lain (log adalah ruang publik → vektor defacement/poisoning). Aturannya:
- * `identifierLookupCandidates(kiriman)` harus memuat `User.usernameHash` milik
- * pemanggil — bentuk ter-pepper (echo server) maupun Argon2id mentah sama-sama
- * lolos, bentuk yang menunjuk akun lain ditolak dan TERLIHAT sebagai
- * `nyx_kt_writes_total{result="identifier_mismatch"}`.
- *
- * Sifat lain mengikuti penulis registrasi/pemulihan: **tidak pernah melempar**
- * (jalur respons tidak boleh gagal karena log), fail-visible lewat metrik + log
- * tanpa identitas, dan hanya material publik yang masuk log
- * (`pqIdentityKey`, `signingKeyV2`, label alur, bucket harian).
- */
+// The identifier comes from the client, so it is verified against the caller's own hash: the log is public.
 
 import { incCounter, KT_WRITES } from './metrics.js';
 import { dayBucket } from './temporalBucket.js';
@@ -44,37 +14,22 @@ import {
   type KtTransport,
 } from './keyTransparency.js';
 
-/** Baca identifier tersimpan (`User.usernameHash`) untuk verifikasi kepemilikan. */
 export type KtStoredIdentifierLookup = (userId: string) => Promise<string | null>;
 
 export interface IdentityKeyChangeInput {
-  /** User yang terautentikasi di jalur ini. */
   userId: string;
-  /**
-   * Identifier mentah dari klien: base64url dari Argon2id 32 byte (`hashUsername`).
-   * Jalur `/login` memakai `usernameHash` dari body (sudah dipepper-lookup untuk
-   * menemukan akun, jadi kepemilikannya terbukti oleh login itu sendiri).
-   */
   usernameHash?: string | null;
-  /** Identitas X-Wing perangkat (1.216 B) — wajib untuk menulis entri. */
   pqIdentityKey?: Uint8Array | null;
-  /** Verification key ML-DSA-65 (1.952 B) — wajib untuk menulis entri. */
   signingKeyV2?: Uint8Array | null;
-  /** Label alur; default `KT_KEY_VERSION_ROTATION`. */
   keyVersion?: number;
 }
 
 export interface IdentityKeyChangeDeps {
-  /** Hook test: ganti pembacaan identifier dari DB (tanpa Prisma). */
   lookupStoredIdentifier?: KtStoredIdentifierLookup;
   transport?: KtTransport;
   now?: number;
 }
 
-/**
- * Baca identifier dari DB lewat impor dinamis: modul ini diimpor jalur route
- * (yang memang memakai Prisma), tetapi test-nya harus tetap bebas infra.
- */
 const defaultLookup: KtStoredIdentifierLookup = async (userId) => {
   const { prisma } = await import('../lib/prisma.js');
   const user = await prisma.user.findUnique({
@@ -84,16 +39,6 @@ const defaultLookup: KtStoredIdentifierLookup = async (userId) => {
   return user?.usernameHash ?? null;
 };
 
-/**
- * Tulis entri log untuk satu perubahan kunci identitas. Tidak pernah melempar.
- *
- * Mengembalikan hasil yang **bisa dibedakan** supaya pemanggil/operator tahu
- * kenapa sebuah rotasi tidak tercatat:
- *   - `KT_IDENTIFIER_MISSING` — klien tidak mengirim identifier (bundel lama).
- *   - `KT_IDENTIFIER_MISMATCH` — identifier bukan milik akun pemanggil.
- *   - `*` — diteruskan apa adanya dari `publishKeyTransparencyEntry`
- *     (`invalid`, `KT_USERNAME_HASH_LENGTH_INVALID`, atau sukses).
- */
 export async function publishIdentityKeyChange(
   input: IdentityKeyChangeInput,
   deps: IdentityKeyChangeDeps = {}
@@ -105,7 +50,6 @@ export async function publishIdentityKeyChange(
     return { ok: false, reason: 'IDENTITY_KEYS_MISSING' };
   }
 
-  // Tanpa endpoint & tanpa transport injeksi = fitur mati (no-op, bukan error).
   if (!process.env.KT_V2_SERVER_URL && !deps.transport) {
     return { ok: false, skipped: 'DISABLED' };
   }
@@ -149,11 +93,6 @@ export async function publishIdentityKeyChange(
   );
 }
 
-/**
- * Bandingkan material identitas lama vs baru. Dipakai jalur route untuk menulis
- * log **hanya saat kunci benar-benar berubah** — upload bundle yang sama
- * (auto-heal, login berulang) tidak boleh membanjiri log dengan entri identik.
- */
 export function identityKeysChanged(
   before:
     | { pqPublicKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }
@@ -161,7 +100,7 @@ export function identityKeysChanged(
     | undefined,
   after: { pqIdentityKey?: Uint8Array | null; signingKeyV2?: Uint8Array | null }
 ): boolean {
-  if (!before?.pqPublicKey?.length || !before.signingKeyV2?.length) return true; // belum ada identitas tercatat
+  if (!before?.pqPublicKey?.length || !before.signingKeyV2?.length) return true;
   const samePq = Buffer.from(before.pqPublicKey).equals(
     Buffer.from(after.pqIdentityKey ?? new Uint8Array(0))
   );

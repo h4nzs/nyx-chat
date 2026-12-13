@@ -2,91 +2,47 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [LINK 2026-10-18] State machine untuk menautkan perangkat baru lewat QR.
- *
- * Sebelum ini hanya ada separuh fitur: `auth:request_linking_qr` membuat token
- * 5 menit di Redis lalu meng-emit `auth:linking_qr_ready`, tetapi TIDAK ada
- * endpoint redeem, TIDAK ada persetujuan perangkat lama, dan TIDAK ada listener
- * di klien — jadi QR-nya tidak bisa dipakai untuk apa pun.
- *
- * Alur lengkap (semua state di Redis, nilai TER-SEAL seperti artefak lain —
- * lihat docs/28 Tier 1.5 / D14):
- *
- *   1. Perangkat lama (authenticated) → `auth:request_linking_qr`
- *      → `linking_token:<hex>` = seal({userId, deviceId}), TTL 5 menit.
- *   2. Perangkat baru (belum login) → POST /api/auth/link/claim
- *      → token dibakar (single-use), state `link_pending:<id>` dibuat, dan
- *        perangkat lama menerima `auth:linking_request`.
- *   3. Perangkat lama → POST /api/auth/link/approve
- *      → Device row dibuat untuk kunci perangkat baru, state = `approved:<deviceId>`.
- *   4. Perangkat baru → POST /api/auth/link/complete
- *      → { deviceId, usernameHash }, lalu klien menjalankan alur /login yang
- *        sudah ada (verifikasi password + kunci lokal) agar satu jalur sesi.
- *
- * Catatan keamanan:
- *  - `pendingId` adalah bearer secret (UUID v4) — satu-satunya yang memegangnya
- *    adalah perangkat baru; approve/deny tetap butuh sesi perangkat lama dan
- *    mencocokkan `userId` pemilik pending.
- *  - Semua nilai disimpan ter-seal: token membawa identitas (userId), dan
- *    pending membawa nama perangkat + bundel kunci (walau publik).
- *  - Token HANYA bisa dipakai sekali (`consumeLinkToken` menghapusnya).
- */
+// Link state lives in Redis sealed; pendingId is a bearer secret only the new device holds.
 
 import { randomUUID } from 'node:crypto';
 
-/** Token kedaluwarsa 5 menit; pending juga 5 menit sejak claim. */
 export const LINK_PENDING_TTL_SECONDS = 300;
 
-/** Token dibuat handler WS via `sodium.to_hex(randombytes_buf(32))`. */
 export const LINK_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 
 export const linkTokenKey = (token: string) => `linking_token:${token}`;
 export const pendingLinkKey = (pendingId: string) => `link_pending:${pendingId}`;
 export const linkStateKey = (pendingId: string) => `link_state:${pendingId}`;
 
-/** Subset client Redis yang dipakai (memudahkan fake di test). */
 export interface LinkingStore {
   get(key: string): Promise<string | null>;
   setEx(key: string, ttlSeconds: number, value: string): Promise<unknown>;
   del(...keys: string[]): Promise<unknown>;
-  /** [audit F-11] `GETDEL`: baca + hapus dalam satu perintah atomik. */
+  // GETDEL: a QR token must be read and burned in one atomic step.
   getDel(key: string): Promise<string | null>;
 }
 
-/** Seal/open at-rest dengan kunci server (lihat utils/atRestSecrets). */
 export interface LinkingSealer {
   seal(plaintext: string): Promise<string>;
   open(sealed: string | null | undefined): Promise<string | null>;
 }
 
-/** Pembuat token QR: identitas pemilik token + device yang memintanya. */
 export interface LinkTokenOwner {
   userId: string;
   deviceId: string;
 }
 
-/** Kunci yang didaftarkan perangkat baru (semua sudah ada di kontrak /register). */
 export interface PendingDeviceLink {
   userId: string;
   requestDeviceId: string;
   deviceName?: string;
-  /** Identitas perangkat baru: X-Wing + ML-DSA-65, tidak ada kunci klasik. */
   pqPublicKey: string;
   signingKeyV2: string;
   encryptedPrivateKey: string;
-  /**
-   * Binding hardware PERANGKAT BARU (sudah ter-index/ter-tag server) — diambil
-   * saat claim, bukan saat approve. Kalau diambil dari request approve, device
-   * baru akan terikat ke sidik jari perangkat LAMA dan login berikutnya di
-   * perangkat baru langsung ditolak sebagai "hardware mismatch".
-   */
+  // Device binding is captured at claim, not approve, or the new device would bind the old fingerprint.
   fingerprint?: string;
   installationTag?: string | null;
-  /**
-   * [SEC 2026-12-03] MAC rahasia QR atas kunci publik perangkat baru. Server
-   * hanya menyimpan/meneruskannya; perangkat lama yang memverifikasi.
-   */
+  // The server only relays the QR MAC; the old device verifies it.
   linkTag: string;
 }
 
@@ -144,10 +100,6 @@ function parsePending(raw: string | null): PendingDeviceLink | null {
   };
 }
 
-/**
- * Baca token QR tanpa membakarnya. Dipakai handler/pengujian; jalur HTTP
- * memakai `consumeLinkToken` supaya token benar-benar sekali pakai.
- */
 export async function readLinkToken(
   store: LinkingStore,
   sealer: LinkingSealer,
@@ -159,15 +111,6 @@ export async function readLinkToken(
   return parseTokenOwner(await sealer.open(sealed));
 }
 
-/**
- * Baca + hapus: token QR tidak boleh dipakai dua kali.
- *
- * [audit F-11] Dulu `GET` lalu `DEL`: dua request claim yang berbarengan bisa
- * sama-sama membaca token sebelum salah satunya menghapus, sehingga satu QR
- * menghasilkan dua `link_pending` (dan perangkat lama menerima dua
- * `auth:linking_request`). `GETDEL` membuat baca-bakar itu satu operasi atomik;
- * request kedua selalu mendapat `null`.
- */
 export async function consumeLinkToken(
   store: LinkingStore,
   sealer: LinkingSealer,
@@ -204,12 +147,6 @@ export async function readPendingLink(
   return parsePending(await sealer.open(sealed));
 }
 
-/**
- * [docs/40] deviceId hasil approve, dibaca dari state `approved:<deviceId>`.
- *
- * Dipakai `GET /link/status/:id` untuk melaporkan status arsip riwayat tanpa
- * membakar state (perangkat baru masih mem-polling di titik ini).
- */
 export async function getApprovedDeviceId(
   store: LinkingStore,
   pendingId: string
@@ -227,11 +164,7 @@ export async function getLinkState(store: LinkingStore, pendingId: string): Prom
   return (await store.get(pendingLinkKey(pendingId))) ? 'pending' : 'expired';
 }
 
-/**
- * Tandai disetujui SETELAH Device row dibuat. Mengembalikan null bila pending
- * hilang/kedaluwarsa, milik user lain, atau sudah disetujui (idempoten: approve
- * kedua tidak boleh membuat device kedua).
- */
+// Approve twice must not create a second device.
 export async function approvePendingLink(
   store: LinkingStore,
   sealer: LinkingSealer,
@@ -254,11 +187,6 @@ export async function denyPendingLink(store: LinkingStore, pendingId: string): P
   await store.del(pendingLinkKey(pendingId), linkStateKey(pendingId));
 }
 
-/**
- * Ambil hasil yang sudah disetujui lalu hapus SEMUA state (sekali pakai).
- * Null bila belum disetujui / kedaluwarsa — klien tidak boleh mendapat token
- * sesi tanpa persetujuan perangkat lama.
- */
 export async function takeApprovedLink(
   store: LinkingStore,
   sealer: LinkingSealer,

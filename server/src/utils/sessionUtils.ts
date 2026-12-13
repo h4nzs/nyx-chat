@@ -6,15 +6,7 @@ import { prisma } from '../lib/prisma.js'
 import { redisClient } from '../lib/redis.js'
 import { env } from '../config.js'
 
-/**
- * Opsi cookie sesi — SATU sumber untuk `setAuthCookies` (routes/auth.ts) dan
- * `clearAuthCookies` di bawah. Kalau kedua sisi menyimpang (mis. `domain`
- * hanya ada saat set), cookie tidak pernah benar-benar terhapus.
- *
- * [OPS 2026-10-25] `domain` (COOKIE_DOMAIN) wajib ada pada deployment yang
- * memisahkan REST (`app.*`) dari relay realtime (`api.*`): cookie host-only
- * tidak dikirim ke `api.*` sehingga handshake socket.io ditolak `unauthorized`.
- */
+// One source for cookie options; a host-only cookie breaks the socket.io handshake on split origins.
 export function authCookieOptions (): CookieOptions {
   const isProd = env.nodeEnv === 'production'
   return {
@@ -26,35 +18,17 @@ export function authCookieOptions (): CookieOptions {
   }
 }
 
-/**
- * Hapus cookie auth (access + refresh) dengan opsi yang SAMA PERSIS dengan
- * setAuthCookies. Sebelumnya clear-cookie tersebar 8× dengan opsi berbeda
- * (mis. sameSite 'strict' vs 'lax') → cookie bisa gagal terhapus.
- */
 export function clearAuthCookies (res: Response): void {
   const options = authCookieOptions()
   res.clearCookie('at', options)
   res.clearCookie('rt', options)
 }
 
-/**
- * Apakah subjek JWT ini guest ephemeral (Burner Chat `/drop`)?
- *
- * `issueTokens` sengaja TIDAK mempersist refresh token guest (tidak ada baris
- * User/Device → FK gagal), sehingga `POST /api/auth/refresh` untuk guest selalu
- * berakhir 401 "token tidak ditemukan". Itu kondisi NORMAL, bukan sesi rusak —
- * jangan `clearAuthCookies` di jalur itu: cookie `at` (15 menit) masih sah dan
- * dipakai `GET /api/auth/transport-ticket` untuk menaikkan uplink burner.
- */
+// A guest refresh 401 is normal; do not clear the access cookie on that path.
 export function isEphemeralGuestSubject (sub: unknown): boolean {
   return typeof sub === 'string' && sub.startsWith('guest_')
 }
 
-/**
- * Revoke seluruh refresh token dalam satu family (rotasi chain) dan
- * blacklist semua JTI-nya di Redis secara PARALEL (sebelumnya sequential).
- * Dipakai pada: reuse detection, logout, dan session revocation.
- */
 export async function revokeFamily (familyId: string): Promise<void> {
   await prisma.refreshToken.updateMany({
     where: { familyId, revokedAt: null },

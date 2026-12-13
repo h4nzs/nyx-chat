@@ -2,20 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 WS-G(4)] Revokasi sesi (remote logout) — logika dipindah ke util
- * supaya bisa diuji **perilakunya** dengan klien Prisma palsu (aturan repo:
- * unit test tanpa Postgres/Redis), bukan sekadar regex atas source.
- *
- * Yang dikunci (security-relevant):
- *   1. Sesi milik user lain tidak bisa dicabut — dicari lewat `device.userId`
- *      dan dibalas 404 (bukan 403: jangan membocorkan keberadaan jti milik
- *      orang lain).
- *   2. Pencabutan berlaku untuk **seluruh family** (rotasi token tidak boleh
- *      menyisakan token lama yang masih bisa dipakai), lalu semua JTI family
- *      yang belum kedaluwarsa dimasukkan blacklist Redis.
- *   3. JTI yang sudah kedaluwarsa tidak perlu di-blacklist (TTL ≤ 0).
- */
+// A foreign session answers 404, not 403, and the whole token family is revoked.
 
 import { ApiError } from './errors.js';
 
@@ -41,20 +28,14 @@ export interface SessionRevocationDb {
   };
 }
 
-/** Penulis blacklist JTI (produksi: `redisClient.setEx`). */
 export type SessionBlacklistFn = (jti: string, ttlSeconds: number) => Promise<void>;
 
 export interface SessionRevocationResult {
   deviceId: string | null;
   familyId: string;
-  /** JTI yang benar-benar dimasukkan blacklist (belum kedaluwarsa). */
   revokedJtis: string[];
 }
 
-/**
- * Cabut satu sesi beserta seluruh family-nya. Melempar `ApiError(404)` bila jti
- * tidak ada atau bukan milik `userId`.
- */
 export async function revokeSessionFamily(
   db: SessionRevocationDb,
   opts: { jti: string; userId: string; now?: number },

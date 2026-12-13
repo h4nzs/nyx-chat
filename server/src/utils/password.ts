@@ -1,13 +1,11 @@
 import argon2, { HashOptions } from 'argon2'
 
-// Konfigurasi buat VPS 4 core / 8GB RAM (sebelumnya "sweet spot" VPS 1GB RAM / 1 vCPU).
-// Params TIDAK diubah saat upgrade — hash lama tetap tervalidasi karena argon2
-// menyimpan params di dalam hash string-nya sendiri.
+// Argon2 params stay unchanged: each stored hash carries its own params.
 const ARGON_CONFIG: HashOptions = {
   type: argon2.argon2id,
-  memoryCost: 2 ** 15, // 32 MB (32 * 1024 kb)
-  timeCost: 3, // Jumlah putaran hashing (3x cukup aman & cepat)
-  parallelism: 1 // Sesuai jumlah vCPU lu
+  memoryCost: 2 ** 15,
+  timeCost: 3,
+  parallelism: 1
 }
 
 export const hashPassword = async (password: string): Promise<string> => {

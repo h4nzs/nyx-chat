@@ -39,6 +39,8 @@ let cachedTrustedProxies: { raw: string; list: readonly string[] } | null = null
 
 function defaultTrustedProxies(): readonly string[] {
   const raw = (process.env.OHTTP_TRUSTED_PROXIES ?? '').trim();
+  // Empty means loopback only. A containerised nginx must set its range, or
+  // every client ends up sharing the proxy's tag.
   if (raw === '') return DEFAULT_TRUSTED_PROXIES;
   if (cachedTrustedProxies?.raw === raw) return cachedTrustedProxies.list;
   const list = raw.split(',').map((entry) => entry.trim()).filter(Boolean);
@@ -87,6 +89,8 @@ function ipv6ToBigInt(value: string): bigint | null {
   return acc;
 }
 
+// A malformed entry never matches, even when it happens to parse as a number:
+// `10.0.0.0/` must not turn into `/0` (trust every hop).
 function parseProxyEntry(entry: string): { base: string; bits: number | null } | null {
   const parts = entry.split('/');
   if (parts.length > 2) return null;
@@ -159,6 +163,7 @@ export function ohttpClientAddress(
   return 'unknown';
 }
 
+// Same rule the OHTTP relay applies, now used by the API's own limiters.
 export function isTrustedProxyHop(
   req: Pick<Request, 'headers' | 'ip'> & { socket?: { remoteAddress?: string } },
 ): boolean {

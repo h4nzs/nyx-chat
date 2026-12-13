@@ -132,6 +132,9 @@ export async function issueTokens (user: { id: string, role?: string }, deviceId
   const refreshJti = newJti()
   const refresh = signRefreshToken({ sub: user.id, jti: refreshJti, deviceId })
 
+  // GUEST (burner) rows are ephemeral and do not exist in User/Device, so their
+  // refresh token is never persisted: the FK would reject it. An empty deviceId
+  // (recovery login without local keys) has the same limit.
   if (user.role !== 'GUEST' && deviceId) {
     await prisma.refreshToken.deleteMany({
         where: {
@@ -576,6 +579,9 @@ router.post('/login', authLimiter, zodValidate({
                   });
                   activeDeviceId = device.id;
               } else {
+                  // A changed fingerprint with no matching installation tag means the
+                  // device identity is not proven: force the recovery flow instead of
+                  // silently rebinding.
                   console.warn(`[Security] Hardware/Anchor mismatch for device ${explicitDeviceId}. Forcing recovery flow.`);
                   activeDeviceId = ''; 
               }
@@ -808,6 +814,7 @@ router.post('/recover', authLimiter, zodValidate({
         }
     }
 
+    // PQ-only: recovery must be signed with ML-DSA (v2). Ed25519 v1 has no path.
     if (!signatureV2Bytes) {
         throw new ApiError(401, "Recovery signatureV2 (ML-DSA) is required.");
     }

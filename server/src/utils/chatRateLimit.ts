@@ -7,10 +7,14 @@ import { identityTag } from './redisIdentity.js'
 
 export const REST_CHAT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const
 
+// Receipts need their own bucket: scrolling a long chat acknowledges many
+// messages at once and must never spend the send budget.
 export const REST_RECEIPT_RATE_LIMIT = { limit: 120, windowSeconds: 60 } as const
 
 export type RestChatRateLimitVerdict = 'allowed' | 'limited' | 'unavailable'
 
+// INCR and EXPIRE in one script: a counter that wins the INCR but dies before
+// its EXPIRE becomes permanent.
 const RATE_LIMIT_LUA = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -19,6 +23,8 @@ end
 return current
 `
 
+// The key is an HMAC tag, never a userId. `unavailable` is not a verdict: the
+// send route fails closed for unverified accounts, other callers stay fail-open.
 export async function checkRestChatRateLimit(
   redis: RedisClientType,
   userId: string,

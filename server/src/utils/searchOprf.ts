@@ -2,14 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/35 Fase 4a] Kunci OPRF server untuk blind index pencarian.
- *
- * Default seed = HMAC(at-rest pepper, info). `NYX_OPRF_SEED` (base64url 32
- * byte) hanya untuk memisahkan kunci bila operator ingin rotasi terpisah.
- * Seed tidak pernah masuk DB; dump DB saja tidak cukup untuk mengevaluasi
- * tebakan identifier.
- */
+// The seed never enters the DB; a dump alone cannot evaluate guesses.
 
 import { createHmac } from 'node:crypto';
 import {
@@ -58,11 +51,6 @@ export function evaluateSearchOprf(blinded: Uint8Array): Uint8Array {
   return evaluateSearchOprfBlinded(getSearchOprfServerKeys().secretKey, blinded);
 }
 
-/**
- * Hitung index yang sama dengan jalur klien (blind -> evaluate -> finalize)
- * langsung dari Argon2id 32 byte. Dipakai register/login untuk mengisi
- * `User.oprfIndex` tanpa perlu round-trip jaringan tambahan.
- */
 export function searchOprfIndexForIdentifier(identifierB64: string): string | null {
   if (!isSearchOprfEnabled()) return null;
   const raw = Buffer.from(identifierB64, 'base64url');

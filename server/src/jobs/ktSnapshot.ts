@@ -1,6 +1,12 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
+/**
+ * Uploads verified KT archives to R2 (30-day retention). Credentials stay in the
+ * server process; an archive on the same VPS is not a backup. The job never
+ * throws (a cron must not die on one failed upload) and reports `disabled`
+ * without KT_SNAPSHOT_DIR instead of failing silently.
+ */
 import cron from 'node-cron';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';

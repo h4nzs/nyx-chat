@@ -279,6 +279,9 @@ export function attachWssGateway(httpServer: HttpServer): void {
     const key = `${userId}:${deviceId}`;
     registerSocketInRegistry(sockets, key, socket);
 
+    // Capability negotiation must match the WT sidecar exactly: SERVER_CAPABILITIES
+    // in @nyx/shared is the single source, so removing a capability disables the
+    // feature on both transports.
     const announced = socket.data.announcedCapabilities ?? [];
     if (announced.length > 0) {
       const agreed = negotiateWssCapabilities(announced);

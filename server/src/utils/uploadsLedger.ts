@@ -2,26 +2,13 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT media purge] Ledger kepemilikan objek R2.
- *
- * Key objek sengaja acak (`<folder>/<uuid>`) supaya dump DB tidak mengaitkan
- * lampiran ke akun. Konsekuensinya server tidak bisa menemukan lampiran milik
- * seorang user dari bentuk key. Tabel `UploadedObject` menutup itu: baris
- * ditulis saat presign (satu-satunya titik server menerbitkan key) dan dipakai
- * untuk menghapus seluruh objek saat akun dihapus, dead-man switch, atau story
- * kedaluwarsa.
- *
- * Penghapusan objek dilakukan SEBELUM baris ledger. Kalau R2 gagal, baris tetap
- * ada sehingga percobaan berikutnya masih menemukan objeknya (retry aman).
- */
+// Keys are random, so this ledger is the only way to find a user's objects for deletion.
 
 import { env } from '../config.js'
 import { deriveBackupObjectKey } from './backupObject.js'
 import { deleteR2Files, r2Configured } from './r2.js'
 import { routingCandidates } from './routingIdentity.js'
 
-/** Batas keras `DeleteObjects` S3/R2 per panggilan. */
 export const DELETE_OBJECT_BATCH = 1000
 
 export interface UploadLedgerDb {
@@ -55,10 +42,8 @@ function batches<T>(items: T[], size = DELETE_OBJECT_BATCH): T[][] {
   return out
 }
 
-/** Tag tanpa identitas untuk presign burner (tidak ada akun pemilik). */
 export const TRANSIENT_OBJECT_OWNER_TAG = 'burner';
 
-/** Catat objek yang baru diterbitkan presign. Gagal = presign gagal (fail-closed). */
 export async function registerUploadedObject(
   db: UploadLedgerDb,
   input: { ownerId: string; objectKey: string; folder: string; deleteAt?: Date }
@@ -74,12 +59,6 @@ export async function registerUploadedObject(
   })
 }
 
-/**
- * Catat objek sementara tanpa akun (burner). Tetap memakai tabel/penyapu yang
- * sama supaya objek burner tidak menggantungkan retensi pada lifecycle bucket.
- * `ownerTag` konstan bukan identitas: semua burner berbagi satu nilai, dan
- * penghapusan akun tidak menyentuhnya.
- */
 export async function registerTransientObject(
   db: UploadLedgerDb,
   input: { objectKey: string; folder: string; deleteAt: Date }
@@ -94,11 +73,6 @@ export async function registerTransientObject(
   })
 }
 
-/**
- * Hapus SEMUA objek R2 milik user, lalu baris ledger-nya.
- * Dipakai `DELETE /api/users/me` dan dead-man switch (`jobs/systemSweeper.ts`).
- * Mengembalikan jumlah baris ledger yang dihapus.
- */
 export async function purgeUserObjects(
   db: UploadLedgerDb,
   userId: string,
@@ -107,11 +81,7 @@ export async function purgeUserObjects(
   const ownerTags = await routingCandidates(userId)
   let deletedCount = 0
 
-  // [AUDIT account-delete race] Hapus hanya baris yang objectKey-nya sudah
-  // dibaca pada pass ini, lalu ulangi. Presign yang menyisip di antara baca dan
-  // tulis tidak ikut terhapus dari ledger sebelum blob-nya dihapus; pass
-  // berikutnya melihat baris baru itu. `deleteMany` by ownerTag lama bisa
-  // menghapus baris baru tanpa menghapus blob-nya (yatim permanen).
+  // Delete only rows whose key was read in this pass; a concurrent presign must survive for the next pass.
   for (;;) {
     const rows = await db.uploadedObject.findMany({
       where: { ownerTag: { in: ownerTags } },
@@ -133,11 +103,6 @@ export async function purgeUserObjects(
   return deletedCount
 }
 
-/**
- * Hapus SEMUA objek awan milik user: lampiran (ledger) + backup `.nyxbak`
- * (key HMAC, tidak tercakup ledger). Dipakai `DELETE /me` dan dead-man switch
- * supaya kedua jalur pemusnahan akun menghapus jumlah objek yang sama.
- */
 export async function purgeUserCloudObjects(
   db: UploadLedgerDb,
   userId: string,
@@ -150,10 +115,6 @@ export async function purgeUserCloudObjects(
   return deleted
 }
 
-/**
- * Hapus objek tertentu + lupa baris ledger-nya (unsend, hapus story, expiry).
- * Idempoten: key yang sudah tidak ada tetap dianggap selesai.
- */
 export async function deleteObjectsAndForget(
   db: UploadLedgerDb,
   keys: unknown[],
@@ -162,8 +123,6 @@ export async function deleteObjectsAndForget(
   const wanted = validKeys(keys)
   if (wanted.length === 0) return []
   for (const batch of batches(wanted)) await deleteObjects(batch)
-  // Batch juga di sisi DB: daftar `in` dari sweeper story bisa ribuan key dan
-  // melewati batas parameter Postgres.
   for (const batch of batches(wanted)) {
     await db.uploadedObject.deleteMany({ where: { objectKey: { in: batch } } })
   }

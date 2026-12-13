@@ -2,27 +2,11 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/44 §44.23 N4] Accept-before-deliver state for a 1:1 first contact.
- *
- * One row per (conversation, recipient). The recipient column is the sealed
- * routing identity, so the server compares one deterministic value and a dump
- * still holds no plaintext account id. A conversation without a request row is
- * not gated: groups never get one, and the creator's own row is never created.
- *
- * The state gates three things and nothing else:
- *   - relay/push: a PENDING or DECLINED recipient is not a delivery target;
- *   - history: the recipient reads an empty page plus the state until ACCEPTED;
- *   - send: a recipient cannot write in a conversation it has not accepted.
- *
- * No new rate limit is added. The existing per-token send bucket keeps counting
- * a held message, so holding cannot be used to send more than the limit.
- */
+// A conversation without a request row is not gated; groups never get one.
 
 import type { MessageRequestStatus } from '@prisma/client'
 import { routingCandidates } from './routingIdentity.js'
 
-/** One definition: the generated Prisma enum, never a hand-written copy. */
 export type MessageRequestState = MessageRequestStatus
 
 export interface MessageRequestDb {
@@ -42,10 +26,6 @@ export interface MessageRequestDb {
   }
 }
 
-/**
- * Create the PENDING rows for a new 1:1 conversation. `inviteeIds` never
- * contains the creator; a group call site simply does not call this.
- */
 export async function createMessageRequests(
   db: MessageRequestDb,
   conversationId: string,
@@ -61,7 +41,6 @@ export async function createMessageRequests(
   await db.messageRequest.createMany({ data, skipDuplicates: true })
 }
 
-/** State of this account's request in the conversation, or `null` if ungated. */
 export async function messageRequestState(
   db: MessageRequestDb,
   conversationId: string,
@@ -74,10 +53,6 @@ export async function messageRequestState(
   return row?.status ?? null
 }
 
-/**
- * Move the request to a final state. Returns false when no row matched, so the
- * route can answer 404 instead of pretending it accepted something.
- */
 export async function setMessageRequestState(
   db: MessageRequestDb,
   conversationId: string,
@@ -91,15 +66,7 @@ export async function setMessageRequestState(
   return result.count > 0
 }
 
-/**
- * Apply one accept/decline decision for the account.
- *
- * Accept also raises `verifiedByTarget` on the membership row: the decision is
- * proof the target engaged, and the push gate (docs/44 §44.16.9) reads that
- * flag. Decline touches the request row only — it must not prove the row.
- *
- * Returns false when no request row matched, so the route can answer 404.
- */
+// Accept raises verifiedByTarget; decline must not prove the row.
 export async function decideMessageRequest(
   db: MessageRequestDb & {
     userHiddenConversation: {

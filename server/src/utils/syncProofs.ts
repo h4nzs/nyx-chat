@@ -2,33 +2,15 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.3] Bukti Privacy Pass pada sync anonim.
- *
- * Sync tidak punya akun untuk di-rate-limit, jadi abuse ditahan dengan aturan
- * per token. Privacy Pass menambahkan alasan yang **tidak bisa dikaitkan** ke
- * issuance: satu token = satu sync. Fungsi ini memisahkan keputusan itu dari
- * route supaya bisa diuji tanpa Express/Redis.
- *
- * Aturan yang dijaga:
- *  - bukti terikat ke `conversationId` (pesan yang ditandatangani issuer memuat
- *    id itu), jadi bukti grup A **tidak** mengizinkan sync grup B;
- *  - satu bukti = satu sync: berhenti pada `ok` pertama, tidak menghabiskan
- *    token lain yang dikirim;
- *  - `required: false` (default deployment) hanya mencatat; `required: true`
- *    (env `PP_SYNC_REQUIRED=1`) menolak sync tanpa bukti sah — fail-closed.
- */
+// A proof is bound to a conversationId and one proof = one sync; PP_SYNC_REQUIRED makes it fail-closed.
 
 export type SyncProofOutcome = 'ok' | 'spent' | 'invalid'
 
 export interface SyncProofDecision {
-  /** Sync boleh dilanjutkan? */
   ok: boolean
-  /** Jumlah bukti yang benar-benar diterima (0 atau 1). */
   accepted: number
 }
 
-/** Batas percakapan yang dicoba per bukti — mencegah verifikasi RSA berlipat. */
 const MAX_PROOF_CONVERSATIONS = 10
 
 export async function evaluateSyncProofs (input: {

@@ -2,27 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/37 §37.3.2] Mailbox grup — transport kunci yang tidak membentuk graf.
- *
- * Kenyataan hari ini: `group:request_key`/`group:fulfilled_key` merelai
- * requester→fulfiller dan mempersist `targetDeviceKey`, sehingga server bisa
- * merekonstruksi "siapa meminta kunci siapa" (docs/26 §26.4 belum benar).
- *
- * Di sini pengirim TIDAK punya kolom. Item ditulis ke mailbox percakapan dan
- * dibaca oleh siapa pun yang memegang token grup era itu. Untuk item yang
- * memang harus ditujukan (envelope kunci), `tag = HMAC(memberTokenPenerima,
- * "nyx-mailbox-v1")` disimpan sebagai alamat opaque: hanya pemegang token itu
- * yang bisa mengenali item-nya, server tidak bisa membalik tag menjadi
- * identitas.
- *
- * Aturan yang dijaga:
- *  - payload ≤ 8 KB (satu amplop ter-seal), item per post ≤ 32;
- *  - TTL 7 hari (lebih pendek dari retensi pesan — kunci cepat usang);
- *  - pull dibatasi 200 item / 256 KB, cursor komposit `(createdAt, id)`;
- *  - `kind` enum tertutup (bukan string bebas).
- */
-
 export const MAILBOX_KINDS = ['KEY_REQUEST', 'KEY_ENVELOPE', 'META', 'COVER'] as const
 export type MailboxKind = typeof MAILBOX_KINDS[number]
 
@@ -62,10 +41,8 @@ export interface MailboxDb {
   }
 }
 
-/** Kursor komposit: batch post berbagi `createdAt` yang sama, id jadi tie-break. */
 export interface MailboxCursor {
   createdAt: Date
-  /** Kosong hanya untuk kursor ISO lama (sebelum cursor komposit). */
   id?: string
 }
 
@@ -73,7 +50,6 @@ export function formatMailboxCursor (row: Pick<MailboxRow, 'id' | 'createdAt'>):
   return `${new Date(row.createdAt).toISOString()}|${row.id}`
 }
 
-/** Terima `ISO|id` baru atau ISO lama; null bila tidak bisa diparse. */
 export function parseMailboxCursor (value: string): MailboxCursor | null {
   const separator = value.indexOf('|')
   const rawDate = separator === -1 ? value : value.slice(0, separator)
@@ -91,7 +67,6 @@ export type MailboxReject =
   | 'payload_too_large'
   | 'payload_not_base64url'
 
-/** Validasi satu batch post. Mengembalikan daftar item yang sudah dinormalisasi. */
 export function validateMailboxItems (
   items: readonly MailboxInputItem[]
 ): { ok: true; items: Array<{ kind: MailboxKind; tag: string | null; payload: string }> } | { ok: false; reason: MailboxReject } {
@@ -104,7 +79,6 @@ export function validateMailboxItems (
     if (!MAILBOX_KINDS.includes(item.kind as MailboxKind)) return { ok: false, reason: 'unknown_kind' }
     if (item.tag !== undefined && !TAG_RE.test(item.tag)) return { ok: false, reason: 'bad_tag' }
     if (!/^[A-Za-z0-9_-]+$/.test(item.payload)) return { ok: false, reason: 'payload_not_base64url' }
-    // base64url 4/3 → byte; bandingkan tanpa mengalokasikan buffer besar.
     const bytes = Math.floor((item.payload.length * 3) / 4)
     if (bytes > MAILBOX_MAX_PAYLOAD_BYTES) return { ok: false, reason: 'payload_too_large' }
     normalized.push({ kind: item.kind as MailboxKind, tag: item.tag ?? null, payload: item.payload })
@@ -112,10 +86,7 @@ export function validateMailboxItems (
   return { ok: true, items: normalized }
 }
 
-/**
- * Tulis batch ke mailbox. `epoch` disalin dari percakapan saat penulisan supaya
- * item era lama tidak bisa di-replay ke era baru (pull memfilter epoch).
- */
+// epoch is copied at write so an old-era item cannot be replayed into a new era.
 export async function postMailboxItems (
   db: MailboxDb,
   input: {
@@ -129,9 +100,7 @@ export async function postMailboxItems (
   const expiresAt = new Date(now.getTime() + MAILBOX_TTL_MS)
   if (input.items.length === 0) return 0
 
-  // [C2] Satu statement untuk seluruh batch (maks 32 item). Validasi sudah
-  // dilakukan pemanggil lewat `validateMailboxItems`, jadi tidak ada item yang
-  // bisa gagal di tengah dan meninggalkan batch setengah tertulis.
+  // One statement per batch (≤32 items) so a failed item cannot leave half a batch.
   const result = await db.groupMailboxItem.createMany({
     data: input.items.map((item) => ({
       conversationId: input.conversationId,
@@ -152,11 +121,7 @@ export interface MailboxPull {
   truncated: boolean
 }
 
-/**
- * Pull halaman mailbox. `epoch` ikut difilter: item era lama tidak dikirim ke
- * anggota era baru (kick/rotasi), dan item era baru tidak bocor ke token lama
- * karena token lama sudah ditolak di lapisan route.
- */
+// Old-era items never reach a new-era member.
 export async function pullMailboxItems (
   db: MailboxDb,
   input: {
@@ -187,7 +152,6 @@ export async function pullMailboxItems (
         : {}),
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    // Ambil satu lebih untuk tahu ada halaman berikutnya tanpa menebak dari limit.
     take: limit + 1,
   })
   const hasMore = items.length > limit
@@ -217,7 +181,6 @@ export async function pullMailboxItems (
   }
 }
 
-/** GC item kedaluwarsa (dipanggil job pembersihan). */
 export async function purgeExpiredMailbox (db: MailboxDb, now: Date = new Date()): Promise<number> {
   const result = await db.groupMailboxItem.deleteMany({ where: { expiresAt: { lte: now } } })
   return result.count

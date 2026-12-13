@@ -61,6 +61,8 @@ export async function encodeBurnerHost(bundle: BurnerHostBundle): Promise<string
   return sealAtRest(JSON.stringify(bundle))
 }
 
+// A missing or corrupt host row returns null, and every caller must fail closed:
+// a room without a host row may not accept guest actions.
 export async function decodeBurnerHost(sealed: string | null | undefined): Promise<BurnerHostBundle | null> {
   const raw = await openAtRest(sealed).catch(() => null)
   if (!raw) return null

@@ -2,84 +2,24 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/30 §30.5 WS-A / docs/32] Penulis log **Key Transparency**.
- *
- * Server KT yang dipakai adalah binary Go `key-transparency-server` (pin §30.2)
- * apa adanya: **tidak ada perubahan protokol**. Yang NYX sediakan di sini:
- *
- *   1. **Search key** = `0x75 ('u') || usernameHash(32 byte)` — tipe
- *      `UsernameHashPrefix` sudah ada di server KT (terverifikasi di kode:
- *      `cmd/shared/constants.go` + `cmd/kt-server/util.go`), dan karena
- *      usernameHash NYX adalah keluaran Argon2id 64MB (bukan nomor telepon),
- *      log tidak menjadi kamus baru.
- *   2. **Nilai log (format NYX v2, 3.174 B)** — kanonik, tetap (frozen),
- *      didokumentasikan di `docs/34`: versi, keyVersion, pqIdentityKey (1.216
- *      B), signingKeyV2 (1.952 B), dan bucket waktu harian. Tidak ada userId,
- *      IP, atau nama.
- *   3. **Transport gRPC tanpa dependensi**: satu unary call
- *      `kt_test.KeyTransparencyTestService/Update` lewat HTTP/2 (`node:http2`),
- *      dengan framing gRPC 5 byte dan pemeriksaan `grpc-status`. Ditulis tangan
- *      (protobuf yang dipakai hanya beberapa field) supaya tidak menambah
- *      dependensi gRPC/protobuf ke server.
- *
- * Sifat yang dijaga:
- *   - **Idempoten** — penulisan hanya bergantung pada `(searchKey, keyVersion)`;
- *     server KT sendiri menganggap update duplikat sebagai sukses (`nil, nil`).
- *   - **Fail-visible, tidak memblokir** — kegagalan KT tidak menggagalkan
- *     registrasi (ketersediaan), tetapi dihitung di metrik
- *     `nyx_kt_writes_total{result="error"}` dan di-log dengan search key
- *     ter-hash (tidak ada identitas).
- *   - **Nonaktif secara default** — tanpa `KT_V2_SERVER_URL`, modul ini no-op.
- *   - **Satu log saja (2026-10-28, `docs/43` §43.3.2)** — log v1
- *     (Ed25519/VRF) dipensiunkan: `KT_SERVER_URL`, format nilai v1, dan jalur
- *     dual-write dihapus tanpa pembaca/peringatan kompatibilitas. Entri ditulis
- *     hanya sebagai nilai **v2** (ML-DSA-65) ke `KT_V2_SERVER_URL`.
- *
- * Sisa yang jujur (docs/34 §34.6): interop `cmd/kt-client` upstream dan auditor
- * pihak ketiga kedua belum ada. Verifier klien v2 (`docs/34` §34.6a) sudah
- * memeriksa bukti search/monitor, jadi log ini bukan sekadar jejak audit.
- */
-
 import http2 from 'node:http2';
 import { createHash } from 'node:crypto';
 import { encodeKtValueV2, ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from '@nyx/shared';
 
 import { incCounter, setGauge, KT_WRITES, KT_LAST_SUCCESS } from './metrics.js';
 
-/** Prefix tipe search key di server KT (`shared.UsernameHashPrefix`). */
 export const KT_USERNAME_HASH_PREFIX = 0x75;
 
-/** Panjang usernameHash NYX (Argon2id 64MB → 32 byte). */
 export const KT_USERNAME_HASH_BYTES = 32;
 
-/**
- * **Label alur** `keyVersion` di dalam nilai log (byte ke-2), bukan penghitung
- * rotasi (`docs/32` §32.7 poin 2). Tiga nilai yang dipakai NYX:
- *
- *   - `KT_KEY_VERSION_REGISTRATION` — pendaftaran akun (`POST /auth/register`).
- *   - `KT_KEY_VERSION_RECOVERY` — pemulihan akun (`POST /auth/recover`).
- *   - `KT_KEY_VERSION_ROTATION` — kunci identitas berubah di luar kedua alur itu:
- *     upload bundle (`POST /keys/prekey-bundle`) dan
- *     re-sync kunci saat login (`POST /auth/login`) — lihat `utils/ktIdentityLog.ts`.
- *
- * Perubahan kunci tetap TERtulis walau labelnya sama: idempotensi dedupe
- * memakai `(searchKey, keyVersion, digest nilai)`, jadi dua rotasi berturut-turut
- * (nilai berbeda) selalu menghasilkan dua entri.
- */
 export const KT_KEY_VERSION_REGISTRATION = 1;
 export const KT_KEY_VERSION_RECOVERY = 2;
 export const KT_KEY_VERSION_ROTATION = 3;
 
-/** Path gRPC layanan update (test service dari repo KT — lihat docs/32). */
 export const KT_UPDATE_GRPC_PATH = '/kt_test.KeyTransparencyTestService/Update';
 
-/** Umur dedupe penulisan (ms) — optimisasi, bukan pengaman. */
 export const KT_DEDUPE_TTL_MS = 10 * 60 * 1000;
 
-// ============================================================================
-// Protobuf minimal (hanya yang dipakai kontrak update)
-// ============================================================================
 
 function varint(value: number | bigint): Uint8Array {
   let v = typeof value === 'bigint' ? value : BigInt(value);
@@ -123,13 +63,10 @@ export interface KtUpdateRequest {
   returnUpdateResponse?: boolean;
 }
 
-/** `transparency.UpdateRequest` → byte protobuf. */
 export function encodeKtUpdateRequest(request: KtUpdateRequest): Uint8Array {
   const parts: Uint8Array[] = [bytesField(1, request.searchKey), bytesField(2, request.value)];
 
-  // Field `consistency` WAJIB hadir (boleh kosong): server KT menolak update
-  // dengan "consistency cannot be nil" bila field ini tidak ada — terverifikasi
-  // terhadap binary Go yang sesungguhnya (lihat test live di tests/keyTransparency).
+  // The consistency field must be present (even empty) or the KT server rejects the update.
   const consistency: Uint8Array[] = [];
   if (request.consistency?.last !== undefined) consistency.push(uintField(1, request.consistency.last));
   if (request.consistency?.distinguished !== undefined) {
@@ -141,7 +78,6 @@ export function encodeKtUpdateRequest(request: KtUpdateRequest): Uint8Array {
   return concatBytes(...parts);
 }
 
-/** Pembaca varint (untuk decode respon). */
 function readVarint(bytes: Uint8Array, offset: number): { value: bigint; next: number } | null {
   let value = 0n;
   let shift = 0n;
@@ -157,7 +93,6 @@ function readVarint(bytes: Uint8Array, offset: number): { value: bigint; next: n
   return null;
 }
 
-/** Bidang length-delimited/varint dari sebuah pesan protobuf. */
 export function decodeProtoFields(bytes: Uint8Array): Map<number, Array<Uint8Array | bigint>> {
   const fields = new Map<number, Array<Uint8Array | bigint>>();
   let offset = 0;
@@ -192,15 +127,11 @@ export function decodeProtoFields(bytes: Uint8Array): Map<number, Array<Uint8Arr
 }
 
 export interface KtUpdateResponseSummary {
-  /** Ukuran pohon setelah update, bila server mengembalikan tree head. */
   treeSize: bigint | null;
-  /** Panjang proof VRF (byte), null bila tidak ada. */
   vrfProofLength: number | null;
-  /** True bila server mengembalikan respons penuh (bukan duplikat/kosong). */
   hasUpdateProof: boolean;
 }
 
-/** Ambil ringkasan `transparency.UpdateResponse` tanpa perlu memverifikasi proof. */
 export function summarizeKtUpdateResponse(bytes: Uint8Array): KtUpdateResponseSummary {
   if (bytes.length === 0) return { treeSize: null, vrfProofLength: null, hasUpdateProof: false };
 
@@ -223,11 +154,7 @@ export function summarizeKtUpdateResponse(bytes: Uint8Array): KtUpdateResponseSu
   };
 }
 
-// ============================================================================
-// Framing gRPC + transport HTTP/2
-// ============================================================================
 
-/** Bungkus pesan protobuf dalam frame gRPC (compress flag + panjang 4 byte BE). */
 export function frameGrpcMessage(message: Uint8Array): Uint8Array {
   const frame = new Uint8Array(5 + message.length);
   frame[0] = 0;
@@ -236,7 +163,6 @@ export function frameGrpcMessage(message: Uint8Array): Uint8Array {
   return frame;
 }
 
-/** Ambil pesan-pesan dari buffer frame gRPC (bisa >1, bisa belum lengkap). */
 export function parseGrpcFrames(buffer: Uint8Array): { messages: Uint8Array[]; rest: Uint8Array } {
   const messages: Uint8Array[] = [];
   let offset = 0;
@@ -253,14 +179,9 @@ export function parseGrpcFrames(buffer: Uint8Array): { messages: Uint8Array[]; r
 }
 
 export interface KtTransport {
-  /** Kirim satu unary Update; mengembalikan byte `UpdateResponse`. */
   update(requestBytes: Uint8Array): Promise<Uint8Array>;
 }
 
-/**
- * Transport gRPC HTTP/2 (h2c) tanpa dependensi. `endpoint` mis.
- * `http://127.0.0.1:8088` (test-update log v2).
- */
 export function createGrpcKtTransport(input: { endpoint: string; timeoutMs?: number }): KtTransport {
   const timeoutMs = input.timeoutMs ?? 5000;
 
@@ -293,8 +214,6 @@ export function createGrpcKtTransport(input: { endpoint: string; timeoutMs?: num
         let grpcStatus: string | null = null;
         let grpcMessage = '';
 
-        // Status bisa datang di header (trailers-only) atau di trailer; gRPC
-        // meng-encode pesannya sebagai persen, jadi dibuka dulu sebelum dipakai.
         const readStatus = (headers: http2.IncomingHttpHeaders) => {
           const status = headers['grpc-status'];
           if (typeof status === 'string' || typeof status === 'number') grpcStatus = String(status);
@@ -331,23 +250,12 @@ export function createGrpcKtTransport(input: { endpoint: string; timeoutMs?: num
   };
 }
 
-// ============================================================================
-// Entri log (format nilai NYX v2)
-// ============================================================================
 
 export interface KtLogEntryInput {
-  /** usernameHash dari klien: base64url dari 32 byte. */
   usernameHash: string;
-  /** Identitas X-Wing (1.216 B). **Wajib**: nilai log hanya memuat identitas PQ. */
   pqIdentityKey: Uint8Array;
-  /**
-   * Verification key ML-DSA-65 (`nyx-pq-v2`). **Wajib**: verifier mengikat
-   * kunci tanda tangan PQ. Tanpa kunci ini entri dilewati
-   * (`KT_V2_SIGNING_KEY_INVALID`, dihitung `result="invalid"`).
-   */
   signingKeyV2?: Uint8Array | null;
   keyVersion: number;
-  /** Bucket harian (`dayBucket()`) — presisi detik tidak pernah masuk log. */
   updatedAtDay: number;
 }
 
@@ -355,7 +263,6 @@ export interface KtLogEntry {
   searchKey: Uint8Array;
   value: Uint8Array;
   keyVersion: number;
-  /** Identitas log untuk dedupe/log (bukan identitas pengguna). */
   entryTag: string;
 }
 
@@ -370,7 +277,6 @@ export function decodeBase64Url(value: string): Uint8Array | null {
   }
 }
 
-/** Search key KT untuk usernameHash NYX: `0x75 || usernameHash`. */
 export function ktSearchKey(usernameHash: Uint8Array): Uint8Array {
   if (usernameHash.length !== KT_USERNAME_HASH_BYTES) {
     throw new Error('KT_USERNAME_HASH_LENGTH_INVALID');
@@ -378,29 +284,19 @@ export function ktSearchKey(usernameHash: Uint8Array): Uint8Array {
   return concatBytes(new Uint8Array([KT_USERNAME_HASH_PREFIX]), usernameHash);
 }
 
-/** Tag entri untuk dedupe/log: sha256(searchKey) — tanpa identitas. */
 export const ktEntryTag = (searchKey: Uint8Array): string =>
   createHash('sha256').update(searchKey).digest('hex').slice(0, 16);
 
-/**
- * Digest nilai log. Dipakai sebagai bagian kunci dedupe: **perubahan kunci harus
- * tetap ditulis** (itu inti auditabilitas), jadi dedupe tidak boleh hanya
- * melihat (searchKey, keyVersion) — dua pemulihan akun berturut-turut punya
- * keyVersion yang sama tetapi nilai yang berbeda.
- */
+// Dedupe includes the value digest: a changed key must still be written.
 export const ktValueDigest = (value: Uint8Array): string =>
   createHash('sha256').update(value).digest('hex').slice(0, 8);
 
-/** Bangun entri dari input mentah klien. Melempar bila bentuknya tidak sah. */
 export function buildKtLogEntry(input: KtLogEntryInput): KtLogEntry {
   const usernameHash = decodeBase64Url(input.usernameHash);
   if (!usernameHash) throw new Error('KT_USERNAME_HASH_INVALID');
 
   const searchKey = ktSearchKey(usernameHash);
-  // Tanpa ML-DSA-65 tidak ada nilai log yang sah: format v1 (Ed25519 saja)
-  // sengaja TIDAK lagi ditulis sebagai fallback — pohon v1 sudah mati, jadi
-  // entri tanpa kunci v2 lebih baik dilewati terlihat daripada menulis ke
-  // format yang tidak bisa diverifikasi siapa pun.
+  // No ML-DSA-65 key means the entry is skipped; the dead v1 format is not a fallback.
   if (input.pqIdentityKey.length !== XWING_PUBLIC_KEY_BYTES) {
     throw new Error('KT_V2_PQ_IDENTITY_INVALID');
   }
@@ -416,13 +312,9 @@ export function buildKtLogEntry(input: KtLogEntryInput): KtLogEntry {
   return { searchKey, value, keyVersion: input.keyVersion, entryTag: ktEntryTag(searchKey) };
 }
 
-// ============================================================================
-// Penulis idempoten
-// ============================================================================
 
 const recentWrites = new Map<string, number>();
 
-/** Hook test: buang dedupe. */
 export function clearKtDedupeForTests(): void {
   recentWrites.clear();
 }
@@ -434,19 +326,13 @@ export interface KtTargetResult {
   treeSize?: bigint | null;
 }
 
-/**
- * Nama historis untuk hasil satu penulisan. Sejak log v1 dipensiunkan hanya ada
- * satu log, jadi bentuk bertingkat (`v2`) yang dulu ada sudah dihapus.
- */
 export type KtCommitResult = KtTargetResult;
 
 export interface KtWriteOptions {
-  /** Hook test: transport injeksi (jangan sentuh jaringan/env nyata). */
   transport?: KtTransport;
   now?: number;
 }
 
-/** Transport nyata hanya dari `KT_V2_SERVER_URL`; transport injeksi = mode uji. */
 function resolveTransport(options: KtWriteOptions): KtTransport | null {
   if (options.transport) return options.transport;
   const endpoint = process.env.KT_V2_SERVER_URL;
@@ -460,8 +346,6 @@ async function writeEntry(
   entry: KtLogEntry,
   now: number
 ): Promise<KtTargetResult> {
-  // Dedupe = (search key, versi kunci, nilai). Nilai yang sama tidak ditulis
-  // dua kali; nilai yang BERUBAH selalu ditulis meski versinya sama.
   const dedupeKey = `${entry.entryTag}:${entry.keyVersion}:${ktValueDigest(entry.value)}`;
   const last = recentWrites.get(dedupeKey);
   if (last !== undefined && now - last < KT_DEDUPE_TTL_MS) {
@@ -498,11 +382,6 @@ async function writeEntry(
   }
 }
 
-/**
- * Tulis satu entri ke log KT v2. **Tidak pernah melempar**: kegagalan dicatat
- * sebagai metrik + log (search key ter-hash) supaya registrasi tetap jalan, dan
- * operator melihatnya di dashboard/alert.
- */
 export async function commitKeyTransparencyEntry(
   entry: KtLogEntry,
   options: KtWriteOptions = {}
@@ -512,11 +391,6 @@ export async function commitKeyTransparencyEntry(
   return writeEntry(transport, entry, options.now ?? Date.now());
 }
 
-/**
- * Jalur pakai di route: bangun entri lalu tulis. Bila bentuk input tidak sah
- * (mis. usernameHash bukan 32 byte), entri dilewati dengan peringatan — bukan
- * menulis nilai yang salah ke log publik.
- */
 export async function publishKeyTransparencyEntry(
   input: KtLogEntryInput,
   options: KtWriteOptions = {}
@@ -530,18 +404,6 @@ export async function publishKeyTransparencyEntry(
     entry = buildKtLogEntry(input);
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'UNKNOWN';
-    // [2026-10-15] Dua kegagalan ini punya sebab yang BERBEDA dan operator perlu
-    // membedakannya di dashboard:
-    //   - `KT_USERNAME_HASH_LENGTH_INVALID`: klien mengirim identifier dalam
-    //     bentuk ter-pepper (64 hex) atau bentuk lain yang bukan Argon2id 32 byte.
-    //     Search key log TIDAK bisa diturunkan darinya (server tak punya pepper
-    //     di sisi ini), jadi entri dilewati — dan itu membuat pemulihan akun
-    //     tidak terlihat di log, tepat peristiwa yang harus terlihat. Dihitung
-    //     terpisah supaya kejadiannya kelihatan, bukan tercampur sebagai "invalid".
-    //     Klien sudah diperbaiki (`resolveRecoveryIdentifierInput`); angka ini
-    //     adalah jaring pengaman untuk klien/bundel lama.
-    //   - sisanya: input cacat (panjang kunci salah, base64 rusak, atau bundle
-    //     tanpa kunci ML-DSA-65 — `KT_V2_SIGNING_KEY_INVALID`).
     const result = reason === 'KT_USERNAME_HASH_LENGTH_INVALID'
       ? 'unsupported_identifier'
       : 'invalid';

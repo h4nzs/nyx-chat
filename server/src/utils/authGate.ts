@@ -63,6 +63,8 @@ export async function isUserBanned (
       if (user?.bannedAt) return { banned: true, reason: user.banReason ?? undefined };
       return { banned: false };
     } catch {
+      // Deliberate: Redis and DB both down means no verdict at all, and refusing
+      // every session during an outage is worse than letting a ban lapse.
       console.error('[Auth] Redis AND DB unavailable — skipping ban check entirely');
       return { banned: false };
     }

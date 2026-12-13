@@ -2,16 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx.app.my.id].
 
-/**
- * [docs/35 Fase 4] Kunci limiter pencarian.
- *
- * Dipisah dari `middleware/rateLimiter.ts` supaya bisa diuji tanpa memuat
- * `express-rate-limit` + `RedisStore` (store itu mencoba bicara ke Redis saat
- * inisialisasi dan mencetak error di lingkungan test tanpa Redis).
- *
- * Kunci = tag HMAC, bukan userId/IP mentah: snapshot Redis tidak boleh memuat
- * daftar akun yang sedang mencari atau alamat mereka (docs/28 Tier 0).
- */
+// The key is an HMAC tag, not a userId or IP.
 
 import type { Request } from 'express';
 import { clientIpTag } from './clientIp.js';

@@ -5,12 +5,7 @@ import type { ParsedQs } from 'qs'
 import type { ParamsDictionary } from 'express-serve-static-core'
 import crypto from 'crypto'
 
-/**
- * Perbandingan string yang aman dari timing attack (constant-time).
- * Wajib dipakai untuk secret/token/HMAC. Panjang berbeda langsung false
- * (length check tidak bisa constant-time karena panjang adalah side channel
- * yang tidak bisa dihindari tanpa padding — sudah praktik standar).
- */
+// Constant-time compare for secrets, tokens and HMACs.
 export function safeEqualStrings (a: string | undefined | null, b: string | undefined | null): boolean {
   if (typeof a !== 'string' || typeof b !== 'string') return false
   const bufA = Buffer.from(a, 'utf8')

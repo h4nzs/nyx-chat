@@ -268,6 +268,9 @@ router.post('/', zodValidate({
     if (rateVerdict === 'limited') {
       return res.status(429).json({ error: 'CHAT_RATE_LIMIT' })
     }
+    // The token is the whole authorization. The account is resolved only for the
+    // block/request checks that need it; Redis down is not a licence to flood:
+    // verified accounts stay availability-first, unverified ones fail closed.
     const senderUserId = await resolveMembershipAccount(
       prisma as unknown as MembershipAccountLookup,
       reader.membershipId,
@@ -346,6 +349,8 @@ router.post('/', zodValidate({
     const requestedRecipients = req.body.targetRecipients as string[] | undefined
     const targetDeliveryTokens = req.body.targetDeliveryTokens as Record<string, string> | undefined
 
+    // A 1:1 conversation is one shared timeline: the row cannot be withheld from
+    // one side, so a block has to refuse the send instead of dropping it.
     if (conversation.groupState == null && senderUserId && Array.isArray(requestedRecipients)) {
       if (await blockedPairExists(prisma as unknown as BlockedUserDb, senderUserId, requestedRecipients)) {
         return res.status(403).json({ error: 'SEND_REJECTED' })
@@ -596,6 +601,8 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
     const messageId = String(req.params.id)
     const r2Key = req.query.r2Key ? String(req.query.r2Key) : undefined
     const r2KeyToken = req.query.r2KeyToken ? String(req.query.r2KeyToken) : undefined
+    // The blind-delete token rides REST too, so the realtime path is not the only
+    // way to prove ownership of the ciphertext.
     const deleteToken = req.headers['x-delete-token']
 
     const message = await prisma.message.findUnique({

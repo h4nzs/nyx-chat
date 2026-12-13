@@ -2,20 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [AUDIT self-host passkeys] RP ID WebAuthn harus cocok dengan origin browser.
- * Domain resmi tidak boleh di-hardcode: self-host di domain lain akan ditolak
- * browser sebelum kriptografi apa pun dijalankan.
- *
- * Urutan konfigurasi:
- *   1. `WEBAUTHN_ORIGIN` (satu atau beberapa origin, dipisah koma) bila diisi.
- *   2. `CORS_ORIGIN` (origin aplikasi yang sudah dipercaya).
- *   3. Default produksi resmi.
- *
- * `WEBAUTHN_RP_ID` opsional; bila kosong, diambil dari domain induk bersama
- * origin publik. RP ID harus berupa domain (bukan URL) dan setiap origin harus
- * host yang sama atau subdomainnya — aturan yang sama dengan browser.
- */
+// RP ID must match the browser origin; never hardcode the production domain.
 
 export interface WebAuthnConfig {
   rpID: string;
@@ -55,12 +42,6 @@ function normalizedOrigin(url: URL): string {
   return url.origin;
 }
 
-/**
- * RP ID untuk beberapa origin: domain induk yang sama. Deployment resmi
- * memakai `app.nyx-app.my.id` + `nyx-app.my.id`, jadi mengambil host origin
- * pertama saja akan menolak origin kedua. Host satu label/IP (mis. `localhost`)
- * hanya sah bila semua origin memakai host yang sama.
- */
 function commonRpID(hosts: string[]): string {
   const unique = Array.from(new Set(hosts.map((host) => host.toLowerCase())));
   if (unique.length === 1) return unique[0]!;
@@ -79,7 +60,6 @@ function commonRpID(hosts: string[]): string {
       'Beberapa origin WebAuthn tidak berbagi domain induk; set WEBAUTHN_RP_ID eksplisit.',
     );
   }
-  // label dibalik; balik lagi menjadi domain normal.
   return common.reverse().join('.');
 }
 
@@ -95,10 +75,6 @@ export function resolveWebAuthnConfig(env: NodeJS.ProcessEnv = process.env): Web
   const parsed = rawOrigins.map(parseOrigin);
   const configuredRp = (env.WEBAUTHN_RP_ID ?? '').trim().toLowerCase();
 
-  // CORS sering memuat localhost di samping domain publik. Di production pilih
-  // domain publik yang koheren; di development pilih loopback agar passkey di
-  // http://localhost tidak ditolak RP ID domain publik. `WEBAUTHN_ORIGIN`
-  // eksplisit tetap ketat: semua origin harus tercakup.
   const hosts = parsed.map((url) => url.hostname.toLowerCase());
   const loopbackHosts = hosts.filter(isLoopback);
   const publicHosts = hosts.filter((host) => !isLoopback(host) && host.includes('.'));

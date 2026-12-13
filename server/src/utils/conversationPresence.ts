@@ -2,14 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Conversation-scoped presence membership.
- *
- * Presence and typing no longer resolve an account: the caller is a membership
- * token and every member is identified by the opaque `readerTag` already stored
- * on `UserHiddenConversation`. This module only builds the local tag→userId map
- * the UI needs to paint a name; the map never enters Redis or a relay payload.
- */
+// Presence resolves membership to the opaque readerTag; the tag→userId map never leaves the process.
 
 import { conversationScopedTag, openAtRest } from './atRestSecrets.js';
 
@@ -39,14 +32,7 @@ export interface ConversationPresenceDb {
   };
 }
 
-/**
- * All members that can be present in a conversation.
- *
- * `UserHiddenConversation` is the authoritative token-first roster. A 1:1 peer
- * may not have enrolled a token yet, so session keys are the fallback the old
- * presence path also used. Tags are conversation-scoped, so the same account in
- * two conversations yields two unlinkable values.
- */
+// The membership table is the roster; session keys are the 1:1 fallback before a peer enrolled a token.
 export async function collectPresenceMembers(
   prisma: ConversationPresenceDb,
   conversationId: string,
@@ -60,9 +46,7 @@ export async function collectPresenceMembers(
       where: { conversationId },
       select: { userId: true, readerTag: true },
     }),
-    // A group roster is the membership table; falling back to old session keys
-    // there could resurrect a kicked member. Only 1:1 needs the session-key
-    // fallback before the peer has enrolled a token.
+    // Never fall back to session keys for a group: it could resurrect a kicked member.
     conversation?.groupState == null
       ? prisma.sessionKey.findMany({
           where: { conversationId },
@@ -73,8 +57,6 @@ export async function collectPresenceMembers(
 
   const byUser = new Map<string, string>();
 
-  // Open every sealed id in parallel: one sequential await per member made a
-  // presence snapshot cost a full roster's worth of round trips.
   const opened = await Promise.all(
     rows.map(async (row) => ({ row, userId: await openAtRest(row.userId) })),
   );
