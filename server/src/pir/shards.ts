@@ -2,23 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/42 WP2] Builder snapshot per shard untuk `xor-pir-v1`.
- *
- * Tanggung jawab berkas ini murni: dari daftar user ber-`oprfIndex` menjadi
- * artefak per shard (slot, manifest, tanda tangan). Tidak ada Prisma, Redis,
- * atau jaringan di sini supaya bisa diuji tanpa infrastruktur.
- *
- * Dua keputusan yang mengikat:
- *
- *  1. **Shard ditentukan klien**, bukan server: `H(oprfIndex) mod shardCount`.
- *     Karena itu builder memilih `shardCount` sampai setiap shard muat
- *     (kapasitas = `slotCount/2`), lalu mempublikasikannya di manifest.
- *  2. **Penempatan cuckoo 3-pilihan** memakai `pirRecordCandidates()` dari
- *     `@nyx/shared` — fungsi yang sama yang dipakai klien. Builder gagal keras
- *     (bukan stash diam-diam) bila sebuah kunci tidak dapat slot.
- */
-
 import { createHash } from 'node:crypto';
 import {
   PIR_MAX_RECORD_BYTES,
@@ -47,9 +30,7 @@ export interface PirShardPlan {
 
 export interface PirShardArtifact {
   manifest: PirManifest;
-  /** Slot record berukuran seragam; slot kosong = nol. */
   slots: Uint8Array[];
-  /** Tanda tangan ML-DSA-65 base64url atas `pirManifestMessage(manifest)`. */
   signature: string;
 }
 
@@ -87,12 +68,6 @@ function capacity(slotCount: number): number {
   return Math.floor(slotCount * MAX_LOAD);
 }
 
-/**
- * Rencana awal: `shardCount` minimal dari kapasitas rata-rata. Builder masih
- * boleh menggandakan `slotCount` satu shard bila distribusi hash membuat shard
- * itu lebih penuh dari rata-rata — `slotCount` dipublikasikan per shard di
- * manifest, jadi klien selalu memakai angka yang benar.
- */
 export function planPirShards(entryCount: number, slotTarget = PIR_SLOT_TARGET_DEFAULT): PirShardPlan {
   if (!Number.isSafeInteger(entryCount) || entryCount <= 0) {
     throw new Error('PIR: snapshot kosong; minimal satu user dengan oprfIndex');
@@ -109,10 +84,6 @@ interface Placement {
   slotOf: number[];
 }
 
-/**
- * Cuckoo 3-pilihan dengan eviction. Deterministik: PRNG xorshift ber-seed dari
- * nomor shard, bukan `Math.random` — build yang sama menghasilkan slot yang sama.
- */
 function placeKeys(
   keys: Uint8Array[],
   slotTarget: number,
@@ -251,7 +222,6 @@ export function buildPirShards(
   });
 }
 
-/** Berkas sidecar: slot biner mentah + manifest+tanda tangan sebagai JSON. */
 export function serializePirShard(artifact: PirShardArtifact): { bin: Uint8Array; json: string } {
   const bin = new Uint8Array(artifact.slots.length * artifact.manifest.recordBytes);
   artifact.slots.forEach((slot, index) => {

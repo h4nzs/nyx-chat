@@ -2,42 +2,26 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/42 WP5] Konfigurasi proxy PIR dua server.
- *
- * Default MATI: tanpa `PIR_ENABLED=1`, router `/api/pir` tidak dipasang sama
- * sekali. Saat hidup, konfigurasi **wajib** menyebut ≥ 2 server: satu server
- * bukan mode degradasi, itu kebocoran privasi (server tunggal tahu indeks yang
- * ditanya), jadi lebih baik gagal boot.
- */
-
 import { ML_DSA_65_PUBLIC_KEY_BYTES, PIR_SUITE } from '@nyx/shared';
 import { parsePirRecordBytes } from './snapshot.js';
 
 export interface PirServer {
-  /** Id pendek (`a`, `b`, …) yang juga dipakai kunci manifest. */
   id: string;
-  /** Origin sidecar, tanpa path/query/credentials. */
   url: string;
 }
 
 export interface PirConfig {
   servers: PirServer[];
-  /** id server → kunci publik ML-DSA-65 untuk memverifikasi manifest. */
   manifestKeys: Map<string, Uint8Array>;
-  /** Token internal `/admin/rebuild`; hanya dipakai job refresh. */
   adminToken: string | null;
   recordBytes: number;
-  /** Direktori artefak shard; per server memakai subdirektori `id`. */
   shardDir: string | null;
-  /** id server → berkas kunci ML-DSA-65 (0600) yang menandatangani manifest-nya. */
   signingKeys: Map<string, string>;
 }
 
 export const PIR_MIN_SERVERS = 2;
 const ID_PATTERN = /^[a-z0-9_-]{1,16}$/;
 
-/** Fitur hidup? Dipakai agar mati = 404, bukan 403. */
 export function isPirEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.PIR_ENABLED === '1';
 }
@@ -65,14 +49,9 @@ function parseServerUrl(raw: unknown, id: string, allowInsecureHttp: boolean): s
     throw new Error(`PIR: URL server ${id} harus http(s)`);
   }
   if (isLoopbackHostname(url.hostname) && url.protocol !== 'http:') {
-    // Sidecar lokal tidak pernah ber-TLS; https ke loopback hanya menambah
-    // error sertifikat tanpa menambah jaminan.
     throw new Error(`PIR: server ${id} loopback harus http:// tanpa TLS`);
   }
   if (!isLoopbackHostname(url.hostname) && url.protocol !== 'https:') {
-    // Default fail-closed: sidecar non-loopback tanpa TLS berarti token admin
-    // dan respons PIR lewat jaringan terbuka. Stack simulasi/compose memakai
-    // jaringan internal dan menyalakan opt-in ini secara eksplisit.
     if (!allowInsecureHttp) {
       throw new Error(
         `PIR: server ${id} non-loopback harus https:// ` +
@@ -135,9 +114,6 @@ function parseManifestKeys(
         `PIR: kunci manifest ${server.id} harus ${ML_DSA_65_PUBLIC_KEY_BYTES} byte ML-DSA-65`,
       );
     }
-    // Satu kunci untuk dua server = satu penanda tangan untuk kedua manifest.
-    // `keyId` tidak lagi dibandingkan antar-server, jadi duplikat ini tidak akan
-    // terdeteksi klien; gagalkan boot di sini.
     const fingerprint = Buffer.from(bytes).toString('hex');
     const duplicate = seen.get(fingerprint);
     if (duplicate) {
@@ -176,10 +152,6 @@ function parseSigningKeys(
   return keys;
 }
 
-/**
- * Muat konfigurasi dari env. `null` = fitur mati (perilaku default).
- * Melempar bila diaktifkan tetapi tidak memenuhi syarat dua-server.
- */
 export function loadPirConfig(env: NodeJS.ProcessEnv = process.env): PirConfig | null {
   if (!isPirEnabled(env)) return null;
 
@@ -201,7 +173,6 @@ export function loadPirConfig(env: NodeJS.ProcessEnv = process.env): PirConfig |
   };
 }
 
-/** Server menurut id, atau `null` bila tidak dikonfigurasi. */
 export function findPirServer(config: PirConfig, id: string): PirServer | null {
   return config.servers.find((server) => server.id === id) ?? null;
 }

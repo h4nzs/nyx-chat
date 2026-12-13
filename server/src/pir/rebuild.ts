@@ -2,18 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/42 WP5] Builder artefak per shard + pengiriman ke setiap server.
- *
- * Manifest tiap server ditandatangani dengan kunci **server itu** dan memakai
- * `operator` = id server. `operator` dan `keyId` berbeda antar-server dan
- * dikecualikan dari perbandingan klien (`pirManifestsAgree`); yang harus sama
- * adalah field data, terutama `dbRoot`. Kalau `dbRoot` berbeda, penempatan
- * cuckoo tidak deterministik dan build dibatalkan sebelum satu byte pun dikirim.
- *
- * Tanpa Prisma/Redis: pengumpulan user disuntikkan lewat `deps.collect`.
- */
-
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { PirConfig, PirServer } from './config.js';

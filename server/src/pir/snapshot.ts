@@ -2,15 +2,8 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/42] Sumber record PIR: satu baris `User` + perangkat utamanya, dan
- * body JSON yang masuk ke slot. Ukuran record, padding, `ix`, dan checksum
- * diurus `@nyx/shared` (`encodePirRecord`).
- */
-
 import { PIR_MAX_RECORD_BYTES, PIR_MIN_RECORD_BYTES } from '@nyx/shared';
 
-/** Ukuran record default; sama dengan `PIR_RECORD_BYTES` bawaan. */
 export const PIR_DEFAULT_RECORD_BYTES = 2048;
 
 export interface PirRecordSource {
@@ -31,7 +24,6 @@ function base64url(bytes: Uint8Array | null | undefined): string | null {
   return Buffer.from(bytes).toString('base64url');
 }
 
-/** Body record (JSON) tanpa padding; dipakai builder shard (`docs/42`). */
 export function pirRecordBody(source: PirRecordSource): Uint8Array {
   const record = {
     id: source.id,

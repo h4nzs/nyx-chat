@@ -2,20 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * [docs/42 WP2] Manifest shard PIR + kunci penanda tangan ML-DSA-65.
- *
- * Manifest adalah satu-satunya hal yang membuat dua server PIR bisa
- * dibandingkan: klien menolak (`PIR_DESYNC`) bila field data manifest A dan B
- * berbeda. `operator` dan `keyId` memang berbeda per server dan dikecualikan
- * dari perbandingan, tetapi keduanya tetap ikut ditandatangani. Perbandingan
- * antar-server memakai `pirManifestsAgree()` dari `@nyx/shared`.
- *
- * Kunci tidak pernah dibuat otomatis di sini. Operator menyediakan berkas
- * (0600) berisi 32-byte seed atau secret key ML-DSA-65 penuh; kunci publik dan
- * `keyId` diturunkan dari situ, jadi tidak ada dua sumber kebenaran.
- */
-
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
@@ -32,7 +18,6 @@ import {
 export interface PirSigningKey {
   secretKey: Uint8Array;
   publicKey: Uint8Array;
-  /** sha256 hex atas public key; dipakai sebagai `keyId` di manifest. */
   keyId: string;
 }
 
@@ -40,7 +25,6 @@ export function pirKeyId(publicKey: Uint8Array): string {
   return createHash('sha256').update(publicKey).digest('hex');
 }
 
-/** Terima 32-byte seed (disarankan) atau secret key ML-DSA-65 penuh. */
 export function loadPirSigningKeyBytes(bytes: Uint8Array): PirSigningKey {
   if (bytes.length === 32) {
     const pair = mlDsaKeygen(bytes);
@@ -58,7 +42,6 @@ export function loadPirSigningKeyBytes(bytes: Uint8Array): PirSigningKey {
 export async function loadPirSigningKey(path: string): Promise<PirSigningKey> {
   const raw = await readFile(path);
   const bytes = raw.toString('utf8').trim();
-  // Berkas boleh berisi hex/base64url (hasil `pir:keygen`) atau biner mentah.
   const decoded = decodeKeyFile(bytes);
   return loadPirSigningKeyBytes(decoded ?? new Uint8Array(raw));
 }
