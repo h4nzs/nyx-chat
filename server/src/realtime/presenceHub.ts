@@ -2,17 +2,6 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-/**
- * Anonymous presence/typing hub.
- *
- * The wire identity is `UserHiddenConversation.readerTag` — an opaque,
- * conversation-scoped tag. No userId is written to Redis, published on
- * `nyx:presence:*`, or returned in an event. Presence state is an expiring
- * sorted set per conversation; fan-out for long-poll waiters rides Redis
- * pub/sub so every API replica can serve a poller connected to any other
- * replica.
- */
-
 import type { RedisClientType } from 'redis';
 import { redisClient } from '../lib/redis.js';
 
@@ -23,12 +12,6 @@ export const PRESENCE_EVENT_PAD = '0'.repeat(96);
 export const PRESENCE_MAX_WAITERS_PER_TAG = 2;
 /** Hard cap on parked polls for one conversation, across all members. */
 export const PRESENCE_MAX_WAITERS_PER_CONVERSATION = 512;
-/**
- * [audit] `leave` messages published per touch. After a network blip a whole
- * group can expire at once; one publish per member would hold the poller for
- * hundreds of round trips. The roster already travels with the new `rev`, so
- * the rest of the edges can wait for the next poll.
- */
 export const PRESENCE_MAX_LEAVE_PUBLISHES = 25;
 
 const CHANNEL_PREFIX = 'nyx:presence:';
@@ -58,12 +41,6 @@ function onlineKey(conversationId: string): string {
   return `${ONLINE_KEY_PREFIX}${conversationId}`;
 }
 
-/**
- * Monotonic revision of the online set. Long polls send the revision they
- * already hold; the full roster is only repeated when it changed. A lost
- * pub/sub event or a restart that drops the counter therefore costs one
- * snapshot, never a permanently stale UI.
- */
 function revKey(conversationId: string): string {
   return `${REV_KEY_PREFIX}${conversationId}`;
 }
@@ -106,7 +83,6 @@ async function ensureHub(): Promise<void> {
         if (typeof event?.tag !== 'string' || typeof event?.type !== 'string') return;
         deliverLocal(conversationId, event);
       } catch {
-        // A malformed publication is not allowed to kill the subscriber.
       }
     });
   })().catch((error) => {
@@ -152,14 +128,8 @@ export async function touchPresenceWith(
   const stale = await redis.zRangeByScore(key, '-inf', now);
   let gone: string[] = [];
   if (stale.length > 0) {
-    // One range removal instead of one ZREM per member: cleanup cost no longer
-    // grows with the number of stale members. A concurrent replica may remove
-    // the same window first; duplicate `leave` edges are harmless in the store.
     const removed = await redis.zRemRangeByScore(key, '-inf', now);
     if (removed > 0) {
-      // A member that refreshed between the read and the removal keeps a future
-      // score, so it is still online. Publish `leave` only for the tags that are
-      // really gone, or its dot flickers for one poll.
       const stillOnline = new Set(await redis.zRange(key, 0, -1));
       gone = stale.filter((staleTag) => !stillOnline.has(staleTag));
     }
@@ -216,13 +186,6 @@ export async function markPresenceOffline(
   }
 }
 
-/**
- * Wait for one event addressed to this membership. A long poll resolves as soon
- * as an event arrives; otherwise it resolves empty after the hold window.
- * Returns `null` when this membership (or the conversation) already parks the
- * maximum number of polls, so the route can answer 429 instead of buffering
- * unbounded responses.
- */
 export async function waitForPresenceEvent(
   conversationId: string,
   tag: string,
