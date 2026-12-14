@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 // A proof is bound to a conversationId and one proof = one sync; PP_SYNC_REQUIRED makes it fail-closed.
 

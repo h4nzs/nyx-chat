@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 import { ML_DSA_65_PUBLIC_KEY_BYTES, PIR_SUITE } from '@nyx/shared';
 import { parsePirRecordBytes } from './snapshot.js';

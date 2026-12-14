@@ -94,7 +94,7 @@ if (typeof window !== 'undefined') {
   
   ZERO-KNOWLEDGE MESSENGER
   Powered by NYX Core Architecture.
-  License: AGPL-3.0 (Commercial Dual-License Available)
+  License: AGPL-3.0
   `;
 
   setTimeout(() => {

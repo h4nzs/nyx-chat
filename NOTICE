@@ -2,8 +2,7 @@ NOTICE — third-party components used by NYX
 ================================================================================
 
 NYX (this repository, "nyx-chat") is licensed under the GNU Affero General
-Public License v3 (see `LICENSE`). Commercial dual-licensing is described in
-`COMMERCIAL.md`.
+Public License v3 (see `LICENSE`).
 
 Besides ordinary npm/Cargo/Go dependencies (tracked in `pnpm-lock.yaml`,
 `Cargo.lock`, `go.sum`), this project **uses source code from Signal Messenger,

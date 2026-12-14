@@ -2,10 +2,10 @@
 
 First off, thank you for considering contributing to NYX! Building a mathematically secure, zero-knowledge messenger is a massive undertaking, and we need elite operatives to audit and improve the fortress.
 
-## ⚖️ Legal Checkpoint: The CLA
-Before you start writing code, please note that **NYX operates under a Dual-Licensing model.** To accept your Pull Request, we require you to sign our **Contributor License Agreement (CLA)**. This ensures that you grant us the right to distribute your code commercially, while you still retain ownership of your original work. 
+## ⚖️ Legal Checkpoint: License
+NYX is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)** — there is no commercial or dual-license option.
 
-*You do not need to sign anything manually right now. When you open your first Pull Request, a bot (@cla-assistant) will automatically comment on your PR asking you to digitally sign the agreement by clicking a button.*
+By opening a Pull Request you agree that your contribution is licensed under the same AGPL-3.0-or-later terms (inbound = outbound), and that you have the right to submit the work. You retain the copyright of your original work.
 
 ## 🛑 STRICT RULES OF ENGAGEMENT (MUST READ)
 

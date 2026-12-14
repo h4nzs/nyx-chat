@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 
 // Public routes are proxied by the Node API; /admin/rebuild is loopback-only and
 // needs the internal token, so never expose it through nginx.

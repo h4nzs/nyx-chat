@@ -1,6 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
-// For commercial licensing, contact [admin@nyx-app.my.id].
 import type { NextFunction, Request, Response } from 'express';
 import { CLIENT_VERSION_REJECTED, incCounter } from '../utils/metrics.js';
 import { sanitizeForLog } from '../utils/logger.js';
