@@ -78,7 +78,7 @@ return must be equal to the value written. Measurable when manufacturing the fix
 `tree = 63 → 64`, `vrf_proof = 80 B`.
 
 Two traps when **regenerating** fixture (found 10-17-2026, when
-re-verify the interop against the constructed binary pin `30b7a2a40604`
+re-verify the interop against the constructed binary pin `836eac7b4b35`
 lokal):
 
 1. `VERIFY_NOW` in `keyTransparency.test.ts` is pegged to the old fixture time.

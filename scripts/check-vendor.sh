@@ -51,6 +51,18 @@ if check_file vendor/signal/spqr/Cargo.toml "jalankan scripts/vendor-signal.sh";
     say_error vendor/signal/spqr/Cargo.lock "Cargo.lock upstream hilang — jalankan scripts/vendor-signal.sh (salinan harus utuh)."
     failed=1
   fi
+  # The NOTICE pin line names the crate version. A re-vendor at a newer commit with
+  # the old attribution left in place is otherwise invisible: both files here only
+  # name the pin, and nothing compares it with the code on disk.
+  notice_version="$(grep -E '^Pinned commit: .*crate version [0-9]+\.[0-9]+\.[0-9]+' NOTICE | head -1 | sed -E 's/.*crate version ([0-9]+\.[0-9]+\.[0-9]+).*/\1/' || true)"
+  vendored_version="$(sed -n -E 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' vendor/signal/spqr/Cargo.toml | head -1)"
+  if [[ -z "$notice_version" ]]; then
+    say_error NOTICE "baris 'Pinned commit:' spqr harus memuat 'crate version X.Y.Z' agar versi ter-vendor bisa dibandingkan."
+    failed=1
+  elif [[ -n "$vendored_version" && "$notice_version" != "$vendored_version" ]]; then
+    say_error vendor/signal/spqr/Cargo.toml "crate versi $vendored_version, tapi NOTICE pin menulis $notice_version — re-vendor dan atribusi tidak sinkron."
+    failed=1
+  fi
   echo "ok: vendor/signal/spqr ($(du -sh vendor/signal/spqr | cut -f1))"
 fi
 

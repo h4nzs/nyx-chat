@@ -90,6 +90,7 @@ export class KtVerificationError extends Error {
 }
 
 export interface KtMonitorStep {
+  /** Tree size at which monitoring next has something to check; `2n**64n - 1n` means none. */
   nextMonitor: bigint;
   latestLogPosition: bigint;
   greatestVersion: number;

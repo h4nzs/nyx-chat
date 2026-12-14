@@ -28,7 +28,7 @@ server/kt-query/build.sh test     # go vet + go test
 ```
 
 Vendored module: `github.com/signalapp/keytransparency` on pin
-`docs/32` §32.1 (`30b7a2a40604`). `go.mod` does not contain `replace`; chase mode
+`docs/32` §32.1 (`836eac7b4b35`). `go.mod` does not contain `replace`; chase mode
 pin (`NYX_KT_UPSTREAM=<checkout>`) just to try the new pin **before**
 `go mod vendor` + commit.
 

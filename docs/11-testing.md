@@ -348,12 +348,12 @@ protect this suppresses regular merges, not abuse of admin access (`docs/30` §9
 
 **Test internal crate `spqr` (gate `docs/30` §30.8 point 1) — manual, not per-PR:**
 need nightly toolchain + big dev-dependencies (proptest, criterion, libcrux).
-Run on vendored source (pin `06959b4708f9`, v1.6.0) — no need
+Run on a copy of the vendored source (pin `3a69df8f0117`, v1.7.0) — no need
 checkout outside the repo:
 
 ```bash
 cd vendor/signal/spqr
-cargo +nightly test --release --lib   # 57 passed; exit 0 (~12 s when target/warm)
+cargo +nightly test --release --lib   # 73 passed; exit 0 (~18 s when target/warm)
 ```
 
 `cargo test` in toolchain **stable** can't: test crate uses `std::assert_matches`

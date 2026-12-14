@@ -10,35 +10,42 @@ use crate::kdf;
 use crate::{Epoch, EpochSecret, Error};
 use rand::{CryptoRng, Rng};
 
-//                            START (epoch = 1)
-//                              │
-//                      ┌───────▼───────────┐
-//                ┌─────► NoHeaderReceived  │
-//                │     └───────┬───────────┘
-//                │             │
-//                │             │recv_header
-//                │             │
-//                │     ┌───────▼───────────┐
-//                │     │ HeaderReceived    │
-//                │     └───────┬───────────┘
-//                │             │
-//                │             │send_ct1
-//                │             │
-//                │     ┌───────▼───────────┐
-// recv_next_epoch│     │ Ct1Sent           │
-//   (epoch += 1) │     └───────┬───────────┘
-//                │             │
-//                │             │recv_ek
-//                │             │
-//                │     ┌───────▼───────────┐
-//                │     │ Ct1SentEkReceived │
-//                │     └───────┬───────────┘
-//                │             │
-//                │             │send_ct2
-//                │             │
-//                │     ┌───────▼───────────┐
-//                └─────┤ Ct2Sent           │
-//                      └───────────────────┘
+//          START (epoch = 1)
+//                │
+//      ┌─────────▼──────────────┐
+//      │ NoHeaderReceived       │
+//      └─────────┬──────────────┘
+//                │
+//                │recv_header
+//                │
+//      ┌─────────▼──────────────┐
+//      │ HeaderReceived         │
+//      └─────────┬──────────────┘
+//                │
+//                │send_ct1
+//                │
+//      ┌─────────▼──────────────┐
+//      │ Ct1Sent                │
+//      └─────────┬──────────────┘
+//                │
+//                │recv_ek
+//                │
+//      ┌─────────▼──────────────┐
+//      │ Ct1SentEkReceived      │
+//      └─────────┬──────────────┘
+//                │
+//                │send_ct2
+//                │
+//      ┌─────────▼──────────────┐
+//      │ Ct2Sent                │
+//      └─────────┬──────────────┘
+//                │
+//                │recv_next_epoch
+//                │
+//      ┌─────────▼──────────────┐
+//      │ send_ek::KeysUnsampled │
+//      │ (epoch + 1)            │
+//      └────────────────────────┘
 
 #[cfg_attr(test, derive(Clone))]
 pub struct NoHeaderReceived {
@@ -62,7 +69,8 @@ pub struct Ct1Sent {
     auth: authenticator::Authenticator,
     #[hax_lib::refine(hdr.len() == 64)]
     hdr: incremental_mlkem768::Header,
-    #[hax_lib::refine(es.len() == 2080)]
+    #[hax_lib::refine(es.len() == 2080
+        && incremental_mlkem768::encapsulation_state_is_usable(&es))]
     es: incremental_mlkem768::EncapsulationState,
     #[hax_lib::refine(ct1.len() == 960)]
     ct1: incremental_mlkem768::Ciphertext1,
@@ -73,7 +81,8 @@ pub struct Ct1Sent {
 pub struct Ct1SentEkReceived {
     pub epoch: Epoch,
     auth: authenticator::Authenticator,
-    #[hax_lib::refine(es.len() == 2080)]
+    #[hax_lib::refine(es.len() == 2080
+        && incremental_mlkem768::encapsulation_state_is_usable(&es))]
     es: incremental_mlkem768::EncapsulationState,
     #[hax_lib::refine(ek.len() == 1152)]
     ek: incremental_mlkem768::EncapsulationKey,
@@ -121,19 +130,10 @@ impl HeaderReceived {
         self,
         rng: &mut R,
     ) -> (Ct1Sent, incremental_mlkem768::Ciphertext1, EpochSecret) {
-        let Self {
-            epoch,
-            mut auth,
-            hdr,
-        } = self;
+        let Self { epoch, auth, hdr } = self;
         let (ct1, es, secret) = incremental_mlkem768::encaps1(&hdr, rng);
-        let info = [
-            b"Signal_PQCKA_V1_MLKEM768:SCKA Key",
-            epoch.to_be_bytes().as_slice(),
-        ]
-        .concat();
-        let secret = kdf::hkdf_to_vec(&[0u8; 32], &secret, &info, 32);
-        auth.update(epoch, &secret);
+        let secret = kdf::derive_scka_secret(&secret, epoch);
+        let auth = auth.update(epoch, &secret);
         (
             Ct1Sent {
                 epoch,

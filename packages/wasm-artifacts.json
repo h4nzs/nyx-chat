@@ -1,20 +1,20 @@
 {
-  "note": "Dibuat scripts/wasm-repro-build.sh --update. Jangan diedit tangan: hash di sini adalah kontrak antara biner yang DI-COMMIT dan sumber ter-vendor yang bisa dibangun ulang (lihat CONTRIBUTING, NOTICE, docs/33 \u00a733.10).",
+  "note": "Dibuat scripts/wasm-repro-build.sh --update. Jangan diedit tangan: hash di sini adalah kontrak antara biner yang DI-COMMIT dan sumber ter-vendor yang bisa dibangun ulang (lihat CONTRIBUTING, NOTICE, docs/33 §33.10).",
   "canonicalRoot": "/tmp/nyx-wasm-repro",
   "toolchain": "1.95.0",
   "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
   "artifacts": [
     {
       "path": "packages/spqr-wasm/dist/spqr.wasm",
-      "bytes": 518522,
-      "sha256": "ed0ac407beab8b9e0b2b9aa6c07cd796c5d5d2b2bbb1e917a8e480d345b060b1",
-      "source": "vendor/signal/spqr@06959b4708f9b7b1e94d0f8cc835f3958c077e94"
+      "bytes": 520744,
+      "sha256": "9d7340fa171992250932ea65b591972e6367333049c0d94f6f2a6aed3a52c5e4",
+      "source": "vendor/signal/spqr@3a69df8f01179fce970693f072b710a8ab8dc6c2"
     },
     {
       "path": "packages/keytrans-wasm-v2/dist/keytrans-v2.wasm",
-      "bytes": 279233,
-      "sha256": "7e5dfe8034338bce02bea86894689d54a0e67482de8267e92e5423af42df7fa9",
-      "source": "packages/keytrans-v2@nyx-kt-v2-fork (docs/35 \u00a735.7)"
+      "bytes": 282853,
+      "sha256": "b1c1d867b0b42d228406ce9885d0d524e4e4a3d6c7a8bbcab25a8cd26ee452c1",
+      "source": "packages/keytrans-v2@nyx-kt-v2-fork (docs/35 §35.7)"
     }
   ]
 }

@@ -1,6 +1,6 @@
 # TEMPLATE — `build.sh` menyalin berkas ini ke `Cargo.toml` sambil mengganti
-# `__SPQR_PATH__` dengan path crate `spqr` (pin docs/30 §30.2: 06959b4708f9,
-# crate `spqr` v1.6.0). Default = salinan ter-vendor `vendor/signal/spqr`
+# `__SPQR_PATH__` dengan path crate `spqr` (pin NOTICE §1: 3a69df8f0117,
+# crate `spqr` v1.7.0). Default = salinan ter-vendor `vendor/signal/spqr`
 # (lihat `vendor/README.md`), jadi clone bersih tidak butuh checkout di luar;
 # `SPQR_CRATE_PATH` masih bisa menunjuk checkout lain. Cargo.toml hasil generate
 # tidak di-commit karena memuat path tersebut.

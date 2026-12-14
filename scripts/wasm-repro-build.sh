@@ -103,6 +103,7 @@ if [[ "$MODE" == "update" ]]; then
   cp "$SPQR_BUILT" "$SPQR_DIST"
   cp "$KT_V2_BUILT" "$KT_V2_DIST"
   CANONICAL_ROOT="$CANONICAL_ROOT" RUSTC_VERSION="$RUSTC_VERSION" \
+    SPQR_PIN="$(awk '$0 ~ /^Upstream:/ && index($0, "SparsePostQuantumRatchet") { found = 1 } found && $0 ~ /^Pinned commit:/ { print $3; exit }' "$SRC_ROOT/NOTICE")" \
     SPQR_SHA="$(sha256_of "$SPQR_BUILT")" \
     KT_V2_SHA="$(sha256_of "$KT_V2_BUILT")" \
     SPQR_BYTES="$(wc -c < "$SPQR_BUILT" | tr -d '[:space:]')" \
@@ -115,7 +116,7 @@ if [[ "$MODE" == "update" ]]; then
         toolchain: "1.95.0",
         rustc: process.env.RUSTC_VERSION,
         artifacts: [
-          { path: "packages/spqr-wasm/dist/spqr.wasm", bytes: Number(process.env.SPQR_BYTES), sha256: process.env.SPQR_SHA, source: "vendor/signal/spqr@06959b4708f9b7b1e94d0f8cc835f3958c077e94" },
+          { path: "packages/spqr-wasm/dist/spqr.wasm", bytes: Number(process.env.SPQR_BYTES), sha256: process.env.SPQR_SHA, source: `vendor/signal/spqr@${process.env.SPQR_PIN}` },
           { path: "packages/keytrans-wasm-v2/dist/keytrans-v2.wasm", bytes: Number(process.env.KT_V2_BYTES), sha256: process.env.KT_V2_SHA, source: "packages/keytrans-v2@nyx-kt-v2-fork (docs/35 §35.7)" }
         ]
       };

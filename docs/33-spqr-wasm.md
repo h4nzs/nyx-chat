@@ -6,8 +6,8 @@
 > rollback + E2E Chrome — all landed (§33.10). The v1 path remains frozen and
 > keep default; v2 is only used after **peer proves** can read it.
 
-Rencana & acceptance gate: `docs/30` §30.8. Pin: crate `spqr` v1.6.0
-(SparsePostQuantumRatchet, commit `06959b4708f9`, AGPL-3.0).
+Rencana & acceptance gate: `docs/30` §30.8. Pin: crate `spqr` v1.7.0
+(SparsePostQuantumRatchet, commit `3a69df8f0117`, AGPL-3.0).
 
 ## 33.1 Why SPQR
 
@@ -130,10 +130,10 @@ the results are recorded as is:
 | Command | Results |
 |---|---|
 | `cargo test --release --lib` (stable 1.95.0) | **failed to compile**: `error[E0658]` — `std::assert_matches` is still unstable (used `src/lib.rs`) |
-| `cargo +nightly test --release --lib` (nightly 1.101.0) | **57 passes; 0 failed; 0 ignored** in 12.5 s, exit 0 |
+| `cargo +nightly test --release --lib` (nightly) | **73 passes; 0 failed; 0 ignored** in 17.8 s, exit 0 |
 
 The checked checkout is the **same pin** that compiles to WASM for the path
-v2: HEAD `06959b4708f9` = v1.6.0 (pin §30.2), working tree without code changes
+v2: HEAD `3a69df8f0117` = v1.7.0 (pin §30.2), working tree without code changes
 (the contents are now stored intact in `vendor/signal/spqr`, so `cargo +nightly test --release --lib` can be repeated from this repo).
 Also passing was the property test proptest crate (`random_balanced`,
 `random_balanced_out_of_order`, `chaos`, `onlineoffline_healing`,
@@ -374,8 +374,8 @@ between a single module unit test and E2E: a series of **message paths** that
   `NODE_ENV=production` (includes this repo's working engine, verified
   2026-10-17 without touching data) can't run any spec. Don't
   bypassed by changing `.env`; run it with a separate test env.
-- Gate §30.8 point 1 **closed on the same pin** (§33.6): 57 internal tests
-  crate lulus (`cargo +nightly test --release --lib`, HEAD `06959b4708f9`,
+- Gate §30.8 point 1 **closed on the same pin** (§33.6): 73 internal tests
+  crate lulus (`cargo +nightly test --release --lib`, HEAD `3a69df8f0117`,
 exit 0); stable couldn't compile it (`assert_matches` unstable).
 - Gate point 2 (loss per chunk) now relies on chunked tests in the crate
   (§33.6); the only remaining limit is the observational granularity of the public ABI

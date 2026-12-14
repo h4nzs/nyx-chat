@@ -21,8 +21,8 @@
 > has been **retired** (`docs/38`); ML-DSA-65 (Scope B) v2 log is
 > the only logs and readings have been cutover to v2.
 
-Reference pin (§30.2): `key-transparency-server` commit `30b7a2a40604`,
-`libsignal/rust/keytrans` `e8cc2dddd578`.
+Reference pin (§30.2): `key-transparency-server` commit `836eac7b4b35`,
+`libsignal/rust/keytrans` `ed4fb2a9f2d5`.
 
 ## 32.1 What is NOT changed
 

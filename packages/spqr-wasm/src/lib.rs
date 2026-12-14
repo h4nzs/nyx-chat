@@ -3,7 +3,7 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 //! WASM wrapper for the `spqr` crate (SparsePostQuantumRatchet, AGPL-3.0, pin
-//! `06959b4708f9`).
+//! `3a69df8f0117`).
 //!
 //! Why **raw wasm with no `wasm-bindgen`/`wasm-pack`**:
 //!

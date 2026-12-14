@@ -23,6 +23,7 @@ has been deleted, so the equivalent:
 
 | Old reference | Source of life |
 |---|---|
+| §30.2 (Signal pins) | `NOTICE` (single source of the commit pins) |
 | §30.8 WS-D (SPQR) | `33-spqr-wasm.md` |
 | §30.9 WS-E (calls/TURN) | `10-deployment-ops.md` §10.6, `12-api-reference.md` (`/api/keys/turn`) |
 | §30.11 WS-G (engineering, fuzz ≥1 jam, oracle) | `11-testing.md`, `41-quality-ci-roadmap.md` §6.3/§9.4 |

@@ -5,9 +5,9 @@ attribution, and the list of shipped artifacts live in [`NOTICE`](../../NOTICE).
 
 | Directory | Upstream | Commit | Notes |
 |---|---|---|---|
-| `spqr/` | https://github.com/signalapp/SparsePostQuantumRatchet | `06959b4708f9b7b1e94d0f8cc835f3958c077e94` | crate `spqr` v1.6.0 copied whole (`src`, `benches`, `proofs`, `build.rs`, upstream `Cargo.lock` as-is) |
-| `../../server/kt-query/vendor/` | https://github.com/signalapp/key-transparency-server | `30b7a2a40604fbe04545d47f26e4c5a35f5d3161` | produced by `go mod vendor`, not by this script |
-| `../../server/kt-query/cmd/nyx-kt-auditor-v2/testdata/` | https://github.com/signalapp/key-transparency-auditor | `13a9126a63081c189de8422bb2e7dca770adec9f` | test vectors plus the Go port reference only; the Java code is not vendored |
+| `spqr/` | https://github.com/signalapp/SparsePostQuantumRatchet | `3a69df8f01179fce970693f072b710a8ab8dc6c2` | crate `spqr` v1.7.0 copied whole (`src`, `benches`, `proofs`, `build.rs`, upstream `Cargo.lock` as-is) |
+| `../../server/kt-query/vendor/` | https://github.com/signalapp/key-transparency-server | `836eac7b4b358e9f6fe4c88c50f5f70327d1c131` | produced by `go mod vendor`, not by this script; this pin differs from the previous one in CI/dependency files only |
+| `../../server/kt-query/cmd/nyx-kt-auditor-v2/testdata/` | https://github.com/signalapp/key-transparency-auditor | `34e6c4ac10e79f4b70505a5460817d2a81d29c26` | test vectors plus the Go port reference only; the Java code is not vendored, and the vectors are unchanged between pins |
 
 Everything is used **without patches**: behavior changes must come from moving the
 pin, not from edits here (do not run `cargo` inside the vendor directory — it

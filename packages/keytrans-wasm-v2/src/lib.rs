@@ -202,15 +202,8 @@ fn err_frame(message: &str) -> Vec<u8> {
 
 
 fn decoding_keys_from_stored(stored: &StoredMonitoringData) -> Result<MonitoringData, String> {
-    if stored.index.len() != 32 {
-        return Err("monitoring data: index bukan 32 byte".to_string());
-    }
-    if stored.ptrs.is_empty() {
-        return Err("monitoring data: ptrs kosong".to_string());
-    }
-    // `From<StoredMonitoringData>` uses `expect` on the index length; the length is
-    // validated here, so this path cannot panic.
-    Ok(MonitoringData::from(stored.clone()))
+    MonitoringData::try_from(stored.clone())
+        .map_err(|e| format!("monitoring data tidak bisa dibaca: {e}"))
 }
 
 fn stored_from_monitoring(
@@ -627,7 +620,8 @@ fn monitor_next(req: &Request) -> Result<Writer, String> {
     let entries = data.entries();
 
     let mut writer = Writer::default();
-    writer.u64(data.next_monitor());
+    // The ABI has no option encoding: u64::MAX means "no next monitor position".
+    writer.u64(data.next_monitor().unwrap_or(u64::MAX));
     writer.u64(data.latest_log_position());
     writer.u32(data.greatest_version());
     writer.u32(entries.len() as u32);

@@ -19,7 +19,7 @@ with the pins below. The pin list also lives in `docs/30` §30.2.
 1. Signal SparsePostQuantumRatchet — crate `spqr` (post-quantum ratchet / ML-KEM braid)
 --------------------------------------------------------------------------------
 Upstream:      https://github.com/signalapp/SparsePostQuantumRatchet
-Pinned commit: 06959b4708f9b7b1e94d0f8cc835f3958c077e94  (2026-09-16, "Update version to v1.6.0.", crate version 1.6.0)
+Pinned commit: 3a69df8f01179fce970693f072b710a8ab8dc6c2  (2026-11-12, "Cargo lock for v1.7.0.", crate version 1.7.0)
 License:       AGPL-3.0-only (upstream `LICENSE`; crate `Cargo.toml` declares `AGPL-3.0-only`)
 
 How NYX uses it (unmodified):
@@ -30,7 +30,7 @@ How NYX uses it (unmodified):
     `build.sh` generates `Cargo.toml` (not committed, see `.gitignore`) defaulting to
     the vendored copy via `spqr = { path = "<repo>/vendor/signal/spqr" }`;
     `SPQR_CRATE_PATH` can point at another checkout while chasing a new pin.
-  * Committed build artifact: `packages/spqr-wasm/dist/spqr.wasm` (518,792 bytes,
+  * Committed build artifact: `packages/spqr-wasm/dist/spqr.wasm` (520,744 bytes,
     rebuilt from the vendored source).
   * Client use: `web/src/lib/spqrRatchet.ts`, `spqrWire.ts`, `spqrSession.ts`,
     `spqrState.ts`, `spqrNegotiation.ts`, and worker ops
@@ -38,14 +38,15 @@ How NYX uses it (unmodified):
     (`web/src/workers/crypto.worker.ts`). Design/spec: `docs/33`.
 
 Tests run against the pinned checkout itself (documented in `docs/33` §33.6):
-`cargo +nightly test --release --lib` → 57 passed, 0 failed.
+`cargo +nightly test --release --lib` → 73 passed, 0 failed.
 
 --------------------------------------------------------------------------------
 2. Signal libsignal `rust/keytrans` (modified fork, compiled and shipped) + design reference
 --------------------------------------------------------------------------------
 Upstream:      https://github.com/signalapp/libsignal (`rust/keytrans`)
-Derived from:  e8cc2dddd578859b4a029c9c94670b24ce2b616a  (the unmodified copy that was
-               vendored at `vendor/signal/libsignal-keytrans/` until 2026-10-28)
+Derived from:  ed4fb2a9f2d5b531db2bc16ecf047533aad185f1  (the unmodified copy that was
+               vendored at `vendor/signal/libsignal-keytrans/` until 2026-10-28;
+               the fork last tracked e8cc2dddd578, the base it was derived from)
 License:       AGPL-3.0-only; Copyright Signal Messenger, LLC (upstream headers retained)
 
 The Key Transparency verifier shipped to clients is `packages/keytrans-v2`
@@ -60,6 +61,15 @@ and `lib.rs`, plus the added `index.rs` and `verifying.rs`. The unmodified copy 
 the v1 wrapper (`packages/keytrans-wasm`) were removed with the v1 retirement
 (`docs/38`), so differences from upstream can now only be reviewed against the commit
 above.
+
+Two deliberate divergences from the current upstream base, both required by the
+NYX protocol and recorded here instead of a code comment:
+  * The fork keeps `DeploymentMode` (`ContactMonitoring` / `ThirdPartyManagement` /
+    `ThirdPartyAuditing`) and `PublicConfig.mode`. Upstream dropped the type because
+    Signal runs one mode; the NYX log signs the mode byte and the client ABI carries
+    it (`packages/keytrans-wasm-v2/src/lib.rs`), so the choice of mode stays.
+  * The fork keeps `KeyTransparency::verify_distinguished` (ABI op
+    `OP_VERIFY_DISTINGUISHED`), which upstream removed for its own client.
 
 Two upstream TODOs are carried over unchanged and are **not** NYX behavior
 changes: `src/proto/wire.proto` marks the `signature` field `TODO`, and
@@ -80,7 +90,9 @@ still **not implemented**.
 3. Signal key-transparency-server (Key Transparency log package, Go)
 --------------------------------------------------------------------------------
 Upstream:      https://github.com/signalapp/key-transparency-server
-Pinned commit: 30b7a2a40604fbe04545d47f26e4c5a35f5d3161  (2026-08-18, "Update go to 1.26.6")
+Pinned commit: 836eac7b4b358e9f6fe4c88c50f5f70327d1c131  (2026-11-13, "Bump the minor-go-dependencies group with 15 updates"; between the two pins only
+               CI, `go.mod`/`go.sum` and Maven wrapper files changed, so the vendored
+               log packages below are unchanged)
 License:       AGPL-3.0-only (upstream `LICENSE`)
 
 How NYX uses it (unmodified upstream packages):
@@ -105,7 +117,9 @@ How NYX uses it (unmodified upstream packages):
 4. Signal key-transparency-auditor (third-party auditor reference implementation)
 --------------------------------------------------------------------------------
 Upstream:      https://github.com/signalapp/key-transparency-auditor
-Pinned commit: 13a9126a63081c189de8422bb2e7dca770adec9f  (2026-08-18, "Update to Java 26")
+Pinned commit: 34e6c4ac10e79f4b70505a5460817d2a81d29c26  (2026-12-03, "Update eclipse-temurin:27-jre-resolute image"; the audit classes and
+               the `katie_test_vectors.pb` copied below are byte-identical to the
+               previous pin)
 License:       AGPL-3.0-only (upstream `LICENSE`)
 
 How NYX uses it:
