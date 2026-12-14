@@ -67,7 +67,7 @@ def glyph_path(font: TTFont, ch: str) -> tuple[str, tuple[float, float, float, f
 
 
 class Composer:
-    """Susun teks jadi path gabungan pada ruang SVG (y ke bawah)."""
+    """Turn the text into one combined path in SVG space (y points down)."""
 
     def __init__(self, font: TTFont, upem: float):
         self.font = font
@@ -102,7 +102,7 @@ class Composer:
         return body, xmax - xmin, xmin, ymax
 
     def emit(self, text: str, fill: str, hole: float | None = None) -> tuple[str, float, float]:
-        """SVG wordmark; `hole` = rasio lubang terhadap lebar teks (None = tanpa lubang)."""
+        """SVG wordmark; `hole` = hole ratio against the text width (None = no hole)."""
         body, width, xmin, ymax = self.text(text)
         s = self.scale
         ink_w = width * s

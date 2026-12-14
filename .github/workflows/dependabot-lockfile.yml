@@ -1,18 +1,16 @@
-# [docs/41 §9.2] Dependabot + pnpm workspace: PR Dependabot hanya mengubah
-# `<workspace>/package.json`, sedangkan sumber resolusi ada di SATU lockfile di
-# root (`pnpm-lock.yaml`). Dengan entri `directory: /web` atau `/server` seperti
-# sekarang, Dependabot tidak menulis lockfile workspace itu — jadi setiap PR-nya
-# mati di langkah `pnpm install --frozen-lockfile` dengan
-# `ERR_PNPM_OUTDATED_LOCKFILE` (8 job merah karena satu berkas yang tidak pernah
-# ditulis, bukan karena dependensinya rusak).
+# Dependabot + pnpm workspace: a Dependabot PR only changes
+# `<workspace>/package.json`, while all resolutions live in ONE root lockfile
+# (`pnpm-lock.yaml`). With `directory: /web` or `/server` entries, Dependabot never
+# writes that workspace lockfile — so every PR dies at
+# `pnpm install --frozen-lockfile` with `ERR_PNPM_OUTDATED_LOCKFILE` (8 red jobs
+# from one file that is never written, not from a broken dependency).
 #
-# Workflow ini menutup celah itu di sisi repo, bukan dengan melonggarkan CI:
-# lockfile diregenerasi (`--lockfile-only`: resolusi saja, tanpa build script,
-# tanpa menyentuh node_modules) lalu di-commit ke branch PR Dependabot. Push
-# memakai GitHub App (`vars.APP_ID` + `secrets.APP_PRIVATE_KEY`) karena push
-# dengan `GITHUB_TOKEN` **tidak** memicu workflow berikutnya — CI harus benar-
-# benar jalan ulang di atas lockfile yang baru. Idempoten: bila lockfile sudah
-# sinkron, tidak ada commit dan tidak ada push.
+# This workflow closes that gap in the repo instead of loosening CI: the lockfile is
+# regenerated (`--lockfile-only`: resolution only, no build script, node_modules
+# untouched) and committed to the Dependabot PR branch. The push uses a GitHub App
+# (`vars.APP_ID` + `secrets.APP_PRIVATE_KEY`) because a push with `GITHUB_TOKEN`
+# does NOT trigger the next workflow — CI must really re-run on the new lockfile.
+# Idempotent: when the lockfile is already in sync there is no commit and no push.
 name: Dependabot lockfile
 
 on:
@@ -29,9 +27,9 @@ concurrency:
 
 jobs:
   sync-lockfile:
-    # Hanya PR Dependabot dari repo ini (bukan fork), dan hanya bila GitHub App
-    # tersedia. Tanpa App, job ini tidak boleh berpura-pura sudah memperbaiki
-    # apa pun: PR tetap merah dengan pesan lockfile yang jujur.
+    # Only Dependabot PRs from this repo (not forks), and only when the GitHub App is
+    # available. Without the App this job must not pretend it fixed anything: the PR
+    # stays red with an honest lockfile message.
     if: |
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -52,8 +50,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref }}
           token: ${{ steps.app.outputs.token }}
 
-      # Versi pnpm mengikuti `packageManager` di package.json (pnpm 11), jadi
-      # lockfile yang dihasilkan identik dengan yang dipakai CI & deploy.
+      # The pnpm version follows `packageManager` in package.json (pnpm 11), so the
+      # generated lockfile is identical to the one CI and the deploy use.
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:

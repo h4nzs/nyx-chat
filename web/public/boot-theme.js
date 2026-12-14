@@ -1,9 +1,9 @@
 /*
- * Terapkan tema tersimpan SEBELUM paint pertama supaya loader/theme-color
- * tidak berkedip mengikuti preferensi OS. File eksternal (bukan inline) karena
- * CSP produksi melarang `script-src 'unsafe-inline'`.
+ * Applies the saved theme BEFORE the first paint so the loader/theme-color does not
+ * flash to the OS preference. An external file (not inline) because the production CSP
+ * forbids `script-src 'unsafe-inline'`.
  *
- * Sumber kebenaran: zustand persist `theme-storage` (lihat store/theme.ts).
+ * Source of truth: the zustand persist store `theme-storage` (see store/theme.ts).
  */
 (function () {
   var theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches

@@ -58,10 +58,10 @@ if (!Number.isFinite(minLines) || minLines < 0) {
 }
 
 /**
- * Ambil teks diff. `git diff <base> HEAD` (dua titik) sengaja dipakai, bukan
- * `<base>...HEAD`: dua titik tidak butuh merge-base, jadi tetap bekerja pada
- * clone dangkal CI. Merge-base dicoba lebih dulu supaya pemakaian lokal pada
- * branch yang tertinggal tidak menghitung perubahan yang datang dari `main`.
+ * Get the diff text. `git diff <base> HEAD` (two dots) is deliberate, not
+ * `<base>...HEAD`: two dots needs no merge-base, so it still works on a shallow CI
+ * clone. The merge-base is tried first so a local run on a behind branch does not count
+ * changes that came from `main`.
  */
 function readDiff() {
   if (diffFile) return readFileSync(path.resolve(diffFile), 'utf8');
@@ -78,7 +78,7 @@ function readDiff() {
   });
 }
 
-/** `@@ -a,b +c,d @@` → nomor baris baru (sisi `+`) yang ditambahkan/diubah. */
+/** `@@ -a,b +c,d @@` → the new line numbers (the `+` side) that were added or changed. */
 function addedLinesByFile(diffText) {
   const files = new Map();
   let current = null;
@@ -101,7 +101,7 @@ function addedLinesByFile(diffText) {
   return files;
 }
 
-/** `SF:` → `DA:<line>,<hit>`; path lcov dibuat relatif terhadap repo. */
+/** `SF:` → `DA:<line>,<hit>`; the lcov path is made relative to the repo. */
 function readLcov(text) {
   const coverage = new Map();
   let current = null;
@@ -138,7 +138,7 @@ for (const [file, lines] of changed) {
   if (!file.startsWith(pathPrefix)) continue;
   if (!/\.(ts|tsx)$/.test(file)) continue;
   const hits = coverage.get(file);
-  if (!hits) continue; // di luar `coverage.include` — bukan urusan gate ini
+  if (!hits) continue; // outside `coverage.include` — not this gate's business
   let measured = 0;
   let covered = 0;
   for (const lineNo of lines) {

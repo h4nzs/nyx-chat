@@ -1,14 +1,13 @@
-# [R1 2026-10-15] Toolchain dipin untuk artefak WASM yang DI-COMMIT.
+# The toolchain is pinned for the WASM artifacts that ARE COMMITTED.
 #
-# Alasannya bukan kerapian: `dist/spqr.wasm` disimpan sebagai biner di repo dan
-# hash-nya diverifikasi di CI (`packages/wasm-artifacts.json` +
-# `scripts/check-wasm-artifacts.sh`). Hash itu hanya berarti kalau semua orang
-# memakai compiler yang sama — rustc minor yang berbeda menghasilkan kode yang
-# berbeda.
+# Not for tidiness: `dist/spqr.wasm` is stored as a binary in the repo and CI checks
+# its hash (`packages/wasm-artifacts.json` + `scripts/check-wasm-artifacts.sh`). That
+# hash only means something when everyone uses the same compiler — a different rustc
+# minor produces different code.
 #
-# Kalau versi ini dinaikkan: bangun ulang KEDUA artefak, perbarui manifest hash,
-# lalu jalankan `cargo test` sidecar sekali lagi (bukan bagian artefak, tapi
-# memakai toolchain repo) dalam commit yang sama.
+# When raising this version: rebuild BOTH artifacts, update the hash manifest, and run
+# `cargo test` for the sidecar once more (it is not part of the artifacts but uses the
+# repo toolchain) in the same commit.
 [toolchain]
 channel = "1.95.0"
 targets = ["wasm32-unknown-unknown"]

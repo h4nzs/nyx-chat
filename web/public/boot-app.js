@@ -1,16 +1,15 @@
 /*
- * Menyuntikkan modul entri SETELAH paint pertama.
+ * Injects the entry module AFTER the first paint.
  *
- * Kenapa: loader sudah inline di index.html, tetapi skrip entri `type="module"`
- * dieksekusi sebelum paint pada dokumen sekecil ini — diukur di stack sim
- * (Moto G / Slow 4G) render delay 5.910 ms sementara TTFB hanya 476 ms.
- * Dua `requestAnimationFrame` menjamin browser sudah mengecat loader lebih dulu
- * (rAF pertama = frame berikutnya, rAF kedua = sesudah frame itu dilukis).
+ * Why: the loader is already inline in index.html, but a `type="module"` entry script
+ * runs before paint on a document this small — on the sim stack (Moto G / Slow 4G)
+ * render delay was 5,910 ms while TTFB was 476 ms. Two `requestAnimationFrame` calls
+ * make the browser paint the loader first (the first rAF is the next frame, the second
+ * runs after that frame is painted).
  *
- * File terpisah, bukan inline, karena CSP produksi melarang
- * `script-src 'unsafe-inline'` (lihat catatan yang sama di boot-theme.js).
- * Preload chunk yang dipasang Vite tetap berjalan, jadi modul entri disajikan
- * dari cache HTTP saat disuntikkan di sini.
+ * A separate file, not inline, because the production CSP forbids
+ * `script-src 'unsafe-inline'` (same note in boot-theme.js). The Vite chunk preload
+ * still runs, so the entry module comes from the HTTP cache when injected here.
  */
 (function () {
   var el = document.currentScript;

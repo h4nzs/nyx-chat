@@ -568,6 +568,9 @@ export async function handleKeySync(
            await ctx.broadcastToUsers(members, TransportOpCode.KEY_SYNC, { event: 'burner:terminated', data: { roomId } });
         }
         await ctx.pubClient.del(`burner:room:${roomId}`);
+        // Room is done: the host row is no longer needed (the terminated status stays
+        // for the REST gate).
+        await ctx.redisClient.del(burnerHostKey(roomId)).catch(() => {});
         if (msgId) await sendAck(ctx, userId, deviceId, msgId, { ok: true, notified: members.length });
         break;
       }

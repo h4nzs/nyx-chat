@@ -1,22 +1,23 @@
-# Output biner dan build
+# Binary and build output
 /target
 /debug
 /release
 
-# Berkas cache Cargo
+# Cargo cache files
 **/*.rs.bk
-# Cargo.lock DI-COMMIT: ini binary crate, dan `deploy/sim/Dockerfile.sidecar`
-# menyalinnya lalu build dengan `--locked` (tanpa lock, build image gagal).
+# Cargo.lock IS COMMITTED: this is a binary crate, and
+# `deploy/sim/Dockerfile.sidecar` copies it and builds with `--locked` (without the
+# lock the image build fails).
 
-# Berkas lingkungan dan konfigurasi lokal
+# Environment and local configuration
 .env
 config.toml
 
-# Berkas sistem operasi (opsional)
+# OS files
 .DS_Store
 Thumbs.db
 
-# Berkas IDE dan editor
+# IDE and editor files
 .vscode/
 .idea/
 *.rs.user

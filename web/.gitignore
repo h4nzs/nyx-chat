@@ -1,4 +1,4 @@
-# Dependensi
+# Dependencies
 node_modules/
 .pnp
 .pnp.js
@@ -9,7 +9,7 @@ node_modules/
 /build
 /out
 
-# File Environment (Simpan kunci rahasia lokal)
+# Environment files (keep local secrets out of git)
 .env
 .env.local
 .env.development.local
@@ -27,7 +27,7 @@ pnpm-lock.yaml
 *.tsbuildinfo
 next-env.d.ts
 
-# Editor & OS (Bisa dihapus jika tim Anda menggunakan editor yang sama)
+# Editors and OS files (safe to delete when the team uses one editor)
 .DS_Store
 Thumbs.db
 .vscode/*
@@ -39,7 +39,7 @@ Thumbs.db
 *.sln
 *.swp
 
-# Laporan tes & coverage
+# Test reports and coverage
 /coverage
 /.nyc_output
 

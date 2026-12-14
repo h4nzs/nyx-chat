@@ -1,13 +1,12 @@
-# [docs/41 §9.2] Entri `npm` di bawah sengaja tetap per-paket (bukan satu
-# entri root) supaya grup frontend/backend tetap terpisah. Konsekuensinya:
-# Dependabot TIDAK menulis `pnpm-lock.yaml` workspace di root, jadi setiap PR
-# Dependabot digagalkan `ERR_PNPM_OUTDATED_LOCKFILE` di CI. Itu diperbaiki
-# otomatis oleh `.github/workflows/dependabot-lockfile.yml` (regenerasi
-# `--lockfile-only` + push ke branch PR). Jangan "menghijaukan" PR dependabot
-# dengan melonggarkan `--frozen-lockfile` di CI.
+# The `npm` entries below stay per-package (not one root entry) so the frontend and
+# backend groups stay separate. The consequence: Dependabot does NOT write the root
+# workspace `pnpm-lock.yaml`, so every Dependabot PR fails CI with
+# `ERR_PNPM_OUTDATED_LOCKFILE`. `.github/workflows/dependabot-lockfile.yml` fixes
+# that automatically (regenerate `--lockfile-only` + push to the PR branch). Do not
+# make Dependabot PRs green by loosening `--frozen-lockfile` in CI.
 version: 2
 updates:
-  # Maintain dependencies for the Frontend (Web)
+  # Dependencies of the frontend (web)
   - package-ecosystem: "npm"
     directory: "/web"
     schedule:
@@ -21,7 +20,7 @@ updates:
         exclude-patterns:
           - "libsodium-wrappers" # Never auto-update core crypto
 
-  # Maintain dependencies for the Backend (Server)
+  # Dependencies of the backend (server)
   - package-ecosystem: "npm"
     directory: "/server"
     schedule:
@@ -61,7 +60,7 @@ updates:
         exclude-patterns:
           - "libsodium-wrappers"
 
-  # Maintain GitHub Actions dependencies
+  # GitHub Actions dependencies
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

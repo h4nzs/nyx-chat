@@ -9,17 +9,17 @@ web/dist
 .env
 *.log
 
-# [docs/28 Tier 0.1] Private key issuer blind RSA grup (dev only) —
-# JANGAN pernah masuk repo; production memakai env GROUP_ISSUER_KEY_PKCS8.
+# Local group blind-RSA issuer private key (dev only) — NEVER commit it;
+# production uses the GROUP_ISSUER_KEY_PKCS8 env var.
 .nyx-issuer-key
 
 /generated/prisma
 *.sql
 
-# Dependensi
+# Dependencies
 jspm_packages/
 
-# File Variabel Lingkungan (Sangat Penting!)
+# Environment files
 
 .env.development.local
 .env.test.local
@@ -32,7 +32,7 @@ npm-debug.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Laporan Diagnostik & Data Runtime
+# Diagnostics reports and runtime data
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 pids
 *.pid
@@ -40,12 +40,12 @@ pids
 *.pid.lock
 *.der
 */*/*.der
-# Fixture attestation WebAuthn (KUNCI UJI) — `tests/webauthnAttestation.test.ts`
-# membaca `.der`-nya, jadi berkas ini HARUS ikut checkout (aturan `*.der` di atas
-# untuk sertifikat runtime `transport_cert.der`, bukan fixture test).
+# WebAuthn attestation fixtures (TEST KEYS) — `tests/webauthnAttestation.test.ts`
+# reads their `.der`, so they MUST stay checked out (the `*.der` rules above cover
+# the runtime certificate `transport_cert.der`, not test fixtures).
 !tests/fixtures/webauthn/*.der
 
-# Cakupan Kode & Artefak Build
+# Coverage and build artifacts
 coverage
 *.lcov
 .nyc_output
@@ -55,7 +55,7 @@ bower_components
 build/
 dist/
 
-# Sistem Operasi & IDE
+# OS and IDE files
 .DS_Store
 Thumbs.db
 .vscode/

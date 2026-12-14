@@ -61,7 +61,7 @@ export default {
     if (isCfOriginError(res.status)) {
       return isNavigation(request) ? fallbackResponse() : jsonDown();
     }
-    // 502/503/504 dari nginx saat upstream (Node) mati: ganti hanya untuk navigasi.
+    // 502/503/504 from nginx while the upstream (Node) is down: patch navigations only.
     if (isGatewayError(res.status) && isNavigation(request)) {
       return fallbackResponse();
     }

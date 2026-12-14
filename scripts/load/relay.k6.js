@@ -3,37 +3,34 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/27 §27.7 + docs/30 WS-G] Load test jalur relay (REST fallback).
+ * Relay path load test (REST fallback).
  *
- * Target acceptance (docs/30 §30.15, milestone M1):
- *   - 500 user konkuren, ~20 pesan/s agregat
- *   - p95 < 200 ms untuk operasi relay (kirim + ambil pesan)
+ * Acceptance target (milestone M1):
+ *   - 500 concurrent users, ~20 messages/s aggregate
+ *   - p95 < 200 ms for relay operations (send + fetch)
  *   - error rate < 1%
  *
- * Cara pakai (butuh server + Postgres + Redis hidup; JANGAN ke arah produksi
- * tanpa izin — skrip ini MENULIS pesan ke DB):
+ * Usage (needs a live server + Postgres + Redis; NEVER point it at production
+ * without permission — this script WRITES messages to the DB):
  *
  *   BASE_URL=http://127.0.0.1:4000 \
  *   NYX_CONVERSATION_ID=<uuid> \
  *   NYX_CONVERSATION_TOKENS='["<43-char base64url>", ...]' NYX_TOKEN_EPOCH=0 \
  *   k6 run scripts/load/relay.k6.js
  *
- * [docs/44 H] Send/fetch are token-only: no login, cookie, CSRF or account is
- * used. `scripts/load-test-user.ts --exports` prints a token pool; VUs spread
- * over it so the 120/min per-token limiter does not become the measured gate.
+ * Send/fetch are token-only: no login, cookie, CSRF or account is used.
+ * `scripts/load-test-user.ts --exports` prints a token pool; VUs spread over it so the
+ * 120/min per-token limiter does not become the measured gate.
  *
- * Catatan penting:
- *   - Jalur WebTransport/WSS (opcode biner) TIDAK diuji di sini: k6 tidak
- *     punya WebTransport. Yang diukur adalah jalur REST relay (`POST /api/messages`
- *     dan `GET /api/messages/:conversationId`) — jalur fallback yang juga
- *     menanggung relay server-side (delivery, token, seq). Pengukuran WT perlu
- *     harness browser (lihat docs/11).
- *   - Token percakapan disiapkan oleh `load-test-user.ts --exports`; skrip ini
- *     menandatangani setiap request (method, path, body hash, timestamp). Tidak
- *     ada login/CSRF/cookie, jadi pengukuran tidak menyentuh jalur akun.
- *   - `NYX_ITER_SLEEP_SECONDS` (default 25): jeda antar iterasi per VU. 500 VU
- *     tanpa jeda ≈ ribuan req/s, bukan beban target (≈20 pesan/s agregat) —
- *     p95-nya lalu mengukur hal yang berbeda dari gate docs/30 §30.15.
+ * Notes:
+ *   - The WebTransport/WSS path (binary opcodes) is NOT tested here: k6 has no
+ *     WebTransport. What is measured is the REST relay path (`POST /api/messages` and
+ *     `GET /api/messages/:conversationId`) — the fallback path that also carries
+ *     server-side relaying (delivery, tokens, seq). Measuring WT needs a browser
+ *     harness.
+ *   - `NYX_ITER_SLEEP_SECONDS` (default 25) is the pause between iterations per VU.
+ *     500 VUs without a pause is thousands of req/s, not the target load (~20 msg/s
+ *     aggregate) — its p95 would then measure something else than the gate.
  */
 
 import http from 'k6/http';
@@ -46,10 +43,10 @@ const relayFetch = new Trend('nyx_relay_fetch_duration', true);
 const relayErrors = new Rate('nyx_relay_errors');
 
 /**
- * Tahapan beban. `NYX_SMOKE=1` memakai profil kecil (validasi harness: sesi
- * benar-benar terbawa, 201 + 200) supaya drill penuh 500 VU hanya dijalankan
- * setelah harness-nya terbukti. `NYX_MAX_VUS` menurunkan puncak VU tanpa
- * mengubah bentuk tahapan (mis. mesin lokal 4 core).
+ * Load stages. `NYX_SMOKE=1` uses a small profile (harness validation: the session
+ * really travels, 201 + 200) so the full 500-VU drill only runs once the harness is
+ * proven. `NYX_MAX_VUS` lowers the VU peak without changing the stage shape (e.g. a
+ * local 4-core machine).
  */
 const MAX_VUS = Number(__ENV.NYX_MAX_VUS || 500);
 const SMOKE = __ENV.NYX_SMOKE === '1';
@@ -132,7 +129,7 @@ export function setup() {
   };
 }
 
-/** [docs/44 H] METHOD ‖ path ‖ sha256hex(body) ‖ timestamp. */
+/** METHOD ‖ path ‖ sha256hex(body) ‖ timestamp. */
 function conversationHeaders(token, epoch, method, path, body) {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const digest = crypto.sha256(body || '', 'hex');

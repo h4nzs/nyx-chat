@@ -1,36 +1,31 @@
 #!/usr/bin/env bash
-# [docs/30 §30.8 WS-D] Bangun pembungkus WASM untuk crate `spqr`.
+# Build the WASM wrapper for the `spqr` crate.
 #
-# Sumber default = crate ter-vendor di repo ini (`vendor/signal/spqr`), jadi
-# clone bersih bisa membangun tanpa checkout Signal di luar. Override ke
-# checkout lain (mis. saat mengejar pin baru sebelum re-vendor):
+# The default source is the crate vendored in this repo (`vendor/signal/spqr`), so a
+# clean clone builds without any Signal checkout outside it. Override it to another
+# checkout (e.g. to chase a new pin before re-vendoring):
 #
 #   SPQR_CRATE_PATH=~/signal/SparsePostQuantumRatchet ./build.sh
 #
-# Hasil: dist/spqr.wasm (raw module, tanpa wasm-bindgen/wasm-pack).
+# Output: dist/spqr.wasm (raw module, no wasm-bindgen/wasm-pack).
 #
-# ---------------------------------------------------------------------------
-# REPRODUSIBEL (R1, 2026-10-15). Sebelum ini hash artefak bergantung pada
-# **path absolut mesin** yang membangun: rustc menyematkan path sumber ke dalam
-# modul (nama file pada lokalisasi panic + metadata crate). Konsekuensinya:
-#   - hash `packages/spqr-wasm/dist/spqr.wasm` bergeser hanya karena repo
-#     di-clone di direktori lain (terbukti: build dari /tmp menghasilkan
-#     69c8d9f2… sedangkan build dari repo menghasilkan 62a72c14…);
-#   - CI tidak bisa membuktikan bahwa biner yang dikirim ke browser berasal
-#     dari `vendor/signal/spqr` yang tertinjau.
-# Karena itu semua path absolut di-remap ke prefix tetap (`/nyx`, `/cargo`,
-# `/rustup`) dan toolchain dipin (`rust-toolchain.toml`). Artefak + hash-nya
-# dicatat di `packages/wasm-artifacts.json`; `scripts/check-wasm-artifacts.sh`
-# memverifikasi hash itu, dan job CI `wasm` membangun ULANG dari vendor lalu
-# membandingkannya.
+# REPRODUCIBLE. The artifact hash used to depend on the building machine's absolute
+# paths, because rustc embeds source paths in the module (panic location file names +
+# crate metadata). The hash of `packages/spqr-wasm/dist/spqr.wasm` therefore moved
+# when the repo was cloned elsewhere (a build from /tmp gave 69c8d9f2…, the repo gave
+# 62a72c14…), and CI could not prove that the binary sent to the browser came from the
+# reviewed `vendor/signal/spqr`. So every absolute path is remapped to a fixed prefix
+# (`/nyx`, `/cargo`, `/rustup`) and the toolchain is pinned (`rust-toolchain.toml`).
+# The artifact and its hash are recorded in `packages/wasm-artifacts.json`;
+# `scripts/check-wasm-artifacts.sh` checks that hash, and the CI `wasm` job rebuilds
+# from vendor and compares.
 #
-# Kalau artefak sengaja diperbarui: jalankan build ini, lalu
-# `node scripts/wasm-manifest.mjs --update` (atau perbarui manual) dan commit
-# `.wasm` + manifest dalam satu commit.
-# ---------------------------------------------------------------------------
+# To update the artifact on purpose: run this build, then
+# `node scripts/wasm-manifest.mjs --update`, and commit the `.wasm` plus the manifest
+# together.
 #
-# Prasyarat: rustup (toolchain dipin `rust-toolchain.toml`), protoc
-# (build-dependency `spqr` memakai prost-build).
+# Prerequisites: rustup (toolchain pinned by `rust-toolchain.toml`), protoc (a build
+# dependency of `spqr` through prost-build).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -38,11 +33,11 @@ cd "$(dirname "$0")"
 REPO_ROOT="$(cd ../.. && pwd)"
 SPQR_CRATE_PATH="${SPQR_CRATE_PATH:-$REPO_ROOT/vendor/signal/spqr}"
 
-# Peringatan jujur: hash artefak hanya cocok manifest bila build dijalankan di
-# root kanonik (`scripts/wasm-repro-build.sh`). Remap path TIDAK cukup — unit
-# hash cargo (→ disambiguator simbol Rust) ikut memuat path absolut paket, jadi
-# simbol termangled dan urutan link berbeda walau kode-nya identik. Lihat
-# komentar panjang di `scripts/wasm-repro-build.sh`.
+# Honest warning: the artifact hash only matches the manifest when the build runs in
+# the canonical root (`scripts/wasm-repro-build.sh`). Remapping is NOT enough — the
+# cargo unit hash (which feeds the Rust symbol disambiguator) also contains the
+# package's absolute path, so mangled symbols and link order differ even for identical
+# code. See the long note in `scripts/wasm-repro-build.sh`.
 if [[ "$REPO_ROOT" != "${NYX_WASM_REPRO_ROOT:-/tmp/nyx-wasm-repro}" ]]; then
   echo "⚠️  Membangun di $REPO_ROOT, bukan root kanonik untuk verifikasi CI." >&2
   echo "    Artefak ini TIDAK akan cocok dengan packages/wasm-artifacts.json (CI merah)." >&2
@@ -60,9 +55,9 @@ rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 
 sed "s|__SPQR_PATH__|$SPQR_CRATE_PATH|" Cargo.toml.in > Cargo.toml
 
-# Remap path absolut → prefix tetap. Urutan penting: prefix paling spesifik
-# dulu (crate vendor di luar repo), lalu akar repo, lalu direktori toolchain.
-# Tanpa daftar ini, hash berubah antar-mesin/CI.
+# Remap absolute paths to fixed prefixes. Order matters: the most specific prefix first
+# (the vendored crate outside the repo), then the repo root, then the toolchain
+# directories. Without this list the hash changes between machines and CI.
 CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
 RUSTUP_HOME_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
 RUSTFLAGS_REPRO="--remap-path-prefix=$SPQR_CRATE_PATH=/nyx-vendor/spqr"
@@ -71,7 +66,7 @@ RUSTFLAGS_REPRO="$RUSTFLAGS_REPRO --remap-path-prefix=$CARGO_HOME_DIR=/cargo"
 RUSTFLAGS_REPRO="$RUSTFLAGS_REPRO --remap-path-prefix=$RUSTUP_HOME_DIR=/rustup"
 
 mkdir -p dist
-# Backend getrandom = custom: entropi disuntik host lewat `spqr_seed_entropy`.
+# getrandom backend = custom: the host injects entropy through `spqr_seed_entropy`.
 RUSTFLAGS="--cfg getrandom_backend=\"custom\" $RUSTFLAGS_REPRO" \
   cargo build --release --locked --target wasm32-unknown-unknown
 

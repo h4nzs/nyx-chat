@@ -5,20 +5,19 @@ on:
   push:
     branches: [main]
 
-# [audit F-15] Permission minimum: CI hanya membaca repo (checkout) + cache.
-# Tanpa blok ini setiap job mendapat default repo (bisa tulis) — token GITHUB
-# yang lebih luas dari yang dibutuhkan, dan semua action pihak ketiga mewarisi
-# izin itu.
+# Minimum permissions: CI only reads the repo (checkout) and uses the cache. Without
+# this block every job gets the repo default (write), and every third-party action
+# inherits those wider permissions.
 permissions:
   contents: read
 
-# [plan §9.4] Run basi di PR dibatalkan supaya runner tidak terbakar ~25 menit
-# untuk commit yang sudah tergantikan. Push ke `main` TIDAK dibatalkan:
-# riwayat main lebih berguna utuh daripada cepat.
+# Stale PR runs are cancelled so a runner does not burn ~25 minutes on a commit that
+# is already replaced. Pushes to `main` are NOT cancelled: a complete main history is
+# worth more than speed.
 concurrency:
   group: ci-${{ github.ref }}
-  # Ekspresi GitHub hanya menerima string literal berkutip tunggal; kutip ganda
-  # membuat file workflow ditolak sebelum job pertama dibuat (run 42347177239).
+  # GitHub expressions accept only single-quoted string literals; double quotes make
+  # the workflow file invalid before the first job is created.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -28,18 +27,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      # Gagal cepat bila artefak WASM (spqr/keytrans) tidak ikut ter-commit atau
-      # hash-nya tidak cocok manifest; tanpa artefak itu `pnpm run build` pecah
-      # di dalam Vite.
+      # Fail fast when the WASM artifacts (spqr/keytrans) are not committed or their
+      # hash does not match the manifest; without them `pnpm run build` breaks inside
+      # Vite.
       - name: Guard artefak WASM ter-commit + hash manifest (docs/33 · docs/34)
         run: bash scripts/check-wasm-artifacts.sh
-      # Gagal cepat bila sumber Signal ter-vendor (vendor/signal, server/kt-query/vendor)
-      # hilang/basi/tidak ter-commit — tanpa itu clone bersih tidak bisa dibangun
-      # dan NOTICE berbohong soal apa yang didistribusikan (pin vs isi).
+      # Fail fast when the vendored Signal sources (vendor/signal,
+      # server/kt-query/vendor) are missing, stale, or untracked — a clean clone could
+      # not build, and NOTICE would misstate what is distributed.
       - name: Guard sumber Signal ter-vendor (NOTICE · docs/30 §30.2)
         run: bash scripts/check-vendor.sh
-      # Bukti bahwa modul Go yang di-vendor benar-benar membangun & lulus test
-      # tanpa checkout upstream (vendor mode, tanpa `replace`).
+      # Proof that the vendored Go module really builds and passes its tests without
+      # an upstream checkout (vendor mode, no `replace`).
       - uses: actions/setup-go@v7
         with:
           go-version-file: server/kt-query/go.mod
@@ -72,27 +71,25 @@ jobs:
           CSRF_SECRET: ci-csrf-secret
           VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA'
 
-  # [R1 2026-10-15] Provenance artefak WASM: biner yang dikirim ke browser harus
-  # bisa dibuktikan berasal dari `vendor/signal/*` yang tertinjau. Job ini
-  # membangun ULANG kedua artefak dari sumber ter-vendor di root kanonik
-  # (`scripts/wasm-repro-build.sh`) lalu membandingkan hash-nya dengan
-  # `packages/wasm-artifacts.json`. Sebelum ini alasan "CI tak bisa membangun"
-  # berlaku karena sumber Signal tidak ada di runner; sekarang sumber ada di repo,
-  # jadi alasan itu hilang dan verifikasi ini mungkin — dan wajib.
+  # WASM artifact provenance: the binary sent to the browser must provably come from
+  # the reviewed `vendor/signal/*`. This job rebuilds both artifacts from the vendored
+  # sources in the canonical root (`scripts/wasm-repro-build.sh`) and compares the
+  # hashes with `packages/wasm-artifacts.json`. Before the sources were in the repo
+  # this check was impossible; now it is possible, and required.
   wasm:
     name: WASM reproducible (rebuild dari vendor + bandingkan hash)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # Toolchain dipin `packages/*/rust-toolchain.toml` (1.95.0); tindakan ini
-      # menyiapkan rustup + target wasm32 agar `rustup target add` di build.sh
-      # tidak mengunduh dua kali.
+      # The toolchain is pinned by `packages/*/rust-toolchain.toml`; this step sets up
+      # rustup + the wasm32 target so `rustup target add` in build.sh does not download
+      # twice.
       - uses: 'dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8' # ratchet:dtolnay/rust-toolchain@master (2026-10-26)
         with:
           toolchain: '1.95.0'
           targets: wasm32-unknown-unknown
-      # protoc adalah build-dependency `spqr` & `keytrans-v2` (prost-build).
+      # protoc is a build dependency of `spqr` and `keytrans-v2` (prost-build).
       - name: Install protoc
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Rebuild dari vendor + verifikasi hash manifest
@@ -101,8 +98,8 @@ jobs:
   unit:
     name: Unit Tests
     runs-on: ubuntu-latest
-    # Web coverage (~8m) + server coverage (~3m) + MinIO smoke (~1m) + setup.
-    # Batas lama 15m terlalu dekat; kehabisan waktu terlihat seperti tes gagal.
+    # Web coverage (~8m) + server coverage (~3m) + MinIO smoke (~1m) + setup. The old
+    # 15m limit was too close; a timeout looks like a failing test.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -122,31 +119,28 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.CI_DATABASE_URL || 'postgresql://ci:ci@localhost:5432/ci_db' }}
         run: pnpm exec prisma generate
-      # [docs/41 §6.1] Web dijalankan DENGAN coverage, bukan `pnpm run test`
-      # terpisah: v8 hanya menambah sedikit overhead dibanding durasi tesnya,
-      # sedangkan dua kali menjalankan suite 8 menit tidak sepadan.
+      # Web runs WITH coverage instead of a separate `pnpm run test`: v8 adds little
+      # overhead, while running the 8-minute suite twice is not worth it.
       - name: Unit tests web (+ coverage)
         run: pnpm --filter nyx-web run test:coverage
-      # [docs/41 §6.2] Server: flag coverage Node diteruskan lewat runner
-      # (`server/scripts/test-coverage.mjs`) yang membaca daftar tes eksplisit
-      # dari package.json — tidak ada daftar kedua yang bisa menyimpang. Runner
-      # juga memegang threshold (lines/branches/functions).
+      # Server: the Node coverage flags go through the runner
+      # (`server/scripts/test-coverage.mjs`), which reads the explicit test list from
+      # package.json — no second list that can drift. The runner also holds the
+      # thresholds (lines/branches/functions).
       - name: Unit tests server (+ coverage)
         run: pnpm --filter nyx-server run test:coverage
         env:
           JWT_SECRET: ci-jwt-secret-not-for-prod
-          # Modul server mengimpor src/lib/prisma.ts saat load; tanpa URL ini
-          # PrismaClient melempar sebelum test sempat memakai fake DB.
+          # Server modules import src/lib/prisma.ts on load; without this URL
+          # PrismaClient throws before a test can use a fake DB.
           DATABASE_URL: ${{ secrets.CI_DATABASE_URL || 'postgresql://ci:ci@localhost:5432/ci_db' }}
-      # [docs/41 §6.6] Jalur sukses presign→PUT→HEAD→GET tidak bisa dibuktikan
-      # tanpa S3 nyata. Job ini sudah punya Node + dependency, jadi MinIO
-      # ephemeral lebih murah daripada job baru (dan tidak mengubah daftar
-      # required check). Bucket dibuat oleh tes (`NYX_R2_SMOKE_CREATE_BUCKET=1`),
-      # sesuatu yang tidak dilakukan terhadap akun R2 sungguhan.
-      # MinIO berhenti mendistribusikan image/binary-nya (docker `minio/minio`
-      # ditolak, `dl.min.io` menjawab 410), jadi jalur S3 nyata diuji dengan
-      # `rclone serve s3` — server S3-compatible yang tetap memvalidasi SigV4
-      # penuh, termasuk presigned PUT/GET. Versi dipin; arsipnya ~30 MB.
+      # The success path presign→PUT→HEAD→GET needs a real S3. This job already has
+      # Node and the dependencies, so an ephemeral S3 server is cheaper than a new job
+      # (and does not change the required-check list). The test creates the bucket,
+      # which is never done against a real R2 account.
+      # MinIO no longer ships images/binary, so the real S3 path is tested with
+      # `rclone serve s3` — an S3-compatible server that still validates full SigV4,
+      # presigned PUT/GET included. The version is pinned; the archive is ~30 MB.
       - name: S3 smoke (rclone serve s3) — presign PUT/GET
         env:
           JWT_SECRET: ci-s3-smoke
@@ -156,10 +150,10 @@ jobs:
           R2_SECRET_ACCESS_KEY: nyxminio123
           NYX_R2_SMOKE: '1'
           NYX_R2_SMOKE_CREATE_BUCKET: '1'
-          # Jangan pakai nama RCLONE_*: rclone memperlakukan setiap env RCLONE_x
-          # sebagai flag `--x`, jadi RCLONE_VERSION dianggap `--version` (bool) dan
-          # server gagal start ("strconv.ParseBool: parsing \"v1.75.2\""), yang
-          # tampak seperti curl exit 7. Run 42349470629 membuktikannya.
+          # Do not use RCLONE_* names: rclone treats every RCLONE_x env var as the flag
+          # `--x`, so RCLONE_VERSION becomes `--version` (a bool) and the server fails
+          # to start ("strconv.ParseBool: parsing \"v1.75.2\""), which looks like curl
+          # exit 7.
           NYX_RCLONE_VERSION: v1.75.2
         run: |
           curl -fsSL "https://downloads.rclone.org/${NYX_RCLONE_VERSION}/rclone-${NYX_RCLONE_VERSION}-linux-amd64.zip" -o /tmp/rclone.zip
@@ -170,22 +164,22 @@ jobs:
           RCLONE_PID=$!
           trap 'kill $RCLONE_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
-            # Respons apa pun (termasuk 404) berarti server sudah mendengarkan.
+            # Any response (404 included) means the server is listening.
             curl -s -o /dev/null http://127.0.0.1:9000/ && break
             sleep 1
           done
           curl -s -o /dev/null http://127.0.0.1:9000/
           pnpm --filter nyx-server exec node --import tsx --test tests/r2Endpoint.test.ts
-      # [docs/41 §6.3] "Coverage global naik" bisa berarti "baris baru tak
-      # diuji". Gate ini mengukur khusus baris yang diubah PR (lcov dari step
-      # web di atas + diff git). Dua titik (`<base> HEAD`) dan fetch satu commit
-      # dasar supaya tetap bekerja pada clone dangkal checkout default.
+      # "Global coverage goes up" can still mean "new lines are untested". This gate
+      # measures only the lines a PR changes (lcov from the web step above + git diff).
+      # Two refs (`<base> HEAD`) and one base fetch keep it working on the default
+      # shallow clone.
       - name: Fetch commit dasar (changed-lines)
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags --depth=1 origin ${{ github.event.pull_request.base.sha }}
-      # Belum memblokir merge (plan §6.3): angkanya dilaporkan dulu, dijadikan
-      # gate setelah angka global stabil 10 run. Skripnya murni Node — tidak ada
-      # `diff-cover`/pip yang perlu dipin.
+      # Not blocking merges yet: the number is reported first and becomes a gate after
+      # the global numbers are stable for 10 runs. The script is plain Node — no
+      # `diff-cover` or pip to pin.
       - name: Changed-lines coverage web (PR saja)
         if: github.event_name == 'pull_request'
         continue-on-error: true
@@ -194,8 +188,8 @@ jobs:
           --lcov web/coverage/lcov.info
           --base ${{ github.event.pull_request.base.sha }}
           --threshold 70
-      # Coverage adalah alat diagnosis: artifact disimpan walau job hijau, supaya
-      # tren bisa dilihat tanpa menjalankan ulang suite.
+      # Coverage is a diagnostic: the artifact is kept even on a green job, so trends
+      # are visible without re-running the suite.
       - name: Upload artifact coverage web
         if: always()
         uses: actions/upload-artifact@v7
@@ -226,16 +220,14 @@ jobs:
         run: cargo test --locked -- --nocapture
 
   sidecar:
-    # [audit F-12 2026-10-26] Clippy akhirnya dijalankan di CI. Sebelum ini
-    # tidak ada job yang memeriksanya (hanya `cargo test` di `e2e-chrome`), dan
-    # `cargo clippy --all-targets -- -D warnings` ternyata merah: 3 lint di
-    # `fuzz.rs`/`protocol.rs` plus `while_let_loop`/`items_after_test_module` di
-    # `main.rs`. Kode protokol murni (`protocol.rs`, `fuzz.rs`) adalah yang
-    # dijalankan fuzz 1 jam, jadi regresi di sana harus terlihat per-PR.
-    # [audit F-12 2026-10-27] `cargo fmt --check` juga dijadikan gate di sini,
-    # persis seperti job `pir-sidecar`, setelah crate ini di-rustfmt-kan sekali
-    # (57 hunk lama). Tanpa gate, satu-satunya crate Rust yang tidak diformat
-    # otomatis kembali kacau dan diff review jadi bising.
+    # Clippy finally runs in CI. No job checked it before (only `cargo test` in
+    # `e2e-chrome`), and `cargo clippy --all-targets -- -D warnings` was red: 3 lints in
+    # `fuzz.rs`/`protocol.rs` plus `while_let_loop`/`items_after_test_module` in
+    # `main.rs`. The pure protocol code (`protocol.rs`, `fuzz.rs`) is what the 1-hour
+    # fuzz runs, so a regression there must show per PR. `cargo fmt --check` is a gate
+    # here too, exactly like the `pir-sidecar` job, after this crate was rustfmt'ed
+    # once (57 old hunks): without the gate the only Rust crate not formatted
+    # automatically drifts again and review diffs get noisy.
     name: Transport sidecar (Rust — fmt + clippy + test)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -254,21 +246,20 @@ jobs:
       - name: Test (protokol murni + fuzz deterministik)
         working-directory: server/transport-sidecar
         run: cargo test -- --nocapture
-      # [docs/43 §43.12.4] Arah sebaliknya: fixture dibuat rust-hpke lalu dibuka
-      # oleh implementasi Rust yang sama, sementara tes Node membuktikan
-      # enkapsulasi klien TS menghasilkan body identik byte-per-byte.
+      # The other direction: the fixture is made by rust-hpke and opened by the same
+      # Rust implementation, while the Node test proves the TS client encapsulation
+      # produces a byte-identical body.
       - name: HPKE X-Wing cross-implementation vector (Rust decrypts)
         run: cargo test --locked --manifest-path tools/hpke-xwing-vector/Cargo.toml
 
   lint:
-    # [2026-10-11, updated 2026-10-14 and 2026-12-11] Lint is BLOCKING through
-    # oxlint (Rust; not tied to the TS version). `error`-level rules are the
-    # bug/security class (no-eval, no-new-func, no-async-promise-executor,
-    # no-unsafe-negation, ...) and must stay at 0. The `correctness` category is
-    # `error` as well (gate M7 `docs/30` §30.15 met: clean, 0 errors). Since
-    # 2026-12-11 `no-unused-vars` is `error` too and its count is 0 in every
-    # package (tests and e2e included); this job requires 0 warnings AND 0
-    # errors — never lower a rule level to make it pass.
+    # Lint is BLOCKING through oxlint (Rust; not tied to the TS version). `error`-level
+    # rules are the bug/security class (no-eval, no-new-func,
+    # no-async-promise-executor, no-unsafe-negation, ...) and must stay at 0. The
+    # `correctness` category is `error` too (gate M7 met: clean, 0 errors). Since
+    # 2026-12-11 `no-unused-vars` is `error` as well and its count is 0 in every
+    # package (tests and e2e included); this job requires 0 warnings AND 0 errors —
+    # never lower a rule level to make it pass.
     name: Lint (oxlint — rule error blocking)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -287,21 +278,19 @@ jobs:
         run: pnpm run lint
       - name: PQ-only guard
         run: node scripts/check-pq-only.mjs
-      # STATUS.md hanya boleh berisi fakta yang bisa dibuktikan dari kode
-      # (versi, kapabilitas relay, rute privasi, saklar privasi). Dokumen naratif
-      # merujuk ke sana; tanpa gate ini tabel status kembali basi seperti
-      # `docs/29` sebelum ditulis ulang.
+      # STATUS.md may only state facts that can be derived from the code (version,
+      # relay capabilities, privacy routes, privacy switches). Narrative docs point
+      # there; without this gate the status table goes stale again.
       - name: STATUS.md drift guard
         run: pnpm run check:status
 
   alerts:
-    # [docs/30 WS-G(2)] DRILL alert (gate): aturan Prometheus harus terbukti bisa
-    # MENYALA, bukan cuma kompilasi. `promtool test rules` menjalankan kasus
-    # sintetis per aturan; lapis kontrak metrik menolak aturan yang merujuk nama
-    # metrik yang tidak dideklarasikan (aturan seperti itu diam selamanya), dan
-    # lapis cakupan menolak aturan baru yang belum punya kasus drill.
-    # Lapis scrape-nyata (`METRICS_URL`) dijalankan di job `e2e` yang sudah punya
-    # Postgres + Redis + API hidup.
+    # Alert DRILL (gate): a Prometheus rule must be proven able to FIRE, not just to
+    # compile. `promtool test rules` runs synthetic cases per rule; the metric-contract
+    # layer rejects a rule that names an undeclared metric (such a rule stays silent
+    # forever), and the coverage layer rejects a new rule without a drill case. The
+    # real-scrape layer (`METRICS_URL`) runs in the `e2e` job, which already has
+    # Postgres + Redis + a live API.
     name: Alerts (drill promtool)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -311,12 +300,12 @@ jobs:
         run: SKIP_LIVE=1 bash scripts/drill-alerts.sh
 
   dr-oracle:
-    # [docs/30 WS-G(6)] Vektor lintas-implementasi DR/X3DH. Oracle (`tools/dr-oracle`)
-    # adalah implementasi KEDUA tanpa libsodium (circl + x/crypto). Job ini:
-    #   1. `go vet`/`go test` oracle,
-    #   2. gate DRIFT: vektor ter-commit harus identik dengan hasil regenerasi
-    #      (kalau tidak, NYX dan vektor bisa menyimpang diam-diam),
-    #   3. menjalankan test NYX vs vektor + test interop dua arah (NYX→oracle).
+    # Cross-implementation DR/X3DH vectors. The oracle (`tools/dr-oracle`) is the SECOND
+    # implementation without libsodium (circl + x/crypto). This job:
+    #   1. `go vet`/`go test` the oracle,
+    #   2. gate DRIFT: the committed vectors must equal a regeneration (otherwise NYX
+    #      and the vectors can drift apart silently),
+    #   3. run the NYX-vs-vector tests plus the two-way interop tests.
     name: DR oracle (vektor + interop)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -351,15 +340,14 @@ jobs:
         run: pnpm exec vitest run src/lib/__tests__/x3dhOracleVectors.test.ts src/lib/__tests__/x3dhOracleInterop.test.ts
 
   kt-recovery-v2:
-    # [docs/39 §39.5] Drill pemulihan log KT **v2** (11 langkah): tulis lewat jalur
-    # penulis produksi → snapshot terverifikasi → bencana → pulih HANYA dari
-    # arsip → bukti lolos `transparency.VerifySearch` dengan anchor lama → log
-    # tumbuh tanpa percabangan, plus 4 kontrol negatif dan skenario rollback.
+    # KT v2 log recovery drill (11 steps): write through the production writer →
+    # verified snapshot → disaster → recover ONLY from the archive → proof that
+    # `transparency.VerifySearch` passes with the old anchor → log grows without
+    # forking, plus 4 negative controls and a rollback scenario.
     #
-    # Menggantikan job `kt-recovery` (v1) yang dihapus 2026-10-28 (docs/38).
-    # Tidak butuh layanan eksternal: workspace di /tmp, port 18087–18089/19468,
-    # kunci acak per jalannya drill, dan binary dibangun ke `$WORK/bin` (tidak
-    # pernah menimpa binary layanan hidup).
+    # Replaces the v1 `kt-recovery` job removed on 2026-10-28. No external service:
+    # workspace in /tmp, ports 18087–18089/19468, random keys per run, and binaries
+    # built to `$WORK/bin` (never overwriting a live service binary).
     name: KT v2 recovery drill
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -378,7 +366,7 @@ jobs:
         run: pnpm install --frozen-lockfile --reporter=append-only
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
-      # `@nyx/shared` dikonsumsi dari dist/; writer drill memakainya lewat
+      # `@nyx/shared` is consumed from dist/; the drill writer uses it through
       # `server/src/utils/keyTransparency.ts`.
       - name: Build shared package
         run: pnpm --filter @nyx/shared run build
@@ -401,22 +389,22 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
       - name: Audit production dependencies
-        # [docs/41 §9.6] Advisory tanpa rilis perbaikan tidak bisa "diperbaiki",
-        # jadi gerbang ini menolak semua temuan kecuali yang terdaftar di
-        # scripts/audit-exceptions.json (alasan + tanggal kedaluwarsa).
+        # An advisory without a fix release cannot be "fixed", so this gate rejects
+        # every finding except those listed in scripts/audit-exceptions.json (reason +
+        # expiry date).
         run: node scripts/audit-prod.mjs
-      # [audit F-08] Pin transitif harus di `overrides:` (bukan `resolutions`
-      # yang diabaikan pnpm) dan benar-benar muncul di lockfile.
+      # Transitive pins must live in `overrides:` (not `resolutions`, which pnpm
+      # ignores) and must really appear in the lockfile.
       - name: Overrides pnpm berlaku
         run: node scripts/check-overrides.mjs
-      # [audit F-15] Tolak action yang di-pin ke ref bergerak (`@master`/`@main`).
+      # Reject actions pinned to a moving ref (`@master`/`@main`).
       - name: Pin action (tidak ada ref bergerak)
         run: node scripts/check-actions-pins.mjs
 
   e2e-shards:
-    # [docs/43 §43.10.3] Suite inti dipecah dua shard; tiap shard punya DB
-    # sendiri (`ci_db_shard1/2`) sehingga reset global satu shard tidak
-    # menghapus akun shard lain. Hasilnya digabung job `e2e` di bawah.
+    # The core suite is split into two shards; each shard has its own DB
+    # (`ci_db_shard1/2`), so a global reset in one shard cannot delete another shard's
+    # accounts. The results are merged by the `e2e` job below.
     name: E2E core shard (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -457,8 +445,8 @@ jobs:
         run: pnpm install --frozen-lockfile --reporter=append-only
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
-      # DB per shard: service hanya membuat `ci_db`; shard memakai DB sendiri
-      # agar dua job yang berjalan bersamaan tidak saling menghapus data uji.
+      # One DB per shard: the service only creates `ci_db`, and each shard uses its own
+      # so two concurrent jobs do not wipe each other's test data.
       - name: Buat DB shard
         env:
           PGPASSWORD: ci
@@ -481,15 +469,15 @@ jobs:
       - name: Run E2E core (shard ${{ matrix.shard }}/2)
         working-directory: web
         env:
-          # Sama seperti suite lama: Chromium runner punya WebTransport tanpa
-          # sidecar, jadi paksa WSS agar yang diuji logika aplikasi.
+          # Same as the old suite: the Chromium runner has WebTransport but no sidecar,
+          # so force WSS to test the app logic.
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
           NYX_E2E_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_db_shard${{ matrix.shard }}
           NYX_E2E_BLOB_DIR: blob-report
         run: pnpm exec playwright test --config playwright.core.config.ts --project=chromium --shard=${{ matrix.shard }}/2
-      # Blob report adalah format yang bisa digabung (`playwright merge-reports`);
-      # job `e2e` menggabungkan kedua shard lalu menjalankan gate tes wajib.
+      # The blob report is the mergeable format (`playwright merge-reports`); the `e2e`
+      # job merges both shards and then runs the required-tests gate.
       - name: Upload blob report shard
         if: always()
         uses: actions/upload-artifact@v7
@@ -510,14 +498,14 @@ jobs:
           retention-days: 7
 
   e2e-extras:
-    # Step yang butuh stack sendiri (OPFS, PQ v2, OHTTP, scrape alert) tetap
-    # berjalan paralel dengan shard inti, bukan setelahnya. Sejak 2026-11-29
-    # job ini juga menjalankan smoke Firefox + WebKit pada BUILD PRODUKSI
-    # (`playwright.browsers.config.ts`: `vite build` + `vite preview`, bukan dev
-    # server) — engine non-Chromium tidak dipakai untuk suite penuh: Firefox
-    # headless tidak menyediakan WebTransport/QUIC, dan WebKit menolak worker
-    # ESM Vite dev di bawah COEP (karena itu config engine memakai build
-    # produksi). Nama job sengaja tidak berubah: ia context branch protection.
+    # Steps that need their own stack (OPFS, PQ v2, OHTTP, alert scrape) still run in
+    # parallel with the core shards, not after them. Since 2026-11-29 this job also runs
+    # the Firefox + WebKit smoke on a PRODUCTION BUILD
+    # (`playwright.browsers.config.ts`: `vite build` + `vite preview`, not a dev
+    # server) — non-Chromium engines are not used for the full suite: headless Firefox
+    # has no WebTransport/QUIC, and WebKit rejects the Vite dev ESM worker under COEP
+    # (that is why the engine config uses a production build). The job name is
+    # intentionally unchanged: it is a branch-protection context.
     name: E2E extras (OPFS, PQ v2, OHTTP, alert scrape)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -567,16 +555,15 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
-      # [docs/43 §43.11.3] Stack terpisah: Vite + COOP/COEP + flag SQLite, tanpa
-      # API/Postgres. Dua tab berbagi OPFS membuktikan jalur B2 nyata, bukan
-      # fallback Dexie.
+      # Standalone stack: Vite + COOP/COEP + the SQLite flag, no API/Postgres. Two tabs
+      # sharing OPFS prove the real B2 path, not a fallback store.
       - name: Run E2E SQLite OPFS (dua tab)
         working-directory: web
         env:
           DEBUG: 'pw:webserver,pw:browser'
         run: pnpm run test:e2e:storage
-      # [docs/43 §43.11.3] Bukan fixture: registrasi nyata + aset aplikasi di
-      # bawah COEP, lalu buka jalur baca SQLite setelah vault di-unlock.
+      # Not a fixture: a real registration plus app assets under COEP, then the SQLite
+      # read path after the vault is unlocked.
       - name: Run E2E app under COOP/COEP + SQLite
         working-directory: web
         env:
@@ -584,38 +571,37 @@ jobs:
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
         run: pnpm exec playwright test --project=chromium e2e/opfsApp.spec.ts
-      # [docs/35 §35.9] Build ini PQ-only: `VITE_PQ_V2` sudah tidak berpengaruh
-      # dan tidak ada fallback v1. Step terpisah ini tetap ada supaya jalur X3DH
-      # v2 / grup `sigV:2` / burner PQ-only punya bukti otomatis; suite utama
-      # menguji alur yang sama, bukan default v1.
+      # This build is PQ-only: `VITE_PQ_V2` has no effect and there is no v1 fallback.
+      # The separate step stays so the X3DH v2 / group `sigV:2` / burner PQ-only paths
+      # have automated proof; the main suite covers the same flow, which is no longer
+      # v1 by default.
       - name: Run E2E PQ v2 (PQ-only, tanpa gerbang)
         working-directory: web
         env:
-          # Job ini tidak menjalankan sidecar Rust; paksa WSS seperti step E2E
-          # utama. Tes burner PQ-only butuh WebTransport nyata dan dijalankan
-          # di job `e2e-chrome` / `e2e-stack` (sidecar hidup), bukan di sini.
+          # This job does not run the Rust sidecar; force WSS like the main E2E step.
+          # The PQ-only burner tests need real WebTransport and run in `e2e-chrome` /
+          # `e2e-stack` (live sidecar), not here.
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
         run: pnpm exec playwright test --project=chromium e2e/pqV2.spec.ts
-      # [docs/35 Fase 8] Gateway OHTTP hanya dipasang saat OHTTP_ENABLED=1, jadi
-      # suite utama men-skip spec ini. Step ini menyalakan stack terpisah (API
-      # 4100 + Vite 5273, kunci P-256 dibuat saat config dimuat) dan membuktikan
-      # pencarian keluar lewat relay berisi amplop — bukan /api/users/search.
+      # The OHTTP gateway is mounted only when OHTTP_ENABLED=1, so the main suite skips
+      # this spec. This step starts its own stack (API 4100 + Vite 5273, P-256 keys made
+      # at config load) and proves the search leaves through the relay as an envelope —
+      # not through /api/users/search.
       - name: Run E2E OHTTP (gateway nyata, port terpisah)
         working-directory: web
         env:
           VITE_FORCE_WSS: '1'
           DEBUG: 'pw:webserver,pw:browser'
         run: pnpm exec playwright test --config playwright.ohttp.config.ts --project=chromium
-      # [docs/41 §7.1] Smoke engine non-Chromium: registrasi + settings pada
-      # artefak produksi. Dijalankan SEBELUM step drill di bawah karena stack
-      # webServer-nya memakai port 4000/5173 yang sama dengan API drill.
-      # Firefox saja: Playwright WebKit Linux membuat konteks in-memory dan di
-      # sana `createSyncAccessHandle` gagal (`sqlite3mc_vfs_create('opfs')`,
-      # rc 12) sehingga registrasi tidak pernah selesai. WebKit karena itu
-      # diuji di nightly dengan profil persisten (`e2e/helpers/engine.ts`,
-      # `NYX_PERSISTENT_CONTEXT=1`); jangan tambahkan skip di spec (itu akan
-      # menyembunyikan keterbatasan Safari asli juga).
+      # Non-Chromium engine smoke: registration + settings on the production artifact.
+      # Runs BEFORE the drill step below because its webServer stack uses the same ports
+      # 4000/5173 as the drill API. Firefox only: Playwright WebKit on Linux creates an
+      # in-memory context where `createSyncAccessHandle` fails
+      # (`sqlite3mc_vfs_create('opfs')`, rc 12), so registration never finishes. WebKit
+      # is therefore tested in the nightly with a persistent profile
+      # (`e2e/helpers/engine.ts`, `NYX_PERSISTENT_CONTEXT=1`); do not add a skip to the
+      # spec (that would hide the real Safari limitation too).
       - name: Install Playwright Firefox
         working-directory: web
         run: pnpm exec playwright install --with-deps firefox
@@ -627,10 +613,10 @@ jobs:
         run: >-
           pnpm exec playwright test --config=playwright.browsers.config.ts
           --project=firefox
-      # [docs/30 WS-G(2)] Lapis "scrape nyata" dari drill alert: exporter hidup di
-      # 127.0.0.1:9464 milik proses ini sendiri (Postgres/Redis sudah siap di job
-      # ini). Menolak nama metrik yang terkirim tapi tidak dideklarasikan —
-      # salah tulis nama = aturan tidak pernah menyala tanpa error apa pun.
+      # The "real scrape" layer of the alert drill: the exporter lives on
+      # 127.0.0.1:9464 in this very process (Postgres/Redis are already up in this job).
+      # It rejects a metric name that is emitted but not declared — a typo means the
+      # rule never fires, with no error at all.
       - name: Start API & drill alert terhadap exporter nyata
         working-directory: server
         run: |
@@ -641,8 +627,8 @@ jobs:
           done
           curl -fsS http://127.0.0.1:9464/metrics >/dev/null
           cd .. && PROMTOOL_VERSION=3.15.0 bash scripts/drill-alerts.sh
-      # [DEBUG 2026-11-04] Log proses API yang dinyalakan step di atas — tanpa
-      # ini kegagalan drill/scrape hanya terlihat sebagai "curl gagal".
+      # The API process log started by the step above — without it a drill/scrape
+      # failure only shows as "curl failed".
       - name: Dump log API saat gagal
         if: failure()
         run: |
@@ -662,9 +648,9 @@ jobs:
           retention-days: 7
 
   e2e:
-    # [docs/43 §43.10.3] Nama job ini SENGAJA tidak berubah: ia context wajib
-    # branch protection. Pekerjaannya kini menggabungkan report shard inti,
-    # menjalankan gate tes wajib, dan menyimpan ringkasan flake.
+    # The job name is intentionally unchanged: it is a required branch-protection
+    # context. Its work is now merging the core shard reports, running the
+    # required-tests gate, and storing the flake summary.
     name: E2E (Playwright, Chromium)
     needs: [e2e-shards, e2e-extras]
     runs-on: ubuntu-latest
@@ -691,17 +677,17 @@ jobs:
         run: |
           mkdir -p playwright-report
           pnpm exec playwright merge-reports --reporter=json ./blob-report > playwright-report/results.json
-      # [docs/41 §6.5] Suite hijau bisa berarti "tesnya tidak jalan". Gate ini
-      # membaca report gabungan: jumlah tes inti tidak menyusut, tes wajib
-      # benar-benar dijalankan, dan setiap skip beralasan serta diizinkan.
-      # `--self-test` membuktikan gate-nya sendiri bisa gagal.
+      # A green suite can still mean "the tests did not run". This gate reads the merged
+      # report: the core test count must not shrink, required tests must really run, and
+      # every skip must have an allowed reason. `--self-test` proves the gate itself can
+      # fail.
       - name: Gate tes wajib E2E (suite inti, report gabungan)
         working-directory: web
         run: |
           node e2e/verify-required-tests.mjs --self-test
           node e2e/verify-required-tests.mjs --project chromium --core
-      # [docs/43 §43.10.3] Ringkasan flake disimpan sebagai artifact supaya
-      # trennya bisa dibaca tanpa menggali report 20 menit.
+      # The flake summary is stored as an artifact so its trend is readable without
+      # digging through a 20-minute report.
       - name: Ringkasan flake
         if: always()
         working-directory: web
@@ -718,12 +704,11 @@ jobs:
           retention-days: 7
 
   e2e-chrome:
-    # [docs/43 §43.10.3 · 2026-11-29] Job ini BUKAN lagi pemilik suite lengkap:
-    # suite penuh chrome berjalan di `e2e-stack` (semua layanan hidup). Yang
-    # tersisa di sini hanya spec yang tidak bisa dibuktikan di stack dev:
-    # sibling WebTransport (transport/chat/regression/spqr/pqV2) dan relay
-    # coturn nyata (call). Daftar spec-nya satu sumber di `e2e/wt-specs.json`,
-    # dipakai baik oleh perintah run maupun gate di bawah.
+    # This job is NO LONGER the owner of the full suite: the full chrome suite runs in
+    # `e2e-stack` (all services live). What remains here is only what a dev stack cannot
+    # prove: WebTransport siblings (transport/chat/regression/spqr/pqV2) and a real
+    # coturn relay (call). The spec list has one source in `e2e/wt-specs.json`, used by
+    # both the run command and the gate below.
     name: E2E (Chrome penuh — WebTransport/QUIC aktif)
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -750,9 +735,8 @@ jobs:
       CHAT_SECRET: ci-chat-secret
       CORS_ORIGIN: http://localhost:5173
       TRANSPORT_PORT: 33333
-      # [docs/30 §30.9 WS-E(1)] coturn self-host: kredensial HMAC time-limited
-      # yang diterbitkan `/api/keys/turn`. Tanpa ini `e2e/call.spec.ts` skip
-      # dengan alasan tertulis (bukan lulus palsu).
+      # Self-hosted coturn: time-limited HMAC credentials issued by `/api/keys/turn`.
+      # Without this `e2e/call.spec.ts` skips with a written reason (not a false pass).
       TURN_URLS: turn:127.0.0.1:3478?transport=udp
       TURN_STATIC_AUTH_SECRET: ci-turn-static-auth-secret-not-for-prod
     steps:
@@ -792,14 +776,12 @@ jobs:
       - name: Build sidecar
         working-directory: server/transport-sidecar
         run: cargo build --release --verbose
-      # [docs/30 §30.9 WS-E gate (1)] gate menerima "E2E call 1:1 di CI chrome
-      # dengan coturn", jadi coturn harus benar-benar berjalan di runner ini:
-      # peer di loopback → `allow-loopback-peers` wajib (produksi memakai IP
-      # publik dan tidak boleh memakainya).
-      # coturn resmi via Docker (bukan paket apt runner): versi & config sama
-      # dengan resep lokal docs/30 §30.9 yang terbukti merelay. Paket apt bisa
-      # bertabrakan dengan unit coturn bawaan, sehingga port 3478 "listen" tapi
-      # kredensial HMAC dari server ditolak → 0 kandidat relay.
+      # The gate accepts "E2E 1:1 call in chrome CI with coturn", so coturn must really
+      # run on this runner: loopback peers need `allow-loopback-peers` (production uses
+      # public IPs and must not enable it). Official coturn via Docker (not the runner's
+      # apt package): the version and config match the local recipe that is proven to
+      # relay. The apt package can clash with a preinstalled coturn unit, so port 3478
+      # "listens" but the server's HMAC credentials are rejected → 0 relay candidates.
       - name: Start coturn (TURN self-host untuk e2e/call.spec.ts)
         run: |
           cat > /tmp/turnserver.conf <<EOF
@@ -825,7 +807,7 @@ jobs:
             ss -lun 2>/dev/null | grep -q ':3478' && break
             sleep 1
           done
-          ss -lun | grep ':3478'   # gagal keras bila coturn tidak listen
+          ss -lun | grep ':3478'   # fail hard when coturn is not listening
           docker logs --tail 10 nyx-coturn
       - name: Start sidecar & ambil cert hash untuk pinning
         working-directory: server
@@ -842,30 +824,29 @@ jobs:
       - name: Run E2E WebTransport (transport/chat/burner + call nyata)
         working-directory: web
         env:
-          # [DEBUG 2026-11-04] Lihat catatan di job `e2e`.
+          # See the note in the `e2e` job.
           DEBUG: 'pw:webserver,pw:browser'
-        # Daftar spec dibaca dari sumber yang sama dengan gate. `test -n`
-        # mencegah kegagalan baca JSON berubah diam-diam menjadi "jalankan
-        # seluruh suite" (Playwright tanpa argumen = semua spec).
+        # The spec list is read from the same source as the gate. `test -n` stops a
+        # failed JSON read from silently becoming "run the whole suite" (Playwright with
+        # no argument = every spec).
         run: |
           SPECS=$(node -p "require('./e2e/wt-specs.json').specs.map((s) => 'e2e/' + s).join(' ')")
           test -n "$SPECS"
           pnpm exec playwright test --project=chrome $SPECS
-      # [docs/41 §6.5] Gate ini memeriksa subset yang benar-benar dijalankan:
-      # `--core` + `--core-specs` memfilter snapshot project `chrome` ke berkas
-      # di `wt-specs.json`. Tanpa ini, spec yang hilang dari run atau sidecar
-      # yang tidak dipakai kembali lolos sebagai hijau. Suite lengkap + gate
-      # penuh `--project chrome` ada di job `e2e-stack`.
+      # This gate checks the subset that really ran: `--core` + `--core-specs` filter the
+      # `chrome` project snapshot to the files in `wt-specs.json`. Without it, a spec
+      # missing from the run or an unused sidecar still passes as green. The full suite
+      # and full `--project chrome` gate live in `e2e-stack`.
       - name: Gate tes wajib E2E (subset WebTransport)
         working-directory: web
         run: |
           node e2e/verify-required-tests.mjs --self-test
           node e2e/verify-required-tests.mjs --project chrome --core --core-specs e2e/wt-specs.json
 
-      # [DEBUG 2026-11-04] Kegagalan di job ini paling sering berbentuk "tes
-      # timeout" tanpa sebab: sidecar tidak listen, cert hash salah, atau coturn
-      # menolak kredensial. Log ketiga layanan dicetak di sini supaya penyebabnya
-      # terbaca di log job, bukan hanya di artifact.
+      # Failures in this job are most often "test timed out" with no cause: the sidecar
+      # is not listening, the cert hash is wrong, or coturn rejects the credentials. The
+      # logs of all three services are printed here so the cause is in the job log, not
+      # only in an artifact.
       - name: Dump log layanan & port saat gagal
         if: failure()
         run: |
@@ -889,16 +870,15 @@ jobs:
           retention-days: 7
 
   e2e-stack:
-    # [deploy/sim] Pemilik SATU-SATUNYA run suite lengkap chrome sejak
-    # 2026-11-29: `e2e-chrome` tinggal subset WebTransport, job ini tidak.
-    # Aplikasi dijalankan seperti deployment: Vite dev di belakang nginx, API, sidecar
-    # WebTransport, relay OHTTP terpisah, dua sidecar PIR, KT v2 + auditor,
-    # Postgres/Redis, dan coturn — semuanya lewat Docker Compose. Ini menutup
-    # celah "E2E hijau padahal layanan privasi tidak pernah hidup bersamaan".
+    # Owner of the ONLY full chrome suite run since 2026-11-29 (`e2e-chrome` keeps just
+    # the WebTransport subset). The app runs like a deployment: Vite dev behind nginx,
+    # API, WebTransport sidecar, separate OHTTP relay, two PIR sidecars, KT v2 +
+    # auditor, Postgres/Redis, and coturn — all through Docker Compose. This closes the
+    # gap "E2E green while the privacy services never ran together".
     name: E2E stack (semua layanan — Docker Compose)
     runs-on: ubuntu-latest
-    # Suite stack ~72 menit di mesin lokal + build image; runner bisa lebih
-    # lambat. 90 menit menyisakan margin terlalu tipis, jadi 120.
+    # The stack suite takes ~72 minutes locally plus image builds; the runner can be
+    # slower. 90 minutes leaves too little margin, so 120.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -907,8 +887,8 @@ jobs:
         with:
           node-version: '24'
           cache: 'pnpm'
-      # Playwright + `reset-test-env.ts` berjalan di host (bukan container),
-      # jadi dependency workspace tetap diperlukan di runner.
+      # Playwright + `reset-test-env.ts` run on the host (not in a container), so the
+      # workspace dependencies are still needed on the runner.
       - name: Install dependencies (lockfile enforced)
         run: pnpm install --frozen-lockfile --reporter=append-only
         env:

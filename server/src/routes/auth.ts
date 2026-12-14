@@ -208,7 +208,8 @@ async function verifyTurnstileToken (token: string): Promise<boolean> {
   if (ok) return true
 
   if (env.nodeEnv !== 'production') {
-    return await verify('1x00000000000000000000AA')
+    // Turnstile's dummy SECRET key (the 23-char `...AA` value is the sitekey).
+    return await verify('1x0000000000000000000000000000000AA')
   }
 
   return false

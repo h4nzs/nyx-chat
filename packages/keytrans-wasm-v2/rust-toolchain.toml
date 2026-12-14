@@ -1,7 +1,7 @@
-# [R1 2026-10-15] Toolchain dipin untuk artefak WASM yang DI-COMMIT.
-# Lihat `packages/spqr-wasm/rust-toolchain.toml` untuk alasan lengkapnya:
-# hash `dist/keytrans.wasm` diverifikasi CI terhadap manifest, dan itu hanya
-# bermakna bila compiler-nya identik.
+# The toolchain is pinned for the WASM artifacts that ARE COMMITTED.
+# See `packages/spqr-wasm/rust-toolchain.toml` for the full reason: CI checks the hash
+# of `dist/keytrans.wasm` against a manifest, and that only means something when the
+# compiler is identical.
 [toolchain]
 channel = "1.95.0"
 targets = ["wasm32-unknown-unknown"]

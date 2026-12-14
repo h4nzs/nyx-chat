@@ -3,8 +3,8 @@ name: Deploy NYX to VPS (PNPM Monorepo)
 on:
   workflow_dispatch:
 
-# [audit F-15] Permission minimum. Deploy hanya membaca repo di runner; semua
-# akses VPS lewat SSH milik step sendiri, bukan token GITHUB.
+# Minimum permissions. The deploy only reads the repo on the runner; all VPS access
+# goes over its own SSH step, not the GITHUB token.
 permissions:
   contents: read
 
@@ -16,19 +16,18 @@ jobs:
       - name: 📥 Checkout Code
         uses: actions/checkout@v7
 
-      # Gagal cepat sebelum build: artefak WASM (spqr/keytrans) tidak dibangun di
-      # CI, jadi kalau tidak ter-commit `pnpm --filter nyx-web run build` pecah.
+      # Fail fast before the build: the WASM artifacts (spqr/keytrans) are not built in
+      # CI, so if they are not committed `pnpm --filter nyx-web run build` breaks.
       - name: 🛡️ Guard artefak WASM ter-commit (docs/33 · docs/34)
         run: bash scripts/check-wasm-artifacts.sh
 
-      # Gagal cepat bila sumber Signal ter-vendor tidak ikut ter-commit: deploy
-      # mengirim zip tanpa checkout Signal, jadi `vendor/` yang hilang membuat
-      # artefak yang dikirim tidak bisa dibangun ulang dari repo (NOTICE memuat
-      # pin-nya).
+      # Fail fast when the vendored Signal sources are not committed: the deploy ships a
+      # zip with no Signal checkout, so a missing `vendor/` makes the shipped artifact
+      # impossible to rebuild from the repo (NOTICE carries the pins).
       - name: 🛡️ Guard sumber Signal ter-vendor (NOTICE · docs/30 §30.2)
         run: bash scripts/check-vendor.sh
 
-      # --- SETUP PNPM ---
+      # PNPM SETUP
       - name: Install pnpm manually (Bypass GitHub Outage)
         run: npm install -g pnpm@11.4.0
 
@@ -42,13 +41,13 @@ jobs:
       - name: 🦀 Setup Rust (Untuk WebTransport Sidecar)
         uses: actions-rust-lang/setup-rust-toolchain@v2
 
-      # --- PHASE 1: INSTALL SEMUA (ROOT) ---
+      # PHASE 1: INSTALL EVERYTHING (ROOT)
       - name: 📦 Install Dependencies (Root)
         run: pnpm install --frozen-lockfile
         env:
           PUPPETEER_SKIP_DOWNLOAD: "true"
 
-      # --- PHASE 2: BUILD SHARED PACKAGE ---
+      # PHASE 2: BUILD THE SHARED PACKAGE
       - name: 🏗️ Build Shared Package
         run: pnpm --filter @nyx/shared run build
 
@@ -61,7 +60,7 @@ jobs:
             exit 1
           fi
 
-      # --- PHASE 3: BUILD WEB ---
+      # PHASE 3: BUILD WEB
       - name: 🎨 Build Web (Frontend)
         env:
           VITE_API_URL: ${{ secrets.VITE_API_URL }}
@@ -75,7 +74,7 @@ jobs:
       - name: 🚀 Build Marketing (Sisi Publik)
         run: pnpm --filter ./marketing run build
 
-      # --- PHASE 4: BUILD SERVER ---
+      # PHASE 4: BUILD SERVER
       - name: ⚙️ Build Server (Backend)
         run: |
           pnpm --filter nyx-server exec prisma generate
@@ -86,12 +85,11 @@ jobs:
           cd server/transport-sidecar
           cargo build --release
 
-      # Binary layanan log Key Transparency v2 (`nyx-kt-query-v2` + auditor v2 +
-      # bootstrap, Go) — dibangun dari `vendor/`, jadi tidak ada unduhan saat build
-      # (repo upstream Signal privat). Deploy yang mengirim binary-nya supaya
-      # pembaruan layanan KT bukan lagi langkah manual: unit + catatan pemasangan
-      # ada di `ops/systemd/`. Log v1 sudah pensiun (`docs/38`), jadi binari v1
-      # tidak lagi dibangun.
+      # Key Transparency v2 log service binaries (`nyx-kt-query-v2`, the v2 auditor, and
+      # the bootstrap; Go) — built from `vendor/`, so nothing is downloaded at build
+      # time (the upstream Signal repo is private). The deploy ships them so a KT service
+      # update is no longer a manual step: units and install notes live in
+      # `ops/systemd/`. The v1 log is retired, so no v1 binary is built.
       - name: 🐹 Setup Go (nyx-kt-query-v2)
         uses: actions/setup-go@v7
         with:
@@ -101,7 +99,7 @@ jobs:
       - name: 🐹 Build nyx-kt-query-v2 (Go, dari vendor)
         run: bash server/kt-query/build.sh
 
-      # --- PHASE 5: PACKAGING ---
+      # PHASE 5: PACKAGING
       - name: 🗜️ Prepare Artifacts for Deploy
         run: |
           mkdir deploy_package
@@ -111,14 +109,15 @@ jobs:
           cp packages/shared/package.json deploy_package/packages/shared/
           cp -r packages/shared/dist deploy_package/packages/shared/
           
-          # Copy Frontend Build
+          # Copy the frontend build
           mkdir -p deploy_package/web
           cp -r web/dist deploy_package/web/
 
           mkdir -p deploy_package/marketing
           cp -r marketing/dist deploy_package/marketing/
           
-          # Copy Backend (Bawa Prisma hasil generate dari GitHub, TAPI TINGGALKAN node_modules)
+          # Copy the backend (keep the Prisma client generated on GitHub, but LEAVE
+          # node_modules out)
           mkdir -p deploy_package/server
           cp -r server/src deploy_package/server/
           cp server/tsconfig.json deploy_package/server/
@@ -126,19 +125,19 @@ jobs:
           cp server/package.json deploy_package/server/
           cp -r server/prisma deploy_package/server/
 
-          # Bawa binary Rust
+          # Ship the Rust binaries
           mkdir -p deploy_package/server/transport-sidecar/target/release
           cp server/transport-sidecar/target/release/transport-sidecar deploy_package/server/transport-sidecar/target/release/
 
-          # Bawa binary Go layanan log KT v2 (`nyx-kt-query-v2`, `nyx-kt-auditor-v2`,
-          # `nyx-kt-v2-init`) dan seluruh `ops/systemd/` (unit + template
-          # EnvironmentFile + catatan pemasangan), supaya VPS tidak perlu menyalin
-          # manual dari repo. Binari v1 tidak lagi dibangun maupun dikirim.
+          # Ship the KT v2 log service binaries (`nyx-kt-query-v2`, `nyx-kt-auditor-v2`,
+          # `nyx-kt-v2-init`) and all of `ops/systemd/` (units + EnvironmentFile
+          # templates + install notes), so the VPS needs no manual copy from the repo. No
+          # v1 binary is built or shipped.
           #
-          # Guard: unit systemd dan langkah deploy harus menunjuk path binary yang
-          # SAMA. Kalau tidak, deploy akan menyalin binary ke satu tempat sementara
-          # unit menjalankan tempat lain — dan kegagalannya hanya terlihat sebagai
-          # "nyx-kt-query-v2 gagal start" di VPS, bukan di sini.
+          # Guard: the systemd units and the deploy steps must point at the SAME binary
+          # path. Otherwise the deploy copies a binary to one place while the unit runs
+          # another, and the failure only shows up as "nyx-kt-query-v2 failed to start"
+          # on the VPS, not here.
           [ -x server/kt-query/nyx-kt-query-v2 ] || { echo "::error::binary nyx-kt-query-v2 tidak terbangun (build.sh gagal?)"; exit 1; }
           [ -x server/kt-query/nyx-kt-auditor-v2 ] || { echo "::error::binary nyx-kt-auditor-v2 tidak terbangun (build.sh gagal?)"; exit 1; }
           [ -x server/kt-query/nyx-kt-v2-init ] || { echo "::error::binary nyx-kt-v2-init tidak terbangun (build.sh gagal?)"; exit 1; }
@@ -155,15 +154,14 @@ jobs:
           cd deploy_package
           zip -r ../nyx-deploy.zip .
 
-      # --- PHASE 5: SHIP TO VPS ---
-      # [audit F-14/§43.15.2 #9] Kunci SSH, bukan password: password auth di
-      # port 22 adalah target brute-force dan tidak bisa dirotasi per mesin tanpa
-      # mengganti secret global. `VPS_SSH_KEY` = private key OpenSSH utuh
-      # (termasuk header/footer) milik pasangan yang public key-nya ada di
-      # /root/.ssh/authorized_keys VPS; `VPS_PASSWORD` sudah tidak dibaca.
+      # PHASE 5: SHIP TO THE VPS
+      # SSH key, not password: password auth on port 22 is a brute-force target and
+      # cannot be rotated per machine without changing a global secret. `VPS_SSH_KEY` is
+      # a complete OpenSSH private key (header and footer included) whose public key is
+      # in the VPS `/root/.ssh/authorized_keys`; `VPS_PASSWORD` is no longer read.
       - name: 🚀 Upload to VPS via SCP
-        # [audit F-15] Dulu `@master`: kode yang memegang kunci SSH bisa berubah
-        # tanpa perubahan di repo. Di-pin ke SHA v1.0.0.
+        # It used to be `@master`: code holding the SSH key could change with no repo
+        # change. Pinned to the v1.0.0 SHA.
         uses: 'appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345' # ratchet:appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -173,7 +171,7 @@ jobs:
           source: "nyx-deploy.zip"
           target: "/root/"
 
-      # --- PHASE 6: EXECUTE ON VPS (PNPM NATIVE INSTALL) ---
+      # PHASE 6: EXECUTE ON THE VPS (NATIVE PNPM INSTALL)
       - name: 🔧 Unzip & Restart on VPS
         uses: 'appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2' # ratchet:appleboy/ssh-action@v1.2.5
         with:
@@ -185,7 +183,7 @@ jobs:
             set -e  # Exit on error
             echo "🚧 Starting Deployment (Barbaric Direct Overwrite Mode)..."
             
-            # 1. Pastikan PNPM terinstall di VPS
+            # 1. Make sure PNPM is installed on the VPS
             if ! command -v pnpm &> /dev/null; then
                 npm install -g pnpm@11.4.0
             fi
@@ -193,12 +191,12 @@ jobs:
             pm2 stop nyx-api nyx-sidecar nyx-relay || true
 
             
-            # 2. Siapkan direktori utama (Jika belum ada)
+            # 2. Prepare the main directory (if it does not exist)
             TARGET_DIR="/root/nyx-app"
             mkdir -p $TARGET_DIR
 
-            # Simpan binary KT dari deploy sebelumnya untuk rollback cepat — harus
-            # SEBELUM zip menimpanya (ops/systemd/README.md).
+            # Keep the KT binaries from the previous deploy for a fast rollback — this
+            # must happen BEFORE the zip overwrites them.
             if [ -f "$TARGET_DIR/server/kt-query/nyx-kt-query-v2" ]; then
                 cp -f "$TARGET_DIR/server/kt-query/nyx-kt-query-v2" "$TARGET_DIR/server/kt-query/nyx-kt-query-v2.prev"
             fi
@@ -209,12 +207,12 @@ jobs:
             rm -rf $TARGET_DIR/marketing
 
             
-            # 3. Unzip dan TIMPA LANGSUNG ke direktori utama
+            # 3. Unzip and OVERWRITE the main directory directly
             echo "📦 Unzipping artifact directly to $TARGET_DIR..."
             unzip -q -o /root/nyx-deploy.zip -d $TARGET_DIR/
             rm /root/nyx-deploy.zip
             
-            # 4. INSTALL DI VPS PAKAI PNPM (Di Root Monorepo)
+            # 4. INSTALL ON THE VPS WITH PNPM (at the monorepo root)
             echo "📦 Installing backend dependencies with PNPM..."
             if [ ! -f "$TARGET_DIR/server/.env" ]; then
                 cp $TARGET_DIR/.env $TARGET_DIR/server/.env || true
@@ -225,35 +223,36 @@ jobs:
             cd $TARGET_DIR
             PUPPETEER_SKIP_DOWNLOAD="true" CI=true pnpm install --frozen-lockfile
 
-            # Pastikan file rahasia diamankan (Diasumsikan Anda menaruh .env asli di /root/nyx-app/.env)
+            # Keep the secret file safe (the real .env is expected at
+            # /root/nyx-app/.env)
             if [ -f "$TARGET_DIR/.env" ]; then
                 cp $TARGET_DIR/.env $TARGET_DIR/server/.env
             else
                 echo "⚠️ WARNING: File .env server Production tidak ditemukan di root aplikasi! Pastikan DATABASE_URL & JWT_SECRET sudah ada di .env"
             fi
             
-            # 5. GENERATE PRISMA ENGINE + SYNC SCHEMA (Wajib di dalam server/)
+            # 5. GENERATE THE PRISMA ENGINE + SYNC THE SCHEMA (must run inside server/)
             echo "⚙️ Generating Prisma Engine..."
             cd $TARGET_DIR/server
             pnpm exec prisma generate
-            # [audit F-04] Skema yang gagal disinkronkan = build ini tidak bisa
-            # jalan (kolom wajib baru → discovery grup & otorisasi admin mati).
-            # Dulu `|| true` membuat deploy HIJAU dengan DB lama; sekarang push
-            # yang gagal menghentikan deploy SEBELUM pm2 restart, sehingga proses
-            # lama tetap melayani sampai skemanya benar.
+            # A schema that fails to sync means this build cannot run (a new required
+            # column kills group discovery and admin authorization). `|| true` used to
+            # leave the deploy green on an old DB; now a failed push stops the deploy
+            # BEFORE the pm2 restart, so the old process keeps serving until the schema
+            # is right.
             echo "🗄️ Syncing Prisma schema (additive; failure aborts the deploy)..."
             if ! PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION="consent for production schema sync via deploy workflow" pnpm exec prisma db push; then
               echo "::error::prisma db push gagal — skema DB tidak cocok dengan build ini; pm2 TIDAK direstart"
               exit 1
             fi
 
-            # [audit F-04] `db push` sukses bukan bukti kolomnya ada. Verifikasi
-            # langsung ke information_schema untuk kolom/tabel yang dipakai build
-            # ini; jangan biarkan klien baru menemukannya lewat query 500.
+            # A successful `db push` is no proof that the column exists. Check
+            # information_schema directly for the columns/tables this build uses; do not
+            # let a new client discover them through a 500.
             echo "🔎 Verifikasi skema yang dibutuhkan build ini (fail-closed)..."
-            # Ditulis DI DALAM server/ (bukan /tmp): resolusi ESM `pg`/`dotenv`
-            # mengikuti lokasi berkas, bukan cwd — skrip di /tmp tidak akan
-            # menemukan node_modules monorepo.
+            # Written INSIDE server/ (not /tmp): ESM resolution of `pg`/`dotenv` follows
+            # the file location, not the cwd, so a script in /tmp cannot find the monorepo
+            # node_modules.
             cat > $TARGET_DIR/server/nyx-verify-schema.mjs <<'NYX_SCHEMA'
             import 'dotenv/config';
             import { Pool } from 'pg';
@@ -263,7 +262,8 @@ jobs:
               console.error('::error::DIRECT_URL/DATABASE_URL kosong di server/.env — tidak bisa memverifikasi skema');
               process.exit(1);
             }
-            // Sama dengan lib/prisma.ts: DB lokal (VPS) plaintext, host lain TLS.
+            // Same as lib/prisma.ts: the local (VPS) DB stays plaintext, other hosts use
+            // TLS.
             const isLocal = /(^|@)(localhost|127\.0\.0\.1)(:|$|\/)/i.test(raw);
             const url = isLocal ? raw : `${raw}${raw.includes('?') ? '&' : '?'}sslmode=require`;
 
@@ -294,10 +294,10 @@ jobs:
             node $TARGET_DIR/server/nyx-verify-schema.mjs
             rm -f $TARGET_DIR/server/nyx-verify-schema.mjs
             
-            # 6. DEPLOY FRONTEND
+            # 6. DEPLOY THE FRONTEND
             echo "🌐 Deploying Frontend..."
             sudo mkdir -p /var/www/nyx-web
-            # Hapus isi lama, copy yang baru
+            # Remove the old contents, copy the new ones
             sudo rm -rf /var/www/nyx-web/*
             sudo cp -r $TARGET_DIR/web/dist/* /var/www/nyx-web/
 
@@ -307,16 +307,15 @@ jobs:
             sudo cp -r $TARGET_DIR/marketing/dist/* /var/www/nyx-marketing/
             sudo systemctl reload nginx || true
             
-            # 7. RESTART PM2 (Bersih dan Langsung)
+            # 7. RESTART PM2 (clean and direct)
             echo "🚀 Restarting API..."
             
-            # [audit F-02] NODE_ENV=production mengaktifkan semua yang selama ini
-            # hanya ada di dokumen: cookie sesi `Secure`, CSP/HSTS produksi,
-            # penolakan boot untuk JWT_SECRET dev, dan mematikan access log
-            # morgan yang mencetak URL+query. Konsekuensinya config.ts bisa
-            # menolak boot → pm2 crash-loop, jadi rahasia diperiksa DULU, sebelum
-            # proses lama dihapus. Deploy yang gagal di sini tidak menghilangkan
-            # layanan yang sedang jalan.
+            # NODE_ENV=production turns on everything that used to exist only in the docs:
+            # `Secure` session cookies, the production CSP/HSTS, boot refusal for a dev
+            # JWT_SECRET, and disabling the morgan access log that printed URL+query. The
+            # consequence is that config.ts may refuse to boot → pm2 crash-loop, so the
+            # secrets are checked FIRST, before the old process is removed. A deploy that
+            # fails here does not take the running service down.
             echo "🔐 Verifikasi rahasia produksi sebelum restart..."
             node --input-type=module -e "
             import 'dotenv/config';
@@ -331,11 +330,11 @@ jobs:
             if (!cookieDomain) console.warn('⚠️  COOKIE_DOMAIN kosong: cookie host-only — gateway realtime di host lain akan menolak sesi.');
             console.log('✅ JWT_SECRET lolos guard produksi.');
             "
-            # Verifikasi di atas membaca `server/.env` (dotenv, cwd = server/) —
-            # file yang sama yang dipakai proses nyx-api setelah restart, karena
-            # langkah 4 menyalin `$TARGET_DIR/.env` ke `server/.env`.
+            # The check above reads `server/.env` (dotenv, cwd = server/) — the same file
+            # the nyx-api process uses after the restart, because step 4 copies
+            # `$TARGET_DIR/.env` to `server/.env`.
 
-            # Hapus proses lama biar memori PM2 benar-benar bersih
+            # Delete the old process so pm2 memory is really clean
             pm2 delete nyx-api nyx-sidecar nyx-relay || true
             
             echo "🚀 Starting Node.js API..."
@@ -345,11 +344,10 @@ jobs:
               --node-args="--max-old-space-size=1024" \
               --cwd $TARGET_DIR/server
 
-            # [docs/10 §10.10] Relay WSS proses terpisah. Selalu dijalankan
-            # (idempoten, satu proses kecil) supaya cutover hanya perlu
-            # WSS_GATEWAY=relay + nginx /socket.io → :RELAY_PORT, lalu rollback
-            # cukup menghapus flag itu tanpa deploy ulang. Default `api`
-            # membuat proses ini tidak melayani klien sampai nginx diarahkan.
+            # Separate WSS relay process. Always started (idempotent, one small process) so
+            # the cutover only needs WSS_GATEWAY=relay plus nginx /socket.io → :RELAY_PORT,
+            # and rollback just removes that flag with no redeploy. The default `api` keeps
+            # this process from serving clients until nginx points at it.
             if [ -f "$TARGET_DIR/server/dist/realtime/relay.js" ]; then
               echo "🔌 Starting WSS relay process..."
               NODE_ENV=production pm2 start $TARGET_DIR/server/dist/realtime/relay.js \
@@ -368,15 +366,15 @@ jobs:
               
             pm2 save --force
 
-            # Target scrape per-worker. pm2 `-i max` menentukan jumlah worker;
-            # script memakai jumlah CPU host. METRICS_PORT=0 menulis daftar kosong.
+            # One scrape target per worker. pm2 `-i max` sets the worker count; the script
+            # uses the host CPU count. METRICS_PORT=0 writes an empty list.
             if [ -d /etc/prometheus ]; then
               METRICS_BASE=$(grep -E '^METRICS_PORT=' "$TARGET_DIR/server/.env" | tail -n1 | cut -d= -f2- | tr -d '"' || true)
               node "$TARGET_DIR/scripts/metrics-targets.mjs" \
                 --base "${METRICS_BASE:-9464}" \
                 --out /etc/prometheus/file_sd/nyx-api.json
-              # [docs/10 §10.10] Exporter relay juga loopback; satu target
-              # (relay bukan pm2 cluster). 0 = dimatikan → daftar kosong.
+              # The relay exporter is loopback too; one target (the relay is not a pm2
+              # cluster). 0 = disabled → empty list.
               RELAY_METRICS=$(grep -E '^RELAY_METRICS_PORT=' "$TARGET_DIR/server/.env" | tail -n1 | cut -d= -f2- | tr -d '"' || true)
               node "$TARGET_DIR/scripts/metrics-targets.mjs" \
                 --base "${RELAY_METRICS:-9466}" \
@@ -386,11 +384,10 @@ jobs:
               echo "ℹ️  /etc/prometheus tidak ada — target metrics tidak dibuat."
             fi
 
-            # 7b. PENSIUNAN KT v1 (docs/38) — unit `nyx-kt-query` dan
-            #     `nyx-kt-auditor` sudah tidak ada di repo. Bila VPS masih
-            #     menjalankannya, hentikan lalu hapus unit-nya: proses v1 tidak
-            #     boleh terus menulis/melayani pohon yang sudah mati. LevelDB v1
-            #     TIDAK dihapus di sini (arsip/rollback operator, docs/39).
+            # 7b. RETIRING KT v1 — the `nyx-kt-query` and `nyx-kt-auditor` units are gone
+            #     from the repo. If the VPS still runs them, stop and remove the units: a v1
+            #     process must not keep writing or serving a dead tree. The v1 LevelDB is NOT
+            #     deleted here (operator archive/rollback).
             KT_DIR="$TARGET_DIR/server/kt-query"
             for OLD_UNIT in nyx-kt-query nyx-kt-auditor; do
                 if systemctl is-enabled --quiet "$OLD_UNIT" 2>/dev/null; then
@@ -403,16 +400,14 @@ jobs:
             done
             systemctl daemon-reload
 
-            # 8. LOG KT v2 (`nyx-kt-query-v2`) — service terpisah dengan LevelDB
-            #     sendiri. Pemasangan pertama (config + kunci ML-DSA + direktori)
-            #     dijalankan otomatis di sini bila config belum ada: kunci lahir
-            #     di VPS, tidak pernah melewati CI. Config yang sudah ada TIDAK
-            #     pernah ditimpa (mengganti signing-key = semua bukti lama mati).
+            # 8. KT v2 LOG (`nyx-kt-query-v2`) — a separate service with its own LevelDB.
+            #     The first install (config + ML-DSA keys + directories) runs automatically
+            #     here when no config exists: keys are born on the VPS and never pass through
+            #     CI. An existing config is NEVER overwritten (replacing the signing key
+            #     kills every old proof).
             #
-            #     Sejak 2026-10-28 layanan ini **satu-satunya** log KT: penulisan v1
-            #     dihapus dan `KT_QUERY_URL` menunjuk v2 (docs/38). Pemasangan
-            #     pertama tetap otomatis bila config belum ada; config yang sudah ada
-            #     tidak pernah ditimpa.
+            #     Since 2026-10-28 this service is the ONLY KT log: v1 writing is removed and
+            #     `KT_QUERY_URL` points at v2.
             echo "🔏 Deploying Key Transparency service v2 (nyx-kt-query-v2)..."
             KT_V2_BIN="$KT_DIR/nyx-kt-query-v2"
             KT_V2_INIT="$KT_DIR/nyx-kt-v2-init"
@@ -438,8 +433,8 @@ jobs:
             fi
             if [ -f "$KT_V2_UNIT" ] && [ -f /etc/nyx/kt-v2/config.yaml ]; then
                 systemctl enable nyx-kt-query-v2 nyx-kt-auditor-v2
-                # Penulisan log KT v2: endpoint yang sama dengan `-write-addr` unit.
-                # Hanya ditambahkan sekali; nilai operator tidak ditimpa.
+                # KT v2 log writing: the same endpoint as the unit's `-write-addr`. Added
+                # only once; an operator value is never overwritten.
                 if [ -f "$TARGET_DIR/.env" ] && ! grep -q '^KT_V2_SERVER_URL=' "$TARGET_DIR/.env"; then
                     printf '\n# [docs/35 §35.7] Log Key Transparency v2 (ML-DSA); satu-satunya log sejak docs/38.\nKT_V2_SERVER_URL=http://127.0.0.1:8088\n' >> "$TARGET_DIR/.env"
                     cp "$TARGET_DIR/.env" "$TARGET_DIR/server/.env"
@@ -466,8 +461,8 @@ jobs:
                 echo "ℹ️  nyx-kt-query-v2.service belum di-enable — pemasangan pertama ada di ops/systemd/README.md"
             fi
 
-            # 11. AUDITOR KT v2 (`nyx-kt-auditor-v2`) — ML-DSA, terpisah dari log
-            #     dan dari auditor v1. Restart setelah log v2 hidup.
+            # 11. KT v2 AUDITOR (`nyx-kt-auditor-v2`) — ML-DSA, separate from the log and
+            #     from the v1 auditor. Restart after the v2 log is up.
             echo "🧾 Deploying Key Transparency auditor v2 (nyx-kt-auditor-v2)..."
             AUDITOR_V2_BIN="$KT_DIR/nyx-kt-auditor-v2"
             if [ -f "$TARGET_DIR/ops/systemd/nyx-kt-auditor-v2.service" ]; then
@@ -492,9 +487,9 @@ jobs:
                 echo "ℹ️  nyx-kt-auditor-v2.service belum di-enable — auditor v2 belum dipasang (ops/systemd/README.md)"
             fi
 
-            # 12. RELAY OHTTP PROSES TERPISAH (docs/37 §37.4 P7, docs/10 §10.18)
-            #     Dipasang seperti unit lain, tetapi hanya disentuh bila operator
-            #     sudah `enable` (pemasangan pertama manual: env + systemd).
+            # 12. OHTTP RELAY AS A SEPARATE PROCESS
+            #     Installed like the other units, but only touched when the operator has
+            #     already enabled it (the first install is manual: env + systemd).
             echo "🛰️  Deploying OHTTP relay (nyx-ohttp-relay)..."
             if [ -f "$TARGET_DIR/ops/systemd/nyx-ohttp-relay.service" ]; then
                 install -m 644 "$TARGET_DIR/ops/systemd/nyx-ohttp-relay.service" /etc/systemd/system/nyx-ohttp-relay.service
@@ -519,10 +514,10 @@ jobs:
                 echo "ℹ️  nyx-ohttp-relay.service belum di-enable — relay masih dilayani API (OHTTP_RELAY_EXTERNAL tidak diset)"
             fi
 
-            # 13. VERIFIKASI SALINAN SELFHOST (non-blocking): config nginx dan unit
-            #     systemd di repo adalah sumber; ~/nyx-selfhost hanya salinan.
-            #     Drift dicatat sebagai peringatan supaya deploy tidak gagal karena
-            #     mesin selfhost yang memang dikelola operator.
+            # 13. VERIFY THE SELFHOST COPY (non-blocking): the nginx config and systemd
+            #     units in the repo are the source; ~/nyx-selfhost is only a copy. Drift is
+            #     reported as a warning so the deploy does not fail over a selfhost machine
+            #     the operator manages.
             if [ -d /root/nyx-selfhost ] && [ -f "$TARGET_DIR/scripts/sync-selfhost.sh" ]; then
                 echo "🔍 Checking selfhost copy drift..."
                 SELFHOST_DIR=/root/nyx-selfhost bash "$TARGET_DIR/scripts/sync-selfhost.sh" --check \

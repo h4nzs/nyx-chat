@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [ "main" ]
   schedule:
-    # Rutin cek seminggu sekali tiap Minggu malam (Bebas bisa diubah jamnya)
+    # Weekly scan, Sunday night.
     - cron: '40 17 * * 6'
 
 jobs:
@@ -23,10 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # Analisa script GitHub Actions lu sendiri
+        # Analyze the GitHub Actions scripts.
         - language: actions
           build-mode: none
-        # Ini yang paling penting: Analisa Backend & Frontend lu
+        # The important one: analyze backend and frontend.
         - language: javascript-typescript
           build-mode: none
 
@@ -39,10 +39,10 @@ jobs:
       with:
         languages: ${{ matrix.language }}
         build-mode: ${{ matrix.build-mode }}
-        # 🔥 FIX: Ini di-uncomment biar scan-nya lebih galak (nyari celah memori/kripto)
+        # This step stays active for a deeper scan (memory/crypto flaws).
         queries: security-extended,security-and-quality
 
-    # Bagian autobuild dihapus karena JS/TS build-mode nya 'none' (ga butuh compile)
+    # The autobuild block is gone because the JS/TS build mode is 'none' (no compile).
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4

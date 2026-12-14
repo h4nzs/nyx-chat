@@ -3,18 +3,17 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [audit F-15] Tolak action GitHub yang di-pin ke ref bergerak.
+ * Reject GitHub Actions pinned to a moving ref.
  *
- * `uses: owner/action@master` berarti kode yang dijalankan bisa berubah kapan
- * saja tanpa perubahan di repo — termasuk di job deploy yang memegang kunci SSH
- * ke VPS. Skrip ini menolak `@master`, `@main`, `@HEAD`, `@latest`, `@dev`.
+ * `uses: owner/action@master` means the code that runs can change at any time with no
+ * repo change — including in the deploy job that holds the VPS SSH key. This script
+ * rejects `@master`, `@main`, `@HEAD`, `@latest`, `@dev`.
  *
- * Pin ke SHA (40 heksadesimal) adalah bentuk terkuat dan yang dipakai untuk
- * action yang menyentuh deploy/rahasia. Pin ke tag (`@v4`) tidak ditolak di
- * sini, tetapi dicatat di output supaya tetap terlihat — tag juga bisa
- * dipindahkan pemiliknya.
+ * A SHA pin (40 hex chars) is the strongest form and is used for actions that touch
+ * deploy or secrets. A tag pin (`@v4`) is not rejected here, but it is printed so it
+ * stays visible — an owner can move a tag too.
  *
- * Jalankan: `node scripts/check-actions-pins.mjs`
+ * Run: `node scripts/check-actions-pins.mjs`
  */
 
 import { readFileSync, readdirSync } from 'node:fs';

@@ -3,16 +3,16 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [audit F-08] Gate: pin dependensi transitif harus benar-benar berlaku.
+ * Gate: transitive dependency pins must really apply.
  *
- * Kenapa ini ada: 31 pin keamanan dulu hidup di `resolutions` (`package.json`
- * root), dan **pnpm mengabaikan kunci itu**. Tidak ada satu pun yang berlaku,
- * tetapi keberadaannya membuat reviewer mengira sudah ditambal. Skrip ini
- * menolak kondisi itu kembali: `resolutions` tidak boleh ada, setiap
- * `overrides` harus muncul di `pnpm-lock.yaml` (pin yang tidak mengubah lock =
- * pin yang tidak berlaku), dan `allowBuilds` harus bernilai boolean.
+ * Why this exists: 31 security pins used to live in `resolutions` (root
+ * `package.json`), and **pnpm ignores that key**. Not one of them applied, yet their
+ * presence made reviewers think the issue was patched. This script refuses that state
+ * again: `resolutions` must not exist, every `overrides` entry must appear in
+ * `pnpm-lock.yaml` (a pin that does not change the lock applies to nothing), and
+ * `allowBuilds` must be a boolean.
  *
- * Jalankan: `node scripts/check-overrides.mjs`
+ * Run: `node scripts/check-overrides.mjs`
  */
 
 import { readFileSync } from 'node:fs';

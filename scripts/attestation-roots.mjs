@@ -4,14 +4,14 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/30 §30.12 WS-H] Alat bantu root attestation (tanpa dependensi).
+ * Attestation root helper (no dependencies).
  *
- * Attestation perangkat nyata (TPM/Windows Hello, Android Key Attestation,
- * packed YubiKey, `apple`) sering mengirim `x5c` hanya leaf + intermediate;
- * root-nya hidup di trust store vendor. Server butuh **sertifikat root**, bukan
- * cuma fingerprint, untuk membangun jalur (`ABUSE_ATTESTATION_ROOTS_FILE`).
+ * Real device attestation (TPM/Windows Hello, Android Key Attestation, packed
+ * YubiKey, `apple`) often sends an `x5c` with only the leaf + intermediate; the root
+ * lives in the vendor trust store. The server needs the **root certificate**, not just
+ * a fingerprint, to build a path (`ABUSE_ATTESTATION_ROOTS_FILE`).
  *
- * Perintah:
+ * Commands:
  *   node scripts/attestation-roots.mjs inspect <cert.pem|cert.der> [...]
  *   node scripts/attestation-roots.mjs bundle --out ops/attestation/roots.pem \
  *     <cert.pem|cert.der> [...]
@@ -19,36 +19,35 @@
  *     [--sources mds,android,apple] [--mds-root <pem>] [--keep-expired] [--dry-run]
  *   node scripts/attestation-roots.mjs check [--bundle <pem>] [--meta <json>] [--strict]
  *
- * `inspect` mencetak subject + SHA-256 fingerprint (format yang dipakai
- * `ABUSE_ATTESTATION_ROOTS`). `bundle` menormalkan input menjadi satu berkas
- * PEM, membuang duplikat berdasarkan fingerprint, dan menolak sertifikat yang
- * bukan CA (root attestation harus `basicConstraints=CA:TRUE`).
+ * `inspect` prints the subject and SHA-256 fingerprint (the format
+ * `ABUSE_ATTESTATION_ROOTS` uses). `bundle` normalises input into one PEM file,
+ * removes fingerprint duplicates, and rejects non-CA certificates (an attestation root
+ * must be `basicConstraints=CA:TRUE`).
  *
- * `refresh` mengunduh dan MEMVERIFIKASI sumber, lalu menulis bundle + metadata
- * (unduhan 429/5xx diulang dengan `Retry-After`):
- *   - FIDO MDS (https://mds.fidoalliance.org/): blob JWT. Tanda tangan JWS
- *     diverifikasi dengan kunci publik leaf `x5c` (RS256/ES256), seluruh tautan
- *     rantai diverifikasi, identitas leaf harus `CN=mds.fidoalliance.org`, dan
- *     fingerprint rantai dicatat di metadata sebagai pin TOFU — perubahan di
- *     refresh berikutnya adalah error kecuali `--accept-new-mds-chain`.
- *     `--mds-root <pem>` menutup celah terakhir itu dengan anchor GlobalSign
- *     yang dipin operator.
- *   - Android: https://android.googleapis.com/attestation/root (JSON array PEM).
+ * `refresh` downloads and VERIFIES each source, then writes the bundle + metadata
+ * (429/5xx downloads are retried using `Retry-After`):
+ *   - FIDO MDS (https://mds.fidoalliance.org/): a JWT blob. The JWS signature is
+ *     checked with the leaf `x5c` public key, every chain link is verified, the leaf
+ *     must be `CN=mds.fidoalliance.org`, and the chain fingerprints are recorded in
+ *     metadata as a TOFU pin — a change on the next refresh is an error unless
+ *     `--accept-new-mds-chain`. `--mds-root <pem>` closes that last gap with an
+ *     operator-pinned anchor.
+ *   - Android: https://android.googleapis.com/attestation/root (JSON array of PEM).
  *   - Apple: https://www.apple.com/certificateauthority/Apple_WebAuthn_Root_CA.pem
- * Filter yang dipakai (dan dicatat di metadata): hanya CA, hanya yang masih
- * berlaku (kecuali `--keep-expired`), dedup per SHA-256, dan entri MDS dengan
- * status kompromi/revoked DIBUANG seluruhnya (`REVOKED`,
- * `ATTESTATION_KEY_COMPROMISE`, `USER_KEY_*`, `USER_VERIFICATION_BYPASS`).
+ * Filters applied (and recorded in metadata): CA only, still valid (unless
+ * `--keep-expired`), dedup by SHA-256, and MDS entries with a compromise/revoked
+ * status are DROPPED entirely (`REVOKED`, `ATTESTATION_KEY_COMPROMISE`, `USER_KEY_*`,
+ * `USER_VERIFICATION_BYPASS`).
  *
- * `check` memeriksa bundle yang sudah ada: tanggal `nextUpdate` MDS di metadata,
- * root kedaluwarsa/akan kedaluwarsa, dan apakah bundle masih sama dengan yang
- * dicatat metadata. `--strict` menjadikan setiap peringatan exit code 2 (untuk
- * cron); tanpa itu selalu exit 0 selama berkas bisa dibaca.
+ * `check` inspects an existing bundle: the MDS `nextUpdate` date in metadata, expired
+ * or soon-to-expire roots, and whether the bundle still matches the metadata.
+ * `--strict` turns every warning into exit code 2 (for cron); without it the exit code
+ * stays 0 while the files are readable.
  *
- * Tanpa dependensi: verifikasi JWS/rantai memakai `node:crypto`. Sumber root
- * TIDAK dipilih oleh alat ini — ia hanya menyegarkan daftar yang sudah
- * diverifikasi; keputusan siapa yang layak dipercaya tetap milik operator.
- * Lihat ops/attestation/README.md untuk alur lengkap dan batas keamanannya.
+ * No dependencies: JWS/chain verification uses `node:crypto`. This tool does NOT pick
+ * root sources — it only refreshes a list that is already verified; who is worth
+ * trusting stays the operator's decision. See ops/attestation/README.md for the full
+ * flow and its security limits.
  */
 
 import { X509Certificate, createHash, verify as verifySignature } from 'node:crypto';
@@ -71,7 +70,7 @@ const MDS_URL = 'https://mds.fidoalliance.org/';
 const ANDROID_URL = 'https://android.googleapis.com/attestation/root';
 const APPLE_URL = 'https://www.apple.com/certificateauthority/Apple_WebAuthn_Root_CA.pem';
 
-/** Status MDS yang membuat SEMUA root milik entri itu tidak layak dipercaya. */
+/** MDS statuses that make EVERY root of that entry untrustworthy. */
 const COMPROMISED_STATUSES = new Set([
   'REVOKED',
   'ATTESTATION_KEY_COMPROMISE',
@@ -82,7 +81,7 @@ const COMPROMISED_STATUSES = new Set([
 
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 
-/** Baca satu berkas menjadi daftar sertifikat (PEM bisa memuat banyak). */
+/** Read one file into a certificate list (a PEM may hold several). */
 function readCerts(path) {
   const raw = readFileSync(path);
   const text = raw.toString('utf8');
@@ -140,13 +139,11 @@ function bundle(paths, out) {
 // Filter shared by every source
 
 /**
- * Saring kandidat root: wajib CA, wajib masih berlaku (kecuali `keepExpired`),
- * dan dedup per fingerprint. `source` dipertahankan supaya metadata bisa
- * menjelaskan dari mana tiap anchor berasal.
+ * Filter candidate roots: CA only, still valid (unless `keepExpired`), dedup by
+ * fingerprint. `source` is kept so metadata can say where each anchor came from.
  *
- * Root kedaluwarsa DIBUANG, bukan disimpan: sertifikat itu tidak bisa
- * memverifikasi tanda tangan baru, dan menyimpannya hanya membuat bundle tampak
- * lengkap sambil tetap gagal saat dipakai.
+ * An expired root is DROPPED, not stored: it cannot verify new signatures, and keeping
+ * it only makes the bundle look complete while it still fails when used.
  */
 function filterRoots(candidates, { now, keepExpired }) {
   const kept = new Map();
@@ -180,10 +177,10 @@ function filterRoots(candidates, { now, keepExpired }) {
 const sha256Hex = (data) => createHash('sha256').update(data).digest('hex');
 
 /**
- * Ambil blok PEM dari berkas vendor yang mungkin membungkusnya sebagai JSON
- * (Android menyajikan JSON array string PEM dengan `\n` literal). Meng-unescape
- * dulu jauh lebih aman daripada mencocokkan regex pada teks ber-escape: blok
- * yang setengah ter-escape lolos regex tetapi ditolak `X509Certificate`.
+ * Extract PEM blocks from a vendor file that may wrap them as JSON (Android serves a
+ * JSON array of PEM strings with literal `\n`). Unescaping first is much safer than
+ * regex-matching escaped text: a half-escaped block passes the regex but
+ * `X509Certificate` rejects it.
  */
 function extractPemBlocks(raw) {
   return raw.replace(/\\r\\n|\\n|\\r/g, '\n').match(PEM_BLOCK) ?? [];
@@ -198,16 +195,15 @@ function daysUntil(iso, now) {
 // FIDO MDS: download, verify the JWS, verify the chain
 
 /**
- * Unduh teks dengan percobaan ulang untuk 429/5xx.
+ * Download text with retries for 429/5xx.
  *
- * MDS membalas 429 ("Too many requests") bila dipanggil berdekatan. Tanpa ini,
- * refresh yang dijadwalkan cron bisa gagal hanya karena bertabrakan dengan
- * operator lain, dan bundle tetap basi sampai minggu berikutnya — kegagalan yang
- * justru ingin dicegah alat ini. `Retry-After` dihormati (dibatasi 120 detik)
- * supaya tidak menabrak lagi.
+ * MDS answers 429 ("Too many requests") when called twice in quick succession. Without
+ * retries a cron refresh could fail only because it collided with another operator, and
+ * the bundle stays stale until the next week — the failure this tool exists to prevent.
+ * `Retry-After` is honoured (capped at 120 s) so it does not collide again.
  *
- * 403/404 tidak diulang: itu jawaban pasti (URL berubah/akses ditolak), dan
- * mencoba tiga kali hanya menyembunyikan penyebabnya.
+ * 403/404 are not retried: those answers are final (URL changed / access denied), and
+ * three attempts would only hide the cause.
  */
 async function fetchText(url, { attempts = 3 } = {}) {
   let lastError = null;
@@ -244,19 +240,19 @@ const JWS_ALGORITHMS = {
 };
 
 /**
- * Verifikasi tanda tangan JWS dan setiap tautan `x5c`.
+ * Verify the JWS signature and every `x5c` link.
  *
- * Yang diperiksa:
- *   1. tanda tangan JWS dengan kunci publik leaf (bukan dengan leaf sebagai CA);
- *   2. setiap sertifikat ditandatangani oleh sertifikat berikutnya;
- *   3. masa berlaku seluruh rantai;
- *   4. identitas leaf cocok dengan host sumber (`CN=mds.fidoalliance.org`) —
- *      domain yang juga dilindungi TLS saat pengunduhan.
+ * Checked:
+ *   1. the JWS signature with the leaf public key (not with the leaf as a CA);
+ *   2. each certificate is signed by the next one;
+ *   3. the validity period of the whole chain;
+ *   4. the leaf identity matches the source host (`CN=mds.fidoalliance.org`) — the
+ *      domain TLS already protects during download.
  *
- * Anchor: bila `pinnedRoot` diberikan, sertifikat puncak wajib ditandatangani
- * anchor itu. Bila tidak, puncak boleh berhenti di intermediate (rantai MDS
- * nyata berhenti di GlobalSign Root R46 yang tidak ikut `x5c`); dalam kasus itu
- * pemanggil memakai pin TOFU dari metadata (`assertMdsChainContinuity`).
+ * Anchor: with `pinnedRoot` the top certificate must be signed by that anchor. Without
+ * it the top may stop at an intermediate (the real MDS chain stops at GlobalSign Root
+ * R46, which is not in the `x5c`); in that case the caller relies on the TOFU pin from
+ * metadata (`assertMdsChainContinuity`).
  */
 function verifyJwsChain(jwt, { expectedHost, pinnedRoots, now }) {
   const parts = jwt.split('.');
@@ -327,10 +323,10 @@ function verifyJwsChain(jwt, { expectedHost, pinnedRoots, now }) {
 }
 
 /**
- * Pin TOFU rantai MDS: metadata refresh sebelumnya mencatat fingerprint rantai.
- * Rantai yang berubah tanpa penjelasan adalah persis kejadian yang ingin
- * terlihat (sertifikat MDS dipalsukan di jalur, proxy, atau rotasi vendor),
- * jadi default-nya ERROR, bukan diam-diam diterima.
+ * TOFU pin of the MDS chain: the previous refresh recorded the chain fingerprints. A
+ * chain that changes without explanation is exactly what must become visible (a forged
+ * MDS certificate on the path, a proxy, or a vendor rotation), so the default is ERROR,
+ * not silent acceptance.
  */
 function assertMdsChainContinuity({ chainFingerprints, previousMeta, acceptNewChain }) {
   const previous = previousMeta?.mds?.chain?.map((entry) => entry.sha256?.toUpperCase()).filter(Boolean) ?? [];
@@ -351,7 +347,7 @@ function assertMdsChainContinuity({ chainFingerprints, previousMeta, acceptNewCh
   );
 }
 
-/** Kumpulan root per entri MDS, memakai filter status kompromi. */
+/** Root set per MDS entry, using the compromise-status filter. */
 function mdsCandidates(payload) {
   const candidates = [];
   const dropped = { compromised_entry: 0, no_roots: 0, status: {} };
@@ -377,10 +373,9 @@ function mdsCandidates(payload) {
 // refresh
 
 /**
- * Opsi yang dikenal per perintah. Opsi tak dikenal DITOLAK, bukan diabaikan:
- * `check --file <bundle>` (salah ketik dari `--bundle`) sebelumnya diam-diam
- * memeriksa bundle default dan tetap exit 0 di cron — persis kegagalan senyap
- * yang ingin dicegah alat ini.
+ * Options known per command. Unknown options are REJECTED, not ignored:
+ * `check --file <bundle>` (a typo for `--bundle`) used to silently check the default
+ * bundle and still exit 0 in cron — exactly the silent failure this tool prevents.
  */
 const REFRESH_FLAGS = [
   'out',

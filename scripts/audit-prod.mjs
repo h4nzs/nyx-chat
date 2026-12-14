@@ -4,14 +4,14 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/41 §9.6] Gerbang audit produksi.
+ * Production audit gate.
  *
- * `pnpm audit --prod` saja gagal juga untuk advisory yang **belum punya rilis
- * perbaikan** — tidak ada yang bisa dipasang, jadi job merah tanpa tindakan
- * yang mungkin. Skrip ini tetap menolak semua kerentanan, kecuali yang terdaftar
- * di `scripts/audit-exceptions.json` dengan alasan tertulis DAN tanggal
- * kedaluwarsa. Pengecualian yang sudah tidak dipakai lagi (advisory hilang dari
- * hasil audit) juga menggagalkan gate, supaya daftar ini tidak menumpuk.
+ * `pnpm audit --prod` alone also fails for advisories that have **no fix release
+ * yet** — nothing can be installed, so the job goes red with no possible action. This
+ * script still rejects every vulnerability, except those listed in
+ * `scripts/audit-exceptions.json` with a written reason AND an expiry date. An
+ * exception that is no longer used (the advisory is gone from the audit result) also
+ * fails the gate, so the list does not pile up.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 const EXCEPTIONS_PATH = new URL('./audit-exceptions.json', import.meta.url);
 const today = new Date().toISOString().slice(0, 10);
 
-/** `pnpm audit` keluar dengan kode != 0 saat ada temuan; JSON-nya tetap dibaca. */
+/** `pnpm audit` exits non-zero when it finds something; the JSON is still read. */
 function readAuditJson() {
   try {
     return execFileSync('pnpm', ['audit', '--prod', '--json'], {

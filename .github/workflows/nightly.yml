@@ -1,21 +1,22 @@
-# Nightly (docs/41 §7.1 + §7.3) — pekerjaan yang terlalu lambat/mahal untuk
-# setiap PR, tetapi tidak boleh hanya "pernah dijalankan bulan lalu".
+# Nightly — work that is too slow or too expensive for every PR, but must not live
+# only as "it ran once last month".
 #
-# Isi:
-#   - fuzz web 1 jam (`fuzz:parsers:hour`, xorshift deterministik dari seed)
-#   - fuzz sidecar 1 jam (`NYX_FUZZ_SECONDS=3600`, binary rilis)
-#   - k6 relay load 100 VU di stack sementara (Postgres + Redis service CI)
-#   - smoke Firefox + WebKit (register/login, settings) — naik ke PR hanya
-#     setelah 7 hari hijau, sesuai docs/41 §7.1
+# Contents:
+#   - web fuzz, 1 hour (`fuzz:parsers:hour`, xorshift seeded-deterministic)
+#   - sidecar fuzz, 1 hour (`NYX_FUZZ_SECONDS=3600`, release binary)
+#   - k6 relay load, 100 VU against an ephemeral stack (CI Postgres + Redis service)
+#   - Firefox + WebKit smoke (register/login, settings) — moves to PRs only after
+#     7 green days
 #
-# Drill pemulihan tetap di `drills.yml` (Senin 04:00 UTC); jangan diduplikasi di
-# sini. k6 MENULIS pesan: stack-nya ephemeral (service container), jangan pernah
-# mengarahkan `BASE_URL` job ini ke produksi.
+# Recovery drills stay in `drills.yml` (Monday 04:00 UTC); do not duplicate them
+# here. k6 WRITES messages: its stack is ephemeral (service container), so never
+# point this job's `BASE_URL` at production.
 name: Nightly
 
 on:
   schedule:
-    # 02:00 UTC — setelah backup harian VPS (03:30 lokal) dan sebelum drill Senin.
+    # 02:00 UTC — after the VPS daily backup (03:30 local) and before the Monday
+    # drill.
     - cron: '0 2 * * *'
   workflow_dispatch:
 
@@ -42,8 +43,8 @@ jobs:
         run: pnpm install --frozen-lockfile --reporter=append-only
       - name: Build shared package
         run: pnpm --filter @nyx/shared run build
-      # Gate 1 jam (WS-G(5)): deterministik, jadi temuan bisa direproduksi dari
-      # seed yang dicetak. Tanpa ini, kampanye panjang hanya hidup di laptop.
+      # 1-hour gate: deterministic, so a finding can be reproduced from the printed
+      # seed. Without it, long campaigns live only on a laptop.
       - name: Fuzz parser web 1 jam
         run: pnpm --filter nyx-web run fuzz:parsers:hour
 
@@ -100,11 +101,11 @@ jobs:
       PORT: '4000'
       NODE_ENV: test
       PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION: 'consent for ephemeral nightly load database schema push'
-      # [run 42362200951] 100 VU berbagi SATU IP di runner; `generalLimiter`
-      # (300/15 menit per IP, default produksi TIDAK diubah) habis di ~1 menit,
-      # sehingga 92% request dijawab 429 dan gate "baca" ini mengukur limiter,
-      # bukan relay. Stack ephemeral ini menaikkan batasnya agar tiap VU mengukur
-      # jalur relay; nilai besar tetap terbatas, bukan dimatikan.
+      # 100 VUs share ONE IP on the runner; `generalLimiter` (300/15 min per IP, the
+      # unchanged production default) runs out in ~1 minute, so 92% of requests got
+      # 429 and this "read" gate measured the limiter, not the relay. This ephemeral
+      # stack raises the limit so each VU measures the relay path; a large value is
+      # still a limit, not an off switch.
       GENERAL_RATE_LIMIT_MAX: '100000'
     steps:
       - uses: actions/checkout@v7
@@ -131,9 +132,9 @@ jobs:
             sleep 2
           done
           echo 'API tidak siap dalam 120 detik'; tail -n 60 /tmp/nyx-api.log; exit 1
-      # `run-relay-load.sh` memverifikasi API hidup, membuat akun/percakapan uji
-      # yang idempoten, lalu menjalankan SMOKE 5 VU sebelum profil penuh — auth
-      # rusak tidak boleh terlihat seperti "load ringan".
+      # `run-relay-load.sh` checks the API is up, creates an idempotent test
+      # account/conversation, then runs a 5-VU SMOKE before the full profile — broken
+      # auth must not look like "light load".
       - name: k6 smoke + load
         env:
           BASE_URL: http://127.0.0.1:4000
@@ -193,17 +194,16 @@ jobs:
         run: |
           pnpm exec prisma generate
           pnpm exec prisma db push
-      # [run 42362200951] `@nyx/shared` dikonsumsi dari `dist/`; job ini tidak
-      # membangunnya, jadi `tsx` gagal me-resolve `@nyx/shared/dist/index.js`
-      # sebelum satu tes pun berjalan. Job lain sudah membangunnya.
+      # `@nyx/shared` is consumed from `dist/` and this job does not build it, so `tsx`
+      # failed to resolve `@nyx/shared/dist/index.js` before a single test ran.
       - name: Build shared package
         run: pnpm --filter @nyx/shared run build
       - name: Contract test HTTP
         working-directory: server
-        # `--test-force-exit`: mengimpor `app.js` membuka handle milik gateway /
-        # Redis bridge yang tidak ditutup oleh `finally` tes. Tanpa flag ini
-        # proses tidak pernah keluar dan job mati di timeout 15 menit
-        # (run 42356420274) — exit code tes tetap menentukan hasil.
+        # `--test-force-exit`: importing `app.js` opens gateway / Redis bridge handles
+        # that the test `finally` does not close. Without this flag the process never
+        # exits and the job dies at the 15-minute timeout — the test exit code still
+        # decides the result.
         run: pnpm exec tsx --test --test-force-exit tests/httpContract.test.ts
 
   browsers:
@@ -260,16 +260,15 @@ jobs:
       - name: Install Playwright Firefox + WebKit
         working-directory: web
         run: pnpm exec playwright install --with-deps firefox webkit
-      # Smoke = alur yang paling sering rusak di engine lain (registrasi, login,
-      # settings) plus jalur fallback WebTransport → WSS: WebKit/Firefox tidak
-      # punya `WebTransport`, jadi engine inilah yang benar-benar menjalankan
-      # `drainWtQueueToWss()` (docs/43 §43.12.2). WebTransport nyata tetap milik
-      # `e2e-chrome` yang menyalakan sidecar.
+      # Smoke = the flows that break most often on other engines (register, login,
+      # settings) plus the WebTransport → WSS fallback path: WebKit/Firefox have no
+      # `WebTransport`, so these engines really run `drainWtQueueToWss()`. Real
+      # WebTransport stays with `e2e-chrome`, which starts the sidecar.
       - name: Install Playwright Chromium untuk a11y
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
-      # Build produksi + `vite preview`: worker produksi ter-bundle, jadi import
-      # ESM milik Vite dev tidak lagi ditolak COEP WebKit (bug 261734).
+      # Production build + `vite preview`: the production worker is bundled, so WebKit
+      # under COEP no longer rejects the Vite dev ESM import.
       - name: Smoke Firefox (build produksi)
         working-directory: web
         env:
@@ -279,17 +278,17 @@ jobs:
         working-directory: web
         env:
           CI: 'true'
-          # Playwright Test selalu memakai konteks in-memory, dan WebKit menolak
-          # `createSyncAccessHandle` di sana → VFS `opfs` tidak terdaftar
-          # (`sqlite3mc_vfs_create` rc 12) → registrasi mati. Profil di disk
-          # berfungsi, jadi spec WebKit memakai fixture `context` persisten
-          # (`e2e/helpers/engine.ts`). Firefox/Chromium tetap fixture bawaan.
+          # Playwright Test always uses an in-memory context, and WebKit refuses
+          # `createSyncAccessHandle` there → the `opfs` VFS is not registered
+          # (`sqlite3mc_vfs_create` rc 12) → registration dies. A disk profile works,
+          # so the WebKit spec uses a persistent `context` fixture
+          # (`e2e/helpers/engine.ts`). Firefox/Chromium keep the default fixture.
           NYX_PERSISTENT_CONTEXT: '1'
         run: pnpm exec playwright test --config=playwright.browsers.config.ts --project=webkit
       - name: Aksesibilitas (axe, halaman tanpa sesi)
         working-directory: web
-        # Config khusus: tanpa global reset DB. Lewat config default, step ini
-        # menghapus database job — bertentangan dengan alasan config itu ada.
+        # Dedicated config: no global DB reset. Through the default config this step
+        # would wipe the job database, which is what that config exists to prevent.
         run: pnpm run test:a11y
       - name: Upload failure artifacts
         if: failure()
@@ -319,13 +318,13 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
-      # Build produksi + `vite preview`; SW tidak didaftarkan di dev.
+      # Production build + `vite preview`; the service worker is not registered in dev.
       - name: PWA service worker + offline shell
         working-directory: web
         run: pnpm run test:e2e:pwa
       - name: Budget bundle produksi
         working-directory: web
-        # `test:e2e:pwa` sudah membangun `dist/`; budget membaca hasil build itu.
+        # `test:e2e:pwa` already builds `dist/`; the budget reads that build output.
         run: pnpm run check:bundle-budget
       - name: Upload failure artifacts
         if: failure()

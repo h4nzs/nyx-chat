@@ -2,45 +2,45 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
-//! [docs/35 §35.7 Fase 7] Verifier Key Transparency v2 di klien — pembungkus
-//! WASM untuk crate `libsignal-keytrans-v2` (fork NYX: ML-DSA-65 tree head,
-//! indeks `SHA-256("nyx-kt-v2-index" || searchKey)`, tanpa ECVRF).
+//! Client-side Key Transparency v2 verifier — a WASM wrapper around the crate
+//! `libsignal-keytrans-v2` (NYX fork: ML-DSA-65 tree head, index
+//! `SHA-256("nyx-kt-v2-index" || searchKey)`, no ECVRF).
 //!
-//! Ini bagian keamanan: memverifikasi **search proof**, **monitor proof**, dan
-//! **konsistensi distinguished tree head** dengan kunci publik log, sebelum
-//! nilai dari server dipakai. Tanpa ini, server bisa menyajikan bundle kunci
-//! palsu yang konsisten dengan dirinya sendiri.
+//! This is the security boundary: it verifies the **search proof**, the **monitor
+//! proof**, and the **consistency of the distinguished tree head** against the log
+//! public key before any server value is used. Without it a server could serve a fake
+//! key bundle that is only consistent with itself.
 //!
-//! Modul **raw WASM tanpa `wasm-bindgen`**, **nol import**, ABI primitif
-//! (scratch buffer + framing panjang), dan protobuf di-decode/encode di dalam
-//! Rust (JS tidak perlu parser protobuf).
+//! The module is **raw WASM without `wasm-bindgen`**, with **zero imports**, a
+//! primitive ABI (scratch buffer + length framing), and protobuf decoded/encoded in
+//! Rust (JS needs no protobuf parser).
 //!
 //! ## Framing v2
 //!
-//! Frame masukan (semua angka big-endian):
+//! Input frame (all numbers big-endian):
 //!
 //! ```text
 //! u8  op
-//! u8  abi_version          WAJIB 2 — frame v1 (32B key) ditolak
+//! u8  abi_version          MUST be 2 — a v1 frame (32B key) is refused
 //! u8  mode                 1 = ContactMonitoring, 2 = ThirdPartyManagement(keys), 3 = ThirdPartyAuditing(keys)
 //! u32 n_auditor_keys ; n × (u32 len + ML-DSA-65 public key)
-//! u32 len + signature_key  (ML-DSA-65 public key, 1952 byte)
-//! u64 now_ms               (jam host — WASM tidak boleh memanggil SystemTime::now)
+//! u32 len + signature_key  (ML-DSA-65 public key, 1952 bytes)
+//! u64 now_ms               (host clock — WASM must not call SystemTime::now)
 //! u8  force_monitor
-//! bytes payload_a .. payload_d   (masing-masing u32 panjang + isi; opsional = panjang 0)
+//! bytes payload_a .. payload_d   (each u32 length + body; optional = length 0)
 //! ```
 //!
-//! Tidak ada field VRF key. Frame keluaran sama dengan ABI v1:
+//! There is no VRF key field. The output frame matches ABI v1:
 //!
 //! ```text
 //! u8  status              0 = ok, 1 = error
-//! bytes out_a .. out_d    (masing-masing u32 panjang + isi)
-//! u32 len + ascii         pesan error (hanya berarti bila status = 1)
+//! bytes out_a .. out_d    (each u32 length + body)
+//! u32 len + ascii         error message (meaningful only when status = 1)
 //! ```
 //!
-//! Semua kegagalan dikembalikan sebagai status/kode — **tidak ada panic**: dengan
-//! `panic = "abort"` satu panic akan mematikan instance WASM. Karena itu setiap
-//! input divalidasi sebelum masuk ke crate.
+//! Every failure returns a status code — **there is no panic**: with
+//! `panic = "abort"` one panic kills the WASM instance, so all input is validated
+//! before it reaches the crate.
 
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -52,15 +52,15 @@ use libsignal_keytrans_v2::{
 };
 use prost::Message;
 
-/// Ukuran scratch buffer (byte). Proof terbesar (monitor dengan banyak kunci)
-/// masih jauh di bawah ini.
+/// Scratch buffer size in bytes. The largest proof (a monitor with many keys) stays
+/// well below it.
 const SCRATCH: usize = 512 * 1024;
 
 const OK: i32 = 0;
 const ERR_ARGS: i32 = 3;
 
-/// Versi ABI frame. v1 memakai kunci 32 byte; v2 memakai kunci ML-DSA-65
-/// length-prefixed, jadi frame v1 harus ditolak secara eksplisit.
+/// Frame ABI version. v1 used a 32-byte key; v2 uses a length-prefixed ML-DSA-65 key,
+/// so a v1 frame must be refused explicitly.
 const ABI_VERSION: u8 = 2;
 
 const OP_VERIFY_SEARCH: u8 = 1;
@@ -70,12 +70,9 @@ const OP_MONITOR_NEXT: u8 = 4;
 const OP_CONDENSE_UPDATE: u8 = 5;
 const OP_MONITOR_BUILD: u8 = 6;
 
-/// `version` pada `SlimSearchRequest` = "tanpa batas versi".
+/// `version` on `SlimSearchRequest` = "no version limit".
 const NO_VERSION: u32 = u32::MAX;
 
-// ---------------------------------------------------------------------------
-// Scratch buffer (host menulis input, membaca output)
-// ---------------------------------------------------------------------------
 
 struct Scratch {
     input: Vec<u8>,
@@ -89,13 +86,13 @@ thread_local! {
     });
 }
 
-/// Alamat scratch input (host menulis frame masukan di sini).
+/// Address of the input scratch buffer (the host writes the input frame here).
 #[no_mangle]
 pub extern "C" fn kt_in_ptr() -> u32 {
     SCRATCH_STATE.with(|cell| cell.borrow().input.as_ptr() as u32)
 }
 
-/// Alamat scratch output (host membaca frame hasil di sini).
+/// Address of the output scratch buffer (the host reads the result frame here).
 #[no_mangle]
 pub extern "C" fn kt_out_ptr() -> u32 {
     SCRATCH_STATE.with(|cell| cell.borrow().output.as_ptr() as u32)
@@ -119,9 +116,6 @@ fn read_input(length: usize) -> Option<Vec<u8>> {
     SCRATCH_STATE.with(|cell| Some(cell.borrow().input[..length].to_vec()))
 }
 
-// ---------------------------------------------------------------------------
-// Framing
-// ---------------------------------------------------------------------------
 
 struct Reader<'a> {
     buf: &'a [u8],
@@ -159,7 +153,7 @@ impl<'a> Reader<'a> {
         Ok(u64::from_be_bytes(raw))
     }
 
-    /// Field `u32 panjang + isi`.
+    /// A `u32 length + body` field.
     fn bytes(&mut self) -> Result<&'a [u8], String> {
         let length = self.u32()? as usize;
         self.take(length)
@@ -206,9 +200,6 @@ fn err_frame(message: &str) -> Vec<u8> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// Konversi tipe (dengan validasi — tanpa panic)
-// ---------------------------------------------------------------------------
 
 fn decoding_keys_from_stored(stored: &StoredMonitoringData) -> Result<MonitoringData, String> {
     if stored.index.len() != 32 {
@@ -217,8 +208,8 @@ fn decoding_keys_from_stored(stored: &StoredMonitoringData) -> Result<Monitoring
     if stored.ptrs.is_empty() {
         return Err("monitoring data: ptrs kosong".to_string());
     }
-    // `From<StoredMonitoringData>` memakai `expect` pada panjang index; kita
-    // sudah memvalidasinya, jadi jalur ini tidak bisa panic.
+    // `From<StoredMonitoringData>` uses `expect` on the index length; the length is
+    // validated here, so this path cannot panic.
     Ok(MonitoringData::from(stored.clone()))
 }
 
@@ -250,8 +241,8 @@ fn last_tree_head_from_stored(bytes: &[u8]) -> Result<Option<LastTreeHead>, Stri
         .ok_or_else(|| "tree head tidak lengkap (tree_head/root hilang)".to_string())
 }
 
-/// Bahan konfigurasi apa adanya dari frame; divalidasi hanya saat dipakai (op 4/5
-/// tidak butuh kunci sama sekali).
+/// Raw configuration material from the frame; validated only when used (ops 4/5 need
+/// no keys at all).
 struct ConfigBytes {
     mode: u8,
     auditor_keys: Vec<Vec<u8>>,
@@ -281,7 +272,7 @@ impl ConfigBytes {
     }
 }
 
-/// Parse frame masukan yang bersifat umum (op + config + jam).
+/// Parse the common part of an input frame (op + config + clock).
 struct Request {
     op: u8,
     config_bytes: ConfigBytes,
@@ -337,11 +328,8 @@ impl Request {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Protobuf byte-tingkat (untuk `kt_condense_update`)
-// ---------------------------------------------------------------------------
 
-/// Baca satu varint dari `bytes[offset..]`.
+/// Read one varint from `bytes[offset..]`.
 fn read_varint(bytes: &[u8], offset: usize) -> Option<(u64, usize)> {
     let mut value: u64 = 0;
     let mut shift = 0;
@@ -373,21 +361,21 @@ fn write_varint(out: &mut Vec<u8>, mut value: u64) {
     }
 }
 
-/// Field length-delimited (`2 << 3 | 2`, `3 << 3 | 2`, dst.).
+/// A length-delimited field (`2 << 3 | 2`, `3 << 3 | 2`, ...).
 fn encode_bytes_field(out: &mut Vec<u8>, field: u64, payload: &[u8]) {
     write_varint(out, (field << 3) | 2);
     write_varint(out, payload.len() as u64);
     out.extend_from_slice(payload);
 }
 
-/// Field varint (`field << 3 | 0`) — mis. `uint64 entry_position`.
+/// A varint field (`field << 3 | 0`) — e.g. `uint64 entry_position`.
 fn encode_varint_field(out: &mut Vec<u8>, field: u64, value: u64) {
     write_varint(out, field << 3);
     write_varint(out, value);
 }
 
-/// Pisahkan pesan protobuf menjadi (nomor field, payload) untuk field
-/// length-delimited. Field dengan wire-type lain dilewati dengan benar.
+/// Split a protobuf message into (field number, payload) pairs for length-delimited
+/// fields. Fields with other wire types are skipped correctly.
 fn split_len_fields(bytes: &[u8]) -> Result<HashMap<u64, Vec<u8>>, String> {
     let mut out: HashMap<u64, Vec<u8>> = HashMap::new();
     let mut index = 0usize;
@@ -428,18 +416,15 @@ fn split_len_fields(bytes: &[u8]) -> Result<HashMap<u64, Vec<u8>>, String> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------------------
-// Operasi
-// ---------------------------------------------------------------------------
 
-/// `transparency.UpdateResponse` (dari penulis log NYX / test service) →
-/// `FullTreeHead` + `CondensedTreeSearchResponse` yang bisa diverifikasi
-/// `verify_search`. Nilai yang ditulis klien diberikan terpisah (field `b`),
-/// karena `UpdateResponse` tidak memuatnya.
+/// `transparency.UpdateResponse` (from the NYX log writer / test service) →
+/// `FullTreeHead` + `CondensedTreeSearchResponse` that `verify_search` can check. The
+/// value written by the client is passed separately (field `b`), because
+/// `UpdateResponse` does not carry it.
 ///
-/// Field di-`tag` ulang di tingkat byte: protobuf-nya kompatibel wire
-/// (`UpdateResponse` 2/3/4 = `vrf_proof`/`search`/`opening`). Di v2 field 2
-/// tidak dikirim (tidak ada VRF), jadi `vrf_proof` boleh kosong.
+/// Fields are re-tagged at byte level: the protobuf is wire-compatible
+/// (`UpdateResponse` 2/3/4 = `vrf_proof`/`search`/`opening`). In v2 field 2 is never
+/// sent (there is no VRF), so `vrf_proof` may be empty.
 fn condense_update(req: &Request) -> Result<Writer, String> {
     let update = split_len_fields(&req.payload[0])?;
     let tree_head = update
@@ -462,7 +447,7 @@ fn condense_update(req: &Request) -> Result<Writer, String> {
     encode_bytes_field(&mut condensed, 1, vrf_proof);
     encode_bytes_field(&mut condensed, 2, search);
     encode_bytes_field(&mut condensed, 3, opening);
-    // `UpdateValue { bytes value = 1 }` di-inline sebagai sub-pesan field 4.
+    // `UpdateValue { bytes value = 1 }` is written as an inline sub-message in field 4.
     let mut update_value = Vec::new();
     encode_bytes_field(&mut update_value, 1, value);
     encode_bytes_field(&mut condensed, 4, &update_value);
@@ -545,8 +530,8 @@ fn verify_search(req: &Request) -> Result<Writer, String> {
     Ok(writer)
 }
 
-/// Jam host (ms sejak epoch). `now` sudah dinormalkan dari frame masukan, jadi
-/// konversi balik tidak pernah gagal — `unwrap_or(0)` hanya kejaga-jagaan.
+/// Host clock in ms since the epoch. `now` is already normalised from the input frame,
+/// so the conversion back never fails — `unwrap_or(0)` is only a safety net.
 fn now_ms(req: &Request) -> u64 {
     req.now
         .duration_since(UNIX_EPOCH)
@@ -630,8 +615,8 @@ fn verify_distinguished(req: &Request) -> Result<Writer, String> {
     Ok(Writer::default())
 }
 
-/// Helper untuk membangun `MonitorRequest`: dari monitoring data yang tersimpan,
-/// klien butuh `next_monitor`, daftar entry, versi terbesar, dan posisi terakhir.
+/// Helper that builds a `MonitorRequest`: from the stored monitoring data the client
+/// needs `next_monitor`, the entry list, the highest version, and the last position.
 fn monitor_next(req: &Request) -> Result<Writer, String> {
     if req.payload[0].is_empty() {
         return Err("monitoring data kosong".to_string());
@@ -652,7 +637,7 @@ fn monitor_next(req: &Request) -> Result<Writer, String> {
     Ok(writer)
 }
 
-/// Ukuran pohon dari `StoredTreeHead` (byte kosong = tidak ada tree head).
+/// Tree size from `StoredTreeHead` (empty bytes = no tree head yet).
 fn tree_size_from_stored(bytes: &[u8]) -> Result<Option<u64>, String> {
     if bytes.is_empty() {
         return Ok(None);
@@ -661,17 +646,17 @@ fn tree_size_from_stored(bytes: &[u8]) -> Result<Option<u64>, String> {
     Ok(stored.tree_head.map(|head| head.tree_size))
 }
 
-/// Bangun `transparency.MonitorRequest` dari monitoring data + tree head yang
-/// sudah dimiliki klien (langkah yang `docs/34` §34.6 poin 2 catat belum ada).
+/// Build a `transparency.MonitorRequest` from the monitoring data plus the tree head
+/// the client already holds.
 ///
-/// Klien tidak perlu parser protobuf: permintaan dirakit di sini dari byte yang
-/// sudah ia simpan (`StoredMonitoringData`/`StoredTreeHead` keluaran op 1/2).
+/// The client needs no protobuf parser: the request is assembled here from bytes it
+/// already stores (`StoredMonitoringData`/`StoredTreeHead` from op 1/2).
 ///
-/// payload[0] = `StoredTreeHead` terakhir (opsional)
-/// payload[1] = `StoredTreeHead` distinguished (wajib — anchor monitoring)
-/// payload[2] = frame: `u32 n`, lalu `n ×` (`u32 len` + `StoredMonitoringData`)
+/// payload[0] = last `StoredTreeHead` (optional)
+/// payload[1] = distinguished `StoredTreeHead` (required — the monitoring anchor)
+/// payload[2] = frame: `u32 n`, then `n ×` (`u32 len` + `StoredMonitoringData`)
 ///
-/// Keluaran: `MonitorRequest` (protobuf) siap dikirim ke `/api/keys/kt/monitor`.
+/// Output: a `MonitorRequest` (protobuf) ready for `/api/keys/kt/monitor`.
 fn monitor_build(req: &Request) -> Result<Writer, String> {
     let last = tree_size_from_stored(&req.payload[0])?;
     let distinguished = tree_size_from_stored(&req.payload[1])?
@@ -724,8 +709,8 @@ fn monitor_build(req: &Request) -> Result<Writer, String> {
     Ok(writer)
 }
 
-/// Titik masuk tunggal: host menulis frame ke `kt_in_ptr()`, memanggil ini
-/// dengan panjang frame, lalu membaca hasil dari `kt_out_ptr()`.
+/// Single entry point: the host writes a frame to `kt_in_ptr()`, calls this with the
+/// frame length, then reads the result from `kt_out_ptr()`.
 #[no_mangle]
 pub extern "C" fn kt_run(input_len: u32) -> i32 {
     let Some(frame) = read_input(input_len as usize) else {

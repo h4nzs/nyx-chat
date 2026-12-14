@@ -56,7 +56,7 @@ export async function clearOldOPFS(): Promise<void> {
     let totalSize = 0;
     const files: { name: string; size: number; lastModified: number }[] = [];
 
-    // jadi cast eksplisit menggantikan `@ts-ignore` (yang juga menelan error lain).
+    // An explicit cast instead of `@ts-ignore`, which would also swallow other errors.
     const entries = dir as unknown as AsyncIterable<[string, FileSystemHandle]>;
     for await (const [name, handle] of entries) {
       if (handle.kind === 'file') {

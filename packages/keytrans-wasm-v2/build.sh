@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# [docs/35 §35.7 Fase 7] Bangun verifier KT v2 (pembungkus
-# `libsignal-keytrans-v2`, fork NYX dengan ML-DSA-65 dan indeks SHA-256).
+# Build the KT v2 verifier (`libsignal-keytrans-v2` wrapper, the NYX fork with
+# ML-DSA-65 and a SHA-256 index).
 #
-# Sumber = `packages/keytrans-v2` (fork di repo ini), jadi clone bersih bisa
-# membangun tanpa checkout di luar. Hasil: dist/keytrans-v2.wasm (raw module,
-# tanpa wasm-bindgen/wasm-pack).
+# The source is `packages/keytrans-v2` (a fork inside this repo), so a clean clone
+# builds without an outside checkout. Output: dist/keytrans-v2.wasm (raw module, no
+# wasm-bindgen/wasm-pack).
 #
-# Prasyarat: rustup (toolchain dipin `rust-toolchain.toml`), protoc
-# (build-dependency memakai prost-build).
+# Prerequisites: rustup (toolchain pinned by `rust-toolchain.toml`), protoc (a build
+# dependency through prost-build).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -26,7 +26,8 @@ rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 
 sed "s|__KEYTRANS_V2_PATH__|$KEYTRANS_V2_PATH|" Cargo.toml.in > Cargo.toml
 
-# Remap path absolut → prefix tetap agar hash artefak tidak bergantung mesin.
+# Remap absolute paths to fixed prefixes so the artifact hash does not depend on the
+# machine.
 CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
 RUSTUP_HOME_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
 RUSTFLAGS_REPRO="--remap-path-prefix=$KEYTRANS_V2_PATH=/nyx/packages/keytrans-v2"

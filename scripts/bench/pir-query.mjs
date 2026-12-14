@@ -4,22 +4,22 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/42 WP8, gate performa] Bench jalur query XOR-PIR yang sebenarnya:
- * sidecar Rust + shard di disk + HTTP loopback, satu proses, tanpa Docker.
+ * Bench of the real XOR-PIR query path: Rust sidecar + shards on disk + loopback
+ * HTTP, one process, no Docker.
  *
- * Kenapa bukan Docker: yang diukur adalah jalur produksi (API → sidecar lewat
- * loopback). Di dalam container jalur itu melewati veth/bridge dan CPU dibatasi
- * cgroup, jadi angkanya mengukur Docker + host, bukan gate 10 ms.
+ * Why not Docker: what is measured is the production path (API → sidecar over
+ * loopback). Inside a container that path crosses veth/bridge and the CPU is
+ * cgroup-limited, so the numbers would measure Docker + host, not the 10 ms gate.
  *
- * Pemakaian:
- *   node scripts/bench/pir-query.mjs                 # S=4096, R=2048, 1000 query
+ * Usage:
+ *   node scripts/bench/pir-query.mjs                 # S=4096, R=2048, 1000 queries
  *   NYX_PIR_BENCH_QUERIES=5000 node scripts/bench/pir-query.mjs
- *   NYX_PIR_BIN=/path/ke/pir-service node scripts/bench/pir-query.mjs
+ *   NYX_PIR_BIN=/path/to/pir-service node scripts/bench/pir-query.mjs
  *
- * Batas regresi (boleh dilonggarkan lewat env, jangan dihapus):
- *   p95 < 50 ms, <= 16 KB per pencarian, RSS <= 1,5x ukuran shard.
- * Angka gate riset (p95 <= 10 ms) tetap target; skrip ini mencetak hasil
- * terukur apa adanya, tidak mengklaim target tercapai.
+ * Regression limits (may be relaxed through env, never deleted):
+ *   p95 < 50 ms, <= 16 KB per lookup, RSS <= 1.5x shard size.
+ * The research gate (p95 <= 10 ms) stays the target; this script prints the measured
+ * result as is and does not claim the target is met.
  */
 
 import { spawn } from 'node:child_process';
@@ -50,7 +50,7 @@ function fail(message) {
   process.exit(1);
 }
 
-/** `pirDbRoot` versi Rust: sha256(u32 BE recordBytes, lalu setiap slot). */
+/** `pirDbRoot` in Rust: sha256(u32 BE recordBytes, then every slot). */
 function dbRoot(slots) {
   const hash = createHash('sha256');
   const header = Buffer.alloc(4);

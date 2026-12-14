@@ -269,7 +269,7 @@ type handshake struct {
 	ephemeralPublicKey []byte
 	ctID               []byte
 	ctSPK              []byte
-	ctOTPK             []byte // nil bila tidak ada
+	ctOTPK             []byte // nil when absent
 }
 
 func (h handshake) serialize() []byte {
