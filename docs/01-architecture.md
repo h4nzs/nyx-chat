@@ -34,7 +34,7 @@ nyx-chat/
 │   └── (nyx-sdk removed — do not recreate)
 ├── marketing/                # Astro static site (independent; no imports from web/)
 ├── docs/                     # This documentation
-└── .github/workflows/        # ci.yml, deploy.yml, codeql, gemini-* agent workflows
+└── .github/workflows/        # ci.yml, deploy.yml, codeql, nightly, drills
 ```
 
 ## 1.2 Runtime architecture
