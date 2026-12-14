@@ -2,33 +2,28 @@
 # This file is part of NYX, licensed under the AGPL-3.0.
 # For commercial licensing, contact [admin@nyx-app.my.id].
 #
-# [docs/43 §43.6.4 · docs/10 §10.1.2] Prometheus **agent** untuk satu host
-# multi-host. Exporter NYX sengaja loopback-only, jadi agent ini hanya
-# men-scrape loopback host-nya sendiri lalu me-remote-write ke Prometheus pusat
-# di `pir-b-ops` (10.44.0.5). Tidak ada port metrik yang dibuka ke WG/internet.
+# Prometheus agent for one host of the multi-host tier. NYX exporters are
+# loopback-only, so the agent scrapes its own loopback and remote-writes to the
+# central Prometheus on `pir-b-ops` (10.44.0.5). No metric port is exposed.
 #
-# Pemasangan: ops/systemd/nyx-prometheus-agent.service + README di direktori itu.
-# Ganti alamat remote_write bila host ops memakai alamat WG lain; jangan memakai
-# nama DNS publik — link ini harus lewat wg0.
+# Install with ops/systemd/nyx-prometheus-agent.service. Use a WG address in
+# remote_write, never a public DNS name, so the link goes over wg0.
 #
-# Setiap job memakai file_sd sendiri. File yang tidak ada berarti host ini tidak
-# menjalankan layanan tersebut (bukan `up == 0`), jadi agent di `pir-a` tidak
-# pernah memunculkan alarm "sidecar mati" palsu. Buat hanya file yang relevan:
-#   core      : nyx-api.json + nyx-relay.json (dibuat scripts/metrics-targets.mjs),
-#               node, postgres, redis
-#   relay     : nyx-relay.json, node (host relay WSS terpisah, docs/10 §10.10.0)
+# Each job has its own file_sd. A missing file means this host does not run that
+# service, which is not `up == 0`, so the agent on `pir-a` never raises a false
+# "sidecar down". Create only the relevant files:
+#   core      : nyx-api.json + nyx-relay.json, node, postgres, redis
+#   relay     : nyx-relay.json, node
 #   edge      : nyx-sidecar.json, node
 #   kt        : nyx-kt-query-v2.json, node
 #   pir-a     : node
 #   pir-b-ops : nyx-kt-auditor-v2.json, node
 #
-# Format file:
-#   [{"targets":["127.0.0.1:9465"],"labels":{"host":"edge"}}]
+# File format: [{"targets":["127.0.0.1:9465"],"labels":{"host":"edge"}}]
 #
-# Label `host` WAJIB ada di setiap entri file_sd. Mode agent Prometheus tidak
-# menerima `external_labels`, jadi label ini yang membedakan seri `node`,
-# `postgres`, dan `redis` antar-host; tanpa itu seri dengan job+instance sama
-# akan saling menimpa di pusat.
+# Every file_sd entry needs the `host` label. Agent mode rejects `external_labels`,
+# so this label is the only thing that keeps `node`, `postgres` and `redis` series
+# from different hosts apart; without it they overwrite each other at the centre.
 
 global:
   scrape_interval: 15s
@@ -39,10 +34,9 @@ remote_write:
     queue_config:
       max_samples_per_send: 2000
       capacity: 10000
-    # Jangan menambahkan write_relabel yang menyalin header/query ke label:
-    # aturan privasi metrik (docs/10 §10.12) berlaku sama di jalur remote-write.
-    # Label `host` ikut apa adanya dari file_sd target — remote-write tidak
-    # menimpanya, jadi tidak perlu relabel.
+    # Never add a write_relabel that copies a header or query into a label: the
+    # metric privacy rule applies on this path too. The `host` label comes from the
+    # file_sd target and is not overwritten, so no relabel is needed.
 
 scrape_configs:
   - job_name: nyx-api
@@ -50,8 +44,8 @@ scrape_configs:
       - files: [/etc/prometheus/file_sd/nyx-api.json]
         refresh_interval: 30s
 
-  # [docs/10 §10.10.0] Proses relay WSS terpisah. Saat WSS_GATEWAY=relay,
-  # histogram `nyx_wss_ingress_seconds` keluar dari sini, bukan nyx-api.
+  # Separate WSS relay process. With WSS_GATEWAY=relay the
+  # `nyx_wss_ingress_seconds` histogram comes from here, not from nyx-api.
   - job_name: nyx-relay
     file_sd_configs:
       - files: [/etc/prometheus/file_sd/nyx-relay.json]
@@ -82,8 +76,8 @@ scrape_configs:
       - files: [/etc/prometheus/file_sd/postgres.json]
         refresh_interval: 30s
 
-  # [B2/docs/44 §44.3.8] HA control plane: Patroni REST, etcd quorum, dan
-  # PgBouncer lokal. Semua exporter tetap loopback-only dan di-scrape agent.
+  # HA control plane: Patroni REST, etcd quorum and local PgBouncer. All
+  # exporters stay loopback-only and are scraped by the agent.
   - job_name: patroni
     file_sd_configs:
       - files: [/etc/prometheus/file_sd/patroni.json]

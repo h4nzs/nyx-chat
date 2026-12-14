@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# Image Node tunggal untuk `server`, `relay` (WSS), `ohttp-relay`, `migrate`, dan alat
-# sekali-jalan (`pir:snapshot`, generator kunci). DevDependencies sengaja
-# dipertahankan: `prisma db push` dan `tsx` dipakai oleh layanan sekali-jalan;
-# image ini untuk simulasi, bukan artefak rilis.
+# One Node image for `server`, `relay` (WSS), `ohttp-relay`, `migrate`, and one-shot
+# tools (`pir:snapshot`, key generators). DevDependencies stay on purpose:
+# `prisma db push` and `tsx` are used by one-shot services; this image is for the
+# simulation, not a release artifact.
 FROM node:24-bookworm-slim
 
 RUN apt-get update \
@@ -12,19 +12,19 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Manifest saja dulu supaya layer install stabil terhadap perubahan sumber.
+# Manifests first, so the install layer stays stable when source changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/
 COPY server/package.json server/
 COPY web/package.json web/
 COPY marketing/package.json marketing/
-# `--trust-lockfile` (pnpm >= 11.3) mematikan verifikasi ulang kebijakan
-# supply-chain untuk setiap entri lockfile. Lockfile ini sudah lolos verifikasi
-# saat `pnpm install` di host/CI; mengulanginya di dalam image berarti menembak
-# metadata registry ~1400 kali, dan di jaringan yang tidak stabil proses itu
-# berakhir `ERR_PNPM_MINIMUM_RELEASEAGE_VIOLATION` setelah belasan menit.
-# Cache mount store: build ulang tidak mengunduh ulang tarball, dan keenam
-# service yang memakai Dockerfile ini berbagi satu store.
+# `--trust-lockfile` (pnpm >= 11.3) turns off re-verification of the supply-chain
+# policy for every lockfile entry. This lockfile already passed verification during
+# `pnpm install` on the host/CI; repeating it inside the image means ~1400 registry
+# metadata calls, and on an unstable network that ends in
+# `ERR_PNPM_MINIMUM_RELEASEAGE_VIOLATION` after many minutes. Store cache mount:
+# rebuilds do not download tarballs again, and the six services that use this
+# Dockerfile share one store.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store --trust-lockfile
 

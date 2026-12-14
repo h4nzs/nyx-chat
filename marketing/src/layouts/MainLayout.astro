@@ -1,12 +1,11 @@
 ---
-// marketing/src/layouts/MainLayout.astro
 import '../index.css';
-import SEO from '../components/SEO.astro'; // Komponen SEO Astro
+import SEO from '../components/SEO.astro';
 import { getLangFromUrl, useTranslations } from '../utils/i18n';
 
 const { title, description, canonicalUrl, schemaMarkup } = Astro.props;
-// [I18N] lang attribute harus mengikuti locale halaman — hardcoded "en" merusak
-// screen reader (pronunciation) dan SEO hreflang untuk halaman id/es/pt-BR.
+// `lang` must follow the page locale: a hardcoded "en" breaks screen-reader
+// pronunciation and hreflang for the id/es/pt-BR pages.
 const lang = Astro.currentLocale || getLangFromUrl(Astro.url) || 'en';
 const t = useTranslations(lang);
 const skipLabel = t('common:skip_to_content');
@@ -33,7 +32,7 @@ const skipLabel = t('common:skip_to_content');
       lang={lang}
     />
     <script is:inline>
-      // Theme init: baca preferensi tersimpan sebelum paint; tanpa simpanan → ikuti OS.
+      // Read the stored theme before paint to avoid a flash; no stored value means OS preference.
       (function () {
         var stored = null;
         var dark = false;
@@ -42,9 +41,8 @@ const skipLabel = t('common:skip_to_content');
           dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         } catch {}
         var theme = stored === 'dark' || stored === 'light' ? stored : dark ? 'dark' : 'light';
-        // `color-scheme` sengaja tidak diubah di sini: CSS `html[data-theme]`
-        // sudah menetapkannya, dan meta tetap `light dark` supaya UA tidak
-        // mengunci satu skema sebelum/sesudah JS berjalan.
+        // `color-scheme` is set by CSS `html[data-theme]`, not here; the meta stays
+        // `light dark` so the UA does not lock one scheme before JS runs.
         document.documentElement.setAttribute('data-theme', theme);
       })();
     </script>

@@ -16,7 +16,7 @@ function CountUp({ value, started, reduced }: { value: string; started: boolean;
   const match = value.match(/^(\d+)(.*)$/);
   const target = match ? Number(match[1]) : 0;
   const suffix = match ? match[2] : '';
-  // Nilai asli dirender di server; animasi hanya menimpa setelah mount.
+  // The server renders the final value; the animation only overrides it after mount.
   const [display, setDisplay] = useState(target);
 
   useEffect(() => {

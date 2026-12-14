@@ -1,16 +1,13 @@
-# NYX — Relay Alertmanager → ntfy (loopback :9095).
+# NYX Alertmanager -> ntfy relay (loopback :9095).
 #
-# Kenapa proses terpisah: Alertmanager tidak punya receiver ntfy (0.34.1:
-# `ntfy_configs` tidak dikenal) dan payload `webhook_configs` bukan bentuk pesan
-# ntfy. Relay ini yang menerjemahkan — lihat ops/alertmanager/ntfy-relay.mjs.
+# A separate process because Alertmanager has no ntfy receiver and its webhook payload
+# is not an ntfy message; this relay translates it.
 #
-# Topik ntfy (rahasia kanal) hidup di EnvironmentFile 0600, BUKAN di config
-# Alertmanager, supaya alertmanager.yml tetap bebas rahasia dan bisa di-commit.
+# The ntfy topic (channel secret) lives in the 0600 EnvironmentFile, NOT in the
+# Alertmanager config, so that file stays secret-free and committable.
 #
-# Kode disalin dari repo (JANGAN diedit di sini):
-#   ~/nyx-chat/ops/alertmanager/ntfy-relay.mjs
-# Uji format tanpa jaringan:
-#   node ~/nyx-chat/ops/alertmanager/ntfy-relay.mjs --self-test
+# The code is copied from ~/nyx-chat/ops/alertmanager/ntfy-relay.mjs; never edit it
+# here. Test the format without network access with `--self-test`.
 [Unit]
 Description=NYX relay Alertmanager → ntfy (loopback :9095)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md

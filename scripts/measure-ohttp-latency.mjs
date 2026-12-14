@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 // Measure the extra round trip that OHTTP adds, against a running stack.
 //
-// docs/44 §44.17 gates "OHTTP by default" on this measurement: the envelope adds
-// one round trip (client → relay → gateway → API → gateway → relay → client)
-// plus the client-side HPKE seal/open. This script runs the same allowlisted
-// request twice — once inside the envelope, once directly — and prints the
+// The "OHTTP by default" decision is gated on this measurement: the envelope adds
+// one round trip (client -> relay -> gateway -> API -> gateway -> relay -> client)
+// plus the client-side HPKE seal and open. The script sends the same allowlisted
+// request twice, once inside the envelope and once directly, and prints the
 // difference.
 //
 // The stack must be up (`bash scripts/sim/up.sh`, nginx on :8080). No account is
-// needed: the measured routes answer 401/200 on both paths, so the request and
-// its response still traverse the whole relay → gateway → API path.
+// needed: the measured routes answer 401 or 200 on both paths, so the request and
+// its response still cross the whole relay -> gateway -> API path.
 //
 //   node scripts/measure-ohttp-latency.mjs
 //   node scripts/measure-ohttp-latency.mjs --base http://localhost:8080 --iterations 30
 //   node scripts/measure-ohttp-latency.mjs --self-test
 //
-// The numbers are a local baseline, not a production claim: the relay and the
-// API share one host here, so the network leg is loopback.
+// The numbers are a local baseline, not a production claim: the relay and the API
+// share one host here, so the network leg is loopback.
 
 import assert from 'node:assert/strict';
 import {
@@ -154,10 +154,10 @@ async function ohttpRoundTrip(base, config, target) {
 
 const round = (value) => Math.round(value * 10) / 10;
 
-// The sim API container can restart mid-run (it exits on an unhandled Redis
-// socket error), and nginx answers 502 while it is down. A retried sample is a
-// full, clean round trip, so the timings stay comparable; the count is printed
-// so a flaky run is visible.
+// The sim API container can restart mid-run (it exits on an unhandled Redis socket
+// error) and nginx answers 502 while it is down. A retried sample is a full, clean
+// round trip, so the timings stay comparable; the count is printed so a flaky run is
+// visible.
 let retriedSamples = 0;
 
 function isTransient(error) {
@@ -208,8 +208,8 @@ async function main() {
   let mismatched = 0;
 
   for (const target of TARGETS) {
-    // Warm the connection pool and the module caches; a cold first request is
-    // not what the loop measures.
+    // Warm the connection pool and the module caches; the loop does not measure a
+    // cold first request.
     for (let index = 0; index < 3; index += 1) {
       await withRetries(() => directRoundTrip(base, target));
       await withRetries(() => ohttpRoundTrip(base, config, target));

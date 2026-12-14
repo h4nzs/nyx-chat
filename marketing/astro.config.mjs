@@ -3,7 +3,6 @@ import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 import packageJson from './package.json';
 
-// https://astro.build/config
 export default defineConfig({
   build: {
     format: 'file'
@@ -12,17 +11,13 @@ export default defineConfig({
     defaultLocale: 'en',
     locales: ['en', 'id', 'es', 'pt-BR'],
     routing: {
-      prefixDefaultLocale: false, // 'en' akan ada di root (/), bahasa lain di /id, /es, dll.
+      prefixDefaultLocale: false,
     }
   },
-  // Aktifkan integrasi React
   integrations: [react()],
-  
-  // Konfigurasi Vite bawaan Astro (mirip vite.config.ts kita sebelumnya)
   vite: {
     plugins: [tailwindcss()],
     ssr: {
-      // 👇 TAMBAHKAN INI: Memaksa react-icons diproses sebagai source, bukan external
       noExternal: ['react-icons', 'react-icons/**']
     },
     define: {

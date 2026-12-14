@@ -3,24 +3,19 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/42 WP1] Kontrak wire PIR dua server (`xor-pir-v1`).
+ * Two-server PIR wire contract (`xor-pir-v1`), shared by the snapshot builder,
+ * the sidecar and the client search.
  *
- * Tiga hal yang dibekukan di sini dan dipakai bersama oleh server (builder
- * snapshot, sidecar) dan klien (pencarian):
+ * 1. Record v2 = `version | ix | len | body | padding | ck`. `ix` binds the record
+ *    to one `oprfIndex`, so a server cannot return another user's record.
+ * 2. Three candidate slots per key (cuckoo). The client asks for all three and
+ *    keeps the record whose `ix` matches, so no filter download is needed.
+ * 3. Shard manifest, signed with ML-DSA-65. Both servers must serve the same data
+ *    fields; `operator` and `keyId` are per server and are excluded from the
+ *    comparison (`PIR_DESYNC` on any other difference).
  *
- *  1. Record v2 — `version | ix | len | body | padding | ck`. `ix` mengikat
- *     record ke `oprfIndex` sehingga satu server tidak bisa mengembalikan
- *     record pengguna lain.
- *  2. Kandidat slot — 3 slot per kunci (cuckoo). Klien menanyakan ketiganya
- *     lewat XOR-PIR dan memilih record yang `ix`-nya cocok; tidak ada filter
- *     yang perlu diunduh.
- *  3. Manifest shard — ditandatangani ML-DSA-65. Dua server harus menyajikan
- *     field data yang sama; `operator` dan `keyId` memang per server, jadi
- *     keduanya dikecualikan dari perbandingan (`PIR_DESYNC` bila field data beda).
- *
- * Validasi di sini sengaja manual, bukan zod: modul ini dipakai di bundel prod
- * dengan CSP tanpa `unsafe-eval`, dan aturan "zod jitless" hanya berlaku pada
- * skema yang dibuat lewat `schemas.ts`. Parser manual tidak bisa lupa.
+ * Validation is manual, not zod: this module ships in the prod bundle under a
+ * CSP without `unsafe-eval`.
  */
 
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -35,10 +30,10 @@ export const PIR_RECORD_TAG_BYTES = 16;
 export const PIR_MIN_RECORD_BYTES = 256;
 export const PIR_MAX_RECORD_BYTES = 16 * 1024;
 
-/** Jumlah slot kandidat per kunci (cuckoo 3-pilihan). */
+/** Candidate slots per key (3-choice cuckoo). */
 export const PIR_SLOT_CANDIDATES = 3;
 
-/** Context ML-DSA untuk tanda tangan manifest; dipakai server dan klien. */
+/** ML-DSA context for the manifest signature, shared by server and client. */
 export const PIR_MANIFEST_DOMAIN = 'nyx-pir-manifest-v1';
 
 const RECORD_INDEX_DOMAIN = new TextEncoder().encode('nyx:pir:record-index:v1\0');
@@ -63,7 +58,7 @@ export class PirRecordError extends Error {
   }
 }
 
-/** `ix` record: SHA-256 berdomain atas index OPRF 32 byte. */
+/** Record `ix`: domain-separated SHA-256 over the 32-byte OPRF index. */
 export function pirRecordIndexTag(oprfIndex: Uint8Array): Uint8Array {
   if (oprfIndex.length !== PIR_INDEX_BYTES) {
     throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex harus 32 byte');
@@ -74,7 +69,7 @@ export function pirRecordIndexTag(oprfIndex: Uint8Array): Uint8Array {
   return sha256(input);
 }
 
-/** Tiga slot kandidat (terurut, unik) untuk sebuah index, dalam satu shard. */
+/** Three candidate slots (ordered, unique) for one index in one shard. */
 export function pirRecordCandidates(oprfIndex: Uint8Array, slotCount: number): number[] {
   if (oprfIndex.length !== PIR_INDEX_BYTES) {
     throw new PirRecordError('PIR_RECORD_INVALID', 'oprfIndex harus 32 byte');
@@ -97,7 +92,7 @@ export function pirRecordCandidates(oprfIndex: Uint8Array, slotCount: number): n
     seen.add(slot);
     slots.push(slot);
   }
-  // slotCount kecil (< 3) tidak bisa memberi 3 slot unik; itu kesalahan konfigurasi.
+  // A slotCount below 3 cannot give 3 unique slots; that is a config error.
   if (slots.length !== PIR_SLOT_CANDIDATES) {
     throw new PirRecordError('PIR_RECORD_INVALID', 'slotCount terlalu kecil untuk 3 kandidat');
   }
@@ -105,11 +100,11 @@ export function pirRecordCandidates(oprfIndex: Uint8Array, slotCount: number): n
 }
 
 export interface PirRecordInput {
-  /** Index OPRF 32 byte milik pengguna. */
+  /** The user's 32-byte OPRF index. */
   oprfIndex: Uint8Array;
-  /** Body JSON (UTF-8) yang akan disimpan. */
+  /** JSON body (UTF-8) to store. */
   body: Uint8Array;
-  /** Ukuran record tetap per shard. */
+  /** Fixed record size per shard. */
   recordBytes: number;
 }
 
@@ -138,7 +133,7 @@ export function encodePirRecord({ oprfIndex, body, recordBytes }: PirRecordInput
 
 export type PirRecordDecode =
   | { status: 'miss' }
-  /** Slot valid milik kunci lain (checksum benar, `ix` berbeda). */
+  /** A valid slot of another key (good checksum, different `ix`). */
   | { status: 'other' }
   | { status: 'ok'; body: Uint8Array };
 
@@ -155,17 +150,12 @@ function equalsConstantTime(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * Dekode record hasil XOR dua server.
+ * Decode the record from the XOR of both server answers.
  *
- * Tiga hasil, dan perbedaannya adalah inti `docs/42`:
- *  - `miss`  — slot kosong (semua byte nol).
- *  - `other` — slot berisi record sah milik kunci lain (checksum benar, `ix`
- *    berbeda). Bukan serangan: klien lanjut ke slot kandidat berikutnya.
- *  - `ok`    — record milik `oprfIndex` ini.
- *
- * Versi tak dikenal, panjang aneh, atau checksum salah **melempar**
- * `PIR_RECORD_INVALID`; pemanggil memetakannya ke `PIR_TAMPERED`, tidak pernah
- * ke "tidak ditemukan".
+ * `miss` = empty slot, `other` = a valid record of another key (not an attack;
+ * try the next candidate), `ok` = this key's record. An unknown version, a bad
+ * length or a bad checksum throws `PIR_RECORD_INVALID`, which the caller maps to
+ * `PIR_TAMPERED` and never to "not found".
  */
 export function decodePirRecord(bytes: Uint8Array, oprfIndex: Uint8Array): PirRecordDecode {
   if (bytes.length < PIR_MIN_RECORD_BYTES) {
@@ -207,11 +197,11 @@ export interface PirManifest {
   recordBytes: number;
   epoch: number;
   entryCount: number;
-  /** sha256 hex atas slot terurut (32 byte). */
+  /** sha256 hex over the ordered slots. */
   dbRoot: string;
-  /** Identitas penandatangan, mis. `nyx-a`. */
+  /** Signer identity, e.g. `nyx-a`. */
   operator: string;
-  /** sha256 hex atas kunci publik ML-DSA yang menandatangani. */
+  /** sha256 hex of the ML-DSA public key that signs. */
   keyId: string;
 }
 
@@ -275,34 +265,32 @@ function manifestFields(manifest: PirManifest, withOperator: boolean, withKeyId 
     String(manifest.entryCount),
     manifest.dbRoot,
   ];
-  // Urutan `keyId` lalu `operator` dipertahankan supaya byte yang ditandatangani
-  // tidak berubah saat `withKeyId` dimatikan untuk perbandingan antar-server.
+  // Keep `keyId` before `operator` so the signed bytes do not change when
+  // `withKeyId` is off for a cross-server comparison.
   if (withKeyId) fields.push(manifest.keyId);
   if (withOperator) fields.push(manifest.operator);
   return MANIFEST_DOMAIN + fields.join('|');
 }
 
-/** Byte yang ditandatangani ML-DSA-65 (mencakup `operator`). */
+/** Bytes signed by ML-DSA-65, `operator` included. */
 export function pirManifestMessage(manifest: PirManifest): Uint8Array {
   return new TextEncoder().encode(manifestFields(manifest, true));
 }
 
 /**
- * Dua server dianggap sepakat bila semua field kecuali `operator` dan `keyId`
- * sama. `keyId` dikecualikan karena diturunkan dari kunci penanda tangan dan
- * tiap operator PIR memakai kunci sendiri; klien sudah memverifikasi manifest
- * masing-masing dengan kunci yang di-pin per server. `keyId` tetap ikut di byte
- * yang ditandatangani (`pirManifestMessage`) dan tetap dicocokkan dengan kunci
- * penanda tangan di sisi server.
+ * The two servers agree when every field except `operator` and `keyId` matches.
+ * Each operator signs with its own key, and the client already checks each
+ * manifest against its pinned key. `keyId` still sits in the signed bytes and is
+ * still matched to the signer key on the server side.
  */
 export function pirManifestsAgree(a: PirManifest, b: PirManifest): boolean {
   return manifestFields(a, false, false) === manifestFields(b, false, false);
 }
 
 /**
- * Shard untuk sebuah indeks: 4 byte pertama `sha256(oprfIndex)` mod `shardCount`.
- * Builder dan klien WAJIB memakai fungsi ini; kalau keduanya menghitung sendiri,
- * satu perbedaan kecil membuat semua pencarian "tidak ditemukan".
+ * Shard for an index: the first 4 bytes of `sha256(oprfIndex)` mod `shardCount`.
+ * Builder and client must both call this; any small difference makes every
+ * search report "not found".
  */
 export function pirShardFor(oprfIndex: Uint8Array, shardCount: number): number {
   if (oprfIndex.length !== PIR_INDEX_BYTES) {
@@ -316,19 +304,19 @@ export function pirShardFor(oprfIndex: Uint8Array, shardCount: number): number {
   return value % shardCount;
 }
 
-/** Panjang share: `ceil(slotCount/8)` byte, bit i = byte i/8, LSB-first. */
+/** Share length: `ceil(slotCount/8)` bytes, bit i = byte i/8, LSB first. */
 export function pirShareLen(slotCount: number): number {
   return Math.ceil(slotCount / 8);
 }
 
-/** `share[slot/8] ^= 1 << (slot%8)` — membalik satu bit tanpa menyalin. */
+/** `share[slot/8] ^= 1 << (slot%8)`: flip one bit without a copy. */
 export function pirShareToggle(share: Uint8Array, slot: number): void {
   const byte = slot >>> 3;
   if (byte >= share.length) throw new PirRecordError('PIR_RECORD_INVALID', 'slot di luar share');
   share[byte] = share[byte]! ^ (1 << (slot & 7));
 }
 
-/** XOR dua jawaban; panjang berbeda berarti salah satu server menjawab ngawur. */
+/** XOR two answers; a length mismatch means one server answered wrongly. */
 export function pirXor(a: Uint8Array, b: Uint8Array): Uint8Array {
   if (a.length !== b.length) {
     throw new PirRecordError('PIR_RECORD_INVALID', 'panjang jawaban server berbeda');
@@ -338,7 +326,7 @@ export function pirXor(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
-/** `dbRoot` atas slot terurut; builder dan verifikator memakai fungsi yang sama. */
+/** `dbRoot` over the ordered slots; builder and verifier share this function. */
 export function pirDbRoot(slots: Uint8Array[], recordBytes: number): string {
   const hash = sha256.create();
   const length = new Uint8Array(4);

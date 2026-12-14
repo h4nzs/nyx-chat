@@ -63,12 +63,9 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
           <p class="text-lg text-text-secondary leading-relaxed max-w-2xl mx-auto">{subtitle}</p>
         </div>
 
-        {/* ===== Animated track (desktop) ===== */}
         <div ref={sectionRef} class="hidden lg:block relative h-[340px] mb-10">
-          {/* Connector line */}
           <div class="absolute top-[84px] left-[10%] right-[10%] h-0.5 border-t-2 border-dashed border-text-secondary/25"></div>
 
-          {/* Sender node */}
           <div class="absolute left-0 top-0 w-[22%] text-center">
             <div class="icon-well w-16 h-16 mx-auto mb-3"><FiSend size={26} aria-hidden="true" /></div>
             <p class="font-bold text-sm mb-1">{sender}</p>
@@ -83,7 +80,6 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
             </motion.div>
           </div>
 
-          {/* Server node */}
           <div class="absolute left-1/2 -translate-x-1/2 top-0 w-[24%] text-center">
             <div class="icon-well w-16 h-16 mx-auto mb-3"><FiLock size={26} aria-hidden="true" /></div>
             <p class="font-bold text-sm mb-1">{server}</p>
@@ -98,7 +94,6 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
             </motion.div>
           </div>
 
-          {/* Recipient node */}
           <div class="absolute right-0 top-0 w-[22%] text-center">
             <div class="icon-well w-16 h-16 mx-auto mb-3"><FiDownload size={26} aria-hidden="true" /></div>
             <p class="font-bold text-sm mb-1">{recipient}</p>
@@ -113,7 +108,6 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
             </motion.div>
           </div>
 
-          {/* Traveling bubble */}
           <motion.div
             initial={{ left: '4%', opacity: 0 }}
             animate={
@@ -133,7 +127,6 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
             </div>
           </motion.div>
 
-          {/* Step captions */}
           <div class="absolute bottom-0 left-0 w-[22%] text-center">
             <motion.p
               initial={{ opacity: 0, y: 10 }}
@@ -160,7 +153,6 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
           </div>
         </div>
 
-        {/* ===== Mobile fallback (static, elegant) ===== */}
         <div class="lg:hidden space-y-5 mb-10">
           {[
             { icon: <FiSend size={20} aria-hidden="true" />, label: sender, caption: step1, cipher: false },
@@ -178,7 +170,6 @@ export default function EncryptedFlow(props: EncryptedFlowProps) {
           ))}
         </div>
 
-        {/* Proof chips */}
         <div class="flex flex-wrap justify-center gap-3">
           {[proof1, proof2, proof3].map((chip, i) => (
             <motion.div

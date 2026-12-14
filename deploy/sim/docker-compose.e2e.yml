@@ -1,36 +1,34 @@
-# Override HANYA untuk harness E2E di host.
+# Override ONLY for the host E2E harness.
 #
-# `server/scripts/reset-test-env.ts` sengaja menolak host non-loopback supaya
-# DB produksi tidak bisa terhapus. Karena Postgres/Redis berada di jaringan
-# internal compose, harness mempublikasikannya di 127.0.0.1 (port tidak lazim
-# agar tidak bentrok dengan instance dev) dan global setup Playwright berjalan
-# di host dengan URL loopback. `scripts/sim/e2e.sh` yang memakai file ini;
-# `scripts/sim/up.sh` tidak.
+# `server/scripts/reset-test-env.ts` rejects non-loopback hosts so a production DB
+# cannot be wiped. Postgres/Redis sit on the internal compose network, so the
+# harness publishes them on 127.0.0.1 (unusual ports, so they do not collide with a
+# dev instance) and the Playwright global setup runs on the host with loopback
+# URLs. `scripts/sim/e2e.sh` uses this file; `scripts/sim/up.sh` does not.
 #
-# Docker TIDAK mempublikasikan port container yang hanya terhubung ke network
-# `internal: true` (config tetap benar, `NetworkSettings.Ports` berisi null).
-# Karena itu postgres/redis juga dipasang ke `e2e-publish`, bridge biasa yang
-# hanya dipakai untuk binding host ini.
+# Docker does NOT publish container ports on a network with `internal: true` (the
+# config still looks right, `NetworkSettings.Ports` is null). So postgres/redis
+# also join `e2e-publish`, a normal bridge used only for these host bindings.
 #
-# Metrics API ikut dipublikasikan (127.0.0.1:19464) karena spec OHTTP membaca
-# counter tag klien relay dari exporter. Port itu sama dengan milik stack
-# `playwright.ohttp.config.ts`; jangan jalankan keduanya bersamaan.
+# The API metrics exporter is published too (127.0.0.1:19464) because the OHTTP
+# spec reads the relay client-tag counter from it. That port is the one used by the
+# `playwright.ohttp.config.ts` stack; do not run both at once.
 services:
-  # E2E mendaftarkan user lalu langsung mencarinya. Rebuild dirty default 3
-  # menit terlalu lambat, jadi stack uji memakai tick 5 detik; user baru masuk
-  # snapshot sebelum helper pencarian berikutnya berjalan.
+  # E2E registers a user and searches for it at once. The default 3-minute dirty
+  # rebuild is too slow, so the test stack ticks every 5 seconds: a new user is in
+  # the snapshot before the next search helper runs.
   server:
     environment:
       PIR_DIRTY_REFRESH_CRON: "*/5 * * * * *"
-      # `e2e/ohttp.spec.ts` membaca `nyx_ohttp_client_tag_total` dari exporter
-      # API, dan exporter produksi sengaja loopback-only. Stack uji membukanya
-      # di antarmuka container (jaringan compose, bukan internet) lalu
-      # mempublikasikannya hanya ke 127.0.0.1 host — jangan tiru di produksi.
+      # `e2e/ohttp.spec.ts` reads `nyx_ohttp_client_tag_total` from the API
+      # exporter, which is loopback-only in production. The test stack opens it on
+      # the container interface (compose network, not the internet) and publishes
+      # it only to host 127.0.0.1 — never copy this to production.
       METRICS_HOST: "0.0.0.0"
-      # Gate Privacy Pass dinyalakan di harness supaya `privacyPassSync.spec.ts`
-      # benar-benar menguji penolakan sync tanpa bukti (403 PP_PROOF_REQUIRED).
-      # Ini konfigurasi PRODUK yang lebih ketat dari default build ini
-      # (docs/43 §43.14): `up.sh` biasa tetap membiarkannya kosong.
+      # The Privacy Pass gate is on in the harness so `privacyPassSync.spec.ts`
+      # really tests the rejection of a sync without proof (403
+      # PP_PROOF_REQUIRED). This is a STRICTER product setting than this build's
+      # default: plain `up.sh` leaves it empty.
       PP_SYNC_REQUIRED: "1"
     ports:
       - "127.0.0.1:19464:9464"

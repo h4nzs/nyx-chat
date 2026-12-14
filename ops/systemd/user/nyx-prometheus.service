@@ -1,20 +1,14 @@
-# NYX — Prometheus (metrik loopback nyx-api + log/auditor KT v2).
-# Padanan tingkat-user dari pemasangan /etc/prometheus di docs/10 §10.12, dengan
-# path di @NYX_HOME@ supaya tidak butuh root.
+# NYX Prometheus (loopback metrics of nyx-api and the KT v2 log and auditor).
 #
-# Kenapa Prometheus jalan di host yang sama: metrik NYX HANYA didengar di
-# loopback (server/src/utils/metricsEndpoint.ts, log KT v2 :9468 dan auditor v2
-# lewat NYX_KT_V2_AUDITOR_METRICS_ADDR default 127.0.0.1:9469). Tidak ada port metrik
-# yang dibuka ke jaringan, dan nginx tidak mem-proxy /metrics.
+# User-level counterpart of the /etc/prometheus install, with paths inside @NYX_HOME@
+# so no root is needed.
 #
-# Config disalin dari repo (ops/prometheus/) — JANGAN mengedit di sini:
-#   install -m 644 ~/nyx-chat/ops/prometheus/prometheus.yml \
-#                  ~/nyx-selfhost/prometheus/conf/prometheus.yml
-#   install -m 644 ~/nyx-chat/ops/prometheus/alerts.yml \
-#                  ~/nyx-selfhost/prometheus/conf/alerts.yml
-#   ~/nyx-selfhost/prometheus/bin/promtool check config \
-#                  ~/nyx-selfhost/prometheus/conf/prometheus.yml
-#   systemctl --user reload nyx-prometheus   # setelah config berubah
+# Prometheus runs on the same host because NYX metrics listen on loopback only
+# (server/src/utils/metricsEndpoint.ts, KT log :9468, auditor :9469 by default). No
+# metric port is exposed and nginx does not proxy /metrics.
+#
+# Copy the config from the repo, never edit it here: prometheus.yml and alerts.yml go
+# to ~/nyx-selfhost/prometheus/conf/, then run `promtool check config` on it.
 [Unit]
 Description=NYX Prometheus (scrape loopback nyx-api + nyx-kt-query-v2 + nyx-kt-auditor-v2)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
@@ -31,7 +25,7 @@ ExecStart=@NYX_STATE@/prometheus/bin/prometheus \
   --web.listen-address=127.0.0.1:9090 \
   --storage.tsdb.retention.time=15d \
   --storage.tsdb.retention.size=2GB
-# SIGHUP = reload config + rules tanpa memutus seri (systemctl --user reload).
+# SIGHUP reloads config and rules without a gap in the series.
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=10

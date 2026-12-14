@@ -1,4 +1,4 @@
-# Konteks build stack simulasi (docker-compose.yml).
+# Build context of the simulation stack (docker-compose.yml).
 .git
 .gitignore
 .sim
@@ -11,8 +11,8 @@ web/test-results
 web/playwright-report
 graphify-out
 server/uploads
-# Artefak build Rust (dikompilasi ulang di dalam image) — kalau tidak
-# dikecualikan, konteks build membengkak ~1,4 GB (packages/*/target).
+# Rust build artifacts (rebuilt inside the image). Without this the build context
+# grows by ~1.4 GB (packages/*/target).
 **/target
 **/*.log
 **/.env

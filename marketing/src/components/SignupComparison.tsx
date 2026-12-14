@@ -62,12 +62,10 @@ export default function SignupComparison(props: SignupComparisonProps) {
           viewport={{ once: true, amount: 0.25 }}
           class="relative grid md:grid-cols-2 gap-6 md:gap-10 items-stretch"
         >
-          {/* VS badge */}
           <div class="hidden md:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20">
             <div class="icon-well w-14 h-14 rounded-full font-display font-bold text-lg" style={{ boxShadow: 'var(--shadow-neu-flat)' }}>VS</div>
           </div>
 
-          {/* Signal column */}
           <motion.div variants={item} class="card-neumorphic relative overflow-hidden">
             <div class="flex items-center justify-between mb-6">
               <div class="flex items-center gap-3">
@@ -88,7 +86,6 @@ export default function SignupComparison(props: SignupComparisonProps) {
             <p class="mt-8 text-xs font-bold text-red-400/80 uppercase tracking-wider">{signalNote}</p>
           </motion.div>
 
-          {/* NYX column */}
           <motion.div variants={item}>
             <div class="rounded-[1.7rem] p-[1.5px] h-full" style={{ background: 'linear-gradient(to right, hsl(var(--grad-start) / 0.55), hsl(var(--grad-end) / 0.55))' }}>
               <div class="card-neumorphic h-full relative">

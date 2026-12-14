@@ -77,13 +77,12 @@ export const options = {
     },
   },
   thresholds: {
-    // Gate M1: latency relay dan error rate.
-    // Latency HANYA digerbang pada profil beban penuh. SMOKE = 5 VU / ~200
-    // sampel dan pasti mengandung cold start (compile Prisma, JIT, Redis
-    // warm): belasan outlier pertama sudah menggeser p95 ke 285 ms padahal
-    // median 6 ms (nightly run 43005964808, 0 error, semua 201/200). Untuk
-    // SMOKE batasnya longgar — fungsinya membuktikan sesi terbawa, bukan
-    // mengukur performa. Error rate tetap digerbang di kedua profil.
+    // Gate M1: relay latency and error rate. Latency is gated on the full load
+    // profile only. SMOKE is 5 VU with about 200 samples and always includes cold
+    // start (Prisma compile, JIT, Redis warm): a dozen first outliers moved p95 to
+    // 285 ms while the median stayed 6 ms. SMOKE keeps a loose limit because its job
+    // is to prove the session travels, not to measure performance. Error rate is
+    // gated on both profiles.
     ...(SMOKE
       ? {
           nyx_relay_send_duration: ['p(95)<1000'],
@@ -163,19 +162,19 @@ export function relayOps(data) {
   });
   const headers = conversationHeaders(token, data.epoch, 'POST', '/api/messages', sendBody);
 
-  // 1. Relay kirim (payload adalah ciphertext; server tidak bisa membacanya).
+  // 1. Relay send; the payload is ciphertext and the server cannot read it.
   const sendRes = http.post(
     `${BASE_URL}/api/messages`,
     sendBody,
     { headers, tags: { kind: 'relay' } }
   );
   relaySend.add(sendRes.timings.duration);
-  // 4xx ikut dihitung error: 401/403 berarti sesi tidak terbawa, dan itu bukan
-  // hasil pengukuran relay yang sah.
+  // 4xx counts as an error: 401/403 means the session did not travel, which is not a
+  // valid relay measurement.
   relayErrors.add(sendRes.status >= 400);
   check(sendRes, { 'send 201': (r) => r.status === 201 });
 
-  // 2. Relay ambil halaman pesan (kursor seq).
+  // 2. Relay fetch a page of messages, cursor by seq.
   const fetchPath = `/api/messages/${data.conversationId}`;
   const fetchRes = http.get(`${BASE_URL}${fetchPath}?limit=50`, {
     headers: conversationHeaders(token, data.epoch, 'GET', fetchPath, ''),

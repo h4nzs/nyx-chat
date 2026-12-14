@@ -5,10 +5,9 @@
 import { ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from './cryptoSuite.js';
 
 /**
- * [docs/43 §43.3.2] Hanya satu format nilai log: `nyx-kt-value-v2`
- * (ML-DSA-65 + SHA-256 index). Nilai hanya memuat identitas PQ — pass-19
- * mencabut identitas klasik terpisah dari skema, log, dan transkrip, jadi tidak
- * ada field X25519/Ed25519 yang ditulis maupun dibaca.
+ * One log value format only: `nyx-kt-value-v2` (ML-DSA-65 + SHA-256 index). It
+ * carries PQ identities only, because the separate classical identity was
+ * removed from the schema, the log and the transcript.
  */
 export const KT_VALUE_VERSION_V2 = 2;
 
@@ -31,9 +30,9 @@ const OFFSET_SIGN = OFFSET_PQ + XWING_PUBLIC_KEY_BYTES;
 const OFFSET_DAY = OFFSET_SIGN + ML_DSA_65_PUBLIC_KEY_BYTES;
 
 /**
- * Panjang **eksak** (bukan minimum): satu-satunya bentuk nilai yang sah adalah
- * 3.174 B. Dengan `>=`, nilai bergeser offset tetap \"berhasil\" di-parse dan
- * verdict KT menjadi acak — kegagalan yang menyamar sebagai bukti sah.
+ * Exact length (not a minimum): the only legal shape is 3,174 B. With `>=`, a
+ * shifted value still "parses" and the KT verdict becomes random, which looks
+ * like valid proof.
  */
 export function parseKtValueBytes(value: Uint8Array): ParsedKtValue {
   if (value.length !== KT_VALUE_V2_BYTES) {

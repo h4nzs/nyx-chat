@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Backup terenkripsi NYX self-host: Postgres, KT v2, env/kunci, sertifikat, unit.
+# Encrypted backup of a NYX self-host: Postgres, KT v2, env/keys, certificates,
+# units.
 #
 #   bash deploy/selfhost/scripts/backup.sh
-#   NYX_BACKUP_UPLOAD=0 bash deploy/selfhost/scripts/backup.sh   # lokal saja
+#   NYX_BACKUP_UPLOAD=0 bash deploy/selfhost/scripts/backup.sh   # local only
 #
-# Rahasia TIDAK pernah dicetak. Bundle hanya bisa dibuka dengan private key age
-# yang disimpan di luar mesin ini (password manager / media offline).
+# Secrets are NEVER printed. A bundle opens only with the age private key kept off
+# this machine (password manager / offline media).
 set -euo pipefail
 umask 077
 
@@ -46,14 +47,13 @@ echo "== 1/5  Postgres =="
 PG_URL="${DATABASE_URL%%\?*}"
 pg_dump "$PG_URL" -Fc -f "$STAGE/db.dump"
 
-# [docs/39 §39.5] Anchor log KT v2 = tree size + root saat backup.
+# Anchor of the KT v2 log = tree size + root at backup time.
 #
-# Dicatat SEBELUM layanan dihentikan (setelah itu `/head` tidak tersedia).
-# Tanpa anchor, restore hanya bisa membuktikan "log ini sah", bukan "log ini
-# lanjutan dari yang saya backup": LevelDB yang rusak sebagian memulihkan diri
-# dengan tree lebih kecil dan tetap exit 0 (§39.5d temuan 2). Kegagalan membaca
-# head TIDAK menggagalkan backup (Postgres tetap harus terselamatkan) — bundle
-# lalu menandai dirinya tanpa anchor, dan restore memperingatkannya.
+# Recorded BEFORE the services stop (after that `/head` is gone). Without an anchor
+# a restore can only prove "this log is valid", not "this log continues the one I
+# backed up": a partly corrupted LevelDB recovers with a smaller tree and still
+# exits 0. A failed head read does NOT fail the backup (Postgres must still be
+# saved) — the bundle then marks itself as anchorless and the restore warns.
 KT_V2_READ_URL="${NYX_KT_V2_READ_URL:-http://127.0.0.1:8089}"
 kt_v2_tree_size=""
 kt_v2_root=""

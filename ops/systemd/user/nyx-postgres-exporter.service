@@ -1,15 +1,15 @@
-# NYX — postgres_exporter (metrik Postgres lokal) untuk Prometheus.
+# NYX postgres_exporter (local Postgres metrics) for Prometheus.
 #
-# Padanan tingkat-user dari paket Arch `prometheus-postgres-exporter`, dengan
-# path di @NYX_HOME@ supaya tidak butuh root. Prometheus sudah men-scrape
-# 127.0.0.1:9187 sebagai job `postgres`; tanpa unit ini target itu mati dan
-# panel Grafana/alert yang memakai metrik pg_* tidak punya data.
+# User-level counterpart of the packaged exporter, with paths inside @NYX_HOME@ so no
+# root is needed. Prometheus already scrapes 127.0.0.1:9187 as job `postgres`; without
+# this unit that target is dead and the Grafana panels and alerts that use `pg_*` have
+# no data.
 #
-# DSN diambil dari DATABASE_URL aplikasi (lihat postgres-exporter.env, 0600) dan
-# memakai `sslmode=disable`: Postgres-nya lokal, sertifikat snakeoil justru
-# mematikan koneksi (catatan yang sama dengan server/src/lib/prisma.ts).
+# The DSN comes from the app DATABASE_URL (see postgres-exporter.env, 0600) with
+# `sslmode=disable`: Postgres is local, and the snakeoil certificate would kill every
+# connection instead.
 #
-# HANYA loopback.
+# Loopback ONLY.
 [Unit]
 Description=NYX postgres_exporter (metrik Postgres loopback :9187)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md

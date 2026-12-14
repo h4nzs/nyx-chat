@@ -1,4 +1,3 @@
-// marketing/src/utils/i18n.ts
 export const LANGUAGES = [
   { code: 'en', short: 'EN', label: '🇺🇸 English' },
   { code: 'id', short: 'ID', label: '🇮🇩 Indonesia' },
@@ -15,10 +14,7 @@ const localeFiles = import.meta.glob('../locales/**/*.json', { eager: true });
 const translations: Record<string, Record<string, unknown>> = {};
 
 for (const path in localeFiles) {
-  // Memecah path (contoh: '../locales/id/landing.json' menjadi array)
   const parts = path.split('/');
-  
-  // Ambil nama folder bahasa dan nama file JSON-nya dengan aman
   const lng = parts[parts.length - 2];
   const ns = parts[parts.length - 1].replace('.json', '');
   
@@ -28,17 +24,14 @@ for (const path in localeFiles) {
   translations[lng][ns] = moduleData.default || moduleData;
 }
 export function getLangFromUrl(url: URL) {
-  // Pecah URL (contoh: '/id/privacy' menjadi ['id', 'privacy'])
   const parts = url.pathname.split('/').filter(Boolean);
-  
-  // Pindai seluruh bagian URL. Jika ada 'id', 'es', atau 'pt-BR', langsung gunakan!
   for (const part of parts) {
     if (translations[part]) {
       return part;
     }
   }
   
-  return 'en'; // Fallback aman
+  return 'en';
 }
 
 export function useTranslations(lang: string) {

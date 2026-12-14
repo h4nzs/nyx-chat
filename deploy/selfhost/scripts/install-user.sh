@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Pasang unit systemd TINGKAT USER (tanpa root) dan aktifkan linger supaya
-# service tetap hidup setelah logout / reboot.
+# Install the USER-level systemd units (no root) and enable linger, so the services
+# stay up after logout and reboot.
 #
 #   bash $SELFHOST_DIR/install-user.sh
 #
-# Idempoten. Jalur ini dipakai karena sudo di mesin ini butuh password;
-# alternatifnya `sudo bash install.sh` (unit sistem) — JANGAN keduanya sekaligus,
-# karena semuanya berebut port 3000/4000/33333 (KT v2 8087/8088/8089, relay
-# OHTTP 4100, sidecar PIR 9470).
+# Idempotent. This path exists because sudo on this machine needs a password; the
+# alternative is `sudo bash install.sh` (system units) — NEVER both, because they
+# fight over ports 3000/4000/33333 (KT v2 8087/8088/8089, OHTTP relay 4100, PIR
+# sidecar 9470).
 #
-# Sejak 2026-10-28 log KT berjalan **hanya v2**. Unit v1 (`nyx-kt-query`,
-# `nyx-kt-auditor`) dipensiunkan bersama jalur tulis v1 di server NYX (docs/38):
-# langkah 2 skrip ini mematikan + menghapus unit v1 yang masih terpasang, lalu
-# menyalakan `nyx-kt-query-v2`/`nyx-kt-auditor-v2` dari `systemd/user/` (sebelum
-# ini unit v2 dipasang manual, bukan salinan direktori ini).
+# The KT log runs v2 ONLY. The v1 units (`nyx-kt-query`, `nyx-kt-auditor`) were
+# retired together with the v1 write path in the NYX server: step 2 stops and
+# removes any v1 unit still installed, then starts
+# `nyx-kt-query-v2`/`nyx-kt-auditor-v2` from `systemd/user/` (before this, v2 units
+# were installed by hand, not copied from this directory).
 #
-# Berkas + data v1 TIDAK dihapus skrip ini: `kt/retired-v1/` (unit + env lama),
-# `kt/etc/`, `kt/db/`, `kt/snapshots/`, `kt/auditor-state/` tetap ada sebagai
-# arsip. Hapus sendiri setelah yakin tidak dibutuhkan (README §6b).
+# This script does NOT delete v1 files or data: `kt/retired-v1/` (old units + env),
+# `kt/etc/`, `kt/db/`, `kt/snapshots/`, `kt/auditor-state/` stay as an archive.
+# Delete them yourself once you are sure (README §6b).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,19 +26,18 @@ SELFHOST_DIR="${SELFHOST_DIR:-$HOME/nyx-selfhost}"
 export SELFHOST_DIR NYX_REPO="$REPO_DIR" NYX_STATE="$SELFHOST_DIR"
 DEST="$HOME/.config/systemd/user"
 SRC="$SELFHOST_DIR"
-# nyx-prometheus + nyx-grafana = tumpukan observability (loopback :9090/:3001).
-# Keduanya TIDAK wajib untuk melayani pengguna, jadi kegagalannya tidak mematikan
-# aplikasi — tetapi tanpa keduanya, alert yang sudah ditulis di
-# ops/prometheus/alerts.yml tidak dievaluasi siapa pun.
-# nyx-{node,postgres,redis}-exporter = sumber metrik host/Postgres/Valkey untuk
-# job `node`/`postgres`/`redis` di prometheus.yml. Tanpa ketiganya target itu
-# `up == 0` dan alert disk/RAM/eviction tidak pernah punya data.
+# nyx-prometheus + nyx-grafana = the observability stack (loopback :9090/:3001).
+# Neither is needed to serve users, so a failure there does not stop the app — but
+# without them nothing evaluates the alerts in ops/prometheus/alerts.yml.
+# nyx-{node,postgres,redis}-exporter = metric sources for the `node`/`postgres`/
+# `redis` jobs in prometheus.yml. Without them those targets are `up == 0` and the
+# disk/RAM/eviction alerts never get data.
 UNITS=(nyx-api nyx-nginx nyx-kt-query-v2 nyx-kt-auditor-v2 nyx-sidecar nyx-ohttp-relay nyx-prometheus nyx-grafana nyx-alertmanager nyx-ntfy-relay nyx-node-exporter nyx-postgres-exporter nyx-redis-exporter)
-# PIR = dua instance dari template `nyx-pir@.service` (role a + b, docs/42 §42.8).
-# Keduanya wajib: satu instance tidak cukup untuk XOR dua server.
+# PIR = two instances of the `nyx-pir@.service` template (roles a + b). Both are
+# required: one instance cannot do XOR-PIR.
 PIR_UNITS=(nyx-pir@a nyx-pir@b)
-# Unit yang dipensiunkan 2026-10-28. Dibiarkan di daftar ini supaya mesin yang
-# masih menjalankannya ikut dibersihkan sekali jalan; aman bila sudah tidak ada.
+# Units retired on 2026-10-28. They stay listed so a machine that still runs them
+# gets cleaned up in one pass; harmless when absent.
 RETIRED_UNITS=(nyx-kt-query nyx-kt-auditor)
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -58,7 +57,7 @@ echo "   tidak ada unit sistem nyx-* yang aktif"
 echo "== 1/5  Hentikan proses ad-hoc =="
 pkill -f "nginx -c ${SELFHOST_DIR}/nginx/nginx.conf" 2>/dev/null || true
 pkill -f 'node dist/index.js' 2>/dev/null || true
-# Pola v1 tetap ada: biner lama mungkin masih jalan dari start manual.
+# The v1 pattern stays: an old binary may still run from a manual start.
 pkill -f 'server/kt-query/nyx-kt-query' 2>/dev/null || true
 pkill -f 'server/kt-query/nyx-kt-auditor' 2>/dev/null || true
 pkill -f 'target/release/transport-sidecar' 2>/dev/null || true

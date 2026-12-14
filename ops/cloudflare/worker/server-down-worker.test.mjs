@@ -1,12 +1,12 @@
-// Jalankan: node --test ops/cloudflare/worker/server-down-worker.test.mjs
-// Tanpa dependensi, tanpa jaringan: fetch di-stub.
+// Run: node --test ops/cloudflare/worker/server-down-worker.test.mjs
+// No dependencies and no network: fetch is stubbed.
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-// File hasil build memakai `export default` tetapi berekstensi .js tanpa package
-// "type: module" di sekitarnya — impor lewat data URL agar tidak bergantung pada itu.
+// The build output uses `export default` in a .js file with no "type: module"
+// nearby, so import it through a data URL instead of relying on that.
 const src = readFileSync(new URL('./server-down-worker.js', import.meta.url), 'utf8');
 const worker = (await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))).default;
 

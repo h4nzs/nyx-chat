@@ -1,10 +1,8 @@
-# Provider dashboard: berkas JSON di $G/dashboards dimuat otomatis.
+# Dashboard provider: JSON files in $G/dashboards load automatically.
 #
-# Sumber kebenaran tetap repo (ops/grafana/dashboards/nyx-overview.json); berkas
-# di sini adalah SALINAN. Perbarui dengan:
-#   install -m 644 ~/nyx-chat/ops/grafana/dashboards/nyx-overview.json \
-#                  ~/nyx-selfhost/grafana/dashboards/nyx-overview.json
-# Grafana memuat ulang tiap 60 detik (updateIntervalSeconds).
+# The repo stays the source of truth (ops/grafana/dashboards/nyx-overview.json); the
+# file on the host is a copy. Update it with `install`, and Grafana reloads every 60
+# seconds (updateIntervalSeconds).
 apiVersion: 1
 
 providers:

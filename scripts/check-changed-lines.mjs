@@ -1,34 +1,32 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 //
-// [docs/41 §6.3] Gate changed-lines untuk coverage web.
+// Changed-lines coverage gate for web.
 //
-// Kenapa bukan `diff-cover`: itu alat Python (butuh pip di runner) dan hanya
-// membaca lcov. Di repo ini lcov sudah dihasilkan Vitest v8, sedangkan coverage
-// server (Node native) tidak punya lcov sama sekali — jadi yang dibutuhkan
-// hanyalah parser kecil, bukan dependensi baru yang harus dipin.
+// Not `diff-cover`: that is a Python tool (pip on the runner) and it reads lcov
+// only. Vitest v8 already produces lcov, while server coverage (Node native) has
+// none, so a small parser is enough; no new dependency to pin.
 //
-// Kenapa ada gate ini padahal ada threshold per-glob: coverage global bisa naik
-// karena file yang sudah teruji, sementara baris BARU tidak diuji sama sekali.
-// Gate ini menjawab pertanyaan yang sebenarnya: "baris yang saya ubah di PR ini
-// ada yang mengeksekusinya atau tidak".
+// Why this gate exists next to the per-glob thresholds: total coverage can rise on
+// already tested files while NEW lines stay untested. This gate answers the real
+// question: does anything execute the lines this PR changes?
 //
-// Pemakaian:
+// Usage:
 //   node scripts/check-changed-lines.mjs \
 //     --lcov web/coverage/lcov.info --base origin/main --threshold 70
 //
-// Opsi:
+// Options:
 //   --lcov <path>      lcov.info (default: web/coverage/lcov.info)
-//   --base <ref>       dasar pembanding (default: origin/main)
-//   --path <prefix>    hanya berkas di bawah prefix ini (default: web/src/)
-//   --threshold <n>    persen minimum baris berubah yang tercakup (default: 70)
-//   --min-lines <n>    lewati bila baris berubah terukur < n (default: 1)
-//   --diff-file <path> baca unified diff dari berkas, bukan `git diff`
-//                      (dipakai untuk menguji skrip ini sendiri)
+//   --base <ref>       comparison base (default: origin/main)
+//   --path <prefix>    only files under this prefix (default: web/src/)
+//   --threshold <n>    minimum percent of changed lines covered (default: 70)
+//   --min-lines <n>    skip when fewer changed lines are measured (default: 1)
+//   --diff-file <path> read a unified diff from a file instead of `git diff`
+//                      (used to test this script itself)
 //
-// Keluar 1 bila rasio < threshold. Baris yang berubah tetapi tidak terukur
-// (berkas di luar `coverage.include`, mis. tipe/berkas yang diabaikan) tidak
-// dihitung — gate ini mengukur yang memang bisa diukur, bukan menebak.
+// Exits 1 when the ratio is below the threshold. Changed lines that cannot be
+// measured (files outside `coverage.include`) are not counted: the gate measures what
+// it can measure and never guesses.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -71,8 +69,8 @@ function readDiff() {
   try {
     from = execFileSync('git', ['merge-base', baseRef, 'HEAD'], { encoding: 'utf8' }).trim() || baseRef;
   } catch {
-    // Clone dangkal / ref tidak punya leluhur bersama: bandingkan langsung
-    // terhadap commit dasar. Net perubahan PR tetap sama.
+    // Shallow clone or a ref without a common ancestor: compare directly with the
+    // base commit. The PR net change stays the same.
   }
   return execFileSync('git', ['diff', '--unified=0', '--no-color', from, 'HEAD'], {
     encoding: 'utf8',
@@ -87,7 +85,7 @@ function addedLinesByFile(diffText) {
   for (const line of diffText.split('\n')) {
     if (line.startsWith('+++ ')) {
       const raw = line.slice(4).trim();
-      // `/dev/null` = berkas dihapus; tidak ada baris baru untuk diukur.
+      // `/dev/null` means a deleted file; there are no new lines to measure.
       current = raw === '/dev/null' ? null : raw.replace(/^b\//, '');
       if (current && !files.has(current)) files.set(current, new Set());
       continue;

@@ -1,34 +1,25 @@
-# NYX — sidecar PIR dua server (`xor-pir-v1`), unit **user** (self-host `~/nyx-selfhost`).
+# NYX two-server PIR sidecar (`xor-pir-v1`), USER unit (selfhost ~/nyx-selfhost).
 #
-# Template: `%i` adalah role server (`a` atau `b`). Dua instance WAJIB berjalan —
-# klien menolak jalan tanpa dua server, dan XOR atas dua share hanya bermakna bila
-# keduanya menjawab query yang sama dengan indeks berbeda. Unit sistem setara ada
-# di docs/35 Fase 4b; mesin selfhost memakai systemd tingkat user
-# (`systemctl --user`), tanpa root.
+# Template: `%i` is the server role (`a` or `b`). Both instances MUST run: the client
+# refuses to start without two servers, and the XOR of two shares is meaningful only
+# when both answer the same query with different indices.
 #
-# Kenapa proses terpisah: shard PIR menyimpan seluruh direktori dan menjawab
-# share biner; ia harus terpisah dari API yang memegang sesi. API hanya
-# mem-proxy byte opaque ke loopback (lihat `server/src/routes/pir.ts`).
+# A separate process because a PIR shard holds a whole directory and answers binary
+# shares, so it must stay apart from the API that holds sessions. The API only proxies
+# opaque bytes to loopback (server/src/routes/pir.ts).
 #
-# Pasang (dua role, host/port loopback berbeda):
-#   cd ~/nyx-chat/server/pir-sidecar && cargo build --release --locked
-#   install -d -m 0750 ~/nyx-selfhost/pir
-#   install -m 0600 /path/pir-a.env ~/nyx-selfhost/pir/pir-a.env
-#   install -m 0600 /path/pir-b.env ~/nyx-selfhost/pir/pir-b.env
-#   systemctl --user daemon-reload
-#   systemctl --user enable --now nyx-pir@a nyx-pir@b
-#   curl -fsS http://127.0.0.1:9470/health   # role a
-#   curl -fsS http://127.0.0.1:9471/health   # role b
+# Install: build the sidecar with `cargo build --release --locked`, create
+# ~/nyx-selfhost/pir (0750), copy pir-a.env and pir-b.env there (0600), reload, enable
+# both instances and check /health on 9470 (role a) and 9471 (role b).
 #
-# `pir-<role>.env` wajib memuat PIR_BIND (loopback, 9470/9471), PIR_ADMIN_TOKEN
-# (sama dengan `PIR_ADMIN_TOKEN` di server/.env), dan PIR_SHARD_DIR (direktori
-# berisi `shard-<n>.bin` + `shard-<n>.json`). PIR_ROLE diisi unit dari `%i` —
-# env yang salah pasang tidak bisa membuat instance `a` menjawab sebagai `b`.
-# Shard ditulis builder WP2/`pir:snapshot`; sidecar memuatnya saat boot dan
-# menerima penggantian per shard lewat `/admin/rebuild`.
+# `pir-<role>.env` must hold PIR_BIND (loopback, 9470/9471), PIR_ADMIN_TOKEN (same as
+# in server/.env) and PIR_SHARD_DIR (the directory with `shard-<n>.bin` and
+# `shard-<n>.json`). PIR_ROLE comes from `%i`, so a wrong env cannot make instance `a`
+# answer as `b`. The builder writes the shards; the sidecar loads them at boot and
+# accepts a per-shard replacement through `/admin/rebuild`.
 #
-# Metrik PIR tidak diekspos di sini: proxy + job rebuild ada di nyx-api, dan
-# exporter-nya sudah ada (docs/10 §10.19). Tidak ada port loopback tambahan.
+# PIR metrics are not exposed here: the proxy and the rebuild job live in nyx-api and
+# already have an exporter. No extra loopback port.
 
 [Unit]
 Description=NYX PIR sidecar role %i (two-server XOR-PIR, loopback)
@@ -39,8 +30,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 WorkingDirectory=@NYX_REPO@/server
-# Env terpisah per role: sidecar tidak butuh DATABASE_URL/Redis/JWT_SECRET, dan
-# tidak boleh mewarisinya dari server/.env.
+# Separate env per role: the sidecar needs no DATABASE_URL, Redis or JWT_SECRET, and
+# must not inherit them from server/.env.
 Environment=PIR_ROLE=%i
 EnvironmentFile=-@NYX_STATE@/pir/pir-%i.env
 ExecStart=@NYX_REPO@/server/pir-sidecar/target/release/pir-service

@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# Verifikasi pasca-reboot untuk nyx-selfhost (level user, tanpa root).
+# Post-reboot check for nyx-selfhost (user level, no root).
 #
-# Tujuan: satu perintah yang menjawab "apakah SEMUA layanan NYX menyala kembali
-# sendiri setelah perangkat boot?". Jalankan setelah reboot:
+# Goal: one command that answers "did EVERY NYX service come back by itself after
+# boot?". Run it after a reboot:
 #
 #   $SELFHOST_DIR/verify-boot.sh
 #
-# Keluar dengan kode 0 hanya bila semua pemeriksaan lulus. Skrip ini TIDAK
-# mengubah apa pun (read-only: systemctl show/is-active, ss, curl).
+# Exits 0 only when every check passes. This script changes nothing (read-only:
+# systemctl show/is-active, ss, curl).
 set -uo pipefail
 
-# Pemilik unit user = pemanggil skrip (tidak bergantung pada env $USER, yang
-# tidak selalu ada bila skrip dijalankan dari konteks non-interaktif).
+# The user unit owner is the caller, not $USER, which is not always set when the
+# script runs from a non-interactive context.
 TARGET_USER="$(id -un)"
 
 USER_UNITS="nyx-api nyx-sidecar nyx-nginx nyx-kt-query-v2 nyx-kt-auditor-v2 nyx-prometheus nyx-grafana nyx-alertmanager nyx-ntfy-relay nyx-node-exporter nyx-postgres-exporter nyx-redis-exporter nyx-ohttp-relay nyx-pir@a nyx-pir@b"
 SYSTEM_UNITS="postgresql valkey cloudflared"
-# KT v1 (`nyx-kt-query`, `nyx-kt-auditor`, port 8081/8082/8085 + exporter
-# 9466/9467) pensiun 2026-10-28 (docs/38): daftar ini hanya memuat v2.
-# 9465 = exporter sidecar, 9468 = log KT v2, 9469 = auditor v2; 4100 = relay
-# OHTTP, 9470 = sidecar PIR; 8087/8088/8089 = KT v2 auditor/tulis/baca.
+# KT v1 (`nyx-kt-query`, `nyx-kt-auditor`, ports 8081/8082/8085 + exporters
+# 9466/9467) is retired; this list holds v2 only. 9465 = sidecar exporter,
+# 9468 = KT v2 log, 9469 = v2 auditor; 4100 = OHTTP relay, 9470 = PIR sidecar;
+# 8087/8088/8089 = KT v2 auditor/write/read.
 TCP_PORTS="3000 4000 4100 9470 9471 8087 8088 8089 9090 9093 9464 9465 9468 9469 3001 9100 9121 9187"
 FAILED=0
 
@@ -115,12 +115,12 @@ tree=$(ss -ltn 2>/dev/null | grep -q ':8089 ' && echo ya || echo tidak)
 [ "$tree" = "ya" ] && ok "log KT v2 (baca :8089) siap" || bad "log KT v2 (:8089) tidak mendengarkan"
 
 hdr "9. Trust proxy relay OHTTP (audit N10-03)"
-# Selfhost: nginx dan relay sama-sama di host ini, nginx menyambung ke
-# 127.0.0.1:4100. Nilai yang benar karena itu KOSONG (default loopback); CIDR
-# jaringan container hanya untuk profil Docker. Nilai yang salah membuat relay
-# memakai alamat nginx untuk semua klien → satu bucket rate-limit bersama.
-# CIDR IPv4 maupun IPv6 sama-sama tidak sah di sini: keduanya ditandai `bad`,
-# sehingga salah-setel tidak berubah menjadi satu bucket tanpa gejala (N11-05).
+# Selfhost: nginx and the relay share this host and nginx connects to
+# 127.0.0.1:4100, so the correct value here is EMPTY (loopback default). A
+# container-network CIDR belongs to the Docker profile only. A wrong value makes the
+# relay see the nginx address for every client → one shared rate-limit bucket.
+# Both an IPv4 and an IPv6 CIDR are invalid here and flagged `bad`, so a wrong
+# setting cannot degrade into one silent bucket.
 SELFHOST_STATE_DIR="${SELFHOST_DIR:-$HOME/nyx-selfhost}"
 RELAY_ENV="$SELFHOST_STATE_DIR/ohttp/relay.env"
 if [ ! -f "$RELAY_ENV" ]; then
@@ -142,7 +142,7 @@ SITE_CONF="$SELFHOST_STATE_DIR/nginx/nyx.conf"
 if [ ! -f "$SITE_CONF" ]; then
   bad "site config tidak ada: $SITE_CONF (jalankan scripts/sync-selfhost.sh --apply)"
 else
-  # Baris ini yang mencegah klien memilih tag/bucket lewat header sendiri.
+  # This line is what stops a client from picking its own tag/bucket through a header.
   cf_lines=$(grep -c 'proxy_set_header CF-Connecting-IP \$remote_addr;' "$SITE_CONF" 2>/dev/null || true)
   if [ "${cf_lines:-0}" -ge 4 ]; then
     ok "nginx menimpa CF-Connecting-IP dengan \$remote_addr ($cf_lines blok)"

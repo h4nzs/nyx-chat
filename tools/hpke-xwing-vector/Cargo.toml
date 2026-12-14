@@ -5,8 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
-# Implementasi independen dari @hpke/core + @hpke/hybridkem-x-wing yang dipakai
-# NYX. Pin ini yang membuat vektor berarti: kesalahan bersama di satu pustaka
-# tidak bisa lolos hanya karena round-trip dengan dirinya sendiri.
+# Independent of the @hpke/core + @hpke/hybridkem-x-wing that NYX uses. This pin
+# is what makes the vectors mean something: a shared mistake in one library
+# must not pass a round-trip with itself.
 hpke = { version = "0.15.2", features = ["mlkem", "x25519", "aes", "hkdfsha2"] }
 rand_core = "0.10"

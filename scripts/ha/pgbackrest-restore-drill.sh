@@ -2,16 +2,16 @@
 # Copyright (c) 2026 [han]. All rights reserved.
 # This file is part of NYX, licensed under the AGPL-3.0.
 #
-# [B2 / docs/44 §44.3.7] Drill restore dari repository pgBackRest S3.
+# Restore drill from a pgBackRest S3 repository.
 #
-# Berbeda dari `postgres-pitr-drill.sh` (arsip WAL lokal), drill ini:
-#   1. menyalakan PostgreSQL + gateway S3 (LocalStack, TLS proxy);
-#   2. `stanza-create`, full backup, lalu menulis dua baris dengan WAL archive;
-#   3. menghapus PGDATA dan restore `--type=time` DARI REPOSITORY;
-#   4. membuktikan baris sebelum target kembali, baris sesudah target hilang.
+# Unlike `postgres-pitr-drill.sh` (local WAL archive), this drill:
+#   1. starts PostgreSQL plus an S3 gateway (LocalStack, TLS proxy);
+#   2. runs `stanza-create`, a full backup, then writes two rows with WAL archiving;
+#   3. deletes PGDATA and restores `--type=time` FROM THE REPOSITORY;
+#   4. proves the row before the target returns and the row after it is gone.
 #
-# Stack sekali pakai (`nyx-pgbackrest-drill`), port 18010, volume dihapus saat
-# keluar. Jangan arahkan ke R2/S3 produksi.
+# A throwaway stack (`nyx-pgbackrest-drill`) on port 18010, volumes deleted on exit.
+# Never point it at production R2 or S3.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,9 +45,9 @@ wait_sql() {
   local started now
   started=$(date +%s)
   while true; do
-    # Saat initdb, entrypoint resmi menyalakan server sementara lalu
-    # mematikannya lagi. Dua sukses berjarak 2 detik memastikan yang menjawab
-    # adalah server final, bukan server sementara itu.
+    # During initdb the official entrypoint starts a temporary server and stops it
+    # again. Two successes 2 seconds apart prove the final server answers, not that
+    # temporary one.
     if psql_pg 'select 1' >/dev/null 2>&1; then
       sleep 2
       if psql_pg 'select 1' >/dev/null 2>&1; then return 0; fi
@@ -73,7 +73,7 @@ psql_pg "insert into drill_restore values (1, 'before-target') on conflict (id) 
 psql_pg "select pg_switch_wal();" >/dev/null
 sleep 3
 
-# Target tepat di antara dua commit. Format +00:00 diterima PostgreSQL.
+# The target sits exactly between two commits. PostgreSQL accepts the +00:00 format.
 TARGET="$(date -u '+%Y-%m-%d %H:%M:%S+00')"
 log "recovery target: $TARGET"
 

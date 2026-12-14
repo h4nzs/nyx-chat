@@ -3,30 +3,24 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/35 Fase 1.5] `pq_box_seal` **v2** — sealed box murni X-Wing.
+ * `pq_box_seal` v2: an X-Wing-only sealed box, `[magic 4][X-Wing ct 1120]
+ * [nonce 24][ct]`. v1 also carried a classical X25519 ephemeral key; v2 drops
+ * it, so the secret is one X-Wing encapsulation to the receiver PQ key.
  *
- * v1 (beku) membungkus envelope sebagai:
- *   `[ephemeral X25519 pub 32][X-Wing ct 1120][nonce 24][ct]`
- * sehingga setiap penyegelan ikut memuat DH X25519 (classical-only). v2 membuang
- * kunci klasik sepenuhnya: rahasia = X-Wing encapsulation ke kunci PQ penerima.
- *
- * Envelope v2 diberi magic 4 byte agar penerima bisa membedakannya dari v1
- * tanpa menebak panjang (v1 diawali 32 byte kunci publik ephemeral yang bisa
- * bernilai apa pun):
- *   `[magic 4][X-Wing ct 1120][nonce 24][ct]`
- *
- * Peluang kunci ephemeral v1 kebetulan berawalan magic adalah 2^-32; jalur
- * deteksi tetap memverifikasi sisa struktur (panjang minimum) sebelum memilih v2.
+ * The 4-byte magic lets a receiver tell v2 from v1 without guessing a length,
+ * because v1 starts with an ephemeral public key of any value. A v1 key that
+ * happens to start with the magic has a 2^-32 chance, and the detection path
+ * still checks the minimum length before it picks v2.
  */
 
 import { XWING_CIPHERTEXT_BYTES } from './cryptoSuite.js';
 
-/** Magic envelope v2: ASCII "NYS2". */
+/** v2 magic: ASCII "NYS2". */
 export const PQ_SEAL_V2_MAGIC = 0x4e595332;
 export const PQ_SEAL_V2_HEADER_BYTES = 4;
 export const PQ_SEAL_V2_CT_BYTES = XWING_CIPHERTEXT_BYTES;
 export const PQ_SEAL_V2_NONCE_BYTES = 24;
-/** Tag Poly1305 dari XChaCha20-Poly1305 IETF. */
+/** Poly1305 tag of IETF XChaCha20-Poly1305. */
 export const PQ_SEAL_V2_TAG_BYTES = 16;
 export const PQ_SEAL_V2_MIN_BYTES =
   PQ_SEAL_V2_HEADER_BYTES + PQ_SEAL_V2_CT_BYTES + PQ_SEAL_V2_NONCE_BYTES + PQ_SEAL_V2_TAG_BYTES;
@@ -43,7 +37,7 @@ function assertLength(name: string, value: Uint8Array, expected: number): void {
   }
 }
 
-/** Serialisasi envelope v2: `[magic][ct][nonce][sealed]`. */
+/** v2 envelope: `[magic][ct][nonce][sealed]`. */
 export function serializePqSealV2(parts: PqSealV2Parts): Uint8Array {
   assertLength('ciphertext', parts.ciphertext, PQ_SEAL_V2_CT_BYTES);
   assertLength('nonce', parts.nonce, PQ_SEAL_V2_NONCE_BYTES);
@@ -63,9 +57,8 @@ export function serializePqSealV2(parts: PqSealV2Parts): Uint8Array {
 }
 
 /**
- * Apakah buffer tampak seperti envelope v2 (magic + panjang minimum)?
- * Fungsi ini hanya menyaring; kegagalan parse sebenarnya tetap dilempar oleh
- * `deserializePqSealV2`.
+ * Does the buffer look like a v2 envelope (magic plus minimum length)? This only
+ * filters; a real parse failure still comes from `deserializePqSealV2`.
  */
 export function isPqSealV2(buffer: Uint8Array): boolean {
   if (buffer.length < PQ_SEAL_V2_MIN_BYTES) return false;
@@ -73,7 +66,7 @@ export function isPqSealV2(buffer: Uint8Array): boolean {
   return view.getUint32(0, false) === PQ_SEAL_V2_MAGIC;
 }
 
-/** Parse envelope v2; melempar bila magic/panjang tidak sah. */
+/** Parse a v2 envelope; throws on a bad magic or length. */
 export function deserializePqSealV2(buffer: Uint8Array): PqSealV2Parts {
   if (buffer.length < PQ_SEAL_V2_MIN_BYTES) {
     throw new Error('pq_seal v2: envelope terlalu pendek');

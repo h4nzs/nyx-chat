@@ -1,39 +1,39 @@
 #!/usr/bin/env bash
-# [R1 2026-10-15] Bangun artefak WASM yang DI-COMMIT di **root kanonik**, supaya
-# hash-nya reprodusibel dan bisa diverifikasi CI.
+# Build the COMMITTED WASM artifacts in a canonical root so their hash is
+# reproducible and CI can verify it.
 #
-# Kenapa butuh root kanonik (bukan cuma `--remap-path-prefix`)?
-# ---------------------------------------------------------------
-# Percobaan yang melahirkan skrip ini (didokumentasikan agar tidak diulang):
+# Why a canonical root and not just `--remap-path-prefix`?
+# -------------------------------------------------------
+# The attempts behind this script, recorded so nobody repeats them:
 #
-#   1. `build.sh` apa adanya → hash BERBEDA antar direktori (62a72c14… vs
-#      69c8d9f2…): rustc menyematkan path absolut sumber.
-#   2. Setelah semua path di-remap ke prefix tetap (`/nyx`, `/nyx-vendor/*`,
-#      `/cargo`, `/rustup`) → masih BERBEDA (51fa0767… vs c1f2c58f…) meski isi
-#      file sama secara semantik. Perbandingan per-seksi menunjukkannya: section
-#      `type`/`table`/`memory`/`global`/`data`/`producers` identik, tapi
-#      `func`/`code`/`elem`/`name` berbeda.
-#   3. Sebabnya: cargo menurunkan *unit hash* dari **package id**, dan package id
-#      sebuah path dependency memuat path absolutnya
-#      (`spqr 1.6.0 (path+file:///…/vendor/signal/spqr)`). Unit hash itu jadi
-#      disambiguator simbol Rust (`…17h<16 hex>`) → mengubah nama termangled →
-#      mengubah urutan simbol saat link → mengubah isi `func`/`code`/`elem`.
+#   1. `build.sh` as is -> a DIFFERENT hash per directory (62a72c14 vs 69c8d9f2):
+#      rustc embeds the absolute source path.
+#   2. With every path remapped to a fixed prefix (`/nyx`, `/nyx-vendor/*`,
+#      `/cargo`, `/rustup`) -> still DIFFERENT (51fa0767 vs c1f2c58f) although the
+#      files are semantically equal. A per-section compare shows it: the
+#      `type`/`table`/`memory`/`global`/`data`/`producers` sections match, while
+#      `func`/`code`/`elem`/`name` do not.
+#   3. Cause: cargo derives the unit hash from the package id, and the package id of a
+#      path dependency holds its absolute path (`spqr 1.6.0 (path+file:///.../vendor
+#      /signal/spqr)`). That unit hash becomes the Rust symbol disambiguator
+#      (`...17h<16 hex>`), which changes the mangled names, which changes symbol order
+#      at link time, which changes `func`/`code`/`elem`.
 #
-# Kesimpulan: byte-identik hanya bisa dicapai bila **path build identik**, jadi
-# skrip ini menyalin sumber yang dibutuhkan ke satu root tetap lalu membangun di
-# sana. Remap path di `build.sh` tetap dipakai — tanpa itu, path root kanonik
-# bocor ke dalam artefak (pesan panic) dan hash jadi bergantung pada nilainya.
+# Conclusion: byte-identical output needs an IDENTICAL build path, so this script
+# copies the needed sources into one fixed root and builds there. The path remap in
+# `build.sh` stays: without it the canonical root path leaks into the artifact (panic
+# messages) and the hash depends on its value.
 #
-# Pemakaian:
-#   bash scripts/wasm-repro-build.sh --verify    # default; gagal bila hash beda
-#   bash scripts/wasm-repro-build.sh --update    # perbarui dist/*.wasm + manifest
+# Usage:
+#   bash scripts/wasm-repro-build.sh --verify    # default; fails on a hash mismatch
+#   bash scripts/wasm-repro-build.sh --update    # refresh dist/*.wasm and the manifest
 #
-# Override root (untuk debugging; manifest ikut mencatat nilainya):
-#   NYX_WASM_REPRO_ROOT=/tmp/lain bash scripts/wasm-repro-build.sh --verify
+# Root override, for debugging; the manifest records the value:
+#   NYX_WASM_REPRO_ROOT=/tmp/other bash scripts/wasm-repro-build.sh --verify
 #
-# Prasyarat: rustup + toolchain pin tiap paket (`rust-toolchain.toml`), protoc,
-# target wasm32-unknown-unknown. Butuh jaringan hanya untuk cache crates.io yang
-# belum ada (Cargo.lock di-commit dan dipakai dengan `--locked`).
+# Needs rustup with each package toolchain pin (`rust-toolchain.toml`), protoc, and the
+# wasm32-unknown-unknown target. Network is only needed for missing crates.io cache
+# entries (Cargo.lock is committed and used with `--locked`).
 set -euo pipefail
 
 SRC_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -53,8 +53,8 @@ sha256_of() {
   else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
 
-# Salin hanya yang dibutuhkan builder — TANPA `target/` (bisa ratusan MB) dan
-# tanpa `Cargo.toml`/`dist` hasil build sebelumnya.
+# Copy only what the builder needs: no `target/` (hundreds of MB) and no
+# `Cargo.toml` or dist from an earlier build.
 stage_tree() {
   rm -rf "$CANONICAL_ROOT"
   mkdir -p "$CANONICAL_ROOT/packages" "$CANONICAL_ROOT/vendor/signal"
@@ -63,8 +63,8 @@ stage_tree() {
     tar --exclude=./target --exclude=./Cargo.toml --exclude=./dist \
       -cf - -C "$SRC_ROOT/packages/$pkg" . | tar -xf - -C "$CANONICAL_ROOT/packages/$pkg"
   done
-  # Fork KT v2 adalah crate lokal (bukan vendor Signal); Cargo.toml-nya asli,
-  # hanya target/ yang dibuang.
+  # The KT v2 fork is a local crate, not vendored Signal code, so its Cargo.toml is
+  # kept; only target/ goes.
   mkdir -p "$CANONICAL_ROOT/packages/keytrans-v2"
   tar --exclude=./target -cf - -C "$SRC_ROOT/packages/keytrans-v2" . \
     | tar -xf - -C "$CANONICAL_ROOT/packages/keytrans-v2"
@@ -126,7 +126,7 @@ if [[ "$MODE" == "update" ]]; then
   exit 0
 fi
 
-# --- --verify ---------------------------------------------------------------
+# --verify
 if [[ ! -f "$MANIFEST" ]]; then
   echo "GUARD GAGAL: $MANIFEST_REL tidak ada — jalankan: bash scripts/wasm-repro-build.sh --update" >&2
   exit 1

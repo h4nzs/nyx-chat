@@ -1,34 +1,32 @@
 #!/usr/bin/env bash
-# =============================================================================
-# NYX — E2E Playwright terhadap stack simulasi penuh (bukan webServer dev).
+# NYX Playwright E2E against the full simulation stack, not the dev webServer.
 #
-#   bash scripts/sim/e2e.sh                      # seluruh suite, project chrome
-#   bash scripts/sim/e2e.sh e2e/auth.spec.ts     # satu spec
+#   bash scripts/sim/e2e.sh                      # whole suite, chrome project
+#   bash scripts/sim/e2e.sh e2e/auth.spec.ts     # one spec
 #
-# Perbedaan yang disengaja dari suite dev:
-#   - web adalah Vite dev server di belakang nginx (:8080), API lewat proxy
-#   - WSS fallback lewat proses `relay` terpisah (nginx /socket.io → relay:4001)
-#   - WebTransport/QUIC aktif (sidecar Rust) dan cert di-pin saat build
-#   - OHTTP aktif (relay proses terpisah), KT v2 + auditor hidup
-#   - PIR sidecar DAN klien PIR hidup. Override E2E memakai cron dirty 5 detik
-#     (default produksi 3 menit) supaya user yang baru didaftarkan masuk snapshot
-#     sebelum pencarian; helper menunggu tick itu, bukan mematikan PIR.
-# =============================================================================
+# Deliberate differences from the dev suite:
+#   - web is a Vite dev server behind nginx (:8080) and the API goes through a proxy
+#   - WSS fallback runs in a separate `relay` process (nginx /socket.io -> relay:4001)
+#   - WebTransport/QUIC is on (Rust sidecar) with the certificate pinned at build
+#   - OHTTP is on (separate relay process), KT v2 and its auditor run
+#   - the PIR sidecars AND the PIR client run. The E2E override uses a 5-second dirty
+#     cron (production default 3 minutes) so a new account enters the snapshot before
+#     a search; the helper waits for that tick instead of disabling PIR.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-# PIR klien hidup (lihat header). Di-export SEBELUM up.sh agar VITE_PIR_*
-# dibaca saat container web dibuat.
+# The PIR client is on (see header). Exported BEFORE up.sh so VITE_PIR_* is read
+# when the web container is created.
 export SIM_PIR_CLIENT=1
 export NYX_E2E_PIR=1
 export SIM_E2E_PORTS=1
-# Suite E2E mengimpor `/src/...`; mode prod (bundle) tidak memilikinya.
+# The E2E suite imports `/src/...`, which the prod bundle does not have.
 export SIM_WEB_MODE=dev
 
-# up.sh memakai override port loopback (SIM_E2E_PORTS) supaya Postgres/Redis
-# sudah terbuka sejak container pertama kali dibuat.
+# up.sh uses the loopback port override (SIM_E2E_PORTS) so Postgres and Redis are
+# already published when the containers are first created.
 bash "$ROOT/scripts/sim/up.sh"
 
 for port in 55432 56379; do
@@ -49,19 +47,19 @@ export DATABASE_URL="$NYX_E2E_DATABASE_URL"
 export REDIS_URL="redis://127.0.0.1:56379"
 export NYX_STACK_BASE_URL="http://localhost:8080"
 
-# `reset-test-env.ts` (globalSetup Playwright) mengimpor `PrismaClient` dari
-# `@prisma/client`, dan `pnpm install` tidak menjalankannya. Pada clone/runner
-# baru modul itu belum punya export `PrismaClient` → global setup gagal sebelum
-# satu tes pun jalan. Job `e2e-stack` di CI tidak punya langkah Prisma terpisah,
-# jadi skrip ini yang menjaminnya (juga untuk clone lokal yang baru).
+# `reset-test-env.ts` (Playwright globalSetup) imports `PrismaClient` from
+# `@prisma/client`, and `pnpm install` does not generate it. On a fresh clone or
+# runner the module has no `PrismaClient` export, so global setup fails before any
+# test runs. The CI `e2e-stack` job has no separate Prisma step, so this script
+# guarantees it, for fresh local clones too.
 (cd "$ROOT/server" && pnpm exec prisma generate)
 
 cd "$ROOT/web"
 pnpm exec playwright test --config playwright.stack.config.ts --project=chrome "$@"
 
-# Gate hanya untuk suite penuh. Saat operator menjalankan satu spec untuk
-# debugging, `minTotal`/`mustPass` memang tidak terkumpul — menjalankan gate di
-# sana selalu merah dan menyembunyikan hasil spec yang sebenarnya.
+# The gate only applies to the full suite. When an operator runs one spec to debug,
+# `minTotal`/`mustPass` cannot be collected, so the gate would always be red and hide
+# the real spec result.
 if [[ "$#" -eq 0 ]]; then
   node e2e/verify-required-tests.mjs --project chrome
 fi

@@ -1,17 +1,17 @@
-# NYX — inventaris host mesh WireGuard (docs/10 §10.1.1, docs/43 §43.6.4)
+# NYX WireGuard mesh host inventory
 #
-# Kolom (TAB, satu baris per host):
-#   host         nama peran; dipakai sebagai nama direktori keluaran
-#   wg_addr      /32 di mesh 10.44.0.0/24
-#   public_ip    IP publik host, atau `-` bila host di belakang NAT
-#                (host NAT hanya bisa *mendial*, tidak bisa didial)
-#   wg_port      ListenPort WireGuard (51820/udp; satu port untuk semua host)
-#   public_tcp   port TCP yang boleh dari internet, `-` bila tidak ada
-#   public_udp   port UDP yang boleh dari internet, `-` bila tidak ada
-#   keterangan   bebas, ikut ditulis sebagai komentar di config
+# Columns (TAB, one line per host):
+#   host        role name, also used as the output directory name
+#   wg_addr     /32 inside the 10.44.0.0/24 mesh
+#   public_ip   public IP, or `-` when the host is behind NAT
+#               (a NAT host can only dial, never be dialled)
+#   wg_port     WireGuard ListenPort (51820/udp, one port for all hosts)
+#   public_tcp  TCP ports reachable from the internet, `-` for none
+#   public_udp  UDP ports reachable from the internet, `-` for none
+#   note        free text, copied into the generated config as a comment
 #
-# Alamat di bawah adalah TEST-NET-3 (RFC 5737) — ganti dengan IP publik nyata
-# sebelum dipasang. Jangan pernah menaruh kunci privat di berkas ini.
+# The addresses below are TEST-NET-3 (RFC 5737); replace them with real public IPs
+# before installing. Never put a private key in this file.
 core		10.44.0.1	203.0.113.10	51820	22,443			-				nginx + web + API + gateway WSS + Postgres + Redis
 core-b		10.44.0.6	203.0.113.15	51820	22,443			-				API/nginx/relay WSS + Redis replika + standby PostgreSQL (B2)
 edge		10.44.0.2	203.0.113.11	51820	22,443,3478,5349	33333,3478,49152-65535	sidecar WebTransport + coturn + relay OHTTP

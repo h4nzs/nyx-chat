@@ -1,6 +1,6 @@
-# Patroni — host `core` (10.44.0.1), tier 5-host + core-b B2 (docs/44 §44.3).
-# Salin ke /etc/patroni/patroni.yml, ganti placeholder `__...__` dari secret
-# manager, lalu `systemctl enable --now nyx-patroni`. Jangan commit nilai asli.
+# Patroni on host `core` (10.44.0.1), 5-host tier plus core-b.
+# Copy to /etc/patroni/patroni.yml, fill the `__...__` placeholders from the secret
+# manager, then enable the unit. Never commit real values.
 scope: nyx-postgres
 namespace: /nyx/
 name: core
@@ -21,9 +21,9 @@ bootstrap:
     loop_wait: 10
     retry_timeout: 10
     maximum_lag_on_failover: 1048576
-    # RPO 0: transaksi commit menunggu standby menerapkan WAL. Ukur p95 commit
-    # sebelum menaikkan beban; kalau terlalu mahal, turunkan ke `on` dan catat
-    # jendela kehilangan yang diterima — jangan kembali ke async diam-diam.
+    # RPO 0: a commit waits for the standby to apply WAL. Measure p95 commit latency
+    # before raising load; if it costs too much, switch to `on` and record the accepted
+    # data-loss window. Never fall back to async silently.
     synchronous_mode: true
     synchronous_mode_strict: true
     synchronous_node_count: 1
@@ -38,10 +38,10 @@ bootstrap:
         hot_standby: on
         synchronous_commit: remote_apply
         max_connections: 200
-        # Host-sized (4 core / 8 GB). Jangan salin angka VPS 1 GB lama.
+        # Sized for 4 core / 8 GB. Do not copy the old 1 GB VPS numbers.
         shared_buffers: 2GB
         effective_cache_size: 6GB
-        # PITR: WAL diarsipkan ke repository pgBackRest (off-host/R2).
+        # PITR: WAL is archived to the pgBackRest repository (off-host or R2).
         archive_mode: on
         archive_command: 'pgbackrest --stanza=nyx archive-push %p'
         restore_command: 'pgbackrest --stanza=nyx archive-get %f "%p"'
@@ -54,8 +54,8 @@ bootstrap:
     - host replication replicator 10.44.0.0/24 scram-sha-256
     - host all all 10.44.0.0/24 scram-sha-256
   users:
-    # Hanya untuk bootstrap cluster baru. Ganti lewat secret manager sebelum
-    # `systemctl start`; setelah cluster hidup, ubah dengan ALTER ROLE.
+    # Bootstrap of a new cluster only. Replace through the secret manager before the
+    # first start; afterwards use ALTER ROLE.
     nyx:
       password: '__NYX_DB_PASSWORD__'
       options:
@@ -76,9 +76,8 @@ postgresql:
   parameters:
     unix_socket_directories: /var/run/postgresql
 
-# Fencing: promotor tidak boleh jalan di host yang masih bisa menulis. Pakai
-# watchdog nyata (mis. `watchdog: {mode: required, device: /dev/watchdog}`)
-# bila tersedia. Tanpa itu, partisi jaringan adalah skenario berbahaya.
+# Fencing: the promoter must not run on a host that can still write. Use a real
+# watchdog where available. Without one, a network partition is the dangerous case.
 watchdog:
   mode: off
 

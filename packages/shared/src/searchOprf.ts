@@ -3,14 +3,13 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/35 Fase 4a] OPRF untuk blind index pencarian.
+ * OPRF for the search blind index. The client needs
+ * `SHA-256(domain || OPRF(k, identifier))` and the server must learn neither the
+ * identifier nor the final index. Uses RFC 9497 `ristretto255-SHA512` from
+ * `@noble/curves`; never write your own group or OPRF.
  *
- * Klien membutuhkan `SHA-256(domain || OPRF(k, indentifier))` — server tidak
- * boleh belajar identifier maupun index akhir. Konstruksi memakai RFC 9497
- * `ristretto255-SHA512` dari `@noble/curves`; jangan menulis grup/oprf sendiri.
- *
- * Input identifier adalah 32 byte Argon2id(username) yang sudah dihitung klien.
- * Domain input mencegah output OPRF ini dipakai ulang untuk protokol lain.
+ * The identifier is the 32-byte Argon2id(username) the client already computed.
+ * The input domain keeps this output from being reused in another protocol.
  */
 
 import { ristretto255_oprf } from '@noble/curves/ed25519.js';
@@ -30,11 +29,11 @@ export type SearchOprfServerKeys = {
 };
 
 export type SearchOprfBlind = {
-  /** Input yang sudah didomainkan; simpan di klien, jangan kirim ke server. */
+  /** Domain-tagged input; keep it on the client, never send it. */
   input: Uint8Array;
-  /** Blind scalar rahasia klien. */
+  /** Client blind scalar, secret. */
   blind: Uint8Array;
-  /** Elemen ter-blind yang dikirim ke server. */
+  /** Blinded element, sent to the server. */
   blinded: Uint8Array;
 };
 
@@ -51,7 +50,7 @@ function concatBytes(prefix: Uint8Array, value: Uint8Array): Uint8Array {
   return result;
 }
 
-/** Kunci server deterministik dari seed 32 byte (jangan simpan seed di DB). */
+/** Server key derived from a 32-byte seed (never store the seed in the DB). */
 export function deriveSearchOprfServerKeys(seed: Uint8Array): SearchOprfServerKeys {
   assertBytes(seed, 32, 'seed OPRF');
   const keys = ristretto255_oprf.oprf.deriveKeyPair(seed, OPRF_KEY_INFO);
@@ -61,7 +60,7 @@ export function deriveSearchOprfServerKeys(seed: Uint8Array): SearchOprfServerKe
   };
 }
 
-/** Langkah klien 1: blind Argon2id(username) 32 byte. */
+/** Client step 1: blind the 32-byte Argon2id(username). */
 export function blindSearchIdentifier(identifier: Uint8Array): SearchOprfBlind {
   assertBytes(identifier, IDENTIFIER_BYTES, 'identifier');
   const input = concatBytes(OPRF_INPUT_DOMAIN, identifier);
@@ -73,7 +72,7 @@ export function blindSearchIdentifier(identifier: Uint8Array): SearchOprfBlind {
   };
 }
 
-/** Langkah server: evaluasi elemen ter-blind dengan kunci OPRF. */
+/** Server step: evaluate the blinded element with the OPRF key. */
 export function evaluateSearchOprfBlinded(
   secretKey: Uint8Array,
   blinded: Uint8Array,
@@ -83,7 +82,7 @@ export function evaluateSearchOprfBlinded(
   return new Uint8Array(ristretto255_oprf.oprf.blindEvaluate(secretKey, blinded));
 }
 
-/** Langkah klien 2: unblind lalu turunkan blind index 64-hex. */
+/** Client step 2: unblind and derive the 64-hex blind index. */
 export function finalizeSearchOprfIndex(
   input: Uint8Array,
   blind: Uint8Array,

@@ -3,22 +3,23 @@
 # This file is part of NYX, licensed under the AGPL-3.0.
 # For commercial licensing, contact [admin@nyx-app.my.id].
 #
-# [docs/30 §30.15 WS-G(3)] Jalankan load test relay k6 secara utuh tapi aman:
+# Run the k6 relay load test in full, but safely:
 #
-#   1. pastikan API hidup (kalau tidak, keluar dengan pesan jelas — bukan hasil
-#      "p95 cepat" dari endpoint yang tidak ada);
-#   2. siapkan akun + percakapan + conversation token uji (idempoten);
-#   3. SMOKE dulu (5 VU): membuktikan token + proof HMAC benar-benar terbawa.
-#      Tanpa langkah ini, kegagalan autentikasi tampak seperti beban ringan
-#      (401/403 dijawab cepat tanpa menyentuh DB);
-#   4. profil penuh (default 500 VU, ~20 pesan/s agregat saat fase hold).
+#   1. check the API is up, or exit with a clear message instead of reporting a
+#      fast p95 from an endpoint that does not exist;
+#   2. provision an idempotent test account, conversation and conversation token;
+#   3. run a SMOKE first (5 VU) to prove the token and HMAC proof really travel.
+#      Without it, an auth failure looks like light load (401/403 answer fast
+#      without touching the DB);
+#   4. run the full profile (default 500 VU, about 20 messages/s aggregate in the
+#      hold phase).
 #
-# Beban ini MENULIS pesan ke DB lokal dan butuh Postgres + Redis hidup.
-# JANGAN arahkan ke produksi. Jalankan untuk rilis/malam, bukan tiap PR.
+# This load WRITES messages to the local DB and needs Postgres and Redis up. Never
+# point it at production. Run it per release or nightly, not per PR.
 #
-# Pemakaian:
+# Usage:
 #   BASE_URL=http://127.0.0.1:4000 scripts/load/run-relay-load.sh
-#   NYX_MAX_VUS=100 scripts/load/run-relay-load.sh       # mesin kecil
+#   NYX_MAX_VUS=100 scripts/load/run-relay-load.sh       # small machine
 #   NYX_ITER_SLEEP_SECONDS=25 scripts/load/run-relay-load.sh
 
 set -euo pipefail
@@ -38,7 +39,7 @@ ok "API menjawab"
 
 echo
 echo "── 2/4 siapkan akun + device + percakapan uji ──"
-# `--exports` mencetak baris `export …` (tanpa PII runtime selain hash username).
+# `--exports` prints `export ...` lines, with no runtime PII other than the username hash.
 eval "$(cd "$ROOT" && pnpm --filter nyx-server exec tsx scripts/load-test-user.ts --exports 2>/dev/null | grep '^export')"
 [[ -n "${NYX_CONVERSATION_ID:-}" && -n "${NYX_CONVERSATION_TOKENS:-}" ]] || fail "penyiapan akun gagal (env tidak lengkap)."
 ok "akun siap (conversation=$NYX_CONVERSATION_ID)"

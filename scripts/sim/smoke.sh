@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
-# =============================================================================
-# NYX — smoke stack simulasi: buktikan setiap layanan benar-benar hidup dan
-# batas jaringan berlaku. Bukan pengganti E2E; ini pemeriksaan cepat setelah
+# NYX simulation stack smoke test: prove every service is really alive and the
+# network boundaries hold. Not a replacement for E2E; a quick check after
 # `scripts/sim/up.sh`.
 #
 #   bash scripts/sim/smoke.sh
-# =============================================================================
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 COMPOSE=(docker compose -f "$ROOT/docker-compose.yml")
-# Sama seperti up.sh: `${SIM_*}` hanya benar bila dibaca dari `.sim/env`.
+# As in up.sh: `${SIM_*}` is only correct when read from `.sim/env`.
 if [[ -f "$ROOT/.sim/env" ]]; then
   COMPOSE+=(--env-file "$ROOT/.sim/env")
 fi
@@ -26,9 +24,9 @@ bad() { printf '  ❌ %s\n' "$1"; fail=$((fail + 1)); }
 
 echo "— Entry point (nginx → API) —"
 if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
-  # Split-origin: aplikasi dan API di origin berbeda (app.localhost:8080 vs
-  # api.localhost:8081). Header Host dipakai supaya tidak bergantung pada
-  # resolusi `*.localhost` di host (curl tidak selalu memetakannya).
+  # Split-origin: the app and the API sit on different origins (app.localhost:8080
+  # vs api.localhost:8081). The Host header is set so this does not depend on the
+  # host resolving `*.localhost`, which curl does not always map.
   if curl -fsS -H 'Host: app.localhost' http://127.0.0.1:8080/ >/dev/null; then
     ok "app.localhost:8080 /";
   else
@@ -81,15 +79,15 @@ if "${COMPOSE[@]}" ps --status running --services | grep -qx relay; then
 else
   bad "relay tidak berjalan"
 fi
-# Relay hanya boleh melayani socket.io; path lain 404 (bukan API Express).
+# The relay serves socket.io only; every other path is 404, never an Express API.
 if "${COMPOSE[@]}" exec -T relay node -e \
   "fetch('http://127.0.0.1:4001/').then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
   ok "relay menolak non-/socket.io dengan 404"
 else
   bad "relay tidak menjawab 404 di /"
 fi
-# Handshake polling lewat ingress publik membuktikan nginx mengarah ke relay,
-# bukan ke API yang sudah melepas gateway.
+# A polling handshake through the public ingress proves nginx points at the relay,
+# not at an API that already dropped the gateway.
 if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
   handshake="$(curl -fsS -H 'Host: api.localhost' 'http://127.0.0.1:8081/socket.io/?EIO=4&transport=polling' || true)"
 else
@@ -100,8 +98,8 @@ if [[ "$handshake" == 0* ]]; then
 else
   bad "socket.io handshake tidak mencapai relay (respons: ${handshake:0:40}…)"
 fi
-# Cutover hanya sah bila API benar-benar melepas path itu; kalau tidak, dua
-# proses bisa sama-sama melayani gateway dan smoke tetap hijau secara palsu.
+# The cutover is only valid when the API really dropped that path; otherwise two
+# processes serve the gateway and the smoke test stays green for the wrong reason.
 if "${COMPOSE[@]}" exec -T server node -e \
   "fetch('http://127.0.0.1:4000/socket.io/?EIO=4&transport=polling').then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
   ok "API tidak lagi melayani /socket.io (404)"
@@ -186,8 +184,8 @@ else
 fi
 code="$(curl -s -o /dev/null -w '%{http_code}' -H "$ohttp_host" "$ohttp_base/api/ohttp/config")"
 [[ "$code" == "200" ]] && ok "/api/ohttp/config → 200" || bad "/api/ohttp/config → $code"
-# Dua relay PIR harus benar-benar ter-route, bukan 502 karena nginx menunjuk
-# upstream yang tidak ada. POST kosong boleh 4xx — yang penting bukan 502/504.
+# The two PIR relays must really be routed, not a 502 from a missing upstream. An
+# empty POST may answer 4xx; only 502/504 fail.
 for relay in relay-a relay-b; do
   code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$ohttp_host" \
     -H 'content-type: message/ohttp-req' --data-binary '' \
@@ -209,16 +207,16 @@ if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
 else
   code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/pir/a/manifest)"
 fi
-# Dua share harus memakai relay berbeda; kalau tidak, satu relay bisa melihat
-# q1 ⊕ q2 dan indeks pencarian terbuka (docs/42 §42.7).
+# The two shares must use different relays. Otherwise one relay sees q1 XOR q2 and
+# the search index is open.
 pir_relays="$("${COMPOSE[@]}" exec -T web printenv VITE_PIR_RELAYS 2>/dev/null || true)"
 if [[ "$pir_relays" == *relay-a* && "$pir_relays" == *relay-b* ]]; then
   ok "VITE_PIR_RELAYS memakai dua relay berbeda"
 else
   bad "VITE_PIR_RELAYS bukan dua relay: ${pir_relays:-<kosong>}"
 fi
-# 200 = ringkasan manifest; 401 = rute ter-mount dan gerbang sesi aktif (curl
-# tanpa sesi); 404 = sidecar hidup tetapi index belum dibangun (job 3 menit).
+# 200 = manifest summary; 401 = route mounted with an active-session gate (curl has
+# no session); 404 = sidecar alive but the index is not built yet (the 3-minute job).
 [[ "$code" == "200" || "$code" == "401" || "$code" == "404" ]] && ok "/api/pir/a/manifest → $code" || bad "/api/pir/a/manifest → $code"
 
 echo "— Key Transparency v2 —"
@@ -253,8 +251,8 @@ expect_host() {
 }
 for svc in postgres pgbouncer pgbouncer-exporter redis redis-ha sentinel-a relay server web edge; do expect_host "$svc" core; done
 for svc in postgres-b redis-b sentinel-b server-b; do expect_host "$svc" core-b; done
-# The third Sentinel sits outside the two database hosts on purpose: an odd
-# quorum must stay a majority when one database host dies (docs/44 §44.3.5).
+# The third Sentinel sits outside the two database hosts on purpose: an odd quorum
+# must stay a majority when one database host dies.
 expect_host sentinel-c kt
 for svc in ohttp-relay ohttp-relay-a sidecar coturn; do expect_host "$svc" edge; done
 expect_host ohttp-relay-b pir-b-ops
@@ -262,9 +260,9 @@ expect_host kt-query kt
 expect_host pir-a pir-a
 for svc in pir-b kt-auditor; do expect_host "$svc" pir-b-ops; done
 
-# Auditor hanya boleh menerima kunci auditor, bukan direktori log. Kalau mount
-# `ktdata` kembali muncul, auditor bisa membaca signing key/config log dan
-# "pihak ketiga independen" kembali menjadi klaim.
+# The auditor may receive its own key only, never the log directory. If the `ktdata`
+# mount comes back, the auditor can read the log signing key and config, and
+# "independent third party" is a claim again.
 if "${COMPOSE[@]}" exec -T kt-auditor test -e /kt/tree/tree.db >/dev/null 2>&1; then
   bad "kt-auditor bisa melihat /kt/tree (mount ktdata bocor)"
 else
@@ -276,8 +274,8 @@ else
   bad "kt-auditor tidak menemukan /kt-auditor-key/auditor.key"
 fi
 
-# Dua server PIR tidak boleh berbagi volume shard; produksi mengisi tiap sidecar
-# lewat POST /admin/rebuild, bukan filesystem bersama (docs/42).
+# The two PIR servers must not share a shard volume. Production fills each sidecar
+# through POST /admin/rebuild, never through a shared filesystem.
 if "${COMPOSE[@]}" exec -T pir-a test ! -e /shards/b >/dev/null 2>&1; then
   ok "pir-a tidak melihat shard B"
 else

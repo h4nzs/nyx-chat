@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Build ulang artefak produksi NYX self-host, dalam urutan yang benar.
+# Rebuild the self-host production artifacts, in the right order.
 #
 #   bash $SELFHOST_DIR/rebuild.sh                 # shared + web + server + marketing
-#   bash $SELFHOST_DIR/rebuild.sh --sidecar       # sekaligus cargo build --release sidecar
-#   bash $SELFHOST_DIR/rebuild.sh --pir           # sekaligus cargo build --release PIR sidecar
-#   bash $SELFHOST_DIR/rebuild.sh --restart       # sekaligus restart unit systemd (tanpa sudo)
+#   bash $SELFHOST_DIR/rebuild.sh --sidecar       # also cargo build --release sidecar
+#   bash $SELFHOST_DIR/rebuild.sh --pir           # also cargo build --release PIR sidecar
+#   bash $SELFHOST_DIR/rebuild.sh --restart       # also restart the systemd units (no sudo)
 #   bash $SELFHOST_DIR/rebuild.sh --sidecar --pir --restart
 #
-# `--restart` selalu me-restart `nyx-ohttp-relay` juga: entrypoint relay ada di
-# `server/dist/ohttp/relay.js`, jadi tanpa restart proses relay tetap memakai
-# kode lama setelah server berubah (docs/10 §10.18).
+# `--restart` always restarts `nyx-ohttp-relay` too: the relay entrypoint is
+# `server/dist/ohttp/relay.js`, so without a restart the relay keeps running the old
+# code after the server changes.
 #
-# Urutan WAJIB: @nyx/shared dulu — web & server mengonsumsi packages/shared/dist,
-# jadi build web/server sebelum shared = perubahan shared tak terlihat (AGENTS.md).
+# Order is MANDATORY: @nyx/shared first — web and server consume
+# packages/shared/dist, so building web/server before shared hides the change.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

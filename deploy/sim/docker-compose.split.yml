@@ -1,14 +1,13 @@
-# [deploy/sim] Override profil SPLIT-ORIGIN (`SIM_SPLIT_ORIGIN=1`).
+# Split-origin profile override (`SIM_SPLIT_ORIGIN=1`).
 #
-# `scripts/sim/up.sh` menambahkan file ini ke `docker compose -f …` dan
-# `scripts/sim/smoke.sh` memakainya saat variabel yang sama diset. Tanpa
-# variabel itu stack tetap same-origin seperti sebelumnya (dan E2E tetap
-# memakai localhost:8080).
+# `scripts/sim/up.sh` adds this file to `docker compose -f …` and
+# `scripts/sim/smoke.sh` uses it when the same variable is set. Without it the stack
+# stays same-origin (and E2E keeps using localhost:8080).
 #
-# Yang diuji profil ini (docs/10 §10.20): API absolut di origin lain, CORS,
-# cookie lintas subdomain, dan relay socket.io ke origin API. `COOKIE_DOMAIN`
-# sengaja `localhost` tanpa titik: `Domain=.localhost` ditolak browser, dan
-# kode `normalizeCookieDomain()` memang membiarkannya apa adanya.
+# What this profile covers (docs/10 §10.20): absolute API on another origin, CORS,
+# cross-subdomain cookies, and the socket.io relay to the API origin. `COOKIE_DOMAIN`
+# is `localhost` without a dot on purpose: browsers reject `Domain=.localhost`, and
+# `normalizeCookieDomain()` leaves it as-is.
 services:
   server:
     environment:
@@ -17,12 +16,13 @@ services:
       COOKIE_DOMAIN: localhost
   relay:
     environment:
-      # socket.io handshake berasal dari origin aplikasi, bukan origin API.
+      # The socket.io handshake comes from the app origin, not the API origin.
       CORS_ORIGIN: http://app.localhost:8080
   web:
     build:
-      # Mode prod membakar VITE_API_URL saat build; tanpa argumen ini bundle
-      # produksi tetap menembak same-origin walau `environment` di bawah diubah.
+      # Prod mode bakes VITE_API_URL at build time; without this argument the
+      # production bundle keeps hitting same-origin even when `environment` below
+      # changes.
       args:
         VITE_API_URL: http://api.localhost:8081/api
     environment:

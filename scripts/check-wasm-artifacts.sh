@@ -1,27 +1,25 @@
 #!/usr/bin/env bash
-# [docs/33 §33.10 · docs/34 · NOTICE] Guard artefak WASM yang WAJIB ter-commit.
+# Guard the WASM artifacts that MUST be committed.
 #
-# Kenapa ada: `web/src/workers/crypto.worker.ts` meng-import
-# `packages/spqr-wasm/dist/spqr.wasm?url`, verifier KT v2 memuat
-# `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm`. Kalau lupa di-commit, build web
-# gagal jauh di dalam Vite dengan "Could not resolve .../spqr.wasm?url". Script
-# ini gagal CEPAT dengan sebab + cara memperbaikinya.
+# Why it exists: `web/src/workers/crypto.worker.ts` imports
+# `packages/spqr-wasm/dist/spqr.wasm?url` and the KT v2 verifier loads
+# `packages/keytrans-wasm-v2/dist/keytrans-v2.wasm`. A forgotten commit makes the web
+# build fail deep inside Vite with "Could not resolve .../spqr.wasm?url". This script
+# fails FAST with the cause and the fix.
 #
-# [R1 2026-10-15] Cakupannya naik dari "ada, cukup besar, ter-track" menjadi
-# **verifikasi HASH terhadap `packages/wasm-artifacts.json`**. Ukuran saja tidak
-# membuktikan apa pun: biner apa pun yang cukup besar akan lolos, dan sebelum ini
-# tidak ada satu pun pemeriksaan yang mengaitkan biner yang dikirim ke browser
-# dengan sumber ter-vendor di repo. Yang membuktikan asal-usulnya adalah
-# `scripts/wasm-repro-build.sh --verify` (job CI `wasm`) — skrip INI adalah
-# jaring cepatnya, supaya drift terdeteksi sebelum build 5 menit dijalankan.
+# It verifies each artifact HASH against `packages/wasm-artifacts.json`. Size alone
+# proves nothing: any large enough binary passes, and no check tied the binary shipped
+# to the browser to the vendored source. Provenance is proven by
+# `scripts/wasm-repro-build.sh --verify` (CI job `wasm`); this script is the fast net,
+# so drift shows up before a 5-minute build starts.
 #
-# Pemakaian:
+# Usage:
 #   bash scripts/check-wasm-artifacts.sh
-#   NYX_WASM_ARTIFACTS="packages/x/dist/y.wasm:1000" bash scripts/check-wasm-artifacts.sh  # uji
+#   NYX_WASM_ARTIFACTS="packages/x/dist/y.wasm:1000" bash scripts/check-wasm-artifacts.sh  # test
 #
-# Format daftar: "path:ukuran_minimum_byte" (dipisah whitespace/baris baru).
-# Ambang minimum hanya untuk menangkap file kosong/stub/terpotong — ukuran asli
-# jauh di atasnya (spqr ≈ 507 KiB, keytrans-v2 ≈ 273 KiB).
+# List format: "path:minimum_bytes", split by whitespace or newlines. The minimum only
+# catches empty, stub or truncated files; the real sizes are far above it (spqr about
+# 507 KiB, keytrans-v2 about 273 KiB).
 
 set -euo pipefail
 
@@ -34,7 +32,7 @@ packages/keytrans-wasm-v2/dist/keytrans-v2.wasm:100000
 ARTIFACTS="${NYX_WASM_ARTIFACTS:-$DEFAULT_ARTIFACTS}"
 
 say_error() {
-  # Anotasi GitHub kalau jalan di Actions, pesan biasa kalau lokal.
+  # A GitHub annotation on Actions, a plain message locally.
   printf '::error file=%s::%s\n' "$1" "$2"
   printf 'GUARD GAGAL: %s\n' "$2" >&2
 }
@@ -47,9 +45,9 @@ hash_of() {
   else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
 
-# Hash yang diharapkan per path, dibaca dari packages/wasm-artifacts.json.
-# Tanpa manifest, pemeriksaan hash dilewati dengan peringatan (bukan gagal) supaya
-# skrip ini tetap bisa dipakai pada pengujian dengan NYX_WASM_ARTIFACTS.
+# Expected hash per path, read from packages/wasm-artifacts.json. Without the manifest
+# the hash check is skipped with a warning, not a failure, so a test run with
+# NYX_WASM_ARTIFACTS still works.
 declare -A MANIFEST_SHA=()
 MANIFEST_PATH="$(cd "$(dirname "$0")/.." && pwd)/packages/wasm-artifacts.json"
 if [[ -f "$MANIFEST_PATH" ]] && command -v node >/dev/null 2>&1; then
@@ -87,8 +85,8 @@ for entry in $ARTIFACTS; do
     continue
   fi
 
-  # Ter-track git = benar-benar ikut commit, bukan file lokal yang kebetulan ada
-  # (penyebab asli build CI pecah walau mesin dev hijau).
+  # Git-tracked means really committed, not a local file that happens to exist; that
+  # was the real cause of a broken CI build on a green dev machine.
   if git rev-parse --git-dir >/dev/null 2>&1; then
     if ! git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
       say_error "$path" "$path ada di disk tapi TIDAK ter-track git — commit artefaknya (lihat NOTICE + .gitignore pengecualian dist/)."
@@ -97,14 +95,14 @@ for entry in $ARTIFACTS; do
     fi
   fi
 
-  # [R1] Cocokkan dengan manifest: inilah yang mengikat biner ke sumber
-  # ter-vendor. Gagal di sini = "artefak dan sumbernya sudah tidak sinkron".
+  # Compare with the manifest: this ties the binary to the vendored source. A failure
+  # here means artifact and source drifted apart.
   if [[ -n "${MANIFEST_SHA[$path]:-}" ]]; then
     actual="$(hash_of "$path")"
     if [[ "$actual" != "${MANIFEST_SHA[$path]}" ]]; then
-      # Catatan: JANGAN memakai backtick di pesan ini — di dalam string berkutip
-      # ganda ia memicu command substitution, dan pesan ini justru menjalankan
-      # build WASM 5 menit sebelum mencetak apa pun (pernah terjadi, 2026-10-15).
+      # Never use a backtick in this message: inside a double-quoted string it starts
+      # command substitution and the message ends up running the 5-minute WASM build
+      # before printing anything.
       say_error "$path" "hash tidak cocok manifest ($actual != ${MANIFEST_SHA[$path]}). Jalankan 'bash scripts/wasm-repro-build.sh --update' lalu commit .wasm + manifest; kalau hash bergeser tanpa perubahan sumber, itu tanda build tidak lagi reprodusibel — perbaiki penyebabnya, jangan cukup perbarui manifest."
       failed=1
       continue

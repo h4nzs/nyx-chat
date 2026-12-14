@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# =============================================================================
-# NYX — nyalakan stack simulasi lengkap (Postgres, Redis, API, relay WSS,
-# WebTransport, OHTTP relay, dual PIR, KT v2 + auditor, web/nginx, coturn).
+# NYX full simulation stack (Postgres, Redis, API, WSS relay, WebTransport,
+# OHTTP relay, dual PIR, KT v2 with auditor, web/nginx, coturn).
 #
 #   bash scripts/sim/up.sh
 #
-# Pertama kali butuh build image (Rust/Go/Node) — beberapa menit. Setelah itu
-# hasil build di-cache. `.sim/` menyimpan rahasia yang dibuat sekali dan tidak
-# pernah masuk repo.
-# =============================================================================
+# The first run builds images (Rust, Go, Node) and takes minutes; later runs reuse
+# the build cache. `.sim/` holds secrets generated once and never committed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -20,21 +17,21 @@ mkdir -p "$SIM_DIR"
 chmod 700 "$SIM_DIR"
 
 COMPOSE=(docker compose -f "$ROOT/docker-compose.yml")
-# Interpolasi `${SIM_*}` di compose HARUS berasal dari `.sim/env` — file yang sama
-# yang dibaca service `server`/`relay`. Tanpa `--env-file`, compose memakai default
-# "not-for-prod" bawaannya: JWT sidecar ≠ JWT API (WebTransport ditolak), cert hash
-# kosong (WT jatuh diam-diam ke WSS), kunci manifest PIR kosong (klien PIR mati),
-# dan `/admin/rebuild` ditolak token admin yang berbeda.
+# The `${SIM_*}` values in compose MUST come from `.sim/env`, the same file the
+# `server` and `relay` services read. Without `--env-file` compose uses its
+# "not-for-prod" defaults: sidecar JWT differs from the API JWT (WebTransport
+# rejected), empty cert hash (WT falls back to WSS silently), empty PIR manifest keys
+# (PIR client dead), and `/admin/rebuild` rejected by a different admin token.
 if [[ -f "$ENV_FILE" ]]; then
   COMPOSE+=(--env-file "$ENV_FILE")
 fi
-# Harness E2E membutuhkan port loopback Postgres/Redis untuk reset DB di host.
+# The E2E harness needs loopback Postgres and Redis ports to reset the DB on the host.
 if [[ "${SIM_E2E_PORTS:-0}" == "1" ]]; then
   COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.e2e.yml")
 fi
-# Profil split-origin (app.localhost:8080 / api.localhost:8081), meniru
-# deployment yang memisahkan aplikasi dan API (docs/10 §10.20). Default tetap
-# same-origin supaya `scripts/sim/e2e.sh` tidak berubah.
+# Split-origin profile (app.localhost:8080 / api.localhost:8081), which mimics a
+# deployment that separates the app and the API. Same-origin stays the default so
+# scripts/sim/e2e.sh does not change.
 if [[ "${SIM_SPLIT_ORIGIN:-0}" == "1" ]]; then
   COMPOSE+=(-f "$ROOT/deploy/sim/docker-compose.split.yml")
   HEALTH_URL="http://localhost:8081/health"
@@ -48,7 +45,7 @@ rand_url() { openssl rand -base64 48 | tr -d '\n=+/' | cut -c1-48; }
 if [[ ! -f "$ENV_FILE" ]]; then
   umask 077
   cat > "$ENV_FILE" <<EOF
-# Dibuat scripts/sim/up.sh. JANGAN di-commit.
+# Created by scripts/sim/up.sh. Never commit it.
 SIM_DB_PASSWORD=$(rand_hex 16)
 SIM_JWT_SECRET=$(rand_hex 32)
 SIM_CSRF_SECRET=$(rand_hex 32)
@@ -76,9 +73,9 @@ set -a
 . "$ENV_FILE"
 set +a
 
-# Mode lapisan web. `dev` = Vite dev server (satu-satunya yang bisa dipakai
-# suite E2E, karena spec mengimpor `/src/...`); `prod` = bundle `vite build`
-# yang disajikan nginx, untuk tes manual seperti pengguna sungguhan.
+# Web layer mode. `dev` is the Vite dev server, the only one the E2E suite can use
+# because the specs import `/src/...`; `prod` is the `vite build` bundle served by
+# nginx, for manual testing like a real user.
 WEB_MODE="${SIM_WEB_MODE:-dev}"
 case "$WEB_MODE" in
   dev|prod) ;;
@@ -89,8 +86,8 @@ case "$WEB_MODE" in
 esac
 export SIM_WEB_MODE="$WEB_MODE"
 
-# Nilai selalu dikutip tunggal: JSON (kunci PIR) dan hash aman, dan compose
-# env_file membuang kutipnya. Tanpa kutip, `source .sim/env` gagal pada `{`.
+# Values are always single-quoted: JSON (PIR keys) and hashes are safe, and compose
+# env_file strips the quotes. Without quoting, `source .sim/env` fails on `{`.
 set_env() {
   local key="$1" value="$2"
   grep -v "^${key}=" "$ENV_FILE" > "$ENV_FILE.tmp" || true
@@ -100,9 +97,9 @@ set_env() {
   export "$key=$value"
 }
 
-# `.sim/env` lama tidak otomatis mendapat kunci baru saat template berubah.
-# Lengkapi hanya yang kosong; jangan pernah mengganti rahasia yang sudah dipakai
-# volume/DB (mengganti JWT/pepper membuat data lama tidak terbaca).
+# An old `.sim/env` does not get new keys when the template changes. Fill only the
+# empty ones and never replace a secret already used by a volume or the DB; a new JWT
+# or pepper makes old data unreadable.
 ensure_secret() {
   local key="$1" bytes="${2:-32}"
   if [[ -z "${!key:-}" ]]; then
@@ -111,7 +108,7 @@ ensure_secret() {
 }
 
 ensure_secret SIM_DB_PASSWORD 16
-# [B2] Password role replikasi `nyx_replicator` untuk standby core-b.
+# Replication role password for `nyx_replicator` on the core-b standby.
 ensure_secret SIM_DB_REPLICATION_PASSWORD 24
 ensure_secret SIM_JWT_SECRET 32
 ensure_secret SIM_CSRF_SECRET 32
@@ -127,8 +124,8 @@ ensure_secret CHAT_SECRET 32
 ensure_secret NYX_AT_REST_PEPPER 32
 ensure_secret BACKUP_KEY_SECRET 32
 
-# Relay PIR lama (satu relay untuk dua share) melanggar model privasi docs/42
-# §42.7. Migrasikan nilai default lama saja; nilai kustom operator dibiarkan.
+# The old PIR relay (one relay for two shares) breaks the privacy model. Migrate only
+# the old default value; a custom operator value is left alone.
 PIR_RELAYS_DEFAULT='{"a":"/api/ohttp/relay-a","b":"/api/ohttp/relay-b"}'
 PIR_RELAYS_LEGACY='{"a":"/api/ohttp/relay","b":"/api/ohttp/relay"}'
 if [[ -z "${SIM_PIR_RELAYS:-}" || "${SIM_PIR_RELAYS}" == "$PIR_RELAYS_LEGACY" ]]; then
@@ -139,9 +136,9 @@ if [[ -z "${VAPID_SUBJECT:-}" ]]; then
   set_env VAPID_SUBJECT "mailto:sim@localhost"
 fi
 
-# Sidecar memverifikasi JWT yang ditandatangani API. Dua nilai acak terpisah =
-# setiap koneksi WebTransport ditolak. Samakan sekali di sini (juga memperbaiki
-# .sim/env lama yang sempat membuat dua nilai).
+# The sidecar verifies JWTs signed by the API. Two different random values reject
+# every WebTransport connection, so align them here; this also fixes old `.sim/env`
+# files that ended up with two values.
 if [[ "${JWT_SECRET:-}" != "${SIM_JWT_SECRET:-}" ]]; then
   set_env JWT_SECRET "${SIM_JWT_SECRET:?SIM_JWT_SECRET kosong}"
 fi
@@ -149,7 +146,7 @@ fi
 echo "🏗️  Build image Node (API/relay WSS/OHTTP/alat)..."
 "${COMPOSE[@]}" build server relay migrate ohttp-relay ohttp-relay-a ohttp-relay-b
 
-# --- Kunci OHTTP (P-256) -----------------------------------------------------
+# OHTTP keys (P-256)
 if [[ -z "${OHTTP_PRIVATE_KEY:-}" || -z "${OHTTP_PUBLIC_KEY:-}" ]]; then
   echo "🔐 Membuat kunci gateway OHTTP..."
   OHTTP_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
@@ -164,11 +161,10 @@ if [[ -z "${OHTTP_PRIVATE_KEY:-}" || -z "${OHTTP_PUBLIC_KEY:-}" ]]; then
   set_env OHTTP_PUBLIC_KEY "$OHTTP_PUBLIC_KEY"
 fi
 
-# --- Kunci OHTTP suite hybrid (X-Wing) --------------------------------------
-# [docs/43 §43.12.4] Klien selalu meminta `application/ohttp-keys+xwing`. Tanpa
-# slot X-Wing, gateway hanya menyajikan collection P-256 dan stack ini tidak
-# pernah menguji suite yang dipakai produksi — asersi hybrid di
-# `web/e2e/ohttp.spec.ts` pun mustahil lulus.
+# Hybrid OHTTP keys (X-Wing). Clients always ask for
+# `application/ohttp-keys+xwing`. Without an X-Wing slot the gateway serves the P-256
+# collection only, so this stack never tests the suite production uses and the hybrid
+# assertion in web/e2e/ohttp.spec.ts cannot pass.
 if [[ -z "${OHTTP_XWING_PRIVATE_KEY:-}" || -z "${OHTTP_XWING_PUBLIC_KEY:-}" ]]; then
   echo "🔐 Membuat kunci gateway OHTTP X-Wing..."
   XWING_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
@@ -183,11 +179,11 @@ if [[ -z "${OHTTP_XWING_PRIVATE_KEY:-}" || -z "${OHTTP_XWING_PUBLIC_KEY:-}" ]]; 
   set_env OHTTP_XWING_PUBLIC_KEY "$OHTTP_XWING_PUBLIC_KEY"
 fi
 
-# --- Kunci tanda tangan manifest PIR (ML-DSA-65) -----------------------------
+# PIR manifest signing keys (ML-DSA-65)
 mkdir -p "$SIM_DIR/pir-keys"
-# Kunci A dan B harus berbeda (dua operator PIR memverifikasi manifest dengan
-# kunci pin masing-masing). Build lama sempat memakai satu seed untuk dua
-# peran; nilai seperti itu di `.sim/env` dideteksi di sini dan diregenerasi.
+# Keys A and B must differ, because the two PIR operators verify manifests with their
+# own pinned keys. An old build used one seed for both roles; such a value is detected
+# here and regenerated.
 pir_keys_shared() {
   [[ -n "${SIM_PIR_MANIFEST_KEYS:-}" ]] || return 1
   SIM_PIR_MANIFEST_KEYS="$SIM_PIR_MANIFEST_KEYS" node -e '
@@ -198,10 +194,9 @@ pir_keys_shared() {
 }
 if [[ -z "${SIM_PIR_MANIFEST_KEYS:-}" || -z "${PIR_SIGNING_KEYS:-}" ]] || pir_keys_shared; then
   echo "🔐 Membuat kunci manifest PIR..."
-  # Target mount HARUS berbeda dari `/keys:ro` milik service `server`;
-  # duplicate mount ke path yang sama membuat opsi `:ro` menang dan keygen
-  # gagal `EROFS`. Path file yang dicetak (`/keygen/...`) tidak dipakai —
-  # `PIR_SIGNING_KEYS` menunjuk mount baca-saja `/keys/...` di server.
+  # The target mount MUST differ from the `server` service `/keys:ro`; a second mount
+  # on the same path makes `:ro` win and keygen fails with EROFS. The printed file
+  # path is not used: PIR_SIGNING_KEYS points at the read-only `/keys/...` mount.
   PIR_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T \
     -v "$SIM_DIR/pir-keys:/keygen" -e OUT_DIR=/keygen \
     server pnpm exec tsx scripts/pir-e2e-keys.ts)"
@@ -217,10 +212,9 @@ if [[ -z "${SIM_PIR_MANIFEST_KEYS:-}" || -z "${PIR_SIGNING_KEYS:-}" ]] || pir_ke
   set_env PIR_SIGNING_KEYS "$SIGNING_JSON"
 fi
 
-# --- Kunci VAPID (push notification lokal) ----------------------------------
-# Jalur push hanya hidup di build produksi (`isPushSupported()`), tetapi tanpa
-# kunci server mencetak peringatan dan aplikasi tidak siap bila build diuji
-# dengan service worker. Kunci ini murni lokal; jangan pakai di produksi.
+# VAPID keys (local push notifications). The push path only exists in a production
+# build, but without keys the server warns and the app is unready when a build with a
+# service worker is tested. These keys are local only; never use them in production.
 if [[ -z "${VAPID_PUBLIC_KEY:-}" || -z "${VAPID_PRIVATE_KEY:-}" ]]; then
   echo "🔐 Membuat kunci VAPID..."
   VAPID_OUT="$("${COMPOSE[@]}" run --rm --no-deps -T server \
@@ -235,13 +229,13 @@ if [[ -z "${VAPID_PUBLIC_KEY:-}" || -z "${VAPID_PRIVATE_KEY:-}" ]]; then
   set_env VAPID_PRIVATE_KEY "$VAPID_PRIVATE_KEY"
 fi
 
-# --- Sertifikat WebTransport (self-signed, dibuat sidecar) ------------------
+# WebTransport certificate (self-signed, created by the sidecar)
 echo "🏗️  Build sidecar transport + PIR + KT..."
 "${COMPOSE[@]}" build sidecar pir-a pir-b kt-init kt-query kt-auditor
 
-# Volume `ktauditorkey` baru muncul saat auditor berhenti me-mount `ktdata`.
-# Jalankan bootstrap sekali di sini supaya stack lama ikut mendapat salinan kunci
-# tanpa `--force-recreate` manual; perintahnya idempoten (config tidak ditimpa).
+# The `ktauditorkey` volume only appears once the auditor stops mounting `ktdata`.
+# Run the bootstrap here so an existing stack gets its key copy without a manual
+# `--force-recreate`; the command is idempotent and never overwrites a config.
 echo "🔑 Menyiapkan salinan kunci auditor (volume terpisah)..."
 "${COMPOSE[@]}" run --rm --no-deps kt-init
 
@@ -262,26 +256,25 @@ fi
 set_env SIM_TRANSPORT_CERT_HASH "$CERT_HASH"
 echo "🔏 WebTransport cert SHA-256: $CERT_HASH"
 
-# --- Build web (image Vite dev; VITE_* dibaca saat start) -------------------
+# Web build (Vite dev image; VITE_* is read at start)
 echo "🏗️  Build web (image Vite dev server)..."
 "${COMPOSE[@]}" build web
 
 echo "🚀 Menyalakan seluruh stack..."
 "${COMPOSE[@]}" up -d --remove-orphans
 
-# Sidecar memegang koneksi Redis jangka panjang. `compose up` tidak selalu
-# membuat ulang dependen saat Redis dibuat ulang, dan koneksi lama bisa
-# menunjuk IP container yang sudah hilang (gejala: event WT hilang, chat/link
-# perangkat tidak pernah sampai). Recreate murah; cert ada di volume.
+# The sidecar holds long-lived Redis connections. `compose up` does not always
+# recreate dependents when Redis is recreated, and an old connection can point at a
+# gone container IP (symptom: WT events vanish, chat and device links never arrive).
+# A recreate is cheap and the certificate lives in a volume.
 echo "🔁 Menyegarkan sidecar (koneksi Redis) dan edge (config nginx)..."
-# File nginx di-mount, jadi Compose tidak melihat perubahannya. Tanpa recreate,
-# route baru (mis. /api/ohttp/relay-a) tetap 404 setelah `up.sh`.
+# nginx files are mounted, so Compose never sees them change. Without a recreate, a
+# new route (for example /api/ohttp/relay-a) stays 404 after `up.sh`.
 "${COMPOSE[@]}" up -d --no-deps --force-recreate sidecar edge
 
-# Jangan hanya menunggu API: service lain bisa hidup tetapi belum siap, dan
-# pengguna akan menemukan PIR/KT/OHTTP 502 saat mencoba fitur. Ini memeriksa
-# healthcheck container (atau status running untuk service tanpa healthcheck)
-# dan mencetak log service yang gagal.
+# Do not wait for the API alone: other services can be up but not ready, and the user
+# then hits PIR/KT/OHTTP 502s. This checks each container healthcheck, or plain
+# running state for services without one, and prints the log of a failed service.
 wait_service() {
   local svc="$1" timeout="${2:-120}" cid status started
   started=$(date +%s)

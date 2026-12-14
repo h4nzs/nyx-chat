@@ -4,9 +4,9 @@ export type UserId = Branded<string, 'UserId'>;
 export type ConversationId = Branded<string, 'ConversationId'>;
 export type MessageId = Branded<string, 'MessageId'>;
 export type StoryId = Branded<string, 'StoryId'>;
-/** [T1] Per-group sender pseudonym — opaque, unlinkable to accounts server-side. */
+/** Per-group sender pseudonym: opaque, unlinkable to accounts server-side. */
 export type Pseudonym = Branded<string, 'Pseudonym'>;
-/** [T3b] Per-(group, member) delivery token — membership attestation without identity. */
+/** Per-(group, member) delivery token: membership proof without identity. */
 export type DeliveryToken = Branded<string, 'DeliveryToken'>;
 
 export const asUserId = (id: string): UserId => id as unknown as UserId;

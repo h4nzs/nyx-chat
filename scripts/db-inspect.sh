@@ -1,6 +1,6 @@
 #!/bin/bash
-# Read-only psql helper ke DB lokal NYX (kredensial tidak di-echo).
-# Pemakaian: bash scripts/db-inspect.sh "SELECT ..."
+# Read-only psql helper for the local NYX DB; credentials are never echoed.
+# Usage: bash scripts/db-inspect.sh "SELECT ..."
 DB_URL=$(grep -m1 '^DATABASE_URL' "$(dirname "$0")/../server/.env" | cut -d= -f2- | tr -d '"')
 export PGUSER=$(echo "$DB_URL" | sed -E 's|.*://([^:]+):.*|\1|')
 export PGPASSWORD=$(echo "$DB_URL" | sed -E 's|.*://[^:]+:(.*)@[^@]*$|\1|')

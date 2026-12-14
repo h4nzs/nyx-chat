@@ -4,62 +4,38 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/10 §10.12 · §10.16] Jembatan Alertmanager → ntfy.
+ * Alertmanager -> ntfy bridge. Alertmanager has no native ntfy receiver, only a
+ * generic `webhook_configs`, and its JSON payload is not a message ntfy can show,
+ * so this process translates it. A community binary would add a supply chain for
+ * about 100 lines of logic.
  *
- * Kenapa ada berkas ini: Alertmanager **tidak punya receiver ntfy native**
- * (diperiksa dengan `amtool check-config` pada 0.34.1: `field ntfy_configs not
- * found in type config.plain`). Yang tersedia hanya receiver generik
- * (`webhook_configs`), dan payload-nya (JSON `{version,status,alerts:[]}`) bukan
- * bentuk yang bisa dibaca ntfy sebagai pesan. Jadi satu-satunya cara tanpa
- * menambah biner pihak ketiga adalah menerjemahkan payload itu sendiri.
+ * Rules kept here: loopback only, because the relay exposes alert content to an
+ * outer channel; one alert per line, capped, because Alertmanager already groups;
+ * failure answers 502 so Alertmanager retries instead of losing the alert; and the
+ * topic and token never reach the log.
  *
- * Pilihan bentuk jembatan:
- *   - Proses kecil ini (Node, hanya modul bawaan) — dipilih.
- *   - Biner komunitas (`alertmanager-ntfy`, `ntfy-alertmanager`) — menambah
- *     unduhan + supply chain baru untuk ~100 baris logika.
- *
- * Sifat yang dijaga:
- *   - **Loopback saja.** Alamat non-loopback DITOLAK, bukan diperingatkan:
- *     endpoint ini menerjemahkan isi alert infrastruktur ke kanal keluar, dan
- *     satu salah tulis alamat cukup untuk membukanya ke jaringan.
- *   - **Satu alert = satu baris.** Alertmanager sudah melakukan grouping; relay
- *     tidak boleh mengirim satu notifikasi per alert tanpa batas (batas keras
- *     `MAX_ALERTS_PER_MESSAGE`, sisanya diringkas sebagai hitungan).
- *   - **Gagal = 502.** Alertmanager mencoba ulang pada respons non-2xx; menjawab
- *     200 saat publikasi gagal akan menghilangkan notifikasi secara senyap.
- *   - **Tidak ada rahasia di log.** Topik ntfy dan token tidak pernah dicetak.
- *
- * Pemakaian:
- *   NTFY_TOPIC=<topik> node ops/alertmanager/ntfy-relay.mjs
- *   NTFY_URL=https://ntfy.sh NTFY_TOPIC=<topik> LISTEN_ADDR=127.0.0.1:9095 ...
- *   node ops/alertmanager/ntfy-relay.mjs --self-test   # uji format tanpa jaringan
- *
- * Env: NTFY_URL (default https://ntfy.sh), NTFY_TOPIC (WAJIB), NTFY_TOKEN
- * (opsional, Bearer), LISTEN_ADDR (default 127.0.0.1:9095), NTFY_ICON (opsional).
- *
- * Catatan port: **9095, bukan 9094**. Alertmanager memakai 9094/tcp sebagai
- * listener gossip HA-nya — memakai port itu membuat Alertmanager gagal start
- * dengan `bind: address already in use` (kejadian nyata saat pemasangan
- * 2026-10-17, lihat README).
+ * Env: NTFY_URL (default https://ntfy.sh), NTFY_TOPIC (required), NTFY_TOKEN,
+ * LISTEN_ADDR (default 127.0.0.1:9095), NTFY_ICON. Use port 9095, not 9094:
+ * Alertmanager uses 9094 for HA gossip and fails to start otherwise.
+ * Self-test: `node ops/alertmanager/ntfy-relay.mjs --self-test`.
  */
 
 import http from 'node:http';
 import process from 'node:process';
 
-/** Batas ukuran body: payload Alertmanager nyata berukuran kilobyte. */
+/** Body limit; a real Alertmanager payload is a few KB. */
 const MAX_BODY_BYTES = 1024 * 1024;
-/** ntfy menolak pesan > 4096 byte; sisakan ruang untuk judul + tag. */
+/** ntfy rejects messages over 4096 bytes; keep room for title and tags. */
 const MAX_MESSAGE_CHARS = 3500;
-/** Alert yang ditulis penuh per notifikasi; sisanya diringkas jadi hitungan. */
+/** Alerts written in full per notification; the rest become a count. */
 const MAX_ALERTS_PER_MESSAGE = 5;
-/** Batas waktu publikasi ke ntfy; Alertmanager yang menangani percobaan ulang. */
+/** Publish timeout; Alertmanager owns the retry. */
 const PUBLISH_TIMEOUT_MS = 10_000;
 
 /**
- * Prioritas ntfy dari label `severity` Alertmanager (skala ntfy 1..5).
- * `resolved` selalu turun satu tingkat: kabar baik tidak boleh berkedip seperti
- * alarm — tapi tetap harus terlihat (kalau tidak, orang berhenti percaya pada
- * notifikasi "selesai" dan mulai mengecek UI secara manual).
+ * ntfy priority (1..5) from the Alertmanager `severity` label. `resolved` always
+ * drops a level: good news must not flash like an alarm, but it must still show,
+ * or people stop trusting the resolved notice.
  */
 export function priorityFor(alert) {
   const firing = alert?.status === 'firing';
@@ -70,7 +46,7 @@ export function priorityFor(alert) {
   return 3;
 }
 
-/** Tag ntfy (shortcode emoji di aplikasi) dari status + severity. */
+/** ntfy tags (emoji shortcodes in the app) from status and severity. */
 export function tagsFor(alerts) {
   if (alerts.some((alert) => alert.status === 'firing' && alert.labels?.severity === 'critical')) {
     return ['rotating_light'];
@@ -84,13 +60,13 @@ function truncate(text, limit = MAX_MESSAGE_CHARS) {
   return `${text.slice(0, limit)}\n… (dipotong: pesan Alertmanager lebih panjang dari ${limit} karakter)`;
 }
 
-/** Ringkasan satu alert: nama, severity, ringkasan, dan ringkasan label. */
+/** One alert as name, severity, summary and a label digest. */
 function formatAlert(alert) {
   const name = alert?.labels?.alertname ?? 'Alert';
   const severity = alert?.labels?.severity ?? 'unknown';
   const summary = alert?.annotations?.summary ?? '(tanpa summary)';
-  // Label enum NYX hanya menambah konteks (guard, job, mountpoint); label
-  // identitas tidak pernah dipakai di metrik NYX (docs/30 §30.1 poin 4).
+  // NYX labels are enums only (guard, job, mountpoint); metrics never carry an
+  // identity label.
   const extra = Object.entries(alert?.labels ?? {})
     .filter(([key]) => !['alertname', 'severity'].includes(key))
     .map(([key, value]) => `${key}=${value}`)
@@ -101,8 +77,8 @@ function formatAlert(alert) {
 }
 
 /**
- * Payload Alertmanager v4 → {title, message, priority, tags}. Murni dan
- * deterministik supaya bisa diuji tanpa jaringan (`--self-test`).
+ * Alertmanager v4 payload -> {title, message, priority, tags}. Pure and
+ * deterministic, so `--self-test` needs no network.
  */
 export function buildNotification(payload) {
   const alerts = Array.isArray(payload?.alerts) ? payload.alerts : [];
@@ -122,7 +98,7 @@ export function buildNotification(payload) {
   return { title: truncate(title, 200), message, priority: Math.max(...alerts.map(priorityFor), 2), tags: tagsFor(alerts) };
 }
 
-/** Host loopback saja (127.0.0.0/8, ::1, localhost) — sama dengan aturan exporter. */
+/** Loopback hosts only (127.0.0.0/8, ::1, localhost), as for exporters. */
 export function isLoopbackHost(host) {
   if (host === 'localhost' || host === '::1') return true;
   return /^127(\.\d{1,3}){3}$/.test(host);
@@ -201,7 +177,7 @@ export function createServer({ publish, log }) {
       await publish(buildNotification(payload));
       response.writeHead(200, { 'content-type': 'text/plain' }).end('ok\n');
     } catch (error) {
-      // 502 supaya Alertmanager mencoba ulang; 413/400 adalah kesalahan pemanggil.
+      // 502 makes Alertmanager retry; 413 and 400 are caller errors.
       const status = error?.statusCode ?? 502;
       log(`gagal meneruskan alert: ${error instanceof Error ? error.message : String(error)}`);
       response.writeHead(status, { 'content-type': 'text/plain' }).end('gagal\n');
@@ -209,7 +185,7 @@ export function createServer({ publish, log }) {
   });
 }
 
-/** Payload contoh untuk `--self-test` (bentuk Alertmanager v4, diringkas). */
+/** Sample payload for `--self-test` (Alertmanager v4 shape, trimmed). */
 const SELF_TEST_PAYLOAD = {
   version: '4',
   status: 'firing',
@@ -247,7 +223,7 @@ function runSelfTest() {
   check('host non-loopback ditolak', isLoopbackHost('0.0.0.0'), false);
   check('127.0.0.1 diterima', isLoopbackHost('127.0.0.1'), true);
 
-  // Ringkasan alert berlebih harus dipotong, bukan dikirim seluruhnya.
+  // Extra alerts are summarised, never sent in full.
   const many = {
     alerts: Array.from({ length: 9 }, (_, index) => ({
       status: 'firing',
@@ -299,8 +275,7 @@ function main() {
 
   const server = createServer({ publish, log });
   server.listen(address.port, address.host, () => {
-    // Alamat + topik TIDAK dicetak apa adanya: topik adalah satu-satunya rahasia
-    // kanal ini (siapa pun yang tahu nama topik bisa membaca notifikasi).
+    // Never print the topic: anyone who knows it can read the notifications.
     log(`mendengarkan di http://${address.host}:${address.port} (topik: ${topic.length} karakter, disamarkan)`);
   });
   server.on('error', (error) => {
@@ -309,7 +284,7 @@ function main() {
   });
 }
 
-// Hanya jalankan server bila dieksekusi langsung (impor untuk test tidak memulai listener).
+// Start the listener only on direct execution; a test import must not bind.
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   main();
 }

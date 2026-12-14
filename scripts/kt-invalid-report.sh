@@ -3,27 +3,26 @@
 # This file is part of NYX, licensed under the AGPL-3.0.
 # For commercial licensing, contact admin@nyx-app.my.id.
 #
-# [docs/10 §10.23 · docs/38 §38.3] Laporan `nyx_kt_writes_total{result="invalid"}`.
+# Report for `nyx_kt_writes_total{result="invalid"}`.
 #
-# Pertanyaan yang dijawab laporan ini, dan hanya itu:
-#   1. Berapa banyak tulisan KT yang DILEWATI, dan berapa pangsa `invalid`
-#      terhadap seluruh tulisan? (Prometheus)
-#   2. Berapa perangkat yang belum punya kunci PQ (`signingKeyV2` kosong), dan
-#      berapa yang masih aktif? (Postgres, agregat saja)
-#   3. Sebabnya apa — perangkat lama vs input cacat? (journal, dikelompokkan per
-#      `<reason>`)
+# The report answers these questions and nothing else:
+#   1. How many KT writes were SKIPPED, and what share of all writes is `invalid`?
+#      (Prometheus)
+#   2. How many devices lack a PQ key (empty `signingKeyV2`), and how many of those
+#      are still active? (Postgres, aggregates only)
+#   3. Why: an old device or a malformed input? (journal, grouped by `<reason>`)
 #
-# Sifat yang dijaga: **baca-saja dan tanpa identitas**. Tidak ada `SELECT` baris,
-# tidak ada usernameHash/userId/IP yang dicetak, dan tidak menulis apa pun ke DB.
-# Aman dijalankan harian oleh operator; tidak butuh root.
+# Properties it keeps: READ ONLY and identity free. No row `SELECT`, no
+# usernameHash/userId/IP is printed, and nothing is written to the DB. Safe to run
+# daily by an operator, no root needed.
 #
-# Pemakaian:
+# Usage:
 #   bash scripts/kt-invalid-report.sh
 #   PROMETHEUS_URL=http://127.0.0.1:9090 bash scripts/kt-invalid-report.sh
 #   NYX_API_JOURNAL_UNIT=nyx-api bash scripts/kt-invalid-report.sh
 #   SKIP_DB=1 / SKIP_JOURNAL=1 bash scripts/kt-invalid-report.sh
 #
-# Prasyarat: curl + jq (Prometheus), psql (opsional), journalctl (opsional).
+# Needs curl and jq (Prometheus), psql (optional), journalctl (optional).
 
 set -euo pipefail
 
@@ -57,8 +56,8 @@ else
     fi
   done
 
-  # Pangsa invalid. `or vector(0)` wajib: tanpa satu pun tulisan, vektornya
-  # kosong dan "0%" akan tampil sebagai "No data" — dua hal yang berbeda.
+  # Invalid share. `or vector(0)` is required: with no writes at all the vector is
+  # empty and "0%" would render as "No data", which is a different thing.
   share="$(curl -fsS --max-time 8 --get "$PROM/api/v1/query" \
     --data-urlencode 'query=(sum(increase(nyx_kt_writes_total{result="invalid"}[24h])) / clamp_min(sum(increase(nyx_kt_writes_total[24h])), 1)) or vector(0)' \
     2>/dev/null | jq -r '.data.result[0].value[1] // "0"')"
@@ -72,7 +71,7 @@ if [[ "${SKIP_DB:-0}" == "1" ]]; then
   echo "   ⏭️  dilewati (SKIP_DB=1)"
 else
   if [[ -z "${DATABASE_URL:-}" && -f "$ROOT/server/.env" ]]; then
-    # Hanya membaca; nilainya tidak pernah dicetak.
+    # Read only; the value is never printed.
     set -a
     # shellcheck disable=SC1091
     . "$ROOT/server/.env"

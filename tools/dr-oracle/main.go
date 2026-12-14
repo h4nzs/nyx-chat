@@ -2,42 +2,38 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
 //
-// [docs/30 WS-G(6)] ORACLE independen untuk primitif ratchet NYX.
+// Independent oracle for the NYX ratchet primitives. Every other NYX crypto test
+// calls NYX code with NYX code (the same libsodium), so a systematic error (DH
+// order, KEM length, BLAKE2b mode, X-Wing ciphertext layout) cancels out and both
+// copies agree.
 //
-// Masalah yang ditutup berkas ini: semua test kripto NYX yang ada memanggil
-// implementasi NYX dengan implementasi NYX (libsodium yang sama) — jadi
-// kesalahan sistematis (urutan DH, panjang KEM, mode BLAKE2b, format ciphertext
-// X-Wing) tidak bisa terdeteksi: dua salinan kode yang sama-sama salah akan
-// sama-sama setuju.
-//
-// Oracle di sini **tidak memakai libsodium sama sekali**. Setiap primitif
-// dihitung oleh pustaka lain:
+// This oracle uses no libsodium. Each primitive comes from another library:
 //
 //	X25519             golang.org/x/crypto/curve25519
-//	Ed25519            crypto/ed25519 (stdlib) + konversi Edwards→Montgomery
-//	                   ditulis sendiri (math/big), BUKAN crypto_sign_*_to_curve25519
+//	Ed25519            crypto/ed25519 (stdlib) + own Edwards→Montgomery
+//	                   conversion (math/big), NOT crypto_sign_*_to_curve25519
 //	X-Wing             github.com/cloudflare/circl/kem/xwing
 //	                   (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-05)
 //	BLAKE2b (keyed)    golang.org/x/crypto/blake2b
 //	XChaCha20-Poly1305 golang.org/x/crypto/chacha20poly1305 (NewX)
 //
-// Arah uji:
-//   - oracle → NYX: vektor di `web/src/lib/__tests__/fixtures/x3dhOracleVectors.json`,
-//     diverifikasi `web/src/lib/__tests__/x3dhOracleVectors.test.ts`
-//   - NYX → oracle: `web/src/lib/__tests__/x3dhOracleInterop.test.ts` (memanggil
-//     worker NYX yang asli lalu menyerahkan hasilnya ke mode `-recipient` /
-//     `-ratchet`; di-skip sendiri bila toolchain Go tidak ada)
+// Test directions:
+//   - oracle → NYX: vectors in `web/src/lib/__tests__/fixtures/x3dhOracleVectors.json`,
+//     verified by `web/src/lib/__tests__/x3dhOracleVectors.test.ts`
+//   - NYX → oracle: `web/src/lib/__tests__/x3dhOracleInterop.test.ts` calls the real
+//     NYX worker and passes the result to `-recipient` / `-ratchet`; it skips
+//     itself when the Go toolchain is missing
 //
-// Mode:
+// Modes:
 //
-//	-gen         cetak vektor JSON ke stdout (deterministik)
-//	-write       bersama -gen: tulis ke path kanonik vektor
-//	-check       bandingkan vektor di berkas dengan hasil regenerasi (gate drift)
-//	-recipient   (interop) hitung ulang sessionKey sisi penerima dari blob NYX
-//	-ratchet     (interop) dekapsulasi KEM NYX + buka AEAD NYX, lalu balikkan
+//	-gen         print vector JSON to stdout (deterministic)
+//	-write       with -gen: write to the canonical vector path
+//	-check       compare the file with a fresh regeneration (drift gate)
+//	-recipient   (interop) recompute the recipient sessionKey from a NYX blob
+//	-ratchet     (interop) decapsulate the NYX KEM + open the NYX AEAD, then answer
 //
-// Semua kunci di vektor dibangkitkan deterministik dari label (tanpa randomness)
-// dan HANYA untuk test. Jangan pernah memakai kunci dari vektor ini.
+// Every vector key derives deterministically from a label (no randomness) and is
+// TEST MATERIAL ONLY. Never use these keys anywhere else.
 package main
 
 import (
@@ -63,10 +59,6 @@ import (
 	"golang.org/x/crypto/curve25519"
 )
 
-// ============================================================================
-// Konstanta protokol NYX (harus sama persis dengan crypto.worker.ts)
-// ============================================================================
-
 const (
 	handshakeMagic     = 0x4E // 'N' — HANDSHAKE_MAGIC
 	handshakeVersion   = 0x01
@@ -78,7 +70,7 @@ const (
 	vectorsRelPath     = "web/src/lib/__tests__/fixtures/x3dhOracleVectors.json"
 	labelPrefix        = "nyx-dr-oracle/v1/"
 
-	// [Fase 1.4 / docs/35 §35.6.2] Handshake v2: X-Wing murni + ML-DSA-65.
+	// Handshake v2: X-Wing only + ML-DSA-65.
 	handshakeV2Version  = 0x02
 	handshakeV2FlagOTPK = 0x01
 	handshakeV2Domain   = "NYX-PQ-HANDSHAKE-V2"
@@ -86,9 +78,9 @@ const (
 	mlDsa65SignatureLen = 3309 // ML_DSA_65_SIGNATURE_BYTES
 )
 
-// repoRoot: naik dari CWD sampai menemukan penanda root repo. Oracle dijalankan
-// dari `tools/dr-oracle` (modul Go-nya sendiri), sedangkan vektor hidup di dalam
-// `web/` — jadi path harus dihitung, bukan diasumsikan relatif CWD.
+// repoRoot walks up from CWD to the repo root marker. The oracle runs from
+// `tools/dr-oracle` (its own Go module) but the vectors live in `web/`, so the
+// path must be computed, never assumed relative to CWD.
 func repoRoot() string {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -108,10 +100,6 @@ func repoRoot() string {
 
 func vectorsPath() string { return filepath.Join(repoRoot(), filepath.FromSlash(vectorsRelPath)) }
 
-// ============================================================================
-// Primitif — semuanya dari pustaka non-libsodium
-// ============================================================================
-
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 func unb64(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }
@@ -124,24 +112,23 @@ func mustB64(s string) []byte {
 	return b
 }
 
-// seedFor: materi kunci deterministik dari label. Tidak ada randomness di
-// seluruh generator — vektor harus bisa diregenerasi bit-per-bit (gate `-check`).
+// seedFor: deterministic key material from a label. The whole generator has no
+// randomness, so vectors must regenerate bit-for-bit (the `-check` gate).
 func seedFor(label string) []byte {
 	sum := sha256.Sum256([]byte(labelPrefix + label))
 	return sum[:]
 }
 
-// seedFor64: seed 64 byte (ukuran `EncapsulationSeedSize` X-Wing). Nilai seed
-// tidak perlu sama dengan libsodium (encaps NYX memakai randomness sendiri);
-// yang penting di sini deterministik supaya vektor bisa diregenerasi.
+// seedFor64: 64-byte seed (`EncapsulationSeedSize` of X-Wing). It need not match
+// libsodium (NYX encapsulates with its own randomness); it only must stay
+// deterministic so the vectors regenerate.
 func seedFor64(label string) []byte {
 	out := append([]byte(nil), seedFor(label)...)
 	return append(out, seedFor(label+"#2")...)
 }
 
-// x25519FromSeed: seed dipakai apa adanya sebagai scalar. libsodium
-// (`crypto_box_seed_keypair`) juga menyimpan seed sebagai scalar dan men-clamp
-// saat scalarmult; `curve25519.X25519` melakukan clamping yang sama.
+// x25519FromSeed: the seed is the scalar as-is. libsodium keeps the seed the same
+// way and clamps during scalarmult; `curve25519.X25519` clamps the same.
 func x25519FromSeed(seed []byte) (publicKey, privateKey []byte) {
 	pub, err := curve25519.X25519(seed, curve25519.Basepoint)
 	if err != nil {
@@ -158,15 +145,15 @@ func x25519DH(privateKey, publicKey []byte) []byte {
 	return shared
 }
 
-// ed25519FromSeed: layout private key 64 byte (seed||pk) persis seperti
-// `crypto_sign_seed_keypair` libsodium.
+// ed25519FromSeed: 64-byte private key layout (seed||pk), exactly like
+// `crypto_sign_seed_keypair`.
 func ed25519FromSeed(seed []byte) (publicKey, privateKey []byte) {
 	priv := ed25519.NewKeyFromSeed(seed)
 	return priv.Public().(ed25519.PublicKey), []byte(priv)
 }
 
-// ed25519SkToX25519: meniru `crypto_sign_ed25519_sk_to_curve25519` —
-// SHA-512(seed) dipotong 32 byte, lalu di-clamp.
+// ed25519SkToX25519: mirrors `crypto_sign_ed25519_sk_to_curve25519` — SHA-512 of
+// the seed, first 32 bytes, then clamp.
 func ed25519SkToX25519(privateKey []byte) []byte {
 	h := sha512.Sum512(privateKey[:32])
 	scalar := append([]byte(nil), h[:32]...)
@@ -176,9 +163,9 @@ func ed25519SkToX25519(privateKey []byte) []byte {
 	return scalar
 }
 
-// ed25519PkToX25519: meniru `crypto_sign_ed25519_pk_to_curve25519` —
-// u = (1+y)/(1-y) mod 2^255-19 (bit tanda x diabaikan). Diimplementasikan
-// dengan aritmetika medan sendiri supaya tidak "meminjam" jawaban libsodium.
+// ed25519PkToX25519: mirrors `crypto_sign_ed25519_pk_to_curve25519` —
+// u = (1+y)/(1-y) mod 2^255-19 (the x sign bit is dropped). Own field arithmetic,
+// so it does not borrow libsodium's answer.
 func ed25519PkToX25519(publicKey []byte) []byte {
 	p := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 255), big.NewInt(19))
 	yBytes := append([]byte(nil), publicKey...)
@@ -216,16 +203,15 @@ func bigToLEBytes(n *big.Int, size int) []byte {
 	return out
 }
 
-// xwingFromSeed: (pk 1216, sk 32) deterministik — circl. `DeriveKeyPairPacked`
-// mengembalikan (sk, pk) sesuai KEM API circl.
+// xwingFromSeed: (pk 1216, sk 32) deterministic. `DeriveKeyPairPacked` returns
+// (sk, pk) as the circl KEM API does.
 func xwingFromSeed(seed []byte) (publicKey, privateKey []byte) {
 	sk, pk := xwing.DeriveKeyPairPacked(seed)
 	return pk, sk
 }
 
-// xwingEncapsulate: (ct 1120, ss 32). Perhatikan bahwa `xwing.Encapsulate`
-// mengembalikan (ss, ct) — urutan TERBALIK dari API KEM circl, jadi dibalik di
-// sini dan diberi nama eksplisit.
+// xwingEncapsulate: (ct 1120, ss 32). `xwing.Encapsulate` returns (ss, ct) — the
+// REVERSE of the circl KEM API — so the order is swapped here and named.
 func xwingEncapsulate(publicKey, seed []byte) (ciphertext, sharedSecret []byte) {
 	ss, ct, err := xwing.Encapsulate(publicKey, seed)
 	if err != nil {
@@ -248,8 +234,8 @@ func xwingDecapsulate(ciphertext, privateKey []byte) []byte {
 	return ss
 }
 
-// blake2bKeyed: crypto_generichash(outLen, input, key). 32 byte = BLAKE2b-256,
-// 64 byte = BLAKE2b-512; `key` nil berarti mode tanpa kunci.
+// blake2bKeyed: crypto_generichash(outLen, input, key). 32 bytes = BLAKE2b-256,
+// 64 bytes = BLAKE2b-512; a nil key means unkeyed.
 func blake2bKeyed(outLen int, input, key []byte) []byte {
 	var h interface {
 		io.Writer
@@ -273,15 +259,11 @@ func blake2bKeyed(outLen int, input, key []byte) []byte {
 	return h.Sum(nil)
 }
 
-// kdfChain: mirror `kdfChain` worker — BLAKE2b-256 KEYED dengan chainKey sebagai
-// kunci dan input 1 byte (0x01 pesan, 0x02 rantai berikutnya).
+// kdfChain: mirrors the worker `kdfChain` — keyed BLAKE2b-256 with the chain key
+// as key and one input byte (0x01 message, 0x02 next chain key).
 func kdfChain(chainKey []byte) (newChainKey, messageKey []byte) {
 	return blake2bKeyed(32, []byte{0x02}, chainKey), blake2bKeyed(32, []byte{0x01}, chainKey)
 }
-
-// ============================================================================
-// Bingkai handshake NYX (serializeHandshake/deserializeHandshake)
-// ============================================================================
 
 type handshake struct {
 	ephemeralPublicKey []byte
@@ -347,10 +329,6 @@ func parseHandshake(buf []byte) handshake {
 	return h
 }
 
-// ============================================================================
-// X3DH sisi penerima
-// ============================================================================
-
 type recipientKeys struct {
 	identityPrivateKey       []byte
 	signedPreKeyPrivateKey   []byte
@@ -360,8 +338,8 @@ type recipientKeys struct {
 	otpkPqPrivateKey         []byte
 }
 
-// deriveRecipientSession: urutan WAJIB [dh1 dh2 dh3 ss_id ss_spk (dh4 ss_otpk)]
-// → BLAKE2b-256 tanpa kunci.
+// deriveRecipientSession: order MUST be [dh1 dh2 dh3 ss_id ss_spk (dh4 ss_otpk)]
+// → unkeyed BLAKE2b-256.
 func deriveRecipientSession(aliceSigningPublicKey []byte, k recipientKeys, h handshake) []byte {
 	aliceIdentityX25519 := ed25519PkToX25519(aliceSigningPublicKey)
 
@@ -381,10 +359,6 @@ func deriveRecipientSession(aliceSigningPublicKey []byte, k recipientKeys, h han
 	}
 	return blake2bKeyed(32, bytes.Join(secrets, nil), nil)
 }
-
-// ============================================================================
-// Traffic-cover padding (padBuffer worker; blok 8192−40)
-// ============================================================================
 
 func padBuffer(buf []byte, blockSize int) []byte {
 	paddingLen := blockSize - (len(buf) % blockSize)
@@ -406,10 +380,6 @@ func unpadBuffer(buf []byte, blockSize int) []byte {
 	return buf[:i]
 }
 
-// ============================================================================
-// Vektor
-// ============================================================================
-
 type keyPair struct {
 	PublicKey  string `json:"publicKey"`
 	PrivateKey string `json:"privateKey"`
@@ -429,12 +399,12 @@ type x3dhVector struct {
 	Name                  string `json:"name"`
 	Note                  string `json:"note"`
 	AliceSigningPublicKey string `json:"aliceSigningPublicKey"`
-	// Kunci privat Alice ikut di vektor supaya NYX bisa berperan sebagai
-	// inisiator di test interop (arah NYX → oracle). MATERIAL TEST.
+	// Alice's private key is in the vector so NYX can act as initiator in the
+	// interop test (NYX → oracle). TEST MATERIAL.
 	AliceSigningPrivateKey string `json:"aliceSigningPrivateKey"`
-	// Sisi inisiator NYX memverifikasi TANDA TANGAN Bob atas signed pre-key
-	// klasik & PQ-nya (`crypto_sign_verify_detached`) sebelum menghitung DH, jadi
-	// vektor harus memuat kunci verifikasi Bob + tanda tangannya.
+	// The NYX initiator verifies Bob's signatures over the classical and PQ signed
+	// pre-keys (`crypto_sign_verify_detached`) before the DH, so the vector must
+	// carry Bob's verification keys and signatures.
 	BobSigningPublicKey     string          `json:"bobSigningPublicKey"`
 	SignedPreKeySignature   string          `json:"signedPreKeySignature"`
 	PqSignedPreKeySignature string          `json:"pqSignedPreKeySignature"`
@@ -478,8 +448,8 @@ func buildX3DHVector(name, note string, withOtpk bool) x3dhVector {
 	otpkPqPub, otpkPqPriv := xwingFromSeed(seedFor(name + "/bob-otpk-pq"))
 	ephemeralPub, ephemeralPriv := x25519FromSeed(seedFor(name + "/alice-ephemeral"))
 
-	// Sisi inisiator (urutan worker): dh1 = IK_A × SPK_B, dh2 = EK_A × IK_B,
-	// dh3 = EK_A × SPK_B, lalu ss_id, ss_spk.
+	// Initiator side (worker order): dh1 = IK_A × SPK_B, dh2 = EK_A × IK_B,
+	// dh3 = EK_A × SPK_B, then ss_id, ss_spk.
 	dh1 := x25519DH(ed25519SkToX25519(aliceSigningPriv), bobSpkPub)
 	dh2 := x25519DH(ephemeralPriv, bobIdentityPub)
 	dh3 := x25519DH(ephemeralPriv, bobSpkPub)
@@ -497,9 +467,9 @@ func buildX3DHVector(name, note string, withOtpk bool) x3dhVector {
 
 	sessionKey := blake2bKeyed(32, bytes.Join(secrets, nil), nil)
 
-	// Sisi penerima dihitung ULANG dari blob yang sudah diserialisasi (bukan dari
-	// variabel di atas) — ini membuktikan urutan & panjang sisi penerima cocok
-	// dengan sisi inisiator di dalam oracle sendiri, sebelum NYX ikut diuji.
+	// The recipient side is recomputed from the serialized blob (not from the
+	// variables above), which proves both sides agree inside the oracle before NYX
+	// is tested.
 	recipient := recipientKeys{
 		identityPrivateKey:       bobIdentityPriv,
 		signedPreKeyPrivateKey:   bobSpkPriv,
@@ -536,24 +506,20 @@ func buildX3DHVector(name, note string, withOtpk bool) x3dhVector {
 	if withOtpk {
 		v.Bob.OtpkClassical = keyPair{PublicKey: b64(otpkClassicalPub), PrivateKey: b64(otpkClassicalPriv)}
 		v.Bob.OtpkPq = keyPair{PublicKey: b64(otpkPqPub), PrivateKey: b64(otpkPqPriv)}
-		// Worker membungkus kunci OTPK sebagai teks JSON {"classical":[…],"pq":[…]}.
+		// The worker wraps the OTPK key as JSON text {"classical":[…],"pq":[…]}."
 		v.Bob.OtpkPrivateJSON = fmt.Sprintf(`{"classical":%s,"pq":%s}`,
 			jsonIntArray(otpkClassicalPriv), jsonIntArray(otpkPqPriv))
 	}
 	return v
 }
 
-// ============================================================================
-// X3DH v2 (X-Wing murni + ML-DSA-65) — [Fase 1.4]
-// ============================================================================
-
 type mlDsaKey struct {
 	publicKey  []byte
 	privateKey *mldsa65.PrivateKey
 }
 
-// mlDsaFromSeed: FIPS 204 KeyGen deterministik dari seed 32 byte. NYX memakai
-// `ml_dsa65.keygen(seed)` (noble) dengan seed yang sama.
+// mlDsaFromSeed: FIPS 204 deterministic KeyGen from a 32-byte seed. NYX uses
+// `ml_dsa65.keygen(seed)` (noble) with the same seed.
 func mlDsaFromSeed(seed []byte) mlDsaKey {
 	var s [mldsa65.SeedSize]byte
 	if len(seed) != mldsa65.SeedSize {
@@ -586,7 +552,7 @@ func mlDsaVerify(pkBytes, message, signature []byte) bool {
 	return mldsa65.Verify(&pk, message, []byte(handshakeV2Domain), signature)
 }
 
-// lengthPrefixed: format transkrip v2 (u32 BE panjang + isi, per field).
+// lengthPrefixed: v2 transcript format (u32 BE length + bytes, per field).
 func lengthPrefixed(fields ...[]byte) []byte {
 	total := 0
 	for _, f := range fields {
@@ -604,8 +570,8 @@ func lengthPrefixed(fields ...[]byte) []byte {
 }
 
 // handshakeV2Transcript: [signingKeyV2(1952)][responderPqIdentityKey(1216)][ctId][ctSpk][ctOtpk?]
-// — HARUS sama persis dengan `buildHandshakeV2Transcript` (packages/shared/src/pqHandshake.ts).
-// Identitas penerima yang diikat adalah kunci X-Wing yang menjadi target `ctId`.
+// — must match `buildHandshakeV2Transcript` (packages/shared/src/pqHandshake.ts)
+// exactly. The bound recipient identity is the X-Wing key that `ctId` targets.
 func handshakeV2Transcript(initiatorSigningKeyV2, responderPqIdentityKey, ctID, ctSPK, ctOTPK []byte) []byte {
 	if len(initiatorSigningKeyV2) != mlDsa65PublicKeyLen {
 		panic("transkrip v2: signingKeyV2 panjang salah")
@@ -655,21 +621,21 @@ type x3dhV2Recipient struct {
 type x3dhV2Vector struct {
 	Name string `json:"name"`
 	Note string `json:"note"`
-	// Kunci verifikasi ML-DSA inisiator (1952 byte) — dipakai NYX untuk
-	// memverifikasi tanda tangan transkrip sebelum mendekapsulasi.
+	// Initiator ML-DSA verification key (1952 bytes); NYX uses it to verify the
+	// transcript signature before decapsulating.
 	AliceSigningV2PublicKey string `json:"aliceSigningV2PublicKey"`
-	// Kunci privat Alice tidak dipakai test vektor, hanya material test
-	// deterministik untuk arah NYX → oracle di masa depan.
+	// Alice's private key is unused by the vectors; it is deterministic test
+	// material for the NYX → oracle direction.
 	AliceSigningV2Seed   string          `json:"aliceSigningV2Seed"`
 	Bob                  x3dhV2Recipient `json:"bob"`
 	InitiatorCiphertexts string          `json:"initiatorCiphertexts"`
 	SessionKey           string          `json:"sessionKey"`
 }
 
-// buildX3DHV2Vector: inisiator = oracle. Rahasia sesi = BLAKE2b-256(ss_id ‖ ss_spk [‖ ss_otpk])
-// TANPA DH; tanda tangan ML-DSA mengikat transkrip. Sisi penerima dihitung ulang
-// dari blob terserialisasi dan tanda tangannya diverifikasi ulang di dalam oracle
-// sebelum vektor ditulis (self-consistency gate).
+// buildX3DHV2Vector: initiator = oracle. Session secret = BLAKE2b-256(ss_id ‖ ss_spk [‖ ss_otpk])
+// with no DH; the ML-DSA signature binds the transcript. The recipient side is
+// recomputed from the serialized blob and its signature is verified again inside
+// the oracle before the vector is written (self-consistency gate).
 func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 	aliceSeed := seedFor(name + "/alice-signing-v2")
 	aliceSigning := mlDsaFromSeed(aliceSeed)
@@ -693,11 +659,11 @@ func buildX3DHV2Vector(name, note string, withOtpk bool) x3dhV2Vector {
 	signature := mlDsaSign(aliceSigning.privateKey, transcript)
 	blob := serializeHandshakeV2(ctID, ctSPK, ctOTPK, signature)
 
-	// Self-check 1: tanda tangan oracle bisa diverifikasi oracle.
+	// Self-check 1: the oracle verifies its own signature.
 	if !mlDsaVerify(aliceSigning.publicKey, transcript, signature) {
 		panic("oracle v2 tidak konsisten: tanda tangan transkrip tidak sah")
 	}
-	// Self-check 2: penerima menurunkan kunci yang sama dari blob.
+	// Self-check 2: the recipient derives the same key from the blob.
 	recipientSecrets := [][]byte{
 		xwingDecapsulate(ctID, bobPqIDPriv),
 		xwingDecapsulate(ctSPK, bobPqSpkPriv),
@@ -763,10 +729,6 @@ func marshalVectors(v vectors) []byte {
 	}
 	return append(out, '\n')
 }
-
-// ============================================================================
-// Mode interop (dipanggil tools/dr-oracle/interop.mjs: arah NYX → oracle)
-// ============================================================================
 
 type interopReply struct {
 	OK             bool   `json:"ok"`
@@ -841,17 +803,17 @@ func runRatchet(stdin io.Reader, stdout io.Writer) int {
 	}
 	sk := mustB64(req.Sk)
 
-	// 1. Penerima menurunkan RK/CKs dari ct yang dibuat NYX (X-Wing decaps).
+	// 1. The recipient derives RK/CKs from the ciphertext NYX made (X-Wing decaps).
 	ss := xwingDecapsulate(mustB64(req.SavedCt), mustB64(req.BobPqSpkPrivateKey))
 	kdf := blake2bKeyed(64, append(append([]byte(nil), sk...), ss...), nil)
 	_, cksBob := kdf[:32], kdf[32:]
 
-	// 2. Rantai pesan pertama harus menghasilkan mk yang sama dengan NYX.
+	// 2. The first message chain must produce the same mk as NYX.
 	_, mk := kdfChain(cksBob)
 	okCKs := bytes.Equal(cksBob, mustB64(req.CKs))
 	okMK := bytes.Equal(mk, mustB64(req.MessageKey))
 
-	// 3. Buka ciphertext AEAD NYX dengan mk hasil oracle (nonce 24 byte di depan).
+	// 3. Open NYX's AEAD ciphertext with the oracle mk (24-byte nonce first).
 	aead, err := chacha20poly1305.NewX(mk)
 	if err != nil {
 		panic(err)
@@ -867,8 +829,8 @@ func runRatchet(stdin io.Reader, stdout io.Writer) int {
 		plaintext = string(unpadBuffer(opened, paddingBlockSize-aeadFinalOverhead))
 	}
 
-	// 4. Arah balik: oracle mengenkripsi plaintext yang sama dengan mk yang sama
-	//    (nonce tetap deterministik) supaya NYX bisa membuka keluaran oracle.
+	// 4. Reverse direction: the oracle encrypts the same plaintext with the same mk
+	//    (fixed nonce) so NYX can open the oracle output.
 	nonce := seedFor("interop/back-nonce")[:24]
 	back := aead.Seal(nil, nonce, padBuffer([]byte(req.Plaintext), paddingBlockSize-aeadFinalOverhead), nil)
 
@@ -900,10 +862,6 @@ func writeJSON(w io.Writer, v interopReply) {
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(v)
 }
-
-// ============================================================================
-// main
-// ============================================================================
 
 func main() {
 	write := flag.Bool("write", false, "tulis vektor ke path kanonik (default: cetak ke stdout)")

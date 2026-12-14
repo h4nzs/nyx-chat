@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1.7
-# Web stack simulasi MODE DEV: Vite dev server, bukan bundle produksi.
+# Simulated web stack in DEV mode: the Vite dev server, not a production bundle.
 #
-# Suite E2E memeriksa perilaku internal lewat `await import('/src/...')`
+# The E2E suite inspects internals through `await import('/src/...')`
 # (pqCapability, transportClient, api, appStorage, sqliteMessages, store/auth,
-# store/story, store/connection, shadowVaultDb). Modul sumber hanya ada di graph
-# Vite dev, jadi stack ini menyajikan dev server dan nginx meneruskan `/` ke
-# port 5173. Konsekuensi yang disengaja (dicatat di deploy/sim/README.md):
-# minify/tree-shake bundle tidak diuji di sini — itu tugas `vite build` di CI —
-# dan nilai VITE_* dibaca saat start, bukan dibakar ke bundle.
+# store/story, store/connection, shadowVaultDb). Source modules exist only in the
+# Vite dev graph, so this stack serves the dev server and nginx proxies `/` to port
+# 5173. Deliberate consequences (noted in deploy/sim/README.md): bundle
+# minify/tree-shake is not tested here — `vite build` in CI does that — and VITE_*
+# values are read at start, not baked into the bundle.
 #
-# Untuk tes manual terhadap bundle produksi pakai `Dockerfile.web.prod`
+# For manual tests on the production bundle use `Dockerfile.web.prod`
 # (`SIM_WEB_MODE=prod bash scripts/sim/up.sh`).
 FROM node:24-bookworm-slim
 
@@ -19,20 +19,20 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/
 COPY web/package.json web/
-# `--trust-lockfile` + cache mount: lihat alasan di deploy/sim/Dockerfile.node.
+# `--trust-lockfile` + cache mount: see the reason in deploy/sim/Dockerfile.node.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store --trust-lockfile
 
 COPY packages ./packages
 COPY web ./web
-# `@nyx/shared` dikonsumsi dari dist/.
+# `@nyx/shared` is consumed from dist/.
 RUN pnpm --filter @nyx/shared run build
 
 WORKDIR /app/web
 EXPOSE 5173
-# Image ini node slim (tanpa wget/curl), jadi healthcheck memakai fetch bawaan
-# Node. Ditaruh di Dockerfile supaya mode dev/prod bisa punya probe berbeda
-# (image prod berbasis nginx, tanpa Node).
+# This is a slim node image (no wget/curl), so the healthcheck uses Node's fetch. It
+# lives in the Dockerfile so dev and prod can have different probes (the prod image
+# is nginx, without Node).
 HEALTHCHECK --interval=5s --timeout=3s --retries=20 \
   CMD node -e "fetch('http://127.0.0.1:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["pnpm", "exec", "vite", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]

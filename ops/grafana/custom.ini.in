@@ -1,25 +1,24 @@
-# NYX — Grafana (tampilan metrik loopback; Prometheus di 127.0.0.1:9090).
+# NYX Grafana (loopback metrics UI; Prometheus on 127.0.0.1:9090).
 #
-# Ini file OVERLAY: `conf/defaults.ini` (bawaan distribusi) tetap utuh, dan nilai
-# di sini menimpanya. JANGAN mengedit defaults.ini — pembaruan Grafana akan
-# menimpanya.
+# This is an OVERLAY file: the distribution `conf/defaults.ini` stays intact and the
+# values here override it. Never edit defaults.ini, because a Grafana update will
+# overwrite it.
 #
-# Port 3001, bukan 3000: 127.0.0.1:3000 sudah dipakai `nyx-nginx` (web statis +
-# marketing). Sama seperti Prometheus, dashboard ini TIDAK boleh terekspos ke
-# jaringan: ia menampilkan peta infrastruktur (ukuran log KT, irama tanda tangan,
-# pemakaian disk/RAM host). Membukanya ke publik berarti mempublikasikan
-# permukaan serangan + jam internal deployment.
+# Port 3001, not 3000: 127.0.0.1:3000 is taken by nyx-nginx. Like Prometheus, this
+# dashboard must not be exposed: it maps the infrastructure (KT log size, signing
+# cadence, host disk and RAM), so opening it publishes the attack surface and the
+# internal deployment clock.
 #
-# Password admin + secret key tidak ada di file ini; keduanya di
-# `grafana.env` (0600, EnvironmentFile unit systemd --user).
+# The admin password and secret key are not here; both live in `grafana.env` (0600,
+# the EnvironmentFile of the systemd --user unit).
 
 [server]
 http_addr = 127.0.0.1
 http_port = 3001
 domain = 127.0.0.1
 root_url = http://127.0.0.1:3001/
-# Grafana di belakang proxy lokal lain (kalau nanti dipasang): set
-# proxy_set_header Host $host + X-Forwarded-* di nginx, lalu nyalakan ini.
+# Behind another local proxy (if one is added later): set proxy_set_header Host
+# $host and X-Forwarded-* in nginx, then enable this.
 serve_from_sub_path = false
 enable_gzip = true
 
@@ -30,12 +29,12 @@ plugins = @NYX_STATE@/grafana/plugins
 provisioning = @NYX_STATE@/grafana/provisioning
 
 [database]
-# SQLite bawaan cukup: satu instance, satu admin, tidak ada tabel user.
+# Built-in SQLite is enough: one instance, one admin, no user table.
 type = sqlite3
 path = @NYX_STATE@/grafana/data/grafana.db
 
 [analytics]
-# Tanpa telemetri keluar (docs/30 WS-G: observability tanpa telemetry).
+# No outbound telemetry (observability without telemetry).
 reporting_enabled = false
 check_for_updates = false
 check_for_plugin_updates = false
@@ -54,8 +53,8 @@ disable_login_form = false
 enabled = false
 
 [security]
-# Loopback + http: cookie_secure=false. Bila nanti dilayani lewat https
-# (nginx), WAJIB ubah ke true.
+# Loopback plus http means cookie_secure=false. If this is later served over https
+# (nginx), it MUST become true.
 cookie_secure = false
 disable_gravatar = true
 
@@ -70,7 +69,7 @@ level = warn
 enabled = false
 
 [unified_alerting]
-# Alerting di Grafana SENGAJA mati: satu sumber kebenaran aturan = Prometheus
-# (ops/prometheus/alerts.yml, diuji `promtool test rules`). Dua mesin aturan
-# berarti dua tempat yang bisa menyimpang.
+# Grafana alerting is deliberately off: the single source of rules is Prometheus
+# (ops/prometheus/alerts.yml, covered by `promtool test rules`). Two rule engines
+# mean two places that can drift.
 enabled = false

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @source ".";
 
-/* Font di-host sendiri — tidak ada request ke Google Fonts. */
+/* Self-hosted: no request to Google Fonts. */
 @font-face {
   font-family: 'Fraunces';
   font-style: normal;
@@ -38,7 +38,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* Dark variant: atribut (pilihan user) ATAU preferensi OS saat JS belum jalan. */
+/* Dark variant: explicit attribute, or the OS preference before JS runs. */
 @custom-variant dark {
   &:where([data-theme='dark'], [data-theme='dark'] *) { @slot; }
   @media (prefers-color-scheme: dark) {
@@ -47,13 +47,11 @@
 }
 
 @theme {
-  /* Screens */
   --breakpoint-md: 768px;
   --breakpoint-lg: 1024px;
   --breakpoint-xl: 1280px;
   --breakpoint-2xl: 1920px;
 
-  /* Colors */
   --color-border: hsl(var(--border));
   --color-ring: hsl(var(--ring));
   --color-background: hsl(var(--bg-main));
@@ -73,21 +71,17 @@
   --color-text-primary: hsl(var(--text-primary));
   --color-text-secondary: hsl(var(--text-secondary));
 
-  /* Soft Neumorphism Shadows (aligned with the web app tokens) */
   --shadow-neu-flat: 6px 6px 12px hsl(var(--shadow-dark)), -6px -6px 12px hsl(var(--shadow-light));
   --shadow-neu-pressed: inset 6px 6px 10px hsl(var(--shadow-dark)), inset -6px -6px 10px hsl(var(--shadow-light));
   --shadow-neu-icon: 3px 3px 6px hsl(var(--shadow-dark)), -3px -3px 6px hsl(var(--shadow-light));
   --shadow-neu-icon-pressed: inset 2px 2px 5px hsl(var(--shadow-dark)), inset -2px -2px 5px hsl(var(--shadow-light));
   --shadow-neu-float: 20px 20px 60px hsl(var(--shadow-dark)), -20px -20px 60px hsl(var(--shadow-light));
 
-  /* Aurora gradient (same as the web app) */
   --background-image-aurora-gradient: linear-gradient(to right, hsl(var(--grad-start)), hsl(var(--grad-end)));
 
-  /* Fonts */
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Fraunces', ui-serif, Georgia, serif;
 
-  /* Animations & Keyframes */
   --animate-fade-in: fadeIn 0.3s ease-out both;
   --animate-fade-in-up: fadeInUp 0.3s ease-out both;
   --animate-float: float 7s ease-in-out infinite;
@@ -173,14 +167,13 @@
 @layer base {
   :root,
   html[data-theme='light'] {
-    /* Soft, warm neutral palette — elegant light mode (aligned with the app) */
-    --bg-main: 220 16% 90%;          /* Slate 200 — soft canvas */
-    --bg-surface: 220 16% 90%;       /* Same as main for soft UI */
-    --border: 215 20% 65%;           /* Slate 400 */
-    --ring: 263 85% 48%;             /* Purple 600 — 4.5:1 di bg-main */
+    --bg-main: 220 16% 90%;
+    --bg-surface: 220 16% 90%;
+    --border: 215 20% 65%;
+    --ring: 263 85% 48%;             /* 4.5:1 on bg-main */
 
-    --text-primary: 222 47% 11%;     /* Slate 900 */
-    --text-secondary: 215 30% 38%;   /* 5.1:1 di bg-main (sebelumnya 4.1:1) */
+    --text-primary: 222 47% 11%;
+    --text-secondary: 215 30% 38%;   /* 5.1:1 on bg-main */
 
     --primary: 222 47% 11%;
     --primary-foreground: 210 40% 98%;
@@ -193,20 +186,17 @@
 
     --shadow-color: 220 20% 80%;
 
-    /* Aurora Gradient — cukup gelap untuk teks besar di latar terang */
-    --grad-start: 180 100% 26%;      /* Teal */
-    --grad-end: 263 100% 37%;        /* Deep Indigo */
+    --grad-start: 180 100% 26%;
+    --grad-end: 263 100% 37%;
 
-    /* Soft Neumorphism Shadows */
-    --shadow-light: 0 0% 100%;       /* White */
-    --shadow-dark: 220 10% 82%;      /* Darker gray for soft shadow */
+    --shadow-light: 0 0% 100%;
+    --shadow-dark: 220 10% 82%;
 
-    --accent: 263 85% 48%;           /* Purple 600 — 4.5:1 di bg-main */
+    --accent: 263 85% 48%;           /* 4.5:1 on bg-main */
     --accent-foreground: 210 40% 98%;
   }
 
   html[data-theme='dark'] {
-    /* Neutral dark gray — same as the app's dark mode */
     --bg-main: 0 0% 10%;
     --bg-surface: 0 0% 13%;
     --border: 0 0% 20%;
@@ -227,7 +217,7 @@
     --shadow-color: 0 0% 4%;
 
     --grad-start: 180 100% 33%;
-    --grad-end: 263 100% 72%;        /* dulu 37% → kontras 1.4:1, kini 5:1 */
+    --grad-end: 263 100% 72%;        /* 5:1 on bg-main; 37% gave 1.4:1 */
 
     --shadow-light: 0 0% 25%;
     --shadow-dark: 0 0% 4%;
@@ -236,7 +226,7 @@
     --accent-foreground: 222 47% 11%;
   }
 
-  /* Tanpa JS: ikuti preferensi OS (variabel sama dengan blok dark di atas). */
+  /* No JS: follow the OS preference, same variables as the dark block above. */
   @media (prefers-color-scheme: dark) {
     html:not([data-theme]) {
       --bg-main: 0 0% 10%;
@@ -290,12 +280,11 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Elegant serif display helper */
   .font-display {
     font-family: 'Fraunces', ui-serif, Georgia, serif;
   }
 
-  /* Fallback WebKit/Blink: standar di atas menang di browser yang mendukung. */
+  /* WebKit/Blink fallback; the standard property wins where it is supported. */
   @supports not (scrollbar-color: auto) {
     html { scrollbar-width: auto; }
 
@@ -329,7 +318,6 @@
     @apply focus:outline-none focus-visible:ring-1 focus-visible:ring-offset-2 focus-visible:ring-accent focus-visible:ring-offset-bg-surface;
   }
 
-  /* Soft aurora blob for hero backgrounds */
   .aurora-blob {
     position: absolute;
     border-radius: 9999px;
@@ -338,7 +326,6 @@
     pointer-events: none;
   }
 
-  /* Smooth theme transition */
   html, body {
     transition: background-color 0.4s ease, color 0.4s ease;
   }
@@ -357,7 +344,7 @@
   color: hsl(var(--text-primary)) !important;
 }
 
-/* Hormati preferensi sistem: matikan float/pulse/transisi dekoratif. */
+/* Reduced motion: turn off decorative float, pulse and transitions. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -369,7 +356,7 @@
   }
 }
 
-/* Teks gradien tidak terlihat di Windows High Contrast tanpa fallback. */
+/* Gradient text is invisible in Windows High Contrast without a fallback. */
 @media (forced-colors: active) {
   .text-gradient-aurora {
     background-image: none;

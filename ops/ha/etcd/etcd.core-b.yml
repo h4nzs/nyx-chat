@@ -1,4 +1,4 @@
-# etcd — anggota quorum di `core-b` (lihat etcd.core.yml untuk catatan TLS).
+# etcd: quorum member on `core-b` (see etcd.core.yml for the TLS note).
 name: core-b
 data-dir: /var/lib/etcd/core-b
 listen-client-urls: http://10.44.0.6:2379

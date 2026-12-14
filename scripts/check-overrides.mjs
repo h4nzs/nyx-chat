@@ -28,7 +28,7 @@ function read(relative) {
   return readFileSync(path.join(repo, relative), 'utf8');
 }
 
-// 1. `resolutions` = mekanisme yang diabaikan pnpm; jangan kembali.
+// 1. `resolutions` is a mechanism pnpm ignores; never bring it back.
 let rootPkg;
 try {
   rootPkg = JSON.parse(read('package.json'));
@@ -42,7 +42,7 @@ if (rootPkg.resolutions && Object.keys(rootPkg.resolutions).length > 0) {
   );
 }
 
-// 2. Kumpulkan `overrides` (parser baris sederhana; tidak menambah dependensi).
+// 2. Collect `overrides` with a simple line parser; no new dependency.
 const workspaceLines = read('pnpm-workspace.yaml').split('\n');
 const overrides = [];
 let section = null;
@@ -69,8 +69,8 @@ for (const line of workspaceLines) {
 
 if (overrides.length === 0) problems.push('pnpm-workspace.yaml tidak punya satu pun entri `overrides:`');
 
-// 3. Setiap override harus muncul di lockfile. Pin yang tidak muncul di lock
-//    tidak mengubah resolusi apa pun — persis kegagalan yang diaudit.
+// 3. Every override must appear in the lockfile. A pin the lock does not use changes
+//    no resolution, which is exactly the failure being audited.
 const lock = read('pnpm-lock.yaml');
 for (const { name } of overrides) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

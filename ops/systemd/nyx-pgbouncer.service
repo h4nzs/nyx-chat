@@ -1,8 +1,8 @@
-# PgBouncer lokal di `core`/`core-b` (docs/44 §44.3.6).
-# File userlist berisi verifier SCRAM-SHA-256, bukan kata sandi mentah.
-# Buat entri dengan alat password/SCRAM pilihan Anda, lalu simpan file mode
-# 0600 owner pgbouncer. `-u` pada pgbouncer adalah opsi "run as user", bukan
-# generator hash — jangan dipakai untuk membuat userlist.
+# Local PgBouncer on `core` and `core-b`.
+# The userlist holds SCRAM-SHA-256 verifiers, never plain passwords. Create each entry
+# with your password/SCRAM tool and keep the file at mode 0600 owned by pgbouncer.
+# `-u` in pgbouncer means "run as user", not "generate hash"; never use it to build the
+# userlist.
 [Unit]
 Description=NYX PgBouncer (local transaction pool)
 Documentation=file:///etc/pgbouncer/pgbouncer.ini

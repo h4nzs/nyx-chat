@@ -1,27 +1,22 @@
-# NYX — relay OHTTP proses terpisah (`nyx-ohttp-relay`).
+# NYX OHTTP relay as its own process (nyx-ohttp-relay).
 #
-# Kenapa proses terpisah: selama relay dan gateway berada di proses (dan log)
-# yang sama, "relay melihat IP, gateway melihat isi" hanya klaim arsitektur.
-# Unit ini menjalankan relay tanpa DB/Redis/Prisma; ia hanya meneruskan amplop
-# opaque ke gateway loopback dan membuang seluruh header klien.
+# While the relay and the gateway share one process and log, "the relay sees the IP,
+# the gateway sees the content" is only an architectural claim. This unit runs the
+# relay without DB, Redis or Prisma: it forwards the opaque envelope to the loopback
+# gateway and drops every client header.
 #
-# Instalasi (manual, sekali):
-#   install -d -m 0750 /etc/nyx/ohttp
-#   install -m 0600 ops/systemd/nyx-ohttp-relay.env.example /etc/nyx/ohttp/nyx-ohttp-relay.env
-#   # isi OHTTP_GATEWAY_TARGET, lalu:
-#   install -m 0644 ops/systemd/nyx-ohttp-relay.service /etc/systemd/system/
-#   systemctl daemon-reload && systemctl enable --now nyx-ohttp-relay
-#   # butuh hasil build server: cd /root/nyx-app && pnpm --filter nyx-server run build
-#   curl -fsS http://127.0.0.1:4100/healthz
+# Install once: create /etc/nyx/ohttp (0750), copy
+# nyx-ohttp-relay.env.example to it as 0600 and fill OHTTP_GATEWAY_TARGET, install
+# this unit, then `systemctl daemon-reload && systemctl enable --now
+# nyx-ohttp-relay`. Check `curl -fsS http://127.0.0.1:4100/healthz`.
 #
-# Setelah relay hidup, set `OHTTP_RELAY_EXTERNAL=1` di `/root/nyx-app/.env` agar
-# API berhenti memasang `/api/ohttp/relay` (404) dan klien memakai
-# Klien default memakai `/api/ohttp/relay` di origin sendiri (nginx → :4100);
-# `VITE_OHTTP_RELAY_URL` hanya bila relay berada di origin lain.
+# Then set `OHTTP_RELAY_EXTERNAL=1` so the API stops serving `/api/ohttp/relay`
+# (404). Clients use `/api/ohttp/relay` on their own origin (nginx -> :4100);
+# `VITE_OHTTP_RELAY_URL` is only for a relay on another origin.
 #
-# Batas jujur: kedua proses tetap di host yang sama; operator host bisa
-# mengorelasikan lewat jaringan/waktu. Yang hilang adalah korelasi di log/state
-# aplikasi, bukan pemisahan fisik.
+# Honest limit: both processes stay on the same host, so the host operator can still
+# correlate by network and time. What is gone is correlation in application logs and
+# state, not physical separation.
 
 [Unit]
 Description=NYX OHTTP relay (process terpisah dari API)
@@ -35,13 +30,13 @@ Type=simple
 WorkingDirectory=/root/nyx-app/server
 EnvironmentFile=-/etc/nyx/ohttp/nyx-ohttp-relay.env
 Environment=NODE_ENV=production
-# Jalankan hasil build (`tsc` → dist), sama seperti pm2 menjalankan
-# `server/dist/index.js`. Jangan memakai tsx di produksi: ia devDependency dan
-# bisa tidak terpasang saat deploy hanya memasang dependensi produksi.
+# Run the build output, as pm2 runs `server/dist/index.js`. Do not use tsx in
+# production: it is a devDependency and may be absent when only production
+# dependencies are installed.
 ExecStart=/usr/bin/node /root/nyx-app/server/dist/ohttp/relay.js
 Restart=always
 RestartSec=3
-# Relay tidak menyimpan apa pun: batasi blast radius bila proses disusupi.
+# The relay stores nothing; limit the blast radius of a compromise.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

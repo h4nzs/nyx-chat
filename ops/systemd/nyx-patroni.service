@@ -1,19 +1,16 @@
-# Patroni — satu instance per host DB (`core`, `core-b`). Patroni adalah
-# SATU-SATUNYA proses yang boleh start/stop PostgreSQL; jangan menyalakan
-# `postgresql.service` di host yang sama (flock/port bentrok).
+# Patroni: one instance per DB host (`core`, `core-b`). Patroni is the ONLY process
+# that may start or stop PostgreSQL, so never enable `postgresql.service` on the same
+# host (flock and port collision).
 #
-# Pemasangan:
-#   install -d -m 750 -o postgres -g postgres /etc/patroni
-#   install -m 600 -o postgres -g postgres ops/ha/patroni.core.yml /etc/patroni/patroni.yml
-#   install -m 644 ops/systemd/nyx-patroni.service /etc/systemd/system/
-#   systemctl daemon-reload && systemctl enable --now nyx-patroni
+# Install: create /etc/patroni (750, owned by postgres), copy the host YAML as
+# patroni.yml (0600, owned by postgres), install this unit, then enable it.
 #
-# Kata sandi diisi ke YAML dari secret manager sebelum menyalin (file harus
-# bisa dibaca user postgres). EnvironmentFile hanya untuk kunci pgBackRest,
-# karena `archive_command` mewarisi environment Patroni:
+# Passwords are filled into the YAML from the secret manager before copying, because
+# the file must be readable by the postgres user. The EnvironmentFile only carries the
+# pgBackRest key, since `archive_command` inherits the Patroni environment:
 #   /etc/patroni/patroni.env (0600 root): PGBACKREST_REPO1_CIPHER_PASS=...
-# `restart=on-failure` dibatasi supaya loop crash tidak menyembunyikan
-# kesalahan konfigurasi.
+# `restart=on-failure` plus a start limit keeps a crash loop from hiding a config
+# error.
 
 [Unit]
 Description=NYX Patroni (PostgreSQL 18 HA)
@@ -23,8 +20,8 @@ After=network-online.target etcd.service
 Wants=network-online.target
 StartLimitIntervalSec=300
 StartLimitBurst=10
-# etcd boleh datang belakangan (unit berbeda nama di distro lain), tetapi
-# Patroni akan menunggu DCS dan tidak pernah mempromosikan diri sendiri.
+# etcd may start later (other distros name it differently), but Patroni waits for
+# the DCS and never promotes itself.
 
 [Service]
 Type=simple

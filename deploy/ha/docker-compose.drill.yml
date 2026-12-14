@@ -1,10 +1,10 @@
-# Dua node Patroni + satu etcd untuk drill failover (bukan topologi produksi).
-# Produksi memakai tiga etcd (core/core-b/kt); di drill satu etcd sudah cukup
-# untuk membuktikan promosi, dan tidak ada data nyata yang dipertaruhkan.
+# Two Patroni nodes + one etcd for the failover drill (not a production topology).
+# One etcd is enough to prove promotion and no real data is at risk; production
+# runs three (core/core-b/kt).
 #
 #   bash scripts/ha/postgres-failover-drill.sh
 #
-# Jangan arahkan variabel/port stack ini ke database produksi.
+# Never point this stack's variables or ports at a production database.
 name: nyx-ha-drill
 
 services:

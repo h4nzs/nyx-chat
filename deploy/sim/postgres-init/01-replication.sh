@@ -1,7 +1,7 @@
 #!/bin/sh
-# Dijalankan sekali oleh image postgres saat volume data masih kosong.
-# Role ini hanya dipakai `postgres-b` (standby) di jaringan `data`; produksi
-# memakai Patroni + replikasi WireGuard, bukan role sim ini.
+# Runs once, from the postgres image, while the data volume is still empty.
+# This role is used only by `postgres-b` (standby) on the `data` network;
+# production uses Patroni + WireGuard replication, not this sim role.
 set -eu
 
 : "${DB_REPLICATION_PASSWORD:?DB_REPLICATION_PASSWORD wajib}"
@@ -16,7 +16,7 @@ END
 \$\$;
 SQL
 
-# Image resmi hanya menulis `host all all all scram-sha-256`; koneksi
-# replikasi punya aturan sendiri. Hanya jaringan `data` internal yang bisa
-# menjangkau port ini, dan role-nya khusus replikasi.
+# The official image writes only `host all all all scram-sha-256`; replication
+# connections need their own rule. Only the internal `data` network can reach this
+# port, and the role is replication-only.
 printf '%s\n' 'host replication nyx_replicator 0.0.0.0/0 scram-sha-256' >> "$PGDATA/pg_hba.conf"

@@ -7,8 +7,8 @@
 //   1. app version = `package.json`;
 //   2. relay capability list = `SERVER_CAPABILITIES` in `packages/shared`;
 //   3. every privacy route is really mounted in `server/src/app.ts`;
-//   4. every privacy switch really exists in the code (and, the other way
-//      around, every known switch is documented, so a new one cannot slip by);
+//   4. every privacy switch really exists in the code, and every known switch is
+//      documented, so a new one cannot slip by;
 //   5. the PIR suite and routes match `@nyx/shared` and the PIR router.
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -43,7 +43,7 @@ const bullets = (title) =>
     .map((line) => line.match(/^\s*-\s+(.+?)\s*$/)?.[1])
     .filter(Boolean);
 
-// 1. Version -----------------------------------------------------------------
+// 1. Version
 const versionLine = section('Version')
   .map((line) => line.match(/^-\s+app:\s*(\S+)/))
   .find(Boolean);
@@ -54,7 +54,7 @@ if (!versionLine) {
   problems.push(`STATUS.md: app version ${versionLine[1]} ≠ package.json ${packageVersion}`);
 }
 
-// 2. Relay capabilities ------------------------------------------------------
+// 2. Relay capabilities
 const transport = read('packages/shared/src/transport.ts');
 const clientCapabilities = new Map();
 for (const match of transport.matchAll(/^\s{2}([A-Z0-9_]+):\s*'([a-z0-9-]+)',/gm)) {
@@ -84,7 +84,7 @@ for (const documented of documentedCapabilities) {
   }
 }
 
-// 3. Privacy routes ----------------------------------------------------------
+// 3. Privacy routes
 const appSource = read('server/src/app.ts');
 for (const route of bullets('Privacy routes (installed in server/src/app.ts)')) {
   if (!appSource.includes(`"${route}"`) && !appSource.includes(`'${route}'`)) {
@@ -92,7 +92,7 @@ for (const route of bullets('Privacy routes (installed in server/src/app.ts)')) 
   }
 }
 
-// 4. Privacy switches --------------------------------------------------------
+// 4. Privacy switches
 const documentedFlags = [...status.matchAll(/^\|\s*`([A-Z0-9_]+)`\s*\|/gm)].map((match) => match[1]);
 const PRIVACY_SWITCHES = [
   'PIR_ENABLED',
@@ -123,8 +123,8 @@ function sourceBlob(directories) {
 }
 
 const sources = sourceBlob(['server/src', 'web/src']);
-// The read may be `process.env.X`, `import.meta.env.X`, or an injected `env`
-// parameter used by tests (`env.X`) — what matters is that the property is read.
+// The read may be `process.env.X`, `import.meta.env.X`, or an injected `env` parameter
+// used by tests (`env.X`); what matters is that the property is read.
 const present = (flag) => new RegExp(`\\.${flag}\\b`).test(sources);
 
 for (const flag of documentedFlags) {
@@ -138,9 +138,9 @@ for (const flag of PRIVACY_SWITCHES) {
   }
 }
 
-// 5. PIR suite + routes ------------------------------------------------------
-// The "## PIR" section may only name the suite and routes that really exist:
-// the suite comes from the `@nyx/shared` contract, the routes from the PIR router.
+// 5. PIR suite and routes. The "## PIR" section may only name the suite and routes
+// that really exist: the suite comes from the `@nyx/shared` contract, the routes from
+// the PIR router.
 const pirBullets = bullets('PIR');
 const pirSuite = read('packages/shared/src/pir.ts').match(/PIR_SUITE\s*=\s*'([^']+)'/)?.[1];
 const documentedSuite = pirBullets
@@ -157,7 +157,7 @@ for (const route of pirBullets.filter((line) => line.startsWith('route:')).join(
   }
 }
 
-// Result ---------------------------------------------------------------------
+// Result
 if (problems.length > 0) {
   console.error('❌ STATUS.md does not match the code:');
   for (const problem of problems) console.error(`   - ${problem}`);

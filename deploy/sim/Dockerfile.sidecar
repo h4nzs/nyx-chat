@@ -13,8 +13,8 @@ RUN apt-get update \
 
 COPY --from=build /src/target/release/transport-sidecar /usr/local/bin/transport-sidecar
 
-# Sertifikat self-signed dibuat/dirotasi sidecar sendiri. Volume ini harus
-# bertahan antar-restart supaya pin `VITE_TRANSPORT_CERT_HASH` tetap cocok.
+# The sidecar creates and rotates its own self-signed cert. This volume must survive
+# restarts, or the `VITE_TRANSPORT_CERT_HASH` pin stops matching.
 WORKDIR /certs
 EXPOSE 33333/udp
 CMD ["transport-sidecar"]

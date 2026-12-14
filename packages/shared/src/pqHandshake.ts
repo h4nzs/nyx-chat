@@ -3,28 +3,18 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/35 Fase 1.4] Handshake X3DH **v2** — X-Wing murni + tanda tangan ML-DSA.
+ * X3DH handshake v2: X-Wing only, plus an ML-DSA signature.
  *
- * Jalur v1 (beku, lihat `crypto.worker.ts` HANDSHAKE_VERSION 0x01) masih
- * mencampur DH X25519 (dh1–dh4) dengan X-Wing. v2 membuang seluruh DH:
+ *   session secret = BLAKE2b-256( ss_id ‖ ss_spk [‖ ss_otpk] )
  *
- *   rahasia sesi = BLAKE2b-256( ss_id ‖ ss_spk [‖ ss_otpk] )
- *
- * di mana tiap `ss_*` adalah shared secret dari **satu** encapsulation X-Wing:
- *   - `ss_id`  : X-Wing ke `pqIdentityKey` lawan (static-static)
- *   - `ss_spk` : X-Wing ke `pqSignedPreKey` lawan (memberi forward secrecy)
- *   - `ss_otpk`: X-Wing ke satu OTPK lawan (opsional)
- *
- * Tanpa DH, penerima tidak bisa menyimpulkan siapa pengirim dari matematika KEM
- * saja (siapa pun bisa melakukan encapsulation). Karena itu inisiator
- * **menandatangani transkrip** handshake dengan ML-DSA; penerima memverifikasi
- * dengan `signingKeyV2` inisiator (dari bundle/KT). Transkrip mengikat kedua
- * identitas + semua ciphertext, sehingga tanda tangan tidak bisa dipindah ke
- * handshake lain.
- *
- * Tanda tangan dihitung atas transkrip yang DIHASILKAN fungsi ini, dan verifikasi
- * memakai transkrip yang dibangun ulang dari ciphertext yang di-parse — bukan
- * atas byte serialisasi mentah — supaya field tanda tangan tidak masuk ke input.
+ * Each `ss_*` is one X-Wing encapsulation: to the peer identity key, to its
+ * signed prekey (this gives forward secrecy), and optionally to one one-time
+ * prekey. With no DH left, the KEM math alone cannot tell who sent the
+ * handshake, so the initiator signs the transcript with ML-DSA and the receiver
+ * checks it with the initiator's `signingKeyV2`. The transcript binds both
+ * identities and every ciphertext, so a signature cannot move to another
+ * handshake. Both sides rebuild the transcript from the parsed ciphertexts, so
+ * the signature field is never part of its own input.
  */
 
 import {
@@ -34,17 +24,17 @@ import {
   XWING_PUBLIC_KEY_BYTES,
 } from './cryptoSuite.js';
 
-/** Magic byte handshake NYX ('N'), sama dengan v1. */
+/** NYX handshake magic byte ('N'), same as v1. */
 export const HANDSHAKE_V2_MAGIC = 0x4e;
-/** Versi wire handshake v2 (X-Wing murni + ML-DSA). */
+/** Wire version of v2 (X-Wing only plus ML-DSA). */
 export const HANDSHAKE_V2_VERSION = 0x02;
-/** Bit flag: handshake menyertakan ciphertext OTPK. */
+/** Flag bit: the handshake carries an OTPK ciphertext. */
 export const HANDSHAKE_V2_FLAG_OTPK = 0x01;
 
 export const HANDSHAKE_V2_HEADER_BYTES = 4;
 export const HANDSHAKE_V2_CT_BYTES = XWING_CIPHERTEXT_BYTES;
 
-/** Panjang minimum v2 tanpa OTPK: header + 2 ct + tanda tangan. */
+/** Minimum v2 length without OTPK: header + 2 ct + signature. */
 export const HANDSHAKE_V2_MIN_BYTES =
   HANDSHAKE_V2_HEADER_BYTES + 2 * HANDSHAKE_V2_CT_BYTES + ML_DSA_65_SIGNATURE_BYTES;
 
@@ -83,7 +73,7 @@ function assertLength(name: string, value: Uint8Array, expected: number): void {
   }
 }
 
-/** Serialisasi wire v2: `[magic][version][flags][pad][ctId][ctSpk][ctOtpk?][signature]`. */
+/** Wire v2: `[magic][version][flags][pad][ctId][ctSpk][ctOtpk?][signature]`. */
 export function serializeHandshakeV2(input: HandshakeV2Ciphertexts & { signature: Uint8Array }): Uint8Array {
   assertLength('ctId', input.ctId, HANDSHAKE_V2_CT_BYTES);
   assertLength('ctSpk', input.ctSpk, HANDSHAKE_V2_CT_BYTES);
@@ -113,7 +103,7 @@ export function serializeHandshakeV2(input: HandshakeV2Ciphertexts & { signature
   return out;
 }
 
-/** Parse wire v2. Melempar bila magic/versi/panjang tidak sah. */
+/** Parse wire v2. Throws on a bad magic byte, version or length. */
 export function deserializeHandshakeV2(buffer: Uint8Array): HandshakeV2Parsed {
   if (buffer.length < HANDSHAKE_V2_MIN_BYTES) {
     throw new Error('x3dh v2: buffer handshake terlalu pendek');
@@ -147,13 +137,13 @@ export function deserializeHandshakeV2(buffer: Uint8Array): HandshakeV2Parsed {
 }
 
 /**
- * Transkrip yang ditandatangani inisiator dan diverifikasi ulang penerima.
- * Mengikat kedua identitas + semua ciphertext (OTPK diwakili panjang 0 bila absen).
- * Domain ML-DSA (`PQ_V2_DOMAINS.HANDSHAKE`) dipegang lewat `context` saat sign/verify.
+ * Transcript signed by the initiator and rebuilt by the receiver. It binds both
+ * identities and every ciphertext; an absent OTPK is a zero-length field. The
+ * ML-DSA domain comes from `context` at sign and verify time.
  */
 export function buildHandshakeV2Transcript(input: {
   initiatorSigningKeyV2: Uint8Array;
-  /** Identitas X-Wing penerima — kunci yang menjadi target `ctId`, bukan kunci lain. */
+  /** The responder X-Wing key that `ctId` targets, not any other key. */
   responderPqIdentityKey: Uint8Array;
   ctId: Uint8Array;
   ctSpk: Uint8Array;

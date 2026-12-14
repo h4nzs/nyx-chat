@@ -2,18 +2,18 @@
 # Copyright (c) 2026 [han]. All rights reserved.
 # This file is part of NYX, licensed under the AGPL-3.0.
 #
-# [B2 / docs/44 §44.3.9] Drill failover PostgreSQL dengan Patroni SUNGGUHAN.
+# PostgreSQL failover drill with a REAL Patroni cluster.
 #
-#   1. dua PostgreSQL 18 + Patroni + etcd (docker compose) membentuk cluster;
-#   2. tulis baris, pastikan replika menerimanya;
-#   3. hentikan leader (bukan `systemctl stop` yang rapi saja — container stop);
-#   4. tunggu node lain menjadi primary, tulis baris kedua;
-#   5. hidupkan host lama, tunggu ia kembali sebagai replica (pg_rewind);
-#   6. pastikan kedua baris ada di primary baru DAN di replica lama.
+#   1. two PostgreSQL 18 instances with Patroni and etcd (docker compose) form a cluster;
+#   2. write a row and check the replica receives it;
+#   3. stop the leader (a container stop, not a clean `systemctl stop`);
+#   4. wait for the other node to become primary and write a second row;
+#   5. start the old host and wait for it to return as a replica (pg_rewind);
+#   6. check both rows on the new primary AND on the old replica.
 #
-# Drill ini memakai satu etcd supaya ringan; quorum tiga node diuji di
-# produksi (`ops/ha/etcd/`). Tidak menyentuh database nyata: project compose
-# terpisah (`nyx-ha-drill`) dan volume dihapus saat keluar.
+# One etcd keeps it light; the three-node quorum is tested in production
+# (`ops/ha/etcd/`). It touches no real database: separate compose project
+# (`nyx-ha-drill`) and volumes deleted on exit.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -40,7 +40,7 @@ psql_svc() {
   "${COMPOSE[@]}" exec -T "$svc" psql -h /tmp -U postgres -d postgres -v ON_ERROR_STOP=1 -tAc "$sql"
 }
 
-# Port REST 18008 = patroni-a, 18009 = patroni-b.
+# REST ports: 18008 for patroni-a, 18009 for patroni-b.
 port_for() { [[ "$1" == "patroni-a" ]] && echo 18008 || echo 18009; }
 svc_for_port() { [[ "$1" == "18008" ]] && echo patroni-a || echo patroni-b; }
 
@@ -121,7 +121,7 @@ log "menghidupkan kembali host lama ($FIRST_SVC)"
 "${COMPOSE[@]}" start "$FIRST_SVC" >/dev/null
 wait_role "$FIRST_PORT" replica || fail "host lama tidak rejoined sebagai replica (pg_rewind?)"
 
-# Tunggu catch-up, lalu cek kedua baris di dua sisi.
+# Wait for catch-up, then check both rows on both sides.
 started=$(date +%s)
 while [[ "$(psql_svc "$FIRST_SVC" "select count(*) from ha_drill;" | tr -d '[:space:]')" != "2" ]]; do
   (( $(date +%s) - started < DEADLINE )) || fail "replica lama tidak mengejar baris 2"

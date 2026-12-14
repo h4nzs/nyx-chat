@@ -1,31 +1,31 @@
 import fs from 'fs';
 
-// 1. Baca versi terbaru dari root package.json yang barusan dinaikin
+// 1. Read the new version from the root package.json that was just bumped
 const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
 const newVersion = pkg.version;
 
-// 2. SINKRONISASI KE WORKSPACE (Web & Server)
+// 2. Sync it into the workspaces (web and server)
 ['./web/package.json', './server/package.json', './marketing/package.json', './packages/shared/package.json'].forEach(path => {
     let subPkg = JSON.parse(fs.readFileSync(path, 'utf8'));
     subPkg.version = newVersion;
-    // Tulis ulang dengan format rapi (indentasi 2 spasi)
+    // Rewrite with clean formatting (2-space indent)
     fs.writeFileSync(path, JSON.stringify(subPkg, null, 2) + '\n');
 });
 console.log(`✅ Workspaces berhasil disinkronisasi ke versi ${newVersion}!`);
 
-// 3. Format khusus Shields.io untuk README
+// 3. Shields.io format for the README
 const badgeVersion = newVersion.replace(/-/g, '--');
 const readmePath = './README.md';
 let readme = fs.readFileSync(readmePath, 'utf8');
 
-// 4. Update Badge di README
+// 4. Update the README badge
 const badgeRegex = /https:\/\/img\.shields\.io\/badge\/version-(.*?)-blue\?style=for-the-badge/g;
 readme = readme.replace(badgeRegex, `https://img.shields.io/badge/version-${badgeVersion}-blue?style=for-the-badge`);
 
 fs.writeFileSync(readmePath, readme);
 console.log(`✅ Badge README.md berhasil di-update ke versi ${newVersion}!`);
 
-// 5. STATUS.md memuat versi yang diperiksa `scripts/check-status.mjs`
+// 5. STATUS.md carries the version checked by scripts/check-status.mjs
 const statusPath = './STATUS.md';
 const status = fs.readFileSync(statusPath, 'utf8');
 if (!/^- app: .*$/m.test(status)) {

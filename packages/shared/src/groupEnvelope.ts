@@ -3,30 +3,20 @@
 // For commercial licensing, contact [admin@nyx-app.my.id].
 
 /**
- * [docs/43 §43.3.2] Group sender-key distribution envelope — v5 only.
- *
+ * Group sender-key distribution envelope, v5 only:
  *   [0x05][u8 uidLen][senderUserId(uidLen)][chainId(8)][u32 iter][CK(32)]
  *   [metadataKey(32)][senderKeyId(8)][signingKeyV2(1952)][signature(3309)]
  *
- * The envelope is sealed per device (`pq_box_seal_v2`), so only the target
- * device can open it — but sealing proves nothing about the author: anyone who
- * knows the recipient's device key can seal a payload for it. v5 therefore
- * carries the sender's account id and an ML-DSA-65 signature over the whole
- * unsigned prefix, bound to the conversation id:
+ * The envelope is sealed per device, so only the target device can open it — but
+ * sealing proves nothing about the author: anyone with the recipient's device key
+ * can seal a payload for it. v5 therefore carries the sender account id and an
+ * ML-DSA-65 signature over the unsigned prefix plus the conversation id, so the
+ * claimed pseudonym cannot be forged. Legacy v2/v3/v4 envelopes carry no sender
+ * proof and are rejected visibly, never downgraded.
  *
- *   digest = BLAKE2b-256("NYX-PQ-GROUP-ENVELOPE-V5" || u32be(convLen) ||
- *                        conversationId || unsignedPrefix)
- *
- * and the digest is signed with context `PQ_V2_DOMAINS.GROUP_ENVELOPE`.
- * The recipient verifies the signature against the sender's account keys
- * (prekey bundle) before binding a receiver state, which is what makes the
- * claimed pseudonym unforgeable. Legacy v2/v3/v4 envelopes carry no sender
- * proof and are rejected as a visible legacy format, never downgraded.
- *
- * `senderKeyId` is the 8-byte identifier of the sender's ML-DSA-65 public key
- * (`BLAKE2b-256("NYX-PQ-GROUP-V4" || signingKeyV2)[:8]`). The domain keeps the
- * `V4` name because message wrappers already use it as the group suite label;
- * it does not track the envelope version.
+ * `senderKeyId` is `BLAKE2b-256("NYX-PQ-GROUP-V4" || signingKeyV2)[:8]`. The
+ * domain keeps the `V4` name because message wrappers already use it as the group
+ * suite label; it does not track the envelope version.
  */
 
 import { blake2b } from '@noble/hashes/blake2.js';

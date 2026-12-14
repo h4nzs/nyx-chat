@@ -1,24 +1,17 @@
-# NYX — Alertmanager di host ops (loopback :9093 → relay ntfy :9095).
+# NYX Alertmanager on the ops host (loopback :9093 -> ntfy relay :9095).
 #
-# Tanpa unit ini Prometheus pusat tetap mengevaluasi seluruh aturan
-# `ops/prometheus/alerts.yml`, tetapi hasilnya hanya terlihat di UI `/alerts` —
-# tidak ada yang diberi tahu. Alertmanager yang menambahkan grouping, dedup,
-# inhibit, dan silence di depan relay ntfy.
+# Without this unit the central Prometheus still evaluates every rule, but the
+# result only shows in the `/alerts` UI and nobody is told. Alertmanager adds
+# grouping, dedup, inhibit and silence in front of the ntfy relay.
 #
-# Config-nya `ops/alertmanager/alertmanager.yml` dan **bebas rahasia** (receiver
-# menunjuk relay loopback; topik ntfy hidup di EnvironmentFile relay). Karena
-# itu berkas ini boleh disalin apa adanya dari repo.
+# Its config holds no secrets (the receiver points at the loopback relay and the ntfy
+# topic lives in the relay EnvironmentFile), so it can be copied as is from the repo.
+# Install once: copy the config to /etc/alertmanager, run `amtool check-config`
+# (required), install this unit, then enable it.
 #
-# Pemasangan (host ops, sekali):
-#   install -d -m 755 /etc/alertmanager
-#   install -m 644 ops/alertmanager/alertmanager.yml /etc/alertmanager/
-#   amtool check-config /etc/alertmanager/alertmanager.yml   # WAJIB
-#   install -m 644 ops/systemd/nyx-alertmanager.service /etc/systemd/system/
-#   systemctl daemon-reload && systemctl enable --now nyx-alertmanager
-#
-# `--cluster.listen-address=` (kosong) mematikan gossip HA: satu instance, dan
-# port 9094 tidak pernah dibuka. Jangan diisi kecuali benar-benar ada dua
-# instance — port itu pernah bentrok dengan relay ntfy (docs/10 §10.12).
+# An empty `--cluster.listen-address=` turns off HA gossip: one instance, and port
+# 9094 is never opened. Fill it only when there really are two instances; that port
+# once collided with the ntfy relay.
 
 [Unit]
 Description=NYX Alertmanager (loopback :9093 → relay ntfy)
@@ -35,7 +28,7 @@ ExecStart=/usr/bin/alertmanager \
   --storage.path=/var/lib/alertmanager \
   --web.listen-address=127.0.0.1:9093 \
   --cluster.listen-address=
-# SIGHUP = reload config tanpa memutus state alert (systemctl reload).
+# SIGHUP reloads the config without dropping alert state (systemctl reload).
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=10

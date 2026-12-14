@@ -1,18 +1,16 @@
-# =============================================================================
-# NYX — stack simulasi lokal (staging-like) dengan SEMUA layanan.
+# NYX — local simulation stack (staging-like) with EVERY service.
 #
-# Bukan pengganti deploy produksi: ini menyalakan topologi yang sama di satu
-# host (Postgres, Redis, API, WebTransport sidecar, OHTTP relay, dua sidecar
-# XOR-PIR, log KT v2 + auditor, web/nginx, coturn) dengan batas jaringan
-# terpisah. Jalankan lewat `bash scripts/sim/up.sh`; skrip itu membuat
-# `.sim/env`, kunci OHTTP/PIR, dan cert hash WebTransport yang dibutuhkan.
+# Not a replacement for the production deploy: it runs the same topology on one
+# host (Postgres, Redis, API, WebTransport sidecar, OHTTP relay, two XOR-PIR
+# sidecars, KT v2 log + auditor, web/nginx, coturn) with separate networks.
+# Start it with `bash scripts/sim/up.sh`; that script creates `.sim/env`, the
+# OHTTP/PIR keys, and the WebTransport cert hash.
 #
-# Jaringan:
-#   edge    — hanya titik masuk publik (web, API, relay, sidecar, coturn)
-#   appnet  — internal: API ↔ relay ↔ PIR ↔ KT (tanpa rute keluar)
-#   data    — internal: Postgres/PgBouncer/HAProxy Redis; hanya API & sidecar
-#   redisnet — internal: Redis master/replica/Sentinel (alamat tetap)
-# =============================================================================
+# Networks:
+#   edge    — public entry points only (web, API, relay, sidecar, coturn)
+#   appnet  — internal: API ↔ relay ↔ PIR ↔ KT (no route out)
+#   data    — internal: Postgres/PgBouncer/Redis HAProxy; API and sidecar only
+#   redisnet — internal: Redis master/replica/Sentinel (fixed addresses)
 name: nyx-sim
 
 x-node-build: &node-build
@@ -27,10 +25,10 @@ x-pir-build: &pir-build
   context: .
   dockerfile: deploy/sim/Dockerfile.pir
 
-# Relay OHTTP byte-level. Tiga instance, bukan satu: `/api/ohttp/relay` untuk
-# jalur umum (bukti KT) dan `/api/ohttp/relay-a` / `-b` untuk dua share PIR.
-# [docs/42 §42.7] Dua share di relay yang sama membuat relay bisa menghitung
-# `q1 ⊕ q2 = e_i`; jadi PIR A dan B WAJIB punya relay berbeda.
+# Byte-level OHTTP relays. Three instances, not one: `/api/ohttp/relay` for the
+# general path (KT proofs) and `/api/ohttp/relay-a` / `-b` for the two PIR shares.
+# Two shares on one relay let it compute `q1 ⊕ q2 = e_i`, so PIR A and B MUST use
+# different relays.
 x-ohttp-relay: &ohttp-relay
   build: *node-build
   restart: unless-stopped
@@ -45,10 +43,10 @@ x-ohttp-relay: &ohttp-relay
     OHTTP_GATEWAY_TRUSTED_HOSTS: server
     OHTTP_INTERNAL_TOKEN: ${SIM_OHTTP_INTERNAL_TOKEN:-nyx-sim-ohttp-internal-token-0123456789}
     OHTTP_TOKEN_MODE: "on"
-    # nginx berada di jaringan `edge` Docker, bukan loopback. Tanpa ini relay
-    # mengabaikan CF-Connecting-IP dari nginx dan semua klien berbagi satu tag
-    # rate-limit (audit N10-03). Rentang default Docker; relay tidak punya port
-    # host dan hanya bisa dijangkau container di jaringan internal ini.
+    # nginx sits on the Docker `edge` network, not loopback. Without this the relay
+    # ignores CF-Connecting-IP from nginx and every client shares one rate-limit tag.
+    # Docker default range; the relay has no host port and only containers on this
+    # internal network can reach it.
     OHTTP_TRUSTED_PROXIES: ${SIM_OHTTP_TRUSTED_PROXIES:-172.16.0.0/12}
   depends_on:
     server:
@@ -67,15 +65,15 @@ x-ohttp-relay: &ohttp-relay
     start_period: 5s
   networks: [edge, appnet]
 
-# [docs/43 §43.6.4] Label host-group menyatakan di host mana layanan ini hidup
-# pada tier 5-host. Nilainya diperiksa `scripts/sim/smoke.sh`, jadi "sim menyerupai
-# produksi" bukan sekadar komentar: auditor TIDAK boleh berada di grup `kt`,
-# PIR A/B tidak boleh satu grup, dan API/DB tidak boleh di `edge`.
+# Host-group label: states which host runs this service on the 5-host tier. The
+# value is checked by `scripts/sim/smoke.sh`, so "sim mirrors prod" is not only a
+# comment: the auditor must NOT sit in the `kt` group, PIR A/B must not share a
+# group, and API/DB must not be on `edge`.
 x-host-core: &host-core
   nyx.host: core
-# [B2] Host keenam: API/nginx/relay/Redis kedua + replica Postgres
-# (docs/44 §44.3.2). Sim menjalankan satu API aktif di ingress, tetapi
-# `server-b` + `postgres-b` benar-benar hidup supaya jalur failover diuji.
+# Sixth host: API/nginx/relay/second Redis + Postgres replica. The sim runs one
+# active API at the ingress, but `server-b` + `postgres-b` really run so the
+# failover path is tested.
 x-host-core-b: &host-core-b
   nyx.host: core-b
 x-host-edge: &host-edge
@@ -99,7 +97,7 @@ services:
       DB_REPLICATION_PASSWORD: ${SIM_DB_REPLICATION_PASSWORD:-nyx-sim-replication-password-not-for-prod}
     volumes:
       - pgdata:/var/lib/postgresql
-      # Role replikasi hanya dibuat saat volume kosong (image init hook).
+      # The replication role is created only on an empty volume (image init hook).
       - ./deploy/sim/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nyx -d nyx"]
@@ -108,9 +106,9 @@ services:
       retries: 20
     networks: [data]
 
-  # Standby streaming (bukan Patroni). Produksi memakai Patroni + etcd
-  # (`ops/ha/`), tetapi bentuknya sama: satu primary di core, satu standby
-  # sinkron di core-b. Drill failover sesungguhnya ada di `scripts/ha/`.
+  # Streaming standby (not Patroni). Production uses Patroni + etcd (`ops/ha/`), but
+  # the shape is the same: one primary on core, one synchronous standby on core-b.
+  # The real failover drill lives in `scripts/ha/`.
   postgres-b:
     image: postgres:18-alpine
     restart: unless-stopped
@@ -145,12 +143,12 @@ services:
       start_period: 20s
     networks: [data]
 
-  # [B2] Proxy lokal di depan Postgres, seperti `core`/`core-b` di produksi.
-  # Server memakai `pool_mode=transaction`; `migrate` tetap konek langsung
-  # karena `prisma db push` butuh session state.
+  # Local proxy in front of Postgres, like `core`/`core-b` in production. The server
+  # uses `pool_mode=transaction`; `migrate` still connects directly because
+  # `prisma db push` needs session state.
   pgbouncer:
-    # Image siap pakai (env → config/userlist). Produksi memakai paket host; yang
-    # diuji di sini adalah mode transaksi + jalur Prisma lewat proxy.
+    # Ready-made image (env → config/userlist). Production uses host packages; what
+    # is tested here is transaction mode plus the Prisma path through the proxy.
     image: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
     restart: unless-stopped
     labels: *host-core
@@ -163,7 +161,7 @@ services:
       POOL_MODE: transaction
       AUTH_TYPE: scram-sha-256
       LISTEN_PORT: "6432"
-      # Exporter butuh SHOW POOLS; `nyx` juga ada di userlist.
+      # The exporter needs SHOW POOLS; `nyx` is in the userlist too.
       ADMIN_USERS: "nyx"
       MAX_CLIENT_CONN: "200"
       DEFAULT_POOL_SIZE: "20"
@@ -177,8 +175,8 @@ services:
       retries: 20
     networks: [data]
 
-  # [B2] `NyxPgBouncerSaturated` butuh metrik SHOW POOLS. Exporter hanya di
-  # jaringan `data`; Prometheus agent di host yang sama men-scrape loopback.
+  # `NyxPgBouncerSaturated` needs SHOW POOLS metrics. The exporter is only on the
+  # `data` network; the Prometheus agent on the same host scrapes loopback.
   pgbouncer-exporter:
     image: prometheuscommunity/pgbouncer-exporter@sha256:30f31b6c2efdad3647f8182cc7c1a3a19e42bae5d17387694989f969371c230d
     restart: unless-stopped
@@ -326,9 +324,9 @@ services:
       - "redis-b:10.231.0.12"
     networks: [redisnet]
 
-  # [B2] Stable Redis endpoint for the app, like PgBouncer for PostgreSQL.
-  # HAProxy forwards only to the node that answers `role:master`; Sentinel owns
-  # the promotion decision. `REDIS_URL` therefore never names one instance.
+  # Stable Redis endpoint for the app, like PgBouncer for PostgreSQL. HAProxy
+  # forwards only to the node that answers `role:master`; Sentinel owns the
+  # promotion decision, so `REDIS_URL` never names one instance.
   redis-ha:
     image: haproxy:3.0-alpine
     restart: unless-stopped
@@ -348,19 +346,19 @@ services:
       retries: 20
     networks: [data, redisnet]
 
-  # Satu kali jalan: schema Prisma. Server menunggu job ini selesai.
+  # One-shot: the Prisma schema. The server waits for this job to finish.
   migrate:
     build: *node-build
     restart: "no"
     labels: *host-core
     working_dir: /app/server
-    # Prisma 7 menghapus `--skip-generate` (opsi tak dikenal = exit 1).
-    # `--accept-data-loss` WAJIB di sini: volume `pgdata` bertahan antar-`up`,
-    # jadi begitu schema berubah `db push` berhenti dengan exit 1 dan server,
-    # relay, serta ketiga relay OHTTP tidak pernah start (gejala: stack hanya
-    # berisi postgres/redis/sidecar/PIR/KT). DB ini eksplisit sekali-pakai —
-    # bukti: consent `ephemeral simulation database` di bawah. Jangan tiru flag
-    # ini di deploy produksi.
+    # Prisma 7 dropped `--skip-generate` (an unknown option exits 1).
+    # `--accept-data-loss` is REQUIRED here: the `pgdata` volume survives between
+    # `up` runs, so once the schema changes `db push` stops with exit 1 and the
+    # server, relay, and all three OHTTP relays never start (symptom: the stack only
+    # holds postgres/redis/sidecar/PIR/KT). This DB is explicitly throwaway — the
+    # `ephemeral simulation database` consent below is the proof. Never copy this
+    # flag into a production deploy.
     command: ["pnpm", "exec", "prisma", "db", "push", "--accept-data-loss"]
     environment:
       DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
@@ -373,8 +371,8 @@ services:
 
   server:
     build: *node-build
-    # [B2] Tag bersama: `server-b` (extends) memakai image yang sama, tidak
-    # membangun image kedua yang identik.
+    # Shared tag: `server-b` (extends) reuses the image instead of building a second
+    # identical one.
     image: nyx-sim-server
     restart: unless-stopped
     labels: *host-core
@@ -389,10 +387,10 @@ services:
       SKIP_RATE_LIMIT: "1"
       HOST: 0.0.0.0
       PORT: "4000"
-      # [docs/10 §10.10.0] Stack ini menguji cutover target: gateway socket.io
-      # hidup di proses `relay` terpisah, bukan menempel di API.
+      # This stack tests the cutover target: the socket.io gateway runs in the
+      # separate `relay` process, not inside the API.
       WSS_GATEWAY: "relay"
-      # [B2] Jalur aplikasi → PgBouncer lokal → Postgres, bukan langsung.
+      # App path goes API → local PgBouncer → Postgres, not direct.
       DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@pgbouncer:6432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
       # [B2] HAProxy → current master (Sentinel decides). Not `redis:6379`:
@@ -400,40 +398,40 @@ services:
       REDIS_URL: redis://redis-ha:6379
       APP_URL: http://localhost:8080
       CORS_ORIGIN: http://localhost:8080
-      # [audit N10-03] nginx berada di container `edge`, bukan loopback, jadi
-      # `CF-Connecting-IP` hanya dipercaya dari jaringan container. Tanpa ini
-      # header diabaikan dan semua klien berbagi satu bucket limiter.
+      # nginx is on the container `edge` network, not loopback, so
+      # `CF-Connecting-IP` is trusted only from the container networks. Without this
+      # the header is ignored and every client shares one limiter bucket.
       NYX_TRUSTED_PROXIES: ${SIM_NYX_TRUSTED_PROXIES:-172.16.0.0/12}
-      # Default server = on; tanpa kredensial R2 route tetap ada dan
-      # `/limits.available=false` (bukan 404), sesuai kontrak docs/40.
+      # Server on by default; without R2 credentials the route still exists and
+      # answers `/limits.available=false` (not 404), as the client contract says.
       LINK_HISTORY_ENABLED: "on"
       ABUSE_REGISTRATION_GUARD: "off"
       TURN_URLS: "turn:127.0.0.1:3478?transport=udp"
       TURN_STATIC_AUTH_SECRET: ${SIM_TURN_SECRET:-nyx-sim-turn-secret-not-for-prod}
-      # OHTTP: relay proses terpisah di depannya (nginx → relay → gateway API).
+      # OHTTP: a separate relay process in front (nginx → relay → API gateway).
       OHTTP_ENABLED: "1"
       OHTTP_TOKEN_MODE: "on"
       OHTTP_RELAY_EXTERNAL: "1"
-      # Token internal relay → gateway HARUS sama di kedua proses. Tanpa ini
-      # gateway mengklasifikasikan setiap request sebagai `no-token`, tag klien
-      # relay tidak dipercaya, dan semua pengguna OHTTP berbagi satu bucket
-      # limiter (audit N9-01) — persis yang ditangkap `e2e/ohttp.spec.ts`.
+      # The relay → gateway internal token MUST match in both processes. Without it
+      # the gateway marks every request `no-token`, the relay client tag is not
+      # trusted, and all OHTTP users share one limiter bucket — exactly what
+      # `e2e/ohttp.spec.ts` catches.
       OHTTP_INTERNAL_TOKEN: ${SIM_OHTTP_INTERNAL_TOKEN:-nyx-sim-ohttp-internal-token-0123456789}
-      # Dua sidecar XOR-PIR + OPRF; index dibangun ulang tiap 3 menit.
+      # Two XOR-PIR sidecars + OPRF; the index is rebuilt every 3 minutes.
       PIR_ENABLED: "1"
       PIR_OPRF_ENABLED: "1"
-      # Sidecar hanya ada di jaringan `appnet` (internal, tanpa rute keluar).
-      # Tanpa opt-in ini server menolak http:// non-loopback (default aman).
+      # The sidecar exists only on `appnet` (internal, no route out). Without this
+      # opt-in the server refuses a non-loopback http:// URL (safe default).
       PIR_ALLOW_INSECURE_HTTP: "1"
       PIR_RECORD_BYTES: "8192"
       PIR_SERVERS: '[{"id":"a","url":"http://pir-a:9470"},{"id":"b","url":"http://pir-b:9471"}]'
       PIR_ADMIN_TOKEN: ${SIM_PIR_ADMIN_TOKEN:-nyx-sim-pir-admin-token-not-for-prod}
-      # Diisi env_file setelah `up.sh` membuat kunci; default kosong hanya
-      # dipakai saat build image (server belum dijalankan).
+      # Filled by env_file after `up.sh` makes the keys; the empty defaults apply
+      # only during the image build (the server is not running yet).
       PIR_MANIFEST_KEYS: "${SIM_PIR_MANIFEST_KEYS:-}"
       PIR_SIGNING_KEYS: '{"a":"/keys/a.key","b":"/keys/b.key"}'
       PIR_SHARD_DIR: /shards
-      # KT v2: tulis (gRPC) + baca (HTTP) ke proses log yang sama.
+      # KT v2: write (gRPC) + read (HTTP) against the same log process.
       KT_V2_SERVER_URL: http://kt-query:8088
       KT_QUERY_URL: http://kt-query:8089
       KT_SNAPSHOT_DIR: /kt-snapshots
@@ -469,18 +467,18 @@ services:
       start_period: 20s
     networks: [edge, appnet, data]
 
-  # [B2] API kedua di host `core-b`. `edge` membagi `/api`, `/uploads`, dan
-  # `/health` ke `server`/`server-b` dengan cookie sticky; `/socket.io` tetap
-  # di proses `relay`. `scripts/sim/smoke.sh` memeriksa kedua backend.
+  # Second API on host `core-b`. `edge` splits `/api`, `/uploads`, and `/health`
+  # between `server`/`server-b` with a sticky cookie; `/socket.io` stays in the
+  # `relay` process. `scripts/sim/smoke.sh` checks both backends.
   server-b:
     extends:
       service: server
     image: nyx-sim-server
     labels: *host-core-b
 
-  # [docs/10 §10.10.0 · docs/43 §43.6.2] Relay WSS proses terpisah di `core`,
-  # bukan `edge`: gateway melihat token/identitas dan membutuhkan Redis +
-  # Postgres, jadi diperlakukan sebagai kelas I. Hanya `/socket.io` dilayani.
+  # WSS relay as its own process on `core`, not `edge`: the gateway sees tokens and
+  # identity and needs Redis + Postgres, so it is treated as class I. It serves only
+  # `/socket.io`.
   relay:
     build: *node-build
     restart: unless-stopped
@@ -491,12 +489,12 @@ services:
       - .sim/env
     environment:
       NODE_ENV: development
-      # Config server memvalidasi PORT walau relay memakai RELAY_PORT; samakan
-      # dengan proses API supaya tidak ada warning startup yang menyesatkan.
+      # The server config validates PORT even though the relay uses RELAY_PORT; match
+      # the API process so no misleading startup warning appears.
       PORT: "4000"
       RELAY_HOST: 0.0.0.0
       RELAY_PORT: "4001"
-      # Exporter tidak di-scrape di stack ini; matikan agar tidak ada port liar.
+      # The exporter is not scraped in this stack; turn it off so no stray port opens.
       RELAY_METRICS_PORT: "0"
       DATABASE_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@pgbouncer:6432/nyx
       DIRECT_URL: postgresql://nyx:${SIM_DB_PASSWORD:-nyx-sim-db-password-not-for-prod}@postgres:5432/nyx
@@ -521,13 +519,13 @@ services:
       start_period: 10s
     networks: [edge, data]
 
-  # Relay umum (bukan PIR): `/api/ohttp/relay` → `/relay`.
+  # General relay (not PIR): `/api/ohttp/relay` → `/relay`.
   ohttp-relay:
     <<: *ohttp-relay
     labels: *host-edge
 
-  # Dua relay PIR, satu per share. Label host berbeda supaya asersi tier
-  # 5-host tetap jujur: PIR A dan B tidak berbagi relay.
+  # Two PIR relays, one per share. Different host labels keep the 5-host tier
+  # assertion honest: PIR A and B do not share a relay.
   ohttp-relay-a:
     <<: *ohttp-relay
     labels: *host-edge
@@ -542,7 +540,7 @@ services:
       dockerfile: deploy/sim/Dockerfile.sidecar
     restart: unless-stopped
     labels: *host-edge
-    # Pepper harus sama dengan API: watermark recovery dihitung dengan
+    # The pepper must equal the API's: the watermark is
     # HMAC(pepper, "redis:v1:<userId>").
     env_file:
       - .sim/env
@@ -550,7 +548,7 @@ services:
       JWT_SECRET: ${SIM_JWT_SECRET:-nyx-sim-jwt-secret-not-for-prod}
       REDIS_URL: redis://redis-ha:6379
       TRANSPORT_PORT: "33333"
-      # Exporter tidak di-scrape di stack ini; matikan agar tidak ada port liar.
+      # The exporter is not scraped in this stack; turn it off so no stray port opens.
       TRANSPORT_METRICS_ADDR: "0"
     volumes:
       - sidecar-certs:/certs
@@ -568,13 +566,13 @@ services:
     environment:
       PIR_ROLE: a
       PIR_BIND: 0.0.0.0:9470
-      # Hanya jaringan `appnet` (internal) yang bisa menjangkau port ini.
+      # Only the `appnet` (internal) network can reach this port.
       PIR_ALLOW_NON_LOOPBACK_BIND: "1"
       PIR_ADMIN_TOKEN: ${SIM_PIR_ADMIN_TOKEN:-nyx-sim-pir-admin-token-not-for-prod}
       PIR_SHARD_DIR: /shards/a
     volumes:
-      # Volume terpisah per server: berbagi satu volume membuat batas "PIR A ≠
-      # PIR B" hanya nama, dan shard A bisa dibaca proses B (docs/43 §43.6.2).
+      # A separate volume per server: sharing one volume makes "PIR A ≠ PIR B" a name
+      # only, and process B could read shard A.
       - pirshards-a:/shards/a
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9470/health"]
@@ -602,20 +600,18 @@ services:
       retries: 20
     networks: [appnet]
 
-  # Bootstrap idempoten: config + kunci log/auditor dibuat di volume, tidak
-  # pernah lewat CI. `-force` tidak dipakai, jadi restart tidak mengganti
-  # identitas log.
+  # Idempotent bootstrap: config + log/auditor keys are created in the volume and
+  # never pass through CI. `-force` is not used, so a restart keeps the log identity.
   kt-init:
     build: *kt-build
     restart: "no"
     labels: *host-kt
-    # `nyx-kt-v2-init` sengaja MENOLAK config yang sudah ada (mengganti
-    # identitas log = semua bukti lama tak terverifikasi). Karena itu wrapper
-    # ini hanya menjalankannya saat config belum ada, supaya `up` berikutnya
-    # tetap exit 0 dan `kt-query` bisa start.
-    # Salin kunci auditor ke volume terpisah supaya `kt-auditor` tidak perlu
-    # me-mount seluruh `ktdata` (yang memuat config + signing key log). Salinan
-    # idempoten: dijalankan setiap `up`, isinya sama selama config tidak diganti.
+    # `nyx-kt-v2-init` deliberately REFUSES an existing config (replacing the log
+    # identity makes every old proof unverifiable). This wrapper therefore runs it
+    # only when no config exists, so the next `up` still exits 0 and `kt-query` can
+    # start. The auditor key is copied to a separate volume so `kt-auditor` does not
+    # mount all of `ktdata` (which holds the config + log signing key). The copy is
+    # idempotent: it runs on every `up` and is identical while the config is.
     command:
       [
         "sh",
@@ -661,7 +657,7 @@ services:
     command: ["nyx-kt-auditor-v2"]
     environment:
       NYX_KT_V2_AUDITOR_NAME: nyx-primary-auditor-v2
-      # Hanya kunci auditor, bukan `/kt` (config log memuat signing key log).
+      # The auditor key only, not `/kt` (the log config holds the log signing key).
       NYX_KT_V2_AUDITOR_KEY_FILE: /kt-auditor-key/auditor.key
       NYX_KT_V2_AUDITOR_STATE_FILE: /state/state.json
       NYX_KT_V2_QUERY_URL: http://kt-query:8089
@@ -682,13 +678,13 @@ services:
   web:
     build:
       context: .
-      # Dua mode, satu service supaya `edge` tetap menembak `web:5173`:
-      #   dev  → Vite dev server (dipakai suite E2E; modul `/src/...` ada)
-      #   prod → bundle `vite build` + nginx statis (tes manual pengguna)
-      # Pilih lewat `SIM_WEB_MODE=prod bash scripts/sim/up.sh`.
+      # Two modes, one service, so `edge` keeps targeting `web:5173`:
+      #   dev  → Vite dev server (used by the E2E suite; `/src/...` modules exist)
+      #   prod → `vite build` bundle + static nginx (manual user testing)
+      # Select with `SIM_WEB_MODE=prod bash scripts/sim/up.sh`.
       dockerfile: deploy/sim/Dockerfile.web.${SIM_WEB_MODE:-dev}
-      # VITE_* dibakar saat build di mode prod; di mode dev nilai ini diabaikan
-      # dan `environment` di bawah yang dipakai (Vite dev membacanya saat start).
+      # VITE_* is baked at build time in prod mode; in dev mode these values are
+      # ignored and the `environment` below is used (Vite dev reads it at start).
       args:
         VITE_API_URL: /api
         VITE_APP_SECRET: ${SIM_APP_SECRET:-nyx-sim-app-secret-not-for-prod}
@@ -703,11 +699,11 @@ services:
         VITE_PIR_MANIFEST_KEYS: "${SIM_PIR_MANIFEST_KEYS:-}"
         VITE_PIR_RELAYS: "${SIM_PIR_RELAYS:-}"
         VITE_TURNSTILE_SITE_KEY: ${SIM_TURNSTILE_SITE_KEY:-}
-    # Nama image per mode: berganti mode tidak menimpa image mode lain.
+    # Image name per mode: switching modes does not overwrite the other image.
     image: nyx-sim-web:${SIM_WEB_MODE:-dev}
     labels: *host-core
-    # Mode dev membaca VITE_* saat container start; mode prod sudah membakarnya
-    # saat build (environment ini tidak berpengaruh, tetapi tidak berbahaya).
+    # Dev mode reads VITE_* at container start; prod mode already baked them at build
+    # time (this environment block has no effect there, but it is harmless).
     environment:
         VITE_API_URL: /api
         VITE_APP_SECRET: ${SIM_APP_SECRET:-nyx-sim-app-secret-not-for-prod}
@@ -728,13 +724,13 @@ services:
     depends_on:
       server:
         condition: service_healthy
-    # Probe didefinisikan di Dockerfile tiap mode: dev memakai fetch Node,
-    # prod memakai wget di image nginx (tanpa Node).
+    # The probe is defined in each mode's Dockerfile: dev uses Node fetch, prod uses
+    # wget in the nginx image (no Node).
     networks: [edge]
 
-  # Edge nginx: satu origin untuk aplikasi (web dev/prod di `web:5173`) + API,
-  # relay OHTTP, dan socket.io. Header COOP/COEP dipasang di sini, bukan di
-  # container web, supaya perilaku sama dengan deployment selfhost.
+  # Edge nginx: one origin for the app (web dev/prod on `web:5173`) + API, OHTTP
+  # relay, and socket.io. COOP/COEP headers are set here, not in the web container,
+  # so behaviour matches the self-host deployment.
   edge:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -764,9 +760,9 @@ services:
       retries: 20
     networks: [edge]
 
-  # TURN relay uji. `network_mode: host` disengaja: peer Playwright berada di
-  # loopback host, dan coturn butuh melihat/melayani loopback (`allow-loopback-
-  # peers`). Produksi tidak boleh memakai setelan ini.
+  # Test TURN relay. `network_mode: host` is deliberate: Playwright peers live on the
+  # host loopback and coturn must see/serve loopback (`allow-loopback-peers`).
+  # Production must not use these settings.
   coturn:
     image: coturn/coturn:4.6-alpine
     restart: unless-stopped
@@ -795,12 +791,12 @@ services:
 
 volumes:
   pgdata:
-  # [B2] Replica di core-b; volume terpisah supaya `down --volumes` menghapus
-  # keduanya dan basebackup berikutnya bersih.
+  # Replica on core-b; a separate volume so `down --volumes` removes both and the
+  # next basebackup is clean.
   pgdata-b:
   sidecar-certs:
-  # Server menulis cache shard ke /shards/<id>; tiap sidecar punya volume sendiri
-  # yang hanya diisi lewat `POST /admin/rebuild` (bukan filesystem bersama).
+  # The server writes shard cache to /shards/<id>; each sidecar has its own volume,
+  # filled only through `POST /admin/rebuild` (no shared filesystem).
   pirshards:
   pirshards-a:
   pirshards-b:

@@ -39,10 +39,10 @@ const WARMUP = Number(process.env.NYX_PIR_BENCH_WARMUP || 50);
 const PORT = Number(process.env.NYX_PIR_BENCH_PORT || 19570);
 const MAX_P95_MS = Number(process.env.NYX_PIR_BENCH_MAX_P95_MS || 50);
 const MAX_BYTES = Number(process.env.NYX_PIR_BENCH_MAX_BYTES || 16 * 1024);
-// Batas regresi, bukan target riset. Baseline proses sidecar (~5 MiB) mendominasi
-// shard 8 MiB sehingga rasio di bench default wajar ~1,6x; pada shard 32 MiB
-// terukur 1,16x. Target desain 1,5x hanya bermakna saat baseline teramortisasi,
-// dan itu dilaporkan terpisah di docs/42 alih-alih dipaksakan di sini.
+// Regression limits, not research targets. The sidecar process baseline (about 5 MiB)
+// dominates an 8 MiB shard, so the default bench ratio is about 1.6x, while a 32 MiB
+// shard measures 1.16x. The 1.5x design target only means something once the baseline
+// is amortised, and it is reported separately in docs/42 instead of enforced here.
 const MAX_RSS_RATIO = Number(process.env.NYX_PIR_BENCH_MAX_RSS_RATIO || 2.0);
 
 function fail(message) {
@@ -210,8 +210,8 @@ async function main() {
   if (rssRatio && rssRatio > MAX_RSS_RATIO) problems.push(`RSS ${rssRatio.toFixed(2)}x > ${MAX_RSS_RATIO}x`);
   if (problems.length > 0) fail(`di luar batas regresi: ${problems.join('; ')}`);
   console.log('✅ dalam batas regresi.\n');
-  // Agen keep-alive menahan event loop; tanpa exit eksplisit proses menggantung
-  // setelah hasil tercetak (terlihat sebagai `timeout` exit 124 di CI/terminal).
+  // The keep-alive agent holds the event loop; without an explicit exit the process
+  // hangs after printing (seen as `timeout` exit 124 in CI).
   process.exit(0);
 }
 

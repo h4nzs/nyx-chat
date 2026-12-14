@@ -1,40 +1,25 @@
-# NYX — Grafana di host ops (loopback :3001, datasource + dashboard dari berkas).
+# NYX Grafana on the ops host (loopback :3001, datasource and dashboard from files).
 #
-# Dashboard `nyx-overview.json` memetakan infrastruktur (ukuran log KT, irama
-# tanda tangan auditor, disk/RAM per host), jadi listener WAJIB loopback: akses
-# lewat tunnel/SSH, tidak pernah dibuka ke WG atau internet (`ops/grafana/ops-host/grafana.ini`
-# sudah mengunci `http_addr = 127.0.0.1`).
+# `nyx-overview.json` maps infrastructure (KT log size, auditor signing cadence,
+# disk and RAM per host), so the listener must stay on loopback and is reached
+# through a tunnel or SSH. ops/grafana/ops-host/grafana.ini pins
+# `http_addr = 127.0.0.1`.
 #
-# Datasource/dashboard diprovisikan dari berkas, bukan klik-klik di UI. Berkas
-# khusus host ops ada di `ops/grafana/ops-host/` karena path sistem berbeda dari
-# pemasangan selfhost (`@NYX_STATE@`), sedangkan
-# `ops/grafana/provisioning/datasources/prometheus.yml` dipakai apa adanya.
+# Datasource and dashboard are provisioned from files, never clicked in the UI. The
+# ops-host files live in ops/grafana/ops-host/ because system paths differ from a
+# selfhost install, while the datasource file is used as is.
 #
-# Pemasangan (host ops, sekali) — paket/deb Grafana atau tarball di
-# /usr/share/grafana:
-#   install -d -m 755 /etc/grafana/provisioning/datasources \
-#                      /etc/grafana/provisioning/dashboards /var/lib/grafana/dashboards \
-#                      /etc/nyx/grafana
-#   install -m 644 ops/grafana/provisioning/datasources/prometheus.yml \
-#                  /etc/grafana/provisioning/datasources/
-#   install -m 644 ops/grafana/ops-host/dashboards.yml \
-#                  /etc/grafana/provisioning/dashboards/
-#   install -m 644 ops/grafana/dashboards/nyx-overview.json /var/lib/grafana/dashboards/
-#   install -m 644 ops/grafana/ops-host/grafana.ini /etc/grafana/grafana.ini
-#   install -m 600 /dev/null /etc/nyx/grafana/grafana.env   # lalu isi 2 variabel:
-#   #   GF_SECURITY_ADMIN_PASSWORD=$(openssl rand -base64 24)
-#   #   GF_SECURITY_SECRET_KEY=$(openssl rand -base64 32)
-#   install -m 644 ops/systemd/nyx-grafana.service /etc/systemd/system/
-#   systemctl disable --now grafana-server 2>/dev/null || true   # unit paket, bentrok port
-#   systemctl daemon-reload && systemctl enable --now nyx-grafana
+# Install once: copy the provisioning files, the dashboard and grafana.ini as shown
+# in the repo layout, create /etc/nyx/grafana/grafana.env (0600) with
+# GF_SECURITY_ADMIN_PASSWORD and GF_SECURITY_SECRET_KEY, install this unit, then
+# disable the packaged `grafana-server` unit and enable this one.
 #
-# Unit ini `Conflicts=grafana-server.service`: unit bawaan paket Grafana memakai
-# /var/lib/grafana dan port yang sama, dan dua proses Grafana pada satu database
-# saling menimpa. Pakai salah satu — kalau memilih unit paket, cukup tambahkan
-# `grafana.ini` yang sama dan jangan `enable` unit ini.
+# `Conflicts=grafana-server.service` matters: the packaged unit uses the same
+# /var/lib/grafana and the same port, and two Grafana processes on one database
+# overwrite each other. Use either one.
 #
-# Password admin + secret key cookie sesi hanya di EnvironmentFile 0600; berkas
-# config yang di-commit tidak memuat rahasia.
+# The admin password and session cookie secret live only in the 0600 EnvironmentFile;
+# nothing committed here holds a secret.
 
 [Unit]
 Description=NYX Grafana (dashboard observability loopback :3001)

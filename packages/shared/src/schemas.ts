@@ -1,33 +1,26 @@
 import { z } from 'zod';
 import { asUserId, asConversationId, asMessageId, asStoryId } from './brands.js';
 
-// CSP-KETAT: Zod 4 default memakai JIT (Function()/eval) untuk kompilasi schema.
-// Prod memakai CSP script-src TANPA 'unsafe-eval' — mode jitless wajib diaktifkan
-// DI SINI (di modul tempat schema dibuat) agar tidak bergantung pada urutan
-// evaluasi chunk/import.
-//
-// NOTE: TIDAK memakai zod.config() — package zod berlabel `sideEffects: false`
-// sehingga panggilan itu DI-TREE-SHAKE di build production (terbukti di prod).
-// Mutasi langsung ke globalThis tidak bisa dihilangkan bundler.
-// Mutasi (bukan replace) — zod memegang referensi objek yang sama.
+// CSP: Zod 4 compiles schemas with JIT (eval), and prod has no 'unsafe-eval'.
+// Set jitless here, in the module that builds the schemas, so the order of
+// chunk evaluation cannot matter.
+// Do not use zod.config(): zod declares `sideEffects: false`, so the call is
+// tree-shaken in prod builds. A direct globalThis mutation survives the bundler.
+// Mutate, do not replace: zod holds a reference to the same object.
 type ZodGlobalConfig = { jitless?: boolean };
 const zodGlobal = globalThis as unknown as { __zod_globalConfig?: ZodGlobalConfig };
 if (!zodGlobal.__zod_globalConfig) zodGlobal.__zod_globalConfig = {};
 zodGlobal.__zod_globalConfig.jitless = true;
 
-// --- Validasi Kriptografi Khusus ---
-// Memastikan string hanya berisi karakter Base64 atau URL-Safe Base64 yang valid (dan max len wajar)
+// Base64 or base64url characters only, with a sane length cap.
 export const Base64StringSchema = z.string().regex(/^[A-Za-z0-9+/_-]+={0,2}$/, 'Invalid base64/base64url format').max(1000000, 'Payload too large');
 export const PayloadStringSchema = z.string().max(1000000, 'Payload too large');
 
-// --- Base ID Schemas (Transforming to Branded Types) ---
 export const UserIdSchema = z.string().min(1).transform((val) => asUserId(val));
 export const ConversationIdSchema = z.string().min(1).transform((val) => asConversationId(val));
 export const MessageIdSchema = z.string().min(1).transform((val) => asMessageId(val));
 export const StoryIdSchema = z.string().min(1).transform((val) => asStoryId(val));
 
-// --- Minimal Shared Schemas ---
-// Digunakan sebagai pondasi awal sebelum kita memvalidasi seluruh entitas
 export const EncryptionModeEnum = z.enum(['SENDER_KEY', 'PQ_DR', 'SPQR']);
 export type EncryptionMode = z.infer<typeof EncryptionModeEnum>;
 
@@ -95,10 +88,10 @@ export const ConversationUiSchema = ConversationSchema.extend({
   }).optional()
 }).passthrough();
 
-/** [AUDIT TTL] Umur maksimum pesan store-and-forward — sama dengan default. */
+/** Maximum store-and-forward message age; same as the default. */
 export const MAX_MESSAGE_TTL_SECONDS = 14 * 24 * 60 * 60
 
-/** Bentuk ID pengguna yang boleh masuk daftar target (uuid/nanoid). */
+/** User id shape allowed in a target list (uuid/nanoid). */
 const userIdShape = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 
 export const MessageSendPayloadSchema = z.object({
@@ -106,7 +99,7 @@ export const MessageSendPayloadSchema = z.object({
   content: z.string().min(1),
   sessionId: z.string().optional(),
   tempId: z.number().int().optional(),
-  // [AUDIT TTL] Tolak expiresAt di luar 14 hari (dan nilai tak terparse).
+  // Reject an expiresAt beyond 14 days, and any unparseable value.
   expiresAt: z.string().datetime().refine((value) => {
     const ms = Date.parse(value)
     return Number.isFinite(ms) && ms <= Date.now() + MAX_MESSAGE_TTL_SECONDS * 1000
@@ -114,16 +107,14 @@ export const MessageSendPayloadSchema = z.object({
   pushPayloads: z.record(z.string(), z.string()).optional(),
   repliedToId: z.string().optional(),
   isViewOnce: z.boolean().optional(),
-  targetRecipients: z.array(userIdShape).max(500).optional(), // Hard limit of 500 recipients
+  targetRecipients: z.array(userIdShape).max(500).optional(), // hard limit
   deleteSecret: z.string().optional(),
-  // [T1 GROUP PSEUDONYMS] Opaque per-group sender id (doc 26.2). Group senders
-  // supply this instead of letting the server bind the authenticated userId;
-  // server stores it verbatim in Message.senderId. Absent → legacy behavior.
+  // Opaque per-group sender id. A group sender supplies it instead of letting
+  // the server bind the authenticated userId; the server stores it verbatim.
   senderPseudonym: z.string().regex(/^[A-Za-z0-9_-]{22}$/).optional(),
-  // [T3b DELIVERY TOKENS] Map userId -> delivery token, piggybacked on invite
-  // messages so the server can register (conversation, token) rows for offline
-  // discovery without learning the roster beyond routing rows.
-  // [T3b] Key = userId, value = token (Zod 4: argumen pertama z.record = schema KEY).
+  // userId -> delivery token, piggybacked on invite messages so the server can
+  // register routing rows for offline discovery without learning the roster.
+  // Zod 4: the first z.record argument is the KEY schema.
   targetDeliveryTokens: z.record(userIdShape, z.string().regex(/^[A-Za-z0-9_-]{43}$/)).optional()
 });
 
@@ -136,7 +127,7 @@ export const IncomingMessageSchema = z.object({
   createdAt: z.preprocess((val) => {
     if (val === null || val === undefined) return undefined;
     
-    // ✅ FIX: Lindungi toISOString() dari Date yang invalid (Invalid Date / NaN)
+    // Guard toISOString() against an invalid Date (Invalid Date / NaN).
     if (val instanceof Date) {
       return Number.isNaN(val.getTime()) ? String(val) : val.toISOString();
     }
@@ -147,20 +138,18 @@ export const IncomingMessageSchema = z.object({
     }
     
     if (typeof val === 'string') return val;
-    return String(val); // Fallback ke string agar bisa dicek oleh refine
+    return String(val); // string, so refine can still report it
   }, z.string().default(() => new Date().toISOString()).refine((val) => !isNaN(Date.parse(val)), {
     message: "Invalid date format",
   })),
 }).passthrough();
 
-// --- WebRTC Signaling Schemas ---
 export const WebRTCSignalTypeSchema = z.enum(['request', 'accept', 'offer', 'answer', 'ice-candidate', 'end', 'reject']);
 
-// [docs/30 §30.9 WS-E(2)] Alamat relay panggilan: token buram 24 byte
-// (base64url, 32 karakter) yang diterbitkan server per sesi. Dipakai sebagai
-// `from`/`to` signaling menggantikan userId supaya paket relay, log, dan
-// pub/sub tidak pernah memuat identifier jangka panjang. Bentuknya ketat:
-// userId yang dikirim klien lama ditolak, bukan dianggap token.
+// Call relay address: an opaque 24-byte token (base64url, 32 chars) issued per
+// session. It replaces userId in `from`/`to`, so relay packets, logs and pub/sub
+// never carry a long-lived identifier. Strict on purpose: a legacy userId is
+// rejected, never accepted as a token.
 export const CALL_RELAY_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 export const CallRelayTokenSchema = z
   .string()
@@ -169,8 +158,8 @@ export const CallRelayTokenSchema = z
 export const WebRTCSignalingSchema = z.object({
   type: WebRTCSignalTypeSchema,
   from: CallRelayTokenSchema,
-  // Using passthrough because payload is often an encrypted string during 'webrtc:secure_signal' 
-  // but could be object if not fully encrypted at the transport layer
+  // passthrough: the payload is usually an encrypted string, but may be an
+  // object when the transport layer does not encrypt it.
   payload: z.unknown().optional(), 
 }).passthrough();
 
@@ -196,8 +185,8 @@ const RawServerMessageBaseSchema = z.object({
   isBlindAttachment: z.boolean().optional(),
   sessionId: z.string().nullable().optional(),
   encryptedSessionKey: PayloadStringSchema.optional().nullable(),
-  // [docs/28 Tier 2 — B1] Sequence per-conversation (urutan tak lagi bergantung
-  // pada jam dinding). Optional agar baris/klien legacy tetap valid.
+  // Per-conversation sequence; order no longer depends on wall-clock time.
+  // Optional so legacy rows and clients stay valid.
   seq: z.number().optional(),
   createdAt: z.string(),
   repliedToId: z.string().optional(),
@@ -206,18 +195,16 @@ const RawServerMessageBaseSchema = z.object({
   isViewOnce: z.boolean().optional(),
 });
 
-// 2. Ekstrak tipe TypeScript-nya dan tambahkan properti rekursif (repliedTo)
 export type RawServerMessage = z.infer<typeof RawServerMessageBaseSchema> & {
-  repliedTo?: RawServerMessage; // Rekursi aman di level TypeScript
+  repliedTo?: RawServerMessage; // recursion, TypeScript side only
 };
 
-// 3. Gabungkan schema dasar dengan properti rekursif menggunakan .extend()
-// Perhatikan penggunaan tipe <RawServerMessage> tanpa 'any'!
+// The schema needs z.lazy for the recursive field; the type stays explicit to
+// avoid `any`.
 export const RawServerMessageSchema: z.ZodType<RawServerMessage> = RawServerMessageBaseSchema.extend({
   repliedTo: z.lazy(() => RawServerMessageSchema.optional()),
 });
 
-// --- Local Database Schemas ---
 export const ShadowVaultMessageSchema = z.object({
   id: MessageIdSchema,
   conversationId: ConversationIdSchema,
@@ -226,7 +213,7 @@ export const ShadowVaultMessageSchema = z.object({
   createdAt: z.preprocess((val) => {
       if (val === null || val === undefined) return undefined;
 
-      // ✅ FIX: Lindungi toISOString() dari Date yang invalid (Invalid Date / NaN)
+      // Guard toISOString() against an invalid Date (Invalid Date / NaN).
       if (val instanceof Date) {
         return Number.isNaN(val.getTime()) ? String(val) : val.toISOString();
       }
@@ -237,7 +224,7 @@ export const ShadowVaultMessageSchema = z.object({
       }
 
       if (typeof val === 'string') return val;
-      return String(val); // Fallback ke string agar bisa dicek oleh refine
+      return String(val); // string, so refine can still report it
     }, z.string().default(() => new Date().toISOString()).refine((val) => !isNaN(Date.parse(val)), {
       message: "Invalid date format",
   })),
@@ -251,12 +238,11 @@ export const ShadowVaultMessageSchema = z.object({
   isDeletedLocal: z.boolean().optional(),
   fileMeta: z.string().optional(),
   expiresAt: z.string().nullable().optional(),
-  // [docs/28 Tier 2 — B2] waktu kirim presisi (dari ciphertext) — dipersist lokal
-  // agar tampilan tetap presisi setelah reload (server hanya punya createdAt kasar).
+  // Exact send time from the ciphertext, kept locally so the display stays
+  // precise after a reload (the server only has a coarse createdAt).
   sentAt: z.number().optional(),
 }).passthrough();
 
-// --- Transport Payload Schemas ---
 export const DistributeKeysPayloadSchema = z.object({
   conversationId: z.string().min(1),
   keys: z.array(z.object({
@@ -303,8 +289,8 @@ export const PushVerifyPayloadSchema = z.object({
 });
 
 export const PushSubscribePayloadSchema = z.object({
-  // [AUDIT push SSRF] Endpoint harus lolos allowlist provider di server.
-  // Batas panjang di sini mencegah body socket besar disegel lalu disimpan.
+  // The server checks the endpoint against a provider allowlist. The length cap
+  // here stops a large socket body from being sealed and stored.
   endpoint: z.string().min(1).max(2048),
   keys: z.object({
     p256dh: z.string().min(1).max(256),

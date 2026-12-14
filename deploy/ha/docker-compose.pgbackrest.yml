@@ -1,6 +1,5 @@
-# [B2 / docs/44 §44.3.7] Drill restore dari repository pgBackRest (LocalStack
-# S3 + TLS proxy), bukan arsip WAL lokal. Stack sekali pakai; jangan arahkan ke
-# R2 produksi.
+# Drill restore from a pgBackRest repository (LocalStack S3 + TLS proxy), not from
+# local WAL archives. Throwaway stack; never point it at production R2.
 #
 #   bash scripts/ha/pgbackrest-restore-drill.sh
 name: nyx-pgbackrest-drill
@@ -21,7 +20,7 @@ services:
       retries: 60
 
   s3-cert:
-    # Image Debian nginx membawa openssl; tidak perlu `apk add` saat drill.
+    # Debian nginx image ships openssl; no `apk add` during the drill.
     image: nginx:1.27
     entrypoint: ["/usr/bin/openssl"]
     command:
@@ -67,7 +66,7 @@ services:
       AWS_SECRET_ACCESS_KEY: nyxdrill-secret
       AWS_DEFAULT_REGION: us-east-1
       LOCALSTACK_HOST: localstack
-    # Jangan jalankan entrypoint LocalStack di container init ini.
+    # Do not run the LocalStack entrypoint in this init container.
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >
@@ -78,7 +77,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/ha/Dockerfile.patroni
-    # Image dipakai bersama drill Patroni; lewati entrypoint Patroni di sini.
+    # Shared with the Patroni drill image; skip the Patroni entrypoint here.
     entrypoint: ["/usr/local/bin/docker-entrypoint.sh"]
     environment:
       POSTGRES_PASSWORD: nyx-drill-postgres

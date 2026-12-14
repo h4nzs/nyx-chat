@@ -34,12 +34,11 @@ INK_HEX = "#000000"
 TILE = "#0a0a0a"
 WHITE = "#ffffff"
 
-# Rasio lubang terhadap lebar X. Ambang putus keempat lengan X ada di 0.17
-# (diuji lewat pelabelan komponen pada render 600 px — 0.16 masih menyisakan
-# 3 bagian). 0.24 dipakai supaya lubang menutup persilangan secara tegas:
-# sisa lengan horizontal (37.3) hampir sama dengan vertikal (35.6), jadi
-# void-nya terbaca simetris. Di atas 0.26 lengan menyusut jadi potongan
-# pendek dan serif terminal X kehilangan porsi visualnya.
+# Hole ratio against the X width. The four arms break apart at 0.17 (checked by
+# labelling components on a 600 px render — 0.16 still leaves 3 pieces). 0.24 is used
+# so the hole closes the crossing firmly: the remaining horizontal arm (37.3) is
+# close to the vertical (35.6), so the void reads as symmetric. Above 0.26 the arms
+# shrink to short stubs and the X loses part of its terminal serifs.
 HOLE_WORDMARK = 0.24
 HOLE_ICON = 0.24
 
@@ -108,7 +107,7 @@ class Composer:
         s = self.scale
         ink_w = width * s
         ink_h = ymax * s
-        # transform: geser agar xmin -> 0, baseline (y=0 font) -> ink_h
+        # transform: shift so xmin -> 0, baseline (font y=0) -> ink_h
         tx = -xmin * s
         ty = ink_h
         inner = f'<g transform="translate({tx:.2f} {ty:.2f}) scale({s:.8f} -{s:.8f})" fill="{fill}">{body}</g>'
@@ -120,14 +119,14 @@ class Composer:
                 ink_w,
                 ink_h,
             )
-        # lubang di titik temu huruf terakhir (X)
+        # hole at the meeting point of the last letter (X)
         _, _, hx_font = 0, 0, 0
         gs = self.font.getGlyphSet()
         cmap = self.font.getBestCmap()
         glyph = gs[cmap[ord(text[-1])]]
         bp = BoundsPen(gs)
         glyph.draw(bp)
-        # posisi X pada ruang font
+        # X position in font space
         xoff = 0.0
         for ch in text[:-1]:
             xoff += gs[cmap[ord(ch)]].width + self.ls
@@ -135,7 +134,7 @@ class Composer:
         cy = (bp.bounds[1] + bp.bounds[3]) / 2
         cx_s = cx * s + tx
         cy_s = ty - cy * s
-        # rasio diukur terhadap lebar glyph X, bukan lebar seluruh kata
+        # the ratio is measured against the X glyph width, not the whole word
         r = hole * (bp.bounds[2] - bp.bounds[0]) * s
         mask_id = "h"
         svg = (
@@ -168,7 +167,7 @@ def icon_svg(size: int, radius_ratio: float, pad: float, hole_ratio: float | Non
     rx = size * radius_ratio
     hole = ""
     if hole_ratio is not None:
-        # mask dipasang pada pembungkus TANPA transform; koordinat dalam ruang kanvas
+        # the mask sits on a wrapper WITHOUT transform; coordinates are canvas space
         hole = (
             f'<defs><mask id="h" maskUnits="userSpaceOnUse" x="0" y="0" width="{size}" height="{size}">'
             f'<rect width="{size}" height="{size}" fill="#fff"/>'
@@ -201,7 +200,7 @@ def main() -> int:
         font, upem = load_font(Path(td))
         comp = Composer(font, upem)
 
-        # --- wordmark -------------------------------------------------------
+        # wordmark
         wm, wm_w, wm_h = comp.emit(TEXT, INK_HEX, hole=None)
         wm_hole, _, _ = comp.emit(TEXT, INK_HEX, hole=HOLE_WORDMARK)
         wm_rev, _, _ = comp.emit(TEXT, WHITE, hole=HOLE_WORDMARK)
@@ -209,7 +208,7 @@ def main() -> int:
         write(out / "nyx-wordmark-void.svg", wm_hole)
         write(out / "nyx-wordmark-void-reversed.svg", wm_rev)
 
-        # --- mark (X sendirian) ---------------------------------------------
+        # mark (the X alone)
         gs = font.getGlyphSet()
         cmap = font.getBestCmap()
         glyph = gs[cmap[ord("X")]]
@@ -238,7 +237,7 @@ def main() -> int:
                 f'<g mask="url(#h)">{mark_path.replace("__FG__", fill)}</g></svg>'
             )
             write(out / f"nyx-mark{suffix}.svg", svg)
-        # versi kecil: tanpa lubang (lubang tidak akan bertahan di <=20 px)
+        # small size: no hole (a hole does not survive at <=20 px)
         write(
             out / "nyx-mark-small.svg",
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {mark_w:.2f} {mark_h:.2f}" '
@@ -246,7 +245,7 @@ def main() -> int:
             f"<title>NYX</title>{mark_path.replace('__FG__', INK_HEX)}</svg>",
         )
 
-        # --- lockups --------------------------------------------------------
+        # lockups
         GAP = 40.0
         lock_w = mark_w + GAP + wm_w
         body_mark = mark_path.replace("__FG__", INK_HEX)
@@ -276,7 +275,7 @@ def main() -> int:
         )
         write(out / "nyx-lockup-stacked.svg", stack)
 
-        # --- ikon -----------------------------------------------------------
+        # icons
         write(out / "icons" / "favicon.svg",
               icon_svg(32, 0.22, 0.06, None, mark_svg=mark_path, mark_w=mark_w, mark_h=mark_h))
         write(out / "icons" / "icon-rounded.svg",

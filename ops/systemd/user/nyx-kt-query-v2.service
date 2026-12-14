@@ -1,22 +1,21 @@
-# NYX — layanan log Key Transparency v2 (`nyx-kt-query-v2`, ML-DSA-65).
-# Padanan tingkat-user dari `ops/systemd/nyx-kt-query-v2.service` (repo), dengan
-# path disesuaikan ke @NYX_HOME@ supaya tidak butuh root.
+# NYX Key Transparency v2 log service (nyx-kt-query-v2, ML-DSA-65).
 #
-# Sejak 2026-10-28 ini SATU-SATUNYA log KT yang berjalan di mesin ini: layanan
-# v1 (`nyx-kt-query`), auditor v1, dan pemeriksa `nyx-kt-check` dipensiunkan
-# bersama jalur tulis v1 di server NYX (docs/38). Server hanya menulis lewat
-# `KT_V2_SERVER_URL`; `KT_SERVER_URL` diabaikan dan memunculkan peringatan saat
-# boot.
+# User-level counterpart of ops/systemd/nyx-kt-query-v2.service, with paths inside
+# @NYX_HOME@ so no root is needed.
 #
-# WAJIB satu proses: LevelDB memakai flock; dua proses pada `db.file` yang sama
-# mati dengan "resource temporarily unavailable". Jangan pernah menjalankan
-# salinan kedua (termasuk unit v1 lama) bersamaan.
+# It is the ONLY KT log running on this machine since 2026-10-28: the v1 service, the
+# v1 auditor and nyx-kt-check were retired with the v1 write path. The server writes
+# only through `KT_V2_SERVER_URL`; `KT_SERVER_URL` is ignored with one boot warning.
 #
-# Semua listener loopback (8089 baca, 8088 tulis gRPC, 8087 auditor gRPC,
-# 9468 metrik) — hanya nyx-api di host yang sama yang boleh menyentuhnya.
+# It MUST be one process: LevelDB uses flock, so a second process on the same
+# `db.file` dies with "resource temporarily unavailable". Never run a second copy,
+# including an old v1 unit.
 #
-# Tanpa config, service ini gagal start dengan pesan jelas di journal; itu
-# memang disengaja (jangan pernah "hidup" tanpa log KT).
+# Every listener is loopback (8089 read, 8088 write gRPC, 8087 auditor gRPC, 9468
+# metrics); only nyx-api on the same host may touch them.
+#
+# Without a config the service fails to start with a clear journal message, on
+# purpose: never run without the KT log.
 [Unit]
 Description=NYX Key Transparency v2 log (ML-DSA-65, LevelDB single-owner)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
@@ -25,10 +24,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 WorkingDirectory=@NYX_REPO@/server/kt-query
-# Flag literal (bukan EnvironmentFile) supaya path tidak berubah tanpa sengaja;
-# padanannya di repo memakai NYX_KT_V2_* dari EnvironmentFile, hasil akhirnya
-# sama. Ganti `-snapshot-dir` hanya bersama KT_SNAPSHOT_DIR di server/.env —
-# kalau tidak, job unggah 03:30 membaca direktori kosong.
+# A literal flag, not an EnvironmentFile value, so the path cannot change by accident.
+# The repo unit takes NYX_KT_V2_* from the EnvironmentFile and ends up the same. Change
+# `-snapshot-dir` only together with KT_SNAPSHOT_DIR in server/.env, or the 03:30 upload
+# job reads an empty directory.
 ExecStart=@NYX_REPO@/server/kt-query/nyx-kt-query-v2 \
   -config @NYX_STATE@/kt/v2/etc/config.yaml \
   -db @NYX_STATE@/kt/v2/db/tree.db \
@@ -41,8 +40,8 @@ Restart=always
 RestartSec=3
 TimeoutStopSec=20
 
-# Hardening ringan saja: unit user tidak boleh memakai ProtectSystem/ProtectHome
-# (path-nya justru di dalam /home).
+# Light hardening only: a user unit must not use ProtectSystem/ProtectHome, because
+# the paths are inside /home.
 NoNewPrivileges=yes
 PrivateTmp=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

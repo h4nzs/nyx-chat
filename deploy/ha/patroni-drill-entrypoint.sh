@@ -1,6 +1,6 @@
 #!/bin/sh
-# Volume data Docker dibuat root-owned; Patroni berjalan sebagai postgres dan
-# harus bisa menulis cluster. Chown sekali di sini, lalu drop privilege.
+# Docker makes the data volume root-owned; Patroni runs as postgres and must
+# write the cluster. Chown once here, then drop privileges.
 set -eu
 
 mkdir -p /var/lib/postgresql/pgdata

@@ -1,6 +1,6 @@
-// Pakai: node ops/cloudflare/worker/build.mjs            (tanpa tautan status)
+// Usage: node ops/cloudflare/worker/build.mjs
 //        STATUS_URL="https://status.example" node ops/cloudflare/worker/build.mjs
-// Menulis ops/cloudflare/worker/server-down-worker.js (hasil build, di-commit).
+// Writes ops/cloudflare/worker/server-down-worker.js, which is committed.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 

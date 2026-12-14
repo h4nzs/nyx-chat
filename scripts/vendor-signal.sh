@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
-# [NOTICE · docs/30 §30.2 · docs/32 · docs/33] Re-vendor kode Signal ke `vendor/`.
+# Re-vendor the Signal code into `vendor/`.
 #
-# Kenapa `vendor/` ada: satu clone repo ini cukup untuk **membangun semuanya**
-# (CI juga, tanpa checkout lokal), dan "kode yang dipakai" bisa direview di
-# tempat. Pin tetap dicatat di `NOTICE` + `docs/30` §30.2 — skrip ini yang
-# menjaga isi `vendor/` tetap cocok dengan pin tersebut.
+# Why `vendor/` exists: one clone of this repo builds everything (CI too, with no
+# local checkout), and the code in use can be reviewed in place. The pins stay
+# recorded in `NOTICE` and `docs/30` §30.2; this script keeps `vendor/` matching them.
 #
-# Pemakaian:
-#   scripts/vendor-signal.sh                  # pakai $HOME/signal, commit pin dicek
-#   SIGNAL_ROOT=/path/lain scripts/vendor-signal.sh
-#   scripts/vendor-signal.sh --force          # lanjut walau commit tidak cocok
+# Usage:
+#   scripts/vendor-signal.sh                  # uses $HOME/signal, checks the pinned commit
+#   SIGNAL_ROOT=/path/other scripts/vendor-signal.sh
+#   scripts/vendor-signal.sh --force          # continue even on a commit mismatch
 #
-# Setelah skrip ini: rebuild artefak WASM (`packages/spqr-wasm/build.sh`; verifier
-# KT v2 adalah fork lokal `packages/keytrans-v2`, bukan vendor Signal) dan commit
-# `vendor/` + artefaknya.
-# Untuk Go: `cd server/kt-query && go mod vendor` (lihat README paket itu).
+# Afterwards: rebuild the WASM artifacts (`packages/spqr-wasm/build.sh`; the KT v2
+# verifier is the local fork `packages/keytrans-v2`, not vendored Signal code) and
+# commit `vendor/` with the artifacts. For Go: `cd server/kt-query && go mod vendor`.
 set -euo pipefail
 
 PIN_SPQR="06959b4708f9b7b1e94d0f8cc835f3958c077e94"
@@ -43,30 +41,26 @@ check_pin() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# 1. Crate `spqr` — disalin utuh (src + benches + proofs + build.rs + metadata).
-#    Crate ini self-contained (dev-dependency `spqr = { path = "." }`), jadi
-#    manifestnya tidak perlu diubah.
-# ---------------------------------------------------------------------------
+# 1. The `spqr` crate, copied whole (src, benches, proofs, build.rs, metadata). It is
+#    self-contained (dev-dependency `spqr = { path = "." }`), so its manifest needs
+#    no change.
 SPQR_SRC="$SIGNAL_ROOT/SparsePostQuantumRatchet"
 check_pin "$SPQR_SRC" "$PIN_SPQR" "SparsePostQuantumRatchet"
 
 SPQR_DST="$REPO_ROOT/vendor/signal/spqr"
 rm -rf "$SPQR_DST"
 mkdir -p "$SPQR_DST"
-# `Cargo.lock` ikut disalin apa adanya (upstream meng-commit-nya). Jangan biarkan
-# cargo di direktori ini menulis ulang lock-nya — itu membuat salinan berbeda
-# dari pin tanpa perubahan kode (kejadian nyata: `cargo test` di vendor/ pernah
-# menaikkan versi beberapa dependensi di lock yang ikut ter-commit).
+# `Cargo.lock` is copied as is (upstream commits it). Never let cargo in this
+# directory rewrite the lock: that makes the copy differ from the pin with no code
+# change (it happened: `cargo test` inside vendor/ bumped some dependency versions in
+# the committed lock).
 for item in Cargo.toml Cargo.lock build.rs LICENSE README.md SECURITY.md src benches proofs; do
   [[ -e "$SPQR_SRC/$item" ]] || fail "SparsePostQuantumRatchet/$item tidak ada"
   cp -R "$SPQR_SRC/$item" "$SPQR_DST/"
 done
 echo "vendor: spqr      -> $SPQR_DST ($(du -sh "$SPQR_DST" | cut -f1))"
 
-# ---------------------------------------------------------------------------
-# 2. Catatan provenance di dalam vendor/
-# ---------------------------------------------------------------------------
+# 2. Provenance note inside vendor/
 {
   cat <<EOF
 # \`vendor/signal\` — kode Signal yang dipakai apa adanya

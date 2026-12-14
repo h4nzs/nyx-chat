@@ -1,6 +1,6 @@
-# Patroni — host `core-b` (10.44.0.6). Sama dengan core.yml kecuali identitas
-# dan alamat. `bootstrap` hanya dipakai bila core-b adalah node pertama yang
-# membentuk cluster (tidak normal); saat standby, Patroni meng-clone dari leader.
+# Patroni on host `core-b` (10.44.0.2), the second DB host.
+# Copy to /etc/patroni/patroni.yml, fill the `__...__` placeholders from the secret
+# manager, then enable the unit. Never commit real values.
 scope: nyx-postgres
 namespace: /nyx/
 name: core-b
@@ -69,8 +69,8 @@ postgresql:
   parameters:
     unix_socket_directories: /var/run/postgresql
 
-# Lihat catatan fencing di core.yml. Jangan mengandalkan `mode: off` di
-# produksi; itu hanya default aman untuk host tanpa /dev/watchdog.
+# See the fencing note in core.yml. Do not rely on `mode: off` in production; it is
+# only a safe default for a host without /dev/watchdog.
 watchdog:
   mode: off
 

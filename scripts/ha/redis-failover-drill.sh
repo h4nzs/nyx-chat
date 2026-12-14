@@ -2,19 +2,19 @@
 # Copyright (c) 2026 [han]. All rights reserved.
 # This file is part of NYX, licensed under the AGPL-3.0.
 #
-# [B2 / docs/44 §44.3.2 · §44.3.9] Redis failover drill with real Sentinel.
+# Redis failover drill with a real Sentinel.
 #
 #   1. one master, one replica, three Sentinel instances, HAProxy in front;
 #   2. write a key through the HAProxy endpoint, wait for replication;
 #   3. stop the master container (a host death, not a clean shutdown);
-#   4. wait for Sentinel promotion + HAProxy role check, read the old key and
+#   4. wait for Sentinel promotion and the HAProxy role check, read the old key and
 #      write a new one through the same endpoint;
 #   5. start the old master again and wait for Sentinel to demote it;
 #   6. verify both keys on both nodes.
 #
-# The app never talks to one Redis instance: `REDIS_URL` points at HAProxy, the
-# same way Prisma points at PgBouncer. No real data is touched: separate compose
-# project (`nyx-redis-drill`), no volumes, ports pinned to 127.0.0.1.
+# The app never talks to one Redis instance: `REDIS_URL` points at HAProxy, the way
+# Prisma points at PgBouncer. No real data is touched: separate compose project
+# (`nyx-redis-drill`), no volumes, ports pinned to 127.0.0.1.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,8 +36,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# All commands run inside a container that is already on the compose network,
-# so the drill does not need `redis-cli` on the host.
+# All commands run inside a container already on the compose network, so the drill
+# does not need `redis-cli` on the host.
 cli() {
   local svc="$1"
   shift
@@ -83,8 +83,8 @@ log "first key written through HAProxy and replicated"
 log "stopping the master container (simulated host death)"
 "${COMPOSE[@]}" stop redis >/dev/null
 
-# `redis-b` is stopped too by nothing, but its role changes only after Sentinel
-# promotes it. Wait for the promoted node to answer through HAProxy.
+# Nothing stops `redis-b`, but its role changes only after Sentinel promotes it. Wait
+# for the promoted node to answer through HAProxy.
 wait_for "no promotion: HAProxy still refuses writes" \
   '[[ "$(proxy redis-b GET before-failover 2>/dev/null | tr -d "\r")" == "v1" ]]'
 [[ "$(role_of redis-b)" == "master" ]] || fail "redis-b was not promoted by Sentinel"

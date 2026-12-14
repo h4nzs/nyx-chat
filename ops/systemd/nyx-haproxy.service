@@ -1,5 +1,5 @@
-# HAProxy lokal yang mengarahkan PgBouncer ke primary Patroni (:5433).
-# Config sengaja terpisah dari HAProxy publik; jangan mencampur ingress web.
+# Local HAProxy that routes PgBouncer to the Patroni primary (:5433).
+# Its config is separate from the public HAProxy on purpose; never mix in web ingress.
 [Unit]
 Description=NYX HAProxy (PostgreSQL primary routing)
 Documentation=file:///etc/haproxy/haproxy.cfg

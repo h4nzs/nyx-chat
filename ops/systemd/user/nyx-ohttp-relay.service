@@ -1,30 +1,25 @@
-# NYX — relay OHTTP proses terpisah, unit **user** (self-host `~/nyx-selfhost`).
+# NYX OHTTP relay as a separate process, USER unit (selfhost ~/nyx-selfhost).
 #
-# Unit sistem ada di `ops/systemd/nyx-ohttp-relay.service` (VPS/pm2). Mesin
-# selfhost ini memakai systemd tingkat user: `systemctl --user`, tanpa root.
+# The system unit is ops/systemd/nyx-ohttp-relay.service. This machine uses systemd at
+# user level: `systemctl --user`, no root.
 #
-# Kenapa proses terpisah: selama relay dan gateway berada di proses (dan log)
-# yang sama, "relay melihat IP, gateway melihat isi" hanya klaim arsitektur.
-# Proses ini tidak memegang DB/Redis/Prisma; ia hanya meneruskan amplop opaque
-# ke gateway loopback dan membuang seluruh header klien.
+# A separate process because while the relay and the gateway share one process and log,
+# "the relay sees the IP, the gateway sees the content" is only a claim. This process
+# holds no DB, Redis or Prisma; it forwards the opaque envelope to the loopback gateway
+# and drops every client header.
 #
-# Pasang:
-#   install -d -m 0750 ~/nyx-selfhost/ohttp
-#   install -m 0600 ~/nyx-chat/ops/systemd/nyx-ohttp-relay.env.example \
-#           ~/nyx-selfhost/ohttp/relay.env      # isi OHTTP_GATEWAY_TARGET
-#   systemctl --user daemon-reload
-#   systemctl --user enable --now nyx-ohttp-relay
-#   curl -fsS http://127.0.0.1:4100/healthz
+# Install: create ~/nyx-selfhost/ohttp (0750), copy nyx-ohttp-relay.env.example there as
+# relay.env (0600) and fill OHTTP_GATEWAY_TARGET, reload, enable, then check
+# http://127.0.0.1:4100/healthz.
 #
-# Setelah relay hidup: set OHTTP_RELAY_EXTERNAL=1 di server/.env, restart
-# nyx-api, dan pastikan nginx meneruskan `/api/ohttp/relay` ke :4100.
+# Then set OHTTP_RELAY_EXTERNAL=1 in server/.env, restart nyx-api, and make sure nginx
+# forwards `/api/ohttp/relay` to :4100.
 #
-# OHTTP_TRUSTED_PROXIES: KOSONGKAN di selfhost — nginx menyambung dari loopback,
-# yang sudah menjadi default. Isi hanya bila nginx berada di jaringan container
-# (profil Docker, mis. 172.16.0.0/12); nilai yang salah membuat semua klien
-# berbagi tag alamat nginx (docs/10 §10.18).
-# JANGAN enable unit ini selama OHTTP_ENABLED belum diset — relay tanpa gateway
-# aktif hanya menambah proses yang menjawab 502.
+# OHTTP_TRUSTED_PROXIES: leave it EMPTY on selfhost, because nginx connects from
+# loopback, which is already the default. Fill it only when nginx runs inside a
+# container network; a wrong value makes every client share the nginx address tag.
+# Do NOT enable this unit while OHTTP_ENABLED is unset: a relay without an active
+# gateway only adds a process that answers 502.
 
 [Unit]
 Description=NYX OHTTP relay (proses terpisah dari API)
@@ -35,8 +30,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 WorkingDirectory=@NYX_REPO@/server
-# Env terpisah: relay tidak boleh mewarisi DATABASE_URL/JWT_SECRET dari
-# server/.env (kalau itu terjadi, ada tanggung jawab yang salah tempat).
+# Separate env: the relay must not inherit DATABASE_URL or JWT_SECRET from
+# server/.env.
 EnvironmentFile=-@NYX_STATE@/ohttp/relay.env
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/node @NYX_REPO@/server/dist/ohttp/relay.js

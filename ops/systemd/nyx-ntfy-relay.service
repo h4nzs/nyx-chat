@@ -1,30 +1,24 @@
-# NYX — Relay Alertmanager → ntfy di host ops (loopback :9095).
+# NYX Alertmanager -> ntfy relay on the ops host (loopback :9095).
 #
-# Alertmanager tidak punya receiver ntfy (`ntfy_configs` tidak dikenal di 0.34.1)
-# dan payload `webhook_configs` bukan bentuk pesan ntfy, jadi
-# `ops/alertmanager/alertmanager.yml` menunjuk relay ini. Tanpa relay, alert
-# berhenti di UI Alertmanager dan tidak pernah sampai ke operator.
+# Alertmanager has no ntfy receiver and its webhook payload is not an ntfy message,
+# so alertmanager.yml points here. Without this relay, alerts stop at the
+# Alertmanager UI and never reach the operator.
 #
-# Topik ntfy adalah rahasia kanal (siapa pun yang tahu nama topik bisa MEMBACA
-# notifikasi) dan hidup di `/etc/nyx/alertmanager/ntfy-relay.env` (0600), bukan
-# di config Alertmanager. Template: `ops/alertmanager/ntfy-relay.env.example`.
+# The ntfy topic is the channel secret (anyone who knows it can READ the
+# notifications) and lives in /etc/nyx/alertmanager/ntfy-relay.env (0600), not in
+# the Alertmanager config. Template: ops/alertmanager/ntfy-relay.env.example.
 #
-# Pemasangan (host ops, sekali) — butuh Node.js:
-#   install -d -m 755 /opt/nyx/ops/alertmanager /etc/nyx/alertmanager
-#   install -m 644 ops/alertmanager/ntfy-relay.mjs /opt/nyx/ops/alertmanager/
-#   install -m 600 ops/alertmanager/ntfy-relay.env.example \
-#                  /etc/nyx/alertmanager/ntfy-relay.env    # lalu isi NTFY_TOPIC
-#   node /opt/nyx/ops/alertmanager/ntfy-relay.mjs --self-test
-#   install -m 644 ops/systemd/nyx-ntfy-relay.service /etc/systemd/system/
-#   systemctl daemon-reload && systemctl enable --now nyx-ntfy-relay
+# Install once on the ops host (needs Node.js): copy the relay to
+# /opt/nyx/ops/alertmanager, copy the env template to /etc/nyx/alertmanager as 0600
+# and fill NTFY_TOPIC, run `--self-test`, install this unit, then enable it.
 #
-# Kode relay sengaja TIDAK disalin ke /etc: satu-satunya salinan yang hidup di
-# host ops adalah hasil `install` dari repo, jadi pembaruan = salin ulang berkas
-# itu + `systemctl restart nyx-ntfy-relay`.
+# The relay code is never copied into /etc: the only copy on the host is the
+# `install` from the repo, so an update means copying that file again and
+# restarting the unit.
 #
-# `EnvironmentFile` tanpa awalan `-`: topik yang hilang harus menggagalkan unit
-# (relay berhenti dengan kode 2), bukan menjalankannya tanpa kanal — notifikasi
-# yang hilang senyap lebih buruk daripada relay yang mati dan terlihat.
+# `EnvironmentFile` has no `-` prefix: a missing topic must fail the unit (exit 2)
+# rather than run with no channel. A silently lost notification is worse than a
+# dead relay you can see.
 
 [Unit]
 Description=NYX relay Alertmanager → ntfy (loopback :9095)

@@ -137,9 +137,7 @@ function bundle(paths, out) {
   for (const [fp] of entries) console.log(`   ${fp}`);
 }
 
-// ---------------------------------------------------------------------------
-// Filter bersama semua sumber
-// ---------------------------------------------------------------------------
+// Filter shared by every source
 
 /**
  * Saring kandidat root: wajib CA, wajib masih berlaku (kecuali `keepExpired`),
@@ -197,9 +195,7 @@ function daysUntil(iso, now) {
   return Math.floor((target.getTime() - now.getTime()) / 86_400_000);
 }
 
-// ---------------------------------------------------------------------------
-// FIDO MDS: unduh, verifikasi JWS, verifikasi rantai
-// ---------------------------------------------------------------------------
+// FIDO MDS: download, verify the JWS, verify the chain
 
 /**
  * Unduh teks dengan percobaan ulang untuk 429/5xx.
@@ -312,7 +308,7 @@ function verifyJwsChain(jwt, { expectedHost, pinnedRoots, now }) {
     throw new Error(`leaf JWT MDS tidak diterbitkan untuk FIDO Alliance: ${subject}`);
   }
 
-  // Anchor opsional: kalau operator memin root, rantai HARUS berakhir di sana.
+  // Optional anchor: when the operator pins a root, the chain MUST end there.
   if (pinnedRoots.length > 0) {
     const top = chain[chain.length - 1];
     const anchored = pinnedRoots.some(
@@ -378,9 +374,7 @@ function mdsCandidates(payload) {
   return { candidates, dropped };
 }
 
-// ---------------------------------------------------------------------------
 // refresh
-// ---------------------------------------------------------------------------
 
 /**
  * Opsi yang dikenal per perintah. Opsi tak dikenal DITOLAK, bukan diabaikan:
@@ -539,7 +533,8 @@ async function refresh(argv) {
     console.log(`✅ Apple ${file ? file : url}: kandidat ${blocks.length} → disimpan ${filtered.kept.length}`);
   }
 
-  // Dedup lintas sumber (root yang sama sering muncul di MDS dan di berkas vendor).
+  // Deduplicate across sources; the same root often appears both in MDS and in a
+  // vendored file.
   const finalMap = new Map();
   let crossSourceDuplicates = 0;
   for (const entry of candidates) {
@@ -606,9 +601,7 @@ async function refresh(argv) {
   return 0;
 }
 
-// ---------------------------------------------------------------------------
 // check
-// ---------------------------------------------------------------------------
 
 function check(argv) {
   const opts = parseArgs(argv, CHECK_FLAGS);
@@ -692,9 +685,7 @@ function check(argv) {
   return opts.strict === true ? 2 : 0;
 }
 
-// ---------------------------------------------------------------------------
 // CLI
-// ---------------------------------------------------------------------------
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);

@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# Drill pemulihan KLIEN: restore `.nyxbak` terhadap dump Postgres NYATA
-# (docs/39 §39.6, baris "Restore klien dari `.nyxbak`").
+# CLIENT RESTORE DRILL: restore a `.nyxbak` archive over a REAL Postgres dump.
 #
-# Kenapa drill ini ada: unit test `backupRestore.test.ts` memakai store palsu dan
-# backend kripto palsu, jadi ia membuktikan logika pemetaan — bukan bahwa arsip
-# dari klien nyata bisa dipulihkan di atas data yang berasal dari dump nyata.
-# Drill ini menutup jarak itu: dump diambil dengan cara yang sama seperti backup
-# harian (`pg_dump -Fc`), direstore ke klaster sementara, lalu baris klien
-# dibangun dari hasil restore itu dan diputar lewat jalur produksi
-# (KDF argon2id + XChaCha20-Poly1305 + store SQLite produksi di atas driver
-# `node:sqlite`; tidak ada tabel Dexie yang dipalsukan).
+# Why it exists: `backupRestore.test.ts` uses fake stores and a fake crypto backend,
+# so it proves the mapping logic, not that an archive from a real client restores on
+# top of real dumped data. This drill closes that gap: the dump is taken the way the
+# daily backup takes it (`pg_dump -Fc`), restored into a throwaway cluster, and the
+# client rows are then built from that restore and run through the production path
+# (argon2id KDF, XChaCha20-Poly1305, the production SQLite stores on a `node:sqlite`
+# driver; no Dexie table is faked).
 #
-# Tidak menyentuh database hidup: klaster `initdb` sendiri di /tmp, port
-# sendiri, dihapus di akhir (trap, juga saat gagal).
+# It never touches the live database: its own `initdb` cluster in /tmp, its own port,
+# removed at the end by a trap, also on failure.
 #
 #   bash scripts/client-restore-drill.sh
 #   NYX_CLIENT_DRILL_DIR=/tmp/x NYX_CLIENT_DRILL_PORT=15433 bash scripts/...
@@ -20,13 +18,13 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${NYX_CLIENT_DRILL_DIR:-/tmp/nyx-client-restore-drill}"
-# Bukan `PORT`: `server/.env` mendefinisikan `PORT=4000` (API hidup), dan skrip
-# ini membaca .env. Dulu nama yang sama membuat postgres drill mencoba mengikat
-# port 4000 → "could not create listen socket". Drill menemukannya sendiri.
+# Not `PORT`: `server/.env` defines `PORT=4000` (the live API) and this script reads
+# that file. The shared name once made the postgres drill bind port 4000 and fail with
+# "could not create listen socket", which the drill found by itself.
 DRILL_PORT="${NYX_CLIENT_DRILL_PORT:-15433}"
-# `tsx` bukan dependensi paket web: di CI (`pnpm install` workspace) binary-nya
-# hanya ada di `server/node_modules/.bin`, sehingga drill gagal di langkah 1
-# (run drills 42590613244). Cari di beberapa lokasi, lalu PATH sebagai fallback.
+# `tsx` is not a web package dependency: in CI (workspace `pnpm install`) the binary
+# only exists in `server/node_modules/.bin`, so the drill failed at step 1. Look in
+# several places and fall back to PATH.
 TSX="${NYX_TSX:-}"
 if [ -z "$TSX" ]; then
   for candidate in \
@@ -37,10 +35,9 @@ if [ -z "$TSX" ]; then
   done
 fi
 if [ -z "$TSX" ]; then TSX="$(command -v tsx 2>/dev/null || true)"; fi
-# Bisa ditimpa untuk MEMBUKTIKAN harness-nya tidak buta: jalankan dengan salinan
-# skrip yang sengaja dirusak (mis. ciphertext digeser 1 karakter) dan pastikan
-# drill jadi merah. Bukti "lulus" tanpa kontrol negatif tidak berarti apa-apa
-# (pelajaran dari drill KT v2, docs/39 §39.6).
+# Can be overridden to prove the harness is not blind: run a deliberately damaged copy
+# of the script (for example shift one ciphertext character) and check that the drill
+# turns red. A pass without a negative control proves nothing.
 DRILL_TS="${NYX_CLIENT_DRILL_TS:-$ROOT/web/scripts/client-restore-drill.ts}"
 
 FAILED=0
@@ -53,7 +50,7 @@ cleanup() {
   if [ "$CLUSTER_STARTED" = "1" ]; then
     pg_ctl -D "$WORK/data" -m fast stop >/dev/null 2>&1 || true
   fi
-  # Klaster berisi data produksi (hasil dump) — jangan ditinggal.
+  # The cluster holds production data (from the dump); never leave it behind.
   [ -n "${WORK:-}" ] && rm -rf "$WORK"
 }
 trap cleanup EXIT INT TERM
@@ -69,10 +66,10 @@ done
 [ "$missing" -eq 0 ] && ok "semua perkakas tersedia"
 [ "$FAILED" -eq 0 ] || exit 1
 
-# ---------------------------------------------------------------- 2. dump
+# 2. dump
 hdr "2. Dump dari database sumber (cara yang sama dengan backup harian)"
-# Subshell: env `server/.env` (63 variabel, termasuk PORT/NODE_ENV) tidak boleh
-# bocor ke sisa skrip dan ke proses postgres drill.
+# Subshell: the `server/.env` variables (63 of them, including PORT and NODE_ENV) must
+# not leak into the rest of the script or into the drill postgres process.
 SRC_URL="$(cd "$ROOT/server" && set -a && . ./.env && printf '%s' "${DATABASE_URL%%\?*}")"
 [ -n "$SRC_URL" ] || { echo "GAGAL: DATABASE_URL kosong di server/.env"; exit 1; }
 
@@ -84,7 +81,7 @@ t0=$(date +%s%N)
 pg_dump "$SRC_URL" -Fc -f "$WORK/prod.dump" 2>"$WORK/dump.err" || { bad "pg_dump gagal: $(cat "$WORK/dump.err")"; exit 1; }
 ok "pg_dump $(du -h "$WORK/prod.dump" | cut -f1) dalam $(( ($(date +%s%N) - t0) / 1000000 )) ms — sumber: $src_counts (users|conversations|messages|devices)"
 
-# ---------------------------------------------------------------- 3. klaster
+# 3. cluster
 hdr "3. Klaster sementara (initdb, bukan database hidup)"
 initdb -D "$WORK/data" -U drill --auth=trust --no-instructions >"$WORK/initdb.log" 2>&1 \
   || { bad "initdb gagal: $(tail -3 "$WORK/initdb.log")"; exit 1; }
@@ -94,7 +91,7 @@ if [ $? -eq 0 ]; then CLUSTER_STARTED=1; ok "klaster hidup di 127.0.0.1:$DRILL_P
   bad "klaster gagal start: $(tail -3 "$WORK/pg.log")"; exit 1
 fi
 
-# ---------------------------------------------------------------- 4. restore
+# 4. restore
 hdr "4. pg_restore ke database baru"
 createdb -h 127.0.0.1 -p "$DRILL_PORT" -U drill nyx_client_restore_drill || { bad "createdb gagal"; exit 1; }
 t0=$(date +%s%N)
@@ -106,7 +103,7 @@ else
 fi
 DRILL_URL="postgres://drill@127.0.0.1:$DRILL_PORT/nyx_client_restore_drill"
 
-# ---------------------------------------------------------------- 5. isi
+# 5. fill
 hdr "5. Isi hasil restore (bukan sekadar exit 0)"
 drl_tables=$(psql "$DRILL_URL" -At -c \
   'SELECT count(*) FROM information_schema.tables WHERE table_schema = $$public$$ AND table_type = $$BASE TABLE$$;')
@@ -117,7 +114,7 @@ drl_counts=$(psql "$DRILL_URL" -At -c \
   'SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Conversation"), (SELECT count(*) FROM "Message"), (SELECT count(*) FROM "Device");')
 [ "$drl_counts" = "$src_counts" ] && ok "baris identik dengan sumber: $drl_counts" || bad "baris beda: $drl_counts ≠ sumber $src_counts"
 
-# ---------------------------------------------------------------- 6. fixture
+# 6. fixture
 hdr "6. Fixture klien dari dump hasil restore"
 psql "$DRILL_URL" -Atq -o "$WORK/fixture.json" <<'SQL'
 SELECT json_build_object(
@@ -147,7 +144,7 @@ SELECT json_build_object(
 SQL
 [ -s "$WORK/fixture.json" ] && ok "fixture $(du -h "$WORK/fixture.json" | cut -f1) diekspor" || { bad "fixture kosong"; exit 1; }
 
-# ---------------------------------------------------------------- 7. klien
+# 7. client
 hdr "7. Ekspor .nyxbak → wipe → restore (jalur produksi)"
 if "$TSX" "$DRILL_TS" "$WORK/fixture.json"; then
   ok "drill klien lulus"
@@ -155,7 +152,7 @@ else
   bad "drill klien gagal (lihat keluaran di atas)"
 fi
 
-# ---------------------------------------------------------------- 8. ringkas
+# 8. summary
 hdr "8. Ringkasan"
 if [ "$FAILED" -eq 0 ]; then
   printf '\033[32mSEMUA LULUS\033[0m — dump direstore, .nyxbak dipulihkan, id/ciphertext cocok.\n'

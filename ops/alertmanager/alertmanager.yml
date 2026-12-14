@@ -2,47 +2,41 @@
 # This file is part of NYX, licensed under the AGPL-3.0.
 # For commercial licensing, contact [admin@nyx-app.my.id].
 #
-# [docs/10 §10.12 · §10.16] Routing Alertmanager untuk metrik NYX.
+# Alertmanager routing for the NYX metrics.
 #
-# Berkas ini sengaja **tanpa rahasia**: receiver-nya menunjuk relay loopback
-# (`ops/alertmanager/ntfy-relay.mjs`), dan topik ntfy-nya hidup di
-# EnvironmentFile relay (`alertmanager.env`, 0600) — bukan di sini. Karena itu
-# berkas ini AMAN masuk repo dan disalin apa adanya ke VPS
-# (`install -m 644 ops/alertmanager/alertmanager.yml <dir conf>`), sama seperti
-# `ops/prometheus/prometheus.yml`.
+# This file holds no secrets: the receiver points at the loopback relay
+# (ops/alertmanager/ntfy-relay.mjs) and the ntfy topic lives in the relay
+# EnvironmentFile (0600). It is therefore safe to commit and copy as is.
 #
-# Kenapa receiver-nya relay, bukan langsung ntfy: Alertmanager tidak punya
-# receiver ntfy (0.34.1: `field ntfy_configs not found`), dan payload
-# `webhook_configs` (JSON v4) bukan bentuk pesan yang bisa dibaca ntfy. Relay
-# menerjemahkannya — lihat komentar di `ntfy-relay.mjs`.
+# The receiver is the relay because Alertmanager has no ntfy receiver and its
+# webhook payload is not a message ntfy can read. The relay translates it.
 #
-# Cakupan: SEMUA aturan di `ops/prometheus/alerts.yml` (34 aturan). Berjalan
-# tanpa Alertmanager berarti aturan-aturan itu hanya terlihat di UI /alerts.
+# Scope: every rule in ops/prometheus/alerts.yml. Without Alertmanager those rules
+# only show in the /alerts UI.
 
 global:
-  # Alert yang tidak punya EndsAt dianggap selesai setelah ini.
+  # An alert with no EndsAt is treated as resolved after this long.
   resolve_timeout: 5m
 
 route:
   receiver: ntfy
-  # `severity` masuk group_by supaya critical dan warning tidak tercampur dalam
-  # satu notifikasi (satu grup = satu pesan).
+  # `severity` is in group_by so critical and warning never share one message.
   group_by: ['alertname', 'severity']
   group_wait: 30s
   group_interval: 5m
-  # 4 jam: cukup jarang untuk tidak jadi kebisingan, cukup sering untuk tidak
-  # melupakan alarm yang menyala berhari-hari (mis. guard OFF).
+  # 4 h: rare enough to stay quiet, often enough not to forget an alarm that fires
+  # for days (for example a disabled guard).
   repeat_interval: 4h
   routes:
-    # Peristiwa keamanan (kebocoran identitas ke metrik, riwayat log KT tidak
-    # konsisten) tidak boleh menunggu grup: `group_wait: 0s` mengirim seketika.
+    # Security events (identity leak into metrics, inconsistent KT history) must
+    # not wait for a group: `group_wait: 0s` sends at once.
     - matchers:
         - severity="critical"
       receiver: ntfy
       group_wait: 0s
       repeat_interval: 1h
-    # `high` = jalan buntu operasional (exporter/proses mati, snapshot tidak
-    # naik). Dikirim lebih cepat daripada `warning`, diulang lebih sering.
+    # `high` is an operational dead end (dead exporter or process, stuck
+    # snapshot): sent sooner than `warning` and repeated more often.
     - matchers:
         - severity="high"
       receiver: ntfy
@@ -50,31 +44,27 @@ route:
       repeat_interval: 2h
 
 inhibit_rules:
-  # Proses/exporter mati membuat SEMUA alarm berbasis metriknya tidak bisa
-  # dipercaya: nilai yang "diam" tidak lagi berarti "sehat". Satu notifikasi
-  # "exporter mati" jauh lebih berguna daripada sepuluh alarm turunan.
-  # Empat "proses/exporter ini mati" masuk daftar sumber, bukan hanya dua: tiap
-  # proses punya alarm turunan yang berbasis metriknya sendiri (`NyxKtQueryDown`
-  # → snapshot/anchor basi; `NyxTransportSidecarDown` → auth/frame spike), dan
-  # semuanya tidak bisa dipercaya saat sumber datanya hilang.
+  # A dead process or exporter makes every metric-based alarm untrustworthy: a
+  # silent value no longer means healthy. One "exporter down" message beats ten
+  # derived alarms.
+  # All four process-down alerts are sources, because each process has its own
+  # derived alarms that cannot be trusted once its data is gone.
   - source_matchers:
       - alertname=~"NyxMetricsExporterDown|NyxKtAuditorDown|NyxKtQueryDown|NyxTransportSidecarDown"
     target_matchers:
       - severity=~"high|warning"
-    # Tanpa `equal`, pasangan mana pun dihambat (label pembeda tidak diperlukan:
-    # sumbernya literally "tidak ada data").
+    # No `equal`: any pair matches, because the source is literally "no data".
     equal: []
-  # Restart berulang menjelaskan tree head yang basi — jangan kirim keduanya
-  # sebagai dua masalah berbeda. (Yang TIDAK dihambat: `…Restarting` sendiri dan
-  # `…RoundFailing`, karena keduanya butuh tindakan berbeda.)
+  # A restart loop explains a stale tree head, so do not send both as separate
+  # problems. `...Restarting` and `...RoundFailing` are not inhibited; each needs
+  # its own action.
   - source_matchers:
       - alertname="NyxKtAuditorRestarting"
     target_matchers:
       - alertname="NyxKtAuditorHeadStale"
     equal: []
-  # Alasannya sama untuk sidecar: restart berulang sudah menjelaskan lonjakan
-  # auth-gagal/frame-dibuang (sesi terputus → klien handshake ulang), jadi dua
-  # notifikasi untuk satu sebab hanya menambah kebisingan.
+  # Same for the sidecar: a restart loop already explains an auth-failure or
+  # dropped-frame spike (dropped sessions make clients handshake again).
   - source_matchers:
       - alertname="NyxTransportSidecarRestarting"
     target_matchers:
@@ -84,15 +74,12 @@ inhibit_rules:
 receivers:
   - name: ntfy
     webhook_configs:
-      # Relay loopback (unit `nyx-ntfy-relay`). Loopback, bukan jaringan: isi
-      # alert memetakan infrastruktur NYX (job, port, umur snapshot).
-      # Port 9095 sengaja BUKAN 9094 — 9094/tcp dipakai Alertmanager sendiri
-      # sebagai listener gossip HA (lihat README: pemasangan pertama gagal start
-      # `bind: address already in use` karena bentrok itu).
+      # The loopback relay (unit `nyx-ntfy-relay`). Loopback on purpose: the alert
+      # body maps NYX infrastructure (job, port, snapshot age).
+      # Port 9095, not 9094: Alertmanager owns 9094 as its HA gossip listener.
       - url: 'http://127.0.0.1:9095/'
-        # Kabar "sudah pulih" juga harus sampai — tanpa ini, operator tidak tahu
-        # kapan boleh berhenti memeriksa.
+        # Resolved notices must arrive too, or the operator never learns when to
+        # stop checking.
         send_resolved: true
-        # 0 = kirim semua alert dalam grup; relay yang meringkas (>5 alert jadi
-        # hitungan, lihat MAX_ALERTS_PER_MESSAGE di ntfy-relay.mjs).
+        # 0 sends every alert in the group; the relay summarises the extras.
         max_alerts: 0

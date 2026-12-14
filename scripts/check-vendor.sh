@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
-# [NOTICE · docs/25 · docs/30 §30.2] Guard sumber Signal yang di-vendor.
+# Guard the vendored Signal sources.
 #
-# Kenapa ada: `vendor/signal/` (Rust: crate `spqr`) dan
-# `server/kt-query/vendor/` (Go: `keytransparency`) adalah satu-satunya cara
-# repo ini bisa dibangun di clone bersih / CI — checkout Signal tidak ada di
-# runner. Kalau isinya lupa di-commit, `packages/*/build.sh` dan `go build`
-# gagal di mesin orang lain (bukan di mesin yang punya checkout), dan `NOTICE`
-# jadi berbohong soal apa yang didistribusikan.
+# Why it exists: `vendor/signal/` (Rust crate `spqr`) and `server/kt-query/vendor/`
+# (Go `keytransparency`) are the only reason this repo builds on a clean clone and in
+# CI, where no Signal checkout exists. A forgotten commit breaks `packages/*/build.sh`
+# and `go build` on other machines, and it makes `NOTICE` lie about what is shipped.
 #
-# Yang diperiksa:
-#   1. manifest crate ter-vendor ada;
-#   2. commit pin di `vendor/README.md` cocok dengan pin di `NOTICE`;
-#   3. `server/kt-query/vendor/modules.txt` ada, `go.mod` TIDAK memuat
-#      `replace` ke checkout lokal, dan setiap paket yang dicatat modules.txt
-#      benar-benar ada di disk;
-#   4. semua berkas di atas ter-track git (bukan hasil lokal yang belum di-add).
+# Checks:
+#   1. the vendored crate manifest exists;
+#   2. the commit pins in `vendor/README.md` match the pins in `NOTICE`;
+#   3. `server/kt-query/vendor/modules.txt` exists, `go.mod` has NO `replace` to a
+#      local checkout, and every package listed in modules.txt is on disk;
+#   4. every file above is git-tracked, not a local file that was never added.
 #
-# Pemakaian: bash scripts/check-vendor.sh
+# Usage: bash scripts/check-vendor.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 say_error() {
-  # Anotasi GitHub kalau jalan di Actions, pesan biasa kalau lokal.
+  # A GitHub annotation on Actions, a plain message locally.
   printf '::error file=%s::%s\n' "$1" "$2"
   printf 'GUARD GAGAL: %s\n' "$2" >&2
 }
@@ -44,12 +41,12 @@ tracked() {
   fi
 }
 
-# --- 1 & 4: crate Rust ter-vendor -------------------------------------------
+# 1 and 4: the vendored Rust crate
 if check_file vendor/signal/spqr/Cargo.toml "jalankan scripts/vendor-signal.sh"; then
   grep -q '^name = "spqr"' vendor/signal/spqr/Cargo.toml \
     || { say_error vendor/signal/spqr/Cargo.toml "bukan manifest crate 'spqr'."; failed=1; }
-  # Upstream meng-commit Cargo.lock; salinan tanpa lock berarti bukan salinan utuh
-  # (dan lock yang ditulis ulang cargo lokal = versi dependensi berbeda dari pin).
+  # Upstream commits Cargo.lock, so a copy without it is not a whole copy; and a lock
+  # rewritten by a local cargo means different dependency versions from the pin.
   if [[ ! -f vendor/signal/spqr/Cargo.lock ]]; then
     say_error vendor/signal/spqr/Cargo.lock "Cargo.lock upstream hilang — jalankan scripts/vendor-signal.sh (salinan harus utuh)."
     failed=1
@@ -57,7 +54,7 @@ if check_file vendor/signal/spqr/Cargo.toml "jalankan scripts/vendor-signal.sh";
   echo "ok: vendor/signal/spqr ($(du -sh vendor/signal/spqr | cut -f1))"
 fi
 
-# --- 2: pin di vendor/README.md cocok dengan NOTICE -------------------------
+# 2: the pins in vendor/README.md match NOTICE
 if check_file vendor/README.md "jalankan scripts/vendor-signal.sh"; then
   pins="$(grep -E '^Pinned commit: [0-9a-f]{40}' NOTICE | awk '{print $3}')"
   [[ -n "$pins" ]] || { say_error NOTICE "tidak ada baris 'Pinned commit:' di NOTICE."; failed=1; }
@@ -69,7 +66,7 @@ if check_file vendor/README.md "jalankan scripts/vendor-signal.sh"; then
   echo "ok: vendor/README.md memuat semua pin NOTICE"
 fi
 
-# --- 3: modul Go ter-vendor -------------------------------------------------
+# 3: the vendored Go modules
 KT_QUERY=server/kt-query
 if check_file "$KT_QUERY/vendor/modules.txt" "jalankan 'go mod vendor' di server/kt-query"; then
   if grep -qE '^replace github\.com/signalapp/keytransparency' "$KT_QUERY/go.mod"; then
@@ -88,7 +85,7 @@ if check_file "$KT_QUERY/vendor/modules.txt" "jalankan 'go mod vendor' di server
   echo "ok: $KT_QUERY/vendor ($(du -sh "$KT_QUERY/vendor" | cut -f1))"
 fi
 
-# --- 4: ter-track git -------------------------------------------------------
+# 4: git-tracked
 if [[ -d vendor/signal ]]; then
   tracked vendor/signal/spqr/Cargo.toml
   tracked vendor/signal/spqr/Cargo.lock

@@ -1,9 +1,8 @@
-# Datasource Prometheus untuk dashboard NYX (provisioning: tidak perlu klik).
+# Prometheus datasource for the NYX dashboard (provisioned, no clicking).
 #
-# `uid: prometheus` WAJIB sama dengan `datasource.uid` di
-# ops/grafana/dashboards/nyx-overview.json — kalau berbeda, semua panel kosong
-# dengan pesan "Datasource not found" (dashboard diimpor sebagai JSON, jadi uid
-# bukan pilihan bebas).
+# `uid: prometheus` MUST match `datasource.uid` in
+# ops/grafana/dashboards/nyx-overview.json, or every panel is empty with "Datasource
+# not found": the dashboard is imported as JSON, so the uid is not a free choice.
 apiVersion: 1
 
 datasources:
@@ -15,9 +14,9 @@ datasources:
     isDefault: true
     jsonData:
       httpMethod: POST
-      # Sama dengan scrape_interval ops/prometheus/prometheus.yml.
+      # Same as scrape_interval in ops/prometheus/prometheus.yml.
       timeInterval: 15s
-      # Aturan alert hidup di Prometheus (file + `promtool test rules`), bukan di
-      # Grafana — Grafana hanya menampilkan.
+      # Alert rules live in Prometheus (files plus promtool tests); Grafana only
+      # displays.
       manageAlerts: false
     editable: false

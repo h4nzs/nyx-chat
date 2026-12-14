@@ -1,23 +1,15 @@
-# NYX — auditor pihak ketiga log Key Transparency v2 (`nyx-kt-auditor-v2`, ML-DSA, Go).
-# Dipasang dari repo ini:
+# NYX Key Transparency v2 third-party auditor (nyx-kt-auditor-v2, ML-DSA, Go).
+# First install: ops/systemd/README.md. Updates come from deploy.yml, which
+# builds the binary from vendor, refreshes this unit and restarts it only when the
+# unit is already `enabled`.
 #
-#   instalasi pertama : ops/systemd/README.md (direktori + kunci auditor +
-#                       `api.auditors` di config log + EnvironmentFile + `enable`)
-#   pembaruan         : otomatis oleh .github/workflows/deploy.yml — CI membangun
-#                       binary dari vendor, menaruhnya di
-#                       /root/nyx-app/server/kt-query/, menyalin ulang unit ini ke
-#                       /etc/systemd/system/, lalu merestart bila unit sudah
-#                       `enabled`.
+# A separate process because the auditor is a THIRD PARTY: it talks to the service
+# over loopback gRPC only and never touches LevelDB. If it held the database,
+# "independent verification" would be a claim. It may also die without stopping the
+# log; only new signatures stop, which clients see as a proof with no fresh
+# auditor head.
 #
-# Kenapa proses terpisah dan bukan bagian `nyx-kt-query`: auditor adalah **pihak
-# ketiga**. Ia hanya bicara ke layanan lewat gRPC loopback (`TreeSize`/`Audit`/
-# `SetAuditorHead`) dan tidak pernah menyentuh LevelDB — kalau ia ikut memegang
-# basis data, "verifikasi independen" hanya jadi klaim. Ia juga boleh mati tanpa
-# mematikan log (bukti lama tetap dilayani; yang berhenti hanyalah tanda tangan
-# baru, dan itu terlihat di klien sebagai bukti tanpa auditor head yang segar).
-#
-# Semua listener yang dipakai auditor adalah loopback. JANGAN pernah membuka
-# :8088/:8087 ke publik (docs/10 §10.9).
+# All auditor listeners are loopback. Never expose :8088/:8087 publicly.
 
 [Unit]
 Description=NYX Key Transparency v2 third-party auditor (nyx-kt-auditor-v2, ML-DSA)
@@ -28,23 +20,23 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# EnvironmentFile opsional (tanda `-`): unit ini boleh dipasang sebelum config
-# ada. Tanpa `NYX_KT_V2_AUDITOR_NAME` + `NYX_KT_V2_AUDITOR_KEY_FILE`, proses keluar
-# dengan pesan jelas di journal — memang itu yang diinginkan (auditor tanpa
-# identitas tidak boleh "hidup" diam-diam).
+# Optional EnvironmentFile (the `-`): the unit may be installed before the config
+# exists. Without `NYX_KT_V2_AUDITOR_NAME` and `NYX_KT_V2_AUDITOR_KEY_FILE` the
+# process exits with a clear journal message, which is the point: an auditor with
+# no identity must not run quietly.
 EnvironmentFile=-/etc/nyx/kt-v2/nyx-kt-auditor.env
 WorkingDirectory=/root/nyx-app/server/kt-query
-# Tanpa argumen: seluruh setelan dibaca dari EnvironmentFile di atas (flag CLI
-# mengambil nilai awalnya dari env yang sama), jadi unit ini tidak perlu diedit
-# saat nama auditor/irama berubah.
+# No arguments: every setting comes from the EnvironmentFile above (CLI flags take
+# their defaults from the same env), so the unit needs no edit when the auditor
+# name or cadence changes.
 ExecStart=/root/nyx-app/server/kt-query/nyx-kt-auditor-v2
 Restart=always
 RestartSec=10
 TimeoutStopSec=30
 
-# Hardening dasar. State auditor (`NYX_KT_V2_AUDITOR_STATE_FILE`) harus berada di
-# dalam ReadWritePaths; kalau tidak, service mati dengan "read-only file system"
-# alih-alih kehilangan state verifikasinya diam-diam.
+# Basic hardening. The auditor state file must sit inside ReadWritePaths, or the
+# service dies with "read-only file system" instead of silently losing its
+# verification state.
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

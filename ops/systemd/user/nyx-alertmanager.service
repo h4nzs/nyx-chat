@@ -1,15 +1,13 @@
-# NYX — Alertmanager (loopback :9093 → relay ntfy).
+# NYX Alertmanager (loopback :9093 -> ntfy relay).
 #
-# Kenapa perlu: 23 aturan di ops/prometheus/alerts.yml tanpa Alertmanager hanya
-# terlihat di UI /alerts — tidak ada yang diberi tahu. Alertmanager menambahkan
-# grouping, dedup, inhibit, dan silence (amtool) di depan relay ntfy.
+# Without it the rules in ops/prometheus/alerts.yml only show in the /alerts UI and
+# nobody is told. Alertmanager adds grouping, dedup, inhibit and silence (amtool) in
+# front of the relay.
 #
-# Config disalin dari repo (JANGAN diedit di sini):
+# Copy the config from the repo, never edit it here:
 #   install -m 644 ~/nyx-chat/ops/alertmanager/alertmanager.yml \
 #                  ~/nyx-selfhost/alertmanager/conf/alertmanager.yml
-#   ~/nyx-selfhost/alertmanager/bin/amtool check-config \
-#                  ~/nyx-selfhost/alertmanager/conf/alertmanager.yml
-#   systemctl --user reload nyx-alertmanager   # setelah config berubah (SIGHUP)
+# then run `amtool check-config` on it.
 [Unit]
 Description=NYX Alertmanager (loopback :9093 → relay ntfy)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
@@ -25,7 +23,7 @@ ExecStart=@NYX_STATE@/alertmanager/bin/alertmanager \
   --storage.path=@NYX_STATE@/alertmanager/data \
   --web.listen-address=127.0.0.1:9093 \
   --cluster.listen-address=
-# SIGHUP = reload config tanpa memutus state alert (systemctl --user reload).
+# SIGHUP reloads the config without dropping alert state.
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=10

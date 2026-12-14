@@ -2,19 +2,18 @@
 # Copyright (c) 2026 [han]. All rights reserved.
 # This file is part of NYX, licensed under the AGPL-3.0.
 #
-# [B2 / docs/44 §44.3.7] Drill PITR: base backup + arsip WAL → restore ke
-# titik waktu di antara dua tulisan.
+# PITR drill: base backup and WAL archive restored to a point between two writes.
 #
-#   1. Postgres 18 dengan `archive_mode=on` (archive_command = cp ke volume);
-#   2. buat tabel, ambil base backup;
-#   3. tulis baris "before", paksa switch WAL, catat waktu target;
-#   4. tulis baris "after" (harus TIDAK ikut saat restore);
-#   5. restore base + WAL ke `recovery_target_time`, promosikan;
-#   6. buktikan "before" ada dan "after" tidak ada.
+#   1. Postgres 18 with `archive_mode=on` (archive_command copies to a volume);
+#   2. create a table and take a base backup;
+#   3. write a "before" row, force a WAL switch, record the target time;
+#   4. write an "after" row, which must NOT survive the restore;
+#   5. restore base plus WAL to `recovery_target_time` and promote;
+#   6. prove "before" exists and "after" does not.
 #
-# Ini menguji SEMANTIK PITR yang sama dengan pgBackRest di produksi
-# (`ops/ha/pgbackrest.conf`), tanpa ketergantungan kredensial R2. Drill berjalan
-# di container sekali-pakai dan menghapus direktorinya saat keluar.
+# It tests the same PITR semantics as pgBackRest in production
+# (`ops/ha/pgbackrest.conf`) without needing R2 credentials. The drill runs in
+# throwaway containers and deletes its directories on exit.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,8 +35,8 @@ cleanup() {
     exit $status
   fi
   docker rm -f "$C1" "$C2" >/dev/null 2>&1 || true
-  # File cluster dibuat UID postgres (70); host user tidak selalu bisa
-  # menghapusnya. Bersihkan lewat container sekali-pakai.
+  # Cluster files belong to UID postgres (70), which the host user often cannot
+  # delete. Clean them through a throwaway container.
   docker run --rm -v "$TMP:/cleanup" alpine:3.22 sh -c 'rm -rf /cleanup/*' >/dev/null 2>&1 \
     || rm -rf "$TMP" 2>/dev/null || true
   rmdir "$TMP" 2>/dev/null || true
@@ -100,7 +99,8 @@ archived_before=$(find "$TMP/archive" -type f | wc -l)
 psql_port 15432 "insert into pitr_drill values (1, 'before-target');" >/dev/null
 psql_port 15432 "select pg_switch_wal();" >/dev/null
 wait_archived "$archived_before"
-# Beri jarak supaya target time jelas setelah commit "before" dan sebelum "after".
+# Leave a gap so the target time is clearly after the "before" commit and before
+  # "after".
 sleep 2
 TARGET_TIME="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
 log "waktu target: $TARGET_TIME"
@@ -112,8 +112,8 @@ sleep 3
 
 log "menghentikan sumber dan me-restore base + WAL"
 docker stop "$C1" >/dev/null
-# File base backup dimiliki root (pg_basebackup dijalankan lewat docker exec),
-# jadi salin lewat container; host user tidak perlu membaca isinya.
+# The base backup files belong to root (pg_basebackup ran through docker exec), so
+# copy them through a container; the host user never needs to read them.
 docker run --rm -v "$TMP/base:/from:ro" -v "$TMP/restore:/to" alpine:3.22 \
   sh -c 'cp -a /from/. /to/' >/dev/null
 touch "$TMP/restore/recovery.signal"
@@ -131,7 +131,7 @@ docker run -d --name "$C2" \
     -c recovery_target_inclusive=on >/dev/null
 wait_ready 15433
 
-# Promosi selesai saat recovery false; beri waktu singkat.
+# Promotion finishes when recovery is false; give it a moment.
 started=$(date +%s)
 while [[ "$(psql_port 15433 'select pg_is_in_recovery();' | tr -d '[:space:]')" != "f" ]]; do
   (( $(date +%s) - started < 60 )) || fail "restore tidak selesai/promote"

@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1.7
-# Web stack simulasi MODE PRODUKSI: `vite build` + nginx statis.
+# Simulated web stack in PRODUCTION mode: `vite build` + static nginx.
 #
-# Dipakai untuk tes manual terhadap bundle yang benar-benar dikirim ke
-# pengguna (minify/tree-shake, service worker, CSP produksi). Suite E2E tetap
-# memakai `Dockerfile.web.dev` karena spec mengimpor `/src/...` yang tidak ada
-# setelah build. Pilih lewat `SIM_WEB_MODE=prod bash scripts/sim/up.sh`.
+# For manual tests against the bundle users really get (minify/tree-shake, service
+# worker, production CSP). The E2E suite keeps `Dockerfile.web.dev`, because specs
+# import `/src/...` which does not exist after a build. Select it with
+# `SIM_WEB_MODE=prod bash scripts/sim/up.sh`.
 #
-# Semua VITE_* dibakar saat build, jadi nilainya masuk sebagai build arg dari
-# docker-compose.yml (yang membaca `.sim/env`). Container ini mendengarkan
-# port 5173 agar nginx `edge` tidak perlu tahu mode mana yang aktif.
+# Every VITE_* is baked at build time, so its value arrives as a build arg from
+# docker-compose.yml (which reads `.sim/env`). This container listens on 5173 so
+# the nginx `edge` does not need to know the active mode.
 FROM node:24-bookworm-slim AS build
 
 RUN npm install -g pnpm@11.4.0
@@ -17,13 +17,13 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/
 COPY web/package.json web/
-# `--trust-lockfile` + cache mount: lihat alasan di deploy/sim/Dockerfile.node.
+# `--trust-lockfile` + cache mount: see the reason in deploy/sim/Dockerfile.node.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store --trust-lockfile
 
 COPY packages ./packages
 COPY web ./web
-# `@nyx/shared` dikonsumsi dari dist/.
+# `@nyx/shared` is consumed from dist/.
 RUN pnpm --filter @nyx/shared run build
 
 ARG VITE_API_URL=/api
@@ -54,22 +54,21 @@ ENV VITE_API_URL=${VITE_API_URL} \
     VITE_PIR_RELAYS=${VITE_PIR_RELAYS} \
     VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY}
 
-# Script paket = `tsc -b && vite build`, sama dengan build produksi di CI.
+# The package script is `tsc -b && vite build`, the same as the CI production build.
 RUN pnpm --filter nyx-web run build
 
-# Runtime: nginx Alpine + `nginx-mod-http-brotli`. Image resmi `nginx:alpine`
-# tidak membawa modul brotli, dan menambahkannya di sana berarti mengompilasi
-# ngx_brotli sendiri; paket Alpine memberi versi yang cocok dengan binary-nya
-# (1.28.3) sehingga `brotli_static` bisa menyajikan `.br` yang sudah di-emit
-# `vite-plugin-compression2`. Konsekuensi: config masuk ke `http.d/` (include
-# bawaan Alpine), bukan `conf.d/`.
+# Runtime: Alpine nginx + `nginx-mod-http-brotli`. The official `nginx:alpine` has
+# no brotli module, and adding it there means compiling ngx_brotli; the Alpine
+# package matches its own binary (1.28.3), so `brotli_static` can serve the `.br`
+# files `vite-plugin-compression2` emits. Consequence: the config lives in
+# `http.d/` (Alpine's own include), not `conf.d/`.
 FROM alpine:3.22
 RUN apk add --no-cache nginx nginx-mod-http-brotli
 COPY deploy/sim/web-prod.conf /etc/nginx/http.d/default.conf
 COPY --from=build /app/web/dist /usr/share/nginx/html
 EXPOSE 5173
-# Image nginx tidak punya Node; wget busybox cukup untuk probe statis.
+# The nginx image has no Node; busybox wget is enough for the static probe.
 HEALTHCHECK --interval=5s --timeout=3s --retries=20 \
   CMD wget -q -O /dev/null http://127.0.0.1:5173/ || exit 1
-# Base `alpine` tidak punya entrypoint/CMD nginx seperti image resmi.
+# The `alpine` base has no nginx entrypoint/CMD like the official image.
 CMD ["nginx", "-g", "daemon off;"]

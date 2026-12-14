@@ -10,8 +10,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..');
 const baselinePath = path.join(here, 'pq-only-baseline.json');
 const exceptionsPath = path.join(here, 'pq-only-exceptions.json');
-// Pass-19 Bagian C: tidak ada lagi primitif klasik di jalur kripto, jadi tier
-// `hybrid-v2-identity` dihapus. Tier yang tersisa hanya untuk kode legacy.
+// No classic primitive is left on the crypto path, so the `hybrid-v2-identity` tier
+// is gone. The remaining tier only covers legacy code.
 const EXCEPTION_TIERS = new Set(['legacy-v1-fallback', 'tier-b']);
 
 const ROOTS = ['web/src', 'server/src', 'packages/shared/src'];

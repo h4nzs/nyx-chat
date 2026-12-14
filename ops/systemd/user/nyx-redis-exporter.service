@@ -1,13 +1,12 @@
-# NYX — redis_exporter (metrik Valkey/Redis lokal) untuk Prometheus.
+# NYX redis_exporter (local Valkey/Redis metrics) for Prometheus.
 #
-# Padanan tingkat-user dari paket Arch `prometheus-redis-exporter`, dengan path
-# di @NYX_HOME@ supaya tidak butuh root. Prometheus sudah men-scrape
-# 127.0.0.1:9121 sebagai job `redis`; tanpa unit ini target itu mati dan
-# `redis_evicted_keys_total` (alerts.yml) serta panel Redis di dashboard
-# nyx-overview.json tidak punya data — kebijakan eviction Valkey yang mulai
-# membuang key adalah hal yang justru harus terlihat.
+# User-level counterpart of the packaged exporter, with paths inside @NYX_HOME@ so no
+# root is needed. Prometheus already scrapes 127.0.0.1:9121 as job `redis`; without
+# this unit that target is dead, and `redis_evicted_keys_total` plus the Redis panels
+# have no data. A Valkey eviction policy that starts dropping keys is exactly what
+# must be visible.
 #
-# HANYA loopback (exporter maupun Redis-nya).
+# Loopback ONLY, for the exporter and for Redis.
 [Unit]
 Description=NYX redis_exporter (metrik Valkey loopback :9121)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md

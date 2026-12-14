@@ -1,20 +1,14 @@
-# NYX — layanan log Key Transparency v2 (`nyx-kt-query-v2`, ML-DSA + SHA-256),
-# satu-satunya pemilik LevelDB log KT v2. Dipasang dari repo ini:
+# NYX Key Transparency v2 log service (nyx-kt-query-v2, ML-DSA + SHA-256), the only
+# owner of the KT v2 LevelDB. First install runs automatically through
+# `nyx-kt-v2-init`; updates come from deploy.yml, which rebuilds the binary from
+# vendor and restarts the unit only when it is already `enabled`.
 #
-#   instalasi pertama : otomatis oleh deploy.yml lewat `nyx-kt-v2-init` bila config
-#                       belum ada (kunci lahir di VPS; ops/systemd/README.md)
-#   pembaruan         : otomatis oleh .github/workflows/deploy.yml — CI membangun
-#                       binary dari vendor, menaruhnya di
-#                       /root/nyx-app/server/kt-query/, menyalin ulang unit ini ke
-#                       /etc/systemd/system/, lalu merestart bila unit sudah
-#                       `enabled` (docs/10 §10.3/§10.15).
+# systemd, not pm2, because this service must be a SINGLE process (LevelDB flock;
+# a second process fails with `resource temporarily unavailable`) and must live
+# outside the `nyx-api` cluster, so `pm2 restart nyx-api` never touches it.
 #
-# Kenapa systemd dan bukan pm2: service ini harus **satu proses** (flock LevelDB —
-# dua proses = `resource temporarily unavailable`) dan hidup di luar cluster
-# `nyx-api`, jadi `pm2 restart nyx-api` tidak boleh menyentuhnya.
-#
-# Semua listener loopback. JANGAN pernah membuka :8088/:8089/:8087 ke publik —
-# hanya `nyx-api` di host yang sama yang boleh menulis/membaca (docs/10 §10.9).
+# All listeners are loopback. Never expose :8088/:8089/:8087 publicly; only
+# `nyx-api` on the same host may read or write.
 
 [Unit]
 Description=NYX Key Transparency log v2 (nyx-kt-query-v2, ML-DSA, pemilik LevelDB v2)
@@ -25,26 +19,26 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# EnvironmentFile opsional (tanda `-`): unit ini boleh dipasang sebelum config
-# ada. Tanpa config, service gagal start dengan pesan jelas di journal — itu
-# memang yang diinginkan (jangan pernah "hidup" tanpa log KT).
+# Optional EnvironmentFile (the `-`): the unit may be installed before the config
+# exists. Without a config the service fails to start with a clear journal message,
+# which is the point: never run without the KT log.
 EnvironmentFile=-/etc/nyx/kt-v2/nyx-kt-query.env
 WorkingDirectory=/root/nyx-app/server/kt-query
-# `-config` sengaja literal (flag mengalahkan env) supaya path tidak berubah
-# tanpa sengaja; alamat read/write/auditor dan setelan snapshot dibaca dari
-# EnvironmentFile di atas (padanannya ada di server/kt-query/README.md).
+# `-config` stays literal (a flag wins over env) so the path cannot change by
+# accident; the read/write/auditor addresses and snapshot settings come from the
+# EnvironmentFile above.
 #
-# Irama kunci `distinguished` TIDAK dioper di sini: satu sumber kebenaran =
-# `api.distinguished` di config YAML (docs/32 §32.8). Biarkan `0`/kosong di sana
-# = kunci distinguished tidak berotasi, dan itu terlihat di `GET /distinguished`.
+# The `distinguished` key cadence is NOT passed here: `api.distinguished` in the YAML
+# config is the single source. Leaving it empty means the key never rotates, which
+# shows in `GET /distinguished`.
 ExecStart=/root/nyx-app/server/kt-query/nyx-kt-query-v2 -config /etc/nyx/kt-v2/config.yaml
 Restart=always
 RestartSec=3
 TimeoutStopSec=30
 
-# Hardening dasar. Kalau operator memilih `db.file` / `-snapshot-dir` di luar
-# /var/lib/nyx, tambahkan path-nya ke ReadWritePaths — kalau tidak, service mati
-# dengan "read-only file system" (bukan diam-diam kehilangan tulisannya).
+# Basic hardening. If the operator puts `db.file` or `-snapshot-dir` outside
+# /var/lib/nyx, add that path to ReadWritePaths, or the service dies with
+# "read-only file system" instead of silently failing to write.
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

@@ -2,37 +2,37 @@
 # Copyright (c) 2026 [han]. All rights reserved.
 # This file is part of NYX, licensed under the AGPL-3.0.
 #
-# [docs/37 §37.4 P8] Sinkronkan berkas ops yang berasal dari repo.
+# Copy the ops files that originate from the repo onto the host.
 #
-# Kenapa ada: config nginx dan unit systemd dulu hidup hanya di
-# `~/nyx-selfhost`, sehingga perubahan di repo (CSP, real_ip, relay OHTTP, unit
-# baru) tidak pernah sampai ke mesin dan sebaliknya. Repo adalah sumber; mesin
-# menerima SALINAN.
+# Why it exists: nginx config and systemd units used to live only in
+# `~/nyx-selfhost`, so repo changes (CSP, real_ip, OHTTP relay, new units) never
+# reached the machine, and host changes never came back. The repo is the source; the
+# machine gets a COPY.
 #
-# Dua profil (karena bentuk deployment berbeda, bukan karena config berbeda):
+# Two profiles, because the deployment shape differs, not the config:
 #
-#   selfhost  config di-render ke @NYX_REPO@/@NYX_STATE@, upstream 127.0.0.1
-#             ops/systemd/user/*  → {SELFHOST}/systemd/user/
-#             ops/prometheus/*    → {SELFHOST}/prometheus/conf/
-#             (job `nyx-api` memakai static 127.0.0.1:9464, bukan file_sd pm2)
-#             ops/grafana dashboards → {SELFHOST}/grafana/dashboards/
-#             (tanpa docker-compose — mesin ini tidak memakai Docker)
+#   selfhost  config rendered into @NYX_REPO@/@NYX_STATE@, upstream 127.0.0.1
+#             ops/systemd/user/*  -> {SELFHOST}/systemd/user/
+#             ops/prometheus/*    -> {SELFHOST}/prometheus/conf/
+#             (the `nyx-api` job uses a static 127.0.0.1:9464, not pm2 file_sd)
+#             ops/grafana dashboards -> {SELFHOST}/grafana/dashboards/
+#             (no docker-compose; this machine does not use Docker)
 #
-#   docker    nginx/nyx.conf      → apa adanya (server:4000, ohttp-relay:4100)
-#             ops/systemd/*.service → {SELFHOST}/systemd/
-#             docker-compose.yml    → {SELFHOST}/docker-compose.yml
+#   docker    nginx/nyx.conf      -> as is (server:4000, ohttp-relay:4100)
+#             ops/systemd/*.service -> {SELFHOST}/systemd/
+#             docker-compose.yml    -> {SELFHOST}/docker-compose.yml
 #
-# Transformasi profil `selfhost` sengaja eksplisit di bawah (bukan sed liar):
-# setiap baris adalah perbedaan yang memang didokumentasikan di README selfhost.
+# The `selfhost` transforms are explicit below, never wild sed: each line is a
+# documented difference from the repo files.
 #
-# Pemakaian:
-#   SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh            # dry-run
-#   SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --apply    # tulis
-#   SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --check    # exit 1 bila drift
+# Usage:
+#   SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh            # dry run
+#   SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --apply    # write
+#   SELFHOST_DIR=~/nyx-selfhost bash scripts/sync-selfhost.sh --check    # exit 1 on drift
 #   SELFHOST_PROFILE=docker SELFHOST_DIR=/srv/nyx bash scripts/sync-selfhost.sh
 #
-# Yang TIDAK disinkronkan (sengaja): .env, kunci, config KT, sertifikat,
-# nginx master (`nginx/nginx.conf` — path/pid/port host-specific).
+# Never synced on purpose: .env, keys, KT config, certificates, and the nginx
+# master (`nginx/nginx.conf`, whose paths, pid and ports are host specific).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -78,8 +78,8 @@ NYX_REPO="${NYX_REPO:-$ROOT_DIR}"
 NYX_HOME="${NYX_HOME:-$HOME}"
 NYX_STATE="${NYX_STATE:-$SELFHOST_DIR}"
 
-# Semua berkas selfhost memakai placeholder, bukan path mesin. Render di sini
-# supaya repo tetap portabel untuk migrasi ke host/user lain.
+# Every selfhost file uses placeholders, never machine paths. Rendering happens
+# here, so the repo stays portable across hosts and users.
 render_placeholders() {
   sed \
     -e "s#@NYX_REPO@#${NYX_REPO}#g" \
@@ -88,7 +88,7 @@ render_placeholders() {
     "$1"
 }
 
-# Transformasi profil selfhost untuk site config nginx.
+# selfhost transform for the nginx site config.
 transform_selfhost_nginx() {
   sed \
     -e 's#root /var/www/nyx-marketing;#root @NYX_REPO@/marketing/dist;#' \
@@ -98,11 +98,11 @@ transform_selfhost_nginx() {
     "$1"
 }
 
-# Transformasi profil selfhost untuk prometheus.yml: di VPS `nyx-api` di-scrape
-# lewat file_sd yang ditulis `scripts/metrics-targets.mjs` (banyak instance pm2).
-# Di selfhost hanya ada satu proses di 127.0.0.1:9464, jadi blok file_sd diganti
-# static target; tanpa ini target `nyx-api` hilang (warning promtool: file_sd
-# tidak ada) dan semua alert sisi API berhenti punya data.
+# selfhost transform for prometheus.yml: on the VPS `nyx-api` is scraped through the
+# file_sd written by scripts/metrics-targets.mjs, one entry per pm2 instance. A
+# selfhost box has a single process on 127.0.0.1:9464, so the file_sd block becomes a
+# static target. Without this the `nyx-api` target disappears (promtool warns about a
+# missing file_sd) and every API alert loses its data.
 transform_selfhost_prometheus() {
   awk '
     /^  # Aplikasi NYX \(Express \+ bridge \+ sweeper\)\. Tiap worker pm2 membuka$/ {
@@ -153,8 +153,8 @@ else
   done
 fi
 
-# Bandingkan src (setelah transform) dengan file tujuan. `candidate` adalah file
-# yang akan dipasang bila --apply; `--check` membandingkan versi yang sama.
+# Compare the transformed source with the target file. `candidate` is what --apply
+# installs; `--check` compares the same version.
 prepare_candidate() {
   local src="$1" transform="$2" out="$3"
   case "$transform" in

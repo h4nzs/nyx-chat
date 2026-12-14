@@ -1,9 +1,9 @@
 [Unit]
 Description=NYX API (Express 5 + Prisma + Redis bridge + WebSocket gateway)
 Documentation=file://@NYX_REPO@/deploy/selfhost/README.md
-# Unit user TIDAK bisa mengurutkan diri terhadap layanan manager sistem
-# (postgresql/valkey), jadi andalkan pengulangan: API keluar sendiri kalau Redis
-# belum siap (index.ts menunggu connectRedis), lalu dijalankan lagi.
+# A user unit cannot order itself against system services (postgresql, valkey), so
+# rely on retries: the API exits when Redis is not ready yet (index.ts waits for
+# connectRedis) and the unit starts it again.
 StartLimitIntervalSec=0
 
 [Service]

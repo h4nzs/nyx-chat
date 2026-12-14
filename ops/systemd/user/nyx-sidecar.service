@@ -7,10 +7,10 @@ StartLimitIntervalSec=0
 Type=simple
 WorkingDirectory=@NYX_REPO@/server
 EnvironmentFile=@NYX_REPO@/server/.env
-# TRANSPORT_PORT di .env sudah 33333; eksplisit supaya unit tetap benar bila
-# .env diubah.
+# TRANSPORT_PORT is already 33333 in .env; set it here so the unit stays correct when
+# .env changes.
 Environment=TRANSPORT_PORT=33333
-# [docs/30 WS-G(6)] Exporter metrik sidecar (loopback saja; "0" mematikannya).
+# Sidecar metrics exporter (loopback only; "0" disables it).
 Environment=TRANSPORT_METRICS_ADDR=127.0.0.1:9465
 ExecStart=@NYX_REPO@/server/transport-sidecar/target/release/transport-sidecar
 Restart=always

@@ -1,15 +1,13 @@
 /**
- * NYX — "server down" Worker.  FILE HASIL BUILD — jangan edit langsung.
- * Sumber : ops/cloudflare/worker/src/{fallback.html,worker.template.js}
- * Build  : node ops/cloudflare/worker/build.mjs   (STATUS_URL=https://... opsional)
- *          — build ikut menghitung ulang hash CSP; mengedit HTML tanpa build = halaman rusak.
- * Deploy : manual — tempel isi file ini ke editor Worker `nyx-server-down` di dashboard
- *          Cloudflare. Route: app.nyx-app.my.id/* dan nyx-app.my.id/*.
+ * NYX "server down" Worker. Source: src/{fallback.html,worker.template.js}.
+ * Build: node ops/cloudflare/worker/build.mjs (optional STATUS_URL). The build
+ * recomputes the CSP hashes, so editing the HTML without a build breaks the page.
+ * Deploy by hand into the `nyx-server-down` Worker editor on the Cloudflare
+ * dashboard.
  *
- * Meneruskan semua request ke origin; hanya bila origin tidak terjangkau
- * (fetch gagal / 502,503,504 / 520-530) ia mengganti respons:
- *   - navigasi HTML  -> halaman fallback (503, no-store, Retry-After)
- *   - lainnya (API)  -> JSON 503 {"error":"server_unreachable"} supaya klien bisa mendeteksi
+ * Requests pass through to the origin. Only when the origin is unreachable
+ * (fetch error, 502/503/504, 520-530) does it answer: an HTML fallback 503 for
+ * navigation, else JSON 503 `server_unreachable` so the client can detect it.
  */
 const FALLBACK_HTML = __HTML__;
 

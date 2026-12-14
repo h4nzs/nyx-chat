@@ -3,31 +3,15 @@
 // For commercial licensing, contact [admin@nyx.app.my.id].
 
 /**
- * [docs/35 Fase 3] Oblivious HTTP (RFC 9458) — kontrak wire + implementasi
- * kripto yang dipakai KLIEN (worker) dan GATEWAY (server).
+ * Oblivious HTTP (RFC 9458) wire contract and crypto, shared by the client
+ * worker and the gateway.
  *
- * Dua suite:
- *   klasik  DHKEM(P-256, HKDF-SHA256)           id 0x0010
- *   hybrid  X-Wing (X25519 + ML-KEM-768)        id 0x647a (draft)
- *   KDF     HKDF-SHA256                          id 0x0001
- *   AEAD    AES-256-GCM                          id 0x0002
- *
- * Klasik tetap dipertahankan sebagai fallback; hybrid dipilih bila gateway
- * mengiklankannya (lihat `OHTTP_XWING_ACCEPT`). X-Wing memakai pustaka
- * `@hpke/hybridkem-x-wing` — bukan implementasi tangan sendiri — dan wire
- * format key config mengikuti panjang kunci per KEM, bukan 65 byte tetap.
- *
- * Wire mengikuti RFC 9458 §4.1–4.4 apa adanya:
- *   Encapsulated Request  = hdr(7) ‖ enc(Nenc) ‖ HPKE ct
- *   hdr                   = keyId(1) ‖ kemId(2) ‖ kdfId(2) ‖ aeadId(2)
- *   info                  = "message/bhttp request" ‖ 0x00 ‖ hdr
- *   Encapsulated Response = response_nonce(32) ‖ AES-256-GCM ct
- *   response key/nonce    = HKDF-SHA256(Extract(salt = enc ‖ response_nonce,
- *                           ikm = context.Export("message/bhttp response", 32)))
- *
- * Isi terenkripsi adalah Binary HTTP (RFC 9292) known-length — request
- * (framing 0) dan response (framing 1), tanpa informational responses dan
- * tanpa padding. Field name di-lowercase saat encode (aturan HTTP/2 §8.3.1).
+ * Two suites: DHKEM(P-256) id 0x0010 and X-Wing (X25519 + ML-KEM-768) id 0x647a.
+ * KDF HKDF-SHA256, AEAD AES-256-GCM. The classic suite stays as a fallback;
+ * hybrid is chosen when the gateway advertises it. X-Wing comes from
+ * `@hpke/hybridkem-x-wing`, not from hand-written code, so key config lengths
+ * follow each KEM instead of a fixed 65 bytes. Wire format follows RFC 9458
+ * §4.1–4.4: hdr(7) ‖ enc ‖ ct, and Binary HTTP (RFC 9292) known-length inside.
  */
 
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256, type KemInterface } from '@hpke/core';
@@ -36,15 +20,15 @@ import { expand, extract } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 export const OHTTP_KEY_ID = 0x01;
-/** Slot rotasi: kunci aktif + kunci berikutnya (lama tetap bisa dibuka). */
+/** Rotation slot: the active key plus the next one (old keys still open). */
 export const OHTTP_MAX_KEY_CONFIGS = 4;
 export const OHTTP_KEM_P256_SHA256 = 0x0010;
 export const OHTTP_KEM_XWING = 0x647a;
 export const OHTTP_KDF_SHA256 = 0x0001;
 export const OHTTP_AEAD_AES256_GCM = 0x0002;
-/** Media type yang diminta klien baru agar gateway mengiklankan suite hybrid. */
+/** Media type a new client sends so the gateway advertises the hybrid suite. */
 export const OHTTP_XWING_ACCEPT = 'application/ohttp-keys+xwing';
-/** Key id slot hybrid; klasik memakai 1/2, hybrid 3/4. */
+/** Hybrid key id slots; the classic suite uses 1/2, hybrid 3/4. */
 export const OHTTP_XWING_KEY_ID = 3;
 export const OHTTP_XWING_NEXT_KEY_ID = 4;
 export const OHTTP_XWING_PUBLIC_KEY_BYTES = 1216;
@@ -72,7 +56,7 @@ const textDecoder = new TextDecoder();
 
 const suites = new Map<number, CipherSuite>();
 
-/** Parameter panjang kunci/ciphertext per KEM yang didukung. */
+/** Key/ciphertext sizes per supported KEM. */
 export function ohttpKemSizes(kemId: number): { publicKey: number; privateKey: number; enc: number } {
   if (kemId === OHTTP_KEM_P256_SHA256) {
     return { publicKey: OHTTP_GATEWAY_KEY_BYTES, privateKey: OHTTP_PRIVATE_KEY_BYTES, enc: OHTTP_ENC_BYTES };
@@ -93,7 +77,7 @@ function ohttpKem(kemId: number): KemInterface {
   throw new OhttpError(`ohttp: KEM tidak didukung (0x${kemId.toString(16)})`);
 }
 
-/** Cipher suite per KEM (dibuat lazy; aman dipakai browser dan Node). */
+/** Suite per KEM, built lazily; safe in both the browser and Node. */
 export function ohttpSuite(kemId: number = OHTTP_KEM_P256_SHA256): CipherSuite {
   const existing = suites.get(kemId);
   if (existing) return existing;
@@ -106,17 +90,15 @@ export function ohttpSuite(kemId: number = OHTTP_KEM_P256_SHA256): CipherSuite {
   return created;
 }
 
-// ─────────────────────────── QUIC varint (RFC 9000 §16) ─────────────────────
-
-/** Encode integer sebagai QUIC varint (selalu panjang minimum). */
+/** Encode an integer as a minimal-length QUIC varint. */
 export function encodeVarint(value: number): Uint8Array {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
     throw new OhttpError(`varint di luar rentang: ${value}`);
   }
   if (value < 0x40) return Uint8Array.of(value);
   if (value < 0x4000) return Uint8Array.of(0x40 | (value >> 8), value & 0xff);
-  // Batas keras: PIR query bisa beberapa MB (hint tetap di luar OHTTP), jadi
-  // varint 8-byte tidak diperlukan dan ditolak alih-alih di-encode setengah benar.
+  // Hard limit: a PIR query can be several MB, so an 8-byte varint is never
+  // needed and is rejected instead of encoded half-correct.
   if (value > 0x3fffffff) throw new OhttpError(`varint terlalu besar: ${value}`);
   return Uint8Array.of(0x80 | (value >> 24), (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff);
 }
@@ -126,7 +108,7 @@ export interface VarintResult {
   bytesRead: number;
 }
 
-/** Decode QUIC varint. Melempar pada buffer terpotong. */
+/** Decode a QUIC varint. Throws on a truncated buffer. */
 export function decodeVarint(bytes: Uint8Array, offset = 0): VarintResult {
   if (offset >= bytes.length) throw new OhttpError('varint: buffer habis');
   const first = bytes[offset]!;
@@ -137,8 +119,6 @@ export function decodeVarint(bytes: Uint8Array, offset = 0): VarintResult {
   if (!Number.isSafeInteger(value)) throw new OhttpError('varint: nilai terlalu besar');
   return { value, bytesRead: length };
 }
-
-// ─────────────────────────── Binary HTTP (RFC 9292) ─────────────────────────
 
 export type OhttpHeader = readonly [name: string, value: string];
 
@@ -232,7 +212,7 @@ function decodeFieldSection(reader: Reader): OhttpHeader[] {
   return headers;
 }
 
-/** Encode request known-length (framing indicator 0). */
+/** Encode a known-length request (framing indicator 0). */
 export function encodeBinaryHttpRequest(request: OhttpRequest): Uint8Array {
   const headerSection = encodeFieldSection(request.headers);
   return concatBytes(
@@ -266,7 +246,7 @@ export function decodeBinaryHttpRequest(bytes: Uint8Array): OhttpRequest {
   return { method, scheme, authority, path, headers, content };
 }
 
-/** Encode response known-length (framing indicator 1). */
+/** Encode a known-length response (framing indicator 1). */
 export function encodeBinaryHttpResponse(response: OhttpResponse): Uint8Array {
   const headerSection = encodeFieldSection(response.headers);
   return concatBytes(
@@ -294,8 +274,6 @@ export function decodeBinaryHttpResponse(bytes: Uint8Array): OhttpResponse {
   return { status, headers, content };
 }
 
-// ─────────────────────────── Key configuration (RFC 9458 §3) ────────────────
-
 export interface OhttpKeyConfig {
   keyId: number;
   kemId: number;
@@ -304,7 +282,7 @@ export interface OhttpKeyConfig {
   publicKey: Uint8Array;
 }
 
-/** Encode satu key config (RFC 9458 §3.1) — bukan collection. */
+/** Encode one key config (RFC 9458 §3.1), not a collection. */
 export function encodeOhttpKeyConfig(config: OhttpKeyConfig): Uint8Array {
   const sizes = ohttpKemSizes(config.kemId);
   if (config.publicKey.length !== sizes.publicKey) {
@@ -321,7 +299,7 @@ export function encodeOhttpKeyConfig(config: OhttpKeyConfig): Uint8Array {
   return out;
 }
 
-/** Decode satu key config (tanpa panjang prefiks collection). */
+/** Decode one key config, without the collection length prefix. */
 export function decodeOhttpKeyConfig(config: Uint8Array): OhttpKeyConfig {
   if (config.length < 3) throw new OhttpError('ohttp: key config terlalu pendek');
   const view = new DataView(config.buffer, config.byteOffset, config.byteLength);
@@ -343,9 +321,9 @@ export function decodeOhttpKeyConfig(config: Uint8Array): OhttpKeyConfig {
 }
 
 /**
- * Encode collection `application/ohttp-keys` (RFC 9458 §3.2), satu atau
- * beberapa config. Rotasi mempublikasikan kunci aktif DAN kunci berikutnya:
- * klien lama tetap bisa membuka jawaban, klien baru memakai key id tertinggi.
+ * Encode a `application/ohttp-keys` collection (RFC 9458 §3.2). Rotation
+ * publishes the active key and the next one: old clients can still open
+ * answers, new clients take the highest key id.
  */
 export function encodeOhttpKeyConfigCollection(
   input: OhttpKeyConfig | readonly OhttpKeyConfig[],
@@ -375,7 +353,7 @@ export function encodeOhttpKeyConfigCollection(
   return out;
 }
 
-/** Decode collection; mengembalikan SEMUA config (dipakai untuk rotasi). */
+/** Decode a collection; returns every config (needed for rotation). */
 export function decodeOhttpKeyConfigCollection(bytes: Uint8Array): OhttpKeyConfig[] {
   if (bytes.length < 2) throw new OhttpError('ohttp: key collection terlalu pendek');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -399,18 +377,13 @@ export function decodeOhttpKeyConfigCollection(bytes: Uint8Array): OhttpKeyConfi
 }
 
 /**
- * Config yang dipakai klien: key id tertinggi.
- *
- * Klien TIDAK memilih kunci sendiri berdasarkan urutan wire — server yang
- * menentukan kunci mana yang aktif, dan urutan collection tidak boleh berarti
- * apa pun (RFC 9458 tidak mendefinisikan prioritas).
+ * The client uses the highest key id. It must not pick by wire order: the
+ * server decides which key is active, and RFC 9458 defines no priority.
  */
 export function selectOhttpKeyConfig(configs: readonly OhttpKeyConfig[]): OhttpKeyConfig {
   if (configs.length === 0) throw new OhttpError('ohttp: collection kosong');
   return configs.reduce((best, item) => (item.keyId > best.keyId ? item : best));
 }
-
-// ─────────────────────────── Allowlist target ───────────────────────────────
 
 export interface OhttpAllowRule {
   method: string;
@@ -418,28 +391,28 @@ export interface OhttpAllowRule {
 }
 
 /**
- * Target yang boleh dilewatkan gateway. Sengaja sangat sempit: gateway tidak
- * boleh menjadi proxy HTTP umum (SSRF + penyalahgunaan). Tambahkan entri di
- * sini hanya untuk endpoint yang memang butuh menyembunyikan IP klien.
+ * Targets the gateway may forward. Deliberately narrow: the gateway must not
+ * become a general HTTP proxy (SSRF). Add an entry only for an endpoint that
+ * needs to hide the client IP.
  */
 export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
   { method: 'GET', path: /^\/api\/users\/search$/ },
   { method: 'GET', path: /^\/api\/keys\/prekey-bundle\/[A-Za-z0-9_-]{1,64}$/ },
-  // [docs/42] Dua server PIR: satu request hanya menyentuh satu server, jadi
-  // id server ikut di path. Manifest dan query dipisah supaya body query tetap
-  // share opaque dan manifest bisa di-cache terpisah.
+  // Two PIR servers: one request touches one server, so the server id is in the
+  // path. Manifest and query are split so the query body stays opaque and the
+  // manifest can be cached on its own.
   { method: 'GET', path: /^\/api\/pir\/[a-z0-9_-]{1,16}\/manifest$/ },
   { method: 'POST', path: /^\/api\/pir\/[a-z0-9_-]{1,16}\/query$/ },
-  // [docs/37 §37.4 P3] Sync grup anonim: token di body, tanpa cookie/JWT — satu-
-  // satunya jalur tulis yang memang tidak membawa identitas, jadi aman lewat
-  // gateway. Posting/pull mailbox sengaja BELUM di sini (jalur terpisah).
+  // Anonymous group sync: the token is in the body, with no cookie or JWT. It is
+  // the only write path that carries no identity. Mailbox post/pull is
+  // deliberately absent and stays on its own path.
   { method: 'POST', path: /^\/api\/groups\/sync$/ },
-  // [audit N7-01] Bukti KT untuk satu kontak. Hash username pindah ke body dan
-  // lewat amplop OHTTP supaya server/edge tidak melihat "akun X mencari kontak Y".
+  // KT proof for one contact. The username hash moved into the body so server
+  // and edge never see "account X looks up contact Y".
   { method: 'POST', path: /^\/api\/keys\/kt\/search$/ },
-  // [docs/44 H follow-up] Presence/typing are token-scoped and carry no account
-  // credential. A poll may be held for a few seconds; the relay timeout is
-  // above the server's 8 s hold. GET returns the local tag→userId map once.
+  // Presence and typing are token-scoped and carry no account credential. A poll
+  // may be held for a few seconds; the relay timeout is above the server's 8 s
+  // hold. GET returns the local tag -> userId map once.
   { method: 'GET', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/poll$/ },
   { method: 'POST', path: /^\/api\/presence\/[A-Za-z0-9_-]{1,64}\/typing$/ },
@@ -447,15 +420,15 @@ export const OHTTP_DEFAULT_ALLOWLIST: readonly OhttpAllowRule[] = [
 ];
 
 /**
- * Batas body untuk target POST di allowlist (sync grup + search KT).
- * Amplop OHTTP sendiri boleh sampai 8 MB; batas ini menjaga satu target
- * "kecil" tidak menjadi jalur upload besar yang menyamar sebagai sync.
+ * Body limits for POST targets in the allowlist. The envelope itself allows up
+ * to 8 MB; these limits keep a "small" target from becoming an upload path
+ * disguised as a sync.
  */
 export const OHTTP_SYNC_MAX_BODY_BYTES = 64 * 1024;
 export const OHTTP_KT_SEARCH_MAX_BODY_BYTES = 4 * 1024;
 export const OHTTP_PRESENCE_MAX_BODY_BYTES = 8 * 1024;
 
-/** Path target yang punya batas body khusus. */
+/** Paths with a body limit of their own. */
 export function ohttpBodyLimitFor(path: string): number | null {
   const pathname = path.split('?')[0] ?? '';
   if (pathname === '/api/groups/sync') return OHTTP_SYNC_MAX_BODY_BYTES;
@@ -472,13 +445,13 @@ export function isOhttpTargetAllowed(
   rules: readonly OhttpAllowRule[] = OHTTP_DEFAULT_ALLOWLIST,
 ): boolean {
   const upper = method.toUpperCase();
-  // `path` di Binary HTTP membawa query string; aturan allowlist ditulis untuk
-  // pathname saja supaya `?q=...` tidak membuat target yang sah ditolak.
+  // A Binary HTTP `path` carries the query string; rules match the pathname so
+  // a legal `?q=...` target is not rejected.
   const pathname = path.split('?')[0] ?? '';
   return rules.some((rule) => rule.method === upper && rule.path.test(pathname));
 }
 
-/** Header hop-by-hop / identitas yang tidak boleh diteruskan gateway. */
+/** Hop-by-hop and identity headers the gateway must not forward. */
 const FORBIDDEN_FORWARD_HEADERS = new Set([
   'host',
   'connection',
@@ -499,12 +472,10 @@ const FORBIDDEN_FORWARD_HEADERS = new Set([
   'true-client-ip',
 ]);
 
-/** Filter header sebelum request diteruskan ke target (gateway). */
+/** Drop forbidden headers before forwarding (gateway). */
 export function sanitizeOhttpForwardHeaders(headers: readonly OhttpHeader[]): OhttpHeader[] {
   return headers.filter(([name]) => !FORBIDDEN_FORWARD_HEADERS.has(name.toLowerCase()));
 }
-
-// ─────────────────────────── HPKE encapsulation ─────────────────────────────
 
 function buildRequestInfo(config: OhttpKeyConfig): Uint8Array {
   return concatBytes(
@@ -517,7 +488,7 @@ function buildRequestInfo(config: OhttpKeyConfig): Uint8Array {
   );
 }
 
-/** Salin ke buffer ArrayBuffer baru (WebCrypto menolak ArrayBufferLike/SharedArrayBuffer). */
+/** Copy into a fresh ArrayBuffer; WebCrypto rejects ArrayBufferLike. */
 function copyBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(bytes.length);
   out.set(bytes);
@@ -559,13 +530,13 @@ async function deriveResponseKeys(
 }
 
 export interface OhttpClientSealedRequest {
-  /** Body `message/ohttp-req` yang dikirim ke relay. */
+  /** Body of `message/ohttp-req`, sent to the relay. */
   body: Uint8Array;
-  /** Buka `message/ohttp-res` menjadi response HTTP. */
+  /** Open `message/ohttp-res` into an HTTP response. */
   openResponse: (encapsulatedResponse: Uint8Array) => Promise<OhttpResponse>;
 }
 
-/** Generate keypair gateway (P-256 atau X-Wing). Dipakai provisioning, bukan runtime. */
+/** Generate a gateway keypair (P-256 or X-Wing). Provisioning only, not runtime. */
 export async function generateOhttpKeyPair(
   kemId: number = OHTTP_KEM_P256_SHA256,
 ): Promise<{ privateKey: Uint8Array; publicKey: Uint8Array }> {
@@ -578,9 +549,8 @@ export async function generateOhttpKeyPair(
 }
 
 /**
- * Pastikan private/public key benar berpasangan. Dipanggil saat boot dengan
- * gateway diaktifkan: salah pasang kunci harus gagal keras, bukan menghasilkan
- * gateway yang membalas sampah ke setiap klien.
+ * Prove the private and public key match. Runs at boot when the gateway is
+ * enabled: a mismatched key must fail hard, not answer garbage to every client.
  */
 export async function assertOhttpKeyPair(
   privateKey: Uint8Array,
@@ -600,7 +570,7 @@ export async function assertOhttpKeyPair(
   await decapsulateOhttpRequest({ keyId: OHTTP_KEY_ID, privateKey, encapsulatedRequest: probe.body });
 }
 
-/** Client: bungkus Binary HTTP request dengan HPKE (RFC 9458 §4.3). */
+/** Client: wrap a Binary HTTP request in HPKE (RFC 9458 §4.3). */
 export async function encapsulateOhttpRequest(
   config: OhttpKeyConfig,
   request: OhttpRequest,
@@ -609,10 +579,9 @@ export async function encapsulateOhttpRequest(
 }
 
 /**
- * HANYA untuk vektor lintas implementasi: X-Wing menerima 64 byte `ekm`
- * deterministik. Amplop dengan randomness tetap tidak semantic-secure, jadi
- * fungsi ini sengaja terpisah dari `encapsulateOhttpRequest` dan tidak boleh
- * dipakai runtime.
+ * Cross-implementation vectors only: X-Wing takes a deterministic 64-byte
+ * `ekm`, and such an envelope is not semantically secure. Deliberately separate
+ * from `encapsulateOhttpRequest`; never call it at runtime.
  */
 export async function encapsulateOhttpRequestWithRandomness(
   config: OhttpKeyConfig,
@@ -645,8 +614,8 @@ async function encapsulateOhttpRequestInternal(
     info: buildRequestInfo(config),
     ...(randomness ? { ekm: copyBytes(randomness) } : {}),
   };
-  // `ekm` adalah parameter X-Wing (bukan SenderContextParams standar);
-  // @hpke/core meneruskannya ke Kem.encap, yang memvalidasi panjang 64 byte.
+  // `ekm` is an X-Wing parameter, not a standard SenderContextParams field;
+  // @hpke/core passes it to Kem.encap, which checks the 64-byte length.
   const context = await cs.createSenderContext(
     senderParams as Parameters<typeof cs.createSenderContext>[0] & { ekm?: Uint8Array },
   );
@@ -685,11 +654,11 @@ async function encapsulateOhttpRequestInternal(
 
 export interface OhttpGatewaySealedRequest {
   request: OhttpRequest;
-  /** Bungkus Binary HTTP response menjadi `message/ohttp-res` (§4.4). */
+  /** Wrap a Binary HTTP response into `message/ohttp-res` (§4.4). */
   sealResponse: (response: OhttpResponse) => Promise<Uint8Array>;
 }
 
-/** Gateway: buka Encapsulated Request (RFC 9458 §4.3). */
+/** Gateway: open an Encapsulated Request (RFC 9458 §4.3). */
 export async function decapsulateOhttpRequest(input: {
   keyId: number;
   privateKey: Uint8Array;
@@ -732,7 +701,7 @@ export async function decapsulateOhttpRequest(input: {
     context = await cs.createRecipientContext({ recipientKey, enc, info });
     plaintext = new Uint8Array(await context.open(ciphertext));
   } catch {
-    // Jangan bocorkan detail HPKE ke pemanggil; cukup satu kelas error publik.
+    // One public error class only; never leak HPKE detail to the caller.
     throw new OhttpError('ohttp: dekripsi request gagal');
   }
   const request = decodeBinaryHttpRequest(plaintext);

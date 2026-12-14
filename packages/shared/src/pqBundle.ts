@@ -1,13 +1,11 @@
 // Copyright (c) 2026 [han]. All rights reserved.
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact [admin@nyx-app.my.id].
-// packages/shared/src/pqBundle.ts
-//
-// [docs/35 Fase 1.2-1.3] Kanonik pesan pre-key bundle v2 yang ditandatangani
-// ML-DSA-65. Dipakai KLIENT (menandatangani) dan SERVER (memverifikasi), jadi
-// urutan/encode field wajib identik. Setiap field diawali prefix panjang u32 BE
-// agar tidak ambigu bila ukuran kunci berubah di masa depan. Domain separation
-// dilakukan lewat ML-DSA context `PQ_V2_DOMAINS.BUNDLE`, bukan di sini.
+// Canonical prekey bundle v2 message signed by ML-DSA-65. The client signs it
+// and the server verifies it, so field order and encoding must be identical.
+// Each field starts with a u32 BE length prefix, so a future key size change
+// stays unambiguous. Domain separation lives in the ML-DSA context
+// `PQ_V2_DOMAINS.BUNDLE`, not here.
 import { ML_DSA_65_PUBLIC_KEY_BYTES, XWING_PUBLIC_KEY_BYTES } from './cryptoSuite.js';
 
 export interface BundleV2SigningFields {

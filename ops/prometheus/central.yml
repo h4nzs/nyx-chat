@@ -2,23 +2,19 @@
 # This file is part of NYX, licensed under the AGPL-3.0.
 # For commercial licensing, contact [admin@nyx-app.my.id].
 #
-# [docs/43 §43.6.4 · docs/10 §10.1.2] Prometheus **pusat** untuk multi-host.
+# Central Prometheus for the multi-host tier.
 #
-# Sengaja TANPA `scrape_configs`: semua seri datang lewat remote-write dari
-# `nyx-prometheus-agent` di tiap host (ops/prometheus/agent.yml). Kalau file ini
-# menyalin target loopback dari `prometheus.yml`, host ops akan men-scrape
-# dirinya sendiri dua kali (agent + pusat) dan seri `node`/`auditor` ganda.
+# Deliberately no `scrape_configs`: every series arrives by remote-write from the
+# `nyx-prometheus-agent` on each host (ops/prometheus/agent.yml). Copying the
+# loopback targets here would make the ops host scrape itself twice and duplicate
+# the `node` and `auditor` series.
 #
-# Jalankan di `pir-b-ops`:
-#   prometheus --config.file=/etc/prometheus/central.yml \
-#     --web.enable-remote-write-receiver \
-#     --web.listen-address=127.0.0.1:9090 \
-#     --storage.tsdb.path=/var/lib/prometheus \
-#     --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB
+# Run it on `pir-b-ops` with --web.enable-remote-write-receiver,
+# --web.listen-address=127.0.0.1:9090, --storage.tsdb.path=/var/lib/prometheus and
+# --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB.
 #
-# `--web.listen-address=127.0.0.1` + nftables yang hanya mengizinkan port 9090
-# dari alamat WG agent (docs/10 §10.1.1). Jangan membuka UI Prometheus ke
-# internet; akses lewat tunnel/SSH.
+# The loopback listen address plus nftables rules that allow port 9090 from agent
+# WG addresses only keep the UI private. Reach it through a tunnel or SSH.
 
 global:
   evaluation_interval: 30s

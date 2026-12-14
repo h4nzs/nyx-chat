@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Empat binary KT v2 dibangun dari modul yang ter-vendor penuh (tanpa jaringan).
+# The four KT v2 binaries build from the fully vendored module (no network).
 FROM golang:1.27-bookworm AS build
 
 WORKDIR /src

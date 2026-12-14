@@ -1,5 +1,5 @@
-# etcd — anggota quorum di `kt`. Host ini tidak melayani publik, tetapi tetap
-# memegang data kelas I (log KT); jangan menaruh komponen lain di sini.
+# etcd: quorum member on `kt`. This host serves no public traffic but holds class I
+# data (the KT log); put no other component here.
 name: kt
 data-dir: /var/lib/etcd/kt
 listen-client-urls: http://10.44.0.3:2379

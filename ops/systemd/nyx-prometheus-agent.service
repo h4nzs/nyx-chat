@@ -1,25 +1,18 @@
-# NYX — Prometheus agent per host (multi-host, docs/43 §43.6.4 · docs/10 §10.1.2).
+# Prometheus agent for each host of the multi-host tier.
 #
-# Kenapa agent, bukan scrape pusat: exporter NYX hanya bind loopback. Agent
-# men-scrape loopback host ini dan me-remote-write ke Prometheus pusat di
-# `pir-b-ops` (10.44.0.5:9090) lewat WireGuard. Tidak ada port metrik yang
-# dibuka, dan host tanpa layanan tertentu tidak memunculkan `up == 0` palsu
-# karena target dibaca dari file_sd per job (ops/prometheus/agent.yml).
+# An agent, not central scraping, because NYX exporters bind loopback only. The
+# agent scrapes this host and remote-writes to the central Prometheus on `pir-b-ops`
+# (10.44.0.5:9090) over WireGuard. No metric port is opened, and a host without a
+# service raises no false `up == 0` because targets come from a per-job file_sd
+# (ops/prometheus/agent.yml).
 #
-# Instalasi (sekali per host):
-#   install -d -m 0755 /etc/prometheus/file_sd
-#   install -m 0644 ops/prometheus/agent.yml /etc/prometheus/
-#   install -m 0644 ops/systemd/nyx-prometheus-agent.service /etc/systemd/system/
-#   # lalu buat file_sd target host ini, tiap entri berlabel "host":
-#   #   echo '[{"targets":["127.0.0.1:9465"],"labels":{"host":"edge"}}]' \
-#   #     > /etc/prometheus/file_sd/nyx-sidecar.json
-#   systemctl daemon-reload && systemctl enable --now nyx-prometheus-agent
-#   curl -fsS http://127.0.0.1:9091/-/ready
+# Install once per host: create /etc/prometheus/file_sd, copy agent.yml and this
+# unit, write the file_sd targets with a `host` label each, then enable the unit and
+# check `curl -fsS http://127.0.0.1:9091/-/ready`.
 #
-# Prometheus pusat harus dijalankan dengan --web.enable-remote-write-receiver
-# (bukan config ini) dan aturan alert tetap dievaluasi di sana. Di sisi agent,
-# tidak ada rule_files: evaluasi alert terpusat supaya satu host tidak bisa
-# "menyembunyikan" alarmnya sendiri.
+# The central Prometheus needs --web.enable-remote-write-receiver, and alert rules are
+# evaluated there only. The agent has no rule_files, so one host cannot hide its own
+# alarms.
 
 [Unit]
 Description=NYX Prometheus agent (loopback scrape -> remote-write over WireGuard)
@@ -30,8 +23,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Label `host` datang dari file_sd target (bukan external_labels, yang tidak
-# didukung mode agent). Tidak ada EnvironmentFile: agent tidak butuh rahasia.
+# The `host` label comes from the file_sd target, because agent mode rejects
+# external_labels. No EnvironmentFile: the agent needs no secret.
 ExecStart=/usr/bin/prometheus \
   --agent \
   --config.file=/etc/prometheus/agent.yml \

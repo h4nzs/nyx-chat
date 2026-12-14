@@ -26,8 +26,8 @@ const OG_LOCALE: Record<string, string> = {
   'pt-BR': 'pt_BR',
 };
 
-// URL kanonik selalu ekstensif-tanpa-.html (build `format: 'file'` menghasilkan
-// /privacy.html dan /id.html — itu bukan URL publik yang kita iklankan).
+// Canonical URLs never carry `.html`: the `format: 'file'` build emits
+// /privacy.html and /id.html, which are not the public URLs.
 let clean = String(canonicalUrl).replace(BASE, '').split(/[?#]/)[0];
 clean = clean.replace(/\/index\.html$/, '/').replace(/\.html$/, '');
 if (!clean.startsWith('/')) clean = `/${clean}`;

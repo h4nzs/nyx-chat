@@ -3,48 +3,44 @@
 # This file is part of NYX, licensed under the AGPL-3.0.
 # For commercial licensing, contact [admin@nyx-app.my.id].
 #
-# [docs/30 WS-G(2)] DRILL alert — satu perintah untuk membuktikan bahwa aturan
-# di `ops/prometheus/alerts.yml` **benar-benar bisa menyala**, bukan sekadar
-# ditulis. Empat lapis:
+# ALERT DRILL: one command that proves the rules in `ops/prometheus/alerts.yml` can
+# really fire, not just that they are written. Four layers:
 #
-#   1. `promtool check config`  — config scrape sah (rule_files, scrape_configs).
-#   2. `promtool check rules`   — ekspresi PromQL kompilasi.
-#   3. `promtool test rules`    — uji unit: tiap aturan punya kasus MENYALA dan
-#                                 (untuk ambang yang mudah salah) kasus TIDAK
-#                                 MENYALA. Lapis inilah yang menemukan aturan
-#                                 "dead" (mis. `A and B` dengan label tak sepadan).
-#   4. Kontrak metrik + cakupan — setiap metrik `nyx_*` yang dirujuk aturan
-#                                 ATAU PANEL DASHBOARD harus benar-benar
-#                                 dideklarasikan, dan setiap aturan harus punya
-#                                 kasus drill. (Panel yang merujuk metrik salah
-#                                 tulis hanya menampilkan "No data", bukan error
-#                                 — jadi salah tulis di sana tidak pernah ketahuan
-#                                 tanpa lapis ini.)
+#   1. `promtool check config`  the scrape config is valid.
+#   2. `promtool check rules`   every PromQL expression compiles.
+#   3. `promtool test rules`    unit tests: each rule has a FIRING case and, for
+#                               thresholds that are easy to get wrong, a
+#                               NON-FIRING case. This layer found the dead rules
+#                               (for example `A and B` with unmatched labels).
+#   4. Metric contract and coverage: every `nyx_*` metric used by a rule OR by a
+#                               dashboard panel must be declared, and every rule
+#                               must have a drill case. A panel with a misspelled
+#                               metric only shows "No data", never an error, so
+#                               this layer is the only thing that catches it.
 #
-# Empat sumber deklarasi (semuanya di-repo, bukan hasil runtime):
-#   - `server/src/utils/metrics.ts`                          → metrik nyx-api
-#   - `server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go`     → metrik auditor KT
-#   - `server/kt-query/cmd/nyx-kt-query-v2/metrics.go`       → metrik proses log KT
-#   - `server/transport-sidecar/src/metrics.rs`              → metrik sidecar WT
-# Aturan yang merujuk metrik di luar keempatnya TIDAK akan pernah menyala, dan
-# tanpa lapis ini kesalahan itu tidak mengeluarkan error apa pun.
+# The four declaration sources, all in the repo:
+#   - server/src/utils/metrics.ts                       -> nyx-api metrics
+#   - server/kt-query/cmd/nyx-kt-auditor-v2/metrics.go  -> KT auditor metrics
+#   - server/kt-query/cmd/nyx-kt-query-v2/metrics.go    -> KT log metrics
+#   - server/transport-sidecar/src/metrics.rs           -> WT sidecar metrics
+# A rule that names a metric outside these four can never fire, and nothing else
+# reports that mistake.
 #
-# Opsional (bila exporter hidup): scrape `/metrics` nyata dari tiap exporter dan
-# pastikan tidak ada nama metrik yang belum dideklarasikan (salah tulis nama =
-# aturan diam). Setiap exporter yang tidak menjawab DILEWATI dengan catatan —
-# bukan dihitung lulus.
+# Optional, when the exporters run: scrape the real `/metrics` of each exporter and
+# check that no metric name is undeclared (a misspelled name keeps the rule quiet).
+# An exporter that does not answer is SKIPPED with a note, never counted as a pass.
 #
-# Pemakaian:
+# Usage:
 #   scripts/drill-alerts.sh
 #   METRICS_URL=http://127.0.0.1:9464/metrics scripts/drill-alerts.sh
 #   AUDITOR_METRICS_URL=http://127.0.0.1:9469/metrics scripts/drill-alerts.sh
 #   KT_QUERY_METRICS_URL=http://127.0.0.1:9468/metrics scripts/drill-alerts.sh
 #   SIDECAR_METRICS_URL=http://127.0.0.1:9465/metrics scripts/drill-alerts.sh
-#   SKIP_LIVE=1 scripts/drill-alerts.sh          # lompati lapis live
+#   SKIP_LIVE=1 scripts/drill-alerts.sh          # skip the live layer
 #
-# promtool: dipakai dari PATH bila ada; kalau tidak, diunduh (versi dipin) ke
-# `.cache/promtool/`. Tanpa jaringan + tanpa promtool → skrip berhenti dengan
-# pesan jelas (bukan lulus palsu).
+# promtool comes from PATH when present; otherwise it is downloaded (pinned) into
+# `.cache/promtool/`. No network and no promtool means the script stops with a clear
+# message, never a false pass.
 
 set -euo pipefail
 
@@ -59,8 +55,8 @@ KT_QUERY_METRICS_GO="$ROOT/server/kt-query/cmd/nyx-kt-query-v2/metrics.go"
 SIDECAR_METRICS_RS="$ROOT/server/transport-sidecar/src/metrics.rs"
 DASHBOARD="$ROOT/ops/grafana/dashboards/nyx-overview.json"
 
-# Versi promtool dipin supaya drill deterministik (aturan format lama tetap sah
-# di versi baru, tapi kita tidak ingin perilaku uji berubah tanpa sadar).
+# The promtool version is pinned so the drill is deterministic: old rule formats
+# stay valid in new versions, but test behaviour must not change unnoticed.
 PROMTOOL_VERSION="${PROMTOOL_VERSION:-3.15.0}"
 CACHE_DIR="$ROOT/.cache/promtool"
 METRICS_URL="${METRICS_URL:-http://127.0.0.1:9464/metrics}"
@@ -102,7 +98,7 @@ echo "🔧 promtool: $PROMTOOL_BIN ($("$PROMTOOL_BIN" --version | head -1))"
 
 echo
 echo "── 1/4 konfigurasi scrape + aturan ──"
-# `rule_files: alerts.yml` relatif terhadap direktori config → jalankan dari sana.
+# `rule_files: alerts.yml` is relative to the config directory, so run from there.
 (cd "$PROM_DIR" && "$PROMTOOL_BIN" check config "$(basename "$CONFIG")")
 (cd "$PROM_DIR" && "$PROMTOOL_BIN" check rules "$(basename "$ALERTS")")
 ok "config & aturan kompilasi bersih"
@@ -114,20 +110,19 @@ ok "semua kasus drill lulus"
 
 echo
 echo "── 3/4 kontrak metrik + cakupan aturan ──"
-# Nama metrik nyx_* yang dirujuk aturan, tanpa suffix histogram/`_total`.
-# Baris komentar dibuang dulu: komentar penjelas menyebut nama metrik juga, dan
-# nama yang terpotong di batas baris akan terlihat seperti metrik tak dikenal.
+# nyx_* metric names used by rules, without the histogram or `_total` suffix.
+# Comment lines are dropped first, because explanatory comments mention metric names
+# too, and a name split at a line break would look undeclared.
 referenced="$(
   grep -vE '^\s*#' "$ALERTS" \
     | grep -oE 'nyx_[a-z0-9_]+' \
     | sed -E 's/_(bucket|count|sum)$//' \
     | sort -u
 )"
-# Sisi server: nama metrik ditulis sebagai string berkutip satu. Sisi Go
-# (auditor + proses log): lewat `defineCounter("…")`/`defineGauge("…")`. Sisi
-# Rust (sidecar): lewat `name: "…"` pada `METRIC_DEFS`. Semuanya sengaja
-# berpola, supaya nama di dalam komentar/help tidak ikut terbaca sebagai
-# deklarasi.
+# Server side: metric names are single-quoted strings. Go side (auditor and log):
+# `defineCounter("...")` or `defineGauge("...")`. Rust side (sidecar): `name: "..."`
+# in `METRIC_DEFS`. All three are patterned on purpose, so a name inside a comment or
+# help text is not read as a declaration.
 declared_ts="$(grep -oE "'nyx_[a-z0-9_]+'" "$METRICS_TS" | tr -d "'" || true)"
 declared_go="$(grep -oE 'define(Counter|Gauge)\("nyx_[a-z0-9_]+' "$AUDITOR_METRICS_GO" | grep -oE 'nyx_[a-z0-9_]+' || true)"
 declared_go_query="$(grep -oE 'define(Counter|Gauge)\("nyx_[a-z0-9_]+' "$KT_QUERY_METRICS_GO" | grep -oE 'nyx_[a-z0-9_]+' || true)"
@@ -142,11 +137,10 @@ if [[ -n "$missing" ]]; then
 fi
 ok "semua $(echo "$referenced" | wc -l) metrik nyx_* yang dirujuk aturan sudah dideklarasikan (metrics.ts + metrics.go ×2 + metrics.rs)"
 
-# Kontrak yang sama untuk dashboard: panel yang merujuk metrik salah tulis TIDAK
-# error, hanya menampilkan "No data" — dan "No data" di produksi paling sering
-# dibaca sekadar sebagai "sedang sepi". Hanya nilai `expr` yang dibaca (bukan
-# deskripsi panel), supaya nama metrik yang cuma disebut di dokumentasi panel
-# tidak dianggap sebagai query.
+# The same contract for dashboards: a panel with a misspelled metric does not error,
+# it only shows "No data", and in production "No data" is usually read as "quiet
+# right now". Only `expr` values are read, so a metric named only in a panel
+# description is not treated as a query.
 dash_referenced="$(
   grep '"expr"' "$DASHBOARD" \
     | grep -oE 'nyx_[a-z0-9_]+' \
@@ -160,8 +154,8 @@ if [[ -n "$dash_missing" ]]; then
 fi
 ok "semua $(echo "$dash_referenced" | wc -l) metrik nyx_* yang dirujuk panel dashboard sudah dideklarasikan"
 
-# Setiap aturan WAJIB punya kasus drill — aturan baru tanpa drill = aturan yang
-# belum dibuktikan pernah menyala.
+# Every rule MUST have a drill case: a new rule without one has never been shown to
+# fire.
 rules="$(grep -oE '^\s+- alert: [A-Za-z0-9_]+' "$ALERTS" | awk '{print $3}' | sort -u)"
 drilled="$(grep -oE '^\s+alertname: [A-Za-z0-9_]+' "$TESTS" | awk '{print $2}' | sort -u)"
 undrilled="$(comm -23 <(echo "$rules") <(echo "$drilled") || true)"
@@ -176,9 +170,9 @@ echo "── 4/4 scrape nyata (opsional) ──"
 if [[ "${SKIP_LIVE:-0}" == "1" ]]; then
   echo "⏭️  dilewati (SKIP_LIVE=1)"
 else
-  # Empat exporter dipisah: kalau nyx-api hidup dan auditor mati, lapis ini tetap
-  # memeriksa yang hidup — "salah satu tidak menjawab" bukan alasan melewatkan
-  # yang lain (itu justru kasus yang ingin terlihat).
+  # The four exporters are separate: when nyx-api is up and the auditor is down, this
+  # layer still checks the live one. "One did not answer" is no reason to skip the
+  # rest; that is exactly the case worth seeing.
   label_and_urls=(
     "nyx-api:$METRICS_URL"
     "nyx-kt-auditor-v2:$AUDITOR_METRICS_URL"

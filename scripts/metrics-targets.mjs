@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// Generate file_sd Prometheus untuk exporter per-worker `nyx-api`.
-// Dipakai deploy setelah pm2 start; jumlah worker default mengikuti CPU host
-// (pm2 `-i max`). METRICS_PORT=0 menulis daftar kosong supaya tidak ada target
-// yang terus `down`.
+// Generate the Prometheus file_sd for the per-worker `nyx-api` exporters.
+// Deploy runs it after pm2 start; the worker count follows the host CPU count (pm2
+// `-i max`). METRICS_PORT=0 writes an empty list so no target stays `down`.
 
 import { availableParallelism, cpus } from 'node:os';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
@@ -40,7 +39,7 @@ if (base !== 0 && base + (workers - 1) * 10 > 65535) {
   process.exit(1);
 }
 
-// Stride 10 keeps API workers clear of sidecar (9465) and KT v2 (9468-9469).
+// Stride 10 keeps API workers clear of the sidecar (9465) and KT v2 (9468-9469).
 const groups = base === 0
   ? []
   : [{ targets: Array.from({ length: workers }, (_, index) => `${host}:${base + index * 10}`) }];

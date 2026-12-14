@@ -2,7 +2,7 @@
 // This file is part of NYX, licensed under the AGPL-3.0.
 // For commercial licensing, contact admin@nyx-app.my.id.
 
-//! [docs/35 §35.7 Fase 7] Cross-implementation oracle for Key Transparency v2.
+//! Cross-implementation oracle for Key Transparency v2.
 //!
 //! The fixtures under `packages/keytrans-wasm-v2/testdata/` are produced by the
 //! Go v2 log (`server/kt-query/cmd/kt-v2-fixtures`) with ML-DSA-65 tree heads

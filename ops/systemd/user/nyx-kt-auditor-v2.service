@@ -1,16 +1,16 @@
-# NYX — auditor pihak ketiga log Key Transparency v2 (`nyx-kt-auditor-v2`).
-# Padanan tingkat-user dari `ops/systemd/nyx-kt-auditor-v2.service` (repo), dengan
-# path disesuaikan ke @NYX_HOME@ supaya tidak butuh root.
+# NYX Key Transparency v2 third-party auditor (nyx-kt-auditor-v2).
 #
-# Proses TERPISAH dari `nyx-kt-query-v2` dengan sengaja: auditor adalah pihak
-# ketiga. Ia hanya bicara lewat HTTP baca (`127.0.0.1:8089`) dan gRPC auditor
-# (`127.0.0.1:8087`), dan tidak pernah menyentuh LevelDB — kalau ia ikut memegang
-# basis data, "verifikasi independen" hanya klaim.
+# User-level counterpart of ops/systemd/nyx-kt-auditor-v2.service, with paths inside
+# @NYX_HOME@ so no root is needed.
 #
-# Auditor boleh mati tanpa mematikan log; yang berhenti hanyalah tanda tangan
-# tree head baru (dan klien menolak auditor head yang lebih tua dari 7 hari).
-# Sejak 2026-10-28 ini satu-satunya auditor di mesin ini (auditor v1 pensiun,
-# docs/38); metrik `nyx_kt_auditor_*` tetap memakai nama yang sama dan hidup di
+# A separate process from nyx-kt-query-v2 on purpose: the auditor is a third party. It
+# only uses the read HTTP listener (127.0.0.1:8089) and the auditor gRPC listener
+# (127.0.0.1:8087) and never touches LevelDB. If it held the database, "independent
+# verification" would be a claim.
+#
+# The auditor may die without stopping the log; only new tree-head signatures stop,
+# and clients reject an auditor head older than 7 days. It is the only auditor on this
+# machine since 2026-10-28; the `nyx_kt_auditor_*` metrics keep their names and live on
 # :9469.
 [Unit]
 Description=NYX Key Transparency v2 third-party auditor (ML-DSA-65)
@@ -21,8 +21,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 WorkingDirectory=@NYX_REPO@/server/kt-query
-# Nama auditor HARUS punya entri di `api.auditors` kt/v2/etc/config.yaml — di
-# sana tersimpan kunci publik pasangan kt/v2/etc/auditor.key.
+# The auditor name MUST have an entry in `api.auditors` of the KT config; the public
+# key of the kt/v2/etc/auditor.key pair is stored there.
 ExecStart=@NYX_REPO@/server/kt-query/nyx-kt-auditor-v2 \
   -name nyx-primary-auditor-v2 \
   -key-file @NYX_STATE@/kt/v2/etc/auditor.key \
@@ -34,8 +34,8 @@ Restart=always
 RestartSec=5
 TimeoutStopSec=30
 
-# Hardening ringan saja: unit user tidak boleh memakai ProtectSystem/ProtectHome
-# (path-nya justru di dalam /home).
+# Light hardening only: a user unit must not use ProtectSystem/ProtectHome, because
+# the paths are inside /home.
 NoNewPrivileges=yes
 PrivateTmp=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

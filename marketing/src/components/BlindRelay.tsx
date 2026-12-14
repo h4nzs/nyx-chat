@@ -47,14 +47,11 @@ export default function BlindRelay(props: BlindRelayProps) {
           <p class="text-lg text-text-secondary leading-relaxed max-w-2xl mx-auto">{subtitle}</p>
         </div>
 
-        {/* ===== Animated blind-relay track (desktop) ===== */}
         <div ref={sectionRef} class="hidden lg:block relative h-[440px] mb-10">
-          {/* Lane lines */}
           {ROW_TOPS.map((top, i) => (
             <div key={i} class="absolute h-0.5 border-t-2 border-dashed border-text-secondary/25" style={{ top: top + 42, left: '21%', right: '21%' }}></div>
           ))}
 
-          {/* Sender cards */}
           {ROW_TOPS.map((top, i) => (
             <div key={`s${i}`} class="absolute left-0 w-[19%] text-center" style={{ top }}>
               <div class="icon-well w-11 h-11 mx-auto mb-2"><FiHelpCircle size={20} aria-hidden="true" /></div>
@@ -71,7 +68,6 @@ export default function BlindRelay(props: BlindRelayProps) {
             </div>
           ))}
 
-          {/* Server console */}
           <div class="absolute left-[23%] right-[23%] top-[52px] card-neumorphic-flat p-5">
             <div class="flex items-center justify-between mb-4">
               <div class="flex items-center gap-3">
@@ -113,7 +109,6 @@ export default function BlindRelay(props: BlindRelayProps) {
             </motion.div>
           </div>
 
-          {/* Recipient cards */}
           {ROW_TOPS.map((top, i) => (
             <div key={`r${i}`} class="absolute right-0 w-[19%] text-center" style={{ top }}>
               <div class="icon-well w-11 h-11 mx-auto mb-2"><FiCheck size={20} aria-hidden="true" /></div>
@@ -130,7 +125,6 @@ export default function BlindRelay(props: BlindRelayProps) {
             </div>
           ))}
 
-          {/* Traveling packets */}
           {[0, 1, 2].map((i) => (
             <motion.div
               key={`p${i}`}
@@ -158,7 +152,6 @@ export default function BlindRelay(props: BlindRelayProps) {
           ))}
         </div>
 
-        {/* ===== Mobile fallback (static, elegant) ===== */}
         <div class="lg:hidden space-y-5 mb-10">
           <div class="card-neumorphic-flat p-5">
             <div class="flex items-center justify-between mb-4">
@@ -190,7 +183,6 @@ export default function BlindRelay(props: BlindRelayProps) {
           <p class="text-sm text-text-secondary text-center">{senderLabel} 1–3 → {recipientLabel} 1–3</p>
         </div>
 
-        {/* Burner footnote */}
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={started ? { opacity: 1, y: 0 } : undefined}

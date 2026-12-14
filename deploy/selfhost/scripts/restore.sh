@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore bundle NYX ke host ini. Default dry-run; tulis --apply untuk eksekusi.
+# Restore a NYX bundle onto this host. Dry-run by default; pass --apply to write.
 #
 #   bash restore.sh --bundle ~/nyx-backups/nyx-backup-....tar.gz.age
 #   bash restore.sh --bundle ... --age-key ~/.config/nyx-backup/age-identity --apply
@@ -35,11 +35,10 @@ tar -C "$TMP" -xzf "$TMP/bundle.tar.gz"
 STAGE="$(find "$TMP" -maxdepth 1 -type d -name 'nyx-backup-*' | head -1)"
 [[ -n "$STAGE" ]] || { echo "restore: struktur bundle tidak dikenal" >&2; exit 1; }
 
-# [docs/39 §39.5] Anchor log KT v2 dari bundle: tree size + root yang dilihat
-# saat backup. Dipakai di langkah 6 untuk membuktikan bahwa log hasil pulih
-# adalah log YANG SAMA (LevelDB rusak sebagian bisa pulih dengan tree lebih
-# kecil dan tetap exit 0 — §39.5d temuan 2). Bundle lama tidak punya nilai ini:
-# restore tetap jalan, tetapi peringatannya harus terlihat (bukan dilewati diam-diam).
+# Anchor of the KT v2 log from the bundle: the tree size + root seen at backup
+# time. Step 6 uses it to prove the recovered log is the SAME log (a partly
+# corrupted LevelDB can recover with a smaller tree and still exit 0). Older bundles
+# have no value here: the restore still runs, but the warning must be visible.
 META_FILE="$STAGE/meta.txt"
 KT_EXPECT_SIZE=""
 KT_EXPECT_ROOT=""
@@ -89,7 +88,7 @@ for pair in \
   src="${pair%%:*}"; dst="${pair#*:}"
   [[ -f "$STAGE/env/$src" ]] && install -m 600 "$STAGE/env/$src" "$dst"
 done
-# PIR: satu env per role (template nyx-pir@a/nyx-pir@b, docs/42 §42.8).
+# PIR: one env per role (the nyx-pir@a / nyx-pir@b template).
 for role in a b; do
   [[ -f "$STAGE/env/pir-$role.env" ]] && install -m 600 "$STAGE/env/pir-$role.env" "$STATE_DIR/pir/pir-$role.env"
 done
@@ -110,12 +109,12 @@ if [[ "$DB_PUSH" -eq 1 ]]; then
 fi
 bash "$SCRIPT_DIR/install-user.sh"
 
-# Mode 3 (ThirdPartyAuditing) menolak menyajikan bukti yang bisa diverifikasi
-# klien sampai ada auditor head yang segar. Arsip yang dibuat saat auditor mati
-# memang TIDAK memuat auditor head — lihat `auditorTreeSize` di `latest.json`
-# arsip itu (drill 2026-10-29, docs/39 §39.5d temuan 1). Jadi setelah LevelDB
-# dipulihkan, tunggu log siap lalu jalankan auditor; tanpa ini klien melihat
-# `unavailable`/`unverifiable` meski datanya utuh.
+# Mode 3 (ThirdPartyAuditing) refuses to serve proofs a client can verify until a
+# fresh auditor head exists. A bundle made while the auditor was down really does
+# not carry an auditor head — see `auditorTreeSize` in that bundle's `latest.json`.
+# So after LevelDB is restored, wait for the log to be ready and then run the
+# auditor; without it clients see `unavailable`/`unverifiable` even though the data
+# is intact.
 kt_ready=0
 for _ in $(seq 1 30); do
   if curl -fsS --max-time 2 http://127.0.0.1:8089/healthz >/dev/null 2>&1; then
@@ -134,10 +133,10 @@ systemctl --user restart nyx-kt-auditor-v2 2>/dev/null || true
 echo "== 6/6  Verifikasi =="
 bash "$SCRIPT_DIR/verify-boot.sh"
 
-# [docs/39 §39.5] Bandingkan head log KT v2 hasil pulih dengan anchor bundle.
-# Mismatch = arsip tidak utuh / bukan arsip yang dimaksud: jangan nyatakan
-# restore sukses. `-expect-size`/`-expect-root` milik `nyx-kt-v2-check` dipakai
-# bila binernya ada; kalau tidak, perbandingan curl+warn tetap dilakukan.
+# Compare the recovered KT v2 log head with the bundle anchor. A mismatch means the
+# archive is not intact or not the one you meant: do not report the restore as a
+# success. `-expect-size`/`-expect-root` of `nyx-kt-v2-check` are used when that
+# binary exists; if not, the script still compares with curl and warns.
 kt_anchor_check() {
   if [[ -z "$KT_EXPECT_SIZE" || -z "$KT_EXPECT_ROOT" ]]; then
     echo "   PERINGATAN: anchor KT v2 tidak ada di meta bundle — perbandingan tree size/root DILEWATI." >&2
