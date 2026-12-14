@@ -14,7 +14,7 @@ const SITES = [
       "https://nyx-app.my.id/help",
       "https://nyx-app.my.id/security",
       "https://nyx-app.my.id/hall-of-fame",
-      "https://nyx-app.my.id/commercial"
+      "https://nyx-app.my.id/licensing"
     ]
   },
   {

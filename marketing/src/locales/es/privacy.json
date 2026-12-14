@@ -37,13 +37,13 @@
     "abuse": "<strong>Política de Abuso de Tolerancia Cero:</strong> Usted acepta no utilizar la red NYX para actividades ilícitas, abuso de API automatizado (botting) o distribución de malware. Las violations resultarán en prohibiciones inmediatas de la red."
   },
   "licensing": {
-    "title": "Licencias de Software y Empresa",
+    "title": "Licencias de Software",
     "intro": "El código fuente de NYX es orgullosamente de código abierto y está ferozmente protegido bajo la <strong>Licencia Pública General de GNU Affero v3.0 (AGPL-3.0)</strong>.",
     "agpl_title": "La Restricción AGPL-3.0",
     "agpl_desc": "Si modifica la base de código de NYX y permite que los usuarios interactúen con ella a través de una red (por ejemplo, alojándola como SaaS), tiene la obligación legal de publicar su código fuente modificado al público. <strong>Los despliegues de SaaS de código cerrado de NYX bajo esta licencia están estrictamente prohibidos y constituyen una infracción de derechos de autor.</strong>",
-    "commercial_title": "Licencia Dual Comercial",
-    "commercial_desc": "Para corporaciones, empresas o startups que deseen integrar NYX en un producto patentado de código cerrado sin las obligaciones de AGPL, ofrecemos una Licencia Comercial.",
-    "contact_btn": "Contactar al Comando para Precios de Empresa"
+    "compliance_title": "No hay licencia comercial",
+    "compliance_desc": "AGPL-3.0-or-later es la única licencia de NYX. Si tu producto o servicio debe permanecer de código cerrado, no puedes usar NYX: no hay exención que comprar.",
+    "read_btn": "Leer la licencia"
   },
   "cookies": {
     "title": "Política de Cookies y Almacenamiento",
@@ -71,7 +71,7 @@
   },
   "seo": {
     "title": "Legal y Privacidad | NYX",
-    "description": "Lea sobre nuestra arquitectura de conocimiento cero, licencias comerciales y cómo NYX protege sus datos."
+    "description": "Lea sobre nuestra arquitectura de conocimiento cero, licencias y cómo NYX protege sus datos."
   },
   "footer": {
     "tagline": "Privacidad de Grado Militar",

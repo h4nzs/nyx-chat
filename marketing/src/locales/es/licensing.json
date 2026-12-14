@@ -1,0 +1,63 @@
+{
+  "seo": {
+    "geo_hook": "NYX está bajo la licencia AGPL-3.0-or-later. Una licencia para todos: alójalo, modifícalo, vende acceso, pero publica el código que ejecutas. No hay licencia comercial."
+  },
+  "meta": {
+    "title": "Licencia | NYX",
+    "description": "AGPL-3.0-or-later es la única licencia de NYX. Qué te obliga a hacer al autoalojarlo, modificarlo y ejecutar una instancia pública."
+  },
+  "hero": {
+    "badge": "SOLO AGPL-3.0",
+    "title": "Una licencia. Sin excepciones.",
+    "subtitle": "NYX se distribuye bajo la GNU Affero General Public License v3.0. No hay licencia comercial, ni excepción de código cerrado, ni edición enterprise aparte."
+  },
+  "permissions": {
+    "badge": "LO QUE PUEDES HACER",
+    "title": "Libre para usar, estudiar, compartir y vender",
+    "p1": "Ejecuta NYX para ti, tu familia, tu empresa o tus clientes sin pagar a nadie.",
+    "p2": "Lee, audita y modifica cada línea del código fuente.",
+    "p3": "Redistribuye copias y versiones modificadas, con o sin fines comerciales.",
+    "p4": "Cobra por alojamiento, integración o desarrollo a medida sobre NYX."
+  },
+  "obligations": {
+    "badge": "LO QUE DEBES HACER",
+    "title": "El código viaja con el servicio",
+    "p1": "Mantén intactos los avisos de licencia y derechos de autor en cada copia que distribuyas.",
+    "p2": "Publica tus modificaciones bajo AGPL-3.0-or-later siempre que las publiques o alojes.",
+    "p3": "Si ejecutas un NYX modificado como servicio de red, ofrece su código fuente a los usuarios que interactúan con él.",
+    "warning_title": "No existe exención comercial",
+    "warning_desc": "Si tu modelo de negocio exige mantener cerrado un servicio basado en NYX, esta licencia no lo permite. No hay excepciones a la venta."
+  },
+  "table": {
+    "badge": "ESCENARIOS",
+    "title": "Ejecutar NYX: qué pide la licencia",
+    "scenario": "Escenario",
+    "requirement": "Qué exige la AGPL",
+    "r1_scenario": "Uso personal o privado",
+    "r1_result": "Nada. Sin distribución, sin obligación de publicar.",
+    "r2_scenario": "Fork público en GitHub",
+    "r2_result": "Mantén el fork bajo AGPL-3.0-or-later e incluye el texto de la licencia.",
+    "r3_scenario": "Instancia de pago",
+    "r3_result": "Ofrece el código exacto que ejecutas, incluidas las modificaciones, a través de la red.",
+    "r4_scenario": "SaaS de código cerrado",
+    "r4_result": "No permitido."
+  },
+  "faq": {
+    "badge": "FAQ",
+    "title": "Preguntas frecuentes",
+    "q1": "¿Tengo que pagar para autoalojar NYX?",
+    "a1": "No. NYX es gratuito bajo AGPL-3.0-or-later. Puedes ejecutarlo para uso personal o comercial sin pagar tarifas de licencia.",
+    "q2": "¿Puedo cambiar la marca de mi fork y quitar el logo de NYX?",
+    "a2": "La AGPL cubre el código, no las marcas. Puedes modificar la interfaz en tu fork, pero el nombre y el logo de NYX pertenecen al proyecto y no implican respaldo.",
+    "q3": "¿Puedo integrar NYX en un producto de código cerrado?",
+    "a3": "No. Si distribuyes el software, o permites que los usuarios interactúen con él por red, la AGPL exige que el código correspondiente esté disponible bajo la misma licencia.",
+    "q4": "¿Qué versión de la licencia aplica y dónde está el texto?",
+    "a4": "AGPL-3.0-or-later. El texto completo está en el archivo LICENSE en la raíz del repositorio, junto al aviso de los componentes de terceros incluidos."
+  },
+  "cta": {
+    "title": "Lee la licencia tú mismo.",
+    "subtitle": "Cada obligación anterior sale del texto de AGPL-3.0, no de un resumen. Empieza por la fuente original y luego mira cómo contribuir.",
+    "button": "LEER LA LICENCIA",
+    "secondary": "Guía de contribución"
+  }
+}

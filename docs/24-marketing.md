@@ -15,7 +15,7 @@ The public marketing/landing site is a separate Astro app (`marketing/`), styled
 |---|---|
 | `index.astro` | Landing: hero (floating neumorphic cards + aurora), why, comparison, EncryptedFlow, SignupComparison, StatStrip, BlindRelay, features, how-it-works, testimonials, FAQ, CTA |
 | `help.astro` | Help center: topics sidebar + 5 categories + FAQ accordion |
-| `commercial.astro` | AGPL vs commercial license comparison + FAQ |
+| `licensing.astro` | AGPL-3.0-only terms, self-host scenarios and FAQ |
 | `privacy.astro` | Privacy policy / terms / cookies / AI / security (scroll-spy TOC) |
 | `refund.astro` | Crypto-only refund policy (NOWPayments) |
 | `security.astro` | Security architecture: 12 sections with animated visualizations |
@@ -30,7 +30,7 @@ Each has a `pages/[lang]/*.astro` wrapper (`getStaticPaths` for `id`/`es`/`pt-BR
 
 ## 24.4 i18n (52 files)
 
-`src/locales/{en,id,es,pt-BR}/` × 12 namespaces: `auth, commercial, common, errors, hall-of-fame, help, landing, modals, privacy, refund, security, settings`.
+`src/locales/{en,id,es,pt-BR}/` × 12 namespaces: `auth, common, errors, hall-of-fame, help, landing, licensing, modals, privacy, refund, security, settings`.
 - `utils/i18n.ts`: `import.meta.glob('../locales/**/*.json', {eager})` → `useTranslations(lang)` returning `t('landing:hero.description')` with `{{var}}` interpolation.
 
 ## 24.5 Design tokens (`src/index.css`)
@@ -48,5 +48,5 @@ Each has a `pages/[lang]/*.astro` wrapper (`getStaticPaths` for `id`/`es`/`pt-BR
 
 ## 24.7 Notes
 
-- Screenshots/assets in `src/assets/` (`noise.png`, `mobile-dark.png`, `mobile-light.png`).
+- Screenshots used by the root README live in `web/public/screenshots/`; the marketing site has no image assets of its own.
 - The marketing build also `@source`s `web/src/components` and `web/src/pages`, so shared class names remain consistent.

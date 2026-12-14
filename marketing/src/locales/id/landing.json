@@ -85,7 +85,7 @@
     "title": "SKALABILITAS PREMIUM",
     "yosep": "Implementasi kustom kami menggunakan infrastruktur enterprise NYX yang tangguh, beradaptasi mulus dengan lingkungan berpermintaan tinggi.",
     "yosep_role": "Mitra Perusahaan",
-    "sarah": "Hubungi tim kami via email untuk mendiskusikan skalabilitas infrastruktur kustom dan lisensi komersial.",
+    "sarah": "Hubungi tim kami via email untuk mendiskusikan penerapan infrastruktur kustom.",
     "sarah_role": "Tim Korporasi NYX"
   },
   "faq": {
@@ -167,7 +167,6 @@
     "source": "Kode Sumber",
     "security": "Keamanan",
     "hallOfFame": "Hall of Fame",
-    "commercial": "Lisensi Komersial",
     "disclaimer": "WhatsApp adalah merek dagang terdaftar dari Meta Platforms, Inc. Telegram adalah merek dagang terdaftar dari Telegram FZ-LLC. NYX adalah proyek open-source independen dan tidak berafiliasi dengan, didukung oleh, atau disponsori oleh entitas korporat ini. Setiap perbandingan arsitektur dibuat semata-mata untuk tujuan informasional dan tinjauan kriptografi berdasarkan dokumentasi teknis publik yang tersedia per {{year}}."
   },
   "schema": {

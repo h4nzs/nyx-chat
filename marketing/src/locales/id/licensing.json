@@ -1,0 +1,63 @@
+{
+  "seo": {
+    "geo_hook": "NYX dilisensikan di bawah AGPL-3.0-or-later. Satu lisensi untuk semua: self-host, modifikasi, jual akses - tetapi publikasikan sumber yang kamu jalankan. Tidak ada lisensi komersial."
+  },
+  "meta": {
+    "title": "Lisensi | NYX",
+    "description": "AGPL-3.0-or-later adalah satu-satunya lisensi NYX. Apa kewajibanmu saat self-host, memodifikasi, dan menjalankan instance publik."
+  },
+  "hero": {
+    "badge": "AGPL-3.0 SAJA",
+    "title": "Satu lisensi. Tanpa pengecualian.",
+    "subtitle": "NYX didistribusikan di bawah GNU Affero General Public License v3.0. Tidak ada lisensi komersial, tidak ada pengecualian closed-source, dan tidak ada edisi enterprise terpisah."
+  },
+  "permissions": {
+    "badge": "YANG BOLEH KAMU LAKUKAN",
+    "title": "Gratis untuk dipakai, diteliti, dibagikan, dijual",
+    "p1": "Jalankan NYX untuk dirimu, keluargamu, perusahaamu, atau pelangganmu tanpa membayar siapa pun.",
+    "p2": "Baca, audit, dan modifikasi setiap baris kode sumber.",
+    "p3": "Distribusikan salinan dan versi modifikasi, untuk tujuan komersial maupun tidak.",
+    "p4": "Kenakan biaya untuk hosting, integrasi, atau pengembangan kustom di atas NYX."
+  },
+  "obligations": {
+    "badge": "YANG WAJIB KAMU LAKUKAN",
+    "title": "Kode sumber ikut bersama layanan",
+    "p1": "Pertahankan pemberitahuan lisensi dan hak cipta di setiap salinan yang kamu distribusikan.",
+    "p2": "Rilis modifikasimu di bawah AGPL-3.0-or-later setiap kali kamu menerbitkan atau meng-host-nya.",
+    "p3": "Jika kamu menjalankan NYX yang dimodifikasi sebagai layanan jaringan, tawarkan kode sumbernya kepada pengguna yang berinteraksi dengannya.",
+    "warning_title": "Tidak ada pengecualian komersial",
+    "warning_desc": "Jika model bisnismu mengharuskan layanan berbasis NYX tetap closed-source, lisensi ini tidak mengizinkannya. Tidak ada waivers untuk dibeli."
+  },
+  "table": {
+    "badge": "SKENARIO",
+    "title": "Menjalankan NYX: apa yang diminta lisensi",
+    "scenario": "Skenario",
+    "requirement": "Kewajiban AGPL",
+    "r1_scenario": "Pemakaian pribadi",
+    "r1_result": "Tidak ada. Tanpa distribusi, tanpa kewajiban publikasi.",
+    "r2_scenario": "Fork publik di GitHub",
+    "r2_result": "Pertahankan fork di bawah AGPL-3.0-or-later dan sertakan teks lisensinya.",
+    "r3_scenario": "Instance berbayar",
+    "r3_result": "Tawarkan kode sumber persis yang kamu jalankan, termasuk modifikasi, melalui jaringan.",
+    "r4_scenario": "SaaS closed-source",
+    "r4_result": "Tidak diizinkan."
+  },
+  "faq": {
+    "badge": "FAQ",
+    "title": "Pertanyaan yang Sering Diajukan",
+    "q1": "Apakah saya harus membayar untuk self-host NYX?",
+    "a1": "Tidak. NYX gratis di bawah AGPL-3.0-or-later. Kamu bisa menjalankannya untuk pribadi maupun komersial tanpa membayar biaya lisensi.",
+    "q2": "Bolehkah saya mengganti merek fork saya dan menghapus logo NYX?",
+    "a2": "AGPL mengatur kode, bukan merek dagang. Kamu boleh memodifikasi antarmuka untuk fork-mu, tetapi nama dan logo NYX tetap milik proyek dan tidak boleh menyiratkan dukungan resmi.",
+    "q3": "Bolehkah saya menyematkan NYX ke produk closed-source?",
+    "a3": "Tidak. Jika kamu mendistribusikan perangkat lunak ini, atau membiarkan pengguna berinteraksi dengannya melalui jaringan, AGPL mewajibkan kode sumber yang sesuai tersedia di bawah lisensi yang sama.",
+    "q4": "Versi lisensi mana yang berlaku, dan di mana teksnya?",
+    "a4": "AGPL-3.0-or-later. Teks lengkapnya ada di file LICENSE di akar repositori, bersama pemberitahuan untuk komponen pihak ketiga yang di-vendor."
+  },
+  "cta": {
+    "title": "Baca lisensinya sendiri.",
+    "subtitle": "Semua kewajiban di atas berasal dari teks AGPL-3.0, bukan dari ringkasan. Mulai dari sumber aslinya, lalu lihat cara berkontribusi.",
+    "button": "BACA LISENSI",
+    "secondary": "Panduan kontribusi"
+  }
+}

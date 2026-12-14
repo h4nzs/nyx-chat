@@ -37,13 +37,13 @@
     "abuse": "<strong>Política de Abuso de Tolerância Zero:</strong> Você concorda em não utilizar a rede NYX para atividades ilícitas, abuso de API automatizado (botting) ou distribuição de malware. Violações resultarão em banimentos imediatos da rede."
   },
   "licensing": {
-    "title": "Licenciamento de Software e Empresarial",
+    "title": "Licenciamento de Software",
     "intro": "O código-fonte do NYX é orgulhosamente de código aberto e ferozmente protegido pela <strong>GNU Affero General Public License v3.0 (AGPL-3.0)</strong>.",
     "agpl_title": "A Restrição AGPL-3.0",
     "agpl_desc": "Se você modificar o código-fonte do NYX e permitir que os usuários interajam com ele através de uma rede (por exemplo, hospedando-o como um SaaS), você é legalmente obrigado a liberar seu código-fonte modificado para o público. <strong>Implantações de SaaS de código fechado do NYX sob esta licença são estritamente proibidas e constituem violação de direitos autorais.</strong>",
-    "commercial_title": "Licenciamento Duplo Comercial",
-    "commercial_desc": "Para corporações, empresas ou startups que desejam integrar o NYX em um produto proprietário de código fechado sem as obrigações da AGPL, oferecemos uma Licença Comercial.",
-    "contact_btn": "Contatar o Comando para Preços Empresariais"
+    "compliance_title": "Não há licença comercial",
+    "compliance_desc": "AGPL-3.0-or-later é a única licença do NYX. Se o seu produto ou serviço precisa permanecer de código fechado, você não pode usar o NYX - não há isenção para comprar.",
+    "read_btn": "Ler a licença"
   },
   "cookies": {
     "title": "Política de Cookies e Armazenamento",
@@ -71,7 +71,7 @@
   },
   "seo": {
     "title": "Jurídico e Privacidade | NYX",
-    "description": "Leia sobre nossa arquitetura Zero-Knowledge, licenciamento comercial e como o NYX protege seus dados."
+    "description": "Leia sobre nossa arquitetura Zero-Knowledge, licenciamento e como o NYX protege seus dados."
   },
   "footer": {
     "tagline": "Privacidade de Nível Militar",

@@ -1,6 +1,6 @@
 ---
 import '../../index.css';
-import BaseCommercial from '../commercial.astro';
+import BaseLicensing from '../licensing.astro';
 
 export function getStaticPaths() {
   return [
@@ -12,4 +12,4 @@ export function getStaticPaths() {
 
 const { lang } = Astro.params;
 ---
-<BaseCommercial lang={lang} />
+<BaseLicensing lang={lang} />

@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 
 const BASE = 'https://nyx-app.my.id';
 const LOCALES = ['en', 'id', 'es', 'pt-BR'];
-const PAGES = ['', 'privacy', 'help', 'security', 'commercial', 'refund', 'hall-of-fame'];
+const PAGES = ['', 'privacy', 'help', 'security', 'licensing', 'refund', 'hall-of-fame'];
 
 const pathFor = (locale: string, page: string) =>
   locale === 'en' ? (page ? `/${page}` : '/') : `/${locale}${page ? `/${page}` : ''}`;

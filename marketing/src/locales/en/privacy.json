@@ -37,13 +37,13 @@
     "abuse": "<strong>Zero-Tolerance Abuse Policy:</strong> You agree not to utilize the NYX network for illicit activities, automated API abuse (botting), or distributing malware. Violations will result in immediate network bans."
   },
   "licensing": {
-    "title": "Software Licensing & Enterprise",
+    "title": "Software Licensing",
     "intro": "The NYX source code is proudly open-source and fiercely protected under the <strong>GNU Affero General Public License v3.0 (AGPL-3.0)</strong>.",
     "agpl_title": "The AGPL-3.0 Constraint",
     "agpl_desc": "If you modify the NYX codebase and allow users to interact with it over a network (e.g., hosting it as a SaaS), you are legally obligated to release your modified source code to the public. <strong>Closed-source SaaS deployments of NYX under this license are strictly prohibited and constitute copyright infringement.</strong>",
-    "commercial_title": "Commercial Dual-Licensing",
-    "commercial_desc": "For corporations, enterprises, or startups wishing to integrate NYX into a proprietary, closed-source product without the AGPL obligations, we offer a Commercial License.",
-    "contact_btn": "Contact Command for Enterprise Pricing"
+    "compliance_title": "No commercial license",
+    "compliance_desc": "AGPL-3.0-or-later is the only license NYX ships under. If your product or service must stay closed-source, you cannot use NYX - there is no waiver to buy.",
+    "read_btn": "Read the license"
   },
   "cookies": {
     "title": "Cookie & Storage Policy",
@@ -71,7 +71,7 @@
   },
   "seo": {
     "title": "Legal & Privacy | NYX",
-    "description": "Read about our Zero-Knowledge architecture, commercial licensing, and how NYX protects your data."
+    "description": "Read about our Zero-Knowledge architecture, licensing, and how NYX protects your data."
   },
   "footer": {
     "tagline": "Military-Grade Privacy",

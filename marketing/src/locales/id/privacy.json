@@ -37,13 +37,13 @@
     "abuse": "<strong>Kebijakan Penyalahgunaan Nol-Toleransi:</strong> Anda setuju untuk tidak menggunakan jaringan NYX untuk aktivitas terlarang, penyalahgunaan API otomatis (botting), atau menyebarkan malware. Pelanggaran akan mengakibatkan pemblokiran jaringan segera."
   },
   "licensing": {
-    "title": "Lisensi Perangkat Lunak & Perusahaan",
+    "title": "Lisensi Perangkat Lunak",
     "intro": "Kode sumber NYX dengan bangga bersifat open-source dan dilindungi secara ketat di bawah <strong>GNU Affero General Public License v3.0 (AGPL-3.0)</strong>.",
     "agpl_title": "Batasan AGPL-3.0",
     "agpl_desc": "Jika Anda memodifikasi kode sumber NYX dan membiarkan pengguna berinteraksi dengannya melalui jaringan (misalnya, menghostingnya sebagai SaaS), Anda secara hukum berkewajiban untuk merilis kode sumber yang Anda modifikasi ke publik. <strong>Penyebaran SaaS sumber tertutup NYX di bawah lisensi ini dilarang keras dan merupakan pelanggaran hak cipta.</strong>",
-    "commercial_title": "Lisensi Ganda Komersial",
-    "commercial_desc": "Untuk korporasi, perusahaan, atau startup yang ingin mengintegrasikan NYX ke dalam produk sumber tertutup milik mereka tanpa kewajiban AGPL, kami menawarkan Lisensi Komersial.",
-    "contact_btn": "Hubungi Komando untuk Harga Perusahaan"
+    "compliance_title": "Tidak ada lisensi komersial",
+    "compliance_desc": "AGPL-3.0-or-later adalah satu-satunya lisensi NYX. Jika produk atau layananmu harus tetap closed-source, kamu tidak bisa memakai NYX - tidak ada pengecualian untuk dibeli.",
+    "read_btn": "Baca lisensi"
   },
   "cookies": {
     "title": "Kebijakan Cookie & Penyimpanan",
@@ -71,7 +71,7 @@
   },
   "seo": {
     "title": "Hukum & Privasi | NYX",
-    "description": "Baca tentang arsitektur Zero-Knowledge kami, lisensi komersial, dan bagaimana NYX melindungi data Anda."
+    "description": "Baca tentang arsitektur Zero-Knowledge kami, lisensi, dan bagaimana NYX melindungi data Anda."
   },
   "footer": {
     "tagline": "Privasi Tingkat Militer",
