@@ -1,0 +1,10 @@
+# Default owner for every path in the repository.
+* @h4nzs
+
+# Crypto, protocol formats, and vendored Signal code need the maintainer's review.
+/packages/shared/src/          @h4nzs
+/web/src/workers/              @h4nzs
+/web/src/utils/crypto.ts       @h4nzs
+/server/transport-sidecar/     @h4nzs
+/vendor/                       @h4nzs
+/server/kt-query/              @h4nzs

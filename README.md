@@ -6,10 +6,12 @@
 <h1 align="center">Zero-Knowledge Post-Quantum Hardened Messenger</h1>
 
 <p align="center">
-  <a href="https://nyx-app.my.id"><strong>🌐 Official Web Client: nyx-app.my.id</strong></a>
+  <strong>Pre-launch</strong> · self-host it with the steps below · no public instance is live yet
 </p>
 
 <p align="center">
+  <a href="https://github.com/h4nzs/nyx-chat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/h4nzs/nyx-chat/ci.yml?style=for-the-badge&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/h4nzs/nyx-chat/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/h4nzs/nyx-chat/codeql.yml?style=for-the-badge&amp;label=CodeQL" alt="CodeQL"></a>
   <img src="https://img.shields.io/badge/version-3.0.0-blue?style=for-the-badge" alt="Version">
   <img src="https://img.shields.io/badge/License-AGPLv3-red?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="Typescript">
@@ -29,6 +31,15 @@ relay**: it is designed to be unable to read your messages, your profile, or you
 
 NYX treats the server as honest-but-curious (and sometimes malicious) and treats a **stolen database
 dump** as a first-class threat — see the [DB-dump threat model](docs/28-db-dump-threat-model.md).
+
+## 📱 Screenshots
+
+<table>
+  <tr>
+    <td><img src="./web/public/screenshots/mobile-light.png" width="300" alt="NYX chat on a phone, light theme"></td>
+    <td><img src="./web/public/screenshots/mobile-dark.png" width="300" alt="NYX chat on a phone, dark theme"></td>
+  </tr>
+</table>
 
 ---
 
@@ -301,7 +312,7 @@ NYX documents what it does **not** hide (full list in [Security Model](docs/03-s
   clean (operational rules: [`AGENTS.md`](AGENTS.md)).
 * **i18n:** every new key must exist in all four locales.
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) (including the CLA) and use the PR templates. Report
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) (license terms and workflow rules) and use the PR templates. Report
 vulnerabilities privately — see [`SECURITY.md`](SECURITY.md).
 
 ---
@@ -328,7 +339,7 @@ Full documentation: [`docs/`](docs/README.md).
 | [Messaging](docs/15-messaging.md) · [Groups](docs/16-groups.md) | Statuses, view-once, expiry · sender keys, admin |
 | [Burner Chats](docs/17-burner.md) · [Transport](docs/18-realtime-transport.md) | RAM-only PQ chats · WT, sidecar, presence, calls |
 | [Media & Stories](docs/19-media-stories.md) · [Subscriptions](docs/20-subscriptions.md) | Attachments, stories · tiers, crypto payments |
-| [Marketing Site](docs/24-marketing.md) · [Repo Infra](docs/25-repo-infra-agents.md) | Astro site, root files, CI/agent workflows |
+| [Marketing Site](docs/24-marketing.md) · [Repo Infra](docs/25-repo-infra-agents.md) | Astro site, root files, CI workflows |
 | [Group Privacy](docs/26-group-privacy-blueprint.md) | Pseudonyms, pairwise key distribution, blinded membership |
 | [Upgrade Plan](docs/27-total-upgrade-plan.md) | Infra rebuild, privacy tiers, calls, observability |
 | [DB-Dump Threat Model](docs/28-db-dump-threat-model.md) | What a stolen dump reveals, and how each finding was closed |
@@ -363,15 +374,12 @@ Thank you to everyone who has helped build and secure this project.
 
 ---
 
-## ⚖️ License and commercial use
+## ⚖️ License
 
 NYX is distributed under the **[AGPL-3.0 License](LICENSE)**.
 
 You may use, modify, and distribute this software. If you modify NYX and run it as a public service
 (SaaS), you **must** release your modified source under the same AGPLv3 license.
-
-**🏢 Building a closed-source SaaS?** A proprietary integration needs a Commercial License — see
-[`COMMERCIAL.md`](COMMERCIAL.md).
 
 ### 🧾 Third-party attribution (Signal)
 
@@ -413,6 +421,6 @@ If you fork this repository for a SaaS, enterprise tool, or public deployment:
 ╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝
 </pre>
 
-**ZERO-KNOWLEDGE POST-QUANTUM MESSENGER** *License: AGPL-3.0 (Commercial Dual-License Available)*
+**ZERO-KNOWLEDGE POST-QUANTUM MESSENGER** *License: AGPL-3.0*
 
 </div>
