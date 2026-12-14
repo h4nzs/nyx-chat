@@ -129,21 +129,20 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
 
     let sandboxCount = 0;
     if (!creator?.isVerified) {
-      sandboxCount = await reserveDailyCounter(redisClient, sandboxKey);
-      if (sandboxCount > 3) {
-        await releaseDailyCounter(redisClient, sandboxKey);
+      sandboxCount = await reserveDailyCounter(redisClient, sandboxKey, 3);
+      if (sandboxCount === -1) {
         return res.status(403).json({ error: 'SANDBOX_LIMIT: Unverified users can only create 3 new chats per day.' });
       }
     }
 
     // Verified accounts skip the sandbox quota, so every account is also limited
     // per pair: a verified account could otherwise flood one target's list.
+    let pairCount = 0;
     if (pairKey) {
-      const pairCount = await reserveDailyCounter(redisClient, pairKey);
-      if (pairCount > NEW_CHAT_PAIR_DAILY_LIMIT) {
-        await releaseDailyCounter(redisClient, pairKey);
+      pairCount = await reserveDailyCounter(redisClient, pairKey, NEW_CHAT_PAIR_DAILY_LIMIT);
+      if (pairCount === -1) {
         if (!creator?.isVerified && sandboxCount > 0) {
-          await releaseDailyCounter(redisClient, sandboxKey);
+          await releaseDailyCounter(redisClient, sandboxKey, sandboxCount);
         }
         return res.status(429).json({ error: 'NEW_CHAT_LIMIT' });
       }
@@ -223,10 +222,10 @@ router.post('/', zodValidate({ body: createConversationBodySchema }), async (req
       });
     } catch (dbError) {
       if (!creator?.isVerified) {
-        await releaseDailyCounter(redisClient, sandboxKey);
+        await releaseDailyCounter(redisClient, sandboxKey, sandboxCount);
       }
       if (pairKey) {
-        await releaseDailyCounter(redisClient, pairKey);
+        await releaseDailyCounter(redisClient, pairKey, pairCount);
       }
       throw dbError;
     }

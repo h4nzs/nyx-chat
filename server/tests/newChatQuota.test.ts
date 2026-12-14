@@ -57,57 +57,76 @@ test('the day string is the UTC calendar day', () => {
   assert.equal(newChatDay(new Date('2026-12-14T00:00:01Z')), '2026-12-14');
 });
 
+// Mirrors the two Lua scripts: check-then-INCR with TTL, and compare-then-DECR.
 function fakeRedis() {
   const counts = new Map<string, number>();
   return {
     counts,
-    eval: async (_script: string, options: { keys: string[] }) => {
+    expire: (key: string) => { counts.delete(key); },
+    eval: async (script: string, options: { keys: string[]; arguments: string[] }) => {
       const key = options.keys[0]!;
-      const next = (counts.get(key) ?? 0) + 1;
-      counts.set(key, next);
-      return next;
-    },
-    decr: async (key: string) => {
-      const next = (counts.get(key) ?? 0) - 1;
-      counts.set(key, next);
-      return next;
+      const current = counts.get(key) ?? 0;
+      if (script.includes("'INCR'")) {
+        if (current >= Number(options.arguments[0])) return -1;
+        counts.set(key, current + 1);
+        return current + 1;
+      }
+      if (current === Number(options.arguments[0])) {
+        if (current === 1) counts.delete(key);
+        else counts.set(key, current - 1);
+      }
+      return 1;
     },
   };
 }
 
-test('a refused attempt gives its unit back, so only passers count', async () => {
+test('a refusal spends nothing, so only passers use the day', async () => {
   const redis = fakeRedis();
   const key = newChatPairKey('creator', 'target', '2026-12-13');
 
   for (let i = 1; i <= NEW_CHAT_PAIR_DAILY_LIMIT; i += 1) {
-    assert.equal(await reserveDailyCounter(redis, key), i, 'sisa jatah terpakai berurutan');
+    assert.equal(await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT), i, 'the daily units are used in order');
   }
-
-  const over = await reserveDailyCounter(redis, key);
-  assert.ok(over > NEW_CHAT_PAIR_DAILY_LIMIT);
-  await releaseDailyCounter(redis, key);
-  assert.equal(redis.counts.get(key), NEW_CHAT_PAIR_DAILY_LIMIT, 'penolakan tidak memakai jatah');
-
-  const again = await reserveDailyCounter(redis, key);
-  assert.equal(again, NEW_CHAT_PAIR_DAILY_LIMIT + 1);
-  await releaseDailyCounter(redis, key);
-  assert.equal(redis.counts.get(key), NEW_CHAT_PAIR_DAILY_LIMIT);
+  assert.equal(await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT), -1);
+  assert.equal(redis.counts.get(key), NEW_CHAT_PAIR_DAILY_LIMIT, 'a refusal leaves the counter alone');
 });
 
 test('a failed creation returns the unit it took', async () => {
   const redis = fakeRedis();
   const key = newChatPairKey('creator', 'target', '2026-12-13');
 
-  assert.equal(await reserveDailyCounter(redis, key), 1);
-  await releaseDailyCounter(redis, key);
-  assert.equal(redis.counts.get(key), 0, 'pembuatan gagal tidak memakai jatah');
-  assert.equal(await reserveDailyCounter(redis, key), 1, 'percobaan berikutnya mulai dari 1 lagi');
+  const reserved = await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT);
+  assert.equal(reserved, 1);
+  await releaseDailyCounter(redis, key, reserved);
+  assert.equal(redis.counts.get(key), undefined, 'a failed create spends nothing');
+  assert.equal(await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT), 1, 'the next attempt starts at 1 again');
+});
+
+test('a release after the key expired writes nothing, so the next day starts at zero', async () => {
+  const redis = fakeRedis();
+  const key = newChatPairKey('creator', 'target', '2026-12-13');
+
+  const reserved = await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT);
+  redis.expire(key); // the UTC day boundary passed and the TTL took the key
+
+  await releaseDailyCounter(redis, key, reserved);
+  assert.equal(redis.counts.get(key), undefined, 'the release must not write -1');
+  assert.equal(await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT), 1, 'the new day starts from zero');
+});
+
+test('a release keeps a unit another request reserved', async () => {
+  const redis = fakeRedis();
+  const key = newChatPairKey('creator', 'target', '2026-12-13');
+
+  const first = await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT);
+  await reserveDailyCounter(redis, key, NEW_CHAT_PAIR_DAILY_LIMIT);
+
+  await releaseDailyCounter(redis, key, first);
+  assert.equal(redis.counts.get(key), 2, 'the counter moved on, so the unit stays');
 });
 
 test('release never throws when Redis is down', async () => {
-  const ok = await releaseDailyCounter({
-    eval: async () => 1,
-    decr: async () => { throw new Error('redis down'); },
-  }, 'rl:newchat-pair:x');
-  assert.equal(ok, false);
+  await releaseDailyCounter({
+    eval: async () => { throw new Error('redis down'); },
+  }, 'rl:newchat-pair:x', 1);
 });

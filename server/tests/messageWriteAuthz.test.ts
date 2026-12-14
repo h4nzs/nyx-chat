@@ -61,8 +61,8 @@ test('[Fix B] block, first-contact push and the fail-closed limiter cover every 
   const blockCheck = conversations.indexOf('blockedPairExists(');
   const quota = conversations.indexOf('let sandboxCount');
   assert.ok(blockCheck > 0 && quota > blockCheck, 'the block check runs before the daily quota');
-  assert.match(conversations, /if \(sandboxCount > 3\)[\s\S]{0,160}releaseDailyCounter\(redisClient, sandboxKey\)/, 'SANDBOX_LIMIT returns its unit');
-  assert.match(conversations, /pairCount > NEW_CHAT_PAIR_DAILY_LIMIT\)[\s\S]{0,300}releaseDailyCounter\(redisClient, pairKey\)/, 'NEW_CHAT_LIMIT returns the pair unit');
+  assert.match(conversations, /reserveDailyCounter\(redisClient, sandboxKey, 3\)[\s\S]{0,120}SANDBOX_LIMIT/, 'the sandbox refusal comes from the reserve, so it spends nothing');
+  assert.match(conversations, /reserveDailyCounter\(redisClient, pairKey, NEW_CHAT_PAIR_DAILY_LIMIT\)[\s\S]{0,300}releaseDailyCounter\(redisClient, sandboxKey, sandboxCount\)/, 'NEW_CHAT_LIMIT returns the sandbox unit');
   assert.match(conversations, /newChatPairKey\(/, 'every account is limited per pair');
   assert.match(conversations, /NEW_CHAT_PAIR_DAILY_LIMIT/, 'the pair limit is a named constant');
 });

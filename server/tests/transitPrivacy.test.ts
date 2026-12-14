@@ -76,5 +76,5 @@ test('T7: contoh TURN mendahulukan turns: dan mencatat residual coturn', () => {
     line.indexOf('turns:') < line.indexOf('turn:'),
     'UDP plaintext tidak boleh lebih dulu'
   );
-  assert.match(envExample, /Coturn tetap melihat IP peer/, 'residual didokumentasikan');
+  assert.match(envExample, /still sees the peer IP/, 'the residual is documented');
 });

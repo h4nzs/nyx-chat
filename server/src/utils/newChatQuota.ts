@@ -18,26 +18,38 @@ export function newChatDay(now: Date = new Date()): string {
 
 export type DailyCounterRedis = {
   eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>
-  decr(key: string): Promise<unknown>
 }
 
 export const DAILY_COUNTER_TTL_SECONDS = 86400
 
-export async function reserveDailyCounter(redis: DailyCounterRedis, key: string): Promise<number> {
+// Answers -1 at the limit. Checking and incrementing in one script means a refusal
+// leaves no unit behind, so only a passing create spends the day's budget.
+export async function reserveDailyCounter(redis: DailyCounterRedis, key: string, limit: number): Promise<number> {
   return Number(await redis.eval(`
-local current = redis.call('INCR', KEYS[1])
-if current == 1 then
-  redis.call('EXPIRE', KEYS[1], ARGV[1])
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+if current >= tonumber(ARGV[1]) then
+  return -1
 end
-return current
-`, { keys: [key], arguments: [String(DAILY_COUNTER_TTL_SECONDS)] }))
+local next = redis.call('INCR', KEYS[1])
+if next == 1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return next
+`, { keys: [key], arguments: [String(limit), String(DAILY_COUNTER_TTL_SECONDS)] }))
 }
 
-export async function releaseDailyCounter(redis: DailyCounterRedis, key: string): Promise<boolean> {
+// Gives the unit back only while the counter still holds the value this request
+// took: a later unit must stay counted, and an expired key must never go to -1.
+export async function releaseDailyCounter(redis: DailyCounterRedis, key: string, reserved: number): Promise<void> {
   try {
-    await redis.decr(key)
-    return true
+    await redis.eval(`
+local current = redis.call('GET', KEYS[1])
+if current and tonumber(current) == tonumber(ARGV[1]) then
+  redis.call('DECR', KEYS[1])
+end
+return 1
+`, { keys: [key], arguments: [String(reserved)] })
   } catch {
-    return false
+    // A unit left behind costs the creator one chat; a throw here would hide the create error.
   }
 }
