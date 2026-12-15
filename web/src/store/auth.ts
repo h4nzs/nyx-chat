@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createWithEqualityFn } from "zustand/traditional";
 import { buildBundleV2Message, MinimalUserSchema, mlDsaGetPublicKey, PQ_V2_DOMAINS } from '@nyx/shared';
 import { authFetch, api, ApiError } from "@lib/api";
@@ -21,7 +21,7 @@ import type { RetrievedKeys } from "@lib/crypto-worker-proxy";
 import { workerMlDsaSign } from "@lib/crypto-worker-proxy";
 import { getBrowserFingerprint } from "@utils/fingerprint";
 import { checkAndRefillOneTimePreKeys, resetOneTimePreKeys } from "@utils/crypto";
-import type {User, SubscriptionTier} from '@nyx/shared';
+import type {User} from '@nyx/shared';
 import { executeLocalWipe } from "@lib/nukeProtocol";
 import i18n from '../i18n';
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
@@ -158,7 +158,6 @@ type Actions = {
   setUser: (user: User) => void;
   setAccessToken: (token: string | null) => void;
   updateProfile: (data: { encryptedProfile: string }) => Promise<void>;
-  updateSubscription: (tier: SubscriptionTier) => void;
   updateAvatar: (avatar: File) => Promise<{ url: string; key: string; type: string }>;
   setReadReceipts: (value: boolean) => void;
   setHasRestoredKeys: (hasKeys: boolean) => void;
@@ -452,10 +451,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
 
           await get().tryAutoUnlock();
           get().loadBlockedUsers();
-
-          if (me.systemAlert) {
-            import('@utils/systemAlerts').then(m => m.processSystemAlert(me));
-          }
 
           prefetchAppChunks();
         } else if (getLastRefreshFailureKind() === 'auth') {
@@ -845,15 +840,6 @@ export const useAuthStore = createWithEqualityFn<State & Actions>((set, get) => 
         return { user: newUser };
       });
       toast.success(i18n.t('common:profile_updated', 'Profile updated!'));
-    },
-
-    updateSubscription: (tier: SubscriptionTier) => {
-      set(state => {
-        if (!state.user) return state;
-        const newUser = { ...state.user, subscriptionTier: tier };
-        localStorage.setItem("user", JSON.stringify(newUser));
-        return { user: newUser };
-      });
     },
 
     updateAvatar: async (avatar: File) => {

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
@@ -198,7 +198,6 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
           encryptedProfile: true,
           isVerified: true,
           role: true,
-          subscriptionTier: true,
           bannedAt: true,
           banReason: true,
           devices: { orderBy: [{ lastActiveAt: 'desc' }, { createdAt: 'desc' }], take: 1 }
@@ -256,7 +255,7 @@ router.post('/webauthn/login/verify', async (req, res, next) => {
 
       res.json({
         verified: true,
-        user: { id: safeUser.id, usernameHash: safeUser.usernameHash, shareId: await ensureUserShareId(safeUser), encryptedProfile: safeUser.encryptedProfile, isVerified: safeUser.isVerified, role: safeUser.role, subscriptionTier: safeUser.subscriptionTier },
+        user: { id: safeUser.id, usernameHash: safeUser.usernameHash, shareId: await ensureUserShareId(safeUser), encryptedProfile: safeUser.encryptedProfile, isVerified: safeUser.isVerified, role: safeUser.role },
         accessToken: tokens?.access || undefined,
         encryptedPrivateKey: encryptedPrivKeyStr || undefined
       })    } else {

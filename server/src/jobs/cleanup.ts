@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { MEMBERSHIP_ROW_GRACE_MS } from '../utils/groupTokens.js';
 
 // No identity of any kind: the step name only feeds reports.
@@ -7,7 +7,6 @@ export type CleanupStep =
   | 'refresh_token'
   | 'session_key'
   | 'account'
-  | 'subscription'
   | 'story'
   | 'group_mailbox'
   | 'report'
@@ -20,7 +19,6 @@ export interface CleanupCounts {
   refreshTokens: number;
   sessionKeys: number;
   accounts: number;
-  subscriptions: number;
   stories: number;
   mailboxItems: number;
   reports: number;
@@ -106,7 +104,6 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
     refreshTokens: 0,
     sessionKeys: 0,
     accounts: 0,
-    subscriptions: 0,
     stories: 0,
     mailboxItems: 0,
     reports: 0,
@@ -180,14 +177,6 @@ export async function runCleanup(db: CleanupDb, options: CleanupOptions = {}): P
       }
     }
     if (report.accounts > 0) log(`[Cleanup] ${report.accounts} akun dorman dihancurkan.`);
-  });
-  await step('subscription', async () => {
-    const downgraded = await db.user.updateMany({
-      where: { subscriptionTier: 'SUBSCRIBER', subscriptionExpiresAt: { lt: now } },
-      data: { subscriptionTier: 'FREE', subscriptionExpiresAt: null },
-    });
-    report.subscriptions = downgraded.count;
-    if (downgraded.count > 0) log(`[Cleanup] ${downgraded.count} langganan jatuh tempo → FREE.`);
   });
   await step('group_mailbox', async () => {
     const deleted = await db.groupMailboxItem.deleteMany({ where: { expiresAt: { lte: now } } });

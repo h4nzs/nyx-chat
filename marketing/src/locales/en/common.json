@@ -58,8 +58,7 @@
     "help": "Help Center",
     "hall_of_fame": "Hall of Fame",
     "security": "Security",
-    "source": "Source",
-    "refund": "Refund Policy"
+    "source": "Source"
   },
   "errors": {
     "unknown": "Unknown error occurred",

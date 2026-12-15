@@ -64,7 +64,7 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
       return res.status(400).json({ error: 'Missing required fields: fileType or folder' })
     }
 
-    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { isVerified: true, subscriptionTier: true, deletionStartedAt: true } });
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { isVerified: true, deletionStartedAt: true } });
     if (!user?.isVerified) {
         return res.status(403).json({ error: 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot upload files.' });
     }
@@ -81,8 +81,7 @@ router.post('/presigned', requireAuth, uploadLimiter, async (req, res, next) => 
     }
 
     const policy = resolveUploadPolicy(
-      targetFolder === 'avatars' || targetFolder === 'groups' ? targetFolder : 'attachments',
-      user.subscriptionTier
+      targetFolder === 'avatars' || targetFolder === 'groups' ? targetFolder : 'attachments'
     );
     const sizeCheck = validateUploadSize(body.fileSize, policy);
     if (!sizeCheck.ok) {
@@ -174,7 +173,7 @@ router.post('/burner-presigned', uploadLimiter, async (req, res, next) => {
       return res.status(400).json({ error: "Protocol violation: Only encrypted 'application/octet-stream' payloads are permitted." })
     }
 
-    const sizeCheck = validateUploadSize(body.fileSize, resolveUploadPolicy('burner', null));
+    const sizeCheck = validateUploadSize(body.fileSize, resolveUploadPolicy('burner'));
     if (!sizeCheck.ok) {
       return res.status(400).json(
         uploadSizeError(sizeCheck, `Payload too large. Maximum size is ${sizeCheck.maxMB}MB.`)

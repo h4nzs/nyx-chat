@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import {
   DAY_BUCKET_MS,
@@ -33,7 +33,6 @@ export const TEMPORAL_BUCKETS: Record<string, TemporalField[]> = {
     { field: 'updatedAt', ...TOUCHED },
     { field: 'bannedAt', ...EVENT },
     { field: 'lastActiveDay', ...ACTIVITY, bucketMs: DAY_BUCKET_MS },
-    { field: 'subscriptionExpiresAt', ...EVENT, bucketMs: DAY_BUCKET_MS },
     // Deletion marker: only present/absent matters, so no precision is needed.
     { field: 'deletionStartedAt', ...EVENT },
   ],

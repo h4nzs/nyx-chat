@@ -216,12 +216,5 @@
     "kt_last_verified": "terakhir {{when}}",
     "last_roundtrip": "round-trip terakhir {{when}}",
     "kt_hint_unknown": "Belum ada kunci kontak yang diperiksa terhadap log di perangkat ini. Buka obrolan dengan kontak yang punya username untuk memicu verifikasi."
-  },
-  "pro": {
-    "subscription": "Langganan",
-    "pro_desc": "Buka batas maksimal pesan, grup, dan unggahan berkas tanpa mengorbankan anonimitas.",
-    "status": "Status",
-    "active_pro": "PRO Aktif",
-    "free_tier": "Tier Gratis"
   }
 }

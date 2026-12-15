@@ -124,6 +124,7 @@
     "message_id_toast": "ID Pesan: {{id}}",
     "message_retracted": "Sebuah pesan telah ditarik oleh pengirim.",
     "edited": "(diedit)",
+    "file_too_large": "File terlalu besar ({{size}}MB). Maksimum {{max}}MB.",
     "sent_silently": "Terkirim Senyap"
   },
   "media": {

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -66,12 +66,12 @@ async function assertFreshDeviceOfUser(userId: string, deviceId: string): Promis
   }
 }
 
-async function accountTier(userId: string): Promise<{ isVerified: boolean; tier: string | null }> {
+async function accountTier(userId: string): Promise<{ isVerified: boolean }> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { isVerified: true, subscriptionTier: true },
+    select: { isVerified: true },
   });
-  return { isVerified: Boolean(user?.isVerified), tier: user?.subscriptionTier ?? null };
+  return { isVerified: Boolean(user?.isVerified) };
 }
 
 router.post(
@@ -100,7 +100,6 @@ router.post(
 
       const account = await accountTier(req.user.id);
       const decision = validateHistorySize(size, urlTtl, {
-        tier: account.tier,
         verified: account.isVerified,
       });
       if (!decision.ok) throw new ApiError(decision.status, decision.error);
@@ -129,7 +128,7 @@ router.get('/limits', requireAuth, generalLimiter, async (req, res, next) => {
     if (!req.user) throw new ApiError(401, 'Unauthorized');
     const account = await accountTier(req.user.id);
     res.json({
-      maxBytes: historySizeLimit({ tier: account.tier, verified: account.isVerified }),
+      maxBytes: historySizeLimit({ verified: account.isVerified }),
       verified: account.isVerified,
       available: r2Configured(),
     });

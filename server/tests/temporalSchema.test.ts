@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,6 @@ import {
   TEMPORAL_BUCKETS,
   TEMPORAL_EXCEPTIONS,
 } from '../src/lib/temporalBuckets.js';
-import { DAY_BUCKET_MS, DEVICE_ACTIVITY_BUCKET_MS } from '../src/utils/temporalBucket.js';
 
 const SCHEMA = readFileSync(
   fileURLToPath(new URL('../prisma/schema.prisma', import.meta.url)),
@@ -125,15 +124,6 @@ describe('bucketTemporalArgs', () => {
       data: Record<string, unknown>;
     };
     assert.equal(empty.data.expiresAt, undefined);
-  });
-
-  it('langganan dipotong harian, bukan 15 menit', () => {
-    const args = bucketTemporalArgs('User', 'update', { data: { subscriptionExpiresAt: NOW } }, NOW) as {
-      data: Record<string, Date>;
-    };
-    const value = args.data.subscriptionExpiresAt as Date;
-    assert.equal(value.getTime() % DAY_BUCKET_MS, 0);
-    assert.equal(args.data.updatedAt.getTime() % DEVICE_ACTIVITY_BUCKET_MS, 0);
   });
 
   it('createMany memotong setiap baris array', () => {

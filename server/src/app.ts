@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import express, { Express, Request, Response, NextFunction } from "express";
 import compression from "compression";
 import cookieParser from "cookie-parser";
@@ -49,7 +49,6 @@ import { loadPirConfig } from "./pir/config.js";
 import { requireAuth } from "./middleware/auth.js";
 import adminRouter from "./routes/admin.js";
 import storiesRoutes from "./routes/stories.js";
-import subscriptionsRouter from "./routes/subscriptions.js";
 import webpush from "web-push";
 import { adminCleanupLimiter, generalLimiter, presenceLimiter } from "./middleware/rateLimiter.js";
 import { clientVersionGate } from "./middleware/clientVersion.js";
@@ -285,7 +284,7 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
     console.log(
       `[Admin] manual cleanup finished (secret ${decision.dedicatedSecret ? 'dedicated' : 'CHAT_SECRET'}): ` +
       `refreshTokens=${report.refreshTokens} sessionKeys=${report.sessionKeys} accounts=${report.accounts} ` +
-      `subscriptions=${report.subscriptions} stories=${report.stories} ` +
+      `stories=${report.stories} ` +
       `memberships=${report.memberships} errors=${report.errors.length}`
     );
     res.status(status).json({
@@ -294,7 +293,6 @@ app.post("/api/admin/cleanup", adminCleanupLimiter, async (req, res) => {
         refreshTokens: report.refreshTokens,
         sessionKeys: report.sessionKeys,
         accounts: report.accounts,
-        subscriptions: report.subscriptions,
         stories: report.stories,
         pushSubscriptions: report.pushSubscriptions,
         memberships: report.memberships,
@@ -355,9 +353,6 @@ function hasSessionCookie(req: Request): boolean {
 }
 
 app.use((req, res, next) => {
-  if (req.path === '/api/subscriptions/nowpayments-webhook') {
-    return next();
-  }
   // Skipped only when no session cookie exists; a cookie request still needs CSRF.
   if (
     (/^\/api\/pir\/[a-z0-9_-]+\/(manifest|query)$/.test(req.path) ||
@@ -412,7 +407,6 @@ app.use("/api/burner", burnerRouter);
 app.use("/api/reports", reportRoutes);
 app.use("/api/admin", adminRouter);
 app.use("/api/sessions", sessionsRouter);
-app.use("/api/subscriptions", subscriptionsRouter);
 app.use("/api/stories", storiesRoutes);
 app.use("/api/system", systemRouter);
 app.use("/.well-known", wellKnownRouter);

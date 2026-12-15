@@ -23,13 +23,7 @@ export type User = z.infer<typeof MinimalUserSchema> & {
   /** Public share-link id, separate from the blind index. */
   shareId?: string | null;
   autoDestructDays?: number | null;
-  systemAlert?: {
-    type: 'subscription_expiring';
-    daysLeft: number;
-  };
 };
-
-import { SubscriptionTier } from './constants.js';
 
 export type ProfileUser = {
   id: UserId;
@@ -42,7 +36,6 @@ export type ProfileUser = {
   pqPublicKey?: string;
   signingKeyV2?: string | null;
   isVerified?: boolean;
-  subscriptionTier?: SubscriptionTier;
 };
 
 /**

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import {transportClient} from './transportClient';
 import { useMessageStore } from '../store/message';
 import { useConversationStore } from '../store/conversation';
@@ -7,7 +7,7 @@ import { useAuthStore } from '../store/auth';
 import { captureAndLog } from '@utils/feedback';
 import { useConnectionStore } from '../store/connection';
 import { isForceLogoutForThisDevice } from './forceLogout';
-import { RawServerMessageSchema, type RawServerMessage, type Message, type User, type BinaryPayload, type Conversation, type SubscriptionTier, asMessageId, asConversationId, asUserId } from '@nyx/shared';
+import { RawServerMessageSchema, type RawServerMessage, type Message, type User, type BinaryPayload, type Conversation, asMessageId, asConversationId, asUserId } from '@nyx/shared';
 
 let isInitialized = false;
 
@@ -288,11 +288,6 @@ export function initSocketListeners() {
      const { logout } = useAuthStore.getState();
      await logout();
      window.location.href = `/login?reason=banned&msg=${encodeURIComponent(data.reason)}`;
-  });
-
-  transportClient.on('subscription_updated', (data: { tier?: SubscriptionTier; expiresAt?: string }) => {
-    if (!data?.tier) return;
-    useAuthStore.getState().updateSubscription(data.tier);
   });
 
   transportClient.on('session:new_key', (data: { conversationId: string; sessionId?: string; encryptedKey: string; type?: 'GROUP_KEY' | 'SESSION_KEY'; senderId?: string; senderDeviceKey?: string; senderSigningKeyV2?: string }) => {

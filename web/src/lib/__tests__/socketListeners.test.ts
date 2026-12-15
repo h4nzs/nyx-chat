@@ -11,7 +11,6 @@ const conversationDeletedHandlers: Array<(data: { id: string; reason?: 'removed'
 const deletedRemotelyHandlers: Array<(data: { conversationId: string; messageId: string; deletedBy?: string }) => void> = []
 const deletedBatchHandlers: Array<(data: { conversationId: string; messageIds: string[] }) => void> = []
 const viewedHandlers: Array<(data: { conversationId: string; messageId: string }) => void> = []
-const subscriptionHandlers: Array<(data: { tier?: string; expiresAt?: string }) => void> = []
 const sessionKeyRequestHandlers: Array<(data: { conversationId: string; sessionId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }) => void> = []
 const transportClientOn = vi.fn((event: string, cb: (arg?: unknown) => void) => {
   if (event === 'connect') connectHandlers.push(cb as () => void)
@@ -26,8 +25,6 @@ const transportClientOn = vi.fn((event: string, cb: (arg?: unknown) => void) => 
     deletedBatchHandlers.push(cb as (data: { conversationId: string; messageIds: string[] }) => void)
   else if (event === 'message:viewed')
     viewedHandlers.push(cb as (data: { conversationId: string; messageId: string }) => void)
-  else if (event === 'subscription_updated')
-    subscriptionHandlers.push(cb as (data: { tier?: string }) => void)
   else if (event === 'session:request_key')
     sessionKeyRequestHandlers.push(cb as (data: { conversationId: string; sessionId: string; requesterId: string }) => void)
 })
@@ -61,9 +58,8 @@ const removeConversation = vi.fn()
 vi.mock('@store/conversation', () => ({
   useConversationStore: { getState: () => ({ conversations, removeConversation }), subscribe: () => () => {} },
 }))
-const updateSubscription = vi.fn()
 vi.mock('@store/auth', () => ({
-  useAuthStore: { getState: () => ({ updateSubscription, logout: vi.fn() }) },
+  useAuthStore: { getState: () => ({ logout: vi.fn() }) },
 }))
 
 const fulfillKeyRequest = vi.fn(async () => {})
@@ -85,11 +81,9 @@ beforeEach(() => {
   deletedRemotelyHandlers.length = 0
   deletedBatchHandlers.length = 0
   viewedHandlers.length = 0
-  subscriptionHandlers.length = 0
   sessionKeyRequestHandlers.length = 0
   updateMessage.mockReset()
   messageState = {}
-  updateSubscription.mockReset()
   fulfillKeyRequest.mockReset()
   fulfillKeyRequest.mockImplementation(async () => {})
   burnerActiveSessions = {}
@@ -338,18 +332,6 @@ describe('event server yang sebelumnya tanpa listener (GAP 2026-10-18)', () => {
     await initHandlers()
     viewedHandlers[0]!({ conversationId: 'c1', messageId: 'm9' })
     expect(updateMessage).toHaveBeenCalledWith('c1', 'm9', { isDeletedLocal: true, content: null })
-  })
-
-  it('subscription_updated memperbarui tier tanpa menunggu refetch profil', async () => {
-    await initHandlers()
-    subscriptionHandlers[0]!({ tier: 'SUBSCRIBER', expiresAt: '2026-12-01T00:00:00.000Z' })
-    expect(updateSubscription).toHaveBeenCalledWith('SUBSCRIBER')
-  })
-
-  it('subscription_updated tanpa tier diabaikan', async () => {
-    await initHandlers()
-    subscriptionHandlers[0]!({})
-    expect(updateSubscription).not.toHaveBeenCalled()
   })
 
   it('session:request_key dari server (PQ-only) memicu fulfillKeyRequest', async () => {

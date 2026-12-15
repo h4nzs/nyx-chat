@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // The accepted size is signed into the presign, so R2 rejects any other body size.
 
@@ -14,18 +14,13 @@ export interface UploadPolicy {
   allowedMaxBytes: number;
 }
 
-export function resolveUploadPolicy (
-  folder: UploadFolder,
-  subscriptionTier: string | null | undefined
-): UploadPolicy {
+export function resolveUploadPolicy (folder: UploadFolder): UploadPolicy {
   const baseMaxBytes =
     folder === 'burner'
       ? 50 * MB
       : folder === 'avatars' || folder === 'groups'
         ? 5 * MB
-        : subscriptionTier === 'SUBSCRIBER'
-          ? 500 * MB
-          : 100 * MB;
+        : 500 * MB;
 
   return { baseMaxBytes, allowedMaxBytes: baseMaxBytes + ENCRYPTION_OVERHEAD_BYTES };
 }

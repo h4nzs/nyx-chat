@@ -27,7 +27,6 @@ const UTILITIES = [
   () => import('../lib/opfsStorage'),
   () => import('../utils/blobCache'),
   () => import('../utils/safetyNumber'),
-  () => import('../utils/systemAlerts'),
   () => import('dompurify'),
 ];
 

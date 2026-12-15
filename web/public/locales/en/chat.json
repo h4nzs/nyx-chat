@@ -124,6 +124,7 @@
     "message_id_toast": "Message ID: {{id}}",
     "message_retracted": "A message has been retracted by the sender.",
     "edited": "(edited)",
+    "file_too_large": "File too large ({{size}}MB). Maximum is {{max}}MB.",
     "sent_silently": "Sent Silently"
   },
   "media": {

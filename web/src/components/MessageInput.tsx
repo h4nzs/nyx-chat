@@ -11,7 +11,7 @@ import { useAuthStore } from '@store/auth';
 import { useThemeStore } from '@store/theme';
 import { useBurnerStore } from '@store/burner';
 import { useVerificationStore } from '@store/verification';
-import useDynamicIslandStore from '@store/dynamicIsland';
+import { LIMITS } from '@nyx/shared';
 import { triggerSendFeedback } from '@utils/feedback';
 import { useUserProfile } from '@hooks/useUserProfile';
 import AttachmentCropperModal from './AttachmentCropperModal';
@@ -296,8 +296,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
     if (e.target.files && e.target.files.length > 0) {
       const selectedFiles = Array.from(e.target.files);
       const validFiles: File[] = [];
-      const user = useAuthStore.getState().user;
-      const MAX_FILE_SIZE = user?.subscriptionTier === 'SUBSCRIBER' ? 500 * 1024 * 1024 : 100 * 1024 * 1024;
+      const MAX_FILE_SIZE = LIMITS.FILE_UPLOAD.FREE;
       const MAX_FILES_PER_MESSAGE = 10;
       const restrictedExtensions = ['.exe', '.sh', '.bat', '.cmd', '.msi', '.vbs', '.js', '.ts', '.html', '.php', '.phtml', '.php5', '.py', '.rb', '.pl', '.jar', '.com', '.scr', '.cpl', '.msc'];
 
@@ -309,10 +308,7 @@ export default function MessageInput({ onSend, onTyping, onVoiceSend, conversati
 
       for (const file of selectedFiles) {
         if (file.size > MAX_FILE_SIZE) {
-           useDynamicIslandStore.getState().addActivity({
-             type: 'upsell',
-             message: `File too large (${Math.round(file.size / (1024 * 1024))}MB). Upgrade to send up to 500MB.`
-           }, 5000);
+           toast.error(t('chat:messages.file_too_large', { size: Math.round(file.size / (1024 * 1024)), max: Math.round(MAX_FILE_SIZE / (1024 * 1024)) }));
            continue;
         }
         const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();

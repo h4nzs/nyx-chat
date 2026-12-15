@@ -1,6 +1,5 @@
 import type { Conversation, User } from './types.js';
 import type { RawServerMessage } from './schemas.js';
-import { SubscriptionTier } from './constants.js';
 
 export interface DistributeKeysPayload {
   conversationId: string;
@@ -97,10 +96,6 @@ export interface ServerToClientEvents {
         type?: 'GROUP_KEY' | 'SESSION_KEY';
         senderId?: string;
         senderDeviceKey?: string;
-    }) => void;
-    "subscription_updated": (payload: {
-        tier: SubscriptionTier;
-        expiresAt: string;
     }) => void;
     "group:fulfill_key_request": (payload: {
         conversationId: string;

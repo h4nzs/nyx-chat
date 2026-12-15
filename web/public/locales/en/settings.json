@@ -216,12 +216,5 @@
     "kt_last_verified": "last verified {{when}}",
     "last_roundtrip": "last round-trip {{when}}",
     "kt_hint_unknown": "No contact key has been checked against the log on this device yet. Open a chat with a contact that has a username to trigger a verification."
-  },
-  "pro": {
-    "subscription": "Subscription",
-    "pro_desc": "Unlock maximum messaging, group, and file upload limits while preserving total anonymity.",
-    "status": "Status",
-    "active_pro": "Active PRO",
-    "free_tier": "Free Tier"
   }
 }

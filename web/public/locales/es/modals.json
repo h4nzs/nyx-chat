@@ -358,39 +358,6 @@
     "awaiting": "Esperando objetivo...",
     "camera_error": "Acceso a la cámara denegado o no disponible."
   },
-  "subscription": {
-    "title": "NYX PRO",
-    "subtitle": "Desbloquea los límites máximos manteniendo la privacidad zero-knowledge.",
-    "pro_limits": "Límites Pro",
-    "features": {
-      "turbo_title": "Mensajería Turbo",
-      "turbo_desc": "Hasta 50 mensajes por minuto. (Gratis: 15/min)",
-      "groups_title": "Grupos Masivos",
-      "groups_desc": "Crea grupos con hasta 500 miembros. (Gratis: 100)",
-      "uploads_title": "Cargas Pesadas",
-      "uploads_desc": "Envía archivos de hasta 500 MB de forma segura. (Gratis: 100 MB)",
-      "anon_title": "Anonimato Total",
-      "anon_desc": "Sin insignias públicas. Tu estado PRO es invisible para los demás."
-    },
-    "pricing": {
-      "amount": "Rp55.000",
-      "per_month": "/ mes"
-    },
-    "buttons": {
-      "upgrade": "Actualizar a PRO",
-      "already_subscribed": "Ya Suscrito",
-      "back_to_features": "Volver a las características"
-    },
-    "payment": {
-      "crypto_title": "Cripto (NOWPayments)",
-      "crypto_desc": "Recomendado para máxima privacidad"
-    },
-    "disclaimer": {
-      "guarantee": "Garantía Zero-Knowledge:"
-    },
-    "trust_guarantee": "Garantía de Devolución de 7 Días. Pagos con criptomonedas sujetos a tarifas de red.",
-    "refund_policy": "Política de Reembolso"
-  },
   "user_info_modal": {
     "about": "Acerca de",
     "media": "Multimedia",

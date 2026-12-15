@@ -58,8 +58,7 @@
     "help": "Central de Ajuda",
     "hall_of_fame": "Hall da Fama",
     "security": "Segurança",
-    "source": "Código Fonte",
-    "refund": "Política de Reembolso"
+    "source": "Código Fonte"
   },
   "errors": {
     "unknown": "Ocorreu um erro desconhecido",

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { sendJsonToUser, emitEventToUser, emitEventToUsers } from '../network/redisBridge.js';
 import { clearAuthCookies } from '../utils/sessionUtils.js';
 import { redisClient } from '../lib/redis.js';
@@ -44,35 +44,15 @@ router.get('/me', async (req, res, next) => {
     if (!req.user) throw new ApiError(401, 'Authentication required.')
     const userId = req.user.id
     
-    let user = await prisma.user.findUnique({
+    const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, usernameHash: true, shareId: true, role: true, encryptedProfile: true, isVerified: true, hasCompletedOnboarding: true, autoDestructDays: true, subscriptionTier: true, subscriptionExpiresAt: true }
+      select: { id: true, usernameHash: true, shareId: true, role: true, encryptedProfile: true, isVerified: true, hasCompletedOnboarding: true, autoDestructDays: true }
     })
 
     if (!user) throw new ApiError(404, 'User not found');
     const shareId = await ensureUserShareId(user);
 
-    let systemAlert: { type: 'subscription_expiring', daysLeft: number } | undefined = undefined;
-
-    if (user.subscriptionTier === 'SUBSCRIBER' && user.subscriptionExpiresAt) {
-        const now = new Date();
-        const expiry = new Date(user.subscriptionExpiresAt);
-        const timeDiff = expiry.getTime() - now.getTime();
-        const daysLeft = Math.ceil(timeDiff / (1000 * 3600 * 24));
-
-        if (daysLeft <= 0) {
-            console.log(`[Auth] Subscription expired for user ${identityTag(userId)}. Downgrading to FREE.`);
-            user = await prisma.user.update({
-                where: { id: userId },
-                data: { subscriptionTier: 'FREE', subscriptionExpiresAt: null },
-                select: { id: true, usernameHash: true, shareId: true, role: true, encryptedProfile: true, isVerified: true, hasCompletedOnboarding: true, autoDestructDays: true, subscriptionTier: true, subscriptionExpiresAt: true }
-            });
-        } else if (daysLeft <= 7) {
-            systemAlert = { type: 'subscription_expiring', daysLeft };
-        }
-    }
-
-    res.json({ ...user, shareId, systemAlert })
+    res.json({ ...user, shareId })
   } catch (error) { next(error) }
 })
 

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,12 +52,8 @@ test('T5: log gateway & Redis memakai identityTag, bukan userId mentah', () => {
   assert.match(bridge, /Upstream message gagal diproses \(op \$\{relayOpLabel\(channel\)\}\)/);
   assert.match(bridge, /console\.(?:warn|error)\([^\n]*identityTag\(userId\)/);
 
-  const subscriptions = read('../src/routes/subscriptions.ts');
-  assert.doesNotMatch(subscriptions, /console\.log\([^\n]*\$\{userId\}/);
-  assert.match(subscriptions, /identityTag\(userId\)/);
-
   const users = read('../src/routes/users.ts');
-  assert.match(users, /Subscription expired for user \$\{identityTag\(userId\)\}/);
+  assert.doesNotMatch(users, /console\.log\([^\n]*\$\{userId\}/);
 });
 
 test('T6: /api tidak dikompres (BREACH), aset statis tetap', () => {

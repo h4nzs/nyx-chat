@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,20 +21,19 @@ import {
 
 const MB = 1024 * 1024;
 
-test('batas per folder sama dengan kebijakan lama (plus overhead enkripsi)', () => {
-  assert.deepEqual(resolveUploadPolicy('avatars', 'FREE'), {
+test('per-folder caps match the policy (plus encryption overhead)', () => {
+  assert.deepEqual(resolveUploadPolicy('avatars'), {
     baseMaxBytes: 5 * MB,
     allowedMaxBytes: 5 * MB + ENCRYPTION_OVERHEAD_BYTES,
   });
-  assert.equal(resolveUploadPolicy('groups', null).baseMaxBytes, 5 * MB);
-  assert.equal(resolveUploadPolicy('attachments', 'FREE').baseMaxBytes, 100 * MB);
-  assert.equal(resolveUploadPolicy('attachments', 'SUBSCRIBER').baseMaxBytes, 500 * MB);
-  assert.equal(resolveUploadPolicy('misc', 'FREE').baseMaxBytes, 100 * MB);
-  assert.equal(resolveUploadPolicy('burner', 'SUBSCRIBER').baseMaxBytes, 50 * MB);
+  assert.equal(resolveUploadPolicy('groups').baseMaxBytes, 5 * MB);
+  assert.equal(resolveUploadPolicy('attachments').baseMaxBytes, 500 * MB);
+  assert.equal(resolveUploadPolicy('misc').baseMaxBytes, 500 * MB);
+  assert.equal(resolveUploadPolicy('burner').baseMaxBytes, 50 * MB);
 });
 
 test('fileSize wajib: kosong, nol, negatif, atau bukan angka ditolak', () => {
-  const policy = resolveUploadPolicy('attachments', 'FREE');
+  const policy = resolveUploadPolicy('attachments');
   for (const raw of [undefined, null, '', 0, -1, 1.5, 'abc', Number.NaN]) {
     const verdict = validateUploadSize(raw, policy);
     assert.equal(verdict.ok, false, String(raw));
@@ -43,19 +42,19 @@ test('fileSize wajib: kosong, nol, negatif, atau bukan angka ditolak', () => {
 });
 
 test('fileSize dari body berbentuk string tetap diterima (form/JSON longgar)', () => {
-  const policy = resolveUploadPolicy('avatars', 'FREE');
+  const policy = resolveUploadPolicy('avatars');
   const verdict = validateUploadSize('2048', policy);
   assert.deepEqual(verdict, { ok: true, size: 2048, maxMB: 5 });
 });
 
 test('tepat di batas diterima, satu byte lebih ditolak', () => {
-  const policy = resolveUploadPolicy('attachments', 'FREE');
+  const policy = resolveUploadPolicy('attachments');
   assert.equal(validateUploadSize(policy.allowedMaxBytes, policy).ok, true);
 
   const over = validateUploadSize(policy.allowedMaxBytes + 1, policy);
   assert.equal(over.ok, false);
   assert.equal(over.ok === false && over.error, 'FILE_TOO_LARGE');
-  assert.equal(over.ok === false && over.maxMB, 100);
+  assert.equal(over.ok === false && over.maxMB, 500);
 });
 
 test('ukuran yang disetujui ikut ditandatangani di presigned URL', async () => {
@@ -77,7 +76,7 @@ test('ukuran yang disetujui ikut ditandatangani di presigned URL', async () => {
 });
 
 test('batas burner 50 MB dilaporkan untuk pesan error', () => {
-  const policy = resolveUploadPolicy('burner', null);
+  const policy = resolveUploadPolicy('burner');
   const verdict = validateUploadSize(60 * MB, policy);
   assert.equal(verdict.ok, false);
   assert.equal(verdict.ok === false && verdict.maxMB, 50);

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express'
 
 import { prisma } from '../lib/prisma.js'
@@ -19,14 +19,14 @@ router.post('/presign', requireAuth, uploadLimiter, async (req, res, next) => {
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { isVerified: true, subscriptionTier: true }
+      select: { isVerified: true }
     })
     if (!user?.isVerified) {
       incCounter(BACKUP_OPS, { op: 'presign', result: 'unverified' })
       return res.status(403).json({ error: 'SANDBOX_UPLOAD_RESTRICTION: Unverified users cannot store backups.' })
     }
 
-    const decision = validateBackupUpload(req.body?.size, req.body?.urlTtl, user.subscriptionTier)
+    const decision = validateBackupUpload(req.body?.size, req.body?.urlTtl)
     if (!decision.ok) {
       incCounter(BACKUP_OPS, { op: 'presign', result: 'rejected' })
       return res.status(decision.status).json({ error: decision.error })

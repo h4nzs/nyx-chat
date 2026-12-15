@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma.js';
@@ -34,7 +34,6 @@ export async function sweepOnce(now: Date = new Date()): Promise<{ result: 'ok' 
       ['refresh_token', report.refreshTokens],
       ['session_key', report.sessionKeys],
       ['account', report.accounts],
-      ['subscription', report.subscriptions],
       ['story', report.stories],
       ['upload_expiry', report.uploadedObjects],
     ];

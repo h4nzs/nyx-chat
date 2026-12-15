@@ -358,39 +358,6 @@
     "awaiting": "Menunggu target...",
     "camera_error": "Akses kamera ditolak atau tidak tersedia."
   },
-  "subscription": {
-    "title": "NYX PRO",
-    "subtitle": "Buka batas maksimal dengan tetap menjaga privasi zero-knowledge.",
-    "pro_limits": "Batas Pro",
-    "features": {
-      "turbo_title": "Pesan Turbo",
-      "turbo_desc": "Hingga 50 pesan per menit. (Gratis: 15/menit)",
-      "groups_title": "Grup Masif",
-      "groups_desc": "Buat grup dengan kapasitas hingga 500 anggota. (Gratis: 100)",
-      "uploads_title": "Unggahan Besar",
-      "uploads_desc": "Kirim file hingga 500 MB dengan aman. (Gratis: 100 MB)",
-      "anon_title": "Anonimitas Total",
-      "anon_desc": "Tidak ada lencana publik. Status PRO Anda tidak terlihat oleh orang lain."
-    },
-    "pricing": {
-      "amount": "Rp55.000",
-      "per_month": "/ bulan"
-    },
-    "buttons": {
-      "upgrade": "Tingkatkan ke PRO",
-      "already_subscribed": "Sudah Berlangganan",
-      "back_to_features": "Kembali ke fitur"
-    },
-    "payment": {
-      "crypto_title": "Kripto (NOWPayments)",
-      "crypto_desc": "Direkomendasikan untuk privasi maksimal"
-    },
-    "disclaimer": {
-      "guarantee": "Jaminan Zero-Knowledge:"
-    },
-    "trust_guarantee": "Garansi Uang Kembali 7 Hari. Pembayaran kripto tunduk pada ketentuan biaya jaringan.",
-    "refund_policy": "Kebijakan Pengembalian Dana"
-  },
   "user_info_modal": {
     "about": "Tentang",
     "media": "Media",

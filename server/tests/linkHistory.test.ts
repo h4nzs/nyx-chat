@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -239,42 +239,30 @@ test('checkHistoryObject menolak objek hilang atau berukuran lain', () => {
   assert.deepEqual(checkHistoryObject({ contentLength: 1024 }, 1024), { ok: true });
 });
 
-test('validateHistorySize menegakkan minimum, kuota tier, dan menjepit TTL', () => {
-  const verified = { tier: 'FREE', verified: true };
+test('validateHistorySize enforces the minimum, the quota and clamps the TTL', () => {
+  const verified = { verified: true };
   assert.equal(validateHistorySize(LINK_HISTORY_MIN_BYTES - 1, undefined, verified).ok, false);
 
-  const free = validateHistorySize(50 * 1024 * 1024, 999_999, verified);
-  assert.equal(free.ok, true);
-  if (free.ok) assert.equal(free.urlTtl, 900);
+  const inside = validateHistorySize(50 * 1024 * 1024, 999_999, verified);
+  assert.equal(inside.ok, true);
+  if (inside.ok) assert.equal(inside.urlTtl, 900);
 
-  assert.equal(
-    validateHistorySize(200 * 1024 * 1024, undefined, { tier: 'SUBSCRIBER', verified: true }).ok,
-    true
-  );
-  assert.equal(validateHistorySize(200 * 1024 * 1024, undefined, verified).ok, false);
-  assert.equal(
-    validateHistorySize(200 * 1024 * 1024, undefined, { tier: null, verified: true }).ok,
-    false
-  );
+  assert.equal(validateHistorySize(200 * 1024 * 1024, undefined, verified).ok, true);
+  assert.equal(validateHistorySize(600 * 1024 * 1024, undefined, verified).ok, false);
+  assert.equal(validateHistorySize(200 * 1024 * 1024, undefined, { verified: false }).ok, false);
 });
 
-test('historySizeLimit satu sumber dengan penegakan presign', () => {
-  assert.equal(historySizeLimit({ tier: 'FREE', verified: true }), 100 * 1024 * 1024);
-  assert.equal(historySizeLimit({ tier: 'SUBSCRIBER', verified: true }), 500 * 1024 * 1024);
-  assert.equal(historySizeLimit({ tier: null, verified: true }), 100 * 1024 * 1024);
-  assert.equal(historySizeLimit({ tier: 'SUBSCRIBER', verified: false }), LINK_HISTORY_SANDBOX_MAX_BYTES);
+test('historySizeLimit is the single source for the presign check', () => {
+  assert.equal(historySizeLimit({ verified: true }), 500 * 1024 * 1024);
+  assert.equal(historySizeLimit({ verified: false }), LINK_HISTORY_SANDBOX_MAX_BYTES);
 
-  const limit = historySizeLimit({ tier: 'FREE', verified: true });
-  assert.equal(validateHistorySize(limit, undefined, { tier: 'FREE', verified: true }).ok, true);
-  assert.equal(validateHistorySize(limit + 1, undefined, { tier: 'FREE', verified: true }).ok, false);
+  const limit = historySizeLimit({ verified: true });
+  assert.equal(validateHistorySize(limit, undefined, { verified: true }).ok, true);
+  assert.equal(validateHistorySize(limit + 1, undefined, { verified: true }).ok, false);
 });
 
-test('akun belum terverifikasi boleh, tetapi dibatasi 25 MB', () => {
-  const sandbox = { tier: 'FREE', verified: false };
+test('unverified accounts may still upload, capped at 25 MB', () => {
+  const sandbox = { verified: false };
   assert.equal(validateHistorySize(20 * 1024 * 1024, undefined, sandbox).ok, true);
   assert.equal(validateHistorySize(30 * 1024 * 1024, undefined, sandbox).ok, false);
-  assert.equal(
-    validateHistorySize(30 * 1024 * 1024, undefined, { tier: 'SUBSCRIBER', verified: false }).ok,
-    false
-  );
 });

@@ -4,10 +4,10 @@ import toast from 'react-hot-toast';
 import { useConversationStore } from '@store/conversation';
 import { useAuthStore } from '@store/auth';
 import { useShallow } from 'zustand/react/shallow';
-import useDynamicIslandStore from '@store/dynamicIsland';
 import ModalBase from './ui/ModalBase';
 import { useTranslation } from 'react-i18next';
 import type { MinimalProfile } from '@nyx/shared';
+import { LIMITS } from '@nyx/shared';
 import { ContactRow, usePickableContacts } from './ContactPicker';
 import { apiErrorTranslator, formatApiOrLocalError } from '@lib/apiErrorText';
 
@@ -35,18 +35,11 @@ const AddParticipantModal = ({ conversationId, onClose }: {
     if (existingSet.has(userId)) return;
 
     if (!selectedUserIds.includes(userId)) {
-      const maxMembers = me?.subscriptionTier === 'SUBSCRIBER' ? 500 : 100;
+      const maxMembers = LIMITS.GROUP_CAPACITY.FREE;
       if ((conversation?.participants.length ?? 0) + selectedUserIds.length >= maxMembers) {
-        if (me?.subscriptionTier !== 'SUBSCRIBER') {
-          useDynamicIslandStore.getState().addActivity({
-            type: 'upsell',
-            message: `Group limit reached (${maxMembers} max). Upgrade to host 500 members.`,
-          }, 5000);
-        } else {
-          toast.error(t('modals:group_info.toasts.limit_reached', {
-            defaultValue: `Group limit reached (${maxMembers} members max).`,
-          }));
-        }
+        toast.error(t('modals:group_info.toasts.limit_reached', {
+          defaultValue: `Group limit reached (${maxMembers} members max).`,
+        }));
         return;
       }
     }

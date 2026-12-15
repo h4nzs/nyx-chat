@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Router, Response, CookieOptions, Request } from 'express'
 import { prisma } from '../lib/prisma.js'
 import { hashPassword, verifyPassword } from '../utils/password.js'
@@ -436,7 +436,7 @@ async (req, res, next) => {
 
     res.status(201).json({
       message: 'Registration successful.',
-      user: { id: user.id, usernameHash: user.usernameHash, shareId: user.shareId, encryptedProfile: user.encryptedProfile, isVerified: user.isVerified, subscriptionTier: user.subscriptionTier },
+      user: { id: user.id, usernameHash: user.usernameHash, shareId: user.shareId, encryptedProfile: user.encryptedProfile, isVerified: user.isVerified },
       accessToken: tokens.access,
       deviceId,
       needVerification: false,
@@ -609,7 +609,7 @@ router.post('/login', authLimiter, zodValidate({
       }
     }
 
-    const safeUser = { id: user.id, usernameHash: user.usernameHash, shareId: await ensureUserShareId(user), encryptedProfile: user.encryptedProfile, isVerified: user.isVerified, role: user.role, subscriptionTier: user.subscriptionTier }
+    const safeUser = { id: user.id, usernameHash: user.usernameHash, shareId: await ensureUserShareId(user), encryptedProfile: user.encryptedProfile, isVerified: user.isVerified, role: user.role }
 
     const tokens = await issueTokens(safeUser, activeDeviceId, req)
     setAuthCookies(res, tokens)

@@ -17,17 +17,11 @@ export interface UploadActivity {
   progress: number;
 }
 
-export interface UpsellActivity {
-  type: 'upsell';
-  id: string;
-  message: string;
-}
-
-export type Activity = NotificationActivity | UploadActivity | UpsellActivity;
+export type Activity = NotificationActivity | UploadActivity;
 
 interface DynamicIslandState {
   activities: Activity[];
-  addActivity: (activityData: Omit<NotificationActivity, 'id'> | Omit<UploadActivity, 'id'> | Omit<UpsellActivity, 'id'>, timeout?: number) => string;
+  addActivity: (activityData: Omit<NotificationActivity, 'id'> | Omit<UploadActivity, 'id'>, timeout?: number) => string;
   updateActivity: (id: string, updates: Partial<Activity>) => void;
   removeActivity: (id: string) => void;
 }

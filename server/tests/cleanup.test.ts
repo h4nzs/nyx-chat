@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,6 @@ type Where = Record<string, unknown>;
 interface Recorder {
   refreshTokenWhere?: Where;
   sessionKeyWhere?: Where;
-  subscriptionWhere?: Where;
   storyWhere?: Where;
   storyFindWhere?: Where;
   mailboxWhere?: Where;
@@ -39,7 +38,6 @@ interface FakeOptions {
   refreshTokens?: number;
   sessionKeys?: number;
   users?: Array<{ id: string; lastActiveDay: Date; autoDestructDays: number | null }>;
-  subscriptions?: number;
   stories?: number;
   storyMedia?: Array<{ mediaObjectKey: string | null }>;
   mailboxItems?: number;
@@ -49,7 +47,7 @@ interface FakeOptions {
   memberships?: number;
   expiredObjectKeys?: string[];
   purgeFailsFor?: string[];
-  failStep?: 'refresh_token' | 'session_key' | 'subscription' | 'story' | 'group_mailbox';
+  failStep?: 'refresh_token' | 'session_key' | 'story' | 'group_mailbox';
 }
 
 function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
@@ -76,14 +74,12 @@ function makeDb(options: FakeOptions = {}): { db: CleanupDb; rec: Recorder } {
         return options.users ?? [];
       },
       async updateMany(args) {
-        if (options.failStep === 'subscription') throw new Error('user table tidak ada');
         const data = args.data as { deletionStartedAt?: Date };
         if (data?.deletionStartedAt) {
           rec.markedUserIds.push((args.where as { id: string }).id);
           return { count: 1 };
         }
-        rec.subscriptionWhere = args.where as Where;
-        return { count: options.subscriptions ?? 0 };
+        return { count: 0 };
       },
       async deleteMany(args) {
         const where = args.where as { id: string };
@@ -179,17 +175,6 @@ test('runCleanup: session key pakai ambang eksplisit + basi 30 hari dari `now`',
     ],
   });
   assert.equal(STALE_SESSION_KEY_MS, 30 * 24 * 60 * 60 * 1000);
-});
-
-test('runCleanup: langganan jatuh tempo diturunkan ke FREE, bukan dihapus', async () => {
-  const { db, rec } = makeDb({ subscriptions: 2 });
-  const report = await runCleanup(db, { now: NOW });
-
-  assert.equal(report.subscriptions, 2);
-  assert.deepEqual(rec.subscriptionWhere, {
-    subscriptionTier: 'SUBSCRIBER',
-    subscriptionExpiresAt: { lt: NOW },
-  });
 });
 
 test('runCleanup: reservasi username lewat retensi dihapus', async () => {
@@ -363,7 +348,6 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
       refreshTokens: report.refreshTokens,
       sessionKeys: report.sessionKeys,
       accounts: report.accounts,
-      subscriptions: report.subscriptions,
       stories: report.stories,
       mailboxItems: report.mailboxItems,
       reports: report.reports,
@@ -377,7 +361,6 @@ test('runCleanup: database bersih → nol, tanpa error', async () => {
       refreshTokens: 0,
       sessionKeys: 0,
       accounts: 0,
-      subscriptions: 0,
       stories: 0,
       mailboxItems: 0,
       reports: 0,

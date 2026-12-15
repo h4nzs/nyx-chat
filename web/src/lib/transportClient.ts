@@ -19,8 +19,7 @@ import { useAuthStore } from '../store/auth';
 
 import type { 
   User, 
-  Conversation,
-  SubscriptionTier
+  Conversation
 } from '@nyx/shared';
 
 const ANNOUNCED_CLIENT_CAPABILITIES: string[] = [
@@ -75,7 +74,6 @@ type TransportEvents = {
   
   'force_logout': [data: { jti?: string; deviceId?: string; reason?: string }];
   'auth:banned': [data: { reason: string }];
-  'subscription_updated': [data: { tier: SubscriptionTier; expiresAt?: string }];
   
   'session:request_key': [data: { conversationId: string; sessionId: string; requesterId: string; requesterPqPublicKey?: string; requesterDeviceId?: string }];
   'session:new_key': [data: { conversationId: string; sessionId?: string; encryptedKey: string; type?: 'GROUP_KEY' | 'SESSION_KEY'; senderId?: string; senderDeviceKey?: string; senderSigningKeyV2?: string; drHeader?: unknown }];

@@ -13,7 +13,7 @@
   <a href="https://github.com/h4nzs/nyx-chat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/h4nzs/nyx-chat/ci.yml?style=for-the-badge&amp;label=CI" alt="CI"></a>
   <a href="https://github.com/h4nzs/nyx-chat/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/h4nzs/nyx-chat/codeql.yml?style=for-the-badge&amp;label=CodeQL" alt="CodeQL"></a>
   <img src="https://img.shields.io/badge/version-3.0.0-blue?style=for-the-badge" alt="Version">
-  <img src="https://img.shields.io/badge/License-AGPLv3-red?style=for-the-badge" alt="License">
+  <img src="https://img.shields.io/badge/License-AGPL--3.0--only-red?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="Typescript">
   <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React">
   <img src="https://img.shields.io/badge/Tailwind_v4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="Tailwind">
@@ -103,9 +103,9 @@ a single current version and maintains no legacy readers (`docs/43`).
 ### Trust tiers and anti-abuse (no PII)
 
 1. **Sandbox (default):** rate-limited and restricted.
-2. **Verified:** unlocked by WebAuthn (biometrics/FIDO2) or a client-side **Argon2id proof-of-work**
-   puzzle with escalating difficulty.
-3. **Subscriber:** paid, **crypto-only** (no fiat rail, so no financial paper trail).
+2. **Verified:** unlocked for free by WebAuthn (biometrics/FIDO2) or a client-side **Argon2id
+   proof-of-work** puzzle with escalating difficulty. Everything is free; there is no paid tier
+   (`docs/20`).
 
 Registration also counts per source, installation, and network (ASN from a local table — no
 third-party lookup). Suspicious bursts **require device attestation**, checked against a pinned root
@@ -376,10 +376,10 @@ Thank you to everyone who has helped build and secure this project.
 
 ## ⚖️ License
 
-NYX is distributed under the **[AGPL-3.0 License](LICENSE)**.
+NYX is distributed under the **[AGPL-3.0-only License](LICENSE)**.
 
 You may use, modify, and distribute this software. If you modify NYX and run it as a public service
-(SaaS), you **must** release your modified source under the same AGPLv3 license.
+(SaaS), you **must** release your modified source under the same AGPL-3.0-only license.
 
 ### 🧾 Third-party attribution (Signal)
 
@@ -421,6 +421,6 @@ If you fork this repository for a SaaS, enterprise tool, or public deployment:
 ╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝
 </pre>
 
-**ZERO-KNOWLEDGE POST-QUANTUM MESSENGER** *License: AGPL-3.0*
+**ZERO-KNOWLEDGE POST-QUANTUM MESSENGER** *License: AGPL-3.0-only*
 
 </div>

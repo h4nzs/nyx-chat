@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createHmac } from 'node:crypto';
 
 import { backupSizeLimit, clampBackupUrlTtl } from './backupObject.js';
@@ -23,12 +23,8 @@ export function deriveLinkHistoryObjectKey(secret: string, deviceId: string): st
   return `${LINK_HISTORY_OBJECT_PREFIX}${digest}.${LINK_HISTORY_FILE_EXTENSION}`;
 }
 
-export function historySizeLimit(account: {
-  tier: string | null | undefined;
-  verified: boolean;
-}): number {
-  const tierLimit = backupSizeLimit(account.tier);
-  return account.verified ? tierLimit : Math.min(LINK_HISTORY_SANDBOX_MAX_BYTES, tierLimit);
+export function historySizeLimit(account: { verified: boolean }): number {
+  return account.verified ? backupSizeLimit() : LINK_HISTORY_SANDBOX_MAX_BYTES;
 }
 
 // HEAD the object before ready: a presign binds only the PUT made with that URL.
@@ -56,7 +52,7 @@ export type HistoryPresignDecision =
 export function validateHistorySize(
   rawSize: unknown,
   rawTtl: unknown,
-  account: { tier: string | null | undefined; verified: boolean }
+  account: { verified: boolean }
 ): HistoryPresignDecision {
   const size = typeof rawSize === 'number' ? rawSize : Number.parseInt(String(rawSize ?? ''), 10);
   if (!Number.isSafeInteger(size) || size < LINK_HISTORY_MIN_BYTES) {

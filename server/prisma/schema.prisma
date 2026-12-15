@@ -22,8 +22,6 @@ model User {
 
   hasCompletedOnboarding Boolean          @default(false)
   isVerified             Boolean          @default(false)
-  subscriptionTier       SubscriptionTier @default(FREE)
-  subscriptionExpiresAt  DateTime?
 
   // One opaque client-encrypted ContactBundle per user; the server cannot read it.
   encryptedContactBundle String? @db.Text
@@ -204,11 +202,6 @@ model GroupState {
 enum MessageType {
   USER
   SYSTEM
-}
-
-enum SubscriptionTier {
-  FREE
-  SUBSCRIBER
 }
 
 // Stored, shown to admins and sent to the banned account; never free text.

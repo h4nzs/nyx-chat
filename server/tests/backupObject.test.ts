@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -8,11 +8,10 @@ import path from 'node:path'
 import {
   BACKUP_DEFAULT_URL_TTL,
   BACKUP_FILE_EXTENSION,
-  BACKUP_FREE_MAX_BYTES,
+  BACKUP_MAX_BYTES,
   BACKUP_MAX_URL_TTL,
   BACKUP_MIN_URL_TTL,
   BACKUP_OBJECT_PREFIX,
-  BACKUP_SUBSCRIBER_MAX_BYTES,
   backupSizeLimit,
   clampBackupUrlTtl,
   deriveBackupObjectKey,
@@ -48,11 +47,8 @@ test('rahasia/userId kosong ditolak (fail-closed)', () => {
   assert.throws(() => deriveBackupObjectKey(SECRET, ''))
 })
 
-test('kuota per tier', () => {
-  assert.equal(backupSizeLimit('SUBSCRIBER'), BACKUP_SUBSCRIBER_MAX_BYTES)
-  assert.equal(backupSizeLimit('FREE'), BACKUP_FREE_MAX_BYTES)
-  assert.equal(backupSizeLimit(null), BACKUP_FREE_MAX_BYTES)
-  assert.equal(backupSizeLimit('SESUATU'), BACKUP_FREE_MAX_BYTES)
+test('one quota for every account', () => {
+  assert.equal(backupSizeLimit(), BACKUP_MAX_BYTES)
 })
 
 test('TTL presigned dijepit ke rentang aman', () => {
@@ -65,33 +61,30 @@ test('TTL presigned dijepit ke rentang aman', () => {
 })
 
 test('validateBackupUpload menerima ukuran dalam kuota', () => {
-  const decision = validateBackupUpload(1024, 120, 'FREE')
+  const decision = validateBackupUpload(1024, 120)
   assert.equal(decision.ok, true)
   assert.deepEqual(decision, { ok: true, size: 1024, urlTtl: 120 })
 })
 
 test('validateBackupUpload menolak ukuran tak sah', () => {
   for (const bad of [undefined, null, 'x', 0, -5, Number.NaN]) {
-    const decision = validateBackupUpload(bad, 300, 'FREE')
+    const decision = validateBackupUpload(bad, 300)
     assert.equal(decision.ok, false, `size=${String(bad)} harus ditolak`)
     if (!decision.ok) assert.equal(decision.status, 400)
   }
 })
 
-test('batas kuota FREE ditegakkan, SUBSCRIBER lebih longgar', () => {
-  const overFree = validateBackupUpload(BACKUP_FREE_MAX_BYTES + 1, 300, 'FREE')
-  assert.equal(overFree.ok, false)
-  if (!overFree.ok) assert.match(overFree.error, /too large/i)
+test('the quota is enforced at the single limit', () => {
+  const atLimit = validateBackupUpload(BACKUP_MAX_BYTES, 300)
+  assert.equal(atLimit.ok, true)
 
-  const asSubscriber = validateBackupUpload(BACKUP_FREE_MAX_BYTES + 1, 300, 'SUBSCRIBER')
-  assert.equal(asSubscriber.ok, true)
-
-  const overSubscriber = validateBackupUpload(BACKUP_SUBSCRIBER_MAX_BYTES + 1, 300, 'SUBSCRIBER')
-  assert.equal(overSubscriber.ok, false)
+  const over = validateBackupUpload(BACKUP_MAX_BYTES + 1, 300)
+  assert.equal(over.ok, false)
+  if (!over.ok) assert.match(over.error, /too large/i)
 })
 
 test('ukuran pecahan dipotong ke bilangan bulat', () => {
-  const decision = validateBackupUpload(1234.9, 300, 'FREE')
+  const decision = validateBackupUpload(1234.9, 300)
   assert.equal(decision.ok, true)
   if (decision.ok) assert.equal(decision.size, 1234)
 })

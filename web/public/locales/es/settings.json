@@ -216,12 +216,5 @@
     "kt_last_verified": "última verificación {{when}}",
     "last_roundtrip": "última ida y vuelta {{when}}",
     "kt_hint_unknown": "Todavía no se ha comprobado ninguna clave de contacto contra el registro en este dispositivo. Abre un chat con un contacto que tenga nombre de usuario para iniciar la verificación."
-  },
-  "pro": {
-    "subscription": "Suscripción",
-    "pro_desc": "Desbloquea límites máximos de mensajes, grupos y archivos sin perder el anonimato total.",
-    "status": "Estado",
-    "active_pro": "PRO activo",
-    "free_tier": "Plan gratuito"
   }
 }
