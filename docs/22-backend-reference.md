@@ -76,7 +76,7 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | `otpkQuota.ts` | Daily OTPK quota per pair (Lua INCR+EXPIRE, fail-closed) |
 | `registrationGuard.ts` | Anti-abuse multilevel registration without PII (HMAC-enabled IP + per installation) |
 | `clientIp.ts` | Spoof-proof client IP (Cloudflare proxy/tunnel) |
-| `powIdentity.ts` | Rate-state PoW (VIP gate) |
+| `powIdentity.ts` | Rate-state PoW (Verification gate) |
 | `redisIdentity.ts` | `identityKey`/`identityTag` — tagged Redis key, no raw userId |
 | `redisResilience.ts` | `checkRateLimit` on top of the given Redis client |
 | `conversationPresence.ts` / `realtime/presenceHub.ts` | Conversation-token presence/typing; opaque readerTags only, Redis pub/sub for multi-replica long polls |

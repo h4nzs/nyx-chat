@@ -118,7 +118,7 @@ Verdict: **NYX+** = NYX is clearly better · **≈** = parity · **SIG+** = Sign
 | 14 | Media/attachments | R2 presigned + secretstream, deleteAt, size limit per tier | CDN + `media` crate (controlled thumbnail/transcode) | **≈** |
 | 15 | Calls | WebRTC P2P; signaling via **relay token** (not userId); primary coturn → Cloudflare → STUN operator → 503 | RingRTC, call links, blinded signaling, SFU-less multi-party | **SIG+** (feature); NYX privacy mechanism is now equal direction |
 | 16 | Push | VAPID, generic body, sealed per-device payload ≤3 KB | push without content + native NSE/notification extension | ≈ for web, **SIG+** for mobile |
-| 17 | Anti-spam | PoW (client-mined, server-verified), Turnstile, attestation WebAuthn, per-ASN heuristics, sandbox/VIP tiers, atomic Lua rate limit | spam-filter ML, rate-limit challenge, registration fraud analytics | **≈** (different philosophy) |
+| 17 | Anti-spam | PoW (client-mined, server-verified), Turnstile, attestation WebAuthn, per-ASN heuristics, sandbox/Verified tiers, atomic Lua rate limit | spam-filter ML, rate-limit challenge, registration fraud analytics | **≈** (different philosophy) |
 | 18 | Panic/deniability | panic password + nuke wipe | none | **NYX+** |
 | 19 | Burner/ephemeral | burner room (guest, PQ-DR, RAM-only) | none | **NYX+** |
 | 20 | Cover traffic | chaff 1000 B/3 s (visibility-aware) + 8 KB padding + jittered dummy message, opt-in | none (Signal rejects this trade-off) | **NYX+** |
@@ -357,7 +357,7 @@ Rest of the differences: RingRTC, call links, blinded signaling, multi-party wit
 ### 5.8 Anti-abuse & rekayasa
 
 - **Abuse.** Model NYX: PoW client-mined + Turnstile + attestation WebAuthn
-  (tier `hardware` → `isVerified`) + tier sandbox/VIP + **per-ASN** heuristics
+  (tier `hardware` → `isVerified`) + tier sandbox/Verified + **per-ASN** heuristics
 (`server/src/utils/asnLookup.ts`, local prefix table, threshold 100/hour/ASN and
   25/10 minute sybil burst that demands attestation instead of blocking) +
   rate limit Lua atomik. Signal: spam-filter ML + fraud analytics

@@ -98,7 +98,7 @@ sequenceDiagram
 
 ## 14.8 Trust tiers, panic & emergency eject
 
-- **Trust tier** (`verification.ts`): new accounts are **Sandbox** (rate-limited). Becoming **VIP** requires either WebAuthn registration or solving a PoW challenge (`/api/auth/pow/*`).
+- **Trust tier** (`verification.ts`): new accounts are **Sandbox** (rate-limited). Becoming **Verified** requires either WebAuthn registration or solving a PoW challenge (`/api/auth/pow/*`).
 - **Panic password** (`keyStorage.ts` `setPanicPassword`/`checkPanicPassword`): a second password whose entry wipes the local vault (Argon2id 19 MB "panic" config).
 - **Emergency eject** (`nukeProtocol.ts`): calls `/api/auth/logout-all` first (HttpOnly cookies can't be cleared client-side), then closes the DB, deletes IndexedDB (including dynamically-enumerated stores), OPFS, localStorage/sessionStorage, cookies, unregisters the service worker and redirects.
 
