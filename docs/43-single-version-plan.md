@@ -1202,7 +1202,7 @@ this part is powered on and tested.
 | Privacy Pass is mandatory | `PP_SYNC_REQUIRED` is empty | `NYX_AT_REST_PEPPER` stable + all clients use random/committed tokens (`docs/43` §43.4.1) | The old anonymous sync still passes without proof (by design, but don't call it "mandatory") |
 | Group release jitter | `GROUP_RELEASE_JITTER_MS` is empty | numbers ≤ 2000 ms | Increases latency; metric `nyx_group_release_delay_ms` should be monitored |
 | Link history archive | **`LINK_HISTORY_ENABLED=on`** (default on) | credentials R2 + lifecycle rule `link-history/` | Without R2, `/limits.available=false` and presign 503 — already visible, not silent |
-| Crypto payments | `NOWPAYMENTS_*` is empty | API key + IPN secret | ✅ guard 2026-11-22 (§43.15.2 #3): `POST /create-crypto-transaction` answered 503 `PAYMENTS_NOT_CONFIGURED` before calling NOWPayments; webhooks also 503 |
+| Crypto payments | — | — | ✅ removed 2026-12-15: no payment rail, no `SUBSCRIBER` tier (`docs/20`) |
 
 Note the order that cannot be reversed: **OPRF → backfill `oprfIndex` → PIR →
 OHTTP for clients**. PIR without OPRF is not "degraded mode", but rather directory
@@ -1221,7 +1221,7 @@ The trite sentence "new accounts cannot be searched until 04:15" was corrected 2
 |---|---|---|---|---|
 | 1 | `server/.env.example` **stale** | does not contain `PIR_ENABLED`, `OHTTP_ENABLED`, `PIR_OPRF_ENABLED`, `PP_*`, `NYX_AT_REST_KEYRING`; still contains `GROUP_ISSUER_KEY_PKCS8/VERSION` for blind-RSA group **deleted 2026-10-23** | one template only (root) or sync; delete unread feature keys | **P0** |
 | 2 | Root template typo | `.env.example:321` reads `VITE_PIR_RELAYS==` | `VITE_PIR_RELAYS=`; add template check in `check:status` or small script | **P0** |
-| 3 | Payment without guard | `routes/subscriptions.ts:21,47` does not check `nowPaymentsApiKey`; webhook has 503 | answer 503 `PAYMENTS_NOT_CONFIGURED` before fetch, and hide the upgrade button if `available:false` | **P0** |
+| 3 | Payment without guard | — | ✅ resolved 2026-12-15 by deleting the rail: `routes/subscriptions.ts`, the webhook and the `SUBSCRIBER` tier are gone (`docs/20`) | — |
 | 4 | Zombie group credentials endpoint | `POST /api/groups/:id/credential/present` is still there (`routes/groups.ts:474`) and reading `CREDENTIAL_SUITE_ALLOWLIST`, but no verifier sent → always 403 `no_verifier` | ✅ done 2026-11-23: routes, `utils/credentialPresentation.ts`, metrics `CREDENTIAL_PRESENT`, flags `CREDENTIAL_SUITE_ALLOWLIST`, and the tests were removed | P1 |
 | 5 | `/api/engine` + `/embed/chat/:id` ownerless | `server/src/routes/engine.ts` creates a room iframe and returns the URL; embed page exists; **no caller of `/api/engine` from the web, no E2E, no mention in docs/STATUS**; prefix `/api/engine` excluded from CSRF (`app.ts:435`) | **Decided: delete all tenants/B2B/embeds.** ✅ done 2026-11-17 (`0ddaa0a0`): code, schema, UI, i18n, tests, and marketing removed; drop physical column following `prisma db push` when deploy | **P0** |
 | 6 | Story does not have E2E | UI is active (`ChatList.tsx:555` → `StoryTray` → `CreateStoryModal`/`StoryViewer`), server has blocklist + rate limit + 24 hour expiry; **no E2E spec** and no story key distribution test | ✅ completed 2026-11-23: `web/e2e/story.spec.ts` posts via UI, proves `STORY_KEY` arrived and decrypted at recipient, ciphertext filtered on client without key, blocklist 403 `STORY_BLOCKED`, and expiry (line advanced via `psql`) → empty list + 410 | P1 |
@@ -1490,7 +1490,7 @@ excluded from CSRF. This is noted **before** the code is touched; the execution 
 | Embed cookies | `lib/tokenStorage.ts:25,43-58` (`EMBED_ACCESS_COOKIE`, `setEmbedAccessCookie`, `eraseCookie` in clear); `middleware/auth.ts:14-18` (fallback `embed_at`); `app.ts:427` (`SESSION_COOKIES`) | Delete cookies/fallback tokens; `SESSION_COOKIES` returns `['at','rt']` |
 | Admin UI | `pages/AdminDashboard.tsx:24-41` (interface), `48-160` (state/function), `195-390` (tenant tab/UI) | Wipe; maintain dashboard, banned users, metrics |
 | i18n | `web/public/locales/{en,es,id,pt-BR}/admin.json:23-40` (11 tenant keys); `chat.json:208-211` (`embed`) | Delete in all four languages ​​("all locale" rule remains) |
-| Marketing | `marketing/src/pages/api-docs.astro:72-75`; `marketing/src/locales/*/api-docs.json` (B2B description + example `POST /api/engine/rooms`); `commercial.json` (enterprise/B2B) | Delete/page replaced; buildmarketing |
+| Marketing | `marketing/src/pages/api-docs.astro:72-75`; `marketing/src/locales/*/api-docs.json` (B2B description + example `POST /api/engine/rooms`) | Delete/page replaced; buildmarketing |
 | Docs | `docs/20-subscriptions.md` §20.3 + title/summary; `docs/07`, `09`, `10`, `11`, `12`, `13`, `14` §14.5, `21`, `22`, `28` (D4/D11), `30`; `docs/README` index | Update; do not rewrite audit history |
 | This document | §43.15.2 #5 | Mark complete after execution (not deleted) |
 

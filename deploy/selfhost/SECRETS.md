@@ -19,7 +19,6 @@ Never put values in these files or in git. Value source: `server/.env`,
 | `VAPID_PRIVATE_KEY` | `server/.env` | Push dead old subscriptions |
 | `R2_*` | `server/.env` | Cannot access old object |
 | `CF_TURN_*`, `TURNSTILE_SECRET_KEY` | `server/.env` | TURN/Turnstile stops |
-| `NOWPAYMENTS_*` | `server/.env` | IPN/payments stop |
 | `DATABASE_URL`, `DIRECT_URL` | `server/.env` | Can't restore DB |
 
 ## Safe to regenerate

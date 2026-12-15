@@ -8,8 +8,7 @@ Consumed from `dist/` — after editing `packages/shared/src`, run `pnpm --filte
 Branded nominal types (`UserId`, `ConversationId`, `MessageId`, `StoryId`) + cast helpers `asUserId` / `asConversationId` / `asMessageId` / `asStoryId`. Used everywhere to prevent id-type confusion.
 
 ### `constants.ts`
-- `LIMITS` — per-tier rate/group/upload limits (UNVERIFIED 5 msg/min & 0 groups & no uploads; FREE 15 / 100 members / 100 MB; SUBSCRIBER 50 / 500 / 500 MB; avatar 5 MB).
-- `enum SubscriptionTier { FREE, SUBSCRIBER }`.
+- `LIMITS` — anti-spam limits (UNVERIFIED 5 msg/min & 0 groups & no uploads; verified 50 msg/min / 500 members / 500 MB; avatar 5 MB).
 
 ### `schemas.ts` (271 L)
 - **Zod jitless bootstrap:** `globalThis.__zod_globalConfig.jitless = true` (direct mutation — `zod.config()` is tree-shaken). Must stay.
@@ -17,7 +16,7 @@ Branded nominal types (`UserId`, `ConversationId`, `MessageId`, `StoryId`) + cas
 - `MessageSendPayloadSchema` (client send), `IncomingMessageSchema` (safe date preprocessing + `.passthrough()`), `RawServerMessageSchema` (recursive `repliedTo`), `ShadowVaultMessageSchema`, `WebRTCSignalingSchema`, `DistributeKeysPayloadSchema`, `KeyRequest/GroupKeyRequest/KeyFulfillment/PushSubscribe` payload schemas.
 
 ### `socket.ts` (191 L)
-- `ServerToClientEvents` (~40): message/conversation/user/session/group events, `force_logout`, `auth:banned`, `webrtc:secure_signal`, `burner:receive/terminated`, `subscription_updated`, …
+- `ServerToClientEvents` (~40): message/conversation/user/session/group events, `force_logout`, `auth:banned`, `webrtc:secure_signal`, `burner:receive/terminated`, …
 - `ClientToServerEvents`: session/group keys, push, webrtc, `message:unsend`, `burner:*`, … (`message:send`, `message:view_once_opened`, and presence/typing are gone: sends/open and presence use token REST; `CHAT_MESSAGE` is inbound-only)
 - Payload interfaces (`TypingPayload`, `MessageSendPayload`, `MarkAsReadPayload`, …).
 

@@ -256,8 +256,7 @@ startup). The rotation consequences are noted in `docs/10` and `.env.example`: r
 The secret to making old cloud backups can no longer be found (old objects remain).
 Production should set stable independent values.
 
-**Quota per account.** `BACKUP_FREE_MAX_BYTES` = 100 MB, `BACKUP_SUBSCRIBER_MAX_BYTES`
-= 500 MB (`server/src/utils/backupObject.ts`). The presigned TTL is clamped to 30–900 seconds
+**Quota per account.** `BACKUP_MAX_BYTES` = 500 MB (`server/src/utils/backupObject.ts`). The presigned TTL is clamped to 30–900 seconds
 (default 300). The account verification gate is the same as `/api/uploads/presigned`
 (sandbox accounts may not store blobs).
 

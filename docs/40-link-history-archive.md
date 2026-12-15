@@ -285,9 +285,8 @@ Same pattern as `backupObject.ts`: deterministic, no `userId`/
 
 ### Quota & rate limit
 
-- Size limit = existing tier quota (`backupSizeLimit`: 100 MB FREE /
-  500 MB SUBSCRIBER), cut to **25 MB** for unverified accounts
-  (`LINK_HISTORY_SANDBOX_MAX_BYTES`).
+- Size limit = the single archive quota (`backupSizeLimit`: 500 MB), cut to **25 MB** for
+  unverified accounts (`LINK_HISTORY_SANDBOX_MAX_BYTES`).
 - `uploadLimiter` (20/hour) for presign; `generalLimiter` for the rest.
 - Content-Type locked `application/octet-stream`; `urlTtl` clamped 30–900 seconds.
 

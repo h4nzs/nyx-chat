@@ -153,7 +153,7 @@ there is a handler that writes/reads `userId` (`docs/37` §37.3).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/presigned` | R2 presigned upload URL (`uploadLimiter`). Body: `fileType: application/octet-stream`, `folder`, `fileSize` (bytes) — **`fileName` is not used/requested**. `fileSize` **required**: the number is used as co-signed `ContentLength` (`X-Amz-SignedHeaders`), so R2 rejects larger/smaller bodies — 5 MB avatar/group limit, 100/500 MB attachments (FREE/SUBSCRIBER) |
+| POST | `/presigned` | R2 presigned upload URL (`uploadLimiter`). Body: `fileType: application/octet-stream`, `folder`, `fileSize` (bytes) — **`fileName` is not used/requested**. `fileSize` **required**: the number is used as co-signed `ContentLength` (`X-Amz-SignedHeaders`), so R2 rejects larger/smaller bodies — 5 MB avatar/group limit, 500 MB attachments |
 | POST | `/burner-presigned` | Presigned upload for guest burner (no account); 50 MB limit, `fileSize` is also locked in signature |
 
 ## backup — `/api/backup`
@@ -162,7 +162,7 @@ Encrypted framed backup (`.nyxbak`) — see `docs/31`. The server only sees opaq
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/presign` | Presigned PUT URL (`uploadLimiter`); body `{ size, urlTtl? }`; FREE quota 100 MB / SUBSCRIBER 500 MB; need a verified account |
+| POST | `/presign` | Presigned PUT URL (`uploadLimiter`); body `{ size, urlTtl? }`; 500 MB quota; needs a verified account |
 | POST | `/download-url` | Presigned GET URL (`generalLimiter`); body `{ urlTtl? }` — used "Retrieve from cloud" button in modal restore (404 = no backup yet) |
 | DELETE | `/` | Delete account backup object (`generalLimiter`) — called `executeLocalWipe` BEFORE `/api/auth/logout-all`, because this endpoint needs a live session |
 
@@ -195,13 +195,6 @@ Related realtime events (KEY_SYNC): `burner:join` (ACK `{ok, terminated}`), `bur
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/link` | Swap the opaque token from the notification (`pushToken`) to `{ conversationId }` belonging to the same user. Random token per delivery per subscription, 24 hour TTL on Redis; 404 `PUSH_LINK_INVALID` if expired/foreign. |
-
-## subscriptions — `/api/subscriptions`
-
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/create-crypto-transaction` | NOWPayments transaction (requireAuth) |
-| POST | `/nowpayments-webhook` | NOWPayments IPN (HMAC, constant-time). Idempotent per `payment_id`; 503 `WEBHOOK_NOT_CONFIGURED` if `NOWPAYMENTS_IPN_SECRET` is empty |
 
 ## admin — `/api/admin`
 

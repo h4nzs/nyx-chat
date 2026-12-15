@@ -9,7 +9,7 @@ The public marketing/landing site is a separate Astro app (`marketing/`), styled
 - Scripts: `dev`, `build` (`astro build` → 28 pages), `preview`.
 - `astro.config.mjs`: `noExternal: ['react-icons']` (SSR requirement), `__APP_VERSION__` define.
 
-## 24.2 Pages (7 content + 7 `[lang]` wrappers)
+## 24.2 Pages (6 content + 6 `[lang]` wrappers)
 
 | Page | Purpose |
 |---|---|
@@ -17,7 +17,6 @@ The public marketing/landing site is a separate Astro app (`marketing/`), styled
 | `help.astro` | Help center: topics sidebar + 5 categories + FAQ accordion |
 | `licensing.astro` | AGPL-3.0-only terms, self-host scenarios and FAQ |
 | `privacy.astro` | Privacy policy / terms / cookies / AI / security (scroll-spy TOC) |
-| `refund.astro` | Crypto-only refund policy (NOWPayments) |
 | `security.astro` | Security architecture: 12 sections with animated visualizations |
 | `hall-of-fame.astro` | Security researchers registry |
 
@@ -28,9 +27,9 @@ Each has a `pages/[lang]/*.astro` wrapper (`getStaticPaths` for `id`/`es`/`pt-BR
 - `SEO.astro`, `Footer.astro`, `LanguageSwitcher.tsx` (Radix dropdown), `ThemeToggle.tsx` (light/dark, `localStorage.nyx_theme`, `data-theme`).
 - Animated islands (framer-motion, scroll-trigger once, reduced-motion safe): `EncryptedFlow`, `BlindRelay`, `BurnerFlow`, `PqKeyExchange`, `SignupComparison`, `StatStrip`.
 
-## 24.4 i18n (52 files)
+## 24.4 i18n (44 files)
 
-`src/locales/{en,id,es,pt-BR}/` × 12 namespaces: `auth, common, errors, hall-of-fame, help, landing, licensing, modals, privacy, refund, security, settings`.
+`src/locales/{en,id,es,pt-BR}/` × 11 namespaces: `auth, common, errors, hall-of-fame, help, landing, licensing, modals, privacy, security, settings`.
 - `utils/i18n.ts`: `import.meta.glob('../locales/**/*.json', {eager})` → `useTranslations(lang)` returning `t('landing:hero.description')` with `{{var}}` interpolation.
 
 ## 24.5 Design tokens (`src/index.css`)

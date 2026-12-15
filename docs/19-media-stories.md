@@ -22,7 +22,7 @@ flowchart LR
 ## 19.2 Upload path
 
 1. `messageInput.uploadFile` (or `BurnerChat.handleFileUpload` for guests) sanitizes images, encrypts via the worker, caches the ciphertext to OPFS, requests a presigned URL, and PUTs the blob with `Content-Type: application/octet-stream`.
-2. Endpoints: `POST /api/uploads/presigned` (authed, folder `avatars`/`attachments`/`groups`, size caps 5 MB avatar / 100 MB FREE / 500 MB SUBSCRIBER) or `POST /api/uploads/burner-presigned` (anonymous, `burner/`, 50 MB). The client sends only `fileType`, `folder`, `fileSize` and retention — **no `fileName`**.
+2. Endpoints: `POST /api/uploads/presigned` (authed, folder `avatars`/`attachments`/`groups`, size caps 5 MB avatar / 500 MB attachments) or `POST /api/uploads/burner-presigned` (anonymous, `burner/`, 50 MB). The client sends only `fileType`, `folder`, `fileSize` and retention — **no `fileName`**.
 3. R2 object key: `{folder}/{uuid}` (burner: `burner/{uuid}`) — no user id, no extension. Ephemeral files get a `delete-at` metadata timestamp.
 
 ### 19.2b Metadata sanitization

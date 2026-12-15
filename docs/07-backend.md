@@ -31,7 +31,6 @@ See [12-api-reference.md](12-api-reference.md) for the complete endpoint catalog
 | `stories.ts` | Encrypted story blob create/list/delete |
 | `uploads.ts` | Presigned R2 uploads (standard + burner), group avatars |
 | `previews.ts` | Link preview fetch / image proxy |
-| `subscriptions.ts` | NOWPayments webhook (HMAC verified, constant-time) — crypto-only |
 | `admin.ts` | Admin console: status, ban/unban |
 | `reports.ts` | Report user/bug (details sealed in DB; Discord only reportId) |
 | `system.ts` | `/status` (VPS metrics) |

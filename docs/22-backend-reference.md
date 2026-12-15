@@ -26,7 +26,6 @@ A complete inventory of `server/src`. Feature-level behavior is in `14`–`20`; 
 | `stories.ts` | `/api/stories` | create, `user/:userId`, `:id`, `:id` (DELETE) |
 | `uploads.ts` | `/api/uploads` | `presigned`, `burner-presigned`, `groups/:id/avatar` |
 | `previews.ts` | `/api/previews` | `POST /` (link preview), `GET /image` (proxy) |
-| `subscriptions.ts` | `/api/subscriptions` | `create-crypto-transaction`, `nowpayments-webhook` (crypto-only) |
 | `admin.ts` | `/api/admin` | `system-status`, `banned-users`, `ban`/`unban` |
 | `reports.ts` | `/api/reports` | `user`, `POST /` (bug); detail ter-seal, webhook opaque |
 | `system.ts` | `/api/system` | `status` |
@@ -105,7 +104,7 @@ The table below highlights helpers that set security limits; `ls server/src/util
 | Job | Schedule | Behavior |
 |---|---|---|
 | `messageSweeper.ts` | every minute | delete expired (>expiresAt or >14d) messages ordered by `expiresAt` asc (nulls first), 500/page, ≤20 pages per run; notify via `message:deleted_batch`; single query for affected conversations |
-| `systemSweeper.ts` | daily 00:00 | purge expired refresh tokens + session keys, Dead-Man's-Switch account deletion, subscriber downgrade |
+| `systemSweeper.ts` | daily 00:00 | purge expired refresh tokens + session keys, Dead-Man's-Switch account deletion |
 | `cleanup.ts` | daily 00:00 | retention cleanup (orphan/R2 files, expired rows) with guard `ADMIN_CLEANUP_*` |
 | `ktSnapshot.ts` | daily 03:30 | upload latest verified KT snapshot to R2 (30 day retention, only when `KT_SNAPSHOT_DIR` exists) |
 | `pirSnapshot.ts` | daily 04:15 + every 3 minutes | build snapshot `User.oprfIndex`, write atomic to `PIR_SNAPSHOT_PATH`, hot-swap sidecar via `/admin/rebuild` (need `PIR_ENABLED` + `PIR_ADMIN_TOKEN`); tick 3 minutes using `refreshPirSnapshotIfDirty` so it only rebuilds if `pir:snapshot:gen` > `pir:snapshot:built` |

@@ -29,7 +29,7 @@ erDiagram
 
 | Table | Purpose |
 |---|---|
-| `User` | usernameHash, passwordHash, encryptedProfile blob, trust tier, subscription, auto-destruct, ban state |
+| `User` | usernameHash, passwordHash, encryptedProfile blob, verified (anti-spam tier), auto-destruct, ban state |
 | `Device` | per-device identity/public keys (X25519 + ML-KEM + Ed25519), fingerprint + installationId anchors |
 | `PreKeyPage` / `PreKeyBundle` | PQX3DH key material (blind); one row per 50-key page, ids implicit |
 | `RefreshToken` | rotating refresh tokens with `familyId` reuse detection |

@@ -91,7 +91,7 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 
 - **Global modals (lazy in App.tsx):** `ConfirmModal`, `UserInfoModal`, `PasswordPromptModal`, `ChatInfoModal`, `DynamicIsland`, `CommandPalette`, `ContextMenu`, `CallOverlay`, `SystemInitModal`.
 - **Chat core:** `ChatList`, `ChatWindow`, `ChatItem` (conversation row), `MessageItem`, `MessageBubble`, `MessageInput`, `MessageSkeleton`, `TypingIndicator`, `Reactions`, `FileAttachment`, `LazyImage`, `LinkPreviewCard`, `VoiceMessagePlayer`, `MarkdownMessage`, `NewMessageToast`, `EncryptionStatusNotification`, `AuthForm` (shared login/register form).
-- **Panels/modals:** `GroupInfoPanel`, `UserInfoPanel`, `ParticipantList`, `SearchMessages`, `CreateGroupChat`, `EditGroupInfoModal`, `AddParticipantModal`, `CreateBurnerModal`, `RecoveryPhraseModal`, `BackupRestoreModal` (manual `.nyxbak` restore, from file or copy cloud — `docs/31` §31.6c), `BackupExportModal` (create `.nyxbak` with recovery phrase key + upload option to R2 — `docs/31` §31.6b), `SubscriptionModal`, `CreateStoryModal`, `StoryViewer`, `StoryTray`, `ScanQRModal`, `ShareProfileModal`, `SafetyNumberModal`, `BanUserModal`, `ReportUserModal`, `ReportBugModal`, `Lightbox`, `MediaGallery`, `ImageCropperModal`, `ImageEditorModal`, `AttachmentCropperModal`, `OnboardingTour`, `StartNewChat`, `KeyManagement`.
+- **Panels/modals:** `GroupInfoPanel`, `UserInfoPanel`, `ParticipantList`, `SearchMessages`, `CreateGroupChat`, `EditGroupInfoModal`, `AddParticipantModal`, `CreateBurnerModal`, `RecoveryPhraseModal`, `BackupRestoreModal` (manual `.nyxbak` restore, from file or copy cloud — `docs/31` §31.6c), `BackupExportModal` (create `.nyxbak` with recovery phrase key + upload option to R2 — `docs/31` §31.6b), `CreateStoryModal`, `StoryViewer`, `StoryTray`, `ScanQRModal`, `ShareProfileModal`, `SafetyNumberModal`, `BanUserModal`, `ReportUserModal`, `ReportBugModal`, `Lightbox`, `MediaGallery`, `ImageCropperModal`, `ImageEditorModal`, `AttachmentCropperModal`, `OnboardingTour`, `StartNewChat`, `KeyManagement`.
 - **Chrome:** `ConnectionStatusBanner`, `SystemBanner`, `PrivacyCloak`, `ErrorBoundary`, `SEO`, `LanguageSwitcher`, `ProtectedRoute`, `NotificationBell` (bell + popover trigger), `NotificationPopover` (in-app notification list).
 - **`ui/` primitives:** `ModalBase`, `Portal`, `card`, `DefaultAvatar`, `AnimatedTabs`; plus `Spinner`, `Alert`, `OnlineDot`, `SwipeableItem`.
 
@@ -104,7 +104,7 @@ A complete inventory of `web/src`, written to help you find any module quickly. 
 ## 21.7 Hooks (`hooks/`, 10) & utils (`utils/`, 17 + tests)
 
 - Hooks: `useChatList`, `useConversation`, `useEdgeSwipe`, `useGlobalEscape`, `useGlobalShortcut`, `useOrientation`, `usePushNotifications`, `useUserProfile`, `useUserSearch` (OPRF/PIR path), `usePresenceSubscription`.
-- Utils: `crypto.ts` (main key engine), `safetyNumber.ts`, `fingerprint.ts`, `typeGuards.ts`, `sanitize.ts`, `url.ts`, `systemAlerts.ts`, `feedback.ts`, `date.ts`, `color.ts`, `canvasUtils.ts`, `blobCache.ts`, `messageOrder.ts`, `messagePreview.ts`, `modalPreload.ts`, `tempId.ts`, `usernameLink.ts`.
+- Utils: `crypto.ts` (main key engine), `safetyNumber.ts`, `fingerprint.ts`, `typeGuards.ts`, `sanitize.ts`, `url.ts`, `feedback.ts`, `date.ts`, `color.ts`, `canvasUtils.ts`, `blobCache.ts`, `messageOrder.ts`, `messagePreview.ts`, `modalPreload.ts`, `tempId.ts`, `usernameLink.ts`.
 
 ## 21.7b Types & test setup
 
