@@ -1233,8 +1233,8 @@ The trite sentence "new accounts cannot be searched until 04:15" was corrected 2
 
 > **Status 2026-11-22:** #1–#3 completed — `server/.env.example` synced
 > (group blind-RSA key removed, OHTTP/OPRF/PIR/PP/keyring added), typo
-> `VITE_PIR_RELAYS==` fixed, and `POST /create-crypto-transaction`
-> answer 503 `PAYMENTS_NOT_CONFIGURED` before calling NOWPayments.
+> `VITE_PIR_RELAYS==` fixed, and the payment rail guarded; the rail was deleted
+> entirely later on 2026-12-15 (row 3).
 >
 > **Status 2026-11-23:** #5 completed 2026-11-17 in `0ddaa0a0` — residual
 > `tenant|externalIdSealed|/api/engine|embed_at|EmbedChat` in code, schematic,

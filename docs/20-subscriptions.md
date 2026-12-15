@@ -8,12 +8,12 @@ There is no paid tier. Two states exist, and both are free:
 
 | Tier | How you get it | Limits (`packages/shared/src/constants.ts` `LIMITS`) |
 |---|---|---|
-| **Sandbox (`isVerified: false`)** | default on registration | 5 msg/min, 0 groups, no uploads, 3 new chats/day |
-| **Verified (`isVerified: true`)** | WebAuthn passkey **or** proof-of-work | 50 msg/min, 500 group members, 500 MB uploads/backups |
+| **Sandbox (`isVerified: false`)** | default on registration | 3 new chats or groups/day, no uploads or backups |
+| **Verified (`isVerified: true`)** | WebAuthn passkey **or** proof-of-work | 500 group members, 500 MB uploads/backups |
 
 - **Proof-of-Work:** `GET /api/auth/pow/challenge` (Argon2, difficulty escalates via Redis INCR), `POST /api/auth/pow/verify` sets `isVerified`.
 - **WebAuthn verification** also registers a passkey (see `14-auth-identity.md`).
-- The server enforces `sandbox:newchat:<user>:<date>` (max 3 new chats/day for unverified) via the atomic Lua counter.
+- The server enforces `sandbox:newchat:<user>:<date>` (max 3 new chats or groups/day for unverified) via the atomic Lua counter; message sends count against the per-token rate limit for every account.
 - Verification is anti-spam, not a paywall: nothing in this table can be bought.
 
 ## 20.2 Messaging and groups are free
