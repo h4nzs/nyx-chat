@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // shareId is 256-bit random and unrelated to usernameHash, so a dump cannot use it as a lookup key.
 import { prisma } from '../lib/prisma.js'

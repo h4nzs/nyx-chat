@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { isPqSealV2 } from '@nyx/shared';
 import { worker_pq_box_seal_v2, worker_pq_box_seal_v2_open } from './crypto-worker-proxy';

@@ -3,9 +3,9 @@
 First off, thank you for considering contributing to NYX! Building a mathematically secure, zero-knowledge messenger is a massive undertaking, and we need elite operatives to audit and improve the fortress.
 
 ## ⚖️ Legal Checkpoint: License
-NYX is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)** — there is no commercial or dual-license option.
+NYX is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0-only)** — there is no commercial or dual-license option.
 
-By opening a Pull Request you agree that your contribution is licensed under the same AGPL-3.0-or-later terms (inbound = outbound), and that you have the right to submit the work. You retain the copyright of your original work.
+By opening a Pull Request you agree that your contribution is licensed under the same AGPL-3.0-only terms (inbound = outbound), and that you have the right to submit the work. You retain the copyright of your original work.
 
 ## 🛑 STRICT RULES OF ENGAGEMENT (MUST READ)
 

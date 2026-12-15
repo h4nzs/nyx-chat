@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 // Credentials stay in the server process; an archive on the same VPS is not a backup.
 // Never throws: one failed upload must not kill the cron.
 import cron from 'node-cron';

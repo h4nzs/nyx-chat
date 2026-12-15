@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // checkRateLimit fails open on Redis errors; an unhandled rejection used to crash the process.
 // Login/logout invalidates the 60 s active-device cache across instances.

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Strip senderId from v2 metadata: readers verify the signature over ct only.
 export function sanitizeGroupMetadataBlob<T extends string | null | undefined>(blob: T): T {

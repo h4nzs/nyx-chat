@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Bit order is LSB-first within each byte (bit j = share[j/8] >> (j%8)); bits
 // beyond S are ignored so a client can send full random bytes.

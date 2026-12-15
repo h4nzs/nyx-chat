@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 export const MAXIMUM_SEND_JITTER_MIN_MS = 200;
 export const MAXIMUM_SEND_JITTER_MAX_MS = 800;

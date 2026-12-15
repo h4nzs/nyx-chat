@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 
 export const COVER_LAMBDA_PER_MIN = 0.5;
 export const COVER_LAMBDA_MIN = 0.2;

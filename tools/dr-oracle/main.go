@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 //
 // Independent oracle for the NYX ratchet primitives. Every other NYX crypto test
 // calls NYX code with NYX code (the same libsodium), so a systematic error (DH

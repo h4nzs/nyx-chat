@@ -42,7 +42,7 @@
     "agpl_title": "La Restricción AGPL-3.0",
     "agpl_desc": "Si modifica la base de código de NYX y permite que los usuarios interactúen con ella a través de una red (por ejemplo, alojándola como SaaS), tiene la obligación legal de publicar su código fuente modificado al público. <strong>Los despliegues de SaaS de código cerrado de NYX bajo esta licencia están estrictamente prohibidos y constituyen una infracción de derechos de autor.</strong>",
     "compliance_title": "No hay licencia comercial",
-    "compliance_desc": "AGPL-3.0-or-later es la única licencia de NYX. Si tu producto o servicio debe permanecer de código cerrado, no puedes usar NYX: no hay exención que comprar.",
+    "compliance_desc": "AGPL-3.0-only es la única licencia de NYX. Si tu producto o servicio debe permanecer de código cerrado, no puedes usar NYX: no hay exención que comprar.",
     "read_btn": "Leer la licencia"
   },
   "cookies": {

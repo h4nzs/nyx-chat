@@ -1,5 +1,5 @@
 // Copyright (c) 2026 [han]. All rights reserved.
-// This file is part of NYX, licensed under the AGPL-3.0.
+// SPDX-License-Identifier: AGPL-3.0-only
 import toast from 'react-hot-toast';
 import { CLIENT_VERSION_HEADER, CLIENT_VERSION_VALUE } from './clientVersion';
 import { reportClientVersionRejection } from '@store/clientVersionGate';

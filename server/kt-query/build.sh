@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026 [han]. All rights reserved.
-# This file is part of NYX, licensed under the AGPL-3.0.
+# SPDX-License-Identifier: AGPL-3.0-only
 # Upstream is vendored (private repo, no `replace` in go.mod), so builds run offline.
 # Usage: build.sh | build.sh test [go test args] | NYX_KT_UPSTREAM=<path> build.sh
 
