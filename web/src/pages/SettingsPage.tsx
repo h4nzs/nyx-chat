@@ -968,7 +968,7 @@ export default function SettingsPage() {
            <p className="text-sm text-text-secondary text-center">
              <Trans i18nKey="settings:modals.sandbox_mode">
                You are currently in <span className="text-yellow-500 font-bold">Sandbox Mode</span>. 
-               Upgrade to remove messaging limits and unlock group creation.
+               Verify your account for free to lift the daily chat limit, uploads and backups.
              </Trans>
            </p>
            
