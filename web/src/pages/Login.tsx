@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useState, useEffect, useRef, Suspense, lazy } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from 'react-i18next';

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useState, useEffect } from 'react';
 import { useModalStore } from '@store/modal';
 import { useShallow } from 'zustand/react/shallow';

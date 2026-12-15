@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import * as Popover from '@radix-ui/react-popover';
 import { FiBell } from 'react-icons/fi';
 import useNotificationStore from '@store/notification';

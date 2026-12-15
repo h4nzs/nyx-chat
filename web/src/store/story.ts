@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createWithEqualityFn } from 'zustand/traditional';
 import { api } from '@lib/api';
 import { generateStoryKey, encryptStoryPayload, decryptStoryPayload } from '@lib/storyCrypto';

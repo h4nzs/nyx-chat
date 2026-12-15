@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createClient, type RedisClientType } from 'redis'
 
 const redisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379'

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useState, useRef, useEffect } from 'react';
 import type { Message } from '@store/conversation';
 import { decryptFile } from '@utils/crypto';

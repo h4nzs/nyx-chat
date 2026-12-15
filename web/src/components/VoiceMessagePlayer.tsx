@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useEffect, useRef, useState, memo } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import { FiPlay, FiPause, FiAlertTriangle, FiDownload } from 'react-icons/fi';

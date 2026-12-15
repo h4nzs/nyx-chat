@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Request, Response, NextFunction } from 'express'
 import { AuthPayload } from '../types/auth.js'
 import { verifyTypedToken } from '../utils/jwt.js'

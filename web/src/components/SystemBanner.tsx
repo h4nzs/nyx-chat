@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import React, { useCallback } from 'react';
 import { useSystemStore } from '../store/systemStore';
 import { FiAlertTriangle, FiInfo, FiAlertCircle, FiX, FiExternalLink } from 'react-icons/fi';

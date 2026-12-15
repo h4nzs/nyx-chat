@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useConversationStore } from '@store/conversation';
 import { useMessageStore } from '@store/message';
 import { useMessageInputStore } from '@store/messageInput';

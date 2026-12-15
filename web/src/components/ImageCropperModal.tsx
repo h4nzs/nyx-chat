@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useState, useCallback } from 'react';
 import Cropper from 'react-easy-crop';
 import { FiCheck, FiX, FiRotateCw } from 'react-icons/fi';

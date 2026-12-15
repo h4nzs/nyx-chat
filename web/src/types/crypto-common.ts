@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // PostMessage may deliver Uint8Array, ArrayBuffer or a plain number array.
 export type CryptoBuffer = number[] | Uint8Array;
 

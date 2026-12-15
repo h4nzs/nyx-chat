@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { ConversationId, MessageId, UserId } from '@nyx/shared';
 import type { GroupRatchetState } from '../../types/crypto-common';
 import type { BurnerDoubleRatchetState } from '../../workers/crypto.worker';

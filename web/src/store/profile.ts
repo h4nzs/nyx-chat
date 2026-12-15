@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createWithEqualityFn } from 'zustand/traditional';
 import { decryptProfile } from '@lib/crypto-worker-proxy';
 import { getProfileKey } from '@lib/keychainDb';

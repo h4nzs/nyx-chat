@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { defineConfig, devices } from '@playwright/test';
 
 const WEB_PORT = 5276;

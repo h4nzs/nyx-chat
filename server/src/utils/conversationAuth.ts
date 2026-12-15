@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createHash, createHmac } from 'node:crypto';
 import type { Request } from 'express';
 import { ApiError } from './errors.js';

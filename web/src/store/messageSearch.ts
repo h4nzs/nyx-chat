@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createWithEqualityFn } from "zustand/traditional";
 import { decryptVaultText } from '@lib/shadowVaultDb';
 import { openOrderInstant, resolveOrderInstants } from '@lib/localOrderKey';

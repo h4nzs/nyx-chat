@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Sanitize user-controlled values before logging to prevent log injection.
 export function sanitizeForLog (value: unknown): string {
   if (value === null || value === undefined) return '';

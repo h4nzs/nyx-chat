@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { test, expect, Page, BrowserContext } from '@playwright/test';
 import path from 'node:path';
 import { registerUser, supportsWebTransport, dismissOnboardingTour } from './helpers/registration';

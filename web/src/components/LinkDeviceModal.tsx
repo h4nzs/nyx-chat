@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCodeRaw from 'react-qr-code';
 import { FiCheck, FiRefreshCw, FiShield, FiSmartphone, FiX } from 'react-icons/fi';

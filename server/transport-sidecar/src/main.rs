@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use anyhow::{Context, Result};
 use bytes::{BufMut, BytesMut};
 use dotenvy::dotenv;

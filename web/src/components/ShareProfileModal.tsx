@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { FiCopy, FiCheck } from 'react-icons/fi';
 import ModalBase from './ui/ModalBase';
 import QRCodeRaw from 'react-qr-code';

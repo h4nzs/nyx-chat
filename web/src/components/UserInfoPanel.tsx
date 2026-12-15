@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import DefaultAvatar from '@/components/ui/DefaultAvatar';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';

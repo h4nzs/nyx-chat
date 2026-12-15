@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { lazy, Suspense, useEffect, useState, useCallback } from 'react';
 import ChatList from '@components/ChatList';
 import ChatWindow from '@components/ChatWindow';

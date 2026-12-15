@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useEffect, useState, memo } from 'react';
 import { useConversationStore } from '@store/conversation';
 import { useAuthStore } from '@store/auth';

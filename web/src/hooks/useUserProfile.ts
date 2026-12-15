@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useState, useEffect } from 'react';
 import { useProfileStore, DecryptedProfile, hydrateProfileForPlainId } from '@store/profile';
 import type { UserId } from '@nyx/shared';

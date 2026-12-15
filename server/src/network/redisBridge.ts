@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { createClient, type RedisClientType } from 'redis';
 import { prisma } from '../lib/prisma.js';
 import { redisClient } from '../lib/redis.js';

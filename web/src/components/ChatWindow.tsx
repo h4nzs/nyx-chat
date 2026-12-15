@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import DefaultAvatar from "@/components/ui/DefaultAvatar";
 import { useCallback, useRef, useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { useAuthStore } from "@store/auth";

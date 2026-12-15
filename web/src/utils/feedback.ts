@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 export const playHaptic = (pattern: number | number[] = 50) => {
   if (typeof window !== 'undefined' && navigator.vibrate) {
     try {

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test, type Page } from '@playwright/test';
 
 const DB_NAME = `/nyx-e2e-sqlite-${Date.now()}-${Math.random().toString(36).slice(2)}.sqlite3`;

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import sqlite3InitModule, { type Sqlite3Static } from '@aztec-labs/sqlite3mc-wasm';
 import { STORAGE_SCHEMA_SQL } from './schema';
 import type { SqlStatement, SqlValue } from './types';

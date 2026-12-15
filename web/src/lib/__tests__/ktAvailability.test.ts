@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../api';
 import { KT_UNAVAILABLE_ALERT, reportKtAvailable, reportKtUnavailable } from '../ktAvailability';

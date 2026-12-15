@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import webpush from 'web-push'
 import { prisma } from '../lib/prisma.js'
 import { env } from '../config.js'

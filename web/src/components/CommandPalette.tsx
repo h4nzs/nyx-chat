@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useCommandPaletteStore, Command } from '@store/commandPalette';
 import { useShallow } from 'zustand/react/shallow';

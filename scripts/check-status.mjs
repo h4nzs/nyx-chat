@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 // Anti-drift gate for STATUS.md.
 //
 // STATUS.md may only contain facts that can be proven from the code. This script

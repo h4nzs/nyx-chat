@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Usage: node ops/cloudflare/worker/build.mjs
 //        STATUS_URL="https://status.example" node ops/cloudflare/worker/build.mjs
 // Writes ops/cloudflare/worker/server-down-worker.js, which is committed.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useId, useState } from 'react'
 import { FiEye, FiEyeOff } from 'react-icons/fi'
 import Alert from './Alert'

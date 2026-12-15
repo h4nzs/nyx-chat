@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Server, type Socket } from 'socket.io';
 import type { Server as HttpServer } from 'http';
 import { redisClient } from '../lib/redis.js';

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { isSwMutexAvailable, withSwMutex } from './swMutexClient';
 
 // One refresh at a time: parallel 401s would rotate the family and revoke it.

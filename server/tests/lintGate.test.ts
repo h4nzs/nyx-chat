@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // oxlint is the only linter: ESLint cannot run on TypeScript 7 and must not
 // come back without an explicit decision.
 

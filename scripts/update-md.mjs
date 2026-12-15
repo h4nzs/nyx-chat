@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import fs from 'fs';
 
 // 1. Read the new version from the root package.json that was just bumped

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { ZodError, ZodSchema } from 'zod'
 import { ApiError } from './errors.js'
 import { Request, Response, NextFunction } from 'express'

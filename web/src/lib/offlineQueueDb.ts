@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Message } from '@store/conversation';
 import { deleteAppRow, getAppRow, listAppRows, putAppRow } from './storage/appStorage';
 

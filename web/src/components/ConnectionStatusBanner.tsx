@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useConnectionStore } from '@store/connection';
 import { Spinner } from './Spinner';
 import { motion, AnimatePresence } from 'framer-motion';

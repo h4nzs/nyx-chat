@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite';
 import { copyFileSync, existsSync, readdirSync } from 'node:fs';

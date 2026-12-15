@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import jwt, { JwtPayload, SignOptions } from 'jsonwebtoken'
 import crypto from 'node:crypto'
 import { env } from '../config.js'

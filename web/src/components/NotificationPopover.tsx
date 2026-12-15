@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import useNotificationStore from '@store/notification';
 import { Link } from 'react-router-dom';
 import { useShallow } from 'zustand/react/shallow';

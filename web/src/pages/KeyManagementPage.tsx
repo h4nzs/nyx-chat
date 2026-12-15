@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { Link } from 'react-router-dom';
 import {FiKey, FiShield, FiChevronLeft, FiAlertTriangle} from 'react-icons/fi';
 import { useState } from 'react';

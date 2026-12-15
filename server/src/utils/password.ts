@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import argon2, { HashOptions } from 'argon2'
 
 // Argon2 params stay unchanged: each stored hash carries its own params.

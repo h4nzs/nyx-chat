@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 const colorPalette = [
   '#FF6B6B',
   '#6B8EFF',

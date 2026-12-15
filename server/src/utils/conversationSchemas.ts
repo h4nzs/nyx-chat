@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { z } from 'zod'
 
 const DELIVERY_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/

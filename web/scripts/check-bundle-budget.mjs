@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 

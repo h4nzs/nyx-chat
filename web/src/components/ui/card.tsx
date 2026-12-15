@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import * as React from "react";
 
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {

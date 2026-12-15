@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 /**
  * NYX "server down" Worker. Source: src/{fallback.html,worker.template.js}.
  * Build: node ops/cloudflare/worker/build.mjs (optional STATUS_URL). The build

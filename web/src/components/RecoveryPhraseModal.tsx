@@ -1,3 +1,6 @@
+// Copyright (c) 2026 [han]. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useState, useMemo } from 'react';
 import { FiShield, FiEye, FiEyeOff, FiClipboard } from 'react-icons/fi';
 import toast from 'react-hot-toast';
