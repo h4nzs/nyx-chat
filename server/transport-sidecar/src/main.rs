@@ -476,12 +476,11 @@ async fn main() -> Result<()> {
                                     val.validate_exp = true;
                                     val.required_spec_claims.insert("exp".to_string());
 
-                                    match decode::<Claims>(
-                                        &*value,
-                                        &DecodingKey::from_secret(jwt_secret.as_bytes()),
-                                        &val,
-                                    ) {
-                                        Ok(token_data) => {
+                                    let decoded = DecodingKey::from_secret(jwt_secret.as_bytes())
+                                        .ok()
+                                        .and_then(|key| decode::<Claims>(&*value, &key, &val).ok());
+                                    match decoded {
+                                        Some(token_data) => {
                                             if token_type_is(&token_data.claims, TICKET_TOKEN_TYPE)
                                             {
                                                 ticket.user_id =
@@ -493,7 +492,7 @@ async fn main() -> Result<()> {
                                                 metrics.auth_failed(AuthFailure::TicketInvalid);
                                             }
                                         }
-                                        Err(_) => metrics.auth_failed(AuthFailure::TicketInvalid),
+                                        None => metrics.auth_failed(AuthFailure::TicketInvalid),
                                     }
                                     break;
                                 }
@@ -600,11 +599,15 @@ async fn handle_connection(
         val.validate_exp = true;
         val.required_spec_claims.insert("exp".to_string());
 
-        let token_data = match decode::<Claims>(
-            &token,
-            &DecodingKey::from_secret(jwt_secret.as_bytes()),
-            &val,
-        ) {
+        let decoding_key = match DecodingKey::from_secret(jwt_secret.as_bytes()) {
+            Ok(key) => key,
+            Err(e) => {
+                metrics.auth_failed(AuthFailure::BwhInvalid);
+                warn!("JWT decoding key failed: {}", e);
+                return Err(anyhow::anyhow!("Unauthorized"));
+            }
+        };
+        let token_data = match decode::<Claims>(&token, &decoding_key, &val) {
             Ok(data) => data,
             Err(e) => {
                 metrics.auth_failed(AuthFailure::BwhInvalid);
